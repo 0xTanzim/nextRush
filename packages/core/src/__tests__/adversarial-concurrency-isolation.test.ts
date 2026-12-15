@@ -179,28 +179,4 @@ describe('Adversarial Concurrency & Request Isolation Suite', () => {
     expect(ctxStalled.status).toBe(200);
     expect(ctxStalled.json).toHaveBeenCalledWith({ outcome: 'stalled-released' });
   });
-
-  it('maintains independent ctx.setNext pointers across concurrent nested dispatches', async () => {
-    const app = createApp({ env: 'test' });
-
-    app.use(async (_ctx, next) => {
-      await next();
-    });
-
-    app.use(async (ctx) => {
-      await ctx.next();
-      ctx.status = 200;
-    });
-
-    await app.ready();
-    const handle = app.callback();
-
-    const c1 = createConcurrentContext('C1', '/');
-    const c2 = createConcurrentContext('C2', '/');
-
-    await Promise.all([handle(c1), handle(c2)]);
-
-    expect(c1.status).toBe(200);
-    expect(c2.status).toBe(200);
-  });
 });

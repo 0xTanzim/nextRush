@@ -32,6 +32,14 @@ export function foldSegment(segment: string, foldSegments: boolean): string {
   return segment.toLowerCase();
 }
 
+export function mayHaveDotSegment(path: string): boolean {
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c === 0x2e || c === 0x5c || c === 0x25 || c === 0x00) return true;
+  }
+  return false;
+}
+
 export function collapseAndStrip(path: string, strict: boolean): string {
   let normalized = path;
 
@@ -65,7 +73,8 @@ export function matchNodeIndexed(
   decode: boolean,
   foldSegments: boolean,
   pool?: WalkPool,
-  segCount = -1
+  segCount = -1,
+  strictTrailing = false
 ): HandlerEntry | null {
   return matchNodeIndexedPooled(
     root,
@@ -77,6 +86,7 @@ export function matchNodeIndexed(
     decode,
     foldSegments,
     pool,
-    segCount
+    segCount,
+    strictTrailing
   );
 }

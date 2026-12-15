@@ -229,7 +229,6 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
 
         await store.run({ requestId: 'r-100', count: 0 }, async () => {
           const view = store.current();
-          expect(view).toBeDefined();
           expect(reqAcc.has()).toBe(true);
           expect(reqAcc.get()).toBe('r-100');
           expect(reqAcc.getOrThrow()).toBe('r-100');

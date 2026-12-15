@@ -226,7 +226,7 @@ export function createCompiledMatcher(
       const valuePath = canonical.valuePath;
       if (ctx.path !== cPath) (ctx as { path: string }).path = cPath;
       const staticKey =
-        cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
+        !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
           ? cPath.slice(0, -1)
           : cPath;
       const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;

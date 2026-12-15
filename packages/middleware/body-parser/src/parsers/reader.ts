@@ -129,6 +129,10 @@ export function readBodyTextMapped<T>(
       onReadError: (err: unknown) => never
     ) => Promise<T> | undefined;
   };
+  const headerLength = parseContentLength(readHeader(ctx, 'content-length'));
+  if (headerLength !== undefined && headerLength > limit) {
+    return Promise.reject(Errors.entityTooLarge(headerLength, limit));
+  }
   if (typeof fastCtx._readTextFastWithin === 'function') {
     const fast = fastCtx._readTextFastWithin(limit, transform, onReadError);
     if (fast !== undefined) return fast;

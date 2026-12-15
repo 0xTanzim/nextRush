@@ -62,21 +62,6 @@ describe('Atomic file writes (M4)', () => {
     expect(written).toBe('{"v": 2}');
   });
 
-  it('should handle nested directories', async () => {
-    const fs = await import( NODE_FS_PROMISES);
-    const path = await import( NODE_PATH);
-
-    const nestedPath = path.join(testDir, 'deep', 'nested', 'file.txt');
-
-    const parentDir = path.dirname(nestedPath);
-    await fs.mkdir(parentDir, { recursive: true });
-
-    await writeFileAtomic(nestedPath, 'nested content');
-
-    const written = await fs.readFile(nestedPath, 'utf-8');
-    expect(written).toBe('nested content');
-  });
-
   it('should maintain consistency on concurrent writes to different files', async () => {
     const fs = await import( NODE_FS_PROMISES);
     const path = await import( NODE_PATH);

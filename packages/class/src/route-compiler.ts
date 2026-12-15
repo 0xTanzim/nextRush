@@ -126,7 +126,7 @@ function disposeAfterPrimaryError(
   throw err;
 }
 
-export interface CompileRouteInput {
+interface CompileRouteInput {
   readonly controllerMeta: ControllerMetadata;
   readonly route: RouteMetadata;
   readonly compiled: CompiledContainer;

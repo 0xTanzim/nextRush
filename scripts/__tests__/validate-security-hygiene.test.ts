@@ -75,6 +75,108 @@ export function safePersistent(dir: string) {
     });
   });
 
+  it('flags template-literal Unix-only which lookups', () => {
+    withTempFixtureRepo((root) => {
+      writeFileSync(
+        join(root, 'scripts/tool.ts'),
+        'import { spawnSync } from \'node:child_process\';\nconst ok = spawnSync(`which`, [\'codeql\']).status === 0;\n'
+      );
+      const violations = findSecurityHygieneViolations(root);
+      expect(violations.some((v) => v.rule === 'no-unix-which' && v.file === 'scripts/tool.ts')).toBe(true);
+    });
+  });
+
+  it('flags fs.promises.mkdir with mode 0o700 without verification', () => {
+    withTempFixtureRepo((root) => {
+      writeFileSync(
+        join(root, 'packages/demo/src/cache.ts'),
+        `import { mkdir } from 'node:fs/promises';\nexport async function init(dir: string) {\n  await mkdir(dir, { recursive: true, mode: 0o700 });\n}\n`
+      );
+      const violations = findSecurityHygieneViolations(root);
+      expect(violations.some((v) => v.rule === 'verify-private-dir-mode' && v.file === 'packages/demo/src/cache.ts')).toBe(
+        true
+      );
+    });
+  });
+
+  it('flags mkdir 0o700 when the only guard is in a comment', () => {
+    withTempFixtureRepo((root) => {
+      writeFileSync(
+        join(root, 'packages/demo/src/cache.ts'),
+        `import { mkdirSync } from 'node:fs';\n// const st = lstatSync(dir); if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);\nexport function init(dir: string) {\n  mkdirSync(dir, { recursive: true, mode: 0o700 });\n}\n`
+      );
+      const violations = findSecurityHygieneViolations(root);
+      expect(violations.some((v) => v.rule === 'verify-private-dir-mode' && v.file === 'packages/demo/src/cache.ts')).toBe(
+        true
+      );
+    });
+  });
+
+  it('flags writes through an aliased tmpdir() binding', () => {
+    withTempFixtureRepo((root) => {
+      writeFileSync(
+        join(root, 'packages/demo/src/leak.ts'),
+        `import { writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nconst d = tmpdir();\nwriteFileSync(join(d, 'leak.txt'), 'secret');\n`
+      );
+      const violations = findSecurityHygieneViolations(root);
+      expect(violations.some((v) => v.rule === 'no-shared-tmpdir-write' && v.file === 'packages/demo/src/leak.ts')).toBe(
+        true
+      );
+    });
+  });
+
+  it('flags guard-bypass shapes: nested calls, multiline options, literal guard tokens, regex-state corruption, alias forms', () => {
+    const cases: [string, string, string][] = [
+      [
+        'nested-join mkdir',
+        'verify-private-dir-mode',
+        `import { mkdirSync } from 'node:fs';\nimport { join } from 'node:path';\nexport function init(base: string) { mkdirSync(join(base, 'sub'), { recursive: true, mode: 0o700 }); }\n`,
+      ],
+      [
+        'multiline options',
+        'verify-private-dir-mode',
+        `import { mkdirSync } from 'node:fs';\nexport function init(dir: string) {\n  mkdirSync(dir, {\n    recursive: true,\n    encoding: 'utf8',\n    flag: 'w',\n    timeout: 1000,\n    mode: 0o700,\n  });\n}\n`,
+      ],
+      [
+        'guard tokens in string literal',
+        'verify-private-dir-mode',
+        `import { mkdirSync } from 'node:fs';\nconst note = 'lstatSync(dir) 0o077 chmodSync(dir, 0o700)';\nexport function init(dir: string) { mkdirSync(dir, { recursive: true, mode: 0o700 }); }\n`,
+      ],
+      [
+        'return-regex backtick plus comment guard',
+        'verify-private-dir-mode',
+        "import { mkdirSync } from 'node:fs';\nexport function hasTick(s: string) { return /`/.test(s); }\n// const st = lstatSync(dir); if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);\nexport function init(dir: string) { mkdirSync(dir, { recursive: true, mode: 0o700 }); }\n",
+      ],
+      [
+        'dollar aliased tmpdir',
+        'no-shared-tmpdir-write',
+        `import { writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nconst $d = tmpdir();\nwriteFileSync(join($d, 'leak.txt'), 'secret');\n`,
+      ],
+      [
+        'destructured tmpdir function alias',
+        'no-shared-tmpdir-write',
+        `import { writeFileSync } from 'node:fs';\nimport * as os from 'node:os';\nimport { join } from 'node:path';\nconst { tmpdir: t } = os;\nwriteFileSync(join(t(), 'leak.txt'), 'secret');\n`,
+      ],
+      [
+        'member path.join tmpdir write',
+        'no-shared-tmpdir-write',
+        `import { writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport * as path from 'node:path';\nwriteFileSync(path.join(tmpdir(), 'leak.txt'), 'secret');\n`,
+      ],
+      [
+        'multiline writeFileSync tmpdir write',
+        'no-shared-tmpdir-write',
+        `import { writeFileSync } from 'node:fs';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nwriteFileSync(\n  join(tmpdir(), 'leak.txt'),\n  'secret'\n);\n`,
+      ],
+    ];
+    for (const [name, rule, content] of cases) {
+      withTempFixtureRepo((root) => {
+        writeFileSync(join(root, 'packages/demo/src/leak.ts'), content);
+        const violations = findSecurityHygieneViolations(root);
+        expect(violations.some((v) => v.rule === rule && v.file === 'packages/demo/src/leak.ts'), name).toBe(true);
+      });
+    }
+  });
+
   it('ignores test files and passes cleanly against the real NextRush workspace', () => {
     withTempFixtureRepo((root) => {
       mkdirSync(join(root, 'packages/demo/src/__tests__'), { recursive: true });

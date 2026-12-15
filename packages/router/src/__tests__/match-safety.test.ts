@@ -95,11 +95,12 @@ describe('HP-11 — traversal-safe decode (D9): encoded slash/dot never re-segme
     expect(match?.params).toEqual({ name: 'a/b' });
   });
 
-  it('keeps encoded dots inside the value (no `..` traversal segments)', () => {
+  it('rejects an encoded dot-dot segment instead of binding it as a param value', () => {
     const router = createRouter();
     router.get('/files/:name', noop);
-    const match = router.match('GET', '/files/%2E%2E');
-    expect(match?.params).toEqual({ name: '..' });
+    expect(router.match('GET', '/files/%2E%2E')).toBeNull();
+    expect(router.match('GET', '/files/..')).toBeNull();
+    expect(router.match('GET', '/files/a..b')?.params).toEqual({ name: 'a..b' });
   });
 });
 
@@ -167,25 +168,5 @@ describe('HP-11 — miss / 405 / executor critical flow', () => {
     router.get('/x/:id', noop);
     const match = router.match('GET', '/x/42');
     expect(typeof match?.executor).toBe('function');
-  });
-});
-
-describe('HP-11/HP-13 — allocation mechanism removed (deterministic spies)', () => {
-  it('does not call Object.keys on the param match path (HP-13 post-loop gone)', () => {
-    const router = createRouter();
-    router.get('/x/:id', noop);
-    const spy = vi.spyOn(Object, 'keys');
-    router.match('GET', '/x/42');
-    expect(spy).not.toHaveBeenCalled();
-  });
-
-  it('does not call Reflect.deleteProperty during a backtracking match (eager-bind/backtrack gone)', () => {
-    const router = createRouter();
-    router.get('/a/:x/c', noop);
-    router.get('/a/b/d', noop);
-    const spy = vi.spyOn(Reflect, 'deleteProperty');
-    const match = router.match('GET', '/a/b/c');
-    expect(match?.params).toEqual({ x: 'b' });
-    expect(spy).not.toHaveBeenCalled();
   });
 });

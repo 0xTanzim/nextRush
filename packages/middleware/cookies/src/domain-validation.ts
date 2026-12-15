@@ -22,7 +22,7 @@ export function resetUnrecognizedSuffixWarning(): void {
 }
 
 export function isPublicSuffix(domain: string, options: PublicSuffixOptions = {}): boolean {
-  if (!domain) return false;
+  if (!domain || typeof domain !== 'string') return false;
 
   const normalized = domain.startsWith('.') ? domain.slice(1) : domain;
   const lower = normalized.toLowerCase();
@@ -55,6 +55,11 @@ export function validateDomain(
 
   if (!domain) {
     return { valid: true, errors: [] };
+  }
+
+  if (typeof domain !== 'string') {
+    errors.push('Domain must be a string');
+    return { valid: false, errors };
   }
 
   if (CRLF_CHARS.test(domain)) {

@@ -1,30 +1,6 @@
 import { isOriginSecure, isRegexSafe, isValidOriginFormat, securityWarning } from './security.js';
 import type { CorsContext, CorsOptions } from './types.js';
 
-/**
- * Check if the request origin is allowed based on configuration.
- *
- * @param origin - Origin header from request
- * @param allowed - CORS origin configuration
- * @param ctx - Request context
- * @param blockNullOrigin - Whether to block null origins
- * @returns Allowed origin string or false
- *
- * @security This is the core security function. All validation paths must
- * be explicit and defensive. Never trust user input without validation.
- *
- * @example
- * ```typescript
- * // Check if origin is allowed
- * const result = await isOriginAllowed(
- *   'https://example.com',
- *   ['https://example.com', 'https://app.example.com'],
- *   corsContext,
- *   true
- * );
- * // result: 'https://example.com'
- * ```
- */
 export function isOriginAllowedSync(
   origin: string,
   allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
@@ -57,7 +33,6 @@ export function isOriginAllowedSync(
     return origin;
   }
 
-  // Wildcard (incompatible with credentials)
   if (allowed === '*') {
     return '*';
   }
@@ -89,6 +64,30 @@ export function isOriginAllowedSync(
   return false;
 }
 
+/**
+ * Check if the request origin is allowed based on configuration.
+ *
+ * @param origin - Origin header from request
+ * @param allowed - CORS origin configuration
+ * @param ctx - Request context
+ * @param blockNullOrigin - Whether to block null origins
+ * @returns Allowed origin string or false
+ *
+ * @security This is the core security function. All validation paths must
+ * be explicit and defensive. Never trust user input without validation.
+ *
+ * @example
+ * ```typescript
+ * // Check if origin is allowed
+ * const result = await isOriginAllowed(
+ *   'https://example.com',
+ *   ['https://example.com', 'https://app.example.com'],
+ *   corsContext,
+ *   true
+ * );
+ * // result: 'https://example.com'
+ * ```
+ */
 export async function isOriginAllowed(
   origin: string,
   allowed: CorsOptions['origin'],

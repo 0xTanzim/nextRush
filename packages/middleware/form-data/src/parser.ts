@@ -108,13 +108,10 @@ export async function parseMultipart(
   let fieldCount = 0;
   let partCount = 0;
 
-  // Collect the entire body into a single Uint8Array
-  // For streaming large files, the StorageStrategy handles buffering/disk
   const data = body instanceof Uint8Array ? body : await streamToUint8Array(body, limits.maxBodySize);
 
   const scanner = new BoundaryScanner(boundary);
 
-  // The first boundary in the body is `--<boundary>\r\n` (no leading \r\n)
   const firstBoundary = scanner.firstPattern;
   const firstIdx = findBytes(data, firstBoundary, 0);
 
@@ -125,7 +122,6 @@ export async function parseMultipart(
   let cursor = firstIdx + firstBoundary.length;
 
   if (cursor + 1 < data.length && data[cursor] === 0x2d && data[cursor + 1] === 0x2d) {
-    // Empty multipart body — `--boundary--`
     return { files, fields };
   }
 
@@ -143,7 +139,6 @@ export async function parseMultipart(
       break;
     }
 
-    // Find the end of headers (double CRLF)
     const headerEnd = findDoubleCrlf(data, cursor);
     if (headerEnd === -1) {
       throw Errors.parseError('Malformed part: missing header terminator');
@@ -176,8 +171,6 @@ export async function parseMultipart(
     let partEnd: number;
 
     if (nextBoundary === -1) {
-      // No more boundaries — treat rest as the last part body
-      // But strip trailing CRLF if present
       partEnd = data.length;
       isFinal = true;
     } else {
@@ -189,7 +182,6 @@ export async function parseMultipart(
     const partBody = data.subarray(cursor, partEnd);
 
     if (filename !== undefined) {
-      // Skip empty filename (empty file input)
       if (filename === '') {
         cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
         if (isFinal || nextBoundary === -1) break;

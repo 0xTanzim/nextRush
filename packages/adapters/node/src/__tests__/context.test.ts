@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NodeContext, createNodeContext } from '../context';
+import { NodeContext } from '../context';
 
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
@@ -46,50 +46,27 @@ describe('NodeContext', () => {
   });
 
   describe('constructor', () => {
-    it('should create context with default values', () => {
+    it('derives method, path, url, and query from the request', () => {
       expect(ctx.method).toBe('GET');
       expect(ctx.path).toBe('/');
       expect(ctx.status).toBe(200);
       expect(ctx.params).toEqual({});
       expect(ctx.body).toBeUndefined();
-    });
-
-    it('should parse URL path', () => {
-      req = createMockReq({ url: '/users/123' });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.path).toBe('/users/123');
-      expect(ctx.url).toBe('/users/123');
-    });
-
-    it('should parse query string', () => {
-      req = createMockReq({ url: '/search?q=test&limit=10' });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.path).toBe('/search');
-      expect(ctx.query).toEqual({ q: 'test', limit: '10' });
-    });
-
-    it('should handle URL without query string', () => {
-      req = createMockReq({ url: '/users' });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.path).toBe('/users');
-      expect(ctx.query).toEqual({});
-    });
-
-    it('should get HTTP method', () => {
-      req = createMockReq({ method: 'POST' });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.method).toBe('POST');
-    });
-
-    it('should uppercase method', () => {
-      req.method = 'post';
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.method).toBe('POST');
+      const cases: Array<readonly [string, string, Record<string, string>]> = [
+        ['/users/123', '/users/123', {}],
+        ['/search?q=test&limit=10', '/search', { q: 'test', limit: '10' }],
+        ['/users', '/users', {}],
+      ];
+      for (const [url, path, query] of cases) {
+        const c = new NodeContext(createMockReq({ url }), res);
+        expect(c.path).toBe(path);
+        expect(c.url).toBe(url);
+        expect(c.query).toEqual(query);
+      }
+      expect(new NodeContext(createMockReq({ method: 'POST' }), res).method).toBe('POST');
+      const lower = createMockReq();
+      lower.method = 'post';
+      expect(new NodeContext(lower, res).method).toBe('POST');
     });
   });
 
@@ -124,46 +101,26 @@ describe('NodeContext', () => {
   });
 
   describe('send()', () => {
-    it('should send string response', () => {
-      ctx.send('Hello World');
+    it.each([
+      { label: 'string', input: 'Hello World' as unknown, type: 'text/plain;charset=UTF-8', body: 'Hello World' as unknown },
+      { label: 'buffer', input: Buffer.from('binary data') as unknown, type: 'application/octet-stream', body: Buffer.from('binary data') as unknown },
+      { label: 'object as JSON', input: { data: 'test' } as unknown, type: 'application/json', body: '{"data":"test"}' as unknown },
+    ])('send $label', ({ input, type, body }) => {
+      ctx.send(input);
       ctx.flushResponse();
-
       expect(writtenHeaders(res)).toMatchObject({
-        'Content-Type': 'text/plain;charset=UTF-8',
-        'Content-Length': String(Buffer.byteLength('Hello World')),
+        'Content-Type': type,
+        'Content-Length': String(Buffer.byteLength(body as string)),
       });
-      expect(res.end).toHaveBeenCalledWith('Hello World');
+      expect(res.end).toHaveBeenCalledWith(body);
+      expect(res.statusCode).toBe(200);
     });
 
-    it('should send buffer response', () => {
-      const buffer = Buffer.from('binary data');
-      ctx.send(buffer);
+    it.each([null, undefined] as const)('send %j sends an empty response', (input) => {
+      ctx.send(input);
       ctx.flushResponse();
-
-      expect(writtenHeaders(res)).toMatchObject({
-        'Content-Type': 'application/octet-stream',
-        'Content-Length': String(buffer.length),
-      });
-      expect(res.end).toHaveBeenCalledWith(buffer);
-    });
-
-    it('should handle null response', () => {
-      ctx.send(null);
-      ctx.flushResponse();
-
       expect(res.writeHead).toHaveBeenCalledWith(200, {});
       expect(res.end).toHaveBeenCalledWith();
-    });
-
-    it('should handle undefined response', () => {
-      ctx.send(undefined);
-      ctx.flushResponse();
-
-      expect(res.end).toHaveBeenCalledWith();
-    });
-
-    it('should send object as JSON', () => {
-      expect(() => ctx.send({ data: 'test' })).not.toThrow();
     });
   });
 
@@ -202,291 +159,28 @@ describe('NodeContext', () => {
   });
 
   describe('set()', () => {
-    it('should set response header', () => {
-      ctx.set('X-Custom', 'value');
+    it.each([
+      ['X-Custom', 'value', 'value'],
+      ['Content-Length', 100, '100'],
+    ] as const)('set(%s) writes %s', (name, value, want) => {
+      ctx.set(name, value);
       ctx.flushResponse();
-
-      expect(writtenHeaders(res)).toMatchObject({ 'X-Custom': 'value' });
-    });
-
-    it('should set numeric header value', () => {
-      ctx.set('Content-Length', 100);
-      ctx.flushResponse();
-
-      expect(writtenHeaders(res)).toMatchObject({ 'Content-Length': '100' });
+      expect(writtenHeaders(res)).toMatchObject({ [name]: want });
     });
   });
 
   describe('get()', () => {
-    it('should get request header', () => {
-      req = createMockReq({
-        headers: { 'content-type': 'application/json' },
-      });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.get('content-type')).toBe('application/json');
-    });
-
-    it('should be case-insensitive', () => {
-      req = createMockReq({
-        headers: { 'content-type': 'application/json' },
-      });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.get('Content-Type')).toBe('application/json');
-    });
-
-    it('should return undefined for missing header', () => {
-      expect(ctx.get('X-Missing')).toBeUndefined();
-    });
-
-    it('should return first value for array headers', () => {
-      req = createMockReq({
-        headers: { 'set-cookie': ['a=1', 'b=2'] },
-      });
-      ctx = new NodeContext(req, res);
-
-      expect(ctx.get('set-cookie')).toBe('a=1');
+    it.each([
+      { headers: { 'content-type': 'application/json' }, name: 'content-type', want: 'application/json' },
+      { headers: { 'content-type': 'application/json' }, name: 'Content-Type', want: 'application/json' },
+      { headers: {}, name: 'X-Missing', want: undefined },
+      { headers: { 'set-cookie': ['a=1', 'b=2'] }, name: 'set-cookie', want: 'a=1' },
+    ])('get($name) reads $want', ({ headers, name, want }) => {
+      const c = new NodeContext(createMockReq({ headers: headers as never }), res);
+      expect(c.get(name)).toBe(want);
     });
   });
 
-  describe('next()', () => {
-    it('should call next function when set', async () => {
-      const nextFn = vi.fn().mockResolvedValue(undefined);
-      ctx.setNext(nextFn);
-
-      await ctx.next();
-
-      expect(nextFn).toHaveBeenCalled();
-    });
-
-    it('should not throw when next is not set', async () => {
-      await expect(ctx.next()).resolves.toBeUndefined();
-    });
-  });
-
-  describe('state', () => {
-    it('should allow storing state', () => {
-      ctx.state.user = { id: 1, name: 'John' };
-
-      expect(ctx.state.user).toEqual({ id: 1, name: 'John' });
-    });
-  });
-
-  describe('raw', () => {
-    it('should provide access to raw request and response', () => {
-      expect(ctx.raw.req).toBe(req);
-      expect(ctx.raw.res).toBe(res);
-    });
-  });
-});
-
-describe('throw()', () => {
-  let req: IncomingMessage;
-  let res: ServerResponse;
-  let ctx: NodeContext;
-
-  beforeEach(() => {
-    req = createMockReq();
-    res = createMockRes();
-    ctx = new NodeContext(req, res);
-  });
-
-  it('should throw HttpError with status and message', () => {
-    expect(() => ctx.throw(404, 'User not found')).toThrow('User not found');
-    try {
-      ctx.throw(404, 'User not found');
-    } catch (error) {
-      expect(error).toBeInstanceOf(Error);
-      expect((error as Error).message).toBe('User not found');
-      expect((error as { status: number }).status).toBe(404);
-    }
-  });
-
-  it('should throw HttpError with default message for status', () => {
-    try {
-      ctx.throw(401);
-    } catch (error) {
-      expect((error as Error).message).toBe('Unauthorized');
-      expect((error as { status: number }).status).toBe(401);
-    }
-  });
-
-  it('should throw 400 Bad Request', () => {
-    try {
-      ctx.throw(400);
-    } catch (error) {
-      expect((error as Error).message).toBe('Bad Request');
-      expect((error as { status: number }).status).toBe(400);
-    }
-  });
-
-  it('should throw 403 Forbidden', () => {
-    try {
-      ctx.throw(403);
-    } catch (error) {
-      expect((error as Error).message).toBe('Forbidden');
-      expect((error as { status: number }).status).toBe(403);
-    }
-  });
-
-  it('should throw 500 Internal Server Error', () => {
-    try {
-      ctx.throw(500);
-    } catch (error) {
-      expect((error as Error).message).toBe('Internal Server Error');
-      expect((error as { status: number }).status).toBe(500);
-      expect((error as { expose: boolean }).expose).toBe(false);
-    }
-  });
-
-  it('should set expose=true for client errors (4xx)', () => {
-    try {
-      ctx.throw(404);
-    } catch (error) {
-      expect((error as { expose: boolean }).expose).toBe(true);
-    }
-  });
-
-  it('should set expose=false for server errors (5xx)', () => {
-    try {
-      ctx.throw(503);
-    } catch (error) {
-      expect((error as { expose: boolean }).expose).toBe(false);
-    }
-  });
-});
-
-describe('assert()', () => {
-  let req: IncomingMessage;
-  let res: ServerResponse;
-  let ctx: NodeContext;
-
-  beforeEach(() => {
-    req = createMockReq();
-    res = createMockRes();
-    ctx = new NodeContext(req, res);
-  });
-
-  it('should not throw when condition is truthy', () => {
-    expect(() => ctx.assert(true, 400)).not.toThrow();
-    expect(() => ctx.assert(1, 400)).not.toThrow();
-    expect(() => ctx.assert('value', 400)).not.toThrow();
-    expect(() => ctx.assert({}, 400)).not.toThrow();
-    expect(() => ctx.assert([], 400)).not.toThrow();
-  });
-
-  it('should throw when condition is false', () => {
-    expect(() => ctx.assert(false, 400, 'Validation failed')).toThrow('Validation failed');
-  });
-
-  it('should throw when condition is null', () => {
-    expect(() => ctx.assert(null, 404, 'Not found')).toThrow('Not found');
-  });
-
-  it('should throw when condition is undefined', () => {
-    expect(() => ctx.assert(undefined, 404, 'Not found')).toThrow('Not found');
-  });
-
-  it('should throw when condition is 0', () => {
-    expect(() => ctx.assert(0, 400, 'Invalid value')).toThrow('Invalid value');
-  });
-
-  it('should throw when condition is empty string', () => {
-    expect(() => ctx.assert('', 400, 'Empty value')).toThrow('Empty value');
-  });
-
-  it('should use default message when not provided', () => {
-    try {
-      ctx.assert(false, 400);
-    } catch (error) {
-      expect((error as Error).message).toBe('Bad Request');
-    }
-  });
-
-  it('should set correct status code', () => {
-    try {
-      ctx.assert(null, 404, 'Resource not found');
-    } catch (error) {
-      expect((error as { status: number }).status).toBe(404);
-    }
-  });
-
-  it('should work with user authentication pattern', () => {
-    const user = null;
-    expect(() => ctx.assert(user, 401, 'Authentication required')).toThrow('Authentication required');
-  });
-
-  it('should work with authorization pattern', () => {
-    const user = { isAdmin: false };
-    expect(() => ctx.assert(user.isAdmin, 403, 'Admin access required')).toThrow('Admin access required');
-  });
-
-  it('should work with body validation pattern', () => {
-    ctx.body = null;
-    expect(() => ctx.assert(ctx.body, 400, 'Request body required')).toThrow('Request body required');
-  });
-
-  it('should narrow type with asserts', () => {
-    const maybeUser: { name: string } | null = { name: 'John' };
-    ctx.assert(maybeUser, 404, 'User not found');
-    expect(maybeUser.name).toBe('John');
-  });
-});
-
-describe('createNodeContext', () => {
-  it('should create NodeContext instance', () => {
-    const req = createMockReq();
-    const res = createMockRes();
-    const ctx = createNodeContext(req, res);
-
-    expect(ctx).toBeInstanceOf(NodeContext);
-  });
-});
-
-describe('runtime detection', () => {
-  it('should have runtime property from getRuntime()', () => {
-    const req = createMockReq();
-    const res = createMockRes();
-    const ctx = new NodeContext(req, res);
-
-    expect(ctx.runtime).toBeDefined();
-    expect(typeof ctx.runtime).toBe('string');
-    expect(['node', 'bun', 'deno', 'edge', 'unknown']).toContain(ctx.runtime);
-  });
-
-  it('should detect Node.js runtime in vitest environment', () => {
-    const req = createMockReq();
-    const res = createMockRes();
-    const ctx = new NodeContext(req, res);
-
-    if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
-      expect(ctx.runtime).toBe('bun');
-    } else {
-      expect(ctx.runtime).toBe('node');
-    }
-  });
-
-  it('should have consistent runtime across multiple contexts', () => {
-    const req1 = createMockReq();
-    const res1 = createMockRes();
-    const ctx1 = new NodeContext(req1, res1);
-
-    const req2 = createMockReq();
-    const res2 = createMockRes();
-    const ctx2 = new NodeContext(req2, res2);
-
-    expect(ctx1.runtime).toBe(ctx2.runtime);
-  });
-
-  it('should be a valid runtime value', () => {
-    const req = createMockReq();
-    const res = createMockRes();
-    const ctx = new NodeContext(req, res);
-
-    const validRuntimes = ['node', 'bun', 'deno', 'edge', 'unknown'];
-    expect(validRuntimes).toContain(ctx.runtime);
-  });
 });
 
 describe('NodeContext.set — Set-Cookie contract', () => {

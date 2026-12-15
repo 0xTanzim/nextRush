@@ -32,7 +32,7 @@ function createMockCtx(method: string, path: string, headersMap: Record<string, 
 }
 
 describe('Adversarial overhaul — CSRF double generateToken, cookie injection & exclude traversal (AO-06)', () => {
-  it('AO-06a: double generateToken() in one request returns the same token written to Set-Cookie', async () => {
+  it('AO-06a: concurrent and sequential generateToken() in one request return the same token written to Set-Cookie', async () => {
     const mw = csrf({
       secret: SECRET,
       sessionBinding: 'none',
@@ -42,10 +42,15 @@ describe('Adversarial overhaul — CSRF double generateToken, cookie injection &
 
     await mw(ctx, async () => {
       const csrfApi = ctx.state.csrf as { generateToken: () => Promise<string>; cookieToken?: string };
-      const t1 = await csrfApi.generateToken();
-      const t2 = await csrfApi.generateToken();
+      const [t1, t2, t3] = await Promise.all([
+        csrfApi.generateToken(),
+        csrfApi.generateToken(),
+        csrfApi.generateToken(),
+      ]);
       expect(t2).toBe(t1);
+      expect(t3).toBe(t1);
       expect(csrfApi.cookieToken).toBe(t1);
+      expect(await csrfApi.generateToken()).toBe(t1);
     });
 
     const setCookies = responseHeaders['set-cookie'] ?? [];

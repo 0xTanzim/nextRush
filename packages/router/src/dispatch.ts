@@ -61,7 +61,9 @@ function dispatchSlowCanonical(
 
   const method = ctx.method;
   const staticKey =
-    cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
+    !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
+      ? cPath.slice(0, -1)
+      : cPath;
   const staticEntry = lookupStaticEntry(matchState, method, staticKey);
   if (staticEntry !== undefined) {
     ctx.params = EMPTY_PARAMS;

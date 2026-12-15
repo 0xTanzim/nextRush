@@ -30,9 +30,7 @@ describe('Node Modules Loader Resolution', () => {
 
       expect(result).toMatch(/file:\/\/\/C:/);
 
-      expect(() => {
-        new URL(result);
-      }).not.toThrow();
+      expect(result).toBe('file:///C:/Users/u/pkg/dist/loaders/swc-loader.mjs');
     });
 
     it('should produce identical results for identical paths across platforms', () => {
@@ -48,12 +46,8 @@ describe('Node Modules Loader Resolution', () => {
       expect(posixResult).toContain('/dist/loaders/swc-loader.mjs');
       expect(windowsResult).toContain('/dist/loaders/swc-loader.mjs');
 
-      expect(() => {
-        new URL(posixResult);
-      }).not.toThrow();
-      expect(() => {
-        new URL(windowsResult);
-      }).not.toThrow();
+      expect(posixResult).toBe('file:///home/user/nextrush/dist/loaders/swc-loader.mjs');
+      expect(windowsResult).toBe('file:///C:/Users/user/nextrush/dist/loaders/swc-loader.mjs');
 
       expect(windowsResult).toMatch(/file:\/\/\/C:/);
     });
@@ -62,9 +56,7 @@ describe('Node Modules Loader Resolution', () => {
       const windowsDist = 'file:///C:/Users/nextrush/dist/runtime/node-modules.js';
       const result = resolveLoaderFromUrl(windowsDist);
 
-      expect(() => {
-        new URL(result);
-      }).not.toThrow();
+      expect(result).toBe('file:///C:/Users/nextrush/dist/loaders/swc-loader.mjs');
 
       const parsed = new URL(result);
       expect(parsed.protocol).toBe('file:');
@@ -79,9 +71,7 @@ describe('Node Modules Loader Resolution', () => {
       expect(result).toContain('/dist/loaders/swc-loader.mjs');
       expect(result).not.toMatch(/\/pkg\/loaders\/swc-loader\.mjs$/);
 
-      expect(() => {
-        new URL(result);
-      }).not.toThrow();
+      expect(result).toBe('file:///home/u/pkg/dist/loaders/swc-loader.mjs');
     });
 
     it('should resolve to the same absolute loader location regardless of calling-module depth under dist/', () => {

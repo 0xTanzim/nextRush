@@ -1,6 +1,7 @@
 import type { Container, Extension, ExtensionContext, Middleware, Router } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
+import { NOOP_LOGGER } from '../lifecycle';
 import { createMockContext } from './_shared/create-mock-context';
 
 function makeExtension(name: string, over: Partial<Extension> = {}): Extension {
@@ -363,17 +364,26 @@ describe('Application', () => {
       );
     });
 
-    it('should allow registration before ready()/start()', () => {
-      expect(() => app.use(vi.fn() as Middleware)).not.toThrow();
-      expect(() => app.extend(makeExtension('early'))).not.toThrow();
+    it('should allow registration before ready()/start()', async () => {
+      const mw = vi.fn(async (_ctx: unknown, next: () => Promise<void>) => {
+        await next();
+      }) as unknown as Middleware;
+      let setupRan = false;
+      expect(app.use(mw)).toBe(app);
+      expect(
+        app.extend({
+          name: 'early',
+          setup: () => {
+            setupRan = true;
+          },
+        }),
+      ).toBe(app);
+      await app.ready();
+      expect(setupRan).toBe(true);
     });
   });
 
   describe('callback()', () => {
-    it('should return a function', () => {
-      expect(typeof app.callback()).toBe('function');
-    });
-
     it('should warn when extensions are registered but ready() was never called', async () => {
       const warnSpy = vi.fn();
       const loggedApp = createApp({
@@ -805,22 +815,19 @@ describe('Application', () => {
       const closePromise = app.close();
       const hook = vi.fn();
 
-      expect(() => {
-        app.onClose(hook);
-      }).not.toThrow();
+      expect(app.onClose(hook)).toBeUndefined();
       await closePromise;
+      expect(hook).not.toHaveBeenCalled();
     });
   });
 
   describe('Logger', () => {
     it('should use a silent no-op logger by default', () => {
-      expect(app.logger).toBeDefined();
-      expect(() => {
-        app.logger.info('x');
-        app.logger.warn('x');
-        app.logger.error('x');
-        app.logger.debug('x');
-      }).not.toThrow();
+      expect(app.logger).toBe(NOOP_LOGGER);
+      expect(app.logger.info('x')).toBeUndefined();
+      expect(app.logger.warn('x')).toBeUndefined();
+      expect(app.logger.error('x')).toBeUndefined();
+      expect(app.logger.debug('x')).toBeUndefined();
     });
 
     it('should accept a custom logger', () => {
@@ -832,6 +839,12 @@ describe('Application', () => {
   describe('setErrorHandler()', () => {
     it('should register and return this for chaining', () => {
       expect(app.setErrorHandler(vi.fn())).toBe(app);
+    });
+
+    it('should freeze setErrorHandler after ready()', async () => {
+      const frozen = createApp();
+      await frozen.ready();
+      expect(() => frozen.setErrorHandler(() => {})).toThrow(/frozen/);
     });
 
     it('should replace previous handler (setter semantics)', async () => {

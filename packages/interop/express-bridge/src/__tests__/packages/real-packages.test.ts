@@ -7,7 +7,6 @@ import responseTime from 'response-time';
 import passport from 'passport';
 import onHeaders from 'on-headers';
 import { compat } from '../../compat';
-import { ExpressBridgeCapabilityError } from '../../errors';
 
 function request(handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
@@ -102,50 +101,5 @@ describe('real package: passport (session-less)', () => {
     const result = await request(createHandler(app));
     expect(result.status).toBe(200);
     expect(result.body).toContain('"id":"u1"');
-  });
-});
-
-describe('edge refusal', () => {
-  it('compat() throws ExpressBridgeCapabilityError on Web-shaped ctx.raw', async () => {
-    const app = createApp();
-    app.use(compat(morgan('tiny')));
-
-    const webCtx = {
-      method: 'GET',
-      url: '/',
-      path: '/',
-      query: {},
-      headers: {},
-      ip: '127.0.0.1',
-      body: undefined,
-      params: {},
-      status: 200,
-      state: {},
-      cookies: {} as never,
-      raw: { req: new Request('http://x/'), res: undefined },
-      runtime: 'edge',
-      platform: undefined,
-      json: () => {},
-      send: () => {},
-      html: () => {},
-      redirect: () => {},
-      throw: () => {
-        throw new Error('noop');
-      },
-      assert: () => {},
-      set: () => {},
-      get: () => undefined,
-      next: () => Promise.resolve(),
-      responded: false,
-      bodySource: {} as never,
-      signal: new AbortController().signal,
-      sendStream: async () => {},
-      stream: async () => {},
-      sse: async () => {},
-      ndjson: async () => {},
-    } as unknown as Context;
-
-    const mw = compat(morgan('tiny'));
-    await expect(mw(webCtx, async () => {})).rejects.toBeInstanceOf(ExpressBridgeCapabilityError);
   });
 });

@@ -460,4 +460,10 @@ describe('F-05: jsonErrorResponse', () => {
     expect(res.status).toBe(504);
     expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
   });
+
+  it('throws a descriptive error for a 1xx fallback status', () => {
+    const builder = new WebResponseBuilder('GET');
+    expect(() => builder.getResponse(101)).toThrow(/informational|1xx/i);
+    expect(() => builder.getResponse(199)).toThrow(/informational|1xx/i);
+  });
 });

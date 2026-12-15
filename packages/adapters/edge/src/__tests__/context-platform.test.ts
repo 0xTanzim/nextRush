@@ -26,12 +26,4 @@ describe('EdgeContext ctx.platform', () => {
 
     expect(ctx.platform).toBe('lambda');
   });
-
-  it('accepts each serverless PlatformId explicitly', () => {
-    const gcf = new EdgeContext(createMockRequest(), undefined, false, undefined, true, 'gcf');
-    const azure = new EdgeContext(createMockRequest(), undefined, false, undefined, true, 'azure');
-
-    expect(gcf.platform).toBe('gcf');
-    expect(azure.platform).toBe('azure');
-  });
 });

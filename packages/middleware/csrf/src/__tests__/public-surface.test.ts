@@ -22,13 +22,26 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(typeof CSRF_FIELD).toBe('string');
-    expect(typeof CSRF_HEADER).toBe('string');
-    expect(typeof DEFAULT_COOKIE_NAME).toBe('string');
-    expect(Array.isArray(DEFAULT_IGNORED_METHODS)).toBe(true);
-    expect(typeof DEFAULT_TOKEN_SIZE).toBe('number');
-    expect(typeof ERRORS).toBe('object');
-    expect(typeof XSRF_HEADER).toBe('string');
+    expect(CSRF_FIELD).toBe('_csrf');
+    expect(CSRF_HEADER).toBe('x-csrf-token');
+    expect(DEFAULT_COOKIE_NAME).toBe('__Host-csrf');
+    expect(DEFAULT_IGNORED_METHODS).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY']);
+    expect(DEFAULT_TOKEN_SIZE).toBe(32);
+    expect(Object.keys(ERRORS).sort()).toEqual([
+      'CROSS_SITE',
+      'INVALID_MAX_AGE',
+      'INVALID_SESSION_BINDING',
+      'INVALID_TOKEN',
+      'MISSING_ALLOWED_ORIGINS',
+      'MISSING_COOKIE',
+      'MISSING_SECRET',
+      'MISSING_SESSION_DECISION',
+      'MISSING_TOKEN',
+      'ORIGIN_MISMATCH',
+      'SECRET_TOO_SHORT',
+      'TOKEN_MISMATCH',
+    ]);
+    expect(XSRF_HEADER).toBe('x-xsrf-token');
   });
 });
 

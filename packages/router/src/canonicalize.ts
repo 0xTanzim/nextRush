@@ -138,7 +138,12 @@ export function hasDotSegment(path: string): boolean {
     if (code === PERCENT && i + 2 < len) {
       const h1 = path.charCodeAt(i + 1) | 0x20;
       const h2 = path.charCodeAt(i + 2);
-      if ((h1 === 0x30 && h2 === 0x30) || (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31))) return true;
+      if (
+        (h1 === 0x30 && h2 === 0x30) ||
+        (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31)) ||
+        (h1 === 0x35 && (h2 === 0x63 || h2 === 0x43))
+      )
+        return true;
     }
     if (code !== SLASH) continue;
 

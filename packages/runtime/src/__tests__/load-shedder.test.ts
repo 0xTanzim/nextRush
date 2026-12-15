@@ -9,7 +9,7 @@ describe('createLoadShedder onShed callback', () => {
       bypassPaths: ['/livez', '/_nextrush/metrics'],
       onShed,
     });
-    expect(shedder).toBeDefined();
+    expect(shedder && Object.keys(shedder).sort()).toEqual(['sheds', 'stop']);
     try {
       expect(shedder?.sheds('/api/users')).toBe(false);
       expect(shedder?.sheds('/livez')).toBe(false);
@@ -26,7 +26,7 @@ describe('createLoadShedder onShed callback', () => {
       maxEventLoopDelayMs: -100,
       onShed,
     });
-    expect(shedder).toBeDefined();
+    expect(shedder && Object.keys(shedder).sort()).toEqual(['sheds', 'stop']);
     try {
       expect(shedder?.sheds('/api/orders?page=1')).toBe(true);
       expect(onShed).toHaveBeenCalledTimes(1);
@@ -46,7 +46,7 @@ describe('createLoadShedder onShed callback', () => {
       },
       1024
     );
-    expect(shedder).toBeDefined();
+    expect(shedder && Object.keys(shedder).sort()).toEqual(['sheds', 'stop']);
     try {
       expect(shedder?.sheds('/api/heavy')).toBe(true);
       expect(onShed).toHaveBeenCalledTimes(1);

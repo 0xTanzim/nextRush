@@ -80,16 +80,16 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(helmetApi.default).toBeDefined();
-    expect(Array.isArray(BOOLEAN_CSP_DIRECTIVES) || typeof BOOLEAN_CSP_DIRECTIVES === 'object').toBe(true);
+    expect(typeof helmetApi.default).toBe('function');
+    expect(Array.isArray(BOOLEAN_CSP_DIRECTIVES)).toBe(true);
     expect(typeof DEFAULT_CSP_DIRECTIVES).toBe('object');
     expect(typeof DEFAULT_HSTS_MAX_AGE).toBe('number');
     expect(typeof HEADERS).toBe('object');
     expect(typeof MIN_HSTS_PRELOAD_MAX_AGE).toBe('number');
     expect(typeof RECOMMENDED_HSTS_MAX_AGE).toBe('number');
     expect(typeof STRICT_CSP_DIRECTIVES).toBe('object');
-    expect(typeof UNSAFE_CSP_VALUES === 'object').toBe(true);
-    expect(typeof VALID_CSP_DIRECTIVES === 'object').toBe(true);
+    expect(Array.isArray(UNSAFE_CSP_VALUES)).toBe(true);
+    expect(Array.isArray(VALID_CSP_DIRECTIVES)).toBe(true);
   });
 });
 

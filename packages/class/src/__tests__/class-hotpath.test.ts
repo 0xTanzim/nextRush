@@ -1673,46 +1673,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.deepEqual(seen, ['real-boom', 'async:async-real-boom']);
   });
 
-  it('blocks prototype-chain keys across @Param, @Query, and @Body (H-5) and preserves SuppressedError on disposal failure (C-4)', () => {
-    @Controller('/sec-keys')
-    class SecKeysCtrl {
-      @Post('/:toString')
-      echo(
-        @Param('toString') pProto: unknown,
-        @Query('constructor') qCtor: unknown,
-        @Body('__proto__') bProto: unknown,
-        @Param('id') id: unknown,
-      ) {
-        return { pProto, qCtor, bProto, id };
-      }
-
-      @Get('/param-proto/:p')
-      singleParamProto(@Param('toString') val: unknown) {
-        return { val };
-      }
-    }
-
-    const mock = createMockApp();
-    registerControllers(mock.app, [SecKeysCtrl]);
-
-    const c1 = createMockCtx({
-      method: 'POST',
-      params: { id: '42' },
-      query: { q: '1' },
-      body: JSON.parse('{"__proto__":{"admin":true}}'),
-    });
-    mock.dispatch('POST', '/sec-keys/:toString', c1.ctx);
-    assert.deepEqual(c1.res.body, {
-      pProto: undefined,
-      qCtor: undefined,
-      bProto: undefined,
-      id: '42',
-    });
-
-    const c2 = createMockCtx({ params: { p: 'x' } });
-    mock.dispatch('GET', '/sec-keys/param-proto/:p', c2.ctx);
-    assert.deepEqual(c2.res.body, { val: undefined });
-
+  it('preserves SuppressedError on disposal failure (C-4)', () => {
     @Service({ scope: 'request' })
     class BrokenDisposable {
       onRequestEnd() {

@@ -8,10 +8,6 @@ function createStreamAbortedError(): Error {
   return err;
 }
 
-function toNodeError(err: unknown): Error {
-  return toError(err);
-}
-
 function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
   if (!res.writableNeedDrain && !res.destroyed) {
     return RESOLVED_PROMISE;
@@ -88,7 +84,7 @@ export function createNodeStreamSink(
         return;
       }
       if (!res.destroyed) {
-        res.destroy(toNodeError(err));
+        res.destroy(toError(err));
       }
     },
     drive(run: () => Promise<void>, onCancel: () => void): Promise<void> {

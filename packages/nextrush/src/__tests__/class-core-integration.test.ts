@@ -83,7 +83,7 @@ describe('nextrush/class real Application integration', () => {
 
     const routes = app.router?.getRoutes() ?? [];
     const listRoute = routes.find((r) => r.method === 'GET' && r.path === '/items');
-    expect(listRoute).toBeDefined();
+    expect(listRoute).toMatchObject({ method: 'GET', path: '/items' });
     expect(listRoute?.metadata?.summary).toBe('List items');
     expect(listRoute?.metadata?.tags).toEqual(['items']);
 

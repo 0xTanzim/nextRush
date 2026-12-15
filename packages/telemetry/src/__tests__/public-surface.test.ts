@@ -1,54 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import * as telemetryApi from '../index';
-import type {
-  ActiveSpan,
-  BaggagePolicy,
-  BoundedCounter,
-  BoundedGauge,
-  BoundedHistogram,
-  CardinalityGuardOptions,
-  CardinalityOptions,
-  CustomMetricOptions,
-  EndpointAuthOptions,
-  ExemplarRecord,
-  FetchLike,
-  FlushResult,
-  FormatPrometheusInput,
-  HdrSignificantDigits,
-  HdrSnapshot,
-  HistogramBankOptions,
-  HistogramSlotData,
-  LogCorrelation,
-  MetricLabels,
-  ParsedTraceparent,
-  PipelineStage,
-  PrometheusFormatOptions,
-  RedactionOptions,
-  ResponseTimeOptions,
-  RouteMetricSnapshot,
-  RouteTelemetryMeta,
-  SamplingOptions,
-  SanitizedSeries,
-  SelfTelemetrySnapshot,
-  ServerTimingOptions,
-  SpanExportRecord,
-  SpanOptions,
-  TelemetryErrorCode,
-  TelemetryInstance,
-  TelemetryObserver,
-  TelemetryOptions,
-  TelemetrySink,
-  TelemetrySnapshot,
-  TenantTier,
-  TimeGetter,
-  TraceContext,
-  TracedFetchOptions,
-  TransportOptions,
-} from '../index';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcRoot = join(here, '..');
@@ -184,53 +139,3 @@ describe('Public API surface (runtime exports)', () => {
   });
 });
 
-describe('Public API surface (type-only exports)', () => {
-  it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [
-      ActiveSpan,
-      BaggagePolicy,
-      BoundedCounter,
-      BoundedGauge,
-      BoundedHistogram,
-      CardinalityGuardOptions,
-      CardinalityOptions,
-      CustomMetricOptions,
-      EndpointAuthOptions,
-      ExemplarRecord,
-      FetchLike,
-      FlushResult,
-      FormatPrometheusInput,
-      HdrSignificantDigits,
-      HdrSnapshot,
-      HistogramBankOptions,
-      HistogramSlotData,
-      LogCorrelation,
-      MetricLabels,
-      ParsedTraceparent,
-      PipelineStage,
-      PrometheusFormatOptions,
-      RedactionOptions,
-      ResponseTimeOptions,
-      RouteMetricSnapshot,
-      RouteTelemetryMeta,
-      SamplingOptions,
-      SanitizedSeries,
-      SelfTelemetrySnapshot,
-      ServerTimingOptions,
-      SpanExportRecord,
-      SpanOptions,
-      TelemetryErrorCode,
-      TelemetryInstance,
-      TelemetryObserver,
-      TelemetryOptions,
-      TelemetrySink,
-      TelemetrySnapshot,
-      TenantTier,
-      TimeGetter,
-      TraceContext,
-      TracedFetchOptions,
-      TransportOptions,
-    ];
-    expectTypeOf<Surface>().not.toBeNever();
-  });
-});

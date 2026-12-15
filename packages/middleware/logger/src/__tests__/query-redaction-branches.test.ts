@@ -94,7 +94,7 @@ describe('correlation ids', () => {
     const { mw } = capturingLogger();
     const { ctx, headers } = makeCtx({});
     await mw(ctx, async () => undefined);
-    expect(headers.get('x-request-id')).toBeTruthy();
+    expect(headers.get('x-request-id')).toBe('01'.repeat(16));
   });
 });
 
@@ -143,9 +143,8 @@ describe('completion paths', () => {
     });
     const { ctx } = makeCtx({});
     await traceMw(ctx, async () => undefined);
-    expect(entries.some((e) => JSON.stringify(e).includes('trace') || JSON.stringify(e).includes('GET /x'))).toBe(
-      true,
-    );
+    expect(entries.at(-1)?.level).toBe('trace');
+    expect(entries.at(-1)?.message).toBe('GET /x');
     await mw(ctx, async () => undefined);
   });
 });

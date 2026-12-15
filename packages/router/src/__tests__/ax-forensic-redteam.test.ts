@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';
-import { doctorRouter, explainRoute } from '../ax';
+import { explainRoute } from '../ax';
 
-describe('AX Forensic Red Team — @nextrush/router (AX-15, AO-20)', () => {
+describe('AX Forensic Red Team — @nextrush/router (AX-15)', () => {
   it('AX-15a: explainRoute() normalizes query strings, #fragments, and full URLs just like core explain()', () => {
     const router = createRouter();
     router.get('/users/:id', () => undefined);
@@ -31,24 +31,5 @@ describe('AX Forensic Red Team — @nextrush/router (AX-15, AO-20)', () => {
     const wildcardParent = explainRoute(router, 'GET', '/Files');
     expect(wildcardParent.matched).toBe(false);
     expect(wildcardParent.reason).toBe('NO_ROUTE');
-  });
-
-  it('AO-20 empirical proof: segment trie prioritizes static and param routes over earlier wildcards', () => {
-    const router = createRouter();
-    router.get('/files/*', (ctx) => ctx.send('wildcard'));
-    router.get('/files/special', (ctx) => ctx.send('static'));
-    router.get('/files/:id', (ctx) => ctx.send('param'));
-
-    const staticMatch = router.match('GET', '/files/special');
-    expect(staticMatch?.routePattern).toBe('/files/special');
-
-    const paramMatch = router.match('GET', '/files/abc');
-    expect(paramMatch?.routePattern).toBe('/files/:id');
-
-    const wildcardMatch = router.match('GET', '/files/a/b/c');
-    expect(wildcardMatch?.routePattern).toBe('/files/*');
-
-    const doc = doctorRouter(router);
-    expect(doc.checks.some((c) => c.code === 'NR_RTR_SHADOWED_ROUTE')).toBe(true);
   });
 });

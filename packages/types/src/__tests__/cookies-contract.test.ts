@@ -1,4 +1,4 @@
-import { describe, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type {
   CookieCapability,
   CookieOptions,
@@ -10,43 +10,39 @@ import type {
 import type { Context } from '../context';
 
 describe('Cookie capability contract (type-level)', () => {
-  it('CookieCapability exposes get/set/delete/all/has plus signed', () => {
-    expectTypeOf<CookieCapability>().toHaveProperty('get');
-    expectTypeOf<CookieCapability>().toHaveProperty('set');
-    expectTypeOf<CookieCapability>().toHaveProperty('delete');
-    expectTypeOf<CookieCapability>().toHaveProperty('all');
-    expectTypeOf<CookieCapability>().toHaveProperty('has');
-    expectTypeOf<CookieCapability>().toHaveProperty('signed');
-  });
-
-  it('SignedCookieCapability exposes async get/set and sync delete', () => {
-    expectTypeOf<SignedCookieCapability>().toHaveProperty('get');
-    expectTypeOf<SignedCookieCapability>().toHaveProperty('set');
-    expectTypeOf<SignedCookieCapability>().toHaveProperty('delete');
-  });
-
-  it('Context.cookies is required and non-optional', () => {
-    type CookiesMember = Context['cookies'];
-    expectTypeOf<CookiesMember>().not.toBeNullable();
-    expectTypeOf<Context['cookies']>().toHaveProperty('get');
-    expectTypeOf<Context['cookies']>().toHaveProperty('set');
-    expectTypeOf<Context['cookies']>().toHaveProperty('signed');
-  });
-
-  it('Context.cookies is NOT part of ContextState (capability vs state)', () => {
-    expectTypeOf<Context['cookies']>().toHaveProperty('get');
-    expectTypeOf<Context['cookies']>().toHaveProperty('signed');
-  });
-
-  it('moved data contracts typecheck from @nextrush/types', () => {
-    expectTypeOf<CookieOptions>().toHaveProperty('httpOnly');
-    expectTypeOf<CookieOptions>().toHaveProperty('maxAge');
-    expectTypeOf<CookieOptions>().toHaveProperty('secure');
-    const sameSite: SameSiteValue = 'strict';
-    void sameSite;
-    const priority: CookiePriority = 'low';
-    void priority;
+  it('CookieCapability and SignedCookieCapability have exact signatures (signed get/set async, delete sync)', () => {
+    expectTypeOf<CookieCapability['get']>().toEqualTypeOf<(name: string) => string | undefined>();
+    expectTypeOf<CookieCapability['set']>().toEqualTypeOf<
+      (name: string, value: string, options?: CookieOptions) => void
+    >();
+    expectTypeOf<CookieCapability['delete']>().toEqualTypeOf<
+      (name: string, options?: Pick<CookieOptions, 'domain' | 'path'>) => void
+    >();
+    expectTypeOf<CookieCapability['all']>().toEqualTypeOf<() => ParsedCookies>();
+    expectTypeOf<CookieCapability['has']>().toEqualTypeOf<(name: string) => boolean>();
+    expectTypeOf<CookieCapability['signed']>().toEqualTypeOf<SignedCookieCapability>();
+    expectTypeOf<SignedCookieCapability['get']>().toEqualTypeOf<
+      (name: string) => Promise<string | undefined>
+    >();
+    expectTypeOf<SignedCookieCapability['set']>().toEqualTypeOf<
+      (name: string, value: string, options?: CookieOptions) => Promise<void>
+    >();
+    expectTypeOf<SignedCookieCapability['delete']>().toEqualTypeOf<
+      (name: string, options?: Pick<CookieOptions, 'domain' | 'path'>) => void
+    >();
+    expectTypeOf<CookieOptions['httpOnly']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<CookieOptions['maxAge']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<CookieOptions['expires']>().toEqualTypeOf<Date | number | undefined>();
+    expectTypeOf<CookieOptions['secure']>().toEqualTypeOf<boolean | 'auto' | undefined>();
+    expectTypeOf<CookieOptions['sameSite']>().toEqualTypeOf<SameSiteValue | undefined>();
+    expectTypeOf<CookieOptions['priority']>().toEqualTypeOf<CookiePriority | undefined>();
+    expectTypeOf<SameSiteValue>().toEqualTypeOf<'strict' | 'lax' | 'none' | boolean>();
+    expectTypeOf<CookiePriority>().toEqualTypeOf<'low' | 'medium' | 'high'>();
     const parsed: ParsedCookies = { a: '1' };
-    void parsed;
+    expect(parsed).toEqual({ a: '1' });
+
+    expectTypeOf<Context['cookies']>().toEqualTypeOf<CookieCapability>();
+    expectTypeOf<Context['cookies']>().not.toBeNullable();
+    expectTypeOf<Context['cookies']>().not.toBeUndefined();
   });
 });

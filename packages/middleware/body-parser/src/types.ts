@@ -1,5 +1,3 @@
-export type BodylessMethod = 'GET' | 'HEAD' | 'OPTIONS' | 'TRACE';
-
 export type BodyMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'QUERY';
 
 export type SupportedCharset =
@@ -307,12 +305,4 @@ export type BodyParserErrorCode =
   | 'UNSUPPORTED_CHARSET'
   | 'BODY_NOT_READ';
 
-export interface ReadBodyResult {
-  readonly buffer: Uint8Array;
-
-  readonly length: number;
-}
-
 export type ParsedUrlEncoded = Record<string, unknown>;
-
-export type ParsedJson = Record<string, unknown> | unknown[];

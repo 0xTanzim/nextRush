@@ -74,7 +74,7 @@ export interface CompiledRouteBuildEntry {
   readonly fullSlotExec: (ctx: Context) => Promise<void>;
 }
 
-export interface CompiledDispatchPlanInput {
+interface CompiledDispatchPlanInput {
   readonly entries: readonly CompiledRouteBuildEntry[];
   readonly matcher: CompiledMatcher | null;
   readonly stackModel: GlobalStackModel;

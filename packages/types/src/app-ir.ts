@@ -42,11 +42,13 @@ export const ROUTE_PATH_RESTORE_KEY: unique symbol = Symbol.for('nr.routePathRes
 
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
 
-export interface ParamConstraintIR {
-  readonly kind: ParamConstraintKind;
-  readonly raw: string;
-  readonly values?: readonly string[];
-}
+export type ParamConstraintIR =
+  | { readonly kind: 'enum'; readonly raw: string; readonly values: readonly string[] }
+  | {
+      readonly kind: Exclude<ParamConstraintKind, 'enum'>;
+      readonly raw: string;
+      readonly values?: undefined;
+    };
 
 export interface ParamDescriptorIR {
   readonly name: string;

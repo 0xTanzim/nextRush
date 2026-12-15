@@ -37,7 +37,7 @@ describe('Wave 1 — @nextrush/di AX & DIError nextrush.error.v1', () => {
       expect(json.status).toBe(500);
       expect(typeof json.fix).toBe('string');
       expect((json.fix ?? '').length).toBeGreaterThan(0);
-      expect(() => JSON.stringify(json)).not.toThrow();
+      expect(JSON.parse(JSON.stringify(json)) as unknown).toEqual(json);
     }
   });
 
@@ -48,8 +48,7 @@ describe('Wave 1 — @nextrush/di AX & DIError nextrush.error.v1', () => {
     });
 
     expect(formatToken(sym)).toBe('Symbol(tenant)');
-    expect(() => formatToken(nullProto)).not.toThrow();
-    expect(typeof formatToken(nullProto)).toBe('string');
+    expect(formatToken(nullProto)).toBe('[object Object]');
   });
 
   it('inspects uncompiled Container and CompiledContainer standalone and reports doctor diagnostics', () => {
@@ -84,7 +83,7 @@ describe('Wave 1 — @nextrush/di AX & DIError nextrush.error.v1', () => {
     expect(typeof inspectSymbolFn).toBe('function');
   });
 
-  it('reports circular and missing dependency diagnostics in doctorContainer without crashing', () => {
+  it('reports missing dependency diagnostics in doctorContainer without crashing', () => {
     class MissingDep {
       readonly kind = 'missing';
     }

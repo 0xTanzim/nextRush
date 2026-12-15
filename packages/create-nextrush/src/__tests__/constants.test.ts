@@ -23,10 +23,6 @@ describe('constants', () => {
     expect(NEXTRUSH_VERSION).toMatch(/^\d+\.\d+\.\d+/);
   });
 
-  it('has a non-empty version string', () => {
-    expect(NEXTRUSH_VERSION.length).toBeGreaterThan(0);
-  });
-
   it('exports all style options', () => {
     expect(STYLES).toContain('functional');
     expect(STYLES).toContain('class-based');

@@ -123,6 +123,26 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   cookie += `; SameSite=${normalizeSameSite(sameSite)}`;
 
   if (options.priority) {
+    if (typeof options.priority !== 'string') {
+      throw new SecurityError(
+        `Invalid cookie priority: expected a string, got ${typeof options.priority}.`,
+        'INVALID_PRIORITY'
+      );
+    }
+    let priorityUnsafe = false;
+    for (let i = 0; i < options.priority.length; i++) {
+      const c = options.priority.charCodeAt(i);
+      if (c <= 0x1f || c === 0x7f || c === 0x3b) {
+        priorityUnsafe = true;
+        break;
+      }
+    }
+    if (priorityUnsafe) {
+      throw new SecurityError(
+        `Invalid cookie priority: "${options.priority}". Priority must not contain control characters or semicolons.`,
+        'INVALID_PRIORITY'
+      );
+    }
     const priority =
       options.priority.charAt(0).toUpperCase() + options.priority.slice(1).toLowerCase();
     cookie += `; Priority=${priority}`;
@@ -151,6 +171,9 @@ function normalizeSameSite(sameSite: SameSiteValue): string {
   }
   if (sameSite === false) {
     return 'None';
+  }
+  if (typeof sameSite !== 'string') {
+    return 'Lax';
   }
   const lower = sameSite.toLowerCase();
   switch (lower) {

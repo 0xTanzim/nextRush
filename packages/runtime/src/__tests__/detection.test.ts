@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  capabilitiesFor,
+  detectEdgeRuntime,
   detectRuntime,
   getRuntime,
   getRuntimeCapabilities,
@@ -45,10 +47,7 @@ describe('Runtime Detection', () => {
 
   describe('getRuntimeVersion', () => {
     it('should return Node.js version string', () => {
-      const version = getRuntimeVersion();
-      expect(version).toBeDefined();
-      expect(typeof version).toBe('string');
-      expect(version).toMatch(/^\d+\.\d+\.\d+/);
+      expect(getRuntimeVersion()).toBe(process.versions.node);
     });
   });
 
@@ -56,14 +55,17 @@ describe('Runtime Detection', () => {
     it('should return capabilities object', () => {
       const caps = getRuntimeCapabilities();
 
-      expect(caps).toBeDefined();
-      expect(typeof caps.nodeStreams).toBe('boolean');
-      expect(typeof caps.webStreams).toBe('boolean');
-      expect(typeof caps.fileSystem).toBe('boolean');
-      expect(typeof caps.webSocket).toBe('boolean');
-      expect(typeof caps.fetch).toBe('boolean');
-      expect(typeof caps.cryptoSubtle).toBe('boolean');
-      expect(typeof caps.workers).toBe('boolean');
+      expect(caps).toEqual(capabilitiesFor('node'));
+      expect(caps.nodeStreams).toBe(true);
+      expect(caps.webStreams).toBe(true);
+      expect(caps.fileSystem).toBe(true);
+      expect(caps.webSocket).toBe(true);
+      expect(caps.fetch).toBe(true);
+      expect(caps.cryptoSubtle).toBe(true);
+      expect(caps.workers).toBe(true);
+      expect(caps.secureServing).toBe(true);
+      expect(caps.http2).toBe(true);
+      expect(caps.rawRequestTarget).toBe(true);
     });
 
     it('should return Node.js capabilities in test environment', () => {
@@ -78,20 +80,17 @@ describe('Runtime Detection', () => {
 
   describe('getRuntimeInfo', () => {
     it('should return complete runtime information', () => {
-      const info = getRuntimeInfo();
-
-      expect(info).toBeDefined();
-      expect(info.runtime).toBe('node');
-      expect(info.version).toBeDefined();
-      expect(info.capabilities).toBeDefined();
+      expect(getRuntimeInfo()).toEqual({
+        runtime: 'node',
+        version: process.versions.node,
+        capabilities: capabilitiesFor('node'),
+      });
     });
 
     it('should have consistent structure', () => {
       const info = getRuntimeInfo();
 
-      expect(Object.keys(info)).toContain('runtime');
-      expect(Object.keys(info)).toContain('version');
-      expect(Object.keys(info)).toContain('capabilities');
+      expect(Object.keys(info).sort()).toEqual(['capabilities', 'runtime', 'version']);
     });
   });
 
@@ -125,16 +124,6 @@ describe('Runtime Detection', () => {
     });
   });
 
-  describe('resetRuntimeCache', () => {
-    it('should reset cached runtime', () => {
-      const initial = getRuntime();
-
-      resetRuntimeCache();
-
-      const afterReset = getRuntime();
-      expect(afterReset).toBe(initial);
-    });
-  });
 });
 
 describe('Runtime Detection Edge Cases', () => {
@@ -150,19 +139,41 @@ describe('Runtime Detection Edge Cases', () => {
     expect(caps1.webStreams).toBe(caps2.webStreams);
   });
 
-  it('should return valid runtime type', () => {
-    const runtime = getRuntime();
-    const validRuntimes = [
-      'node',
-      'bun',
-      'deno',
-      'cloudflare-workers',
-      'vercel-edge',
-      'edge',
-      'unknown',
-    ];
+  it('detectEdgeRuntime defaults to generic edge with all platform flags off in a plain env', () => {
+    const info = detectEdgeRuntime();
+    expect(info.runtime).toBe('edge');
+    expect(info.isCloudflare).toBe(false);
+    expect(info.isVercel).toBe(false);
+    expect(info.isNetlify).toBe(false);
+    expect(info.isGenericEdge).toBe(true);
+  });
 
-    expect(validRuntimes).toContain(runtime);
+  it('classifies Cloudflare Workers before Node even when nodejs_compat populates process.versions.node', () => {
+    const origNav = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { userAgent: 'Cloudflare-Workers' },
+      configurable: true,
+    });
+    try {
+      expect(detectRuntime()).toBe('cloudflare-workers');
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
+    }
+  });
+
+  it('classifies Vercel Edge before Node even when VERCEL_REGION and process.versions.node both exist', () => {
+    const prevRegion = process.env.VERCEL_REGION;
+    const prevEdgeRuntime = (globalThis as Record<string, unknown>).EdgeRuntime;
+    process.env.VERCEL_REGION = 'iad1';
+    (globalThis as Record<string, unknown>).EdgeRuntime = 'vercel';
+    try {
+      expect(detectRuntime()).toBe('vercel-edge');
+    } finally {
+      if (prevRegion === undefined) delete process.env.VERCEL_REGION;
+      else process.env.VERCEL_REGION = prevRegion;
+      if (prevEdgeRuntime === undefined) delete (globalThis as Record<string, unknown>).EdgeRuntime;
+      else (globalThis as Record<string, unknown>).EdgeRuntime = prevEdgeRuntime;
+    }
   });
 });
 

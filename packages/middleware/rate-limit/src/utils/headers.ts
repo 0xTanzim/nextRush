@@ -1,18 +1,8 @@
 import { hdrBit, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { LEGACY_HEADERS, STANDARD_HEADERS } from '../constants';
 import type { RateLimitInfo } from '../types';
 
-export const STANDARD_HEADERS = {
-  LIMIT: 'RateLimit-Limit',
-  REMAINING: 'RateLimit-Remaining',
-  RESET: 'RateLimit-Reset',
-  POLICY: 'RateLimit-Policy',
-} as const;
-
-export const LEGACY_HEADERS = {
-  LIMIT: 'X-RateLimit-Limit',
-  REMAINING: 'X-RateLimit-Remaining',
-  RESET: 'X-RateLimit-Reset',
-} as const;
+export { LEGACY_HEADERS, STANDARD_HEADERS };
 
 const INT_STR_CACHE: readonly string[] = Array.from({ length: 4096 }, (_, i) => String(i));
 
@@ -45,7 +35,6 @@ export type RateLimitHeaderWriter = (
   allowed: boolean
 ) => void;
 
-/** @internal Precompiled string-only header writer avoiding Number->String fallback in Context.set(). */
 export function createRateLimitHeaderWriter(options: {
   standardHeaders: boolean;
   legacyHeaders: boolean;

@@ -101,8 +101,14 @@ export function matchNodeIndexedPooled(
   decode: boolean,
   foldSegments: boolean,
   pool?: WalkPool,
-  segCount = -1
+  segCount = -1,
+  strictTrailing = false
 ): HandlerEntry | null {
+  const pathTrailing = path.length > 1 && path.charCodeAt(path.length - 1) === 0x2f;
+  const trailingMismatch = (entry: HandlerEntry): boolean =>
+    strictTrailing &&
+    entry.isWildcard !== true &&
+    pathTrailing !== (entry.routePattern.length > 1 && entry.routePattern.endsWith('/'));
   const allowGrow = pool === undefined;
   const frames = pool !== undefined ? pool.frames : [makeFrame(root, startPos)];
   const first = frames[0];
@@ -150,7 +156,7 @@ export function matchNodeIndexedPooled(
         }
         if (seg === '') {
           const handler = getMethodEntry(node, method);
-          if (handler !== undefined) {
+          if (handler !== undefined && !trailingMismatch(handler)) {
             if (!collectBest) return handler;
             recordMatch(handler);
           }

@@ -162,17 +162,6 @@ describe('M0.1 + BIT-02: HistogramBank exact clz32 bucketing & SoA exemplars', (
 });
 
 describe('A2 + BIT-04 + BIT-10: W3C codec LUT, CSPRNG pool, CTL/CRLF & fail-closed baggage', () => {
-  it('generates valid lowercase non-zero hex IDs for 16B and 8B', () => {
-    for (let i = 0; i < 300; i++) {
-      const tid = randomHexBytes(16);
-      const sid = randomHexBytes(8);
-      expect(tid).toMatch(/^[0-9a-f]{32}$/);
-      expect(sid).toMatch(/^[0-9a-f]{16}$/);
-      expect(tid).not.toBe('0'.repeat(32));
-      expect(sid).not.toBe('0'.repeat(16));
-    }
-  });
-
   it('parses traceparent with and without whitespace and rejects invalid hex', () => {
     const valid = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
     expect(parseTraceparent(valid)?.traceId).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
@@ -206,7 +195,7 @@ describe('A2 + BIT-04 + BIT-10: W3C codec LUT, CSPRNG pool, CTL/CRLF & fail-clos
     expect(() => validateBaggagePolicy({ acceptInbound: true }, 'test')).toThrowError(
       TelemetryConfigError,
     );
-    expect(() => validateBaggagePolicy({ acceptInbound: true, allowKeys: ['tenant'] }, 'development')).not.toThrow();
+    expect(validateBaggagePolicy({ acceptInbound: true, allowKeys: ['tenant'] }, 'development')).toBeUndefined();
   });
 });
 
@@ -286,7 +275,7 @@ describe('A7 + B3 + ERR-02/03: toError, unwrapErrorChain, monomorphic buildSpanR
 
     const e3 = toError(badToString);
     expect(e3).toBeInstanceOf(Error);
-    expect(describeThrown(badToString).message).toBeTruthy();
+    expect(describeThrown(badToString).message).toBe('[object Object]');
   });
 
   it('unwraps SuppressedError, AggregateError, and .cause bounded to depth <= 5 with cycle detection', () => {

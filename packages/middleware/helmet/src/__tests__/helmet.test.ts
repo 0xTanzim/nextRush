@@ -88,7 +88,9 @@ describe('helmet middleware', () => {
 
     it('should work without next function', async () => {
       const middleware = helmet();
-      await expect(middleware(ctx)).resolves.not.toThrow();
+      await middleware(ctx);
+      expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
+      expect(ctx.headers.get('X-Content-Type-Options')).toBe('nosniff');
     });
   });
 
@@ -627,14 +629,6 @@ describe('edge cases', () => {
     next = vi.fn().mockResolvedValue(undefined);
   });
 
-  it('should handle empty options object', async () => {
-    const middleware = helmet({});
-    await middleware(ctx, next);
-
-    expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
-    expect(ctx.headers.has('Strict-Transport-Security')).toBe(true);
-  });
-
   it('should handle all options disabled', async () => {
     const middleware = helmet({
       contentSecurityPolicy: false,
@@ -1122,8 +1116,8 @@ describe('buildCspWithNonce', () => {
       },
     });
 
-    expect(result.nonce).toBeDefined();
-    expect(result.nonce!.length).toBeGreaterThanOrEqual(16);
+    expect(result.nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+    expect(result.nonce!.length).toBe(24);
   });
 
   it('should use custom nonce provider', () => {

@@ -90,6 +90,27 @@ app.use(async (ctx) => {
     ctx.json({ echo: JSON.parse(raw) });
     return;
   }
+  if (ctx.path === '/dup') {
+    ctx.json({ value: ctx.get('x-dup'), upper: ctx.get('X-DUP') });
+    return;
+  }
+  if (ctx.path === '/q-echo') {
+    ctx.json({
+      a: ctx.query.a,
+      flag: ctx.query.flag,
+      plus: ctx.query.plus,
+      keys: Object.keys(ctx.query).sort(),
+    });
+    return;
+  }
+  if (ctx.path === '/stream-echo') {
+    await ctx.stream(async (writer) => {
+      await writer.write('alpha-');
+      await writer.write('beta-');
+      await writer.write('gamma');
+    });
+    return;
+  }
   if (ctx.path === '/boom') {
     ctx.throw(404, 'nope');
     return;

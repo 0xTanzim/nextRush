@@ -63,6 +63,6 @@ describe('Wave 4 property fuzz — mixed routes, wildcards & %XX dot smuggling',
     } as unknown as Context;
     await mw(okCtx, async () => {});
     expect(okCtx.status).toBe(200);
-    expect(fileParam).toBeDefined();
+    expect(fileParam).toBe('a/b/report 1.pdf');
   });
 });

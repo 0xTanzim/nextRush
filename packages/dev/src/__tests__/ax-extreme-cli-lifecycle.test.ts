@@ -346,7 +346,7 @@ export default app;
       };
       expect(parsed.ok).toBe(true);
       const itemsDiff = parsed.data?.responseDiffs?.find((d) => d.path === '/items');
-      expect(itemsDiff).toBeDefined();
+      expect(itemsDiff).toMatchObject({ path: '/items' });
       expect(itemsDiff?.bodyChanged).toBe(false);
       expect((itemsDiff?.nonDeterministicFields.length ?? 0)).toBeGreaterThanOrEqual(2);
     }, 30_000);
@@ -489,7 +489,17 @@ export default app;
       ];
       for (const raw of jsonlPayloads) {
         const res = parseBatchStepsInput(raw);
-        expect(res).toBeDefined();
+        if (Array.isArray(res)) {
+          for (const step of res) {
+            expect(typeof step.path).toBe('string');
+            expect((step.path as string).length).toBeGreaterThan(0);
+          }
+        } else {
+          const envelope = res as Exclude<typeof res, readonly Record<string, unknown>[]>;
+          expect(envelope.schema).toBe('nextrush.error.v1');
+          expect(envelope.code).toMatch(/^NR_/);
+          expect(typeof envelope.status).toBe('number');
+        }
       }
     });
   });

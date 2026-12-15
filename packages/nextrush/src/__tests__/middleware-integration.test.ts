@@ -13,11 +13,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 
-import { bodyParser, json, raw, text, urlencoded } from '@nextrush/body-parser';
-import { compression, deflate, gzip } from '@nextrush/compression';
-import { cors, devCors, strictCors } from '@nextrush/cors';
+import { json } from '@nextrush/body-parser';
+import { cors, strictCors } from '@nextrush/cors';
 import { errorHandler, notFoundHandler } from '@nextrush/errors';
-import { devHelmet, helmet, strictHelmet } from '@nextrush/helmet';
+import { helmet } from '@nextrush/helmet';
 
 interface MockContextOptions {
   method?: string;
@@ -219,52 +218,14 @@ describe('Body Parser Middleware Integration', () => {
         headers: {
           'content-type': 'application/json',
         },
-        body: { name: 'Alice', email: 'alice@example.com' },
         bodyText: '{"name":"Alice","email":"alice@example.com"}',
       });
 
       const jsonMiddleware = json();
       await jsonMiddleware(ctx as Parameters<typeof jsonMiddleware>[0], async () => {});
 
-      expect(ctx.bodySource.text).toBeDefined();
-    });
-
-    it('should respect limit option', async () => {
-      const smallLimitParser = json({ limit: '100b' });
-
-      expect(typeof smallLimitParser).toBe('function');
-    });
-  });
-
-  describe('URL Encoded Parser', () => {
-    it('should parse URL encoded body', async () => {
-      const parser = urlencoded();
-      expect(typeof parser).toBe('function');
-    });
-
-    it('should handle nested objects with extended option', async () => {
-      const parser = urlencoded({ extended: true, depth: 5 });
-      expect(typeof parser).toBe('function');
-    });
-  });
-
-  describe('Combined Body Parser', () => {
-    it('should handle multiple content types', async () => {
-      const parser = bodyParser();
-
-      expect(typeof parser).toBe('function');
-    });
-  });
-
-  describe('Text and Raw Parsers', () => {
-    it('should parse text bodies', async () => {
-      const textParser = text();
-      expect(typeof textParser).toBe('function');
-    });
-
-    it('should parse raw binary bodies', async () => {
-      const rawParser = raw();
-      expect(typeof rawParser).toBe('function');
+      expect(ctx.bodySource.buffer).toHaveBeenCalled();
+      expect(ctx.body).toEqual({ name: 'Alice', email: 'alice@example.com' });
     });
   });
 });
@@ -305,7 +266,7 @@ describe('CORS Middleware Integration', () => {
 
       await corsMiddleware(ctx, async () => {});
 
-      expect(ctx.status).toBeDefined();
+      expect(ctx.status).toBe(204);
     });
 
     it('should reject invalid origins when strict', async () => {
@@ -324,17 +285,6 @@ describe('CORS Middleware Integration', () => {
     });
   });
 
-  describe('CORS Presets', () => {
-    it('devCors should be permissive', async () => {
-      const devCorsMiddleware = devCors();
-      expect(typeof devCorsMiddleware).toBe('function');
-    });
-
-    it('strictCors should be restrictive', async () => {
-      const strictCorsMiddleware = strictCors(['https://example.com']);
-      expect(typeof strictCorsMiddleware).toBe('function');
-    });
-  });
 });
 
 describe('Helmet Middleware Integration', () => {
@@ -353,69 +303,6 @@ describe('Helmet Middleware Integration', () => {
     });
   });
 
-  describe('Helmet Presets', () => {
-    it('devHelmet should be less restrictive', async () => {
-      const devHelmetMiddleware = devHelmet();
-      expect(typeof devHelmetMiddleware).toBe('function');
-    });
-
-    it('strictHelmet should be more restrictive', async () => {
-      const strictHelmetMiddleware = strictHelmet();
-      expect(typeof strictHelmetMiddleware).toBe('function');
-    });
-  });
-
-  describe('Custom CSP', () => {
-    it('should support custom Content-Security-Policy', async () => {
-      const helmetMiddleware = helmet({
-        contentSecurityPolicy: {
-          directives: {
-            'default-src': ["'self'"],
-            'script-src': ["'self'", "'unsafe-inline'"],
-          },
-        },
-      });
-
-      expect(typeof helmetMiddleware).toBe('function');
-    });
-  });
-});
-
-describe('Compression Middleware Integration', () => {
-  describe('Basic Compression', () => {
-    it('should create compression middleware', async () => {
-      const compressionMiddleware = compression();
-      expect(typeof compressionMiddleware).toBe('function');
-    });
-
-    it('should create gzip middleware', async () => {
-      const gzipMiddleware = gzip();
-      expect(typeof gzipMiddleware).toBe('function');
-    });
-
-    it('should create deflate middleware', async () => {
-      const deflateMiddleware = deflate();
-      expect(typeof deflateMiddleware).toBe('function');
-    });
-  });
-
-  describe('Compression Options', () => {
-    it('should respect threshold option', async () => {
-      const compressionMiddleware = compression({
-        threshold: 1024,
-      });
-
-      expect(typeof compressionMiddleware).toBe('function');
-    });
-
-    it('should respect level option', async () => {
-      const compressionMiddleware = compression({
-        level: 9,
-      });
-
-      expect(typeof compressionMiddleware).toBe('function');
-    });
-  });
 });
 
 describe('Error Handler Middleware Integration', () => {
@@ -456,11 +343,14 @@ describe('Error Handler Middleware Integration', () => {
         method: 'GET',
         path: '/nonexistent',
       });
+      ctx.status = 404;
 
       await handler(ctx, async () => {
       });
 
-      expect(typeof handler).toBe('function');
+      expect(ctx.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: 'NotFoundError', code: 'NOT_FOUND', status: 404 }),
+      );
     });
   });
 
@@ -588,7 +478,8 @@ describe('Full Middleware Stack Integration', () => {
         authenticated: true,
       })
     );
-    expect(ctx.state.duration).toBeDefined();
+    expect(typeof ctx.state.duration).toBe('number');
+    expect(ctx.state.duration as number).toBeGreaterThanOrEqual(0);
   });
 
   it('should handle errors and continue cleanup', async () => {

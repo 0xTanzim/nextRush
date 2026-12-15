@@ -19,190 +19,114 @@ describe('EventEmitter', () => {
     emitter = new EventEmitter<TestEvents>();
   });
 
-  describe('on() - Basic Subscription', () => {
-    it('should subscribe to events', async () => {
-      const handler = vi.fn();
-      emitter.on('user:created', handler);
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(handler).toHaveBeenCalledOnce();
-      expect(handler).toHaveBeenCalledWith({ id: '1', name: 'Alice' });
-    });
-
-    it('should support multiple handlers for same event', async () => {
-      const handler1 = vi.fn();
-      const handler2 = vi.fn();
-
+  describe('on() / once() / off() exact subscription behaviour', () => {
+    it('calls handlers in registration order with exact payloads; unsubscribe stops later emits', async () => {
+      const order: string[] = [];
+      const handler1 = vi.fn((data: { id: string }) => {
+        order.push(`h1:${data.id}`);
+      });
+      const handler2 = vi.fn((data: { id: string }) => {
+        order.push(`h2:${data.id}`);
+      });
       emitter.on('user:created', handler1);
-      emitter.on('user:created', handler2);
+      const unsubscribe2 = emitter.on('user:created', handler2);
 
       await emitter.emit('user:created', { id: '1', name: 'Alice' });
+      expect(order).toEqual(['h1:1', 'h2:1']);
+      expect(handler1.mock.calls).toEqual([[{ id: '1', name: 'Alice' }]]);
 
-      expect(handler1).toHaveBeenCalledOnce();
-      expect(handler2).toHaveBeenCalledOnce();
-    });
-
-    it('should call handlers in order of registration', async () => {
-      const order: number[] = [];
-
-      emitter.on('user:created', () => { order.push(1); });
-      emitter.on('user:created', () => { order.push(2); });
-      emitter.on('user:created', () => { order.push(3); });
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(order).toEqual([1, 2, 3]);
-    });
-
-    it('should return unsubscribe function', async () => {
-      const handler = vi.fn();
-      const unsubscribe = emitter.on('user:created', handler);
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-      expect(handler).toHaveBeenCalledOnce();
-
-      unsubscribe();
-
+      unsubscribe2();
       await emitter.emit('user:created', { id: '2', name: 'Bob' });
-      expect(handler).toHaveBeenCalledOnce();
+      expect(order).toEqual(['h1:1', 'h2:1', 'h1:2']);
+      expect(handler2).toHaveBeenCalledTimes(1);
     });
-  });
 
-  describe('once() - One-time Subscription', () => {
-    it('should only call handler once', async () => {
+    it('once fires exactly once with the first payload, is removed before execution, and pre-emit unsubscribe prevents it', async () => {
       const handler = vi.fn();
       emitter.once('user:created', handler);
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-      await emitter.emit('user:created', { id: '2', name: 'Bob' });
-
-      expect(handler).toHaveBeenCalledOnce();
-      expect(handler).toHaveBeenCalledWith({ id: '1', name: 'Alice' });
-    });
-
-    it('should return unsubscribe function that works before emit', async () => {
-      const handler = vi.fn();
-      const unsubscribe = emitter.once('user:created', handler);
-
-      unsubscribe();
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-      expect(handler).not.toHaveBeenCalled();
-    });
-
-    it('should remove once handler from listener count after emit', async () => {
-      emitter.once('user:created', vi.fn());
-
       expect(emitter.listenerCount('user:created')).toBe(1);
 
       await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
+      await emitter.emit('user:created', { id: '2', name: 'Bob' });
+      expect(handler.mock.calls).toEqual([[{ id: '1', name: 'Alice' }]]);
       expect(emitter.listenerCount('user:created')).toBe(0);
-    });
-  });
 
-  describe('off() - Unsubscription', () => {
-    it('should remove specific handler', async () => {
+      const prevented = vi.fn();
+      const unsubscribe = emitter.once('user:created', prevented);
+      unsubscribe();
+      await emitter.emit('user:created', { id: '3', name: 'Cara' });
+      expect(prevented).not.toHaveBeenCalled();
+    });
+
+    it('off removes only the named handler and is an exact no-op for absent handlers and events', async () => {
       const handler1 = vi.fn();
       const handler2 = vi.fn();
-
+      const absent = vi.fn();
       emitter.on('user:created', handler1);
       emitter.on('user:created', handler2);
+
+      emitter.off('user:created', absent);
+      emitter.off('user:deleted', absent);
+      expect(emitter.listenerCount('user:created')).toBe(2);
+
       emitter.off('user:created', handler1);
+      emitter.off('user:created', handler1);
+      expect(emitter.eventNames()).toEqual(['user:created']);
 
       await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
       expect(handler1).not.toHaveBeenCalled();
-      expect(handler2).toHaveBeenCalledOnce();
-    });
+      expect(handler2.mock.calls).toEqual([[{ id: '1', name: 'Alice' }]]);
 
-    it('should handle removing non-existent handler gracefully', () => {
-      const handler = vi.fn();
-      expect(() => emitter.off('user:created', handler)).not.toThrow();
-    });
-
-    it('should handle removing from non-existent event gracefully', () => {
-      const handler = vi.fn();
-      expect(() => emitter.off('user:created', handler)).not.toThrow();
-    });
-
-    it('should clean up empty handler sets', async () => {
-      const handler = vi.fn();
-      emitter.on('user:created', handler);
-      emitter.off('user:created', handler);
-
-      expect(emitter.eventNames()).not.toContain('user:created');
+      emitter.off('user:created', handler2);
+      expect([emitter.listenerCount(), emitter.eventNames()]).toEqual([0, []]);
     });
   });
 
   describe('emit() - Event Emission', () => {
-    it('should handle emitting with no handlers', async () => {
-      await expect(
-        emitter.emit('user:created', { id: '1', name: 'Alice' })
-      ).resolves.not.toThrow();
-    });
+    it('no-handler emit resolves undefined and async handlers all settle before resolution', async () => {
+      await expect(emitter.emit('user:created', { id: '1', name: 'Alice' })).resolves.toBeUndefined();
+      expect([emitter.listenerCount(), emitter.eventNames()]).toEqual([0, []]);
 
-    it('should support async handlers', async () => {
-      const results: number[] = [];
-
+      const order: string[] = [];
       emitter.on('user:created', async () => {
-        await new Promise((r) => setTimeout(r, 10));
-        results.push(1);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 15);
+        });
+        order.push('slow');
       });
       emitter.on('user:created', async () => {
-        results.push(2);
+        order.push('fast');
       });
-
       await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(results).toContain(1);
-      expect(results).toContain(2);
-    });
-
-    it('should wait for all handlers to complete', async () => {
-      let completed = false;
-
-      emitter.on('user:created', async () => {
-        await new Promise((r) => setTimeout(r, 20));
-        completed = true;
-      });
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(completed).toBe(true);
+      expect(order).toEqual(['fast', 'slow']);
     });
   });
 
   describe('Error Isolation', () => {
-    it('should isolate errors by default', async () => {
-      const successHandler = vi.fn();
-
-      emitter.on('user:created', () => {
-        throw new Error('Handler error');
-      });
-      emitter.on('user:created', successHandler);
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(successHandler).toHaveBeenCalledOnce();
-    });
-
     it('should call onError callback for isolated errors', async () => {
       const onError = vi.fn();
       const errorEmitter = new EventEmitter<TestEvents>({ onError });
+      const order: string[] = [];
+      const successHandler = vi.fn(() => {
+        order.push('success');
+      });
 
       errorEmitter.on('user:created', () => {
+        order.push('thrower');
         throw new Error('Test error');
       });
+      errorEmitter.on('user:created', successHandler);
 
       await errorEmitter.emit('user:created', { id: '1', name: 'Alice' });
 
-      expect(onError).toHaveBeenCalledOnce();
-      expect(onError).toHaveBeenCalledWith(
-        expect.any(Error),
-        'user:created'
-      );
+      expect(order).toEqual(['thrower', 'success']);
+      expect(successHandler).toHaveBeenCalledTimes(1);
+      expect(successHandler).toHaveBeenCalledWith({ id: '1', name: 'Alice' });
+      expect(onError).toHaveBeenCalledTimes(1);
+      const [error, eventName] = onError.mock.calls[0]!;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe('Test error');
+      expect(eventName).toBe('user:created');
     });
 
     it('should throw AggregateError when errorIsolation is false', async () => {
@@ -224,19 +148,28 @@ describe('EventEmitter', () => {
     });
 
     it('should handle errors in onError callback', async () => {
-      const errorEmitter = new EventEmitter<TestEvents>({
-        onError: () => {
-          throw new Error('Error in error handler');
-        },
+      const onError = vi.fn(() => {
+        throw new Error('Error in error handler');
       });
+      const errorEmitter = new EventEmitter<TestEvents>({ onError });
+      const afterHandler = vi.fn();
 
       errorEmitter.on('user:created', () => {
         throw new Error('Original error');
       });
+      errorEmitter.on('user:created', afterHandler);
 
       await expect(
         errorEmitter.emit('user:created', { id: '1', name: 'Alice' })
-      ).resolves.not.toThrow();
+      ).resolves.toBeUndefined();
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      const [error, eventName] = onError.mock.calls[0]!;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe('Original error');
+      expect(eventName).toBe('user:created');
+      expect(afterHandler).toHaveBeenCalledTimes(1);
+      expect(afterHandler).toHaveBeenCalledWith({ id: '1', name: 'Alice' });
     });
   });
 
@@ -268,81 +201,51 @@ describe('EventEmitter', () => {
       await emitter.emit('order:placed', { orderId: '1', total: 100 });
 
       expect(userHandler).toHaveBeenCalledTimes(2);
-    });
-
-    it('should pass event name and data to pattern handlers', async () => {
-      const handler = vi.fn();
-      emitter.on('user:*' as string, handler);
-
-      await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-      expect(handler).toHaveBeenCalledWith({
+      expect(userHandler).toHaveBeenNthCalledWith(1, {
         event: 'user:created',
         data: { id: '1', name: 'Alice' },
       });
+      expect(userHandler).toHaveBeenNthCalledWith(2, {
+        event: 'user:deleted',
+        data: { id: '1' },
+      });
     });
+
   });
 
-  describe('listenerCount()', () => {
-    it('should return 0 for no listeners', () => {
-      expect(emitter.listenerCount('user:created')).toBe(0);
-    });
+  describe('listenerCount() / clear() / eventNames() / hasListeners() exact state', () => {
+    it('tracks exact counts, names, and membership through clear operations', () => {
+      const emitter = createEvents<TestEvents>();
+      expect([
+        emitter.listenerCount(),
+        emitter.listenerCount('user:created'),
+        emitter.eventNames(),
+        emitter.hasListeners(),
+        emitter.hasListeners('user:created'),
+      ]).toEqual([0, 0, [], false, false]);
 
-    it('should return correct count for specific event', () => {
       emitter.on('user:created', vi.fn());
       emitter.on('user:created', vi.fn());
       emitter.on('user:deleted', vi.fn());
-
-      expect(emitter.listenerCount('user:created')).toBe(2);
-      expect(emitter.listenerCount('user:deleted')).toBe(1);
-    });
-
-    it('should return total count when no event specified', () => {
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:deleted', vi.fn());
-
-      expect(emitter.listenerCount()).toBe(3);
-    });
-  });
-
-  describe('clear()', () => {
-    it('should remove all listeners for specific event', () => {
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:deleted', vi.fn());
+      expect([
+        emitter.listenerCount(),
+        emitter.listenerCount('user:created'),
+        emitter.listenerCount('user:deleted'),
+        emitter.listenerCount('order:placed'),
+        emitter.eventNames(),
+      ]).toEqual([3, 2, 1, 0, ['user:created', 'user:deleted']]);
 
       emitter.clear('user:created');
-
-      expect(emitter.listenerCount('user:created')).toBe(0);
-      expect(emitter.listenerCount('user:deleted')).toBe(1);
-    });
-
-    it('should remove all listeners when no event specified', () => {
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:deleted', vi.fn());
-      emitter.on('order:placed', vi.fn());
+      expect([
+        emitter.listenerCount(),
+        emitter.listenerCount('user:created'),
+        emitter.eventNames(),
+        emitter.hasListeners('user:deleted'),
+        emitter.hasListeners('user:created'),
+      ]).toEqual([1, 0, ['user:deleted'], true, false]);
 
       emitter.clear();
-
-      expect(emitter.listenerCount()).toBe(0);
-    });
-  });
-
-  describe('eventNames()', () => {
-    it('should return empty array when no events', () => {
-      expect(emitter.eventNames()).toEqual([]);
-    });
-
-    it('should return all registered event names', () => {
-      emitter.on('user:created', vi.fn());
-      emitter.on('user:deleted', vi.fn());
-
-      const names = emitter.eventNames();
-
-      expect(names).toContain('user:created');
-      expect(names).toContain('user:deleted');
-      expect(names).toHaveLength(2);
+      expect([emitter.listenerCount(), emitter.eventNames(), emitter.hasListeners()]).toEqual([0, [], false]);
     });
   });
 
@@ -360,18 +263,6 @@ describe('EventEmitter', () => {
         expect.stringContaining('3 listeners')
       );
 
-      warnSpy.mockRestore();
-    });
-
-    it('should not warn when maxListeners is 0 (disabled)', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const unlimitedEmitter = new EventEmitter<TestEvents>({ maxListeners: 0 });
-
-      for (let i = 0; i < 100; i++) {
-        unlimitedEmitter.on('user:created', vi.fn());
-      }
-
-      expect(warnSpy).not.toHaveBeenCalled();
       warnSpy.mockRestore();
     });
   });
@@ -465,43 +356,38 @@ describe('Edge Cases', () => {
     expect(emitter.listenerCount()).toBe(0);
   });
 
-  it('should handle concurrent emits', async () => {
-    const emitter = createEvents<TestEvents>();
-    const results: string[] = [];
-
-    emitter.on('user:created', async (data) => {
-      await new Promise((r) => setTimeout(r, 10));
-      results.push(data.id);
-    });
-
-    await Promise.all([
-      emitter.emit('user:created', { id: '1', name: 'One' }),
-      emitter.emit('user:created', { id: '2', name: 'Two' }),
-      emitter.emit('user:created', { id: '3', name: 'Three' }),
-    ]);
-
-    expect(results).toHaveLength(3);
-    expect(results).toContain('1');
-    expect(results).toContain('2');
-    expect(results).toContain('3');
-  });
-
   it('should handle unsubscribe during emit', async () => {
     const emitter = createEvents<TestEvents>();
-    const handler1 = vi.fn();
-    const handler2 = vi.fn();
+    const order: string[] = [];
+    const handler1 = vi.fn((data: { id: string; name: string }) => {
+      order.push(`h1:${data.id}`);
+    });
+    const handler2 = vi.fn((data: { id: string; name: string }) => {
+      order.push(`h2:${data.id}`);
+    });
     let unsubscribe2: () => void;
 
-    emitter.on('user:created', () => {
-      handler1();
+    emitter.on('user:created', (data) => {
+      handler1(data);
       unsubscribe2();
     });
-    unsubscribe2 = emitter.on('user:created', handler2);
+    unsubscribe2 = emitter.on('user:created', (data) => {
+      handler2(data);
+    });
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    expect(handler1).toHaveBeenCalledOnce();
+    expect(order).toEqual(['h1:1', 'h2:1']);
+    expect(handler1).toHaveBeenCalledTimes(1);
+    expect(handler2).toHaveBeenCalledTimes(1);
+    expect(emitter.listenerCount('user:created')).toBe(1);
 
+    await emitter.emit('user:created', { id: '2', name: 'Bob' });
+
+    expect(order).toEqual(['h1:1', 'h2:1', 'h1:2']);
+    expect(handler1).toHaveBeenCalledTimes(2);
+    expect(handler2).toHaveBeenCalledTimes(1);
+    expect(emitter.listenerCount('user:created')).toBe(1);
   });
 
   it('should handle different data types', async () => {
@@ -546,188 +432,139 @@ describe('Edge Cases', () => {
 });
 
 describe('Event Name Validation', () => {
-  let emitter: EventEmitter<TestEvents>;
-
-  beforeEach(() => {
-    emitter = new EventEmitter<TestEvents>();
+  it('rejects invalid names with exact error types, codes, and messages, registering nothing', () => {
+    const emitter = new EventEmitter<TestEvents>();
+    const invalidName = { ctor: TypeError, code: 'EVENTS_INVALID_NAME', message: 'Event name must be a non-empty string' };
+    const cases = [
+      { name: '', ...invalidName },
+      { name: 123 as unknown as string, ...invalidName },
+      { name: null as unknown as string, ...invalidName },
+      { name: undefined as unknown as string, ...invalidName },
+      {
+        name: 'a'.repeat(MAX_EVENT_NAME_LENGTH + 1),
+        ctor: RangeError,
+        code: 'EVENTS_NAME_TOO_LONG',
+        message: `Event name exceeds maximum length of ${MAX_EVENT_NAME_LENGTH} characters`,
+      },
+    ];
+    for (const testCase of cases) {
+      let caught: unknown;
+      try {
+        emitter.on(testCase.name, vi.fn());
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(testCase.ctor);
+      expect((caught as Error & { code?: string }).code).toBe(testCase.code);
+      expect((caught as Error).message).toBe(testCase.message);
+      expect(emitter.listenerCount()).toBe(0);
+    }
   });
 
-  it('should reject empty event name', () => {
-    expect(() => emitter.on('' as string, vi.fn())).toThrow(TypeError);
-    expect(() => emitter.on('' as string, vi.fn())).toThrow('non-empty string');
-  });
-
-  it('should reject non-string event name', () => {
-    expect(() => emitter.on(123 as unknown as string, vi.fn())).toThrow(TypeError);
-    expect(() => emitter.on(null as unknown as string, vi.fn())).toThrow(TypeError);
-    expect(() => emitter.on(undefined as unknown as string, vi.fn())).toThrow(TypeError);
-  });
-
-  it('should reject event name exceeding max length', () => {
-    const longName = 'a'.repeat(MAX_EVENT_NAME_LENGTH + 1);
-    expect(() => emitter.on(longName, vi.fn())).toThrow(RangeError);
-    expect(() => emitter.on(longName, vi.fn())).toThrow(`${MAX_EVENT_NAME_LENGTH}`);
-  });
-
-  it('should accept event name at max length', () => {
-    const maxName = 'a'.repeat(MAX_EVENT_NAME_LENGTH);
-    expect(() => emitter.on(maxName, vi.fn())).not.toThrow();
-  });
-
-  it('should handle special characters in event names', async () => {
+  it('accepts max-length and special-character names as distinct exact events', async () => {
+    const emitter = new EventEmitter<TestEvents>();
     const handler = vi.fn();
-    emitter.on('user:created:v2' as string, handler);
-    emitter.on('user.created' as string, handler);
-    emitter.on('user-created' as string, handler);
-    emitter.on('user_created' as string, handler);
-
+    const maxName = 'a'.repeat(MAX_EVENT_NAME_LENGTH);
+    emitter.on(maxName, handler);
+    const specialNames = ['user:created:v2', 'user.created', 'user-created', 'user_created'];
+    for (const name of specialNames) {
+      emitter.on(name as string, handler);
+    }
+    expect(emitter.eventNames()).toEqual([maxName, ...specialNames]);
     await emitter.emit('user:created:v2' as string, { id: '1', name: 'test' });
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls).toEqual([[{ id: '1', name: 'test' }]]);
   });
 });
 
 describe('listeners() Method', () => {
-  it('should return empty array for non-existent event', () => {
+  it('returns exact handler copies and [] for absent events without exposing internals', () => {
     const emitter = createEvents<TestEvents>();
     expect(emitter.listeners('user:created')).toEqual([]);
-  });
 
-  it('should return array of handlers', () => {
-    const emitter = createEvents<TestEvents>();
     const handler1 = vi.fn();
     const handler2 = vi.fn();
-
     emitter.on('user:created', handler1);
     emitter.on('user:created', handler2);
 
     const listeners = emitter.listeners('user:created');
-    expect(listeners).toHaveLength(2);
-    expect(listeners).toContain(handler1);
-    expect(listeners).toContain(handler2);
-  });
-
-  it('should return a copy, not the internal array', () => {
-    const emitter = createEvents<TestEvents>();
-    const handler = vi.fn();
-    emitter.on('user:created', handler);
-
-    const listeners = emitter.listeners('user:created');
+    expect(listeners).toEqual([handler1, handler2]);
     listeners.pop();
-
-    expect(emitter.listenerCount('user:created')).toBe(1);
-  });
-});
-
-describe('hasListeners() Method', () => {
-  it('should return false when no listeners', () => {
-    const emitter = createEvents<TestEvents>();
-    expect(emitter.hasListeners()).toBe(false);
-    expect(emitter.hasListeners('user:created')).toBe(false);
-  });
-
-  it('should return true when listeners exist', () => {
-    const emitter = createEvents<TestEvents>();
-    emitter.on('user:created', vi.fn());
-
-    expect(emitter.hasListeners()).toBe(true);
-    expect(emitter.hasListeners('user:created')).toBe(true);
-    expect(emitter.hasListeners('user:deleted')).toBe(false);
+    expect(listeners).toEqual([handler1]);
+    expect(emitter.listenerCount('user:created')).toBe(2);
+    expect(emitter.listeners('user:created')).toEqual([handler1, handler2]);
   });
 });
 
 describe('setMaxListeners() / getMaxListeners()', () => {
-  it('should get default maxListeners', () => {
+  it('defaults to 10, sets exactly with chaining, and 0 disables warnings', () => {
     const emitter = createEvents<TestEvents>();
     expect(emitter.getMaxListeners()).toBe(10);
-  });
-
-  it('should set maxListeners', () => {
-    const emitter = createEvents<TestEvents>();
-    emitter.setMaxListeners(50);
+    expect(emitter.setMaxListeners(50)).toBe(emitter);
     expect(emitter.getMaxListeners()).toBe(50);
-  });
 
-  it('should return this for chaining', () => {
-    const emitter = createEvents<TestEvents>();
-    const result = emitter.setMaxListeners(20);
-    expect(result).toBe(emitter);
-  });
-
-  it('should allow 0 to disable warnings', () => {
-    const emitter = createEvents<TestEvents>();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-    emitter.setMaxListeners(0);
-    for (let i = 0; i < 100; i++) {
-      emitter.on('user:created', vi.fn());
+    try {
+      emitter.setMaxListeners(0);
+      for (let i = 0; i < 100; i++) {
+        emitter.on('user:created', vi.fn());
+      }
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(emitter.listenerCount('user:created')).toBe(100);
+    } finally {
+      warnSpy.mockRestore();
     }
-
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
-  it('should reject negative values', () => {
+  it('rejects negative and non-integer values with the exact RangeError code and message', () => {
     const emitter = createEvents<TestEvents>();
-    expect(() => emitter.setMaxListeners(-1)).toThrow(RangeError);
-  });
-
-  it('should reject non-integer values', () => {
-    const emitter = createEvents<TestEvents>();
-    expect(() => emitter.setMaxListeners(1.5)).toThrow(RangeError);
-    expect(() => emitter.setMaxListeners(NaN)).toThrow(RangeError);
+    for (const bad of [-1, 1.5, NaN]) {
+      let caught: unknown;
+      try {
+        emitter.setMaxListeners(bad);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(RangeError);
+      expect((caught as Error & { code?: string }).code).toBe('EVENTS_INVALID_MAX_LISTENERS');
+      expect((caught as Error).message).toBe('maxListeners must be a non-negative integer');
+    }
+    expect(emitter.getMaxListeners()).toBe(10);
   });
 });
 
 describe('prepend() / prependOnce()', () => {
-  it('should add handler at the front', async () => {
+  it('prepend puts the handler first and prependOnce fires exactly once at the front', async () => {
     const emitter = createEvents<TestEvents>();
     const order: number[] = [];
-
-    emitter.on('user:created', () => { order.push(1); });
-    emitter.on('user:created', () => { order.push(2); });
-    emitter.prepend('user:created', () => { order.push(0); });
-
+    emitter.on('user:created', () => {
+      order.push(1);
+    });
+    emitter.on('user:created', () => {
+      order.push(2);
+    });
+    emitter.prepend('user:created', () => {
+      order.push(0);
+    });
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
     expect(order).toEqual([0, 1, 2]);
-  });
 
-  it('prependOnce should only call once', async () => {
-    const emitter = createEvents<TestEvents>();
-    const handler = vi.fn();
-
-    emitter.prependOnce('user:created', handler);
-
-    await emitter.emit('user:created', { id: '1', name: 'Alice' });
-    await emitter.emit('user:created', { id: '2', name: 'Bob' });
-
-    expect(handler).toHaveBeenCalledOnce();
-  });
-
-  it('prependOnce should be at front', async () => {
-    const emitter = createEvents<TestEvents>();
-    const order: number[] = [];
-
-    emitter.on('user:created', () => { order.push(1); });
-    emitter.prependOnce('user:created', () => { order.push(0); });
-
-    await emitter.emit('user:created', { id: '1', name: 'Alice' });
-
-    expect(order).toEqual([0, 1]);
+    const onceEmitter = createEvents<TestEvents>();
+    const onceOrder: string[] = [];
+    onceEmitter.on('user:created', () => {
+      onceOrder.push('on');
+    });
+    const prependOnceHandler = vi.fn(() => {
+      onceOrder.push('prependOnce');
+    });
+    onceEmitter.prependOnce('user:created', prependOnceHandler);
+    await onceEmitter.emit('user:created', { id: '1', name: 'Alice' });
+    await onceEmitter.emit('user:created', { id: '2', name: 'Bob' });
+    expect(onceOrder).toEqual(['prependOnce', 'on', 'on']);
+    expect(prependOnceHandler.mock.calls).toEqual([[{ id: '1', name: 'Alice' }]]);
   });
 });
 
 describe('AggregateError with errorIsolation=false', () => {
-  it('should throw AggregateError when handlers fail', async () => {
-    const emitter = new EventEmitter<TestEvents>({ errorIsolation: false });
-
-    emitter.on('user:created', () => { throw new Error('Error 1'); });
-    emitter.on('user:created', () => { throw new Error('Error 2'); });
-
-    await expect(emitter.emit('user:created', { id: '1', name: 'Alice' }))
-      .rejects.toBeInstanceOf(AggregateError);
-  });
-
   it('should collect all errors in AggregateError', async () => {
     const emitter = new EventEmitter<TestEvents>({ errorIsolation: false });
 
@@ -740,63 +577,62 @@ describe('AggregateError with errorIsolation=false', () => {
       expect(e).toBeInstanceOf(AggregateError);
       const aggError = e as AggregateError;
       expect(aggError.errors).toHaveLength(2);
-      expect(aggError.message).toContain('2 handler(s) failed');
+      expect(aggError.message).toBe("2 handler(s) failed for event 'user:created'");
+      expect(aggError.errors.map((entry) => (entry as Error).message)).toEqual(['Error 1', 'Error 2']);
     }
   });
 
   it('should not throw if no errors', async () => {
     const emitter = new EventEmitter<TestEvents>({ errorIsolation: false });
+    const handler = vi.fn();
 
-    emitter.on('user:created', vi.fn());
+    emitter.on('user:created', handler);
 
     await expect(emitter.emit('user:created', { id: '1', name: 'Alice' }))
-      .resolves.not.toThrow();
+      .resolves.toBeUndefined();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith({ id: '1', name: 'Alice' });
   });
 });
 
 describe('Once Handler Race Condition Prevention', () => {
-  it('should only call once handler once even with concurrent emits', async () => {
-    const emitter = createEvents<TestEvents>();
-    const handler = vi.fn();
-
-    emitter.once('user:created', handler);
-
-    await Promise.all([
-      emitter.emit('user:created', { id: '1', name: 'One' }),
-      emitter.emit('user:created', { id: '2', name: 'Two' }),
-      emitter.emit('user:created', { id: '3', name: 'Three' }),
-    ]);
-
-    expect(handler).toHaveBeenCalledOnce();
-  });
-
-  it('should remove once handler immediately before execution', async () => {
+  it('concurrent emits fire a slow once handler exactly once with the first payload', async () => {
     const emitter = createEvents<TestEvents>();
     const calls: string[] = [];
-
-    emitter.once('user:created', async (data) => {
-      await new Promise(r => setTimeout(r, 50));
+    const handler = vi.fn(async (data: { id: string; name: string }) => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
       calls.push(data.id);
     });
+    emitter.once('user:created', handler);
 
-    const emit1 = emitter.emit('user:created', { id: '1', name: 'One' });
+    const first = emitter.emit('user:created', { id: '1', name: 'One' });
+    const rest = [
+      emitter.emit('user:created', { id: '2', name: 'Two' }),
+      emitter.emit('user:created', { id: '3', name: 'Three' }),
+    ];
+    await Promise.all([first, ...rest]);
 
-    const emit2 = emitter.emit('user:created', { id: '2', name: 'Two' });
-
-    await Promise.all([emit1, emit2]);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toBe('1');
+    expect(handler.mock.calls).toEqual([[{ id: '1', name: 'One' }]]);
+    expect(calls).toEqual(['1']);
+    expect(emitter.listenerCount('user:created')).toBe(0);
   });
 });
 
 describe('Property Name Validation', () => {
   it('should accept valid property names', () => {
-    expect(() => events({ propertyName: 'events' })).not.toThrow();
-    expect(() => events({ propertyName: 'myEvents' })).not.toThrow();
-    expect(() => events({ propertyName: '_events' })).not.toThrow();
-    expect(() => events({ propertyName: '$events' })).not.toThrow();
-    expect(() => events({ propertyName: 'events123' })).not.toThrow();
+    for (const propertyName of ['events', 'myEvents', '_events', '$events', 'events123']) {
+      const decorate = vi.fn();
+      const ext = events({ propertyName });
+
+      ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
+
+      expect(ext.name).toBe('events');
+      expect(decorate).toHaveBeenCalledTimes(1);
+      expect(decorate).toHaveBeenCalledWith(propertyName, expect.any(EventEmitter));
+      expect(decorate.mock.calls[0]![1]).toBeInstanceOf(EventEmitter);
+    }
   });
 
   it('should reject invalid property names', () => {
@@ -807,21 +643,55 @@ describe('Property Name Validation', () => {
   });
 
   it('should accept JavaScript reserved words as valid identifiers', () => {
-    expect(() => events({ propertyName: 'constructor' })).not.toThrow();
-    expect(() => events({ propertyName: '__proto__' })).not.toThrow();
-    expect(() => events({ propertyName: 'prototype' })).not.toThrow();
+    for (const propertyName of ['constructor', '__proto__', 'prototype']) {
+      const decorate = vi.fn();
+      const ext = events({ propertyName });
+
+      ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
+
+      expect(ext.name).toBe('events');
+      expect(decorate).toHaveBeenCalledTimes(1);
+      expect(decorate).toHaveBeenCalledWith(propertyName, expect.any(EventEmitter));
+      expect(decorate.mock.calls[0]![1]).toBeInstanceOf(EventEmitter);
+    }
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect((Object.prototype as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
 
 describe('Security and Edge Cases', () => {
   it('should handle prototype pollution attempts safely', async () => {
     const emitter = createEvents<TestEvents>();
+    const protoHandler = vi.fn();
+    const constructorHandler = vi.fn();
 
-    emitter.on('constructor' as string, vi.fn());
-    emitter.on('toString' as string, vi.fn());
+    const toStringHandler = vi.fn();
+    emitter.on('__proto__' as string, protoHandler);
+    emitter.on('constructor' as string, constructorHandler);
+    emitter.on('toString' as string, toStringHandler);
 
-    expect(typeof emitter.on).toBe('function');
-    expect(typeof emitter.emit).toBe('function');
+    await emitter.emit('__proto__' as string, { polluted: 'yes' });
+    const nestedProtoPayload: unknown = JSON.parse('{"__proto__":{"polluted":"yes"}}');
+    await emitter.emit('constructor' as string, nestedProtoPayload);
+    await emitter.emit('toString' as string, nestedProtoPayload);
+
+    expect(toStringHandler).toHaveBeenCalledTimes(1);
+    expect(toStringHandler.mock.calls[0]![0]).toBe(nestedProtoPayload);
+
+    expect(protoHandler).toHaveBeenCalledTimes(1);
+    expect(protoHandler).toHaveBeenCalledWith({ polluted: 'yes' });
+    expect(constructorHandler).toHaveBeenCalledTimes(1);
+    const receivedPayload = constructorHandler.mock.calls[0]![0] as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(receivedPayload, '__proto__')).toBe(true);
+    expect(JSON.stringify(receivedPayload)).toBe('{"__proto__":{"polluted":"yes"}}');
+
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect((Object.prototype as Record<string, unknown>).polluted).toBeUndefined();
+    expect(emitter.eventNames()).toEqual(['__proto__', 'constructor', 'toString']);
+    expect(emitter.listenerCount('__proto__' as string)).toBe(1);
+    expect(emitter.listenerCount('constructor' as string)).toBe(1);
+    expect(emitter.listenerCount('toString' as string)).toBe(1);
   });
 
   it('should handle circular event emission', async () => {
@@ -846,38 +716,55 @@ describe('Security and Edge Cases', () => {
     const onError = vi.fn();
     const emitterWithHandler = new EventEmitter<TestEvents>({ onError });
 
+    const stringError: unknown = 'string error';
+    const objectError: unknown = { message: 'object error' };
+    const numberError: unknown = 42;
     emitterWithHandler.on('user:created', () => {
-      throw 'string error'; // eslint-disable-line no-throw-literal
+      throw stringError;
     });
     emitterWithHandler.on('user:created', () => {
-      throw { message: 'object error' }; // eslint-disable-line no-throw-literal
+      throw objectError;
     });
     emitterWithHandler.on('user:created', () => {
-      throw 42; // eslint-disable-line no-throw-literal
+      throw numberError;
     });
 
     await emitterWithHandler.emit('user:created', { id: '1', name: 'Alice' });
 
     expect(onError).toHaveBeenCalledTimes(3);
-    for (const call of onError.mock.calls) {
-      expect(call[0]).toBeInstanceOf(Error);
-    }
+    expect(onError.mock.calls.map((call) => call[1])).toEqual([
+      'user:created',
+      'user:created',
+      'user:created',
+    ]);
+    expect(
+      onError.mock.calls.map((call) => {
+        expect(call[0]).toBeInstanceOf(Error);
+        return (call[0] as Error).message;
+      }),
+    ).toEqual(['string error', 'object error', '42']);
   });
 
-  it('should handle destroy() being called multiple times', () => {
+  it('should handle destroy() being called multiple times', async () => {
     const ext = events<TestEvents>();
     const decorate = vi.fn();
     ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
     const emitter = decorate.mock.calls[0]![1] as EventEmitter<TestEvents>;
-    emitter.on('user:created', vi.fn());
+    const handler = vi.fn();
+    emitter.on('user:created', handler);
 
-    expect(() => {
-      ext.destroy?.();
-      ext.destroy?.();
-      ext.destroy?.();
-    }).not.toThrow();
+    ext.destroy?.();
+    expect(emitter.listenerCount()).toBe(0);
+    expect(emitter.eventNames()).toEqual([]);
+
+    ext.destroy?.();
+    ext.destroy?.();
 
     expect(emitter.listenerCount()).toBe(0);
+    expect(emitter.eventNames()).toEqual([]);
+    expect(emitter.hasListeners()).toBe(false);
+    await emitter.emit('user:created', { id: '1', name: 'Alice' });
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it('should work correctly after clear()', async () => {
@@ -958,6 +845,133 @@ describe('Pattern Matching Edge Cases', () => {
 
     expect(exactHandler).toHaveBeenCalledOnce();
     expect(patternHandler).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Adversarial exact traces', () => {
+  it('50 concurrent emits: exact sync trace and async multiset, throwing isolation, once single-fire, no cross-talk', async () => {
+    const onError = vi.fn();
+    const emitter = new EventEmitter<{ job: number; other: string }>({ onError });
+    const syncTrace: number[] = [];
+    const okTrace: number[] = [];
+    const asyncTrace: number[] = [];
+    const otherSeen: string[] = [];
+    emitter.on('job', (id) => {
+      syncTrace.push(id);
+    });
+    emitter.on('job', async (id) => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, (id * 7) % 13);
+      });
+      asyncTrace.push(id);
+    });
+    emitter.on('job', (id) => {
+      if (id % 5 === 0) {
+        throw new Error(`boom-${id}`);
+      }
+      okTrace.push(id);
+    });
+    const onceHandler = vi.fn();
+    emitter.once('job', onceHandler);
+    emitter.on('other', (value) => {
+      otherSeen.push(value);
+    });
+
+    await Promise.all(Array.from({ length: 50 }, (_unused, id) => emitter.emit('job', id)));
+    await emitter.emit('other', 'only-other');
+
+    const ids = Array.from({ length: 50 }, (_unused, id) => id);
+    expect(syncTrace).toEqual(ids);
+    expect([...asyncTrace].sort((a, b) => a - b)).toEqual(ids);
+    expect(okTrace).toEqual(ids.filter((id) => id % 5 !== 0));
+    expect(onceHandler.mock.calls).toEqual([[0]]);
+    expect(onError.mock.calls.map((call) => (call[0] as Error).message)).toEqual(
+      Array.from({ length: 10 }, (_unused, k) => `boom-${k * 5}`),
+    );
+    expect(onError.mock.calls.map((call) => call[1])).toEqual(Array.from({ length: 10 }, () => 'job'));
+    expect(otherSeen).toEqual(['only-other']);
+    expect(emitter.listenerCount('job')).toBe(3);
+    expect(emitter.listenerCount('other')).toBe(1);
+  });
+
+  it('runs direct, wildcard, then pattern handlers in canonical order with exact payloads', async () => {
+    const emitter = createEvents<TestEvents>();
+    const trace: string[] = [];
+    emitter.on('user:*' as string, (payload) => {
+      trace.push(`pattern:${JSON.stringify(payload)}`);
+    });
+    emitter.on('*' as string, (payload) => {
+      trace.push(`wildcard:${JSON.stringify(payload)}`);
+    });
+    emitter.on('user:created', (data) => {
+      trace.push(`direct:${JSON.stringify(data)}`);
+    });
+
+    await emitter.emit('user:created', { id: '1', name: 'Alice' });
+    const wrapped = '{"event":"user:created","data":{"id":"1","name":"Alice"}}';
+    expect(trace).toEqual([
+      'direct:{"id":"1","name":"Alice"}',
+      `wildcard:${wrapped}`,
+      `pattern:${wrapped}`,
+    ]);
+
+    await emitter.emit('order:placed', { orderId: '7', total: 42 });
+    expect(trace).toHaveLength(4);
+    expect(trace[3]).toBe('wildcard:{"event":"order:placed","data":{"orderId":"7","total":42}}');
+  });
+
+  it('double unsubscribe is an exact no-op and a throwing once handler fires exactly once', async () => {
+    const emitter = createEvents<TestEvents>();
+    const handler = vi.fn();
+    const unsubscribe = emitter.on('user:created', handler);
+    unsubscribe();
+    unsubscribe();
+    expect([emitter.listenerCount('user:created'), emitter.eventNames()]).toEqual([0, []]);
+    await emitter.emit('user:created', { id: '1', name: 'Alice' });
+    expect(handler).not.toHaveBeenCalled();
+
+    const onError = vi.fn();
+    const strictOnce = new EventEmitter<TestEvents>({ onError });
+    const throwingOnce = vi.fn(() => {
+      throw new Error('once boom');
+    });
+    strictOnce.once('user:created', throwingOnce);
+    await strictOnce.emit('user:created', { id: '1', name: 'Alice' });
+    await strictOnce.emit('user:created', { id: '2', name: 'Bob' });
+    expect(throwingOnce.mock.calls).toEqual([[{ id: '1', name: 'Alice' }]]);
+    expect(onError.mock.calls.map((call) => [(call[0] as Error).message, call[1]])).toEqual([
+      ['once boom', 'user:created'],
+    ]);
+    expect([strictOnce.listenerCount('user:created'), strictOnce.eventNames()]).toEqual([0, []]);
+  });
+
+  it('strict mode runs every handler and rejects with the exact AggregateError contents', async () => {
+    const emitter = new EventEmitter<TestEvents>({ errorIsolation: false });
+    const order: string[] = [];
+    emitter.on('user:created', () => {
+      order.push('h1');
+      throw new Error('first boom');
+    });
+    emitter.on('user:created', () => {
+      order.push('h2');
+    });
+    emitter.on('user:created', async () => {
+      order.push('h3');
+      throw new Error('second boom');
+    });
+
+    let caught: unknown;
+    try {
+      await emitter.emit('user:created', { id: '1', name: 'Alice' });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(order).toEqual(['h1', 'h2', 'h3']);
+    expect(caught).toBeInstanceOf(AggregateError);
+    const aggregate = caught as AggregateError;
+    expect(aggregate.message).toBe("2 handler(s) failed for event 'user:created'");
+    expect(aggregate.errors.map((entry) => (entry as Error).message)).toEqual(['first boom', 'second boom']);
   });
 });
 

@@ -224,7 +224,9 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(res.view.resolve('EXTRA_VIEW')).toBe(99);
     expect(res.view.createChild().isRegistered('EXTRA_VIEW')).toBe(true);
     await res.view.bootstrap();
-    expect(() => res.view.compile({ entryTokens: [] }).disposeRequestScope).toBeDefined();
+    const viewCompiled = res.view.compile({ entryTokens: [] });
+    expect(typeof viewCompiled.disposeRequestScope).toBe('function');
+    expect(viewCompiled.has(Svc3)).toBe(true);
     expect(() => plan.getResolver('NOT_IN_PLAN')).toThrow(DependencyResolutionError);
 
     await plan.disposeSlots(slots);
@@ -370,7 +372,9 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     nodeA.b.flag = false;
     expect(nodeA.b.flag).toBe(false);
     expect(Reflect.ownKeys(nodeA.b)).toContain('flag');
-    expect(Reflect.getOwnPropertyDescriptor(nodeA.b, 'flag')).toBeDefined();
+    expect(Reflect.getOwnPropertyDescriptor(nodeA.b, 'flag')).toEqual(
+      expect.objectContaining({ value: false, writable: true, enumerable: true, configurable: true }),
+    );
     expect(Reflect.getPrototypeOf(nodeA.b)).toBe(NodeB.prototype);
     compCycle.disposeRequestScope({ slots: cycleSlots, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
 
@@ -840,7 +844,10 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(plan.getResolver<SixMix>(SixMix)(slots, 'live').f).toBe('a');
     expect(plan.getResolver<SevenMix>(SevenMix)(slots, 'live').g).toBe('b');
     expect(plan.getResolver('T_FACT_PLAIN')(slots)).toEqual({ plain: true });
-    expect(plan.getResolver('T_FACT_DISP')(slots)).toBeTruthy();
+    expect(plan.getResolver('T_FACT_DISP')(slots)).toEqual({
+      a: 'a',
+      onRequestEnd: expect.any(Function),
+    });
     await plan.disposeSlots(slots);
 
     class BadDelayHost {
@@ -907,7 +914,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(dynObs).toHaveBeenCalledTimes(1);
   });
 
-  it('covers remaining branches in metadata, lifecycle 1/2/SuppressedError fallback, and 2-arg SSA combos', async () => {
+  it('covers remaining branches in metadata, lifecycle 1/2 disposal, and 2-arg SSA combos', async () => {
     class PlainClass {}
     expect(getOptionalParams(PlainClass)).toEqual([]);
     class OptNoToken {
@@ -1010,18 +1017,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const st = plant.createSlots();
     plant.getResolver(SThrow)(st);
     expect(() => plant.disposeSlots(st)).toThrow('st');
-
-    const { combineWithPrimaryError } = await import('../lifecycle.js');
-    vi.stubGlobal('SuppressedError', undefined);
-    try {
-      const merged = combineWithPrimaryError(new Error('primary'), new Error('disp')) as Error & {
-        suppressed?: Error;
-      };
-      expect(merged.message).toBe('primary');
-      expect(merged.suppressed?.message).toBe('disp');
-    } finally {
-      vi.unstubAllGlobals();
-    }
 
     const cs = createContainer();
     cs.register('S1', { useValue: 'v1' });

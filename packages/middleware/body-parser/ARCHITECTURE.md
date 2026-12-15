@@ -13,7 +13,7 @@
 | **Depends on** | `@nextrush/types` (types only, erased at build) — no third-party runtime deps |
 | **Depended on by** | Application code that calls `app.use(json())` / `bodyParser()` etc.; not depended on by any other `@nextrush/*` package (the `nextrush` meta package lists it as a workspace dependency but does not re-export it) |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 16 files (excl. tests) · 2,161 LOC · largest `types.ts` (293 LOC) and `errors.ts` (228 LOC) — both within the 300-line package cap |
+| **Internal modules** | 16 files (excl. tests) · 2,245 LOC · largest `parsers/json.ts` (325 LOC) and `types.ts` (308 LOC) |
 | **On the request hot path?** | Yes — runs on every request once registered; reading, decoding, and parsing happen per request |
 | **Runtime coupling** | None — zero `node:` imports; reads bytes via the adapter-provided `BodySource` and decodes with the Web-standard `TextDecoder`/`Uint8Array` |
 | **State model** | Stateless per request; each parser closure captures only its immutable, pre-computed options (`limitBytes`, `types`, `useSimpleCheck`) |
@@ -133,7 +133,7 @@ because the traversal cannot change the outcome for a body that small.
    untouched, or proceed to read and set it — there is no partial-parse state, enforced by the
    early-return structure at the top of each parser function.
 3. **Prototype-pollution keys are rejected at every nesting level, with no override.** `isForbiddenKey()` in `url-decode.ts` runs on every path segment during `setNestedValue()`, and the
-   same `FORBIDDEN_KEYS` check runs on flat (non-nested) keys in `parseUrlEncoded()` — there is no
+   same `isForbiddenKey()` check runs on flat (non-nested) keys in `parseUrlEncoded()` — there is no
    configuration option that disables this check.
 4. **A traversal that cannot change the outcome is skipped.** `checkJsonDepth()`'s call site in
    `json.ts` is gated by `buffer.length >= 2 * (maxDepth + 1)` — representing depth `d` requires at
@@ -152,16 +152,16 @@ because the traversal cannot change the outcome for a body that small.
 src/
 ├── index.ts              # Public API barrel (exports only, no implementation)
 ├── types.ts               # BodyParserContext, BodyParserBodySource, all *Options interfaces
-├── constants.ts           # DEFAULT_LIMITS, DEFAULT_JSON_MAX_DEPTH, PATTERNS, FORBIDDEN_KEYS
+├── constants.ts           # DEFAULT_LIMITS, DEFAULT_JSON_MAX_DEPTH, PATTERNS
 ├── errors.ts              # BodyParserError class + the Errors factory functions
+├── lazy.ts                # installLazyReader / hasResolvedBody — the deferred-read cell
 ├── utils/
-│   ├── index.ts           # Utils re-exports
 │   ├── buffer.ts          # bufferToString (TextDecoder / Buffer fast path), concatBuffers, toRawBody
-│   ├── content-type.ts    # getContentType, matchContentType, extractCharset, normalizeCharset
+│   ├── content-type.ts    # getContentType, getContentLength, parseContentLength, matchContentType, extractCharset, normalizeCharset, isJsonContentType
+│   ├── header-value.ts    # readHeader, getUnsupportedContentEncodingError
 │   ├── limit.ts            # parseLimit ('1mb' -> bytes), formatBytes
 │   └── url-decode.ts      # parseUrlEncoded, setNestedValue — the prototype-pollution guard
 └── parsers/
-    ├── index.ts           # Parser re-exports
     ├── reader.ts          # readBody() — the shared bounded-read primitive
     ├── json.ts            # json() + checkJsonDepth()
     ├── urlencoded.ts       # urlencoded()
@@ -177,8 +177,10 @@ src/
 | `types.ts` | The public option/data contracts and the minimal `BodyParserContext`/`BodyParserBodySource` interfaces — no logic. |
 | `constants.ts` | Every default limit, depth, content-type list, and pre-compiled regex, in one place. |
 | `errors.ts` | The `BodyParserError` class and every error-construction factory — no other module constructs one directly. |
+| `lazy.ts` | The deferred-read cell: installs the one-shot lazy reader on the context and reports whether a body is already resolved. |
 | `utils/buffer.ts` | Byte-to-string decoding (with the Node `Buffer` fast path) and raw-bytes presentation. |
 | `utils/content-type.ts` | `Content-Type` / `Content-Length` header parsing and matching, including charset extraction. |
+| `utils/header-value.ts` | Header reads via `ctx.get` with record fallback, and the non-identity `Content-Encoding` pre-read gate. |
 | `utils/limit.ts` | Size-limit string parsing (`'1mb'` → bytes) and human-readable formatting. |
 | `utils/url-decode.ts` | URL-encoded string parsing, bracket-notation nesting, and the prototype-pollution blocklist. |
 | `parsers/reader.ts` | The one place that calls `ctx.bodySource.buffer(limit)` and translates its errors into `BodyParserError`. |
@@ -510,7 +512,7 @@ under any byte limit and touches no forbidden key.
 
 **Forbidden (sealed):**
 
-- **The prototype-pollution blocklist** (`FORBIDDEN_KEYS` / `isForbiddenKey()`) — there is no
+- **The prototype-pollution blocklist** (`isForbiddenKey()`) — there is no
   configuration option to disable this check; weakening it would reopen the exact vulnerability
   class the package exists to close. RFC-gated.
 - **The size-limit enforcement path in `readBody()`** — removing the `Content-Length` pre-check or
@@ -611,7 +613,7 @@ before rejecting it, which is the exact DoS shape a size limit exists to prevent
 ## Contributor notes
 
 Before changing this package, read: RFC 017 (the `BodySource` incremental-limit contract this
-package depends on), `constants.ts`'s `FORBIDDEN_KEYS`/`DEFAULT_JSON_MAX_DEPTH` and the comments
+package depends on), `constants.ts`'s `DEFAULT_JSON_MAX_DEPTH` and the comments
 around them, and `utils/url-decode.ts`'s `isForbiddenKey()` — any change to a limit default or the
 pollution blocklist is a security-relevant change and should be treated as RFC-gated per this
 document's invariants.

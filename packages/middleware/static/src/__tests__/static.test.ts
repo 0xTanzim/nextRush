@@ -1,5 +1,5 @@
 import type { Context, Middleware } from '@nextrush/types';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -701,7 +701,9 @@ describe('serveStatic Middleware', () => {
 
       await middleware(ctx, next);
 
-      expect(ctx._test.responseHeaders['Last-Modified']).toBeTruthy();
+      expect(ctx._test.responseHeaders['Last-Modified']).toBe(
+        statSync(join(tempDir, 'test.txt')).mtime.toUTCString()
+      );
     });
 
     it('should set Cache-Control with maxAge', async () => {
@@ -1423,7 +1425,8 @@ describe('Security', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       try { unlinkSync(midReadPath); } catch { }
 
-      await expect(donePromise).resolves.not.toThrow();
+      await donePromise;
+      expect(ctx._test.ended).toBe(true);
     });
   });
 });

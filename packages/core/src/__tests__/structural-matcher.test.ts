@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   INSPECT_PROVIDER,
   StageKind,
@@ -49,6 +49,22 @@ function makeRoute(
     autoHead: false,
     ...opts,
   };
+}
+
+async function makeMountedOrdersApp(childRouter: Router) {
+  const emptyRouter = {
+    compileRoutes: (): CompiledRouteIR[] => [],
+    compileMatcher: () => ({ hasUnsafeStaticKey: true, match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
+    routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+  } as unknown as Router;
+  const app = createApp({ env: 'production', router: emptyRouter });
+  app.route('/Orders', childRouter);
+  app.use(async (ctx, next) => {
+    await next();
+    if (!ctx.responded && ctx.body === undefined) { ctx.status = 404; ctx.body = 'fell-through'; }
+  });
+  await app.ready();
+  return app;
 }
 
 describe('createStructuralMatcher', () => {
@@ -114,8 +130,8 @@ describe('createStructuralMatcher', () => {
     expect(matcher.match('GET', '/files/a/b')?.route.id).toBe(6);
 
     const allowed = matcher.findAllowed('/users/42');
-    expect(allowed.allowed).toEqual(['GET', 'POST']);
-    expect(allowed.allowHeader).toBe('GET, POST');
+    expect(allowed.allowed).toEqual(['GET', 'HEAD', 'POST']);
+    expect(allowed.allowHeader).toBe('GET, HEAD, POST');
     expect(matcher.findAllowed('/users/../42')).toEqual({ allowed: [], allowHeader: '' });
   });
 
@@ -177,7 +193,7 @@ describe('createStructuralMatcher', () => {
     expect(ctxExact.path).toBe('/CaseExact/Alice%20Smith');
     expect(ctxExact.params).toEqual({ name: 'Alice%20Smith' });
     expect(strictCaseMatcher.match('GET', '/caseexact/Alice')).toBeNull();
-    expect(strictCaseMatcher.match('GET', '/strict/')).not.toBeNull();
+    expect(strictCaseMatcher.match('GET', '/strict/')?.route.id).toBe(3);
     expect(strictCaseMatcher.match('GET', '/strict')).toBeNull();
   });
 
@@ -369,12 +385,6 @@ describe('createStructuralMatcher', () => {
   });
 
   it('enforces constrained mount routes and router caseSensitive option end-to-end inside createApp', async () => {
-    const emptyRouter = {
-      compileRoutes: (): CompiledRouteIR[] => [],
-      compileMatcher: () => ({ hasUnsafeStaticKey: true, match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-    } as unknown as Router;
-
     const childRoute = makeRoute(2, 'GET', '/:orderId<int>', {
       mountPrefix: '/Orders',
       staticSegments: [null],
@@ -401,39 +411,19 @@ describe('createStructuralMatcher', () => {
       [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true, strict: false, decode: true } }),
     } as unknown as Router;
 
-    const app = createApp({ env: 'production', router: emptyRouter });
-    app.route('/Orders', childRouter);
-    app.use(async (ctx, next) => {
-      await next();
-      if (!ctx.responded && ctx.body === undefined) {
-        ctx.status = 404;
-        ctx.body = 'fell-through';
-      }
-    });
-    await app.ready();
+    const app = await makeMountedOrdersApp(childRouter);
     const dispatch = app.compile().dispatch!;
+    const run = async (path: string): Promise<Context> => {
+      const ctx = createMockContext({ method: 'GET', path, url: path, originalPath: path });
+      await dispatch(ctx);
+      return ctx;
+    };
 
-    const okCtx = createMockContext({ method: 'GET', path: '/Orders/42', url: '/Orders/42', originalPath: '/Orders/42' });
-    await dispatch(okCtx);
-    expect(okCtx.status).toBe(200);
-
-    const badConstraintCtx = createMockContext({
-      method: 'GET',
-      path: '/Orders/abc',
-      url: '/Orders/abc',
-      originalPath: '/Orders/abc',
-    });
-    await dispatch(badConstraintCtx);
+    expect((await run('/Orders/42')).status).toBe(200);
+    const badConstraintCtx = await run('/Orders/abc');
     expect(badConstraintCtx.status).toBe(404);
     expect(badConstraintCtx.body).toBe('fell-through');
-
-    const badCaseCtx = createMockContext({
-      method: 'GET',
-      path: '/orders/42',
-      url: '/orders/42',
-      originalPath: '/orders/42',
-    });
-    await dispatch(badCaseCtx);
+    const badCaseCtx = await run('/orders/42');
     expect(badCaseCtx.status).toBe(404);
     expect(badCaseCtx.body).toBe('fell-through');
   });
@@ -445,6 +435,191 @@ describe('createStructuralMatcher', () => {
 
     const unknownConstraintRoute = makeRoute(3, 'GET', '/items/:id<hex>', { staticSegments: [] });
     const unknownMatcher = createStructuralMatcher([unknownConstraintRoute]);
-    expect(() => unknownMatcher.match('GET', '/items/abc')).toThrow();
+    let thrownCode: unknown;
+    try {
+      unknownMatcher.match('GET', '/items/abc');
+    } catch (err) {
+      thrownCode = (err as { code?: unknown }).code;
+    }
+    expect(thrownCode).toBe('NR_RTR_INVALID_CONSTRAINT');
+  });
+
+  it('findAllowed inserts HEAD after GET once, preserving order', () => {
+    const r = (id: number, method: HttpMethod, seg: string) =>
+      makeRoute(id, method, `/${seg}/:id`, { staticSegments: [seg, null], params: [{ name: 'id', segmentIndex: 1 }] });
+    const cases: [CompiledRouteIR[], string, string[]][] = [
+      [[r(2, 'GET', 'u'), r(3, 'POST', 'u')], '/u/42', ['GET', 'HEAD', 'POST']],
+      [[r(2, 'GET', 'u'), r(4, 'HEAD', 'u'), r(3, 'POST', 'u')], '/u/42', ['GET', 'HEAD', 'POST']],
+      [[r(4, 'HEAD', 'u'), r(2, 'GET', 'u')], '/u/1', ['HEAD', 'GET']],
+      [[r(2, 'GET', 'u')], '/u/1', ['GET', 'HEAD']],
+      [[r(3, 'POST', 'u'), r(2, 'GET', 'u'), r(5, 'DELETE', 'u')], '/u/9', ['POST', 'GET', 'HEAD', 'DELETE']],
+      [[r(2, 'HEAD', 'u')], '/u/1', ['HEAD']],
+      [[r(2, 'ALL' as HttpMethod, 'u')], '/u/1', ['ALL']],
+    ];
+    for (const [routes, path, expected] of cases) {
+      const res = createStructuralMatcher(routes).findAllowed(path);
+      expect(res.allowed).toEqual(expected);
+      expect(res.allowHeader).toBe(expected.join(', '));
+    }
+    expect(createStructuralMatcher(cases[0]![0]).findAllowed('/u/../42')).toEqual({ allowed: [], allowHeader: '' });
+  });
+
+  it('rejects hostile encoded segments in alias positions with exact codes', () => {
+    const cases: [string, string, number][] = [
+      ['café', '/caf%C3%A9', 2],
+      ['a/b', '/a%2Fb', -1],
+      ['a\\b', '/a\\b', -2],
+      ['a\\b', '/a%5Cb', -2],
+      ['..', '/%2e%2e', -2],
+      ['.', '/%2E', -2],
+      ['..', '/%252e%252e', -1],
+      ['café', '/caf%c0%ae', -2],
+      ['café', '/caf%c1%9c', -2],
+      ['café', '/caf%00%e9', -2],
+      ['café', '/caf%ZZ%A9', -1],
+      ['a/b', '/a%20b', -1],
+    ];
+    for (const [lit, path, code] of cases) {
+      const m = createStructuralMatcher([makeRoute(2, 'GET', '/' + lit, { staticSegments: [lit] })]);
+      expect(m.matchRouteId!('GET', path, makeCtx(path))).toBe(code);
+    }
+  });
+
+  it('static alias equivalence matches independent spec oracle across generated encodings (seeded fast-check)', () => {
+    const sd = (raw: string): string | undefined => {
+      if (!raw.includes('%')) return undefined;
+      try { const d = decodeURIComponent(raw); return d === raw || d === '.' || d === '..' || d.includes('/') || d.includes('\\') ? undefined : d; }
+      catch { return undefined; }
+    };
+    const specEq = (lit: string, seg: string, cs: boolean): boolean => {
+      const eq = (a: string, b: string): boolean => (cs ? a === b : a.toLowerCase() === b.toLowerCase());
+      if (eq(seg, lit)) return true;
+      let nonAscii = false;
+      for (let i = 0; i < lit.length; i++) {
+        if (lit.charCodeAt(i) > 0x7f) {
+          nonAscii = true;
+          break;
+        }
+      }
+      if (nonAscii) {
+        let enc: string;
+        try {
+          enc = encodeURI(lit);
+        } catch {
+          return false;
+        }
+        return eq(seg, enc) || (cs && seg === enc.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
+      }
+      const dLit = sd(lit);
+      return dLit !== undefined && eq(seg, dLit);
+    };
+    const form = (v: string, f: number): string => {
+      const e = encodeURIComponent(v);
+      return f === 0 ? v : f === 3 ? encodeURIComponent(e) : f === 1 ? e : e.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+    };
+    const cased = (v: string, mode: number): string => (mode === 0 ? v : mode === 1 ? v.toLowerCase() : v.toUpperCase());
+    fc.assert(
+      fc.property(
+        fc.constantFrom('café', 'Café', 'naïve', '日本', 'a b', 'Æther', 'résumé', 'a/b', 'a\\b', '..', '.'),
+        fc.constantFrom(0, 1, 2, 3),
+        fc.constantFrom(0, 1, 2, 3),
+        fc.constantFrom(0, 1, 2),
+        fc.boolean(),
+        fc.boolean(),
+        (base, litForm, segForm, segCase, caseSensitive, decode) => {
+          const lit = form(base, litForm);
+          const seg = form(cased(base, segCase), segForm);
+          const expected = !seg.includes('/') && !hasUnsafeDotSeg('/' + seg) && specEq(lit, seg, caseSensitive);
+          const hit = createStructuralMatcher([makeRoute(2, 'GET', '/' + lit, { staticSegments: [lit] })], {
+            caseSensitive,
+            decode,
+          }).match('GET', '/' + seg);
+          expect(hit === null).toBe(!expected);
+          if (expected) expect(hit?.route.id).toBe(2);
+        }
+      ),
+      { numRuns: 300, seed: 20261215 }
+    );
+  });
+
+  it('mounted child constraint route serves HEAD via GET and exact 405 Allow through app.fetch', async () => {
+    const childHandler = ((ctx: Context) => {
+      ctx.json({ orderId: ctx.params.orderId });
+    }) as unknown as Middleware;
+    const childRoute = makeRoute(2, 'GET', '/:orderId<int>', {
+      mountPrefix: '/Orders', staticSegments: [null],
+      params: [{ name: 'orderId', segmentIndex: 0, constraint: { kind: 'int', raw: 'int' } }],
+      handler: childHandler as unknown as CompiledRouteIR['handler'], stages: [{ kind: StageKind.HANDLER, name: 'h', fn: childHandler }],
+    });
+    const childMatcher = createStructuralMatcher([childRoute]);
+    const childRouter = {
+      compileRoutes: (): CompiledRouteIR[] => [childRoute],
+      compileMatcher: () => childMatcher,
+      routes: () => async (ctx: Context, next: () => Promise<void>) => {
+        const hit = childMatcher.match(ctx.method, ctx.path);
+        if (hit !== null) { ctx.status = 200; ctx.json({ orderId: hit.params.orderId }); return; }
+        const allowed = childMatcher.findAllowed(ctx.path);
+        if (allowed.allowed.length > 0) { ctx.status = 405; ctx.set('Allow', allowed.allowHeader); ctx.body = 'Method Not Allowed'; return; }
+        await next();
+      },
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true, strict: false, decode: true } }),
+    } as unknown as Router;
+    const app = await makeMountedOrdersApp(childRouter);
+    const getRes = await app.fetch(new Request('http://localhost/Orders/42'));
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toEqual({ orderId: '42' });
+    expect((await app.fetch(new Request('http://localhost/Orders/42', { method: 'HEAD' }))).status).toBe(200);
+    const postRes = await app.fetch(new Request('http://localhost/Orders/42', { method: 'POST' }));
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get('allow')).toBe('GET, HEAD');
+    const badRes = await app.fetch(new Request('http://localhost/Orders/abc'));
+    expect(badRes.status).toBe(404);
+    expect(badRes.headers.get('allow')).toBeNull();
+    expect(await badRes.text()).toBe('{"error":"Not Found"}');
+  });
+
+  it('static percent-alias is decode-independent like router registration while param decode:false stays raw', () => {
+    const routes: CompiledRouteIR[] = [
+      makeRoute(2, 'GET', '/café/:name', {
+        staticSegments: ['café', null],
+        params: [{ name: 'name', segmentIndex: 1 }],
+      }),
+    ];
+    const matcher = createStructuralMatcher(routes, { decode: false });
+    expect(matcher.match('GET', '/caf%C3%A9/Alice%20Smith')?.route.id).toBe(2);
+    expect(matcher.match('GET', '/caf%C3%A9/Alice%20Smith')?.params).toEqual({ name: 'Alice%20Smith' });
+  });
+
+  it('static alias parity with router semantics and bounded match-time decoding', () => {
+    const routes: CompiledRouteIR[] = [];
+    for (let i = 0; i < 50; i++) {
+      routes.push(
+        makeRoute(i + 2, 'GET', `/s${i}/x`, { staticSegments: [`s${i}`, 'x'], params: [] })
+      );
+    }
+    routes.push(
+      makeRoute(99, 'GET', '/café/x', { staticSegments: ['café', 'x'], params: [] }),
+      makeRoute(100, 'GET', '/admin', { staticSegments: ['admin'], params: [] }),
+      makeRoute(101, 'GET', '/%61rtist', { staticSegments: ['%61rtist'], params: [] })
+    );
+    const matcher = createStructuralMatcher(routes);
+    const decodeSpy = vi.spyOn(globalThis, 'decodeURIComponent');
+    try {
+      const missDeltas: number[] = [];
+      for (const path of ['/%41%42%43/x', '/%61dmin', '/%2561rtist']) {
+        decodeSpy.mockClear();
+        expect(matcher.match('GET', path)).toBeNull();
+        missDeltas.push(decodeSpy.mock.calls.length);
+      }
+      decodeSpy.mockClear();
+      expect(matcher.match('GET', '/caf%C3%A9/x')?.route.id).toBe(99);
+      expect(matcher.match('GET', '/admin')?.route.id).toBe(100);
+      expect(matcher.match('GET', '/%61rtist')?.route.id).toBe(101);
+      const hitCalls = decodeSpy.mock.calls.length;
+      expect(Math.max(...missDeltas)).toBeLessThanOrEqual(2);
+      expect(hitCalls).toBeLessThanOrEqual(2);
+    } finally {
+      decodeSpy.mockRestore();
+    }
   });
 });

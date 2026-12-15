@@ -21,10 +21,23 @@ Deno.test('sanity: runs under the real Deno runtime', () => {
   expect(detectRuntime()).toBe('deno');
 });
 
+function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
+  if (headers === undefined) return undefined;
+  const built = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) built.append(name, entry);
+    } else {
+      built.append(name, value);
+    }
+  }
+  return built;
+}
+
 async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
   return await fetch(`http://127.0.0.1:${String(port)}${init?.path ?? '/'}`, {
     method: init?.method ?? 'GET',
-    headers: init?.headers,
+    headers: toHeaders(init?.headers),
     redirect: 'manual',
     ...(init?.body === undefined ? {} : { body: init.body }),
   });
@@ -120,7 +133,9 @@ async function verbatimFetch(port: number, init: DispatchInit): Promise<Dispatch
     const target = init.path ?? '/';
     const body = init.body ?? '';
     const headerLines = Object.entries(init.headers ?? {})
-      .map(([name, value]) => `${name}: ${value}\r\n`)
+      .flatMap(([name, value]) =>
+        (Array.isArray(value) ? value : [value]).map((entry) => `${name}: ${entry}\r\n`)
+      )
       .join('');
 
     await conn.write(
@@ -254,7 +269,10 @@ defineConformanceSuite(realDenoDriver);
 
 Deno.test('proof levels', () => {
   console.log(scenarioReport());
-  expect(scenarioRecords().length).toBeGreaterThan(0);
+  const records = scenarioRecords();
+  expect(records.length).toBe(87);
+  expect(records.every((r) => r.satisfied)).toBe(true);
+  expect(records.every((r) => r.transport === 'socket')).toBe(true);
 });
 
 Deno.test('lazy body parsing on real Deno: an unread malformed body answers 200', async () => {

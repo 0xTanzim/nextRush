@@ -4,9 +4,9 @@ import { fixedWindow } from './fixed-window';
 import { slidingWindow } from './sliding-window';
 import { tokenBucket } from './token-bucket';
 
-export { fixedWindow, FixedWindowAlgorithm } from './fixed-window';
-export { slidingWindow, SlidingWindowAlgorithm } from './sliding-window';
-export { tokenBucket, TokenBucketAlgorithm } from './token-bucket';
+export { fixedWindow } from './fixed-window';
+export { slidingWindow } from './sliding-window';
+export { tokenBucket } from './token-bucket';
 
 export const algorithms: Record<RateLimitAlgorithm, Algorithm> = {
   'token-bucket': tokenBucket,

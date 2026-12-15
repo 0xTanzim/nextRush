@@ -72,7 +72,7 @@ describe('nextrush inspect CLI', () => {
     expect(outMermaid.join('\n')).toContain('GET /users');
   });
 
-  it('auto-bootstraps and inspects a bare exported @Module class and shuts it down cleanly', async () => {
+  it('auto-bootstraps and inspects a bare exported @Module class', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nr-inspect-mod-'));
     dirs.push(dir);
     mkdirSync(join(dir, 'node_modules', '@nextrush'), { recursive: true });

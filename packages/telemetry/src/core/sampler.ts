@@ -173,7 +173,13 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
         return DECISION_DROPPED;
       }
       if (customRandomFn !== undefined) {
-        return customRandomFn() < ratio ? DECISION_HEAD : DECISION_DROPPED;
+        let randomValue: number;
+        try {
+          randomValue = customRandomFn();
+        } catch {
+          return DECISION_DROPPED;
+        }
+        return randomValue < ratio ? DECISION_HEAD : DECISION_DROPPED;
       }
       const tid = traceCtx.traceId;
       if (typeof tid === 'string' && tid.length >= 13) {

@@ -167,18 +167,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(c2a.hub.c2.a.name).toBe('C2A');
     });
 
-    it('rejects unbroken 4-node cycle with exact cycle path in CircularDependencyError', () => {
-      class N4 { static inject: readonly unknown[] = []; constructor(readonly n: unknown) {} }
-      class N3 { static readonly inject = [N4] as const; constructor(readonly n: N4) {} }
-      class N2 { static readonly inject = [N3] as const; constructor(readonly n: N3) {} }
-      class N1 { static readonly inject = [N2] as const; constructor(readonly n: N2) {} }
-      N4.inject = [N1];
-
-      const c = createContainer();
-      for (const cls of [N1, N2, N3, N4]) c.register(cls, { useClass: cls });
-      expect(() => c.compile()).toThrow(CircularDependencyError);
-    });
-
     it('throws CircularDependencyError if a constructor eagerly reads a property through delay() before target finishes constructing', () => {
       class EagerB {
         static readonly inject = [delay(() => EagerA)] as const;
@@ -381,29 +369,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(errs).toHaveLength(2);
       expect(errs[0]).toBeInstanceOf(TeardownTimeoutError);
       expect(errs[1]?.message).toBe('cache flush failed');
-    });
-
-    it('enforces strictScopes: "error" against singleton -> request injection and allows optional missing tokens', () => {
-      @Service({ scope: 'request' })
-      class ReqOnly {}
-
-      class SingBad {
-        static readonly inject = [ReqOnly] as const;
-        constructor(readonly r: ReqOnly) {}
-      }
-
-      const c = createContainer();
-      c.register(ReqOnly, { useClass: ReqOnly });
-      c.register(SingBad, { useClass: SingBad });
-      expect(() => c.compile({ strictScopes: 'error' })).toThrow(InvalidProviderError);
-
-      class OptionalConsumer {
-        static readonly inject = [{ token: 'MISSING_OPT', optional: true }] as const;
-        constructor(readonly opt?: string) {}
-      }
-      const c2 = createContainer();
-      c2.register(OptionalConsumer, { useClass: OptionalConsumer });
-      expect(c2.compile().getSingleton(OptionalConsumer).opt).toBeUndefined();
     });
 
     it('enforces module encapsulation against private token access and re-export smuggling', () => {

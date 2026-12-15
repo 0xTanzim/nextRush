@@ -86,23 +86,6 @@ describe('scenario proof-level ledger', () => {
     expect(ledger.records().map(proofLevelOf)).toEqual(['simulated', 'real-runtime']);
   });
 
-  it('1.4 renders every recorded scenario with its level and, when refused, why', () => {
-    const ledger = createScenarioLedger(() => undefined);
-    ledger.register(fakeDriver('socket', 'real-runtime'), '#25', { socketRequired: true }, () => undefined);
-    ledger.register(fakeDriver('in-process', 'simulated'), '#25', { socketRequired: true }, () => undefined);
-    ledger.register(fakeDriver('in-process', 'simulated'), '#1', {}, () => undefined);
-
-    const report = ledger.report();
-
-    expect(report).toContain('real-runtime+socket');
-    expect(report).toContain('not-satisfied');
-    expect(report).toContain('simulated');
-    expect(report).toContain(SOCKET_UNSATISFIED_REASON);
-    expect(report).toContain(
-      '3 recorded — 2 satisfied (1 over a real socket, 1 on the real runtime), 1 not satisfied'
-    );
-  });
-
   it('1.4 only the built-in socket driver can satisfy a socket-required scenario', () => {
     const registered: string[] = [];
     const ledger = createScenarioLedger((name) => {

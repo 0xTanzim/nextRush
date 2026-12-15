@@ -21,6 +21,7 @@ import {
   getOrCreateFetchRunner,
   runApplicationBoot,
   runApplicationShutdown,
+  runExtensionTeardown,
   type ApplicationBootTarget,
 } from './application-boot';
 import {
@@ -433,12 +434,9 @@ export class Application {
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
     if (typeof extension.destroy === 'function') {
-      const destroyableExtension = extension as Extension<TDecorated> & {
-        destroy: (options?: CloseOptions) => void | Promise<void>;
-      };
       this.teardownUnits.push({
         name: extension.name,
-        run: (opts) => destroyableExtension.destroy(opts),
+        run: (opts) => runExtensionTeardown(this, extension, opts),
       });
     }
     return this as this & TDecorated;

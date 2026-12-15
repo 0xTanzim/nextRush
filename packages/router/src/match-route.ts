@@ -1,7 +1,8 @@
 import type { Context, HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';
-import { collapseAndStrip, isProvablyLowerAscii, matchNodeIndexed } from './matching';
+import { hasDotSegment } from './canonicalize';
+import { collapseAndStrip, isProvablyLowerAscii, matchNodeIndexed, mayHaveDotSegment } from './matching';
 import {
   buildDodTable,
   buildParams,
@@ -28,7 +29,8 @@ function resolveFromPool(
   decode: boolean,
   foldSegments: boolean,
   walkPool: WalkPool | undefined,
-  segCount = -1
+  segCount = -1,
+  strict = false
 ): { entry: HandlerEntry; params: Record<string, string> } | null {
   const bindNames = walkPool ? walkPool.bindNames : [];
   const bindValues = walkPool ? walkPool.bindValues : [];
@@ -46,7 +48,8 @@ function resolveFromPool(
     decode,
     foldSegments,
     walkPool,
-    segCount
+    segCount,
+    strict
   );
   return entry ? { entry, params: buildParams(bindNames, undefined, bindValues) } : null;
 }
@@ -76,6 +79,7 @@ export function matchRoute(
     let path = rawPath;
     const queryIdx = path.indexOf('?');
     if (queryIdx !== -1) path = path.slice(0, queryIdx);
+    if (mayHaveDotSegment(path) && hasDotSegment(path)) return null;
     const caseStable = caseSensitive || isProvablyLowerAscii(path);
     walkPath = collapseAndStrip(path, strict);
     if (caseStable) {
@@ -90,7 +94,9 @@ export function matchRoute(
   const methodMap = staticRoutes.get(method);
   if (methodMap) {
     const staticKey =
-      lookupPath.length > 1 && lookupPath.endsWith('/') ? lookupPath.slice(0, -1) : lookupPath;
+      !strict && lookupPath.length > 1 && lookupPath.endsWith('/')
+        ? lookupPath.slice(0, -1)
+        : lookupPath;
     const staticEntry = methodMap.get(staticKey);
     if (staticEntry) {
       return {
@@ -106,7 +112,7 @@ export function matchRoute(
 
   if (!hasParamRoutes) return null;
 
-  const resolved = resolveFromPool(root, walkPath, method, decode, foldSegments, walkPool);
+  const resolved = resolveFromPool(root, walkPath, method, decode, foldSegments, walkPool, -1, strict);
   if (!resolved) return null;
 
   return {
@@ -191,7 +197,7 @@ export function probeDodDispatch(
   const mId = methodToId(method);
   const bucket = mId >= 0 ? dod[3][mId]?.[segCount] : undefined;
   if (bucket === undefined) return dod[0] ? DOD_FALLBACK : undefined;
-  return probeDodBucket(
+  const hit = probeDodBucket(
     dod,
     bucket,
     segCount,
@@ -200,6 +206,17 @@ export function probeDodDispatch(
     state.decode && (flags & 2) !== 0,
     ctx
   );
+  if (
+    hit !== undefined &&
+    hit !== DOD_FALLBACK &&
+    state.strict &&
+    hit.isWildcard !== true &&
+    (lookupPath.length > 1 && lookupPath.endsWith('/')) !==
+      (hit.routePattern.length > 1 && hit.routePattern.endsWith('/'))
+  ) {
+    return DOD_FALLBACK;
+  }
+  return hit;
 }
 
 export function lookupStaticEntry(
@@ -231,7 +248,8 @@ export function matchDynamicEntry(
     state.decode && (flags & 2) !== 0,
     (flags & 1) !== 0,
     state.walkPool,
-    segCount
+    segCount,
+    state.strict
   );
   if (!resolved) return null;
   ctx.params = resolved.params;

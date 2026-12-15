@@ -57,7 +57,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   callback(): (ctx: never) => Promise<void>;
 }
 
-export function applyApplicationDecoration(
+function applyApplicationDecoration(
   target: ApplicationBootTarget,
   name: string,
   value: unknown
@@ -316,6 +316,35 @@ function createMountGuard(
   return guard;
 }
 
+interface ExtensionLifecycleState {
+  readonly pending: Set<Extension<unknown>>;
+  readonly live: Set<Extension<unknown>>;
+  readonly destroyed: Set<Extension<unknown>>;
+}
+
+const extensionLifecycleStates = new WeakMap<object, ExtensionLifecycleState>();
+
+function extensionLifecycleOf(target: object): ExtensionLifecycleState {
+  let state = extensionLifecycleStates.get(target);
+  if (state === undefined) {
+    state = { pending: new Set(), live: new Set(), destroyed: new Set() };
+    extensionLifecycleStates.set(target, state);
+  }
+  return state;
+}
+
+export function runExtensionTeardown(
+  target: object,
+  extension: Extension<unknown>,
+  _options?: CloseOptions
+): void | Promise<void> {
+  const state = extensionLifecycleOf(target);
+  if (state.pending.has(extension) || state.destroyed.has(extension)) return;
+  state.live.delete(extension);
+  state.destroyed.add(extension);
+  return extension.destroy?.();
+}
+
 export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[CLASS_REBIND_KEY];
   if (typeof rebindClassRoutes === 'function') {
@@ -397,7 +426,7 @@ async function rollbackFailedBoot(
     const ext = booted[i];
     if (ext?.destroy) {
       try {
-        await ext.destroy();
+        await runExtensionTeardown(target, ext);
       } catch (err) {
         target.logger.error('Rollback teardown failed:', err);
       }
@@ -466,7 +495,17 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         },
       };
 
-      await extension.setup(ctx);
+      const lifecycle = extensionLifecycleOf(target);
+      lifecycle.pending.add(extension);
+      try {
+        await extension.setup(ctx);
+      } catch (err) {
+        lifecycle.pending.delete(extension);
+        throw err;
+      }
+      lifecycle.pending.delete(extension);
+      lifecycle.live.add(extension);
+      lifecycle.destroyed.delete(extension);
       booted.push(extension);
       if (target._lifecycleEpoch !== epoch) {
         throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {

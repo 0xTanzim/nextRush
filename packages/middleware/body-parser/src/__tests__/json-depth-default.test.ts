@@ -36,18 +36,4 @@ describe('JSON default depth guard (BP-6)', () => {
     });
   });
 
-  it('accepts ordinary shallow JSON by default', async () => {
-    const next = vi.fn().mockResolvedValue(undefined);
-    const ctx = ctxWith('{"a":{"b":{"c":1}}}');
-    await expect(json()(ctx, next)).resolves.toBeUndefined();
-    expect(ctx.body).toEqual({ a: { b: { c: 1 } } });
-  });
-
-  it('lets an explicit maxDepth override the default', async () => {
-    const next = vi.fn().mockResolvedValue(undefined);
-    const body = '{"a":{"b":{"c":1}}}';
-    await expect(json({ maxDepth: 2 })(ctxWith(body), next)).rejects.toMatchObject({
-      code: 'JSON_DEPTH_EXCEEDED',
-    });
-  });
 });

@@ -324,7 +324,7 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
 
   it('enforces ProtoWriter slab bounds, depth caps, and multi-byte varint backpatching', () => {
     const bounded = new ProtoWriter({ initialBytes: 16, maxBytes: 64 });
-    expect(() => bounded.writeString(1, 'x'.repeat(100))).toThrow(RangeError);
+    expect(() => bounded.writeString(1, 'x'.repeat(100))).toThrow(/slab limit exceeded/);
 
     const shallow = new ProtoWriter({ maxDepth: 2 });
     shallow.beginMessage(1);
@@ -405,7 +405,6 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
       expect(span.events[0]!.name).toBe('cache.miss');
       expect(pb.bytes.byteLength).toBeGreaterThan(0);
     } finally {
-      pb.release();
       pb.release();
       js.release();
     }

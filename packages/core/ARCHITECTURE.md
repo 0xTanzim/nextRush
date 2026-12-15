@@ -412,7 +412,7 @@ Rejected: composing on every request would allocate the dispatch closure and re-
 
 - **Unit:** `compose()` ordering and unwinding, single-call `next()` rejection, the 0/1/n fast paths (`middleware.test.ts`, `middleware-single-fastpath.test.ts`, `compose-ctx-next.test.ts`), prefix mounting (`route.test.ts`).
 - **Lifecycle:** `application.test.ts` — registration, config-freeze-after-`ready()`, extension boot order, `needs` assertion, idempotent `ready()`/`close()`, reverse-order teardown, decoration collision.
-- **Hardening / audit:** `core-hardening.test.ts` and `audit-fixes.test.ts` cover the H-1/H-2/H-3 concurrency guards and the C-1 default-error-shape parity with `@nextrush/errors`.
+- **Hardening / audit:** `core-hardening.test.ts` covers the H-1/H-2/H-3 concurrency guards; the default-error-shape parity with `@nextrush/errors` is covered by `error-handler-client-code.test.ts`.
 - **Public surface:** `public-surface.test.ts` locks the sealed export set (ADR-0005).
 - **Cross-adapter parity:** N/A directly — core uses no runtime API; adapter parity is proven in `packages/adapters/conformance`.
 - **Coverage:** ≥90% lines/functions (CI-enforced).

@@ -66,8 +66,8 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     await app.close();
 
     const root = spans.find((s) => s.name === '/capped');
-    expect(root).toBeDefined();
-    expect(Object.keys(root?.attributes ?? {}).length).toBeLessThanOrEqual(3);
+    expect([root?.name, root?.kind, root?.statusCode]).toEqual(['/capped', 'SERVER', 200]);
+    expect(Object.keys(root?.attributes ?? {}).length).toBe(3);
     expect((root?.droppedAttributesCount ?? 0)).toBeGreaterThan(0);
   });
 
@@ -92,8 +92,8 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
     expect(sseRes.status).toBe(200);
     expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
 
+    expect(sseRes.body).toBeInstanceOf(ReadableStream);
     const reader = sseRes.body?.getReader();
-    expect(reader).toBeDefined();
     let collected = '';
     if (reader) {
       const dec = new TextDecoder();
@@ -141,14 +141,6 @@ describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () 
       throw new Error('source-ctx-boom');
     });
     await app.ready();
-
-    const profRes = await app.fetch(new Request('http://localhost/_nextrush/profile'));
-    expect(profRes.status).toBe(405);
-    expect(profRes.headers.get('allow')).toBe('POST');
-
-    const profPostRes = await app.fetch(new Request('http://localhost/_nextrush/profile', { method: 'POST' }));
-    expect(profPostRes.status).toBe(200);
-    expect(await profPostRes.json()).toEqual({ profile: 'ok' });
 
     const errRes = await app.fetch(new Request('http://localhost/boom'));
     expect(errRes.status).toBe(500);

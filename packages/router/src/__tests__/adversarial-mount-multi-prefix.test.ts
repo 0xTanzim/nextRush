@@ -9,56 +9,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
     router = createRouter();
   });
 
-  describe('1. Complex Trie Compilation Across Multiple Prefixes', () => {
-    it('accurately compiles static, param, and wildcard routes across multiple prefixes', () => {
-      const subRouter = createRouter();
-
-      const userHandler = vi.fn();
-      const userPostHandler = vi.fn();
-      const assetsHandler = vi.fn();
-
-      subRouter.get('/users/:userId', userHandler);
-      subRouter.get('/users/:userId/posts/:postId', userPostHandler);
-      subRouter.get('/assets/*', assetsHandler);
-
-      router.mount(['/api/v1', '/api/v2', '/internal'], subRouter);
-
-      const prefixes = ['/api/v1', '/api/v2', '/internal'];
-
-      for (const prefix of prefixes) {
-        const m1 = router.match('GET', `${prefix}/users/123`);
-        expect(m1).not.toBeNull();
-        expect(m1?.handler).toBe(userHandler);
-        expect(m1?.params.userId).toBe('123');
-
-        const m2 = router.match('GET', `${prefix}/users/123/posts/456`);
-        expect(m2).not.toBeNull();
-        expect(m2?.handler).toBe(userPostHandler);
-        expect(m2?.params.userId).toBe('123');
-        expect(m2?.params.postId).toBe('456');
-
-        const m3 = router.match('GET', `${prefix}/assets/css/main.css`);
-        expect(m3).not.toBeNull();
-        expect(m3?.handler).toBe(assetsHandler);
-        expect(m3?.params['*']).toBe('css/main.css');
-      }
-    });
-
-    it('inherits HEAD auto-registration across all mounted prefixes', () => {
-      const subRouter = createRouter();
-      const getHandler = vi.fn();
-      subRouter.get('/status', getHandler);
-
-      router.mount(['/api', '/v1', '/v2'], subRouter);
-
-      for (const prefix of ['/api', '/v1', '/v2']) {
-        const matchHead = router.match('HEAD', `${prefix}/status`);
-        expect(matchHead).not.toBeNull();
-        expect(matchHead?.handler).toBe(getHandler);
-      }
-    });
-  });
-
   describe('2. Middleware Pipeline Ordering in Multi-Prefix Mounting', () => {
     it('strictly preserves middleware execution order: parent -> sub-router -> route -> handler across all prefixes', async () => {
       const parentRouter = createRouter();

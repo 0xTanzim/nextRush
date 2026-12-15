@@ -75,7 +75,7 @@ describe('5.1 default-options round trip', () => {
     const token = await (
       getCtx.state.csrf as { generateToken: () => Promise<string> }
     ).generateToken();
-    expect(token).toBeTruthy();
+    expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
 
     next.mockClear();
     const postCtx = createMockContext({
@@ -295,17 +295,19 @@ describe('5.6 session binding is an explicit decision', () => {
   });
 
   it('does not throw when getSessionIdentifier is supplied', () => {
-    expect(() =>
-      csrf({
-        secret: TEST_SECRET,
-        getSessionIdentifier: () => 'session-1',
-        originCheck: false,
-      })
-    ).not.toThrow();
+    const protect = csrf({
+      secret: TEST_SECRET,
+      getSessionIdentifier: () => 'session-1',
+      originCheck: false,
+    });
+    expect(typeof protect).toBe('function');
+    expect(typeof protect.tokenProvider).toBe('function');
   });
 
   it('does not throw when sessionBinding: "none" is supplied', () => {
-    expect(() => csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false })).not.toThrow();
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    expect(typeof protect).toBe('function');
+    expect(typeof protect.tokenProvider).toBe('function');
   });
 
   it('rejects a token minted for session A when submitted under session B', async () => {
@@ -544,21 +546,6 @@ describe('5.11 edge cases', () => {
     await protect(ctx as never, next);
     expect(next).not.toHaveBeenCalled();
     expect(ctx.status).toBe(403);
-  });
-
-  it('sets exactly one Set-Cookie header for concurrent generateToken() calls', async () => {
-    const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
-    const ctx = createMockContext({ method: 'GET' });
-    const setCalls: string[] = [];
-    ctx.set = (name: string, value: string) => {
-      setCalls.push(name);
-      ctx.responseHeaders[name] = value;
-    };
-    await protect(ctx as never, next);
-    const csrfCtx = ctx.state.csrf as { generateToken: () => Promise<string> };
-    await Promise.all([csrfCtx.generateToken(), csrfCtx.generateToken(), csrfCtx.generateToken()]);
-    expect(setCalls.filter((n) => n === 'Set-Cookie')).toHaveLength(1);
   });
 
   it('still enforces __Host- prefix constraints alongside the new required options', () => {

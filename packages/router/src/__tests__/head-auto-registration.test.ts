@@ -5,44 +5,20 @@ import { createRouter, Router } from '../router';
 const noop = (): void => {};
 
 describe('HEAD auto-registration for GET routes', () => {
-  it('matches HEAD on a static GET route', () => {
+  it.each([
+    { route: '/health', url: '/health', params: {} },
+    { route: '/users/:id', url: '/users/42', params: { id: '42' } },
+    { route: '/static/*', url: '/static/a/b.txt', params: { '*': 'a/b.txt' } },
+  ])('HEAD mirrors GET for $route with the same handler, executor, and params', ({ route, url, params }) => {
     const router = createRouter();
-    router.get('/health', noop);
-
-    expect(router.match('GET', '/health')).not.toBeNull();
-    expect(router.match('HEAD', '/health')).not.toBeNull();
-  });
-
-  it('matches HEAD on a param GET route and extracts the same params', () => {
-    const router = createRouter();
-    router.get('/users/:id', noop);
-
-    const get = router.match('GET', '/users/42');
-    const head = router.match('HEAD', '/users/42');
-
-    expect(head).not.toBeNull();
-    expect(head?.params).toEqual({ id: '42' });
-    expect(head?.params).toEqual(get?.params);
-  });
-
-  it('matches HEAD on a wildcard GET route', () => {
-    const router = createRouter();
-    router.get('/static/*', noop);
-
-    const head = router.match('HEAD', '/static/a/b.txt');
-    expect(head).not.toBeNull();
-    expect(head?.params['*']).toBe('a/b.txt');
-  });
-
-  it('reuses the GET handler and executor rather than compiling a second one', () => {
-    const router = createRouter();
-    router.get('/x', noop);
-
-    const get = router.match('GET', '/x');
-    const head = router.match('HEAD', '/x');
-
-    expect(head?.handler).toBe(get?.handler);
+    router.get(route, noop);
+    const get = router.match('GET', url);
+    const head = router.match('HEAD', url);
+    expect(get?.handler).toBe(noop);
+    expect(head?.handler).toBe(noop);
     expect(head?.executor).toBe(get?.executor);
+    expect(get?.params).toEqual(params);
+    expect(head?.params).toEqual(params);
   });
 
   it('does not auto-register HEAD for non-GET methods', () => {
@@ -55,80 +31,75 @@ describe('HEAD auto-registration for GET routes', () => {
   });
 
   describe('an explicit router.head() always wins', () => {
-    it('when registered AFTER the GET route', () => {
+    it.each(['after', 'before'] as const)('explicit head wins when registered %s the GET route', (when) => {
       const router = createRouter();
       const getHandler = (): void => {};
       const headHandler = (): void => {};
-
-      router.get('/x', getHandler);
-      expect(() => router.head('/x', headHandler)).not.toThrow();
-
+      if (when === 'after') {
+        router.get('/x', getHandler);
+        router.head('/x', headHandler);
+      } else {
+        router.head('/x', headHandler);
+        router.get('/x', getHandler);
+      }
       expect(router.match('HEAD', '/x')?.handler).toBe(headHandler);
       expect(router.match('GET', '/x')?.handler).toBe(getHandler);
-    });
-
-    it('when registered BEFORE the GET route', () => {
-      const router = createRouter();
-      const getHandler = (): void => {};
-      const headHandler = (): void => {};
-
-      router.head('/x', headHandler);
-      expect(() => router.get('/x', getHandler)).not.toThrow();
-
-      expect(router.match('HEAD', '/x')?.handler).toBe(headHandler);
-      expect(router.match('GET', '/x')?.handler).toBe(getHandler);
+      expect(router.match('HEAD', '/x')?.params).toEqual({});
+      expect(router.match('GET', '/x')?.params).toEqual({});
     });
   });
 
-  it('still rejects a genuine duplicate HEAD registration', () => {
+  it.each([
+    { label: 'HEAD', register: (r: Router) => r.head('/x', noop) },
+    { label: 'GET', register: (r: Router) => r.get('/x', noop) },
+  ])('rejects a genuine duplicate $label registration', ({ register }) => {
     const router = createRouter();
-    router.head('/x', noop);
-    expect(() => router.head('/x', noop)).toThrow(/already registered/);
+    register(router);
+    expect(() => register(router)).toThrow(/already registered/);
   });
 
-  it('still rejects a genuine duplicate GET registration', () => {
-    const router = createRouter();
-    router.get('/x', noop);
-    expect(() => router.get('/x', noop)).toThrow(/already registered/);
-  });
-
-  it('does not emit a duplicate introspection row for the derived HEAD', () => {
-    const router = createRouter();
-    router.get('/users/:id', noop);
-
-    const rows = router.getRoutes();
+  it('emits no derived HEAD row, and exactly one HEAD row when explicit', () => {
+    const derived = createRouter();
+    derived.get('/users/:id', noop);
+    const rows = derived.getRoutes();
     expect(rows).toHaveLength(1);
     expect(rows[0]?.method).toBe('GET');
     expect(rows.some((r) => r.method === 'HEAD')).toBe(false);
-  });
-
-  it('emits exactly one introspection row when HEAD is registered explicitly', () => {
-    const router = createRouter();
-    router.get('/x', noop);
-    router.head('/x', noop);
-
-    const rows = router.getRoutes();
-    expect(rows.filter((r) => r.method === 'HEAD')).toHaveLength(1);
-    expect(rows.filter((r) => r.method === 'GET')).toHaveLength(1);
+    const explicit = createRouter();
+    explicit.get('/x', noop);
+    explicit.head('/x', noop);
+    expect(explicit.getRoutes().filter((r) => r.method === 'HEAD')).toHaveLength(1);
+    expect(explicit.getRoutes().filter((r) => r.method === 'GET')).toHaveLength(1);
   });
 
   it('leaves router.all() working (its own HEAD registration must not conflict)', () => {
     const router = createRouter();
-    expect(() => router.all('/any', noop)).not.toThrow();
+    router.all('/any', noop);
 
     const methods: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
     for (const method of methods) {
-      expect(router.match(method, '/any'), `expected ${method} to match`).not.toBeNull();
+      const matched = router.match(method, '/any');
+      expect(matched?.handler).toBe(noop);
+      expect(matched?.params).toEqual({});
     }
     expect(router.getRoutes()).toHaveLength(1);
+    expect(router.getRoutes().map((r) => r.method)).toEqual(['GET']);
   });
 
   it('leaves redirect() working (it registers GET and HEAD itself)', () => {
     const router = createRouter();
-    expect(() => router.redirect('/old', '/new')).not.toThrow();
+    router.redirect('/old', '/new');
 
-    expect(router.match('GET', '/old')).not.toBeNull();
-    expect(router.match('HEAD', '/old')).not.toBeNull();
+    expect(router.getRoutes().map((r) => [r.method, r.path, r.key])).toEqual([
+      ['GET', '/old', 'GET /old'],
+      ['HEAD', '/old', 'HEAD /old'],
+    ]);
+    const get = router.match('GET', '/old');
+    const head = router.match('HEAD', '/old');
+    expect(typeof get?.handler).toBe('function');
+    expect(typeof head?.handler).toBe('function');
+    expect(get?.params).toEqual({});
+    expect(head?.params).toEqual({});
   });
 
   it('survives a mounted sub-router without a route conflict or duplicate rows', () => {
@@ -137,45 +108,80 @@ describe('HEAD auto-registration for GET routes', () => {
     sub.get('/:id', noop);
 
     const parent = createRouter();
-    expect(() => parent.mount('/users', sub)).not.toThrow();
+    parent.mount('/users', sub);
 
-    expect(parent.match('GET', '/users/list')).not.toBeNull();
-    expect(parent.match('HEAD', '/users/list')).not.toBeNull();
-    expect(parent.match('HEAD', '/users/7')).not.toBeNull();
+    expect(parent.match('GET', '/users/list')?.handler).toBe(noop);
+    expect(parent.match('HEAD', '/users/list')?.handler).toBe(noop);
+    expect(parent.match('HEAD', '/users/list')?.params).toEqual({});
+    expect(parent.match('HEAD', '/users/7')?.handler).toBe(noop);
+    expect(parent.match('HEAD', '/users/7')?.params).toEqual({ id: '7' });
 
     const rows = parent.getRoutes();
     expect(rows.filter((r) => r.method === 'HEAD')).toHaveLength(0);
     expect(rows.filter((r) => r.method === 'GET')).toHaveLength(2);
   });
 
-  it('reports HEAD in the Allow set for a GET-only route', () => {
+  it('reports HEAD in the Allow set for a GET-only route', async () => {
     const router = createRouter();
     router.get('/only-get', noop);
 
     const middleware = router.allowedMethods();
     expect(typeof middleware).toBe('function');
+    expect(router.match('HEAD', '/only-get')?.handler).toBe(noop);
+    expect(router.match('HEAD', '/only-get')?.params).toEqual({});
 
-    expect(router.match('HEAD', '/only-get')).not.toBeNull();
+    const headers = new Map<string, string>();
+    const denied = {
+      method: 'DELETE',
+      path: '/only-get',
+      status: 404,
+      set: (name: string, value: string) => {
+        headers.set(name, value);
+      },
+    };
+    await middleware(denied as never, async () => {});
+    expect(denied.status).toBe(405);
+    expect(headers.get('Allow')).toBe('GET, HEAD');
+    expect(headers.has('Accept-Query')).toBe(false);
+
+    const optionsHeaders = new Map<string, string>();
+    const options = {
+      method: 'OPTIONS',
+      path: '/only-get',
+      status: 404,
+      body: undefined as unknown,
+      set: (name: string, value: string) => {
+        optionsHeaders.set(name, value);
+      },
+    };
+    await middleware(options as never, async () => {});
+    expect(options.status).toBe(200);
+    expect(options.body).toBe('');
+    expect(optionsHeaders.get('Allow')).toBe('GET, HEAD');
   });
 
   it('clears derived HEAD entries on reset()', () => {
     const router = new Router();
     router.get('/x', noop);
-    expect(router.match('HEAD', '/x')).not.toBeNull();
+    expect(router.match('HEAD', '/x')?.handler).toBe(noop);
+    expect(router.match('HEAD', '/x')?.params).toEqual({});
 
     router.reset();
     expect(router.match('GET', '/x')).toBeNull();
     expect(router.match('HEAD', '/x')).toBeNull();
 
-    expect(() => router.get('/x', noop)).not.toThrow();
-    expect(router.match('HEAD', '/x')).not.toBeNull();
+    router.get('/x', noop);
+    expect(router.match('HEAD', '/x')?.handler).toBe(noop);
+    expect(router.match('GET', '/x')?.handler).toBe(noop);
   });
 
   it('honours a case-insensitive static route for HEAD too', () => {
     const router = createRouter();
     router.get('/Health', noop);
 
-    expect(router.match('HEAD', '/health')).not.toBeNull();
-    expect(router.match('HEAD', '/HEALTH')).not.toBeNull();
+    expect(router.match('HEAD', '/health')?.handler).toBe(noop);
+    expect(router.match('HEAD', '/health')?.params).toEqual({});
+    expect(router.match('HEAD', '/HEALTH')?.handler).toBe(noop);
+    expect(router.match('HEAD', '/HEALTH')?.params).toEqual({});
   });
 });

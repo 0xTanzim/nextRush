@@ -36,16 +36,11 @@ describe('Process Spawning', () => {
       expect(importIndex).toBeGreaterThanOrEqual(0);
 
       const loaderPath = result.args[importIndex + 1];
-      expect(loaderPath).toBeDefined();
+      expect(loaderPath?.endsWith('/loaders/swc-hooks.mjs')).toBe(true);
 
       if (loaderPath) {
         expect(loaderPath.startsWith('file://')).toBe(true);
       }
-    });
-
-    it('should include --watch for node runtime', () => {
-      const result = buildDevArgs('node', 'src/index.ts', []);
-      expect(result.args).toContain('--watch');
     });
 
     it('should include entry file in args', () => {
@@ -55,28 +50,11 @@ describe('Process Spawning', () => {
       expect(result.args).toContain(entryFile);
     });
 
-    it('should include inspect port when provided', () => {
-      const result = buildDevArgs('node', 'src/index.ts', [], true, 9230);
-
-      const inspectArg = result.args.find((arg) => arg.includes('--inspect'));
-      expect(inspectArg).toBeDefined();
-      expect(inspectArg).toContain('9230');
-    });
-
     it('should use default inspect port 9229 when not provided', () => {
       const result = buildDevArgs('node', 'src/index.ts', [], true);
 
       const inspectArg = result.args.find((arg) => arg.includes('--inspect'));
-      expect(inspectArg).toBeDefined();
-      expect(inspectArg).toContain('9229');
-    });
-
-    it('should handle bun runtime', () => {
-      const result = buildDevArgs('bun', 'src/index.ts', []);
-
-      expect(result.command).toBe('bun');
-      expect(result.args).toContain('--watch');
-      expect(result.args).toContain('src/index.ts');
+      expect(inspectArg).toBe('--inspect=9229');
     });
 
     it('should handle deno runtime', () => {

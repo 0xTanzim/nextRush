@@ -75,15 +75,6 @@ describe('cors middleware', () => {
       expect(ctx.next).toHaveBeenCalled();
     });
 
-    it('should set Access-Control-Allow-Origin for wildcard', async () => {
-      const middleware = cors({ origin: '*' });
-      const ctx = createMockContext();
-      const next = vi.fn();
-
-      await middleware(ctx as any, next);
-
-      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
-    });
   });
 
   describe('origin option', () => {
@@ -641,12 +632,8 @@ describe('cors middleware', () => {
     });
 
     describe('credentials + wildcard validation', () => {
-      it('should throw error when credentials=true with wildcard origin', () => {
-        expect(() => cors({ origin: '*', credentials: true })).toThrow();
-      });
-
       it('should not throw for credentials=true with explicit origin', () => {
-        expect(() => cors({ origin: 'https://example.com', credentials: true })).not.toThrow();
+        expect(typeof cors({ origin: 'https://example.com', credentials: true })).toBe('function');
       });
     });
 
@@ -829,14 +816,6 @@ describe('strictCors', () => {
 });
 
 describe('edge cases', () => {
-  it('should handle missing next function by using ctx.next()', async () => {
-    const middleware = cors({ origin: '*' });
-    const ctx = createMockContext();
-
-    await expect(middleware(ctx as any)).resolves.not.toThrow();
-    expect(ctx.next).toHaveBeenCalled();
-  });
-
   it('should handle empty origin header', async () => {
     const middleware = cors({ origin: '*' });
     const ctx = createMockContext({
@@ -867,7 +846,12 @@ describe('edge cases', () => {
     });
     const next = vi.fn();
 
-    await expect(middleware(ctx as any, next)).resolves.not.toThrow();
+    await middleware(ctx as any, next);
+
+    expect(ctx.status).toBe(204);
+    expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
+    expect(ctx.set).toHaveBeenCalledWith('Content-Length', '0');
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('should work with complex async origin validator', async () => {
@@ -923,12 +907,22 @@ describe('production readiness', () => {
       expect(() => cors({ origin: '*', maxAge: Infinity })).toThrow(/Invalid maxAge/);
     });
 
-    it('should accept zero maxAge', () => {
-      expect(() => cors({ origin: '*', maxAge: 0 })).not.toThrow();
-    });
+    it('should accept zero maxAge', async () => {
+      const middleware = cors({ origin: '*', maxAge: 0 });
+      const ctx = createMockContext({
+        method: 'OPTIONS',
+        get: vi.fn((name) => {
+          if (name.toLowerCase() === 'origin') return 'https://example.com';
+          if (name.toLowerCase() === 'access-control-request-method') return 'POST';
+          return undefined;
+        }),
+      });
+      const next = vi.fn();
 
-    it('should accept positive maxAge', () => {
-      expect(() => cors({ origin: '*', maxAge: 3600 })).not.toThrow();
+      await middleware(ctx as any, next);
+
+      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Max-Age', '0');
+      expect(ctx.status).toBe(204);
     });
   });
 

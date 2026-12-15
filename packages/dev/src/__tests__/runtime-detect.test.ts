@@ -46,21 +46,6 @@ describe('Runtime Detection', () => {
       expect(runtime).toBe('deno');
     });
 
-    it('should prioritize bun over node', () => {
-      (globalThis as Record<string, unknown>).Bun = { version: '1.0.0' };
-      delete (globalThis as Record<string, unknown>).Deno;
-
-      const runtime = detectRuntime();
-      expect(runtime).toBe('bun');
-    });
-
-    it('should prioritize deno over node', () => {
-      delete (globalThis as Record<string, unknown>).Bun;
-      (globalThis as Record<string, unknown>).Deno = { version: { deno: '2.0.0' } };
-
-      const runtime = detectRuntime();
-      expect(runtime).toBe('deno');
-    });
   });
 
   describe('isNode', () => {

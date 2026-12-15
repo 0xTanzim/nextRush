@@ -29,14 +29,6 @@ function createRecordingApp(): { app: AppLike; routes: Map<string, RouteHandler>
 }
 
 describe('RegisteredApplication.application', () => {
-  it('is the exact application instance passed to registerModuleAsync', async () => {
-    const { app } = createRecordingApp();
-
-    const registered = await registerModuleAsync(app, AppModule);
-
-    expect(registered.application).toBe(app);
-  });
-
   it('keeps the module routes registered on that same application instance', async () => {
     const { app, routes } = createRecordingApp();
 

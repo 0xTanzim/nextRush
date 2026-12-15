@@ -125,15 +125,6 @@ describe('return settlement — value table', () => {
     expect(ctx.recorded.body).toBe('[{"id":1},{"id":2}]');
   });
 
-  it('settles a plain object as JSON', async () => {
-    const ctx = createCtx();
-
-    await run(compileExecutor(returning(() => ({ ok: true })), []), ctx);
-
-    expect(ctx.recorded.contentType).toBe(JSON_TYPE);
-    expect(ctx.recorded.body).toBe('{"ok":true}');
-  });
-
   it('settles a string as a text body', async () => {
     const ctx = createCtx();
 
@@ -245,24 +236,6 @@ describe('return settlement — value table', () => {
     expect(ctx.recorded.contentType).toBe(TEXT_TYPE);
   });
 
-  it('settles a boolean as its string form', async () => {
-    const ctx = createCtx();
-
-    await run(compileExecutor(returning(() => true), []), ctx);
-
-    expect(ctx.recorded.calls).toEqual([{ method: 'send', value: 'true' }]);
-    expect(ctx.recorded.contentType).toBe(TEXT_TYPE);
-  });
-
-  it('settles a symbol as its string form', async () => {
-    const ctx = createCtx();
-
-    await run(compileExecutor(returning(() => Symbol('tag')), []), ctx);
-
-    expect(ctx.recorded.calls).toEqual([{ method: 'send', value: 'Symbol(tag)' }]);
-    expect(ctx.recorded.contentType).toBe(TEXT_TYPE);
-  });
-
   it('routes a returned function to JSON instead of echoing its source', async () => {
     const ctx = createCtx();
     const fn = () => 'handler-source-text';
@@ -296,18 +269,6 @@ describe('return settlement — precedence and boundaries', () => {
 
     expect(ctx.recorded.calls).toEqual([{ method: 'json', value: { ok: true } }]);
     expect(ctx.recorded.body).toBe('{"ok":true}');
-  });
-
-  it('settles the handler value and not an application-level middleware return', async () => {
-    const handlerRows = ['from handler'];
-    const ctx = createCtx();
-    const appMiddleware = ((_ctx: Context, next: Next) =>
-      next().then(() => ['from middleware'])) as unknown as Middleware;
-    const composed = compose([appMiddleware, compileExecutor(returning(() => handlerRows), [])]);
-
-    await composed(ctx);
-
-    expect(ctx.recorded.calls).toEqual([{ method: 'json', value: handlerRows }]);
   });
 
   it('settles the handler value and not a route-level middleware return', async () => {

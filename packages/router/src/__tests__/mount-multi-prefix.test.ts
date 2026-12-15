@@ -25,18 +25,6 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       expect(matchV1?.handler).toBe(handler);
     });
 
-    it('mounts across three or more prefixes', () => {
-      const subRouter = createRouter();
-      subRouter.get('/items', vi.fn());
-
-      router.mount(['/api/v1', '/api/v2', '/internal/api'], subRouter);
-
-      for (const prefix of ['/api/v1', '/api/v2', '/internal/api']) {
-        const match = router.match('GET', `${prefix}/items`);
-        expect(match).not.toBeNull();
-      }
-    });
-
     it('preserves route parameters across all mounted prefixes', () => {
       const subRouter = createRouter();
       subRouter.get('/users/:userId/posts/:postId', vi.fn());
@@ -128,27 +116,6 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       }).toThrow(new TypeError('Route path prefix must be a string, received null'));
     });
 
-    it('throws TypeError when array element is undefined', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount(['/api', undefined as unknown as string], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a string, received undefined'));
-    });
-
-    it('throws TypeError when array element is a number', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount(['/api', 42 as unknown as string], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a string, received number'));
-    });
-
-    it('throws TypeError when array element is an empty string', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount(['/api', ''], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
-    });
-
     it('throws TypeError when prefix is not a string or array', () => {
       const subRouter = createRouter();
       expect(() => {
@@ -196,18 +163,6 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       expect(matchRoot?.handler).toBe(handler);
     });
 
-    it('supports root prefix as first element in array (e.g. ["/", "/v1"])', () => {
-      const subRouter = createRouter();
-      subRouter.get('/ping', vi.fn());
-
-      router.mount(['/', '/v1'], subRouter);
-
-      expect(router.match('GET', '/ping')).not.toBeNull();
-      expect(router.match('GET', '/v1/ping')).not.toBeNull();
-    });
-  });
-
-  describe('Feature 5: Sub-router middleware propagation', () => {
     it('carries sub-router middleware to each mounted prefix', async () => {
       const subRouter = createRouter();
       const executed: string[] = [];

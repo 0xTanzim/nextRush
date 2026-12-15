@@ -77,8 +77,11 @@ function usesForbiddenGlobal(source: string, name: string): boolean {
 }
 
 describe('WinterCG allowed-globals assertion', () => {
-  it('enumerates a non-empty allowed-global surface', () => {
-    expect(WINTERCG_ALLOWED_GLOBALS.length).toBeGreaterThan(0);
+  it('enumerates the WinterCG core global surface without duplicates', () => {
+    for (const core of ['Request', 'Response', 'Headers', 'URL', 'fetch', 'TextEncoder', 'AbortSignal']) {
+      expect(WINTERCG_ALLOWED_GLOBALS).toContain(core);
+    }
+    expect(new Set(WINTERCG_ALLOWED_GLOBALS).size).toBe(WINTERCG_ALLOWED_GLOBALS.length);
   });
 
   it('request-path source references no forbidden Node-only global', () => {

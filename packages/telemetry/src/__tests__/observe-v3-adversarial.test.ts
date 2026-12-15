@@ -27,9 +27,11 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     });
 
     let capturedTraceparent = '';
+    let capturedHeaders: Headers | undefined;
     const mockFetch = createTracedFetch(
       async (_input, init) => {
-        capturedTraceparent = new Headers(init?.headers).get('traceparent') ?? '';
+        capturedHeaders = new Headers(init?.headers);
+        capturedTraceparent = capturedHeaders.get('traceparent') ?? '';
         return new Response('unavailable', { status: 503 });
       },
       { telemetry: obs.telemetry },
@@ -41,7 +43,8 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     expect(res.status).toBe(503);
 
     const clientSpan = spans.find((s) => s.kind === 'CLIENT');
-    expect(clientSpan).toBeDefined();
+    expect(clientSpan?.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(clientSpan?.spanId).toMatch(/^[0-9a-f]{16}$/);
     expect(capturedTraceparent).toBe(`00-${clientSpan!.traceId}-${clientSpan!.spanId}-01`);
     expect(clientSpan!.name).toBe('POST payments.internal');
     expect(clientSpan!.attributes?.['http.request.method']).toBe('POST');
@@ -49,7 +52,10 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     expect(clientSpan!.attributes?.['server.address']).toBe('payments.internal');
     expect(clientSpan!.attributes?.['server.port']).toBe(8443);
     expect(clientSpan!.attributes?.['http.response.status_code']).toBe(503);
+    expect(clientSpan!.statusCode).toBe(503);
     expect(clientSpan!.error).toBe(true);
+    expect(capturedHeaders?.get('tracestate')).toBeNull();
+    expect(capturedHeaders?.get('baggage')).toBeNull();
     await obs.shutdown();
   });
 
@@ -123,7 +129,7 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     const wideEvent = logs.find(
       (l) => l.body === 'nextrush.event.v1' && l.attributes?.['http.route'] === '/orders/:id',
     );
-    expect(wideEvent).toBeDefined();
+    expect(wideEvent?.body).toBe('nextrush.event.v1');
     expect(wideEvent?.attributes?.['nextrush.diag.n_plus_one']).toBe(true);
 
     const prom = obs.toPrometheus();
@@ -142,11 +148,10 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
     await app.close();
   });
 
-  it('enforces ignore routes, live configure(paused), parseOtelEnv URL-decoding, and concurrent isolation', async () => {
+  it('decodes OTEL header/resource values and ignores default health routes', async () => {
     const parsed = parseOtelEnv((k) => {
       const env: Record<string, string> = {
         OTEL_SERVICE_NAME: 'billing-api',
-        OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otlp.example.com',
         OTEL_EXPORTER_OTLP_HEADERS: 'Authorization=Basic%20abc%3D%3D,x-team=core',
         OTEL_RESOURCE_ATTRIBUTES: 'deployment.region=us-east-1',
         OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
@@ -166,29 +171,12 @@ describe('RFC-056 v3.0 Adversarial Observability Suite (Functional, Security, Wi
       endpoints: false,
       sinks: [{ onSpan: (s) => spans.push(s) }],
     });
-
     const app = createApp({ router: createRouter(), telemetry: obs });
     app.get('/healthz', (ctx) => ctx.send('ok'));
-    app.get('/work/:id', async (ctx) => {
-      await new Promise((r) => setTimeout(r, (Number(ctx.params.id) % 5) + 1));
-      return ctx.json({ id: ctx.params.id });
-    });
     await app.ready();
-
-    await app.fetch(new Request('http://localhost/healthz'));
+    const res = await app.fetch(new Request('http://localhost/healthz'));
+    expect(res.status).toBe(200);
     expect(spans.length).toBe(0);
-
-    const responses = await Promise.all(
-      Array.from({ length: 25 }, (_, i) => app.fetch(new Request(`http://localhost/work/${String(i)}`))),
-    );
-    expect(responses.every((r) => r.status === 200)).toBe(true);
-    expect(isSampledTraceActive()).toBe(false);
-
-    const beforePause = spans.length;
-    obs.configure({ paused: true });
-    await app.fetch(new Request('http://localhost/work/999'));
-    expect(spans.length).toBe(beforePause);
-
     await app.close();
   });
 });

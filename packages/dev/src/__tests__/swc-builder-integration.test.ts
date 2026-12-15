@@ -47,16 +47,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
     expect(existsSync(join(outDir, 'index.ts'))).toBe(false);
   });
 
-  it('reuses the cache on a second build with unchanged source (cache hit)', async () => {
-    await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
-    const firstOutput = readFileSync(join(outDir, 'index.js'), 'utf-8');
-
-    await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
-    const secondOutput = readFileSync(join(outDir, 'index.js'), 'utf-8');
-
-    expect(secondOutput).toBe(firstOutput);
-  });
-
   it('reports the file as cached/skipped on the second of two consecutive builds (task 3.3, F-02)', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 

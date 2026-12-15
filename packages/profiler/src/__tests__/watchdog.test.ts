@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   analyzeHeapDiff,
@@ -55,7 +55,6 @@ describe('createWatchdog', () => {
     }
     expect(await check()).toBe(true);
 
-    // 5th sample completes 4 consecutive increases
     await wd.sample();
     expect(await check()).toBe(false);
 
@@ -100,18 +99,29 @@ describe('createWatchdog', () => {
     expect(await wd.healthCheck()()).toBe(false);
   });
 
-  it('bounds retained sample history and supports start/stop', async () => {
-    const wd = createWatchdog({
-      sampleIntervalMs: 10_000,
-      maxSamples: 5,
-      autoStart: true,
-    });
-    wd.start(); // idempotent
-    for (let i = 0; i < 10; i++) {
-      await wd.sample();
+  it('bounds retained sample history and keeps one sampling timer across start/stop', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const wd = createWatchdog({
+        sampleIntervalMs: 10_000,
+        maxSamples: 5,
+        autoStart: true,
+      });
+      wd.start();
+      wd.start();
+      expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 10; i++) {
+        await wd.sample();
+      }
+      expect(wd.getSamples()).toHaveLength(7);
+      wd.stop();
+      wd.stop();
+      expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      setIntervalSpy.mockRestore();
+      clearIntervalSpy.mockRestore();
     }
-    expect(wd.getSamples().length).toBeLessThanOrEqual(7);
-    wd.stop();
   });
 });
 

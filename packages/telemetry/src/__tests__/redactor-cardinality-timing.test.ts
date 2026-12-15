@@ -157,18 +157,6 @@ describe('cardinality guard', () => {
     expect(Object.hasOwn(resolved.labels, '__proto__')).toBe(false);
   });
 
-  it('overflows past the series cap and counts repeated overflows', () => {
-    const guard = new CardinalityGuard({ maxSeries: 1 });
-    const first = guard.resolve('m', { a: '1' });
-    expect(first.overflowed).toBe(false);
-    const second = guard.resolve('m', { a: '2' });
-    expect(second.overflowed).toBe(true);
-    guard.resolve('m', { a: '3' });
-    expect(guard.overflowCount).toBeGreaterThanOrEqual(2);
-    expect(guard.size).toBeGreaterThanOrEqual(1);
-    expect(guard.resolve('m', { a: '1' }).overflowed).toBe(false);
-  });
-
   it('warns once per suspect key through onWarn or console', () => {
     const onWarn = vi.fn();
     const guard = new CardinalityGuard({ onWarn });

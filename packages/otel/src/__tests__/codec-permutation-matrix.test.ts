@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  OTEL_SEMCONV_SCHEMA_URL,
   createOtlpProtobufCodec,
   identityCompressor,
   otlpJsonCodec,
@@ -241,7 +242,7 @@ function maximalProfileBatch(): ProfileBatchIR {
   };
 }
 
-describe.each(codecs)('%s codec round-trip permutations', (_name, codec) => {
+describe.each(codecs)('%s codec round-trip permutations', (name, codec) => {
   it('round-trips a minimal span batch', () => {
     const batch = minimalSpanBatch();
     const encoded = codec.encodeTraces(batch);
@@ -349,7 +350,7 @@ describe.each(codecs)('%s codec round-trip permutations', (_name, codec) => {
     try {
       const decoded = codec.decodeProfiles?.(minimal?.bytes ?? new Uint8Array());
       expect(decoded?.format).toBe('pprof');
-      expect(decoded?.payload.byteLength).toBe(3);
+      expect(decoded?.payload).toEqual(new Uint8Array([1, 2, 3]));
     } finally {
       minimal?.release();
     }
@@ -358,11 +359,15 @@ describe.each(codecs)('%s codec round-trip permutations', (_name, codec) => {
     expect(maximal).toBeDefined();
     try {
       const decoded = codec.decodeProfiles?.(maximal?.bytes ?? new Uint8Array());
+      expect(decoded?.payload).toEqual(new Uint8Array([4, 5, 6, 7]));
       expect(decoded?.durationUnixNano).toBe(NANO(10));
       expect(decoded?.sampleType?.length).toBe(1);
       expect(decoded?.samples?.length).toBe(2);
+      expect(decoded?.samples?.[0]?.traceId).toBe('a'.repeat(32));
+      expect(decoded?.samples?.[0]?.spanId).toBe('b'.repeat(16));
       expect(decoded?.locations?.length).toBe(2);
       expect(decoded?.functions?.length).toBe(2);
+      expect(decoded?.functions?.[0]?.name).toBe('fn');
       expect(decoded?.stringTable?.length).toBe(3);
       expect(decoded?.profileId).toBe('pid');
     } finally {
@@ -370,9 +375,13 @@ describe.each(codecs)('%s codec round-trip permutations', (_name, codec) => {
     }
   });
 
-  it('exposes content type and schema metadata', () => {
-    expect(codec.contentType.length).toBeGreaterThan(0);
-    expect(codec.schemaUrl.length).toBeGreaterThan(0);
+  it('exposes the exact content type and schema metadata', () => {
+    const expectedContentType: Readonly<Record<string, string>> = {
+      json: 'application/json',
+      protobuf: 'application/x-protobuf',
+    };
+    expect(codec.contentType).toBe(expectedContentType[name]);
+    expect(codec.schemaUrl).toBe(OTEL_SEMCONV_SCHEMA_URL);
   });
 });
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createBuiltinAdapter } from '../adapters/builtin.js';
 import { TemplateEngine } from '../engine.js';
+import { TemplateError } from '../errors.js';
 
 describe('Adversarial overhaul — Template symlink escape, path leak & cache bounds (AO-09)', () => {
   it('AO-09a: blocks symlink inside views/ pointing outside root in both TemplateEngine and BuiltinAdapter', async () => {
@@ -40,7 +41,8 @@ describe('Adversarial overhaul — Template symlink escape, path leak & cache bo
       } catch (err) {
         caught = err as Error;
       }
-      expect(caught).toBeDefined();
+      expect(caught).toBeInstanceOf(TemplateError);
+      expect((caught as TemplateError).code).toBe('TEMPLATE_NOT_FOUND');
       expect(caught?.message).not.toContain(base);
       expect(caught?.message).toContain('missing-page');
     } finally {

@@ -52,6 +52,10 @@ describe('header lookup', () => {
 
     expect(ctx.body).toEqual({ ok: true });
     expect(next).toHaveBeenCalledOnce();
+
+    const jsonCtx = contextWithThrowingRecord({ 'content-type': 'application/json' });
+    await json()(jsonCtx, vi.fn().mockResolvedValue(undefined));
+    expect(jsonCtx.body).toEqual({ ok: true });
   });
 
   it('reads content-length through ctx.get when the body source does not report it', async () => {
@@ -61,7 +65,11 @@ describe('header lookup', () => {
     });
     const next = vi.fn().mockResolvedValue(undefined);
 
-    await expect(json({ limit: 1 })(ctx, next)).rejects.toThrow();
+    await expect(json({ limit: 1 })(ctx, next)).rejects.toMatchObject({
+      status: 413,
+      code: 'ENTITY_TOO_LARGE',
+      message: 'Request body too large (11 bytes exceeds 1 byte limit)',
+    });
 
     expect(next).not.toHaveBeenCalled();
   });
@@ -76,15 +84,6 @@ describe('header lookup', () => {
     const next = vi.fn().mockResolvedValue(undefined);
 
     await bodyParser()(ctx, next);
-
-    expect(ctx.body).toEqual({ ok: true });
-  });
-
-  it('keeps the dedicated JSON parser on the same lookup', async () => {
-    const ctx = contextWithThrowingRecord({ 'content-type': 'application/json' });
-    const next = vi.fn().mockResolvedValue(undefined);
-
-    await json()(ctx, next);
 
     expect(ctx.body).toEqual({ ok: true });
   });

@@ -113,15 +113,15 @@ describe('buildDevArgs - Deno Permissions', () => {
 
 describe('validateDenoPermissions', () => {
   it('accepts permissions beginning with --allow-', () => {
-    expect(() => validateDenoPermissions(['--allow-write', '--allow-ffi'])).not.toThrow();
+    expect(validateDenoPermissions(['--allow-write', '--allow-ffi'])).toBeUndefined();
   });
 
   it('accepts permissions beginning with --deny-', () => {
-    expect(() => validateDenoPermissions(['--deny-read=./secrets'])).not.toThrow();
+    expect(validateDenoPermissions(['--deny-read=./secrets'])).toBeUndefined();
   });
 
   it('accepts an empty array', () => {
-    expect(() => validateDenoPermissions([])).not.toThrow();
+    expect(validateDenoPermissions([])).toBeUndefined();
   });
 
   it('rejects a permission not beginning with --allow- or --deny-', () => {

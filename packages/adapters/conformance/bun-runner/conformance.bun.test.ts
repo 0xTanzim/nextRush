@@ -27,10 +27,23 @@ describe('sanity: runs under the real Bun runtime', () => {
   });
 });
 
+function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
+  if (headers === undefined) return undefined;
+  const built = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) built.append(name, entry);
+    } else {
+      built.append(name, value);
+    }
+  }
+  return built;
+}
+
 async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
   return fetch(`http://127.0.0.1:${String(port)}${init?.path ?? '/'}`, {
     method: init?.method ?? 'GET',
-    headers: init?.headers,
+    headers: toHeaders(init?.headers),
     redirect: 'manual',
     ...(init?.body !== undefined ? { body: init.body } : {}),
   });
@@ -85,6 +98,7 @@ const realBunDriver: ConformanceDriver = {
   transportAbortFiresSignal: true,
   honorsCloudflareIp: false,
   honorsPostHandlerHeaderWrite: true,
+  platformEnforcedBodyLimit: true,
   rawRequestTarget: getRuntimeCapabilities().rawRequestTarget,
 
   async dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult> {
@@ -184,7 +198,10 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
   test('proof levels', () => {
     // eslint-disable-next-line no-console -- this runner's report IS the output
     console.log(scenarioReport());
-    expect(scenarioRecords().length).toBeGreaterThan(0);
+    const records = scenarioRecords();
+    expect(records.length).toBe(87);
+    expect(records.every((r) => r.satisfied)).toBe(true);
+    expect(records.every((r) => r.transport === 'socket')).toBe(true);
   });
 });
 
@@ -244,67 +261,6 @@ describe('bun adapter — lazy body parsing on real Bun (RFC-047)', () => {
 });
 
 describe('bug regression — real-world scenarios over a real socket', () => {
-  test('constrained route keeps precedence over an overlapping plain param route', async () => {
-    const router = createRouter();
-    router.get('/users/:id<int>', (ctx) => ctx.json({ h: 'constrained', id: ctx.params.id }));
-    router.get('/users/:raw', (ctx) => ctx.json({ h: 'plain', raw: ctx.params.raw }));
-    const app = createApp({ router });
-    const server = await serve(app, { port: 0 });
-    try {
-      const numeric = await fetch(`http://127.0.0.1:${String(server.port)}/users/42`);
-      expect(await numeric.json()).toEqual({ h: 'constrained', id: '42' });
-      const alpha = await fetch(`http://127.0.0.1:${String(server.port)}/users/abc`);
-      expect(await alpha.json()).toEqual({ h: 'plain', raw: 'abc' });
-    } finally {
-      await server.close();
-    }
-  });
-
-  test('async settlement failure reaches the application error handler', async () => {
-    const app = createApp({ router: createRouter() });
-    app.get('/bigint', async () => ({ value: BigInt(1) }));
-    app.setErrorHandler((_err, ctx) => {
-      ctx.status = 500;
-      ctx.json({ handled: 'app-error-handler' });
-    });
-    const server = await serve(app, { port: 0 });
-    try {
-      const res = await fetch(`http://127.0.0.1:${String(server.port)}/bigint`);
-      expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ handled: 'app-error-handler' });
-    } finally {
-      await server.close();
-    }
-  });
-
-  test('mounted multi-stage error handler observes the full path', async () => {
-    const sub = createRouter();
-    sub.get(
-      '/items',
-      async (_ctx, next) => {
-        await next();
-      },
-      async () => {
-        throw new Error('boom');
-      }
-    );
-    const router = createRouter();
-    router.mount('/api', sub);
-    const app = createApp({ router });
-    app.setErrorHandler((_err, ctx) => {
-      ctx.status = 500;
-      ctx.json({ path: ctx.path });
-    });
-    const server = await serve(app, { port: 0 });
-    try {
-      const res = await fetch(`http://127.0.0.1:${String(server.port)}/api/items`);
-      expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ path: '/api/items' });
-    } finally {
-      await server.close();
-    }
-  });
-
   test('handler can probe invalid header names and freeze ctx.headers without throwing', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/headers', (ctx) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NextRushError } from '@nextrush/errors';
 import { serializeCookie } from '../cookie-serialize';
 import { UnsupportedExpressApiError } from '../errors';
 
@@ -35,5 +36,28 @@ describe('serializeCookie', () => {
   it('encodes the value by default', () => {
     const header = serializeCookie('sid', 'a b');
     expect(header).toContain('sid=a%20b');
+  });
+
+  it('rejects CRLF, control characters, and semicolon smuggling in cookie attributes', () => {
+    const expectRejected = (
+      name: string,
+      value: string,
+      options?: Parameters<typeof serializeCookie>[2]
+    ) => {
+      let caught: unknown;
+      try {
+        serializeCookie(name, value, options);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(NextRushError);
+      expect((caught as NextRushError).code).toBe('EXPRESS_INVALID_COOKIE');
+    };
+    expectRejected('sid\r\nX-Pwn: 1', 'v');
+    expectRejected('bad;name', 'v');
+    expectRejected('sid', 'v', { domain: 'example.com; Secure\r\nSet-Cookie: a=b' });
+    expectRejected('sid', 'v', { path: '/; HttpOnly' });
+    expectRejected('sid', 'v', { priority: 'High\r\nX-Injected: 1' });
+    expectRejected('sid', 'v', { sameSite: 'Strict\r\nX-Injected: 1' as 'strict' });
   });
 });

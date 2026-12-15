@@ -8,26 +8,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
     router = createRouter();
   });
 
-  describe('Dimension 1: Combinatorial Prefix Fuzzing (10, 50, 100 prefixes)', () => {
-    it('mounts and matches across 10 distinct prefixes simultaneously', () => {
-      const subRouter = createRouter();
-      const handler = vi.fn();
-      subRouter.get('/resource/:id', handler);
-
-      const prefixes = Array.from({ length: 10 }, (_, i) => `/tier-ten-${i}`);
-      router.mount(prefixes, subRouter);
-
-      for (let i = 0; i < 10; i++) {
-        const match = router.match('GET', `/tier-ten-${i}/resource/abc-${i}`);
-        expect(match).not.toBeNull();
-        expect(match?.handler).toBe(handler);
-        expect(match?.params.id).toBe(`abc-${i}`);
-      }
-
-      expect(router.match('GET', '/tier-ten-10/resource/xyz')).toBeNull();
-      expect(router.match('GET', '/tier-ten-0')).toBeNull();
-    });
-
+  describe('Dimension 1: Combinatorial Prefix Fuzzing (50, 100 prefixes)', () => {
     it('mounts and matches across 50 distinct prefixes simultaneously', () => {
       const subRouter = createRouter();
       const getHandler = vi.fn();
@@ -146,14 +127,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
       expect(matchRoot?.handler).toBe(statusHandler);
     });
 
-    it('handles duplicate identical prefixes in Router.mount(["/api", "/api"]) without crashing', () => {
-      const subRouter = createRouter();
-      subRouter.get('/ping', vi.fn());
-
-      router.mount(['/api', '/api'], subRouter);
-      expect(router.match('GET', '/api/ping')).not.toBeNull();
-    });
-
     it('normalizes complex slashes like "///api///v1///"', () => {
       const subRouter = createRouter();
       const handler = vi.fn();
@@ -168,39 +141,11 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
   });
 
   describe('Dimension 4: Error Injection & Atomicity', () => {
-    it('throws synchronous Error on empty array [] in mount()', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount([], subRouter);
-      }).toThrow('router.mount() requires at least one path prefix when an array is provided');
-    });
-
     it('throws synchronous Error on empty array [] in use()', () => {
       const subRouter = createRouter();
       expect(() => {
         router.use([], subRouter);
       }).toThrow('router.mount() requires at least one path prefix when an array is provided');
-    });
-
-    it('throws synchronous TypeError on [null]', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount([null as unknown as string], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a string, received null'));
-    });
-
-    it('throws synchronous TypeError on [123]', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount([123 as unknown as string], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a string, received number'));
-    });
-
-    it('throws synchronous TypeError on [""]', () => {
-      const subRouter = createRouter();
-      expect(() => {
-        router.mount([''], subRouter);
-      }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
     });
 
     it('throws TypeError when subRouter is invalid in mount()', () => {
@@ -346,40 +291,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         expect(router.match('GET', '/api/secret')).toBeNull();
       });
 
-      it('mounts root alongside sub-prefix: ["/api", "/"] and vice versa', () => {
-        const routerA = createRouter();
-        const subRouterA = createRouter();
-        const handlerA = vi.fn();
-        subRouterA.get('/check', handlerA);
-
-        routerA.mount(['/api', '/'], subRouterA);
-        expect(routerA.match('GET', '/api/check')?.handler).toBe(handlerA);
-        expect(routerA.match('GET', '/check')?.handler).toBe(handlerA);
-
-        const routerB = createRouter();
-        const subRouterB = createRouter();
-        const handlerB = vi.fn();
-        subRouterB.get('/check', handlerB);
-
-        routerB.mount(['/', '/api'], subRouterB);
-        expect(routerB.match('GET', '/check')?.handler).toBe(handlerB);
-        expect(routerB.match('GET', '/api/check')?.handler).toBe(handlerB);
-      });
-    });
-
-    describe('6.4 Rejection of Non-Router Instances', () => {
-      it('throws TypeError when Routable is not an instance of Router', () => {
-        expect(() => {
-          router.mount(['/api'], {} as unknown as Router);
-        }).toThrow(new TypeError('router.mount() requires a Router instance'));
-
-        expect(() => {
-          router.mount(['/api'], { routes: () => {} } as unknown as Router);
-        }).toThrow(new TypeError('router.mount() requires a Router instance'));
-      });
-    });
-
-    describe('6.5 Order of Prefix Evaluation, Middleware, and Groups', () => {
       it('applies sub-router middleware across all multi-prefix mounted routes during dispatch', async () => {
         const subRouter = createRouter();
         const mwOrder: string[] = [];

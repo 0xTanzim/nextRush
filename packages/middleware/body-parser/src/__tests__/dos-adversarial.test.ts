@@ -58,6 +58,9 @@ describe('Adversarial DoS: urlencoded small-payload amplification & depth bypass
     const t0 = performance.now();
     expect(() => parseUrlEncoded(payload, true, 1000, 20)).toThrow(BodyParserError);
     expect(performance.now() - t0).toBeLessThan(20);
+    expect(() => parseUrlEncoded('a' + '[x]'.repeat(2000) + '=v', true, 1000, 20)).toThrow(
+      BodyParserError,
+    );
   });
 
   it('enforces urlencoded sparse/depth bounds across middleware execution', async () => {

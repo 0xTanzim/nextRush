@@ -183,7 +183,7 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
     }).data;
     expect(d400.status).toBe(400);
     expect(d400.attribution?.category).toBe('VALIDATION_400');
-    expect(d400.attribution?.expectedSchema).toBeDefined();
+    expect(Object.keys(d400.attribution?.expectedSchema as Record<string, unknown>)).toEqual(['body']);
 
     const req401 = await runAxCommand('request', ['/api/v1/admin/metrics', '--entry', 'src/index.ts'], sandboxDir);
     expect(req401.exitCode).toBe(0);

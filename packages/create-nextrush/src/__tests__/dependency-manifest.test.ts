@@ -1,141 +1,151 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { runtimePolicy } from '../constants.js';
 import { getManifestPackageNames } from '../dependency-manifest.js';
+import { ScaffoldError } from '../errors.js';
 import { generateProject } from '../generator.js';
 import { getAllPossiblePackageNames, getDependencies } from '../templates/package-json.js';
-import type { ProjectOptions } from '../types.js';
+import type { MiddlewarePreset, ProjectOptions, Runtime, Style } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
+
+const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   seedAllPackageVersions('^3.0.0');
 });
 
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
 const STYLES: ProjectOptions['style'][] = ['functional', 'class-based', 'full'];
 const RUNTIMES: ProjectOptions['runtime'][] = ['node', 'bun', 'deno'];
 const MIDDLEWARE: ProjectOptions['middleware'][] = ['minimal', 'api', 'full'];
+const MANIFEST_KEYS = ['nextrush', 'oxlint', 'dotenv', '@nextrush/class', '@nextrush/dev', '@nextrush/types', 'typescript', 'vitest', '@types/node'];
+const PROBED_SORTED = [
+  '@nextrush/adapter-bun', '@nextrush/adapter-deno', '@nextrush/body-parser', '@nextrush/class',
+  '@nextrush/compression', '@nextrush/cors', '@nextrush/dev', '@nextrush/helmet',
+  '@nextrush/rate-limit', '@nextrush/request-id', '@nextrush/types', 'nextrush',
+];
+const MIDDLEWARE_DEPS: Record<MiddlewarePreset, readonly string[]> = {
+  minimal: [],
+  api: ['@nextrush/cors', '@nextrush/body-parser', '@nextrush/helmet'],
+  full: ['@nextrush/cors', '@nextrush/body-parser', '@nextrush/helmet', '@nextrush/rate-limit', '@nextrush/compression', '@nextrush/request-id'],
+};
+const FALLBACK_ENTRIES: readonly (readonly [string, string])[] = [
+  ['nextrush', '^4.2.0'], ['@nextrush/dev', '^1.1.4'], ['@nextrush/types', '^4.2.0'], ['@nextrush/class', '^1.0.4'],
+  ['@nextrush/cors', '^4.0.1'], ['@nextrush/body-parser', '^4.1.0'], ['@nextrush/helmet', '^4.0.1'], ['@nextrush/rate-limit', '^1.0.0'],
+  ['@nextrush/compression', '^3.1.0'], ['@nextrush/request-id', '^1.0.0'], ['@nextrush/adapter-bun', '^1.0.0'], ['@nextrush/adapter-deno', '^1.0.0'],
+];
 
 function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions {
   return {
-    name: 'manifest-app',
-    directory: './manifest-app',
-    style: 'functional',
-    runtime: 'node',
-    middleware: 'minimal',
-    packageManager: 'npm',
-    git: false,
-    install: false,
-    ...overrides,
+    name: 'manifest-app', directory: './manifest-app', style: 'functional', runtime: 'node',
+    middleware: 'minimal', packageManager: 'npm', git: false, install: false, ...overrides,
   };
 }
 
-describe('dependency manifest system', () => {
-  describe('package-name set derives from the manifest', () => {
-    it('getAllPossiblePackageNames contains every manifest key that resolves via the registry', () => {
-      const names = getAllPossiblePackageNames();
-      for (const key of getManifestPackageNames()) {
-        if (['typescript', 'vitest', '@types/node', 'dotenv', 'oxlint', 'reflect-metadata'].includes(key)) continue;
-        expect(names).toContain(key);
-      }
-    });
+function expectedSets(style: Style, runtime: Runtime, middleware: MiddlewarePreset) {
+  const dependencies: Record<string, string> = { nextrush: '^3.0.0' };
+  if (runtime !== 'deno') dependencies.dotenv = '^17.4.2';
+  if (style !== 'functional') dependencies['@nextrush/class'] = '^3.0.0';
+  for (const name of MIDDLEWARE_DEPS[middleware]) dependencies[name] = '^3.0.0';
+  if (runtime === 'bun') dependencies['@nextrush/adapter-bun'] = '^3.0.0';
+  if (runtime === 'deno') dependencies['@nextrush/adapter-deno'] = '^3.0.0';
+  const devDependencies: Record<string, string> = {
+    oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.0.2', vitest: '^4.1.10',
+  };
+  if (runtime !== 'deno') devDependencies['@types/node'] = '^24.0.0';
+  return { dependencies, devDependencies };
+}
 
-    it('adding a manifest key automatically adds it to the probed set (no separate list)', () => {
-      const names = getAllPossiblePackageNames();
-      const manifestKeys = getManifestPackageNames();
-      const known = new Set([
-        ...manifestKeys,
-        ...['@nextrush/cors', '@nextrush/body-parser', '@nextrush/helmet', '@nextrush/rate-limit', '@nextrush/compression', '@nextrush/request-id'],
-        ...['@nextrush/adapter-bun', '@nextrush/adapter-deno'],
-      ]);
-      for (const name of names) {
-        expect(known.has(name), `unexpected probed package ${name}`).toBe(true);
-      }
-    });
+async function captureScaffoldError(run: () => Promise<unknown>): Promise<ScaffoldError> {
+  let caught: unknown;
+  try {
+    await run();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(ScaffoldError);
+  return caught as ScaffoldError;
+}
+
+describe('dependency manifest system', () => {
+  it('exposes the exact manifest keys and exact probed package set', () => {
+    expect(getManifestPackageNames()).toEqual(MANIFEST_KEYS);
+    const names = getAllPossiblePackageNames();
+    expect([...names].sort()).toEqual(PROBED_SORTED);
+    expect(names).toHaveLength(12);
   });
 
-  describe('getDependencies derives from the manifest', () => {
-    it('produces the same dependency sets as the previous if-branch model for every combination', () => {
-      for (const style of STYLES) {
-        for (const runtime of RUNTIMES) {
-          for (const middleware of MIDDLEWARE) {
-            const deps = getDependencies(createOptions({ style, runtime, middleware }));
-
-            expect(deps.dependencies['nextrush']).toBe('^3.0.0');
-
-            if (runtime === 'deno') {
-              expect(deps.dependencies['dotenv']).toBeUndefined();
-            } else {
-              expect(deps.dependencies['dotenv']).toBe('^17.4.2');
-            }
-
-            const isClass = style === 'class-based' || style === 'full';
-            if (isClass) {
-              expect(deps.dependencies['reflect-metadata']).toBeUndefined();
-              expect(deps.dependencies['@nextrush/class']).toBe('^3.0.0');
-            } else {
-              expect(deps.dependencies['reflect-metadata']).toBeUndefined();
-              expect(deps.dependencies['@nextrush/class']).toBeUndefined();
-            }
-
-            expect(deps.devDependencies['@nextrush/dev']).toBe('^3.0.0');
-            expect(deps.devDependencies['@nextrush/types']).toBe('^3.0.0');
-            expect(deps.devDependencies['typescript']).toBeDefined();
-            expect(deps.devDependencies['vitest']).toBeDefined();
-            if (runtime === 'deno') {
-              expect(deps.devDependencies['@types/node']).toBeUndefined();
-            } else {
-              expect(deps.devDependencies['@types/node']).toBeDefined();
-            }
-          }
+  it('produces exact dependency sets for every combination, with no reflect-metadata anywhere', () => {
+    for (const style of STYLES) {
+      for (const runtime of RUNTIMES) {
+        for (const middleware of MIDDLEWARE) {
+          const deps = getDependencies(createOptions({ style, runtime, middleware }));
+          expect(deps, `${style}/${runtime}/${middleware}`).toEqual(expectedSets(style, runtime, middleware));
+          expect(Object.hasOwn(deps.dependencies, 'reflect-metadata')).toBe(false);
+          expect(Object.hasOwn(deps.devDependencies, 'reflect-metadata')).toBe(false);
         }
       }
-    });
+    }
+  });
 
-    it('middleware and adapter presets still compose with the manifest', () => {
-      const api = getDependencies(createOptions({ middleware: 'api' }));
-      expect(api.dependencies['@nextrush/cors']).toBe('^3.0.0');
-      expect(api.dependencies['@nextrush/body-parser']).toBe('^3.0.0');
-      expect(api.dependencies['@nextrush/helmet']).toBe('^3.0.0');
-
-      const bun = getDependencies(createOptions({ runtime: 'bun' }));
-      expect(bun.dependencies['@nextrush/adapter-bun']).toBe('^3.0.0');
+  it('matches one fully literal dependency-set anchor', () => {
+    expect(getDependencies(createOptions({}))).toEqual({
+      dependencies: { nextrush: '^3.0.0', dotenv: '^17.4.2' },
+      devDependencies: {
+        oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0',
+        typescript: '^7.0.2', vitest: '^4.1.10', '@types/node': '^24.0.0',
+      },
     });
   });
 
-  describe('third-party and workspace packages resolve identically', () => {
-    it('dotenv is toolchain-sourced (not probed), and workspace packages fall back per-package', async () => {
-      const names = getAllPossiblePackageNames();
-      expect(names).not.toContain('dotenv');
+  it('falls back to the exact per-package ranges when fetch rejects, and offline returns the same exact map', async () => {
+    const { resolveVersions } = await import('../npm-version.js');
+    const probed = getAllPossiblePackageNames();
+    const offline = await resolveVersions(probed, { offline: true });
+    expect(offline.offline).toBe(true);
+    expect(offline.versions).toEqual(new Map(FALLBACK_ENTRIES));
 
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = (() => Promise.reject(new Error('network unreachable'))) as unknown as typeof fetch;
-      try {
-        const { resolveVersions } = await import('../npm-version.js');
-        const { versions } = await resolveVersions(['nextrush', '@nextrush/dev']);
-        expect(versions.get('nextrush')).toBeDefined();
-        expect(versions.get('@nextrush/dev')).toBeDefined();
-        expect(versions.get('@nextrush/dev')).not.toBe(versions.get('nextrush'));
-      } finally {
-        globalThis.fetch = originalFetch;
-      }
-    });
+    globalThis.fetch = (() => Promise.reject(new Error('network unreachable'))) as unknown as typeof fetch;
+    const failed = await resolveVersions(probed);
+    expect(failed.offline).toBe(false);
+    expect(failed.versions).toEqual(new Map(FALLBACK_ENTRIES));
   });
 
-  describe('runtime policy drives engines and @types/node cap', () => {
-    it('generated engines.node derives from the runtime policy value', () => {
-      const files = generateProject(createOptions({}));
-      const pkg = JSON.parse(files.get('package.json')!) as { engines?: { node?: string } };
-      expect(pkg.engines?.node).toBe(`>=${runtimePolicy.node.minMajor}.0.0`);
+  it('rejects unknown packages offline and on probe failure with exact ScaffoldError payloads', async () => {
+    const { resolveVersions } = await import('../npm-version.js');
+    const offlineError = await captureScaffoldError(() => resolveVersions(['dotenv'], { offline: true }));
+    expect(offlineError.toJSON()).toEqual({
+      schema: 'nextrush.error.v1',
+      code: 'SCAFFOLD_VERSION_OFFLINE_MISSING',
+      message: 'Unable to resolve a version for package "dotenv" in offline mode: no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.',
+      status: 500,
     });
 
-    it('the @types/node cap aligns with the same runtime policy value', () => {
-      const files = generateProject(createOptions({}));
-      const pkg = JSON.parse(files.get('package.json')!) as {
-        devDependencies: Record<string, string>;
-      };
-      const typesNode = pkg.devDependencies['@types/node'];
-      const major = Number(/(\d+)/.exec(typesNode)?.[1]);
-      expect(major).toBeLessThanOrEqual(runtimePolicy.node.minMajor);
+    globalThis.fetch = (() => Promise.reject(new Error('network unreachable'))) as unknown as typeof fetch;
+    const probeError = await captureScaffoldError(() => resolveVersions(['dotenv']));
+    expect(probeError.name).toBe('ScaffoldError');
+    expect(probeError.code).toBe('SCAFFOLD_VERSION_UNRESOLVED');
+    expect(probeError.status).toBe(500);
+    expect(probeError.message).toBe(
+      'Unable to resolve a version for package "dotenv": the registry probe failed and no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.'
+    );
+  });
+
+  it('drives exact engines and @types/node values from runtime, omitting both for deno', () => {
+    const nodePkg = JSON.parse(generateProject(createOptions({})).get('package.json')!) as {
+      engines?: { node?: string }; devDependencies: Record<string, string>;
+    };
+    expect(nodePkg.engines).toEqual({ node: '>=24.0.0' });
+    expect(nodePkg.devDependencies['@types/node']).toBe('^24.0.0');
+
+    const denoPkg = JSON.parse(generateProject(createOptions({ runtime: 'deno' })).get('package.json')!) as {
+      engines?: { node?: string }; devDependencies: Record<string, string>;
+    };
+    expect(denoPkg.engines).toBeUndefined();
+    expect(denoPkg.devDependencies).toEqual({
+      oxlint: '1.83.0', '@nextrush/dev': '^3.0.0', '@nextrush/types': '^3.0.0', typescript: '^7.0.2', vitest: '^4.1.10',
     });
   });
 });

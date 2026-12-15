@@ -12,7 +12,6 @@ const HEX_ENCODE_LUT: readonly string[] = Array.from({ length: 256 }, (_, i) =>
   i.toString(16).padStart(2, '0')
 );
 
-// Strictly lowercase 0-9a-f matching HEX_REGEX = /^[0-9a-f]+$/.
 const HEX_DECODE_LUT = new Int16Array(128).fill(-1);
 for (let i = 0; i <= 9; i++) HEX_DECODE_LUT[48 + i] = i;
 for (let i = 0; i < 6; i++) HEX_DECODE_LUT[97 + i] = 10 + i;
@@ -82,10 +81,6 @@ function getBlindingKey(): Promise<CryptoKey> {
     );
   }
   return blindingKeyPromise;
-}
-
-export function clearBlindingKeyCache(): void {
-  blindingKeyPromise = undefined;
 }
 
 

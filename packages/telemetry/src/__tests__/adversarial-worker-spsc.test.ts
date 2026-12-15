@@ -120,9 +120,7 @@ describe('resolveTransportMode', () => {
         { memoryMaxMb: 2048, cpuQuota: 4 },
       ),
     ).toBe('inline');
-  });
 
-  it('selects shared-worker-pool when sharedWorkerHub is supplied, else worker', () => {
     expect(
       resolveTransportMode(
         { sinks: [dummySink], sharedWorkerHub: {} },
@@ -132,13 +130,10 @@ describe('resolveTransportMode', () => {
     ).toBe('shared-worker-pool');
 
     expect(
-      resolveTransportMode(
-        { sinks: [dummySink] },
-        FULL_CAPS,
-        { memoryMaxMb: 512, cpuQuota: 2.0 },
-      ),
+      resolveTransportMode({ sinks: [dummySink] }, FULL_CAPS, { memoryMaxMb: 512, cpuQuota: 2.0 }),
     ).toBe('worker');
   });
+
 });
 
 describe('SpscRingBuffer adversarial & stress tests', () => {
@@ -260,7 +255,6 @@ describe('SpscRingBuffer adversarial & stress tests', () => {
 
       expect(ring.push(payload)).toBe(true);
       const popped = ring.pop();
-      expect(popped).toBeDefined();
       expect(popped?.byteLength).toBe(len);
       expect(popped).toEqual(payload);
     }

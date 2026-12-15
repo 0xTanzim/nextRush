@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createLambdaHandler } from '../lambda';
 import { createVercelHandler } from '../vercel';
-import { createGoogleEventHandler } from '../google';
-import { createAzureEventHandler } from '../azure';
 import type { ApiGatewayV2Event } from '../mappers/_v2';
 import type { ApiGatewayV1Event } from '../mappers/apigw-v1';
 
@@ -58,42 +56,6 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
     const res = await handler(req);
     expect(booted).toBe(true);
     expect(res.status).toBe(200);
-  });
-
-  it('creates a Google Cloud Functions handler from an async factory', async () => {
-    const factory = async () => {
-      const app = createApp();
-      app.use(async (ctx) => ctx.json({ provider: 'gcf' }));
-      return app;
-    };
-
-    const handler = createGoogleEventHandler(factory);
-    const result = await handler({
-      method: 'GET',
-      path: '/test',
-      headers: { host: 'localhost' },
-    });
-
-    expect(result.statusCode).toBe(200);
-    expect(JSON.parse(result.body)).toEqual({ provider: 'gcf' });
-  });
-
-  it('creates an Azure Functions handler from an async factory', async () => {
-    const factory = async () => {
-      const app = createApp();
-      app.use(async (ctx) => ctx.json({ provider: 'azure' }));
-      return app;
-    };
-
-    const handler = createAzureEventHandler(factory);
-    const result = await handler({
-      method: 'GET',
-      url: 'http://localhost/test',
-      headers: { host: 'localhost' },
-    });
-
-    expect(result.status).toBe(200);
-    expect(JSON.parse(result.body)).toEqual({ provider: 'azure' });
   });
 
   it('maps sourceIp from API Gateway v2 requestContext when x-forwarded-for is missing', async () => {

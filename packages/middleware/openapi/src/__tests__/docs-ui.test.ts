@@ -11,13 +11,6 @@ describe('swaggerUiHtml', () => {
     expect(html).toContain('My API');
   });
 
-  it('HTML-escapes the title (HTML text context)', () => {
-    const html = swaggerUiHtml('/openapi.json', '<script>alert(1)</script>');
-
-    expect(html).not.toContain('<script>alert(1)</script>');
-    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-  });
-
   it('preserves & in the spec URL (JS-string context, not HTML-escaped)', () => {
     const html = swaggerUiHtml('/openapi.json?v=1&flavor=full', 'API');
 

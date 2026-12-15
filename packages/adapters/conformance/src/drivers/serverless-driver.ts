@@ -27,12 +27,16 @@ import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from 
 /** Build an API Gateway v2 event from the dispatch spec. */
 function toEvent(init?: DispatchInit): LambdaEvent {
   const [rawPath = '/', rawQueryString = ''] = (init?.path ?? '/').split('?');
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(init?.headers ?? {})) {
+    headers[name] = Array.isArray(value) ? value.join(', ') : value;
+  }
   const event: LambdaEvent = {
     version: '2.0',
     rawPath,
     rawQueryString,
     requestContext: { http: { method: init?.method ?? 'GET', sourceIp: init?.directIp } },
-    headers: init?.headers ?? {},
+    headers,
     isBase64Encoded: false,
   };
   if (init?.body !== undefined) event.body = init.body;
@@ -62,6 +66,7 @@ export const serverlessDriver: ConformanceDriver = {
   teardownOnShutdown: false, // no server lifetime, like edge (F-14)
   transportAbortFiresSignal: false, // buffered event model — no mid-request transport abort
   honorsCloudflareIp: true, // reuses the edge context → cf-connecting-ip precedence (F-11)
+  honorsPostHandlerHeaderWrite: true,
   // `false`: the mapper builds the Request from `rawPath` through `URL`, so a dot
   // segment in the event is resolved by that construction and the handler never sees
   // the raw target. Enabling this for a real platform needs the event's target carried

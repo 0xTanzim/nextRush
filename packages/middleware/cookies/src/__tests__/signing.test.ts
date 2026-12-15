@@ -14,8 +14,8 @@ afterEach(() => {
 describe('signCookie', () => {
   it('should sign a cookie value', async () => {
     const signed = await signCookie('name', 'hello', 'secret');
-    expect(signed).toContain('hello.');
-    expect(signed.length).toBeGreaterThan('hello.'.length);
+    expect(signed).toMatch(/^hello\.\d+\.[A-Za-z0-9_-]+$/);
+    await expect(unsignCookie('name', signed, 'secret')).resolves.toBe('hello');
   });
 
   it('should produce different signatures for different values', async () => {
@@ -31,25 +31,39 @@ describe('signCookie', () => {
   });
 
   it('should throw on empty name', async () => {
-    await expect(signCookie('', 'value', 'secret')).rejects.toThrow(TypeError);
+    await expect(signCookie('', 'value', 'secret')).rejects.toThrowError(
+      new TypeError('Cookie name must be a non-empty string')
+    );
   });
 
   it('should throw on empty value', async () => {
-    await expect(signCookie('name', '', 'secret')).rejects.toThrow(TypeError);
+    await expect(signCookie('name', '', 'secret')).rejects.toThrowError(
+      new TypeError('Cookie value must be a non-empty string')
+    );
   });
 
   it('should throw on empty secret', async () => {
-    await expect(signCookie('name', 'value', '')).rejects.toThrow(TypeError);
+    await expect(signCookie('name', 'value', '')).rejects.toThrowError(
+      new TypeError('Secret must be a non-empty string')
+    );
   });
 
   it('should throw on non-string value', async () => {
-    await expect(signCookie('name', null as unknown as string, 'secret')).rejects.toThrow();
-    await expect(signCookie('name', 123 as unknown as string, 'secret')).rejects.toThrow();
+    await expect(signCookie('name', null as unknown as string, 'secret')).rejects.toThrowError(
+      new TypeError('Cookie value must be a non-empty string')
+    );
+    await expect(signCookie('name', 123 as unknown as string, 'secret')).rejects.toThrowError(
+      new TypeError('Cookie value must be a non-empty string')
+    );
   });
 
   it('should throw on non-string secret', async () => {
-    await expect(signCookie('name', 'value', null as unknown as string)).rejects.toThrow();
-    await expect(signCookie('name', 'value', 123 as unknown as string)).rejects.toThrow();
+    await expect(signCookie('name', 'value', null as unknown as string)).rejects.toThrowError(
+      new TypeError('Secret must be a non-empty string')
+    );
+    await expect(signCookie('name', 'value', 123 as unknown as string)).rejects.toThrowError(
+      new TypeError('Secret must be a non-empty string')
+    );
   });
 });
 

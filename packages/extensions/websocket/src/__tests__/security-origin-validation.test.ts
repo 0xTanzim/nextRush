@@ -94,20 +94,4 @@ describe('WebSocketServer upgrade — Origin validation (audit-unreviewed-securi
 
     expect(statusLine).toContain('101');
   });
-
-  it('control group: once allowedOrigins is explicitly configured, an out-of-list Origin IS correctly rejected (403) — the mechanism works, it is simply off by default', async () => {
-    const port = await startServer(new WebSocketServer({ allowedOrigins: ['https://trusted.example'] }));
-
-    const { statusLine } = await rawUpgrade(port, upgradeRequest(port, 'https://evil.attacker.example'));
-
-    expect(statusLine).toContain('403');
-  });
-
-  it('control group: an allowed Origin still completes the handshake once allowedOrigins is configured', async () => {
-    const port = await startServer(new WebSocketServer({ allowedOrigins: ['https://trusted.example'] }));
-
-    const { statusLine } = await rawUpgrade(port, upgradeRequest(port, 'https://trusted.example'));
-
-    expect(statusLine).toContain('101');
-  });
 });

@@ -163,8 +163,12 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     };
   };
 
-  const formatSseFrame = (span: SpanExportRecord): Uint8Array => {
-    return encoder.encode(`data: ${JSON.stringify(span)}\n\n`);
+  const formatSseFrame = (span: SpanExportRecord): Uint8Array | undefined => {
+    try {
+      return encoder.encode(`data: ${JSON.stringify(span)}\n\n`);
+    } catch {
+      return undefined;
+    }
   };
 
   const removeClient = (client: TraceStreamClient): void => {
@@ -223,6 +227,7 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
 
       if (clients.size === 0) return;
       const frame = formatSseFrame(safeSpan);
+      if (frame === undefined) return;
       for (const client of clients) {
         if (client.closed) {
           clients.delete(client);
@@ -331,7 +336,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
 
               for (const buffered of initialSpans) {
                 try {
-                  controller.enqueue(formatSseFrame(buffered));
+                  const frame = formatSseFrame(buffered);
+                  if (frame !== undefined) controller.enqueue(frame);
                 } catch {
                   cleanupClient(client);
                   return;

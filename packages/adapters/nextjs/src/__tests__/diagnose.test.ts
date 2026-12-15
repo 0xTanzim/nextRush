@@ -9,7 +9,6 @@ describe('explainMountMismatch', () => {
       routeExists: (path) => path === '/hello',
     });
 
-    expect(message).toBeDefined();
     expect(message).toContain('/api');
     expect(message).toContain('/hello');
     expect(message).toContain("app.route('/api'");
@@ -43,7 +42,8 @@ describe('explainMountMismatch', () => {
       routeExists: (path) => path === '/hello%20world',
     });
 
-    expect(message).toBeDefined();
+    expect(message).toContain('/hello%20world');
+    expect(message).toContain("app.route('/api'");
   });
 
   it('skips diagnosis when params has no array-valued (catch-all) key at all — a static route file', () => {

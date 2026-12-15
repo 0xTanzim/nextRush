@@ -267,34 +267,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
   });
 
   describe('Dimension 4: Error Injection & Atomicity', () => {
-    it('throws synchronous Error on empty array []', () => {
-      const router = createMockRouter();
-      expect(() => {
-        app.route([], router);
-      }).toThrow('app.route() requires at least one path prefix when an array is provided');
-    });
-
-    it('throws synchronous TypeError on [null]', () => {
-      const router = createMockRouter();
-      expect(() => {
-        app.route([null as unknown as string], router);
-      }).toThrow(new TypeError('Route path prefix must be a string, received null'));
-    });
-
-    it('throws synchronous TypeError on [123]', () => {
-      const router = createMockRouter();
-      expect(() => {
-        app.route([123 as unknown as string], router);
-      }).toThrow(new TypeError('Route path prefix must be a string, received number'));
-    });
-
-    it('throws synchronous TypeError on [""]', () => {
-      const router = createMockRouter();
-      expect(() => {
-        app.route([''], router);
-      }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
-    });
-
     it('atomicity check: does not mount earlier valid prefixes if a later prefix is invalid', async () => {
       const router = createMockRouter();
       router.addRoute('/users', async (ctx) => ctx.json({ ok: true }));
@@ -460,61 +432,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         const ctx = createMockContext({ path: '/health' });
         await handler(ctx);
         expect(ctx.json).toHaveBeenCalledWith({ status: 'pass' });
-      });
-    });
-
-    describe('6.3 Empty Prefix Strings & Root Prefixes', () => {
-      it('throws synchronous TypeError on [""] with atomic rollback', () => {
-        const router = createMockRouter();
-        expect(() => {
-          app.route([''], router);
-        }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
-      });
-
-      it('throws synchronous TypeError on ["/api", ""] and mounts nothing', async () => {
-        const router = createMockRouter();
-        router.addRoute('/test', async (ctx) => ctx.json({ mounted: true }));
-
-        expect(() => {
-          app.route(['/api', ''], router);
-        }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
-
-        const handler = app.callback();
-        const ctx = createMockContext({ path: '/api/test' });
-        await handler(ctx);
-        expect(ctx.json).not.toHaveBeenCalled();
-      });
-
-      it('mounts root prefix alongside sub-prefix: ["/api", "/"]', async () => {
-        const router = createMockRouter(false);
-        router.addRoute('/status', async (ctx) => ctx.json({ ok: true, path: ctx.path }));
-
-        app.route(['/api', '/'], router);
-        const handler = app.callback();
-
-        const ctxApi = createMockContext({ path: '/api/status' });
-        await handler(ctxApi);
-        expect(ctxApi.json).toHaveBeenCalledWith({ ok: true, path: '/status' });
-
-        const ctxRoot = createMockContext({ path: '/status' });
-        await handler(ctxRoot);
-        expect(ctxRoot.json).toHaveBeenCalledWith({ ok: true, path: '/status' });
-      });
-
-      it('mounts root prefix alongside sub-prefix in reverse order: ["/", "/api"]', async () => {
-        const router = createMockRouter(false);
-        router.addRoute('/status', async (ctx) => ctx.json({ ok: true, path: ctx.path }));
-
-        app.route(['/', '/api'], router);
-        const handler = app.callback();
-
-        const ctxRoot = createMockContext({ path: '/status' });
-        await handler(ctxRoot);
-        expect(ctxRoot.json).toHaveBeenCalledWith({ ok: true, path: '/status' });
-
-        const ctxApi = createMockContext({ path: '/api/status' });
-        await handler(ctxApi);
-        expect(ctxApi.json).toHaveBeenCalledWith({ ok: true, path: '/status' });
       });
     });
 

@@ -33,8 +33,13 @@ export function hasUnsafeDotSeg(rawPath: string): boolean {
     if (code === 0x00 || code === 0x5c) return true;
     if (code === 37 && i + 2 < rawPath.length) {
       const h1 = rawPath.charCodeAt(i + 1) | 0x20;
-      const h2 = rawPath.charCodeAt(i + 2);
-      if ((h1 === 0x30 && h2 === 0x30) || (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31))) return true;
+      const h2 = rawPath.charCodeAt(i + 2) | 0x20;
+      if (
+        (h1 === 0x30 && h2 === 0x30) ||
+        (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31)) ||
+        (h1 === 0x35 && h2 === 0x63)
+      )
+        return true;
     }
   }
   for (const seg of rawPath.split('/')) {
@@ -76,7 +81,23 @@ const PAREN_KIND: Record<string, Exclude<ParamConstraintIR['kind'], 'enum'>> = {
 };
 
 function matchesConstraint(c: ParamConstraintIR, v: string): boolean {
-  return c.kind === 'enum' ? c.values?.includes(v) === true : CONSTRAINT_PATTERNS[c.kind].test(v);
+  if (c.kind === 'enum') return Array.isArray(c.values) && c.values.includes(v);
+  return CONSTRAINT_PATTERNS[c.kind].test(v);
+}
+
+const PARAM_NAME_RE = /^(?:[$_]|\p{ID_Start})(?:[$_]|\p{ID_Continue}|\u200c|\u200d)*$/u;
+
+function aliasForms(lit: string): { decoded: string | undefined; encoded: string | undefined } {
+  for (let i = 0; i < lit.length; i++) {
+    if (lit.charCodeAt(i) > 0x7f) {
+      try {
+        return { decoded: undefined, encoded: encodeURI(lit) };
+      } catch {
+        return { decoded: undefined, encoded: undefined };
+      }
+    }
+  }
+  return { decoded: lit.includes('%') ? decodeVal(lit, true) : undefined, encoded: undefined };
 }
 
 function invalidConstraint(seg: string): never {
@@ -105,8 +126,11 @@ function deriveSegs(pattern: string): {
       segs.push(null);
       const lt = s.indexOf('<');
       const p = s.indexOf('(');
+      const nameEnd = lt !== -1 && s.endsWith('>') ? lt : p !== -1 && s.endsWith(')') ? p : s.length;
+      const paramName = s.slice(1, nameEnd);
+      if (!PARAM_NAME_RE.test(paramName)) invalidConstraint(s);
       if (lt !== -1 && s.endsWith('>')) {
-        names.push(s.slice(1, lt));
+        names.push(paramName);
         const raw = s.slice(lt + 1, -1).trim();
         if (raw in CONSTRAINT_PATTERNS) {
           constraints.push({ kind: raw as Exclude<ParamConstraintIR['kind'], 'enum'>, raw });
@@ -116,12 +140,12 @@ function deriveSegs(pattern: string): {
           invalidConstraint(s);
         }
       } else if (p !== -1 && s.endsWith(')')) {
-        names.push(s.slice(1, p));
+        names.push(paramName);
         const kind = PAREN_KIND[s.slice(p + 1, -1)];
         if (kind === undefined) invalidConstraint(s);
         constraints.push({ kind, raw: kind });
       } else {
-        names.push(s.slice(1));
+        names.push(paramName);
         constraints.push(undefined);
       }
     } else {
@@ -137,7 +161,8 @@ function matchRouteSegs(
   caseSensitive: boolean,
   strict: boolean,
   decode: boolean,
-  pathTrailingSlash: boolean
+  pathTrailingSlash: boolean,
+  aliases: readonly ({ decoded: string | undefined; encoded: string | undefined } | null)[] | undefined
 ): { score: number; params: Record<string, string> } | null {
   let segs = route.staticSegments;
   let isWildcard = route.isWildcard;
@@ -174,7 +199,27 @@ function matchRouteSegs(
       score += constraint !== undefined ? 20 : 10;
     } else {
       const seg = valueSegs[i] ?? '';
-      if (caseSensitive ? seg !== lit : seg.toLowerCase() !== lit.toLowerCase()) return null;
+      const exact = caseSensitive ? seg === lit : seg.toLowerCase() === lit.toLowerCase();
+      if (!exact) {
+        if (!seg.includes('%') && !lit.includes('%')) return null;
+        const eq = (a: string, b: string): boolean => (caseSensitive ? a === b : a.toLowerCase() === b.toLowerCase());
+        const forms = aliases?.[i] ?? aliasForms(lit);
+        const dl = forms.decoded;
+        const enc = forms.encoded;
+        const decodedHit =
+          dl !== undefined &&
+          dl !== lit &&
+          dl !== '.' &&
+          dl !== '..' &&
+          !dl.includes('/') &&
+          !dl.includes('\\') &&
+          eq(seg, dl);
+        const encodedHit =
+          enc !== undefined &&
+          (eq(seg, enc) ||
+            (caseSensitive && seg === enc.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase())));
+        if (!decodedHit && !encodedHit) return null;
+      }
       score += 100;
     }
   }
@@ -188,6 +233,7 @@ export function createStructuralMatcher(
   const caseSensitive = options?.caseSensitive === true;
   const strict = options?.strict === true;
   const decode = options?.decode !== false;
+  const litAliasByRoute = routes.map((r) => r.staticSegments.map((l) => (l == null ? null : aliasForms(l))));
 
   const prep = (rawPath: string) => {
     const q = rawPath.indexOf('?');
@@ -198,19 +244,25 @@ export function createStructuralMatcher(
       !strict && collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
     const trailingSlash = trimmed.length > 1 && trimmed.endsWith('/');
     const stripped = trailingSlash ? trimmed.slice(0, -1) : trimmed;
+    const valueSegs = stripped === '/' ? [] : stripped.slice(1).split('/');
     return {
       lookupPath: caseSensitive ? trimmed : trimmed.toLowerCase(),
       trailingSlash,
-      valueSegs: stripped === '/' ? [] : stripped.slice(1).split('/'),
+      valueSegs,
     };
   };
 
-  const pickBest = (method: HttpMethod, valueSegs: readonly string[], trailingSlash: boolean): CompiledRouteMatch | null => {
+  const pickBest = (
+    method: HttpMethod,
+    valueSegs: readonly string[],
+    trailingSlash: boolean
+  ): CompiledRouteMatch | null => {
     let best: CompiledRouteIR | undefined;
     let bestParams: Record<string, string> | undefined;
     let bestScore = -1;
     let bestRank = -1;
-    for (const r of routes) {
+    for (let idx = 0; idx < routes.length; idx++) {
+      const r = routes[idx]!;
       const mRank =
         r.method === method
           ? 3
@@ -220,7 +272,15 @@ export function createStructuralMatcher(
               ? 1
               : 0;
       if (mRank === 0) continue;
-      const m = matchRouteSegs(r, valueSegs, caseSensitive, strict, decode, trailingSlash);
+      const m = matchRouteSegs(
+        r,
+        valueSegs,
+        caseSensitive,
+        strict,
+        decode,
+        trailingSlash,
+        r.staticSegments.length > 0 ? litAliasByRoute[idx] : undefined
+      );
       if (m !== null && (mRank > bestRank || (mRank === bestRank && m.score > bestScore))) {
         best = r;
         bestParams = m.params;
@@ -251,13 +311,26 @@ export function createStructuralMatcher(
       const p = prep(rawPath);
       if (p === null) return { allowed: [], allowHeader: '' };
       const allowed: HttpMethod[] = [];
-      for (const r of routes) {
+      for (let idx = 0; idx < routes.length; idx++) {
+        const r = routes[idx]!;
         if (
-          matchRouteSegs(r, p.valueSegs, caseSensitive, strict, decode, p.trailingSlash) !== null &&
+          matchRouteSegs(
+            r,
+            p.valueSegs,
+            caseSensitive,
+            strict,
+            decode,
+            p.trailingSlash,
+            r.staticSegments.length > 0 ? litAliasByRoute[idx] : undefined
+          ) !== null &&
           !allowed.includes(r.method)
         ) {
           allowed.push(r.method);
         }
+      }
+      const getIndex = allowed.indexOf('GET');
+      if (getIndex !== -1 && !allowed.includes('HEAD')) {
+        allowed.splice(getIndex + 1, 0, 'HEAD');
       }
       return { allowed, allowHeader: allowed.join(', ') };
     },

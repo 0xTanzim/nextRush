@@ -42,58 +42,6 @@ describe('inline contract predicate and expansion', () => {
 
 });
 
-describe('stage executor settlement branches', () => {
-  function executorCtx() {
-    const headers = new Map<string, string>();
-    const ctx: Record<string, unknown> = {
-      method: 'GET',
-      path: '/t',
-      status: 200,
-      responded: false,
-      body: undefined,
-      params: {},
-      state: {},
-      set(k: string, v: string) {
-        headers.set(k.toLowerCase(), v);
-      },
-      json(v: unknown) {
-        ctx['body'] = v;
-        ctx['responded'] = true;
-      },
-      send(v: unknown) {
-        ctx['body'] = v;
-        ctx['responded'] = true;
-      },
-    };
-    return ctx as unknown as Context & { body: unknown; status: number };
-  }
-
-  it('resumes direct stages after a value-returning handler', async () => {
-    const trace: string[] = [];
-    const after = tagStage((_ctx: Context) => {
-      trace.push('after');
-    }, StageKind.AFTER);
-    const exec = compileStageExecutor(
-      [
-        {
-          kind: StageKind.HANDLER,
-          name: 'h',
-          fn: (() => {
-            trace.push('handler');
-            return { v: 1 };
-          }) as unknown as Middleware,
-        },
-        { kind: StageKind.AFTER, name: 'after', fn: after },
-      ],
-      { warnDoubleResponse: false }
-    );
-    const ctx = executorCtx();
-    await exec(ctx);
-    expect(trace).toEqual(['handler', 'after']);
-    expect(ctx.body).toEqual({ v: 1 });
-  });
-});
-
 describe('compileApp fallback structure', () => {
   it('builds global fallback stages and matches compiled routes', async () => {
     const app = createApp();

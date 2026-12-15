@@ -22,7 +22,7 @@ import {
 import type { MiddlewareFn, RouteContext, RouteHandler } from './types.js';
 import { VALIDATION_ABORTED, type CompiledValidatorFn } from './validation.js';
 
-export interface ObservedClassRouteInput {
+interface ObservedClassRouteInput {
   readonly controllerName: string;
   readonly handlerName: string | symbol;
   readonly routeMetadata: ReadonlyMap<string | symbol, unknown>;

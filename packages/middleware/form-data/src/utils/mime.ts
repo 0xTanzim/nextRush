@@ -25,7 +25,6 @@ export function isAllowedType(mimeType: string, allowedTypes: string[]): boolean
 function matchMimePattern(mimeType: string, pattern: string): boolean {
   if (mimeType === pattern) return true;
 
-  // Wildcard match: 'image/*' matches 'image/png'
   if (pattern.endsWith('/*')) {
     const prefix = pattern.slice(0, -1); // 'image/'
     return mimeType.startsWith(prefix);

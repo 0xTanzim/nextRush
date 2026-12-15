@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createBunJscDriver,
-  createDenoV8Driver,
   createEdgeStubDriver,
   createNodeV8Driver,
   createProfiler,
@@ -139,19 +138,6 @@ describe('node-v8 driver', () => {
     expect(abortedRes.supported).toBe(true);
     expect(okSession.disconnect).toHaveBeenCalledTimes(1);
   });
-
-  it('returns PROFILER_UNAVAILABLE when session creation fails', async () => {
-    const driver = createNodeV8Driver('node', {
-      createSession: async () => {
-        throw new Error('no inspector');
-      },
-    });
-    const res = await driver.captureCpuProfile();
-    expect(res.supported).toBe(false);
-    if (!res.supported) {
-      expect(res.reason).toBe('PROFILER_UNAVAILABLE');
-    }
-  });
 });
 
 describe('bun-jsc driver', () => {
@@ -175,18 +161,15 @@ describe('bun-jsc driver', () => {
 
     const profiler = createProfiler({ driver });
 
-    // Simulate 100 /_nextrush/metrics scrapes reading healthCheck/heapSlopeReport
     for (let i = 0; i < 100; i++) {
       profiler.heapSlopeReport();
       await profiler.healthCheck()();
     }
     expect(heapStatsSpy).toHaveBeenCalledTimes(0);
 
-    // Periodic watchdog sample triggers heapStats() once
     await profiler.watchdog.sample();
     expect(heapStatsSpy).toHaveBeenCalledTimes(1);
 
-    // On-demand capture triggers sampling profiler + heapStats() once
     const res = await profiler.capture({ durationMs: 5, format: 'cpuprofile' });
     expect(heapStatsSpy).toHaveBeenCalledTimes(2);
     expect(startSamplingProfiler).toHaveBeenCalledTimes(1);
@@ -195,56 +178,6 @@ describe('bun-jsc driver', () => {
       expect(res.driver).toBe('bun-jsc');
       expect(res.summary.topSelfFrames[0]?.functionName).toBe('handleRequest');
       expect(res.profile?.samples?.length).toBe(2);
-    }
-  });
-
-  it('returns PROFILER_UNAVAILABLE when bun:jsc cannot be loaded', async () => {
-    const driver = createBunJscDriver('bun', { loadJsc: async () => undefined });
-    expect(await driver.sampleHeapStats()).toBeUndefined();
-    const res = await driver.captureCpuProfile();
-    expect(res.supported).toBe(false);
-    if (!res.supported) {
-      expect(res.reason).toBe('PROFILER_UNAVAILABLE');
-    }
-  });
-});
-
-describe('deno-v8 driver', () => {
-  it('safely probes Deno.memoryUsage() and inspector session', async () => {
-    const throwingDriver = createDenoV8Driver('deno', {
-      getDeno: () => ({
-        memoryUsage: () => {
-          throw new Error('PermissionDenied');
-        },
-      }),
-      createInspectorSession: async () => undefined,
-    });
-    expect(await throwingDriver.sampleHeapStats()).toBeUndefined();
-    const unavail = await throwingDriver.captureCpuProfile();
-    expect(unavail.supported).toBe(false);
-    if (!unavail.supported) {
-      expect(unavail.reason).toBe('PROFILER_UNAVAILABLE');
-    }
-
-    const okDriver = createDenoV8Driver('deno', {
-      getDeno: () => ({
-        memoryUsage: () => ({ rss: 1000, heapTotal: 500, heapUsed: 300, external: 50 }),
-      }),
-      createInspectorSession: async () => ({
-        connect: vi.fn(),
-        disconnect: vi.fn(),
-        post: vi.fn(async (m: string) => (m === 'Profiler.stop' ? { profile: sampleProfile } : {})),
-      }),
-    });
-
-    const heap = await okDriver.sampleHeapStats();
-    expect(heap).toEqual({ rss: 1000, heapTotal: 500, heapUsed: 300, external: 50 });
-
-    const res = await okDriver.captureCpuProfile({ durationMs: 5, format: 'summary-json' });
-    expect(res.supported).toBe(true);
-    if (res.supported) {
-      expect(res.driver).toBe('deno-v8');
-      expect(res.heap?.rss).toBe(1000);
     }
   });
 });

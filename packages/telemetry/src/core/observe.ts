@@ -1057,7 +1057,12 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       tags?: Readonly<Record<string, string | number | boolean>>,
     ): string {
       if (typeof opts.sourceContext === 'function' && error instanceof Error && typeof error.stack === 'string') {
-        const srcAttrs = opts.sourceContext(error.stack);
+        let srcAttrs: Readonly<Record<string, string | number | boolean>> | undefined;
+        try {
+          srcAttrs = opts.sourceContext(error.stack);
+        } catch {
+          srcAttrs = undefined;
+        }
         if (srcAttrs !== undefined) {
           return internal.captureError(error, { ...(tags ?? {}), ...srcAttrs });
         }

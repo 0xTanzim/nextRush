@@ -102,4 +102,20 @@ describe('compat() request execution', () => {
     await mw(ctx(), downstream);
     expect(downstream).not.toHaveBeenCalled();
   });
+
+  it('exposes req.method === "QUERY" and parsed req.body to bridged Express middleware', async () => {
+    const seen: { method?: string; body?: unknown } = {};
+    const expressMw = compat((req, _res, next) => {
+      seen.method = (req as { method: string }).method;
+      seen.body = (req as { body: unknown }).body;
+      next();
+    });
+
+    const next = vi.fn(async () => {});
+    await expressMw(ctx({ method: 'QUERY', body: { filter: 'active' } }), next);
+
+    expect(seen.method).toBe('QUERY');
+    expect(seen.body).toEqual({ filter: 'active' });
+    expect(next).toHaveBeenCalledTimes(1);
+  });
 });

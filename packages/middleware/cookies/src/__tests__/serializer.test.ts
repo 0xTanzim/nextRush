@@ -8,6 +8,19 @@ import {
 } from '../serializer.js';
 import { SecurityError } from '../validation.js';
 
+function expectSecurityError(fn: () => unknown, code: string, message: string) {
+  let error: unknown;
+  try {
+    fn();
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toBeInstanceOf(SecurityError);
+  const err = error as SecurityError;
+  expect(err.code).toBe(code);
+  expect(err.message).toBe(message);
+}
+
 describe('serializeCookie', () => {
   it('should serialize basic cookie', () => {
     const cookie = serializeCookie('name', 'value');
@@ -56,7 +69,7 @@ describe('serializeCookie', () => {
   it('should throw on negative maxAge', () => {
     expect(() => {
       serializeCookie('name', 'value', { maxAge: -1 });
-    }).toThrow(RangeError);
+    }).toThrowError(new RangeError('maxAge must be a non-negative number'));
   });
 
   it('should add HttpOnly attribute', () => {
@@ -98,6 +111,7 @@ describe('serializeCookie', () => {
       sameSite: false,
       secure: true,
     });
+    expect(cookie).toContain('SameSite=None');
     expect(cookie).toContain('Secure');
   });
 
@@ -112,15 +126,21 @@ describe('serializeCookie', () => {
   });
 
   it('should throw on invalid cookie name', () => {
-    expect(() => {
-      serializeCookie('name=invalid', 'value');
-    }).toThrow(SecurityError);
-    expect(() => {
-      serializeCookie('name;invalid', 'value');
-    }).toThrow(SecurityError);
-    expect(() => {
-      serializeCookie('', 'value');
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name=invalid', 'value'),
+      'INVALID_COOKIE_NAME',
+      'Invalid cookie name: "name=invalid". Cookie names must be RFC 6265 tokens.'
+    );
+    expectSecurityError(
+      () => serializeCookie('name;invalid', 'value'),
+      'INVALID_COOKIE_NAME',
+      'Invalid cookie name: "name;invalid". Cookie names must be RFC 6265 tokens.'
+    );
+    expectSecurityError(
+      () => serializeCookie('', 'value'),
+      'INVALID_COOKIE_NAME',
+      'Invalid cookie name: "". Cookie names must be RFC 6265 tokens.'
+    );
   });
 
   it('should sanitize CRLF from value', () => {
@@ -133,30 +153,39 @@ describe('serializeCookie', () => {
     const largeValue = 'x'.repeat(5000);
     expect(() => {
       serializeCookie('name', largeValue);
-    }).toThrow(RangeError);
+    }).toThrowError(
+      new RangeError('Cookie "name" exceeds maximum size of 4096 bytes (got 5045)')
+    );
   });
 
   it('should validate __Secure- prefix', () => {
-    expect(() => {
-      serializeCookie('__Secure-token', 'value', { secure: false });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('__Secure-token', 'value', { secure: false }),
+      'PREFIX_REQUIRES_SECURE',
+      'Cookie with __Secure- prefix must have Secure attribute'
+    );
 
     const cookie = serializeCookie('__Secure-token', 'value', { secure: true });
     expect(cookie).toContain('Secure');
   });
 
   it('should validate __Host- prefix', () => {
-    expect(() => {
-      serializeCookie('__Host-session', 'value', { secure: true, path: '/api' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('__Host-session', 'value', { secure: true, path: '/api' }),
+      'PREFIX_REQUIRES_ROOT_PATH',
+      'Cookie with __Host- prefix must have Path set to "/"'
+    );
 
-    expect(() => {
-      serializeCookie('__Host-session', 'value', {
-        secure: true,
-        path: '/',
-        domain: 'example.com',
-      });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () =>
+        serializeCookie('__Host-session', 'value', {
+          secure: true,
+          path: '/',
+          domain: 'example.com',
+        }),
+      'PREFIX_NO_DOMAIN',
+      'Cookie with __Host- prefix must not have Domain attribute'
+    );
 
     const cookie = serializeCookie('__Host-session', 'value', {
       secure: true,
@@ -166,21 +195,29 @@ describe('serializeCookie', () => {
   });
 
   it('should throw on public suffix domain', () => {
-    expect(() => {
-      serializeCookie('name', 'value', { domain: 'com' });
-    }).toThrow(SecurityError);
-    expect(() => {
-      serializeCookie('name', 'value', { domain: '.org' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { domain: 'com' }),
+      'PUBLIC_SUFFIX_DOMAIN',
+      'Domain "com" is a public suffix'
+    );
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { domain: '.org' }),
+      'PUBLIC_SUFFIX_DOMAIN',
+      'Domain ".org" is a public suffix'
+    );
   });
 
   it('should throw on invalid path', () => {
-    expect(() => {
-      serializeCookie('name', 'value', { path: 'no-slash' });
-    }).toThrow(SecurityError);
-    expect(() => {
-      serializeCookie('name', 'value', { path: '/api/../secret' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { path: 'no-slash' }),
+      'INVALID_PATH',
+      'Invalid path: "no-slash"'
+    );
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { path: '/api/../secret' }),
+      'INVALID_PATH',
+      'Invalid path: "/api/../secret"'
+    );
   });
 });
 
@@ -299,26 +336,21 @@ describe('createHostPrefixCookie', () => {
 
 describe('CK-2: deleting prefixed cookies', () => {
   it('deletes a __Host- cookie without throwing (keeps Secure + Path=/)', () => {
-    expect(() => createDeleteCookie('__Host-session', { path: '/' })).not.toThrow();
     const header = createDeleteCookie('__Host-session', { path: '/' });
-    expect(header).toContain('__Host-session=');
-    expect(header).toContain('Max-Age=0');
-    expect(header).toContain('Secure');
-    expect(header).toContain('Path=/');
+    expect(header).toBe(
+      '__Host-session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Secure'
+    );
   });
 
   it('deletes a __Secure- cookie without throwing (keeps Secure)', () => {
-    expect(() => createDeleteCookie('__Secure-token')).not.toThrow();
     const header = createDeleteCookie('__Secure-token');
-    expect(header).toContain('__Secure-token=');
-    expect(header).toContain('Max-Age=0');
-    expect(header).toContain('Secure');
+    expect(header).toBe(
+      '__Secure-token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Secure'
+    );
   });
 
   it('still deletes an ordinary cookie without Secure', () => {
     const header = createDeleteCookie('session', { path: '/' });
-    expect(header).toContain('session=');
-    expect(header).toContain('Max-Age=0');
-    expect(header).not.toContain('Secure');
+    expect(header).toBe('session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0');
   });
 });

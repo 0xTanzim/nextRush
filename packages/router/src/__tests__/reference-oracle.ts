@@ -66,7 +66,7 @@ function oracleCanonicalize(
     } catch {
       decoded = seg;
     }
-    if (decoded === '.' || decoded === '..' || decoded.includes('\0')) {
+    if (decoded === '.' || decoded === '..' || decoded.includes('\0') || decoded.includes('\\')) {
       return { path: stripped, valuePath: stripped, rejected: true };
     }
   }
@@ -89,6 +89,7 @@ interface OracleRoute {
   readonly pattern: string;
   readonly segments: readonly OracleSegment[];
   readonly order: number;
+  readonly autoHead: boolean;
 }
 
 export interface OracleMatch {
@@ -184,10 +185,18 @@ export class ReferenceRouterOracle {
     }
     if (!pattern.startsWith('/')) pattern = '/' + pattern;
     const segments = parseOracleSegments(pattern, this.caseSensitive);
-    this.routes.push({ method, pattern, segments, order: this.order++ });
-    if (method === 'GET' && !this.routes.some((r) => r.method === 'HEAD' && r.pattern === pattern)) {
-      this.routes.push({ method: 'HEAD', pattern, segments, order: this.order++ });
+    if (method === 'HEAD') {
+      const autoIdx = this.routes.findIndex((r) => r.method === 'HEAD' && r.pattern === pattern && r.autoHead);
+      if (autoIdx !== -1) this.routes.splice(autoIdx, 1);
     }
+    this.routes.push({ method, pattern, segments, order: this.order++, autoHead: false });
+    if (method === 'GET' && !this.routes.some((r) => r.method === 'HEAD' && r.pattern === pattern)) {
+      this.routes.push({ method: 'HEAD', pattern, segments, order: this.order++, autoHead: true });
+    }
+  }
+
+  routesSnapshot(): Array<{ method: HttpMethod; pattern: string }> {
+    return this.routes.map((r) => ({ method: r.method, pattern: r.pattern }));
   }
 
   match(method: HttpMethod, rawPath: string): OracleMatch | null {
@@ -196,14 +205,8 @@ export class ReferenceRouterOracle {
     const canonical = oracleCanonicalize(pathOnly, this.caseSensitive, this.strict);
     if (canonical.rejected) return null;
 
-    const lookupPath =
-      canonical.path.length > 1 && canonical.path.endsWith('/')
-        ? canonical.path.slice(0, -1)
-        : canonical.path;
-    const valuePath =
-      canonical.valuePath.length > 1 && canonical.valuePath.endsWith('/')
-        ? canonical.valuePath.slice(0, -1)
-        : canonical.valuePath;
+    const lookupPath = canonical.path;
+    const valuePath = canonical.valuePath;
 
     const lookupSegs = lookupPath === '/' ? [] : lookupPath.slice(1).split('/');
     const valueSegs = valuePath === '/' ? [] : valuePath.slice(1).split('/');
@@ -233,10 +236,15 @@ export class ReferenceRouterOracle {
   ): Record<string, string> | null {
     const segs = route.segments;
     const hasWildcard = segs.length > 0 && segs[segs.length - 1]!.kind === 'wildcard';
+    const requestTrailing =
+      lookupSegs.length > 0 && lookupSegs[lookupSegs.length - 1] === '';
+    const patternTrailing = route.pattern.length > 1 && route.pattern.endsWith('/');
     if (hasWildcard) {
-      if (lookupSegs.length < segs.length) return null;
-    } else if (lookupSegs.length !== segs.length) {
-      return null;
+      const effectiveLength = requestTrailing ? lookupSegs.length - 1 : lookupSegs.length;
+      if (effectiveLength < segs.length) return null;
+    } else {
+      if (this.strict && requestTrailing !== patternTrailing) return null;
+      if (lookupSegs.length !== segs.length) return null;
     }
 
     const params: Record<string, string> = {};

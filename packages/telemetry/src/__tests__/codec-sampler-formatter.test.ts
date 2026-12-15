@@ -64,7 +64,7 @@ describe('w3c-codec random and bag codecs', () => {
     expect(fresh.randomHexBytes(16)).toBe('00000000000000000000000000000001');
     expect(fresh.randomHexBytes(8)).toBe('0000000000000001');
     expect(fresh.randomHexBytes(4)).toBe('00000001');
-    expect(fresh.randomHexBytes(65)).toMatch(/^0+1$/);
+    expect(fresh.randomHexBytes(65)).toBe(`${'0'.repeat(129)}1`);
   });
 
   it('rejects malformed traceparent and tracestate values', () => {
@@ -73,7 +73,28 @@ describe('w3c-codec random and bag codecs', () => {
     expect(
       parseTraceparent('00-00000000000000000000000000000000-b7ad6b7169203331-01'),
     ).toBeUndefined();
-    expect(parseTraceparent('01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01')).toBeDefined();
+    expect(parseTraceparent('01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01')).toEqual({
+      version: '01',
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      parentId: 'b7ad6b7169203331',
+      traceFlags: 1,
+      sampled: true,
+    });
+    expect(parseTraceparent('01-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00')).toEqual({
+      version: '01',
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      parentId: 'b7ad6b7169203331',
+      traceFlags: 0,
+      sampled: false,
+    });
+    expect(parseTraceparent('00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00')).toEqual({
+      version: '00',
+      traceId: '0af7651916cd43dd8448eb211c80319c',
+      parentId: 'b7ad6b7169203331',
+      traceFlags: 0,
+      sampled: false,
+    });
+    expect(parseTraceparent('ff-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01')).toBeUndefined();
     expect(parseTracestate('')).toBeUndefined();
     expect(parseTracestate('a=b,c=d')).toBe('a=b,c=d');
   });
@@ -93,9 +114,17 @@ describe('w3c-codec random and bag codecs', () => {
     );
 
     const capped = parseBaggage('a=1,b=2,c=3', { acceptInbound: true, maxBytes: 64, maxEntries: 2 }, ctx);
-    expect(capped?.size).toBe(2);
-    expect(parseBaggage('a=1', { acceptInbound: true, maxBytes: 64, maxEntries: 1 }, ctx)?.size).toBe(1);
-    expect(DEFAULT_BAGGAGE_MAX_ENTRIES).toBeGreaterThan(0);
+    expect(capped).toEqual(
+      new Map([
+        ['a', '1'],
+        ['b', '2'],
+      ]),
+    );
+    expect([...(capped?.keys() ?? [])]).toEqual(['a', 'b']);
+    expect(parseBaggage('a=1', { acceptInbound: true, maxBytes: 64, maxEntries: 1 }, ctx)).toEqual(
+      new Map([['a', '1']]),
+    );
+    expect(DEFAULT_BAGGAGE_MAX_ENTRIES).toBe(8);
 
     const allowListed = parseBaggage(
       'keep=1,drop=2',
@@ -112,6 +141,14 @@ describe('w3c-codec random and bag codecs', () => {
     expect(serializeBaggage(new Map([['a', '1'], ['b', '2']]), ['b'])).toBe('b=2');
     expect(serializeBaggage(new Map([['a', '1'], ['b', 'xyz']]), undefined, 6)).toBe('a=1');
     expect(serializeBaggage(new Map([['a', 'xyz']]), undefined, 4)).toBeUndefined();
+
+    const huge = new Map<string, string>();
+    for (let i = 0; i < 300; i++) {
+      huge.set(`key_${String(i)}`, 'v'.repeat(50));
+    }
+    const serializedHuge = serializeBaggage(huge);
+    expect(serializedHuge?.startsWith(`key_0=${'v'.repeat(50)}`)).toBe(true);
+    expect(serializedHuge!.length).toBeLessThanOrEqual(8192);
   });
 
   it('extracts trace context from headers with and without baggage', () => {
@@ -131,11 +168,6 @@ describe('w3c-codec random and bag codecs', () => {
 });
 
 describe('sampler decision matrix', () => {
-  it('uses dev and prod default ratios', () => {
-    expect(createSampler({ environment: 'test' }).ratio).toBe(1);
-    expect(createSampler({ environment: 'production' }).ratio).toBeCloseTo(0.01, 5);
-  });
-
   it('decides head sampling across parent, tier, ratio and random paths', () => {
     const paused = createSampler({ ratio: 1 });
     paused.updateConfig({ paused: true });
@@ -164,6 +196,18 @@ describe('sampler decision matrix', () => {
     expect(forced.shouldSampleHead(traceCtx())).toEqual({ sampled: true, reason: 'head' });
     const forcedOut = createSampler({ ratio: 0.5, random: () => 0.9 });
     expect(forcedOut.shouldSampleHead(traceCtx())).toEqual({ sampled: false, reason: 'dropped' });
+
+    for (const random of [0.5, 0.9, 1]) {
+      expect(createSampler({ ratio: 0.5, random: () => random }).shouldSampleHead(traceCtx())).toEqual({ sampled: false, reason: 'dropped' });
+    }
+    for (const random of [0, 0.1, 0.499999999999]) {
+      expect(createSampler({ ratio: 0.5, random: () => random }).shouldSampleHead(traceCtx())).toEqual({ sampled: true, reason: 'head' });
+    }
+    let randomCalls = 0;
+    const counting = createSampler({ ratio: 0.25, random: () => { randomCalls += 1; return 0.1; } });
+    counting.shouldSampleHead(traceCtx());
+    counting.shouldSampleHead(traceCtx());
+    expect(randomCalls).toBe(2);
 
     const shortTrace = createSampler({ ratio: 0.5 });
     const randomSpy = vi.spyOn(Math, 'random');
@@ -233,40 +277,90 @@ describe('sampler decision matrix', () => {
     expect(sampler.paused).toBe(true);
     sampler.updateConfig({ slowRequestThresholdMs: Number.NaN });
     expect(sampler.slowRequestThresholdMs).toBe(5);
+
+    const noErrorSampling = createSampler({ ratio: 0, alwaysSampleErrors: false, slowRequestThresholdMs: 300 });
+    expect(
+      noErrorSampling.shouldPromoteTail({ alreadySampled: false, isError: true, durationMs: 10 }),
+    ).toEqual({ sampled: false, reason: 'dropped' });
+    expect(
+      noErrorSampling.shouldPromoteTail({ alreadySampled: false, isError: false, durationMs: 300 }),
+    ).toEqual({ sampled: true, reason: 'slow' });
   });
 
   it('traceIdRatioSample handles ratio bounds and unparsable ids', () => {
-    expect(traceIdRatioSample('0af7651916cd43dd8448eb211c80319c', 1)).toBe(true);
-    expect(traceIdRatioSample('0af7651916cd43dd8448eb211c80319c', 0)).toBe(false);
-    expect(traceIdRatioSample('abc', 0.5)).toBe(false);
-    expect(traceIdRatioSample('zzzzzzzzzzzzz', 0.5)).toBe(false);
+    const cases: [string, number, boolean][] = [
+      ['0af7651916cd43dd8448eb211c80319c', 1, true],
+      ['0af7651916cd43dd8448eb211c80319c', 0, false],
+      ['abc', 0.5, false],
+      ['abc', 1, true],
+      ['abc', 0, false],
+      ['zzzzzzzzzzzzz', 0.5, false],
+      ['000000000000', 0.99, false],
+      ['0000000000000', 0.000001, true],
+      [`${'0'.repeat(19)}7ffffffffffff`, 0.5, true],
+      [`${'0'.repeat(19)}8000000000000`, 0.5, false],
+      [`${'0'.repeat(19)}8000000000001`, 0.5, false],
+      [`${'0'.repeat(19)}3ffffffffffff`, 0.25, true],
+      [`${'0'.repeat(19)}4000000000000`, 0.25, false],
+      ['f'.repeat(32), 0.5, false],
+      ['0'.repeat(32), 0.5, true],
+    ];
+    for (const [traceId, ratio, expected] of cases) {
+      expect(traceIdRatioSample(traceId, ratio)).toBe(expected);
+    }
   });
 });
 
 describe('span-record building and exception handling', () => {
   it('describes every hostile thrown value', () => {
-    expect(describeThrown(null).message).toBe('null');
-    expect(describeThrown(undefined).message).toBe('undefined');
-    expect(describeThrown(42).message).toBe('42');
-    expect(describeThrown(true).message).toBe('true');
-    expect(describeThrown(10n).message).toBe('10');
-    expect(describeThrown(function named(): void {
+    const primitives: [unknown, string, string][] = [
+      [null, 'object', 'null'],
+      [undefined, 'undefined', 'undefined'],
+      [42, 'number', '42'],
+      [true, 'boolean', 'true'],
+      [10n, 'bigint', '10'],
+    ];
+    for (const [input, name, message] of primitives) {
+      expect(describeThrown(input)).toEqual({ name, message });
+    }
+    const fnDescribed = describeThrown(function named(): void {
       return;
-    }).message).toContain('named');
-    expect(describeThrown({ toString: () => 'custom' }).name).toBeDefined();
-    expect(() => describeThrown(new Error('e'))).not.toThrow();
+    });
+    expect(fnDescribed.name).toBe('function');
+    expect(fnDescribed.message.startsWith('function named()')).toBe(true);
+    expect(describeThrown({ toString: () => 'custom' })).toEqual({
+      name: 'NonErrorObject',
+      message: '[object Object]',
+      stack: undefined,
+      status: undefined,
+      code: undefined,
+    });
+    const errDescribed = describeThrown(new Error('e'));
+    expect(errDescribed.name).toBe('Error');
+    expect(errDescribed.message).toBe('e');
+    expect(errDescribed.status).toBeUndefined();
+    expect(errDescribed.code).toBeUndefined();
+    expect(typeof errDescribed.stack).toBe('string');
+    expect(errDescribed.stack?.startsWith('Error: e\n')).toBe(true);
   });
 
   it('unwraps AggregateError, SuppressedError and cyclic chains safely', () => {
     const agg = new AggregateError([new Error('a'), new Error('b')], 'aggregate');
-    expect(unwrapErrorChain(agg).length).toBeGreaterThanOrEqual(3);
+    expect(unwrapErrorChain(agg).map((e) => [e.name, e.message])).toEqual([
+      ['AggregateError', 'aggregate'],
+      ['Error', 'a'],
+      ['Error', 'b'],
+    ]);
     expect(unwrapErrorChain(null)).toEqual([]);
     expect(unwrapErrorChain(undefined)).toEqual([]);
 
     const cycle: Error & { cause?: unknown } = new Error('root');
     cycle.cause = cycle;
-    expect(unwrapErrorChain(cycle).length).toBe(1);
-    expect(unwrapErrorChain(new Error('deep'), 1).length).toBeLessThanOrEqual(3);
+    expect(unwrapErrorChain(cycle).map((e) => e.message)).toEqual(['root']);
+    expect(unwrapErrorChain(new Error('deep'), 1).map((e) => e.message)).toEqual(['deep']);
+
+    const chained = new Error('outer', { cause: new Error('inner') });
+    expect(unwrapErrorChain(chained).map((e) => e.message)).toEqual(['outer', 'inner']);
   });
 
   it('buildSpanRecord caps attributes and events and redacts secrets', () => {
@@ -286,9 +380,20 @@ describe('span-record building and exception handling', () => {
       events,
       redactor,
     });
-    expect(Object.keys(span.attributes ?? {}).length).toBeLessThanOrEqual(2);
-    expect(span.droppedAttributesCount ?? 0).toBeGreaterThan(0);
-    expect(span.droppedEventsCount).toBe(3);
+    expect(span).toEqual({
+      traceId: 'a'.repeat(32),
+      spanId: 'b'.repeat(16),
+      name: 'cap',
+      kind: 'INTERNAL',
+      startTimeMs: 1,
+      durationMs: 2,
+      statusCode: 200,
+      attributes: { a: 1, b: 2 },
+      events: [{ name: 'e0', timeMs: 0 }, { name: 'e1', timeMs: 1 }],
+      droppedAttributesCount: 2,
+      droppedEventsCount: 3,
+    });
+    expect(Object.prototype.hasOwnProperty.call(span.attributes, 'authorization')).toBe(false);
   });
 
   it('buildSpanRecord keeps untrusted attributes when a redactor is absent', () => {
@@ -304,8 +409,17 @@ describe('span-record building and exception handling', () => {
       trustedStaticAttrs: true,
       events: [{ name: 'one', timeMs: 1 }],
     });
-    expect(span.attributes?.keep).toBe('yes');
-    expect(span.droppedEventsCount).toBeUndefined();
+    expect(span).toEqual({
+      traceId: 'a'.repeat(32),
+      spanId: 'b'.repeat(16),
+      name: 'plain',
+      kind: 'INTERNAL',
+      startTimeMs: 1,
+      durationMs: 2,
+      statusCode: 200,
+      attributes: { keep: 'yes' },
+      events: [{ name: 'one', timeMs: 1 }],
+    });
   });
 
   it('executeWithSpanSync bounds attributes, blocks proto keys and caps events', async () => {
@@ -336,10 +450,21 @@ describe('span-record building and exception handling', () => {
       runtime,
     );
     expect(result).toBe('done');
-    const emitted = sinks.find((s) => s.name === 'bounded');
-    expect(emitted).toBeDefined();
-    expect(emitted?.attributes?.__proto__).toBeUndefined();
-    expect(emitted?.droppedAttributesCount ?? 0).toBeGreaterThan(0);
+    expect(sinks.map((s) => s.name)).toEqual(['bounded']);
+    const emitted = sinks[0]!;
+    expect([emitted.kind, emitted.statusCode, emitted.error]).toEqual(['INTERNAL', 200, true]);
+    expect(emitted.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(emitted.spanId).toMatch(/^[0-9a-f]{16}$/);
+    expect(emitted.attributes).toEqual({ 'code.function.name': 'bounded', a: 1 });
+    expect(Object.prototype.hasOwnProperty.call(emitted.attributes, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(emitted.attributes, 'constructor')).toBe(false);
+    expect(emitted.events?.map((e) => e.name)).toEqual(['first']);
+    expect(typeof emitted.events?.[0]?.timeMs).toBe('number');
+    expect(emitted.events![0]!.timeMs).toBeGreaterThanOrEqual(emitted.startTimeMs);
+    expect(emitted.droppedAttributesCount).toBe(5);
+    expect(emitted.droppedEventsCount).toBe(2);
+    expect(typeof emitted.durationMs).toBe('number');
+    expect(Object.getPrototypeOf(emitted.attributes)).toBeNull();
   });
 });
 
@@ -384,12 +509,46 @@ describe('prometheus formatter', () => {
     } as unknown as TelemetrySnapshot;
   }
 
+  const expectedPrometheusLines = (): string[] => [
+    '# HELP nextrush_http_request_duration_ms HTTP request duration in milliseconds',
+    '# TYPE nextrush_http_request_duration_ms histogram',
+    'nextrush_http_request_duration_ms_bucket{route="/a\\"b\\\\c",status_class="2xx",tier="default",le="1"} 1',
+    'nextrush_http_request_duration_ms_bucket{route="/a\\"b\\\\c",status_class="2xx",tier="default",le="5"} 2',
+    'nextrush_http_request_duration_ms_bucket{route="/a\\"b\\\\c",status_class="2xx",tier="default",le="10"} 2',
+    'nextrush_http_request_duration_ms_sum{route="/a\\"b\\\\c",status_class="2xx",tier="default"} 4',
+    'nextrush_http_request_duration_ms_count{route="/a\\"b\\\\c",status_class="2xx",tier="default"} 2',
+    '# HELP nextrush_http_requests_in_flight Current in-flight HTTP requests',
+    '# TYPE nextrush_http_requests_in_flight gauge',
+    'nextrush_http_requests_in_flight 0',
+    '# HELP nextrush_telemetry_dropped_spans_total Dropped spans due to queue bounds',
+    '# TYPE nextrush_telemetry_dropped_spans_total counter',
+    'nextrush_telemetry_dropped_spans_total 0',
+    '# HELP nextrush_telemetry_dropped_logs_total Dropped logs due to queue bounds',
+    '# TYPE nextrush_telemetry_dropped_logs_total counter',
+    'nextrush_telemetry_dropped_logs_total 0',
+    '# HELP nextrush_telemetry_sink_errors_total Sink errors observed during telemetry export',
+    '# TYPE nextrush_telemetry_sink_errors_total counter',
+    'nextrush_telemetry_sink_errors_total 0',
+    '# HELP nextrush_telemetry_error_storm_throttled_total Error spans throttled by error storm cap',
+    '# TYPE nextrush_telemetry_error_storm_throttled_total counter',
+    'nextrush_telemetry_error_storm_throttled_total 0',
+    '# HELP nextrush_telemetry_cardinality_overflow_total Metric series routed to overflow bucket',
+    '# TYPE nextrush_telemetry_cardinality_overflow_total counter',
+    'nextrush_telemetry_cardinality_overflow_total 0',
+    '# TYPE odd_metric counter',
+    'odd_metric{a_b="v\\nx",ok="yes"} 2',
+    '# TYPE g_one gauge',
+    'g_one 3',
+    '# TYPE h_one summary',
+    'h_one_sum 5',
+    'h_one_count 2',
+  ];
+
   it('escapes label values and sanitizes names in prometheus output', () => {
     const out = formatPrometheusText({ snapshot: sampleSnapshot() });
-    expect(out).toContain('nextrush_http_request_duration_ms');
-    expect(out).toContain('a_b');
-    expect(out).toContain('v\\nx');
-    expect(out).toContain('odd_metric');
+    expect(out).toBe(`${expectedPrometheusLines().join('\n')}\n`);
+    expect(out.endsWith('\n')).toBe(true);
+    expect(out.split('\n')).toHaveLength(expectedPrometheusLines().length + 1);
   });
 
   it('emits openmetrics exemplars when requested', () => {
@@ -400,8 +559,13 @@ describe('prometheus formatter', () => {
         { slotIndex: 0, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), valueMs: 2, timestampMs: 1 },
       ],
     });
-    expect(out).toContain('# EOF');
-    expect(out).toContain('trace_id');
+    const lines = out.split('\n');
+    expect(lines).toHaveLength(expectedPrometheusLines().length + 2);
+    expect(lines[lines.length - 2]).toBe('# EOF');
+    expect(lines[lines.length - 1]).toBe('');
+    expect(lines[3]).toBe(
+      `nextrush_http_request_duration_ms_bucket{route="/a\\"b\\\\c",status_class="2xx",tier="default",le="5"} 2 # {trace_id="${'a'.repeat(32)}",span_id="${'b'.repeat(16)}"} 2.000 0.001`,
+    );
   });
 });
 
@@ -439,7 +603,7 @@ describe('endpoints helpers and traced fetch', () => {
     const ctx = {} as never;
     setTraceContext(ctx, traceCtx({ traceState: 'a=b', baggage: new Map([['k', 'v']]) }));
     injectTraceHeaders(headers, ctx);
-    expect(headers.get('traceparent')).toContain('0af7651916cd43dd8448eb211c80319c');
+    expect(headers.get('traceparent')).toBe('00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01');
     expect(headers.get('tracestate')).toBe('a=b');
     expect(headers.get('baggage')).toBe('k=v');
 
@@ -473,20 +637,4 @@ describe('endpoints helpers and traced fetch', () => {
     expect(() => createTracedFetch(undefined, {})).toThrow(/No fetch implementation/);
   });
 
-  it('traces an outbound request with client span attributes and propagates headers', async () => {
-    const spans: SpanExportRecord[] = [];
-    const tel = createTelemetry({ serviceName: 'client', sinks: [{ onSpan: (s) => spans.push(s) }] });
-    let sent: Headers | undefined;
-    const fetchFn = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      sent = new Headers(init?.headers);
-      return new Response('ok', { status: 404 });
-    };
-    const traced = createTracedFetch(fetchFn, { telemetry: tel });
-    const res = await traced('https://api.example.com/x');
-    expect(res.status).toBe(404);
-    expect(sent?.get('traceparent')).toBeDefined();
-    const client = spans.find((s) => s.kind === 'CLIENT');
-    expect(client?.attributes?.['http.response.status_code']).toBe(404);
-    expect(client?.error).toBe(true);
-  });
 });

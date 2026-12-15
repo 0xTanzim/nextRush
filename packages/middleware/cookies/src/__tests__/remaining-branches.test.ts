@@ -5,6 +5,7 @@ import { serializeCookie } from '../serializer.js';
 import { resolveSecureOption } from '../secure-resolution.js';
 import { splitNewFormat } from '../signing-message.js';
 import { signedCookies } from '../signed-middleware.js';
+import { signCookie } from '../signing.js';
 import { cookies as cookiesMiddleware } from '../middleware.js';
 import type { SignedCookieContext } from '../middleware-types.js';
 
@@ -79,11 +80,12 @@ describe('splitNewFormat malformed-input branches', () => {
 
 describe('signedCookies middleware: array-valued Cookie header (CK-9 parity)', () => {
   it('parses signed cookies when the Cookie header arrives as an array', async () => {
+    const signed = await signCookie('a', 'alpha', 'secret');
     const middleware: Middleware = signedCookies({ secret: 'secret' });
     const state: Record<string, unknown> = {};
     const ctx = {
       method: 'GET',
-      headers: { cookie: ['a=1', 'b=2'] },
+      headers: { cookie: [`a=${signed}`, 'b=2'] },
       state,
       cookies: UNINITIALIZED_COOKIES,
       get: () => undefined,
@@ -96,7 +98,7 @@ describe('signedCookies middleware: array-valued Cookie header (CK-9 parity)', (
     });
 
     const api = ctx.cookies.signed as SignedCookieContext;
-    await expect(api.get('a')).resolves.toBeUndefined();
+    await expect(api.get('a')).resolves.toBe('alpha');
     await expect(api.get('b')).resolves.toBeUndefined();
   });
 });

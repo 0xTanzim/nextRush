@@ -68,9 +68,8 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     const slow = spans.find((s) => s.name === 'branch.slow')!;
     const fast = spans.find((s) => s.name === 'branch.fast')!;
     const leaf = spans.find((s) => s.name === 'branch.slow.leaf')!;
-    expect(slow).toBeDefined();
-    expect(fast).toBeDefined();
-    expect(leaf).toBeDefined();
+    expect([slow.name, fast.name, leaf.name]).toEqual(['branch.slow', 'branch.fast', 'branch.slow.leaf']);
+    expect(new Set([slow.traceId, fast.traceId, leaf.traceId]).size).toBe(1);
     expect(fast.parentSpanId).not.toBe(slow.spanId);
     expect(leaf.parentSpanId).toBe(slow.spanId);
   });

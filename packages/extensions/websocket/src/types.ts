@@ -141,29 +141,6 @@ export interface WebSocketOptions {
   onError?: (connection: WSConnection, error: Error) => void;
 }
 
-/**
- * WebSocket server interface
- */
-export interface WSServer {
-  getConnections(): WSConnection[];
-
-  getConnectionCount(): number;
-
-  broadcast(data: string | Buffer, exclude?: WSConnection): void;
-
-  broadcastJson(data: unknown, exclude?: WSConnection): void;
-
-  broadcastToRoom(room: string, data: string | Buffer, exclude?: WSConnection): void;
-
-  broadcastJsonToRoom(room: string, data: unknown, exclude?: WSConnection): void;
-
-  getRooms(): string[];
-
-  getRoomConnections(room: string): WSConnection[];
-
-  closeAll(code?: number, reason?: string): void;
-}
-
 export interface EdgeWebSocketLike {
   readonly readyState: number;
   accept?(): void;

@@ -41,13 +41,13 @@ export class GuardForbiddenError extends ForbiddenError {
   }
 }
 
-export type CompiledGuard = (
+type CompiledGuard = (
   guardCtx: GuardContext,
   slots?: unknown[],
   ctx?: RouteContext,
 ) => boolean | Promise<boolean>;
 
-export type CompiledInterceptor = (
+type CompiledInterceptor = (
   ctx: RouteContext,
   next: () => unknown,
   slots?: unknown[],

@@ -93,8 +93,7 @@ describe('Wave 8.5 AX CLI & monorepo DX regressions', () => {
     execFileSync('git', ['commit', '-qm', 'init'], { cwd: root });
 
     const found = findLockfile(subApp);
-    expect(found).toBeDefined();
-    expect(found?.file).toBe('pnpm-lock.yaml');
+    expect(found).toMatchObject({ file: 'pnpm-lock.yaml', manager: 'pnpm', dir: root });
 
     const guard = guardLockfile(subApp, 'HEAD');
     expect('code' in guard).toBe(false);

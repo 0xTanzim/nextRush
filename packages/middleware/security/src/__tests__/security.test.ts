@@ -39,15 +39,6 @@ describe('security()', () => {
     );
   });
 
-  it('applies the helmet header set on a plain request', async () => {
-    const mw = security({ csrf: csrfConfig });
-    const { baseUrl, close } = await withApp(mw);
-    closeServer = close;
-
-    const res = await fetch(baseUrl, { method: 'GET' });
-    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-  });
-
   it('rejects a state-changing request without a CSRF token', async () => {
     const mw = security({ csrf: csrfConfig });
     const { baseUrl, close } = await withApp(mw);

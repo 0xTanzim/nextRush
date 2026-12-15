@@ -1,6 +1,6 @@
 import { NextRushError, type ErrorSeverity } from '@nextrush/errors';
 
-export interface ClassErrorOptions {
+interface ClassErrorOptions {
   readonly status?: number;
   readonly fix?: string;
   readonly hint?: string;

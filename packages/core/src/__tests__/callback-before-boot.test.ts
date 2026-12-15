@@ -1,5 +1,5 @@
 import type { Context, Router } from '@nextrush/types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -40,7 +40,11 @@ describe('callback() before boot — an owned router', () => {
     const app = createApp({ router: fakeRouter() });
     await app.ready();
 
-    expect(() => app.callback()).not.toThrow();
+    const handler = app.callback();
+    expect(typeof handler).toBe('function');
+    const ctx = createMockContext({ path: '/users' });
+    await handler(ctx);
+    expect(ctx.json).toHaveBeenCalledWith({ ok: true });
   });
 });
 
@@ -79,19 +83,5 @@ describe('callback() before boot — an explicitly mounted router', () => {
     await handler(ctx);
 
     expect(ctx.json).toHaveBeenCalledWith({ ok: true });
-  });
-});
-
-describe('callback() before boot — the extension warning is kept', () => {
-  it('warns about skipped extension setup when the application owns no router', () => {
-    const warn = vi.fn();
-    const app = createApp({
-      logger: { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() },
-    });
-    app.extend({ name: 'forgotten', setup: vi.fn() });
-
-    app.callback();
-
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('extend()'));
   });
 });

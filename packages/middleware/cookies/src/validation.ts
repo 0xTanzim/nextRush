@@ -127,10 +127,14 @@ export function isValidCookieValue(value: string): boolean {
  * this, since it may still resolve to `false` for the actual request
  * (SEC-08). See {@link resolveSecureOption} in `secure-resolution.ts`.
  */
+export function isSameSiteNone(sameSite: CookieOptions['sameSite']): boolean {
+  return sameSite === false || (typeof sameSite === 'string' && sameSite.toLowerCase() === 'none');
+}
+
 export function validateSameSiteSecure(options: CookieOptions): ValidationResult {
   const errors: string[] = [];
 
-  if (options.sameSite === 'none' && options.secure !== true) {
+  if (isSameSiteNone(options.sameSite) && options.secure !== true) {
     errors.push('SameSite=None requires the Secure attribute');
   }
 

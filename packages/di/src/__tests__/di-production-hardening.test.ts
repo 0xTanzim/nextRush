@@ -343,7 +343,10 @@ describe('@nextrush/di production hardening', () => {
       exports: [],
     };
 
-    expect(() => c.compile({ modules: [ownerA, ownerB, consumer] })).not.toThrow();
+    const compiled = c.compile({ modules: [ownerA, ownerB, consumer] });
+    expect(compiled.has(SHARED)).toBe(true);
+    expect(compiled.has(Consumer)).toBe(true);
+    expect(compiled.getSingleton(Consumer).shared).toBe('shared');
   });
 
   it('returns a zero-allocation plan for singleton-only roots and rejects unknown plan tokens', () => {

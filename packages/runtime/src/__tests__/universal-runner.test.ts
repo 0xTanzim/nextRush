@@ -378,4 +378,187 @@ describe('createUniversalFetchHandler', () => {
       expect(await res.json()).toEqual({ error: 'Not Found' });
     });
   });
+
+  it('handles native Promise<Response> returned by onError', async () => {
+    const app = createMockApp(() => {
+      throw new Error('Async failure in route');
+    });
+
+    const fetch = createUniversalFetchHandler(app, {
+      onError: async (err, ctx) => {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 10);
+        });
+        return new Response(
+          JSON.stringify({
+            handledAsync: true,
+            message: err.message,
+            path: ctx.path,
+          }),
+          {
+            status: 422,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+      },
+    });
+
+    const res = await fetch(new Request('http://localhost/error-async'));
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { handledAsync: boolean; message: string; path: string };
+    expect(body).toEqual({
+      handledAsync: true,
+      message: 'Async failure in route',
+      path: '/error-async',
+    });
+  });
+
+  it('handles custom Thenable (non-Promise object with .then) returned by onError', async () => {
+    const app = createMockApp(() => {
+      throw new Error('Failure requiring thenable');
+    });
+
+    const customThenable = {
+      then(onFulfilled: (res: Response) => void, _onRejected?: (err: unknown) => void) {
+        const customResponse = new Response(
+          JSON.stringify({ thenable: true }),
+          {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        );
+        setTimeout(() => {
+          onFulfilled(customResponse);
+        }, 5);
+        return this;
+      },
+      catch(_onRejected: (err: unknown) => void) {
+        return this;
+      },
+    };
+
+    const fetch = createUniversalFetchHandler(app, {
+      onError: (_err, _ctx) => {
+        return customThenable as unknown as Promise<Response>;
+      },
+    });
+
+    const res = await fetch(new Request('http://localhost/error-thenable'));
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { thenable: boolean };
+    expect(body).toEqual({ thenable: true });
+  });
+
+  it('synchronously catches and finalizes errors when handler throws synchronously', () => {
+    const app = createMockApp(() => {
+      throw new Error('Immediate catastrophic failure');
+    }, true);
+    (app as { isReady: boolean }).isReady = true;
+
+    const fetch = createUniversalFetchHandler(app, {
+      onError: (err) => {
+        return new Response(JSON.stringify({ caughtSync: err.message }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+
+    const res = fetch(new Request('http://localhost/throw-sync'));
+
+    expect(res).toBeInstanceOf(Response);
+    expect(res instanceof Promise).toBe(false);
+    expect(res.status).toBe(500);
+  });
+
+  it('catches non-Error thrown objects (primitives, null, undefined, plain objects)', async () => {
+    const throwValues = [
+      'literal string error',
+      404,
+      null,
+      undefined,
+      false,
+      { customCode: 'FATAL_ERR' },
+    ];
+
+    for (const val of throwValues) {
+      const app = createMockApp(() => {
+        throw val;
+      });
+      const fetch = createUniversalFetchHandler(app);
+
+      const res = await fetch(new Request('http://localhost/throw-primitive'));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+    }
+  });
+
+  it('catches circular error structures without JSON.stringify stack overflow or crash', async () => {
+    const circularError: Record<string, unknown> = new Error('Circular structure error');
+    circularError.self = circularError;
+    circularError.nested = { parent: circularError };
+
+    const app = createMockApp(() => {
+      throw circularError;
+    });
+    const fetch = createUniversalFetchHandler(app);
+
+    const res = await fetch(new Request('http://localhost/throw-circular'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+  });
+
+  it('shields against custom onError hook throwing circular errors', async () => {
+    const circularHookError: Record<string, unknown> = new Error('Circular onError error');
+    circularHookError.self = circularHookError;
+
+    const app = createMockApp(() => {
+      throw new Error('Handler fail');
+    });
+
+    const fetch = createUniversalFetchHandler(app, {
+      onError: () => {
+        throw circularHookError;
+      },
+    });
+
+    const res = await fetch(new Request('http://localhost/onerror-circular'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+  });
+
+  it('tracks waitUntil promises even when route returns synchronously via fast-path bypass', async () => {
+    let bgSettled = false;
+    let capturedCtx: UniversalWebContext | undefined;
+
+    const app = createMockApp((ctx) => {
+      capturedCtx = ctx;
+      ctx.json({ fast: true });
+      (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
+
+      ctx.waitUntil(
+        new Promise<void>((resolve) => {
+          setTimeout(() => {
+            bgSettled = true;
+            resolve();
+          }, 10);
+        })
+      );
+    }, true);
+    (app as { isReady: boolean }).isReady = true;
+
+    const fetch = createUniversalFetchHandler(app);
+
+    const res = fetch(new Request('http://localhost/fast-sync-waituntil'));
+    expect(res).toBeInstanceOf(Response);
+    expect(res instanceof Promise).toBe(false);
+    expect(res.status).toBe(200);
+
+    expect(capturedCtx).toBeDefined();
+    expect(capturedCtx!.pendingWaitUntils).toHaveLength(1);
+    expect(bgSettled).toBe(false);
+
+    await capturedCtx!.drainWaitUntil();
+    expect(bgSettled).toBe(true);
+  });
 });

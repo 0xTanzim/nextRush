@@ -26,9 +26,7 @@ import type { Application } from '@nextrush/core';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { cookies } from '@nextrush/cookies';
-import { createProfiler } from '@nextrush/profiler';
 import { acceptQuery, createRouter } from '@nextrush/router';
-import { capabilitiesFor } from '@nextrush/runtime';
 import { StreamAbortedError, runSSEStream } from '@nextrush/stream';
 import {
   createTelemetry,
@@ -87,6 +85,73 @@ export function defineRequestConformance(
     expect(body.a).toBe('1');
     expect(body.b).toEqual(['2', '3']);
     expect((Object.prototype as Record<string, unknown>).evil).toBeUndefined();
+  });
+
+  registerScenario(driver, '#2 query parsing: malformed percent sequences survive verbatim; bare keys and + follow the shared rules', {}, async () => {
+    const res = await driver.dispatch((app) => {
+      app.use((ctx) => {
+        ctx.json({
+          a: ctx.query.a,
+          b: ctx.query.b,
+          flag: ctx.query.flag,
+          plus: ctx.query.plus,
+          empty: ctx.query.empty,
+        });
+      });
+    }, { path: '/?a=%E0%A4%A&b=%ZZ&flag&plus=hello+world&empty=' });
+
+    expect(res.status).toBe(200);
+    const body = json<{ a: string; b: string; flag: string; plus: string; empty: string }>(res);
+    expect(body.a).toBe('%E0%A4%A');
+    expect(body.b).toBe('%ZZ');
+    expect(body.flag).toBe('');
+    expect(body.plus).toBe('hello world');
+    expect(body.empty).toBe('');
+  });
+
+  registerScenario(driver, '#2 query parsing: encoded denial keys are rejected after decoding, exactly like literal ones', {}, async () => {
+    const res = await driver.dispatch((app) => {
+      app.use((ctx) => {
+        ctx.json({ keys: Object.keys(ctx.query).sort(), ok: ctx.query.ok });
+      });
+    }, { path: '/?%5f%5fproto%5f%5f=evil&__proto__=evil2&constructor=x&prototype=y&ok=1' });
+
+    expect(res.status).toBe(200);
+    const body = json<{ keys: string[]; ok: string }>(res);
+    expect(body.keys).toEqual(['ok']);
+    expect(body.ok).toBe('1');
+    expect((Object.prototype as Record<string, unknown>).evil).toBeUndefined();
+    expect((Object.prototype as Record<string, unknown>).evil2).toBeUndefined();
+  });
+
+  registerScenario(driver, '#2 query parsing: the shared length and parameter bounds answer empty/capped, never partial', {}, async () => {
+    const longRes = await driver.dispatch((app) => {
+      app.use((ctx) => {
+        ctx.json({ keys: Object.keys(ctx.query).length });
+      });
+    }, { path: `/?a=${'x'.repeat(2100)}` });
+    expect(longRes.status).toBe(200);
+    expect(json<{ keys: number }>(longRes).keys).toBe(0);
+
+    const manyPath = `/?${Array.from({ length: 300 }, (_, i) => `${String(i)}=1`).join('&')}`;
+    const manyRes = await driver.dispatch((app) => {
+      app.use((ctx) => {
+        ctx.json({
+          count: Object.keys(ctx.query).length,
+          first: ctx.query['0'],
+          atCap: ctx.query['255'],
+          pastCap: ctx.query['256'] ?? null,
+          last: ctx.query['299'] ?? null,
+        });
+      });
+    }, { path: manyPath });
+    expect(manyRes.status).toBe(200);
+    const many = json<{ count: number; first: string; atCap: string; pastCap: string | null; last: string | null }>(manyRes);
+    expect(many.count).toBe(256);
+    expect(many.first).toBe('1');
+    expect(many.atCap).toBe('1');
+    expect(many.pastCap).toBeNull();
+    expect(many.last).toBeNull();
   });
 
   registerScenario(driver, '#3 route params: default empty; writable and readable across middleware', {}, async () => {
@@ -152,6 +217,30 @@ export function defineRequestConformance(
     expect(body.path).toBe('/users/abc');
   });
 
+  registerScenario(driver, '#3 route params: percent-encoded values decode in the handler; + stays literal in a path segment', {}, async () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ['%41%42', 'AB'],
+      ['a%20b', 'a b'],
+      ['caf%C3%A9', 'café'],
+      ['a%2Fb', 'a/b'],
+      ['%E0%A4%A', '%E0%A4%A'],
+      ['100%25', '100%'],
+      ['a+b', 'a+b'],
+    ];
+    for (const [raw, decoded] of cases) {
+      const res = await driver.dispatch((app) => {
+        const router = createRouter();
+        router.get('/users/:id', (ctx) => {
+          ctx.json({ id: ctx.params.id });
+        });
+        app.use(router.routes());
+      }, { path: `/users/${raw}` });
+
+      expect(res.status, raw).toBe(200);
+      expect(json<{ id: string }>(res).id, raw).toBe(decoded);
+    }
+  });
+
   registerScenario(driver, '#4 request headers: ctx.get() is case-insensitive', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => {
@@ -162,6 +251,19 @@ export function defineRequestConformance(
     const body = json<{ lower: string; upper: string }>(res);
     expect(body.lower).toBe('val');
     expect(body.upper).toBe('val');
+  });
+
+  registerScenario(driver, '#4 request headers: duplicate fields read back as one comma-joined value via ctx.get()', {}, async () => {
+    const res = await driver.dispatch((app) => {
+      app.use((ctx) => {
+        ctx.json({ lower: ctx.get('x-dup'), upper: ctx.get('X-DUP') });
+      });
+    }, { headers: { 'x-dup': ['one', 'two'] } });
+
+    expect(res.status).toBe(200);
+    const body = json<{ lower: string; upper: string }>(res);
+    expect(body.lower).toBe('one, two');
+    expect(body.upper).toBe('one, two');
   });
 
   registerScenario(driver, '#11 body reading: text and json read identically', {}, async () => {
@@ -193,6 +295,47 @@ export function defineRequestConformance(
       headers: { 'content-length': String(big.length) },
     });
     expect(res.status).toBe(413);
+    if (driver.platformEnforcedBodyLimit === true) {
+      // The platform rejected the body before the handler ran: bare 413, no
+      // framework envelope. Encoded so a platform/adapter change surfaces here.
+      expect(res.text()).toBe('');
+      return;
+    }
+    expect(res.header('content-type')).toBe('application/json');
+    const parsed = JSON.parse(res.text()) as {
+      schema: string;
+      error: string;
+      message: string;
+      code: string;
+      status: number;
+      details: { limit: number; received: number };
+    };
+    expect(parsed.schema).toBe('nextrush.error.v1');
+    expect(parsed.error).toBe('BodyTooLargeError');
+    expect(parsed.code).toBe('BODY_TOO_LARGE');
+    expect(parsed.status).toBe(413);
+    expect(parsed.details.limit).toBe(1048576);
+    // `received` is the count at the chunk that crossed the limit, so its exact
+    // value is transport chunking, not contract; the contract is that it
+    // crossed the limit.
+    expect(parsed.details.received).toBeGreaterThan(1048576);
+    expect(parsed.message.startsWith('Body too large: received ')).toBe(true);
+  });
+
+  registerScenario(driver, '#11 body reading: a body exactly at the default limit is accepted', {}, async () => {
+    const exact = 'x'.repeat(1024 * 1024);
+    const res = await driver.dispatch((app) => {
+      app.use(async (ctx) => {
+        const text = await ctx.bodySource.text();
+        ctx.json({ length: text.length });
+      });
+    }, {
+      method: 'POST',
+      body: exact,
+      headers: { 'content-length': String(exact.length) },
+    });
+    expect(res.status).toBe(200);
+    expect(json<{ length: number }>(res).length).toBe(1024 * 1024);
   });
 
   registerScenario(driver, '#11 body reading: re-read after stream() → 400 (BodyConsumed)', {}, async () => {
@@ -761,6 +904,20 @@ export function defineResponseConformance(
     }
   );
 
+  registerScenario(driver, '#12 a routed miss answers the exact framework 404 body on every adapter', {}, async () => {
+    const res = await driver.dispatch((app) => {
+      const router = createRouter();
+      router.get('/known', (ctx) => {
+        ctx.json({ ok: true });
+      });
+      app.use(router.routes());
+    }, { path: '/missing' });
+
+    expect(res.status).toBe(404);
+    expect(res.header('content-type')).toBe('application/json');
+    expect(JSON.parse(res.text())).toEqual({ error: 'Not Found' });
+  });
+
   registerScenario(
     driver,
     '#12 (F-V07, F-V08): a malformed JSON body answers one error body on every adapter',
@@ -869,8 +1026,12 @@ export function defineResponseConformance(
       });
 
       expect(res.status).toBe(200);
-      expect(res.header('x-late-header')).toBe('written-after-handler');
       expect(json<{ ok: boolean }>(res).ok).toBe(true);
+      if (driver.honorsPostHandlerHeaderWrite === false) {
+        expect(res.header('x-late-header')).toBeUndefined();
+      } else {
+        expect(res.header('x-late-header')).toBe('written-after-handler');
+      }
     }
   );
 
@@ -1199,14 +1360,6 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     }
   });
 
-  registerScenario(driver, '#18/#14 lifecycle capability: teardown-on-shutdown is a declared boolean', {}, () => {
-    // Teardown is a self-declared capability (server adapters run extension
-    // destroy() on close; edge/serverless have no server lifetime, F-14). A
-    // reusable suite can only assert the driver DECLARES it — the specific
-    // per-adapter values are asserted by the built-in suite, which knows its set.
-    expect(typeof driver.teardownOnShutdown).toBe('boolean');
-  });
-
   registerScenario(driver, '#19 client IP: same precedence + validation across adapters (F-11)', {}, async () => {
     const xff = '203.0.113.9';
 
@@ -1403,8 +1556,10 @@ export function defineCookieConformance(driver: ConformanceDriver): void {
   });
 }
 
+let waitUntilScenarioRegistered = false;
+
 /**
- * Observability, telemetry, and profiler capability behaviors (RFC-055, scenarios #54-#59).
+ * Observability and telemetry behaviors (RFC-055, scenarios #54-#58).
  */
 export function defineObservabilityConformance(driver: ConformanceDriver): void {
   registerScenario(
@@ -1581,6 +1736,10 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     }
   );
 
+  // #58 ignores the driver (it drives the edge handler directly), so registering
+  // it per driver only repeats the identical assertion; register once per process.
+  if (waitUntilScenarioRegistered) return;
+  waitUntilScenarioRegistered = true;
   registerScenario(
     driver,
     '#58 telemetry: waitUntil flush on Web/Edge adapters',
@@ -1624,24 +1783,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     }
   );
 
-  registerScenario(
-    driver,
-    '#59 profiler: capability-negotiated driver returns EPHEMERAL_EDGE_ISOLATE on Edge',
-    {},
-    async () => {
-      const edgeProfiler = createProfiler({
-        capabilities: capabilitiesFor('edge'),
-        runtime: 'edge',
-      });
-      const result = await edgeProfiler.capture();
-      expect(result.supported).toBe(false);
-      if (!result.supported) {
-        expect(result.reason).toBe('EPHEMERAL_EDGE_ISOLATE');
-        expect(result.driver).toBe('none');
-      }
-      edgeProfiler.shutdown();
-    }
-  );
 }
 
 /**

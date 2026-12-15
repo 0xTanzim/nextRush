@@ -46,12 +46,3 @@ export interface TemplateAdapter {
 export type AdapterFactory = (config?: AdapterConfig) => TemplateAdapter;
 
 export type EngineName = 'builtin' | 'ejs' | 'handlebars' | 'nunjucks' | 'pug' | 'eta';
-
-export interface EngineConfigMap {
-  builtin: AdapterConfig;
-  ejs: AdapterConfig & { delimiter?: string; openDelimiter?: string; closeDelimiter?: string };
-  handlebars: AdapterConfig & { strict?: boolean; preventIndent?: boolean };
-  nunjucks: AdapterConfig & { autoescape?: boolean; throwOnUndefined?: boolean; watch?: boolean };
-  pug: AdapterConfig & { pretty?: boolean; doctype?: string };
-  eta: AdapterConfig & { autoEscape?: boolean; autoTrim?: boolean | [boolean, boolean] };
-}

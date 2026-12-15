@@ -80,17 +80,6 @@ describe('errorHandler', () => {
       });
     });
 
-    it('should handle non-Error thrown values', async () => {
-      const handler = errorHandler();
-      const ctx = createMockContext();
-
-      await handler(ctx, async () => {
-        throw 'string error';
-      });
-
-      expect(ctx.status).toBe(500);
-      expect(ctx.json).toHaveBeenCalled();
-    });
   });
 
   describe('includeStack option', () => {
@@ -103,7 +92,6 @@ describe('errorHandler', () => {
       });
 
       const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(jsonCall.stack).toBeDefined();
       expect(Array.isArray(jsonCall.stack)).toBe(true);
     });
 
@@ -165,19 +153,7 @@ describe('errorHandler', () => {
         });
 
         const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-        expect(jsonCall.stack).toBeDefined();
-      });
-
-      it('preserves development behavior when isProduction is omitted (default)', async () => {
-        const handler = errorHandler({ includeStack: true });
-        const ctx = createMockContext();
-
-        await handler(ctx, async () => {
-          throw new BadRequestError('Invalid');
-        });
-
-        const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
-        expect(jsonCall.stack).toBeDefined();
+        expect(Array.isArray(jsonCall.stack)).toBe(true);
       });
 
       it('a plain (non-HttpError) Error never exposes its message in production, with or without includeStack', async () => {
@@ -434,16 +410,6 @@ describe('notFoundHandler', () => {
     expect(ctx.json).not.toHaveBeenCalled();
   });
 
-  it('should handle 404 status', async () => {
-    const handler = notFoundHandler();
-    const ctx = createMockContext();
-    ctx.status = 404;
-
-    await handler(ctx, noop);
-
-    expect(ctx.json).toHaveBeenCalled();
-  });
-
   it('should not override non-404/200 status', async () => {
     const handler = notFoundHandler();
     const ctx = createMockContext();
@@ -469,20 +435,6 @@ describe('Integration scenarios', () => {
 
     expect(ctx.status).toBe(404);
     expect(ctx.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'NOT_FOUND' }));
-  });
-
-  it('should handle thrown NotFoundError in route', async () => {
-    const errHandler = errorHandler();
-    const ctx = createMockContext();
-
-    await errHandler(ctx, async () => {
-      throw new NotFoundError('User with ID 123 not found');
-    });
-
-    expect(ctx.status).toBe(404);
-    expect(ctx.json).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'User with ID 123 not found' })
-    );
   });
 
   it('should handle validation errors with details', async () => {

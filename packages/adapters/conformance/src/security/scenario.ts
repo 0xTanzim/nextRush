@@ -91,10 +91,3 @@ export async function securityScenario(
   }
   return results;
 }
-
-/** Map adapter name → result for callers that prefer keyed lookup. */
-export function securityScenarioMap(
-  results: readonly SecurityScenarioResult[]
-): ReadonlyMap<string, DispatchResult> {
-  return new Map(results.map((r) => [r.adapter, r.result]));
-}

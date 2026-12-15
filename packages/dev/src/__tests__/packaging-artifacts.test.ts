@@ -48,7 +48,7 @@ describe('emitPackagingArtifacts', () => {
   it('emits dual-entry .mjs bridge when serverless is explicitly enabled', async () => {
     const result = await emitPackagingArtifacts(testCwd, 'src/index.ts', 'dist', { serverless: true });
 
-    expect(result.bridgePath).toBeDefined();
+    expect(result.bridgePath).toBe(join(testOutDir, 'index.mjs'));
     expect(existsSync(result.bridgePath!)).toBe(true);
     const bridgeContent = readFileSync(result.bridgePath!, 'utf8');
     expect(bridgeContent).toContain("export * from './index.js';");
@@ -71,9 +71,8 @@ describe('emitPackagingArtifacts', () => {
 
     const result = await emitPackagingArtifacts(testCwd, 'src/server.ts', 'dist', {});
 
-    expect(result.bridgePath).toBeDefined();
+    expect(result.bridgePath).toBe(join(testOutDir, 'server.mjs'));
     expect(existsSync(result.bridgePath!)).toBe(true);
-    expect(result.bridgePath!.endsWith('server.mjs')).toBe(true);
     const bridgeContent = readFileSync(result.bridgePath!, 'utf8');
     expect(bridgeContent).toContain("export * from './server.js';");
   });

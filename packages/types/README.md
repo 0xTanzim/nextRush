@@ -24,10 +24,10 @@
 ## Highlights
 
 - ✅ **Zero runtime dependencies** — the root of the package graph; it imports nothing
-- ✅ **Near-zero runtime footprint** — only four constant value exports (`HTTP_METHODS`, `HttpStatus`, `ContentType`, `ROUTE_METADATA`); every other export is a type, erased at build
+- ✅ **Near-zero runtime footprint** — a small guarded set of runtime values (26: constants, symbols, `hdrBit`, `settleHandlerReturn`); every other export is a type, erased at build
 - ✅ **ESM-only**, tree-shakable, side-effect-free (`"sideEffects": false`)
 - ✅ **Fully typed** — strict TypeScript, zero `any`; structural stream interfaces avoid coupling to any runtime
-- 📦 **Bundle:** ~1 KB min+gzip (the four constants)
+- 📦 **Bundle:** ~1 KB min+gzip (the runtime values)
 
 <details>
 <summary><strong>Table of contents</strong></summary>
@@ -240,7 +240,7 @@ const nodeAdapter = {
 
 ## API overview
 
-Only four exports carry a runtime value; every other export is a **type** (erased at build). The sealed surface (ADR-0005):
+Only 26 exports carry a runtime value (exactly guarded by `public-surface.test.ts`); every other export is a **type** (erased at build). The sealed surface (ADR-0005):
 
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
@@ -275,7 +275,7 @@ Grouped by the module that owns them (all `import type`).
 
 ## Options
 
-No configuration — `@nextrush/types` exports only type declarations and four constants. There is nothing to instantiate or configure; you import a contract and type against it.
+No configuration — `@nextrush/types` exports type declarations plus its guarded runtime values. There is nothing to instantiate or configure; you import a contract and type against it.
 
 ## Compatibility
 
@@ -311,7 +311,7 @@ No configuration — `@nextrush/types` exports only type declarations and four c
 <details>
 <summary><strong>"<code>HttpStatus</code> cannot be used as a value because it was imported using <code>import type</code>"</strong></summary>
 
-**Cause:** `HttpStatus`, `HTTP_METHODS`, `ContentType`, and `ROUTE_METADATA` are runtime **values**, not types — with `verbatimModuleSyntax`, `import type` erases them. **Fix:** import the four constants with a plain `import`, and everything else with `import type`.
+**Cause:** the guarded runtime values (`HttpStatus`, `HTTP_METHODS`, `ContentType`, symbols such as `ROUTE_METADATA`, `hdrBit`, `settleHandlerReturn`) are runtime **values**, not types — with `verbatimModuleSyntax`, `import type` erases them. **Fix:** import runtime values with a plain `import`, and everything else with `import type`.
 
 ```ts
 import { HttpStatus, HTTP_METHODS, ContentType, ROUTE_METADATA } from '@nextrush/types';
@@ -357,7 +357,7 @@ See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-forma
 Yes. The contracts are compile-time and the only runtime values are plain constant objects and one symbol. Platform stream types are represented structurally (`NodeStreamLike` / `WebStreamLike`), so nothing runtime-specific is imported.
 
 **Is this really "zero runtime"?**
-Zero runtime *dependencies* — yes, always. Zero runtime *code* — almost: it ships four constant value exports (`HttpStatus`, `HTTP_METHODS`, `ContentType`, `ROUTE_METADATA`, ~1 KB gzipped). Every interface and type alias is erased at build.
+Zero runtime *dependencies* — yes, always. Zero runtime *code* — almost: it ships the guarded runtime values (26 names, ~1 KB gzipped). Every interface and type alias is erased at build.
 
 ---
 

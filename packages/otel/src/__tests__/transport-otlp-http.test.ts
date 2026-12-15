@@ -76,6 +76,7 @@ describe('OTLP HTTP transport', () => {
       'http://192.168.0.1',
       'http://100.64.0.1',
       'http://0.0.0.0',
+      'http://[fd00:ec2::254]:4318',
       'http://metadata.google.internal',
     ]) {
       const blocked = createOtlpHttpTransport({ endpoint: host });
@@ -85,10 +86,11 @@ describe('OTLP HTTP transport', () => {
     }
   });
 
-  it('allows loopback and explicitly allowed private targets', async () => {
+  it('allows loopback and explicitly allowed private targets without following redirects', async () => {
     const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
     const loopback = createOtlpHttpTransport({ endpoint: 'http://127.0.0.1:4318', fetch: fetchFn });
     expect((await loopback.send('traces', PAYLOAD, {}, new AbortController().signal)).status).toBe(204);
+    expect(fetchFn.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', redirect: 'manual' });
 
     const explicit = createOtlpHttpTransport({
       endpoint: 'http://10.1.2.3:4318',

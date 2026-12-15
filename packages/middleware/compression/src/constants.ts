@@ -12,13 +12,7 @@ export const MAX_ZLIB_LEVEL = 9;
 
 export const MAX_BROTLI_LEVEL = 11;
 
-export const MIN_COMPRESSION_LEVEL = 0;
-
 export const DEFAULT_THRESHOLD = 1024;
-
-export const MIN_THRESHOLD = 0;
-
-export const MAX_THRESHOLD = 1024 * 1024;
 
 export const DEFAULT_COMPRESSIBLE_TYPES: readonly string[] = [
   'text/plain',

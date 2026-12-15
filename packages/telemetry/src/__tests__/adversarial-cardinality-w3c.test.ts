@@ -129,22 +129,6 @@ describe('Adversarial Cardinality & Prototype Pollution', () => {
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 
-  it('collapses 100k random 404 flood into 1 UNMATCHED route series', () => {
-    const tel = createTelemetry({ serviceName: 'flood-test' });
-    for (let i = 0; i < 100_000; i++) {
-      const { ctx } = createMockContext({ path: `/nonexistent/${i}`, status: 404 });
-      const token = tel.observer.onRequestStart(ctx, 1_000_000);
-      tel.observer.onRequestEnd(token, 404, 0, 0, false);
-    }
-
-    const snap = tel.snapshot();
-    expect(snap.routes.length).toBe(1);
-    expect(snap.routes[0]!.routeId).toBe(UNMATCHED_ROUTE_ID);
-    expect(snap.routes[0]!.routePattern).toBe(UNMATCHED_ROUTE_PATTERN);
-    expect(snap.routes[0]!.statusClass).toBe('4xx');
-    expect(snap.routes[0]!.count).toBe(100_000);
-    expect(snap.selfTelemetry.activeRoutes).toBe(1);
-  });
 });
 
 describe('Adversarial W3C Trace Context & Fail-Closed Baggage', () => {

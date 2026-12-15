@@ -58,22 +58,89 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(compressionApi.default).toBeDefined();
-    expect(typeof CompressionErrorCode).toBe('object');
-    expect(typeof COMPRESSION_ENCODINGS === 'object').toBe(true);
-    expect(typeof DEFAULT_COMPRESSIBLE_TYPES === 'object').toBe(true);
-    expect(typeof DEFAULT_COMPRESSION_LEVEL).toBe('number');
-    expect(typeof DEFAULT_EXCLUDED_TYPES === 'object').toBe(true);
-    expect(typeof DEFAULT_OPTIONS).toBe('object');
-    expect(typeof DEFAULT_THRESHOLD).toBe('number');
-    expect(typeof ENCODING_PRIORITY === 'object').toBe(true);
-    expect(typeof MAX_BROTLI_LEVEL).toBe('number');
-    expect(typeof MAX_COMPRESSION_RATIO).toBe('number');
-    expect(typeof MAX_IN_MEMORY_SIZE).toBe('number');
-    expect(typeof MAX_ZLIB_LEVEL).toBe('number');
-    expect(typeof NO_BODY_METHODS === 'object').toBe(true);
-    expect(typeof NO_COMPRESS_STATUS_CODES === 'object').toBe(true);
-    expect(typeof VARY_HEADER).toBe('string');
+    expect(compressionApi.default).toBe(compressionApi.compression);
+    expect(CompressionErrorCode).toEqual({
+      ENCODING_NOT_SUPPORTED: 'ENCODING_NOT_SUPPORTED',
+      COMPRESSION_FAILED: 'COMPRESSION_FAILED',
+      DECOMPRESSION_FAILED: 'DECOMPRESSION_FAILED',
+      RESPONSE_TOO_LARGE: 'RESPONSE_TOO_LARGE',
+      SUSPICIOUS_RATIO: 'SUSPICIOUS_RATIO',
+      INVALID_LEVEL: 'INVALID_LEVEL',
+    });
+    expect(COMPRESSION_ENCODINGS).toEqual({ BROTLI: 'br', GZIP: 'gzip', DEFLATE: 'deflate' });
+    expect(DEFAULT_COMPRESSIBLE_TYPES).toEqual([
+      'text/plain',
+      'text/html',
+      'text/css',
+      'text/javascript',
+      'text/xml',
+      'text/csv',
+      'text/markdown',
+      'application/json',
+      'application/javascript',
+      'application/xml',
+      'application/xhtml+xml',
+      'application/rss+xml',
+      'application/atom+xml',
+      'application/x-javascript',
+      'application/ld+json',
+      'application/manifest+json',
+      'application/graphql+json',
+      'application/x-font-ttf',
+      'application/vnd.ms-fontobject',
+      'font/opentype',
+      'font/ttf',
+      'font/eot',
+      'font/otf',
+      'font/woff',
+      'image/svg+xml',
+      'image/x-icon',
+      'image/bmp',
+      'application/wasm',
+    ]);
+    expect(DEFAULT_COMPRESSION_LEVEL).toBe(6);
+    expect(DEFAULT_EXCLUDED_TYPES).toEqual([
+      'image/png',
+      'image/jpeg',
+      'image/jpg',
+      'image/gif',
+      'image/webp',
+      'image/avif',
+      'image/heic',
+      'image/heif',
+      'video/*',
+      'audio/*',
+      'application/zip',
+      'application/gzip',
+      'application/x-gzip',
+      'application/x-rar-compressed',
+      'application/x-7z-compressed',
+      'application/x-tar',
+      'application/x-bzip',
+      'application/x-bzip2',
+      'font/woff2',
+      'application/font-woff2',
+      'application/pdf',
+      'application/octet-stream',
+    ]);
+    expect(DEFAULT_OPTIONS).toEqual({
+      gzip: true,
+      deflate: true,
+      brotli: true,
+      level: 6,
+      threshold: 1024,
+      contentTypes: DEFAULT_COMPRESSIBLE_TYPES,
+      exclude: DEFAULT_EXCLUDED_TYPES,
+    });
+    expect(DEFAULT_THRESHOLD).toBe(1024);
+    expect(ENCODING_PRIORITY).toEqual(['deflate', 'gzip', 'br']);
+    expect(MAX_BROTLI_LEVEL).toBe(11);
+    expect(MAX_COMPRESSION_RATIO).toBe(1000);
+    expect(MAX_IN_MEMORY_SIZE).toBe(10485760);
+    expect(MAX_ZLIB_LEVEL).toBe(9);
+    expect(NO_BODY_METHODS).toEqual(['HEAD']);
+    expect(NO_COMPRESS_STATUS_CODES).toEqual([204, 304]);
+    expect(VARY_HEADER).toBe('Accept-Encoding');
   });
 });
 

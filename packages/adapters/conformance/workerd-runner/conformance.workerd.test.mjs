@@ -191,6 +191,60 @@ test('route params: a case-insensitive match binds the case the client sent on r
 
   const wildcardRes = await instance.dispatchFetch('http://localhost/API/Files/Foo/Bar.TXT');
   assert.equal((await wildcardRes.json()).wildcard, 'Foo/Bar.TXT');
+
+  const encodedRes = await instance.dispatchFetch('http://localhost/API/Users/%41%42');
+  assert.equal((await encodedRes.json()).name, 'AB');
+
+  const slashRes = await instance.dispatchFetch('http://localhost/API/Users/a%2Fb');
+  assert.equal((await slashRes.json()).name, 'a/b');
+});
+
+test('duplicate request headers read back comma-joined via ctx.get() on real workerd', async () => {
+  const headers = new Headers();
+  headers.append('x-dup', 'one');
+  headers.append('x-dup', 'two');
+  const res = await (await getMf()).dispatchFetch('http://localhost/dup', { headers });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { value: 'one, two', upper: 'one, two' });
+});
+
+test('query parsing: malformed percent, bare key, +, encoded denial key, and over-long query on real workerd', async () => {
+  const res = await (await getMf()).dispatchFetch(
+    'http://localhost/q-echo?a=%E0%A4%A&flag&plus=hello+world&%5f%5fproto%5f%5f=evil'
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.a, '%E0%A4%A');
+  assert.equal(body.flag, '');
+  assert.equal(body.plus, 'hello world');
+  assert.deepEqual(body.keys, ['a', 'flag', 'plus']);
+
+  const longRes = await (await getMf()).dispatchFetch(`http://localhost/q-echo?a=${'x'.repeat(2100)}`);
+  assert.equal(longRes.status, 200);
+  assert.deepEqual((await longRes.json()).keys, []);
+});
+
+test('streaming: ctx.stream() chunks concatenate in order on real workerd', async () => {
+  const res = await (await getMf()).dispatchFetch('http://localhost/stream-echo');
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), 'alpha-beta-gamma');
+});
+
+test('body limit: an over-limit body answers the exact 413 shape on real workerd', async () => {
+  const res = await (await getMf()).dispatchFetch('http://localhost/echo', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: 'x'.repeat(1024 * 1024 + 1),
+  });
+  assert.equal(res.status, 413);
+  assert.equal(res.headers.get('content-type'), 'application/json');
+  const body = await res.json();
+  assert.equal(body.schema, 'nextrush.error.v1');
+  assert.equal(body.error, 'BodyTooLargeError');
+  assert.equal(body.code, 'BODY_TOO_LARGE');
+  assert.equal(body.status, 413);
+  assert.equal(body.details.limit, 1048576);
+  assert.ok(body.details.received > 1048576);
 });
 
 test('POST body JSON round-trip on real workerd', async () => {
@@ -206,6 +260,14 @@ test('POST body JSON round-trip on real workerd', async () => {
 test('thrown HttpError maps to status on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/boom');
   assert.equal(res.status, 404);
+  assert.equal(res.headers.get('content-type'), 'application/json');
+  assert.deepEqual(await res.json(), {
+    schema: 'nextrush.error.v1',
+    error: 'HttpError',
+    message: 'nope',
+    code: 'NOT_FOUND',
+    status: 404,
+  });
 });
 
 test('F-03 (widened): HEAD carries Content-Length equal to the GET body length on real workerd', async () => {
@@ -215,12 +277,6 @@ test('F-03 (widened): HEAD carries Content-Length equal to the GET body length o
   const headRes = await instance.dispatchFetch('http://localhost/', { method: 'HEAD' });
   assert.equal(await headRes.text(), '');
   assert.equal(headRes.headers.get('content-length'), String(new TextEncoder().encode(getBody).length));
-});
-
-test('F-05 (widened): a framework 404 carries the shared application/json media type on real workerd', async () => {
-  const res = await (await getMf()).dispatchFetch('http://localhost/boom');
-  assert.equal(res.status, 404);
-  assert.equal(res.headers.get('content-type'), 'application/json');
 });
 
 test('response conformance: Set-Cookie array sets multiple cookies on real workerd', async () => {

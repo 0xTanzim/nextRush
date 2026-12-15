@@ -90,7 +90,9 @@ describe('json parser — body read selection', () => {
 
     expect(ctx.body).toEqual({ a: 3 });
     expect(source.readTextIfProvenWithin).not.toHaveBeenCalled();
-    expect(ctx.rawBody).toBeDefined();
+    expect(Array.from(ctx.rawBody as Uint8Array)).toEqual(
+      Array.from(new TextEncoder().encode('{"a":3}')),
+    );
   });
 
   it('reads bytes before invoking verify', async () => {
@@ -128,16 +130,12 @@ describe('json parser — body read selection', () => {
       name: 'BodyParserError',
     });
     expect(ctx.body).toBeUndefined();
-  });
 
-  it('rejects malformed JSON on the text path without a placeholder body', async () => {
-    const source = textCapable({ contentLength: 9, text: '{"a":oops}' });
-    const ctx = contextWith(source);
-
-    await expect(json({ limit: 1024 })(ctx)).rejects.toMatchObject({
+    const malformed = contextWith(textCapable({ contentLength: 9, text: '{"a":oops}' }));
+    await expect(json({ limit: 1024 })(malformed)).rejects.toMatchObject({
       name: 'BodyParserError',
     });
-    expect(ctx.body).toBeUndefined();
+    expect(malformed.body).toBeUndefined();
   });
 
   it('maps a text-path size failure to the entity-too-large error', async () => {

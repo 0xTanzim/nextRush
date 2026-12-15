@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
-  DEFAULT_SHUTDOWN_TIMEOUT_MS,
-  DEFAULT_TIMEOUT_MS,
-} from '../constants.js';
+import { NextRushError } from '@nextrush/errors';
 import { combineAbortSignal } from '../request-signal.js';
 import { normalizeStartupError, ServerStartError } from '../server-error.js';
-
-describe('timeout constants (F-16)', () => {
-  it('default timeout is 30000ms (not the 80800 doc typo)', () => {
-    expect(DEFAULT_TIMEOUT_MS).toBe(30_000);
-    expect(DEFAULT_SHUTDOWN_TIMEOUT_MS).toBe(30_000);
-    expect(DEFAULT_KEEP_ALIVE_TIMEOUT_MS).toBe(5_000);
-  });
-});
 
 describe('combineAbortSignal (F-08)', () => {
   it('aborts when the adapter-owned side fires (timeout)', () => {
@@ -35,7 +23,7 @@ describe('combineAbortSignal (F-08)', () => {
     const base = new AbortController();
     const combined = combineAbortSignal(base.signal);
     combined.abort();
-    expect(() => combined.abort()).not.toThrow();
+    combined.abort();
     expect(combined.signal.aborted).toBe(true);
   });
 });
@@ -47,6 +35,8 @@ describe('normalizeStartupError (F-15)', () => {
       host: '0.0.0.0',
     });
     expect(err).toBeInstanceOf(ServerStartError);
+    expect(err).toBeInstanceOf(NextRushError);
+    expect(err.status).toBe(500);
     expect(err.code).toBe('EADDRINUSE');
     expect(err.port).toBe(8080);
     expect(err.message).toContain('8080');

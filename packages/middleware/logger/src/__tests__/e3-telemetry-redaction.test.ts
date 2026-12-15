@@ -62,7 +62,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
       });
     });
 
-    expect(entries.length).toBeGreaterThanOrEqual(1);
+    expect(entries).toHaveLength(1);
     const completion = entries[entries.length - 1]!;
     expect(completion.data?.trace_id).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
     expect(completion.data?.span_id).toBe('00f067aa0ba902b7');
@@ -119,12 +119,13 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     expect(ctx.query).toEqual(originalQuery);
     const completion = entries[entries.length - 1]!;
     const loggedQuery = completion.data?.query as Record<string, unknown>;
-    expect(loggedQuery).toBeDefined();
-    expect(loggedQuery.page).toBe('2');
-    expect(loggedQuery.token).toBe('[REDACTED]');
-    expect(loggedQuery.api_key).toBe('[REDACTED]');
-    expect(loggedQuery.password).toBe('[REDACTED]');
-    expect(loggedQuery.bearer).toBe('[REDACTED]');
+    expect(loggedQuery).toEqual({
+      page: '2',
+      token: '[REDACTED]',
+      api_key: '[REDACTED]',
+      password: '[REDACTED]',
+      bearer: '[REDACTED]',
+    });
   });
 
   it('captures accurate error status (err.status ?? 500) and survives unprintable thrown objects', async () => {
@@ -149,7 +150,8 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     expect(caught).toBe(unprintable);
     const completion = entries[entries.length - 1]!;
     expect(completion.data?.status).toBe(422);
-    expect(completion.error).toBeDefined();
+    expect(completion.error?.name).toBe('Error');
+    expect(completion.error?.message).toBe('Non-Error value thrown (not convertible to string)');
   });
 
   it('forwards logs to optional nr.telemetryObserver emitLog hook without crashing on hook error', async () => {

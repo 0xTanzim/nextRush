@@ -35,7 +35,7 @@ describe('Adversarial overhaul — Logger correlation ID header/log injection (A
 
       await mw(ctx, async () => {});
       const emitted = resHeaders.get('x-request-id');
-      expect(emitted).toBeDefined();
+      expect(emitted).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       expect(emitted).not.toBe(badId);
       expect(/[\x00-\x1f\x7f]/.test(emitted!)).toBe(false);
       expect(emitted!.length).toBeLessThanOrEqual(128);

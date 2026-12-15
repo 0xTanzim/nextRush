@@ -20,7 +20,7 @@ export {
   createWebBodySource,
   EmptyBodySource,
   WebBodySource,
-} from './body-source';
+} from '@nextrush/runtime';
 
 export { BodyConsumedError, BodyTooLargeError, detectEdgeRuntime, type EdgeRuntimeInfo } from '@nextrush/runtime';
 

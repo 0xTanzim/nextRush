@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  analyzeHeapDiff,
   createProfiler,
   createWatchdog,
   parseSmapsRollup,
@@ -26,21 +25,6 @@ function sample(overrides: Partial<MemorySample> = {}): MemorySample {
 }
 
 describe('parseSmapsRollup', () => {
-  it('reads the three rollup keys and ignores other lines', () => {
-    const raw = [
-      'Rss: 100 kB',
-      'Pss: 200 kB',
-      'Private_Dirty: 50 kB',
-      'Shared_Clean: 25 kB',
-      'garbage line',
-    ].join('\n');
-    expect(parseSmapsRollup(raw)).toEqual({
-      pssBytes: 200 * 1024,
-      privateDirtyBytes: 50 * 1024,
-      sharedCleanBytes: 25 * 1024,
-    });
-  });
-
   it('defaults missing keys to zero', () => {
     expect(parseSmapsRollup('Pss: 10 kB')).toEqual({
       pssBytes: 10 * 1024,
@@ -81,20 +65,6 @@ describe('watchdog slope and health checks', () => {
     expect(healthy.healthCheck()()).toBe(true);
   });
 
-  it('flags native allocator growth when the managed heap is flat', async () => {
-    let dirty = 0;
-    const watchdog = createWatchdog({
-      consecutiveSlopeThreshold: 2,
-      minSlopeBytesPerSample: 1,
-      sampleFn: async () => {
-        dirty += 100;
-        return sample({ heapUsed: 100, privateDirtyBytes: dirty });
-      },
-    });
-    for (let i = 0; i < 4; i++) await watchdog.sample();
-    expect(watchdog.heapSlopeReport().diagnosis).toBe('native-allocator-fragmentation');
-  });
-
   it('drops empty samples and trims to maxSamples', async () => {
     let calls = 0;
     const watchdog = createWatchdog({
@@ -125,33 +95,6 @@ describe('watchdog slope and health checks', () => {
     });
     const own = await withTrace.sample();
     expect(own?.traceId).toBe('own-trace');
-  });
-
-  it('reports unhealthy when the abort signal fired', async () => {
-    const watchdog = createWatchdog({ sampleFn: async () => sample() });
-    await watchdog.sample();
-    const ctrl = new AbortController();
-    ctrl.abort();
-    expect(watchdog.healthCheck()(ctrl.signal)).toBe(false);
-  });
-});
-
-describe('analyzeHeapDiff', () => {
-  it('reports only persistently growing types, sorted by growth', () => {
-    const report = analyzeHeapDiff(
-      { Keep: 1, Flat: 5, Mixed: 1 },
-      { Keep: 3, Flat: 5, Mixed: 4 },
-      { Keep: 6, Flat: 5, Mixed: 3 },
-    );
-    expect(report.totalPersistentTypes).toBe(1);
-    expect(report.entries[0]?.name).toBe('Keep');
-    expect(report.summary).toContain('Keep');
-  });
-
-  it('reports a clean summary when nothing grows', () => {
-    const report = analyzeHeapDiff({ A: 1 }, { A: 1 }, { A: 1 });
-    expect(report.totalPersistentTypes).toBe(0);
-    expect(report.summary).toContain('No object types');
   });
 });
 

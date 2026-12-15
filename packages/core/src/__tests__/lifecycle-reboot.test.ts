@@ -232,6 +232,8 @@ describe('setTelemetryObserver lifecycle guard', () => {
 
   it('still accepts an observer before boot', () => {
     const app = createApp();
-    expect(() => app.setTelemetryObserver({} as never)).not.toThrow();
+    const observer = {} as never;
+    expect(app.setTelemetryObserver(observer)).toBe(app);
+    expect((app as unknown as { _telemetryObserver?: unknown })._telemetryObserver).toBe(observer);
   });
 });

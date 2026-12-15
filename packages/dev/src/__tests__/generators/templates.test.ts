@@ -265,7 +265,7 @@ describe('GENERATORS', () => {
   it('has config for every type', () => {
     for (const type of GENERATOR_TYPES) {
       const config = GENERATORS[type];
-      expect(config).toBeDefined();
+      expect(Object.keys(config).sort()).toEqual(['directory', 'suffix', 'template']);
       expect(typeof config.template).toBe('function');
       expect(typeof config.directory).toBe('string');
       expect(typeof config.suffix).toBe('string');

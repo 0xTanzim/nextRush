@@ -70,7 +70,6 @@ export {
 } from './certification';
 
 export {
-  CLIENT_IP_FIXTURES,
   DOT_SEGMENT_PATHS,
   FORGED_FORWARDED_CHAINS,
   MALFORMED_HEADERS,
@@ -78,7 +77,6 @@ export {
   PRIMARY_SECURITY_ADAPTERS,
   primarySecurityDrivers,
   securityScenario,
-  securityScenarioMap,
   type PrimarySecurityAdapter,
   type SecurityScenarioInit,
   type SecurityScenarioResult,

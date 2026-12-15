@@ -292,7 +292,14 @@ export function executeWithSpanSync<T>(
 
   const startMono = runtime.nowMs();
   const startWall = Date.now();
-  const cpuStartUs = sampled && runtime.captureSampledCpuTime ? runtime.readCpuTimeUs?.() : undefined;
+  const safeReadCpuTimeUs = (): number | undefined => {
+    try {
+      return runtime.readCpuTimeUs?.();
+    } catch {
+      return undefined;
+    }
+  };
+  const cpuStartUs = sampled && runtime.captureSampledCpuTime ? safeReadCpuTimeUs() : undefined;
 
   const maxAttrs = runtime.maxAttributesPerSpan ?? DEFAULT_MAX_ATTRIBUTES_PER_SPAN;
   const maxEvents = runtime.maxEventsPerSpan ?? DEFAULT_MAX_EVENTS_PER_SPAN;
@@ -388,7 +395,7 @@ export function executeWithSpanSync<T>(
       ended = true;
       const durationMs = Math.max(0, runtime.nowMs() - startMono);
       if (cpuStartUs !== undefined) {
-        const cpuEndUs = runtime.readCpuTimeUs?.();
+        const cpuEndUs = safeReadCpuTimeUs();
         if (cpuEndUs !== undefined && cpuEndUs >= cpuStartUs) {
           setBoundedAttr('thread.cpu_time_us', Math.round(cpuEndUs - cpuStartUs));
         }
@@ -413,12 +420,24 @@ export function executeWithSpanSync<T>(
           droppedEventsCount,
           redactor: runtime.redactor,
         });
-        runtime.onSpan?.(record);
+        try {
+          runtime.onSpan?.(record);
+        } catch {
+          try {
+            runtime.onDrop?.();
+          } catch {
+            void 0;
+          }
+        }
         for (const sink of runtime.sinks) {
           try {
             sink.onSpan?.(record);
           } catch {
-            runtime.onDrop?.();
+            try {
+              runtime.onDrop?.();
+            } catch {
+              void 0;
+            }
           }
         }
       }

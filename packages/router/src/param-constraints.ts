@@ -100,24 +100,15 @@ const BUILTIN_VALIDATORS: Readonly<Record<Exclude<ParamConstraintKind, 'enum'>, 
 
 export function compileParamConstraint(constraint: ParamConstraintIR): ParamConstraintValidator {
   if (constraint.kind === 'enum') {
-    return createEnumValidator(constraint.values ?? []);
+    return createEnumValidator(constraint.values);
   }
   return BUILTIN_VALIDATORS[constraint.kind];
 }
 
+const PARAM_NAME_PATTERN = /^(?:[$_]|\p{ID_Start})(?:[$_]|\p{ID_Continue}|\u200c|\u200d)*$/u;
+
 export function isValidParamName(name: string): boolean {
-  if (name.length === 0) return false;
-  for (let i = 0; i < name.length; i++) {
-    const c = name.charCodeAt(i);
-    const ok =
-      (c >= 0x61 && c <= 0x7a) ||
-      (c >= 0x41 && c <= 0x5a) ||
-      (c >= 0x30 && c <= 0x39 && i > 0) ||
-      c === 0x5f ||
-      c === 0x24;
-    if (!ok) return false;
-  }
-  return true;
+  return PARAM_NAME_PATTERN.test(name);
 }
 
 export function parseParamSegment(part: string, fullPath: string): ParsedParamSegment {
@@ -141,6 +132,13 @@ export function parseParamSegment(part: string, fullPath: string): ParsedParamSe
         code: 'NR_RTR_INVALID_CONSTRAINT',
         fix: 'Provide a non-empty parameter name after ":", e.g. "/users/:id".',
         details: { path: fullPath, segment: part },
+      });
+    }
+    if (!isValidParamName(body)) {
+      throw new RouterError(`Invalid parameter name "${body}" in "${fullPath}".`, {
+        code: 'NR_RTR_INVALID_CONSTRAINT',
+        fix: 'Use an identifier after ":", e.g. "/users/:id".',
+        details: { path: fullPath, segment: part, name: body },
       });
     }
     return { name: body };

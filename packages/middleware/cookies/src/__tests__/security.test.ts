@@ -8,13 +8,27 @@ import {
     unsignCookie
 } from '../index.js';
 
+function expectSecurityError(fn: () => unknown, code: string, message: string) {
+  let error: unknown;
+  try {
+    fn();
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toBeInstanceOf(SecurityError);
+  const err = error as SecurityError;
+  expect(err.code).toBe(code);
+  expect(err.message).toBe(message);
+}
+
 describe('HTTP Response Splitting Prevention', () => {
   it('should prevent CRLF injection in cookie values', () => {
     const maliciousValue = 'hello\r\nSet-Cookie: evil=injected';
     const cookie = serializeCookie('safe', maliciousValue);
 
-    expect(cookie).not.toContain('\r\n');
-    expect(cookie).not.toContain('evil=injected');
+    expect(cookie).toBe(
+      'safe=helloSet-Cookie%3A%20evil%3Dinjected; Path=/; HttpOnly; Secure; SameSite=Lax'
+    );
   });
 
   it('should prevent URL-encoded CRLF injection', () => {
@@ -28,8 +42,7 @@ describe('HTTP Response Splitting Prevention', () => {
   it('should sanitize CRLF in parsed cookies', () => {
     const parsed = parseCookies('name=value%0d%0aevil');
 
-    expect(parsed.name).not.toContain('\r');
-    expect(parsed.name).not.toContain('\n');
+    expect(parsed).toEqual({ name: 'valueevil' });
   });
 
   it('should handle mixed CRLF variants', () => {
@@ -97,33 +110,43 @@ describe('Cookie Tampering Prevention', () => {
 
 describe('Cookie Prefix Enforcement', () => {
   it('should enforce __Secure- requirements', () => {
-    expect(() => {
-      serializeCookie('__Secure-token', 'value', { secure: false });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('__Secure-token', 'value', { secure: false }),
+      'PREFIX_REQUIRES_SECURE',
+      'Cookie with __Secure- prefix must have Secure attribute'
+    );
 
     const cookie = serializeCookie('__Secure-token', 'value', { secure: true });
     expect(cookie).toContain('Secure');
   });
 
   it('should enforce __Host- requirements', () => {
-    expect(() => {
-      serializeCookie('__Host-session', 'value', { path: '/' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('__Host-session', 'value', { path: '/' }),
+      'PREFIX_REQUIRES_SECURE',
+      'Cookie with __Host- prefix must have Secure attribute'
+    );
 
-    expect(() => {
-      serializeCookie('__Host-session', 'value', {
-        secure: true,
-        path: '/',
-        domain: 'example.com'
-      });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () =>
+        serializeCookie('__Host-session', 'value', {
+          secure: true,
+          path: '/',
+          domain: 'example.com',
+        }),
+      'PREFIX_NO_DOMAIN',
+      'Cookie with __Host- prefix must not have Domain attribute'
+    );
 
-    expect(() => {
-      serializeCookie('__Host-session', 'value', {
-        secure: true,
-        path: '/api'
-      });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () =>
+        serializeCookie('__Host-session', 'value', {
+          secure: true,
+          path: '/api',
+        }),
+      'PREFIX_REQUIRES_ROOT_PATH',
+      'Cookie with __Host- prefix must have Path set to "/"'
+    );
 
     const cookie = serializeCookie('__Host-session', 'value', {
       secure: true,
@@ -138,9 +161,11 @@ describe('Domain Validation', () => {
     const publicSuffixes = ['com', 'org', 'net', 'co.uk', 'com.au', '.com', '.org'];
 
     for (const suffix of publicSuffixes) {
-      expect(() => {
-        serializeCookie('name', 'value', { domain: suffix });
-      }).toThrow(SecurityError);
+      expectSecurityError(
+        () => serializeCookie('name', 'value', { domain: suffix }),
+        'PUBLIC_SUFFIX_DOMAIN',
+        `Domain "${suffix}" is a public suffix`
+      );
     }
   });
 
@@ -162,9 +187,11 @@ describe('Domain Validation', () => {
     ];
 
     for (const domain of invalidDomains) {
-      expect(() => {
-        serializeCookie('name', 'value', { domain });
-      }).toThrow(SecurityError);
+      expectSecurityError(
+        () => serializeCookie('name', 'value', { domain }),
+        'INVALID_DOMAIN',
+        `Invalid domain format: "${domain}"`
+      );
     }
   });
 });
@@ -179,9 +206,11 @@ describe('Path Validation', () => {
     ];
 
     for (const path of maliciousPaths) {
-      expect(() => {
-        serializeCookie('name', 'value', { path });
-      }).toThrow(SecurityError);
+      expectSecurityError(
+        () => serializeCookie('name', 'value', { path }),
+        'INVALID_PATH',
+        `Invalid path: "${path}"`
+      );
     }
   });
 
@@ -195,9 +224,11 @@ describe('Path Validation', () => {
   });
 
   it('should reject paths without leading slash', () => {
-    expect(() => {
-      serializeCookie('name', 'value', { path: 'api' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { path: 'api' }),
+      'INVALID_PATH',
+      'Invalid path: "api"'
+    );
   });
 });
 
@@ -207,25 +238,32 @@ describe('Size Limit Enforcement', () => {
 
     expect(() => {
       serializeCookie('name', largeValue);
-    }).toThrow(RangeError);
+    }).toThrowError(
+      new RangeError('Cookie "name" exceeds maximum size of 4096 bytes (got 5045)')
+    );
   });
 
   it('should accept cookies under size limit', () => {
     const value = 'x'.repeat(3000);
     const cookie = serializeCookie('name', value);
+    expect(cookie.length).toBe(3045);
     expect(cookie).toContain('name=');
   });
 });
 
 describe('SameSite None Security', () => {
   it('should require Secure with SameSite=None', () => {
-    expect(() => {
-      serializeCookie('name', 'value', { sameSite: 'none', secure: false });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { sameSite: 'none', secure: false }),
+      'SAMESITE_NONE_REQUIRES_SECURE',
+      'SameSite=None requires the Secure attribute'
+    );
 
-    expect(() => {
-      serializeCookie('name', 'value', { sameSite: 'none' });
-    }).toThrow(SecurityError);
+    expectSecurityError(
+      () => serializeCookie('name', 'value', { sameSite: 'none' }),
+      'SAMESITE_NONE_REQUIRES_SECURE',
+      'SameSite=None requires the Secure attribute'
+    );
   });
 
   it('should allow SameSite=None with Secure', () => {

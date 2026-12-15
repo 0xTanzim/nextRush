@@ -115,6 +115,23 @@ describe('prometheus label formatting', () => {
 
     expect(text).not.toContain('nextrush_otel_codec_fallbacks_total');
     expect(text).not.toContain('nextrush_worker_ring_dropped_bytes_total');
+
+    const noCounts = formatPrometheusText({
+      snapshot: rawSnapshot({
+        selfTelemetry: {
+          droppedSpans: 0,
+          errorStormThrottled: 0,
+          cardinalityOverflows: 0,
+          activeSeries: 0,
+          maxSeries: 0,
+          activeRoutes: 0,
+          otelStats: { circuitState: 'closed' },
+        },
+      }),
+    });
+    expect(noCounts).not.toContain('nextrush_otel_codec_fallbacks_total');
+    expect(noCounts).not.toContain('nextrush_otel_downgraded_to_json_total');
+    expect(noCounts).not.toContain('nextrush_otel_failed_batches_total');
   });
 });
 
@@ -158,26 +175,6 @@ describe('prometheus snapshot edge shapes', () => {
     expect(text).toContain('_="x"');
     expect(text).not.toContain('absent=');
     expect(text).toContain('a_total{_="x"} 3');
-  });
-
-  it('omits otel lines when the stats object carries no counts', () => {
-    const text = formatPrometheusText({
-      snapshot: rawSnapshot({
-        selfTelemetry: {
-          droppedSpans: 0,
-          errorStormThrottled: 0,
-          cardinalityOverflows: 0,
-          activeSeries: 0,
-          maxSeries: 0,
-          activeRoutes: 0,
-          otelStats: { circuitState: 'closed' },
-        },
-      }),
-    });
-
-    expect(text).not.toContain('nextrush_otel_codec_fallbacks_total');
-    expect(text).not.toContain('nextrush_otel_downgraded_to_json_total');
-    expect(text).not.toContain('nextrush_otel_failed_batches_total');
   });
 
   it('skips a custom metric whose series list is missing', () => {

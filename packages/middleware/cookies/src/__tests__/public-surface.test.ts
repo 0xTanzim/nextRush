@@ -1,6 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as cookiesApi from '../index';
-import { COMMON_PUBLIC_SUFFIXES, COOKIE_PREFIXES, DEFAULT_COOKIE_OPTIONS, MAX_COOKIE_SIZE, MAX_NAME_LENGTH, MAX_VALUE_LENGTH } from '../index';
 import type { CookieContext, CookieMiddlewareOptions, CookieOptions, CookiePriority, ParsedCookies, ParseOptions, SameSiteValue, SignedCookieContext, SignedCookieMiddlewareOptions, SigningKeys } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
@@ -44,12 +43,6 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(typeof COMMON_PUBLIC_SUFFIXES === 'object').toBe(true);
-    expect(typeof COOKIE_PREFIXES).toBe('object');
-    expect(typeof DEFAULT_COOKIE_OPTIONS).toBe('object');
-    expect(typeof MAX_COOKIE_SIZE).toBe('number');
-    expect(typeof MAX_NAME_LENGTH).toBe('number');
-    expect(typeof MAX_VALUE_LENGTH).toBe('number');
   });
 });
 

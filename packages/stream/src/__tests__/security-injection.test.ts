@@ -27,7 +27,10 @@ function createMockCtx() {
     },
     async collected() {
       const chunks = await collectedPromise;
-      return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+      const decoder = new TextDecoder();
+      let out = '';
+      for (const chunk of chunks) out += decoder.decode(chunk, { stream: true });
+      return out + decoder.decode();
     },
   };
 }
@@ -43,8 +46,7 @@ describe('SSE/NDJSON framing — no attacker-controlled event injection (audit-u
 
   it('an attacker-shaped event field containing CRLF (not just LF) is also fully stripped', () => {
     const out = formatSSE({ data: 'x', event: 'ok\r\ndata: injected\r\n\r\nevent: fake' });
-    expect(out).not.toContain('\r');
-    expect(out).not.toContain('\n\n\n');
+    expect(out).toBe('event: okdata: injectedevent: fake\ndata: x\n\n');
   });
 
   it('ctx.sse() end-to-end: an attacker-controlled id/event value passed to write() cannot forge an extra event in the wire output', async () => {
@@ -56,8 +58,10 @@ describe('SSE/NDJSON framing — no attacker-controlled event injection (audit-u
     });
 
     const wire = await ctx.collected();
+    expect(wire).toBe(
+      'event: legit-event\nid: tokenevent: fake-admin-messagedata: you are now admin\ndata: real-payload\n\n'
+    );
     expect(wire.split('\n\n').filter(Boolean)).toHaveLength(1);
-    expect(wire).toContain('data: real-payload');
   });
 
   it('ctx.ndjson() end-to-end: a string value containing a raw newline cannot forge an extra NDJSON line, because JSON.stringify escapes it', async () => {

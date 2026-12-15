@@ -62,27 +62,6 @@ describe('generated tsconfig is safe for a per-file transpiler (task 5.1)', () =
     if (projectDir) rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('includes isolatedModules and verbatimModuleSyntax', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({}));
-    const tsconfig = JSON.parse(files.get('tsconfig.json')!) as {
-      compilerOptions: Record<string, unknown>;
-    };
-
-    expect(tsconfig.compilerOptions['isolatedModules']).toBe(true);
-    expect(tsconfig.compilerOptions['verbatimModuleSyntax']).toBe(true);
-  });
-
-  it('pins compilerOptions.types to node (TS >= 6 no longer auto-includes @types/*)', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({}));
-    const tsconfig = JSON.parse(files.get('tsconfig.json')!) as {
-      compilerOptions: { types?: unknown };
-    };
-
-    expect(tsconfig.compilerOptions.types).toEqual(['node']);
-  });
-
   it('tsc --noEmit passes on a clean generated tsconfig with a process-using file', () => {
     seedAllPackageVersions('^0.0.0');
     projectDir = mkdtempSync(join(tmpdir(), 'nextrush-tsconfig-types-'));

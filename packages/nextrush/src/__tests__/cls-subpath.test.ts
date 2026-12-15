@@ -12,13 +12,15 @@ import { describeMissingClsPeerError } from '../cls-peer-guard.js';
 
 describe('nextrush/cls subpath', () => {
   it('re-exports the full @nextrush/cls API cleanly', async () => {
-    expect(CLS_STORE).toBeDefined();
-    expect(ClsModule).toBeDefined();
+    const direct = await import('@nextrush/cls');
+
+    expect(CLS_STORE).toBe(direct.CLS_STORE);
+    expect(ClsModule).toBe(direct.ClsModule);
     expect(typeof clsMiddleware).toBe('function');
     expect(typeof createClsStore).toBe('function');
-    expect(ClsError).toBeDefined();
-    expect(ClsContextNotActiveError).toBeDefined();
-    expect(ClsUnsupportedRuntimeError).toBeDefined();
+    expect(ClsError).toBe(direct.ClsError);
+    expect(ClsContextNotActiveError).toBe(direct.ClsContextNotActiveError);
+    expect(ClsUnsupportedRuntimeError).toBe(direct.ClsUnsupportedRuntimeError);
 
     const store = createClsStore<{ reqId: string }>();
     await store.run({ reqId: 'r-1' }, async () => {

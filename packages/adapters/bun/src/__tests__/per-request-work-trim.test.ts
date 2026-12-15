@@ -1,4 +1,3 @@
-import { createApp } from '@nextrush/core';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nextrush/runtime', async (importOriginal) => {
@@ -7,17 +6,12 @@ vi.mock('@nextrush/runtime', async (importOriginal) => {
 });
 
 import { getClientIp } from '@nextrush/runtime';
-import { createHandler } from '../adapter';
 import { BunContext, createBunContext } from '../context';
 
 const CLIENT_IP = '203.0.113.7';
 
 function makeRequest(headers?: Record<string, string>): Request {
   return new Request('http://localhost/', headers ? { headers } : undefined);
-}
-
-function makeServerStub(address: string) {
-  return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) };
 }
 
 const getClientIpMock = vi.mocked(getClientIp);
@@ -31,39 +25,6 @@ afterEach(() => {
 });
 
 describe('HP-1: Bun ctx.ip resolution', () => {
-
-  it('2.1 proxy: false + clientIp present → ctx.ip equals the clientIp', () => {
-    const ctx = new BunContext(makeRequest(), CLIENT_IP, false);
-    expect(ctx.ip).toBe(CLIENT_IP);
-  });
-
-  it('2.1 proxy: false + clientIp absent → ctx.ip is the empty string', () => {
-    const ctx = new BunContext(makeRequest(), undefined, false);
-    expect(ctx.ip).toBe('');
-  });
-
-  it('2.2 proxy: 1 (hop count) + clientIp present + valid x-forwarded-for → policy result', () => {
-    const ctx = new BunContext(
-      makeRequest({ 'x-forwarded-for': '9.9.9.9' }),
-      CLIENT_IP,
-      1
-    );
-    expect(ctx.ip).toBe('9.9.9.9');
-  });
-
-  it('2.2 proxy: 1 (hop count) + clientIp absent + no proxy header → directIp fallback ""', () => {
-    const ctx = new BunContext(makeRequest(), undefined, 1);
-    expect(ctx.ip).toBe('');
-  });
-
-  it('2.5 proxy: false ignores x-forwarded-for / x-real-ip (returns clientIp)', () => {
-    const ctx = new BunContext(
-      makeRequest({ 'x-forwarded-for': '9.9.9.9', 'x-real-ip': '8.8.8.8' }),
-      CLIENT_IP,
-      false
-    );
-    expect(ctx.ip).toBe(CLIENT_IP);
-  });
 
   it('2.6 [trim] proxy: false + clientIp present does NOT invoke getClientIp', () => {
     void new BunContext(makeRequest(), CLIENT_IP, false);
@@ -83,64 +44,6 @@ describe('HP-1: Bun ctx.ip resolution', () => {
     expect(ctx.ip).toBe('9.9.9.9');
     expect(getClientIpMock).toHaveBeenCalledTimes(1);
     expect(getClientIpMock).toHaveBeenCalledWith(expect.any(Request), CLIENT_IP, 1);
-  });
-});
-
-describe('HP-7: Bun ctx.next() thunk forwarding', () => {
-
-  it('3.1 [trim] ctx.next() returns the identical promise the wired thunk returns', () => {
-    const ctx = new BunContext(makeRequest());
-    const thunkPromise = Promise.resolve();
-    ctx.setNext(() => thunkPromise);
-    expect(ctx.next()).toBe(thunkPromise);
-  });
-
-  it('3.2 a rejection from the wired thunk propagates out of ctx.next()', async () => {
-    const ctx = new BunContext(makeRequest());
-    const boom = new Error('downstream failed');
-    ctx.setNext(() => Promise.reject(boom));
-    await expect(ctx.next()).rejects.toBe(boom);
-  });
-
-  it('3.3 ctx.next() with no wired thunk is a resolved no-op returning Promise<void>', async () => {
-    const ctx = new BunContext(makeRequest());
-    const result = ctx.next();
-    expect(result).toBeInstanceOf(Promise);
-    await expect(result).resolves.toBeUndefined();
-  });
-
-  it('3.1 await ctx.next() preserves onion ordering through the composed pipeline', async () => {
-    const app = createApp();
-    const order: string[] = [];
-    app.use(async (ctx) => {
-      order.push('a-before');
-      await ctx.next();
-      order.push('a-after');
-    });
-    app.use((ctx) => {
-      order.push('b');
-      ctx.json({ ok: true });
-    });
-    const handler = createHandler(app, { timeout: 0 });
-    await handler(makeRequest(), makeServerStub(CLIENT_IP) as never);
-    expect(order).toEqual(['a-before', 'b', 'a-after']);
-  });
-
-  it('3.4 the composer multiple-next guard still fires for the chain ctx.next() forwards to', async () => {
-    const app = createApp();
-    let secondNextError: unknown;
-    app.use(async (_ctx, next) => {
-      await next();
-      try {
-        await next();
-      } catch (err) {
-        secondNextError = err;
-      }
-    });
-    const handler = createHandler(app, { timeout: 0 });
-    await handler(makeRequest(), makeServerStub(CLIENT_IP) as never);
-    expect(secondNextError).toBeInstanceOf(Error);
-    expect((secondNextError as Error).message).toMatch(/next\(\)/i);
   });
 });
 

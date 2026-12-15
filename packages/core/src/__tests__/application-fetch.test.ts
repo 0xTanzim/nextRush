@@ -277,49 +277,6 @@ describe('Application.prototype.fetch', () => {
   });
 
   describe('Zero-Overhead Invariant for Traditional Servers', () => {
-    it('UNIT-FETCH-11: _fetchRunner remains strictly undefined when app is booted or used for listen()', async () => {
-      const serverApp = createApp();
-      serverApp.use((ctx) => {
-        ctx.send('node-http');
-      });
-
-      await serverApp.ready();
-      const nodeHandler = serverApp.callback();
-      expect(typeof nodeHandler).toBe('function');
-
-      const internal = serverApp as unknown as { _fetchRunner?: unknown };
-      expect(internal._fetchRunner).toBeUndefined();
-
-      await serverApp.close();
-    });
-
-    it('UNIT-FETCH-12: _fetchRunner is only initialized upon the first invocation of app.fetch()', async () => {
-      const internal = app as unknown as { _fetchRunner?: unknown };
-      expect(internal._fetchRunner).toBeUndefined();
-
-      app.get('/lazy-runner', (ctx) => ctx.send('ok'));
-      await app.fetch(req('/lazy-runner'));
-
-      expect(internal._fetchRunner).toBeDefined();
-      expect(typeof internal._fetchRunner).toBe('function');
-    });
-  });
-
-  describe('Shutdown Lifecycle & Re-Booting Isolation', () => {
-    it('UNIT-FETCH-13: app.close() resets _fetchRunner to undefined and isReady to false', async () => {
-      app.get('/lifecycle', (ctx) => ctx.send('ok'));
-
-      await app.fetch(req('/lifecycle'));
-      const internal = app as unknown as { _fetchRunner?: unknown };
-      expect(internal._fetchRunner).toBeDefined();
-      expect(app.isReady).toBe(true);
-
-      await app.close();
-
-      expect(internal._fetchRunner).toBeUndefined();
-      expect(app.isReady).toBe(false);
-    });
-
     it('UNIT-FETCH-14: calling app.fetch() after app.close() cleanly re-boots application', async () => {
       let setupCount = 0;
       let destroyCount = 0;

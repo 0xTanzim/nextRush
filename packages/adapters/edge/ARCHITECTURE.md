@@ -12,7 +12,7 @@
 | **Depends on** | `@nextrush/core`, `@nextrush/errors`, `@nextrush/runtime`, `@nextrush/stream`, `@nextrush/types` |
 | **Depended on by** | `@nextrush/adapter-serverless` (builds its own handler on top of this package's fetch runner) |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 3 files (`adapter.ts`, `context.ts`, `body-source.ts`) — largest ~300 lines (`adapter.ts`) |
+| **Internal modules** | 2 files (`adapter.ts`, `context.ts`) — largest ~300 lines (`adapter.ts`) |
 | **On the request hot path?** | yes — this package IS the request path on edge |
 | **Runtime coupling** | none — Web-standard `Request`/`Response`/`fetch` only |
 | **State model** | per-request `EdgeContext`; one memoized boot promise shared across all requests in an isolate |
@@ -134,8 +134,7 @@ src/
 ├── index.ts          # Public API exports (barrel only, re-exports detectEdgeRuntime from @nextrush/runtime)
 ├── adapter.ts         # createFetchHandler / createCloudflareHandler / createVercelHandler /
 │                      # createNetlifyHandler / createHandler + the shared request runner
-├── context.ts         # EdgeContext (extends WebContextBase) + createEdgeContext
-└── body-source.ts     # Re-exports @nextrush/runtime's shared WebBodySource/EmptyBodySource
+└── context.ts         # EdgeContext (extends WebContextBase) + createEdgeContext
 ```
 
 ### Module responsibilities
@@ -144,7 +143,6 @@ src/
 | ------ | ---------------------------------------- |
 | `adapter.ts` | The shared request runner and every platform-specific handler factory |
 | `context.ts` | `EdgeContext` — the per-request `Context` implementation for edge runtimes, including `ctx.platform` resolution (explicit value wins, else `detectPlatform()`) and the development-mode `ctx.waitUntil()` no-op warning |
-| `body-source.ts` | Re-export point for the cross-runtime body-reading implementation |
 
 ## Component relationships
 
@@ -324,7 +322,7 @@ parity hardening (ADR-0010) exist to prevent.
 ## Testing strategy
 
 - **Unit:** `adapter.test.ts` (handler factories), `context.test.ts` (`EdgeContext` behavior),
-  `body-source.test.ts`, `utils.test.ts` (runtime detection re-exports).
+  `body-source.test.ts` (shared runtime body-source identity).
 - **Invariant tests:** `public-surface.test.ts` locks the exported surface;
   `default-timeout.test.ts` locks the `24_000` ms default and its override behavior.
 - **Conformance / cross-adapter parity:** `packages/adapters/conformance` (out of scope for

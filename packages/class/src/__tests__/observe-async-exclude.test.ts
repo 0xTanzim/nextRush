@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpanExportRecord } from '../../../telemetry/src/index';
-import { observe, ObserveModule } from '../../../telemetry/src/index';
+import { ObserveModule } from '../../../telemetry/src/index';
 import { createApp } from '../../../core/src/index';
 import { createRouter } from '../../../router/src/index';
 import { Service } from '@nextrush/di';
@@ -86,6 +86,5 @@ describe('RFC-056 v3.1 Class ObserveModule.forRootAsync({ inject }) & traceServi
 
     expect(spans.some((s) => s.name === 'IncludedService.pong')).toBe(true);
     expect(spans.some((s) => s.name === 'ExcludedService.ping')).toBe(false);
-    expect(observe).toBeTypeOf('function');
   });
 });

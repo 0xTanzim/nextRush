@@ -23,8 +23,12 @@ export interface DispatchInit {
   method?: string;
   /** Request path including any query string (default `/`). */
   path?: string;
-  /** Request headers. */
-  headers?: Record<string, string>;
+  /**
+   * Request headers. An array value sends the field once per entry (duplicate
+   * fields); drivers that cannot carry duplicate fields on the wire fold the
+   * entries with `', '` — the same value `ctx.get()` returns either way.
+   */
+  headers?: Record<string, string | string[]>;
   /** Request body (POST/PUT). */
   body?: string;
   /**
@@ -158,6 +162,25 @@ export interface ConformanceDriver {
 
   /** Whether the runtime dispatches HTTP `QUERY` (RFC 10008). Defaults to `true`. */
   readonly supportsQuery?: boolean;
+
+  /**
+   * Whether a header written after the handler responded (post-`next()`
+   * middleware) still reaches the client. The built-in adapters record the
+   * response and flush it after the chain unwinds, so this is `true` for
+   * every built-in driver; an early-flush adapter declares `false` and
+   * scenario #29 asserts the header is absent instead of silently passing.
+   * Defaults to `true`.
+   */
+  readonly honorsPostHandlerHeaderWrite?: boolean;
+
+  /**
+   * Whether the platform itself rejects an over-limit request body before
+   * the handler runs, answering a bare platform 413 (empty body) instead of
+   * the framework's shaped `BODY_TOO_LARGE` envelope. Real Bun.serve does
+   * this via its `maxRequestBodySize` option; in-process drivers never see
+   * the platform limit. Defaults to `false`.
+   */
+  readonly platformEnforcedBodyLimit?: boolean;
 
   /** Configure an app, dispatch one request, and return the normalized result. */
   dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult>;

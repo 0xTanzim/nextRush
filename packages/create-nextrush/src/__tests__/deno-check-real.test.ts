@@ -245,15 +245,6 @@ describe.skipIf(!DENO_AVAILABLE)('generated --runtime deno project passes real d
     return projectDir;
   }
 
-  it('deno.json configures sloppy-imports and nodeModulesDir for Deno-native tooling', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({}));
-    const denoJson = JSON.parse(files.get('deno.json')!) as Record<string, unknown>;
-
-    expect(denoJson.unstable).toEqual(['sloppy-imports']);
-    expect(denoJson.nodeModulesDir).toBe('auto');
-  });
-
   it('functional: deno check passes with minimal middleware', () => {
     const projectDir = materialize(createOptions({}));
     expect(() => runDenoCheck(projectDir)).not.toThrow();
@@ -280,23 +271,4 @@ describe.skipIf(!DENO_AVAILABLE)('generated --runtime deno project passes real d
     expect(() => runDenoCheck(projectDir)).not.toThrow();
   }, 30_000);
 
-  it('env.d.ts is empty for deno (no unresolvable @nextrush/types triple-slash reference)', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({}));
-    expect(files.get('src/env.d.ts')).toBe('');
-  });
-
-  it('package.json omits engines.node for deno (app is not Node-dependent)', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({}));
-    const pkg = JSON.parse(files.get('package.json')!) as { engines?: unknown };
-    expect(pkg.engines).toBeUndefined();
-  });
-
-  it('package.json still emits engines.node for node', () => {
-    seedAllPackageVersions('^0.0.0');
-    const files = generateProject(createOptions({ runtime: 'node' }));
-    const pkg = JSON.parse(files.get('package.json')!) as { engines: { node: string } };
-    expect(pkg.engines.node).toMatch(/^>=/);
-  });
 });

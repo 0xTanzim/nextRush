@@ -62,19 +62,22 @@ function createNodeRes() {
   return res;
 }
 
+function queryEchoApp(): ReturnType<typeof createApp> {
+  const app = createApp();
+  app.use(async (ctx) => {
+    if (ctx.method === 'QUERY') {
+      const body = await ctx.bodySource.json();
+      ctx.json({ method: ctx.method, path: ctx.path, body });
+      return;
+    }
+    ctx.status = 405;
+  });
+  return app;
+}
+
 describe('HTTP QUERY method in @nextrush/adapter-serverless', () => {
   it('dispatches QUERY with JSON body across API GW v2 and v1 mappers', async () => {
-    const app = createApp();
-    app.use(async (ctx) => {
-      if (ctx.method === 'QUERY') {
-        const body = await ctx.bodySource.json();
-        ctx.json({ method: ctx.method, path: ctx.path, body });
-        return;
-      }
-      ctx.status = 405;
-    });
-
-    const handler = createLambdaHandler(app);
+    const handler = createLambdaHandler(queryEchoApp());
 
     const v2Result = await handler(
       {
@@ -111,17 +114,7 @@ describe('HTTP QUERY method in @nextrush/adapter-serverless', () => {
   });
 
   it('dispatches QUERY with JSON body via Vercel handler.fetch()', async () => {
-    const app = createApp();
-    app.use(async (ctx) => {
-      if (ctx.method === 'QUERY') {
-        const body = await ctx.bodySource.json();
-        ctx.json({ method: ctx.method, path: ctx.path, body });
-        return;
-      }
-      ctx.status = 405;
-    });
-
-    const vercelHandler = createVercelHandler(app);
+    const vercelHandler = createVercelHandler(queryEchoApp());
     const res = await vercelHandler.fetch(
       new Request('https://example.vercel.app/search', {
         method: 'QUERY',
@@ -155,17 +148,7 @@ describe('HTTP QUERY method in @nextrush/adapter-serverless', () => {
     expect(webReq.url).toBe('https://example.vercel.app/search?view=compact');
     expect(JSON.parse(await webReq.text())).toEqual(rawPayload);
 
-    const app = createApp();
-    app.use(async (ctx) => {
-      if (ctx.method === 'QUERY') {
-        const body = await ctx.bodySource.json();
-        ctx.json({ method: ctx.method, path: ctx.path, body });
-        return;
-      }
-      ctx.status = 405;
-    });
-
-    const vercelHandler = createVercelHandler(app);
+    const vercelHandler = createVercelHandler(queryEchoApp());
     const nodeRes = createNodeRes();
     await vercelHandler(incoming, nodeRes);
     expect(nodeRes.statusCode).toBe(200);

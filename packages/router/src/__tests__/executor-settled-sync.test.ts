@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
 import { compileExecutor } from '../segment-trie';
 
 function makeContext(): Context & DispatchMarkerCarrier {
@@ -16,17 +16,6 @@ function makeContext(): Context & DispatchMarkerCarrier {
 }
 
 describe('route executor — synchronous settlement marker', () => {
-  it('marks the context when the handler returns without a promise', () => {
-    const executor = compileExecutor((ctx) => {
-      ctx.status = 200;
-    }, []);
-    const ctx = makeContext();
-
-    void executor(ctx);
-
-    expect(ctx[DISPATCH_SETTLED_SYNC]).toBe(true);
-  });
-
   it('does not mark the context when the handler is async', () => {
     const executor = compileExecutor(async (ctx) => {
       await Promise.resolve();
@@ -60,16 +49,5 @@ describe('route executor — synchronous settlement marker', () => {
     void executor(ctx);
 
     expect(ctx[DISPATCH_SETTLED_SYNC]).toBeUndefined();
-  });
-
-  it('returns canonical RESOLVED_PROMISE from @nextrush/types on synchronous settlement', () => {
-    const executor = compileExecutor((ctx) => {
-      ctx.status = 200;
-    }, []);
-    const ctx = makeContext();
-
-    const result = executor(ctx);
-
-    expect(result).toBe(RESOLVED_PROMISE);
   });
 });

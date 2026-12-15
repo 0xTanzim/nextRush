@@ -41,19 +41,6 @@ describe('createLambdaHandler (Tier 1, zero-config)', () => {
     expect(JSON.parse(result.body)).toEqual({ method: 'GET', path: '/users', query: { a: '1' } });
   });
 
-  it('honors the Tier-2 timeout option → 504', async () => {
-    const app = createApp();
-    app.use(async () => {
-      await new Promise((r) => setTimeout(r, 50));
-    });
-    const handler = createLambdaHandler(app, { timeout: 5 });
-    const result = await handler({
-      version: '2.0',
-      rawPath: '/slow',
-      requestContext: { http: { method: 'GET' } },
-    });
-    expect(result.statusCode).toBe(504);
-  });
 });
 
 describe('createGoogleHandler (Tier 1, zero-config, RFC-027 drop-in)', () => {

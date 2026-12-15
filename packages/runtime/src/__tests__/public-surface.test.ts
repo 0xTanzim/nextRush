@@ -16,6 +16,7 @@ import {
   NodeProfile,
   UniversalWebContext,
   VercelEdgeProfile,
+  capabilityProfileFor,
   createUniversalFetchHandler,
 } from '../index';
 import type {
@@ -163,20 +164,33 @@ describe('Public API surface (runtime exports)', () => {
     expect(actualExports).toEqual(expectedRuntime);
     expect(typeof createUniversalFetchHandler).toBe('function');
     expect(typeof UniversalWebContext).toBe('function');
-    expect(typeof DEFAULT_UNIVERSAL_TIMEOUT_MS).toBe('number');
-    expect(typeof DEFAULT_TIMEOUT_MS).toBe('number');
-    expect(typeof DEFAULT_KEEP_ALIVE_TIMEOUT_MS).toBe('number');
-    expect(typeof DEFAULT_SHUTDOWN_TIMEOUT_MS).toBe('number');
+    expect(DEFAULT_UNIVERSAL_TIMEOUT_MS).toBe(24_000);
+    expect(DEFAULT_TIMEOUT_MS).toBe(30_000);
+    expect(DEFAULT_KEEP_ALIVE_TIMEOUT_MS).toBe(5_000);
+    expect(DEFAULT_SHUTDOWN_TIMEOUT_MS).toBe(30_000);
     expect(METHODS_WITHOUT_BODY instanceof Set).toBe(true);
-    expect(typeof DEFAULT_BODY_LIMIT).toBe('number');
-    expect(NodeProfile).toBeDefined();
-    expect(BunProfile).toBeDefined();
-    expect(DenoProfile).toBeDefined();
-    expect(DenoDeployProfile).toBeDefined();
-    expect(EdgeProfile).toBeDefined();
-    expect(CloudflareProfile).toBeDefined();
-    expect(VercelEdgeProfile).toBeDefined();
-    expect(LambdaProfile).toBeDefined();
+    expect(METHODS_WITHOUT_BODY.size).toBe(4);
+    expect([...METHODS_WITHOUT_BODY].sort()).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
+    expect(DEFAULT_BODY_LIMIT).toBe(1024 * 1024);
+    const profiles: readonly [unknown, string][] = [
+      [NodeProfile, 'node'],
+      [BunProfile, 'bun'],
+      [DenoProfile, 'deno'],
+      [DenoDeployProfile, 'deno-deploy'],
+      [EdgeProfile, 'edge'],
+      [CloudflareProfile, 'cloudflare-workers'],
+      [VercelEdgeProfile, 'vercel-edge'],
+      [LambdaProfile, 'node'],
+    ];
+    for (const [profile, runtime] of profiles) {
+      expect(typeof profile).toBe('object');
+      expect(profile).not.toBeNull();
+      expect(Object.keys(profile as object).sort()).toEqual(['capabilities', 'runtime']);
+      expect((profile as { runtime: string }).runtime).toBe(runtime);
+      expect(typeof (profile as { capabilities: unknown }).capabilities).toBe('object');
+    }
+    expect(LambdaProfile).toBe(NodeProfile);
+    expect(capabilityProfileFor('bun')).toEqual(BunProfile);
   });
 });
 

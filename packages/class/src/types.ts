@@ -12,7 +12,6 @@ import type {
 import {
   BODY_READER,
   ROUTE_METADATA,
-  type BodyReaderCarrier,
   type Container as CoreContainer,
   type HttpMethod as CoreHttpMethod,
   type RouteMetadata as CoreRouteMetadata,
@@ -26,7 +25,6 @@ export type HttpMethod = CoreHttpMethod | 'ALL';
 
 export { BODY_READER, ROUTE_METADATA };
 export type {
-  BodyReaderCarrier,
   StandardSchemaIssue,
   StandardSchemaResult,
   StandardSchemaV1,

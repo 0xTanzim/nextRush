@@ -52,23 +52,6 @@ describe('validate (multi-target)', () => {
     expect(ctx.query).toEqual({ page: '1' });
   });
 
-  it('aggregates issues across all targets into one error', async () => {
-    const body = fake(() => ({ issues: [{ message: 'bad email', path: ['email'] }] }));
-    const query = fake(() => ({ issues: [{ message: 'bad sort', path: ['sort'] }] }));
-    const ctx = mockCtx({ body: {}, query: {} });
-    const err = await catchErr(validate({ body, query })(ctx, tracker().next));
-    expect(err.issues.map((i) => i.path)).toEqual(['body.email', 'query.sort']);
-  });
-
-  it('does not overwrite body when another target fails (atomic)', async () => {
-    const original = { raw: 1 };
-    const body = fake(() => ({ value: { clean: true } }));
-    const params = fake(() => ({ issues: [{ message: 'bad id', path: ['id'] }] }));
-    const ctx = mockCtx({ body: original, params: {} });
-    await catchErr(validate({ body, params })(ctx, tracker().next));
-    expect(ctx.body).toBe(original);
-  });
-
   it('calls next and validates nothing for an empty spec', async () => {
     const ctx = mockCtx({ body: { x: 1 } });
     const t = tracker();
@@ -79,49 +62,27 @@ describe('validate (multi-target)', () => {
 });
 
 describe('validate() route metadata contribution', () => {
-  it('attaches request.body under ROUTE_METADATA (body shorthand)', () => {
-    const schema = fake(() => ({ value: {} }));
-    const mw = validate(schema);
-    expect(Reflect.get(mw, ROUTE_METADATA)).toEqual({ request: { body: schema } });
-  });
-
-  it('attaches per-target schemas for a multi-target spec', () => {
+  it('attaches per-target schemas under ROUTE_METADATA, non-enumerably', () => {
     const body = fake(() => ({ value: {} }));
     const query = fake(() => ({ value: {} }));
-    const mw = validate({ body, query });
-    expect(Reflect.get(mw, ROUTE_METADATA)).toEqual({ request: { body, query } });
-  });
-
-  it('makes the contribution non-enumerable (public API unchanged)', () => {
-    const mw = validate(fake(() => ({ value: {} })));
-    const descriptor = Object.getOwnPropertyDescriptor(mw, ROUTE_METADATA);
-    expect(descriptor?.enumerable).toBe(false);
+    expect(Reflect.get(validate(body), ROUTE_METADATA)).toEqual({ request: { body } });
+    expect(Reflect.get(validate({ body, query }), ROUTE_METADATA)).toEqual({ request: { body, query } });
+    const mw = validate(body);
+    expect(Object.getOwnPropertyDescriptor(mw, ROUTE_METADATA)?.enumerable).toBe(false);
     expect(typeof mw).toBe('function');
   });
 });
 
 describe('#69 — coerced query/params are exposed via validated()', () => {
-  it('exposes the coerced query while leaving ctx.query as the raw string map', async () => {
-    const query = fake(() => ({ value: { limit: 999 } }));
-    const ctx = mockCtx({ query: { limit: '999' } });
-    const t = tracker();
-
-    await validate({ query })(ctx, t.next);
-
-    expect(validated(ctx).query).toEqual({ limit: 999 });
-    expect(ctx.query).toEqual({ limit: '999' });
-    expect(t.called()).toBe(true);
-  });
-
-  it('exposes coerced params while leaving ctx.params unmodified', async () => {
-    const params = fake(() => ({ value: { id: 42 } }));
-    const ctx = mockCtx({ params: { id: '42' } });
-    const t = tracker();
-
-    await validate({ params })(ctx, t.next);
-
-    expect(validated(ctx).params).toEqual({ id: 42 });
-    expect(ctx.params).toEqual({ id: '42' });
+  it.each([
+    { target: 'query' as const, init: { query: { limit: '999' } }, value: { limit: 999 } },
+    { target: 'params' as const, init: { params: { id: '42' } }, value: { id: 42 } },
+  ])('exposes coerced $target while leaving the raw target untouched', async ({ target, init, value }) => {
+    const ctx = mockCtx(init);
+    const schema = fake(() => ({ value }));
+    await validate({ [target]: schema })(ctx, tracker().next);
+    expect(validated(ctx)[target]).toEqual(value);
+    expect(ctx[target]).toEqual(target === 'query' ? { limit: '999' } : { id: '42' });
   });
 
   it('exposes body alongside query and params in one pass', async () => {
@@ -145,16 +106,6 @@ describe('#69 — coerced query/params are exposed via validated()', () => {
     expect(got.query).toEqual({ page: 3 });
     expect('body' in got).toBe(false);
     expect('params' in got).toBe(false);
-  });
-
-  it('writes nothing when validation fails (atomicity holds)', async () => {
-    const query = fake(() => ({ value: { page: 3 } }));
-    const bad = fake(() => ({ issues: [{ message: 'bad', path: ['x'] }] }));
-    const ctx = mockCtx({ query: { page: '3' } });
-
-    await catchErr(validate({ query, params: bad })(ctx, tracker().next));
-
-    expect(ctx.state['validated']).toBeUndefined();
   });
 
   it('returns an empty object when validate() never ran', () => {
@@ -190,7 +141,21 @@ describe('#70 — errorStatus overrides the failure status', () => {
     );
 
     expect(err.status).toBe(422);
-    expect(err.issues).toHaveLength(2);
+    expect(err.code).toBe('VALIDATION_ERROR');
+    expect(err.issues).toEqual([
+      { path: 'query.q', message: 'q bad' },
+      { path: 'params.p', message: 'p bad' },
+    ]);
+  });
+
+  it('preserves a __proto__ key in coerced values as an own property', async () => {
+    const coerced = JSON.parse('{"__proto__":{"polluted":true},"x":1}') as Record<string, unknown>;
+    const query = fake(() => ({ value: coerced }));
+    const ctx = mockCtx({ query: {} });
+    await validate({ query })(ctx, tracker().next);
+    expect(Object.hasOwn(validated(ctx).query, '__proto__')).toBe(true);
+    expect(JSON.stringify(validated(ctx).query)).toBe('{"__proto__":{"polluted":true},"x":1}');
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
   });
 });
 
@@ -203,15 +168,33 @@ describe('#70 — errorStatus is validated at construction', () => {
     });
   }
 
-  it('accepts every valid 4xx status', () => {
+  it('accepts every valid 4xx status', async () => {
     for (const status of [400, 401, 403, 409, 418, 422, 429, 499]) {
-      expect(() => validate({ query: fake(() => ({ value: {} })) }, { errorStatus: status })).not.toThrow();
+      const accepted = validate({ query: fake(() => ({ value: {} })) }, { errorStatus: status });
+      expect(typeof accepted).toBe('function');
+      const bad = fake(() => ({ issues: [{ message: 'bad', path: ['x'] }] }));
+      const err = await catchErr(
+        validate({ query: bad }, { errorStatus: status })(mockCtx({ query: {} }), tracker().next)
+      );
+      expect(err.status).toBe(status);
+      expect(err.code).toBe('VALIDATION_ERROR');
+      expect(err.issues).toEqual([{ path: 'query.x', message: 'bad' }]);
     }
   });
 
-  it('treats null and undefined as "use the default"', () => {
-    expect(() => validate({ query: fake(() => ({ value: {} })) }, { errorStatus: null as never })).not.toThrow();
-    expect(() => validate({ query: fake(() => ({ value: {} })) }, { errorStatus: undefined })).not.toThrow();
+  it('treats null and undefined as "use the default"', async () => {
+    for (const errorStatus of [null, undefined] as const) {
+      const bad = fake(() => ({ issues: [{ message: 'bad', path: ['x'] }] }));
+      const err = await catchErr(
+        validate({ query: bad }, { errorStatus: errorStatus as never })(
+          mockCtx({ query: {} }),
+          tracker().next
+        )
+      );
+      expect(err.status).toBe(400);
+      expect(err.code).toBe('VALIDATION_ERROR');
+      expect(err.issues).toEqual([{ path: 'query.x', message: 'bad' }]);
+    }
   });
 
   it('the rejection message names the accepted range', () => {
@@ -280,32 +263,18 @@ describe('#69 — body schema without a body parser', () => {
 });
 
 describe('validate() rejects silent-no-op mistakes at construction', () => {
-  it('rejects a misspelled target key instead of validating nothing', () => {
+  it('rejects unknown targets and non-schema values at construction', () => {
     const schema = fake(() => ({ value: {} }));
     expect(() => validate({ querys: schema } as never)).toThrow(TypeError);
     expect(() => validate({ querys: schema } as never)).toThrow(/unknown schema target/);
-  });
-
-  it('names every unknown key it found', () => {
-    const schema = fake(() => ({ value: {} }));
     expect(() => validate({ querys: schema, param: schema } as never)).toThrow(/"querys", "param"/);
-  });
-
-  it('rejects a schema filed under a domain name', () => {
-    const schema = fake(() => ({ value: {} }));
     expect(() => validate({ user: schema } as never)).toThrow(/unknown schema target/);
-  });
-
-  it('rejects a target whose value is not a Standard Schema', () => {
-    expect(() => validate({ query: {} } as never)).toThrow(/not a Standard Schema/);
-    expect(() => validate({ body: 'nope' } as never)).toThrow(/not a Standard Schema/);
-    expect(() => validate({ params: null } as never)).toThrow(/not a Standard Schema/);
-  });
-
-  it('rejects a non-object argument', () => {
-    expect(() => validate(null as never)).toThrow(TypeError);
-    expect(() => validate(undefined as never)).toThrow(TypeError);
-    expect(() => validate('schema' as never)).toThrow(TypeError);
+    for (const spec of [{ query: {} }, { body: 'nope' }, { params: null }] as never[]) {
+      expect(() => validate(spec)).toThrow(/not a Standard Schema/);
+    }
+    for (const bad of [null, undefined, 'schema'] as never[]) {
+      expect(() => validate(bad)).toThrow(TypeError);
+    }
   });
 
   it('still accepts an empty map as a documented pass-through', async () => {
@@ -316,43 +285,57 @@ describe('validate() rejects silent-no-op mistakes at construction', () => {
     expect(ctx.body).toEqual({ x: 1 });
   });
 
-  it('still accepts all three valid targets', () => {
-    const schema = fake(() => ({ value: {} }));
-    expect(() => validate({ body: schema, query: schema, params: schema })).not.toThrow();
+  it('still accepts all three valid targets', async () => {
+    const body = fake(() => ({ value: { name: 'Ada' } }));
+    const query = fake(() => ({ value: { page: 3 } }));
+    const params = fake(() => ({ value: { id: 7 } }));
+    const mw = validate({ body, query, params });
+    expect(typeof mw).toBe('function');
+    expect(Reflect.get(mw, ROUTE_METADATA)).toEqual({ request: { body, query, params } });
+    const ctx = mockCtx({ body: { name: 'Ada' }, query: { page: '3' }, params: { id: '7' } });
+    const t = tracker();
+    await mw(ctx, t.next);
+    expect(t.called()).toBe(true);
+    expect(ctx.body).toEqual({ name: 'Ada' });
+    expect(validated(ctx)).toEqual({
+      body: { name: 'Ada' },
+      query: { page: 3 },
+      params: { id: 7 },
+    });
   });
 
-  it('still accepts the body shorthand', () => {
-    const schema = fake(() => ({ value: {} }));
-    expect(() => validate(schema)).not.toThrow();
+  it('still accepts the body shorthand', async () => {
+    const schema = fake(() => ({ value: { n: 42 } }));
+    const mw = validate(schema);
+    expect(typeof mw).toBe('function');
+    expect(Reflect.get(mw, ROUTE_METADATA)).toEqual({ request: { body: schema } });
+    const ctx = mockCtx({ body: { n: '42' } });
+    const t = tracker();
+    await mw(ctx, t.next);
+    expect(t.called()).toBe(true);
+    expect(ctx.body).toEqual({ n: 42 });
+    expect(validated.body(ctx)).toEqual({ n: 42 });
   });
 });
 
 describe('validated target helpers', () => {
-  it('validated.query(ctx) reads query target directly', async () => {
-    const query = fake(() => ({ value: { page: 3 } }));
-    const ctx = mockCtx({ query: { page: '3' } });
-    await validate({ query })(ctx, tracker().next);
-
-    expect(validated.query(ctx)).toEqual({ page: 3 });
-    expect(validated.params(ctx)).toBeUndefined();
-    expect(validated.body(ctx)).toBeUndefined();
-  });
-
-  it('validated.params(ctx) reads params target directly', async () => {
-    const params = fake(() => ({ value: { id: 42 } }));
-    const ctx = mockCtx({ params: { id: '42' } });
-    await validate({ params })(ctx, tracker().next);
-
-    expect(validated.params(ctx)).toEqual({ id: 42 });
-    expect(validated.query(ctx)).toBeUndefined();
-  });
-
-  it('validated.body(ctx) reads body target directly', async () => {
-    const body = fake(() => ({ value: { name: 'Ada' } }));
-    const ctx = mockCtx({ body: { name: 'Ada' } });
-    await validate(body)(ctx, tracker().next);
-
-    expect(validated.body(ctx)).toEqual({ name: 'Ada' });
+  it('reads each coerced target directly and leaves the others undefined', async () => {
+    const rows = [
+      { target: 'query' as const, init: { query: { page: '3' } }, value: { page: 3 } },
+      { target: 'params' as const, init: { params: { id: '42' } }, value: { id: 42 } },
+      { target: 'body' as const, init: { body: { name: 'Ada' } }, value: { name: 'Ada' } },
+    ];
+    for (const row of rows) {
+      const ctx = mockCtx(row.init);
+      const schema = fake(() => ({ value: row.value }));
+      const mw = row.target === 'body' ? validate(schema) : validate({ [row.target]: schema });
+      await mw(ctx, tracker().next);
+      const read = row.target === 'body' ? validated.body(ctx) : row.target === 'query' ? validated.query(ctx) : validated.params(ctx);
+      expect(read).toEqual(row.value);
+      for (const other of ['query', 'params', 'body'] as const) {
+        if (other !== row.target) expect(validated[other](ctx)).toBeUndefined();
+      }
+    }
   });
 
   it('helpers return undefined when no validation ran', () => {
@@ -364,24 +347,17 @@ describe('validated target helpers', () => {
 });
 
 describe('createValidate() factory', () => {
-  it('creates validate middleware with default errorStatus', async () => {
-    const validate422 = createValidate({ errorStatus: 422 });
+  it.each([
+    { factory: 422, route: undefined, want: 422 },
+    { factory: 422, route: 400, want: 400 },
+  ])('factory=$factory route=$route emits $want', async ({ factory, route, want }) => {
+    const configured = createValidate({ errorStatus: factory });
     const schema = fake(() => ({ issues: [{ message: 'invalid', path: ['field'] }] }));
-    const ctx = mockCtx({ body: {} });
-
-    const err = await catchErr(validate422(schema)(ctx, tracker().next));
+    const mw = route === undefined ? configured(schema) : configured(schema, { errorStatus: route });
+    const err = await catchErr(mw(mockCtx({ body: {} }), tracker().next));
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err.status).toBe(422);
-  });
-
-  it('allows route-level options to override factory default', async () => {
-    const validate422 = createValidate({ errorStatus: 422 });
-    const schema = fake(() => ({ issues: [{ message: 'invalid', path: ['field'] }] }));
-    const ctx = mockCtx({ body: {} });
-
-    const err = await catchErr(validate422(schema, { errorStatus: 400 })(ctx, tracker().next));
-    expect(err).toBeInstanceOf(ValidationError);
-    expect(err.status).toBe(400);
+    expect(err.status).toBe(want);
+    expect(err.code).toBe('VALIDATION_ERROR');
   });
 
   it('validates default errorStatus at factory creation', () => {
@@ -441,7 +417,7 @@ describe('createValidate() factory', () => {
     await mw(bareCtx, t.next);
 
     expect(t.called()).toBe(true);
-    expect(bareCtx.state).toBeDefined();
+    expect(bareCtx.state).toEqual({ validated: { query: { page: 1 } } });
     expect(validated.query(bareCtx)).toEqual({ page: 1 });
   });
 
@@ -516,5 +492,49 @@ describe('lazy BODY_READER integration (RFC-047)', () => {
     await validate(schema)(ctx as never, t.next);
     expect(t.called()).toBe(true);
     expect(ctx['body']).toEqual({ name: 'Ada' });
+  });
+});
+
+describe('seeded target-failure matrix (300 combos)', () => {
+  it('next, body overwrite, validated state, and aggregated issues follow the independent oracle', async () => {
+    let seed = 0x5eed1234;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const targets = ['body', 'query', 'params'] as const;
+    for (let run = 0; run < 300; run++) {
+      const fail = new Set(targets.filter(() => rnd() < 0.5));
+      const use422 = run % 3 === 0;
+      const schemaFor = (t: (typeof targets)[number]) =>
+        fail.has(t)
+          ? fake(() => ({ issues: [{ message: `bad ${t}`, path: [`${t}Field`] }] }))
+          : fake(() => ({ value: { [`${t}Field`]: `${t}-value` } }));
+      const spec = { body: schemaFor('body'), query: schemaFor('query'), params: schemaFor('params') };
+      const originalBody = { raw: run };
+      const ctx = mockCtx({ body: originalBody, query: { q: '1' }, params: { id: '9' } });
+      const t = tracker();
+      const mw = use422 ? validate(spec, { errorStatus: 422 }) : validate(spec);
+      if (fail.size === 0) {
+        await mw(ctx, t.next);
+        expect(t.called()).toBe(true);
+        expect(ctx.body).toEqual({ bodyField: 'body-value' });
+        expect(validated(ctx)).toEqual({
+          body: { bodyField: 'body-value' },
+          query: { queryField: 'query-value' },
+          params: { paramsField: 'params-value' },
+        });
+      } else {
+        const err = await catchErr(mw(ctx, t.next));
+        expect(t.called()).toBe(false);
+        expect(err.status).toBe(use422 ? 422 : 400);
+        expect(err.code).toBe('VALIDATION_ERROR');
+        expect(err.issues).toEqual(
+          targets.filter((x) => fail.has(x)).map((x) => ({ path: `${x}.${x}Field`, message: `bad ${x}` }))
+        );
+        expect(ctx.body).toBe(originalBody);
+        expect(ctx.state['validated']).toBeUndefined();
+      }
+    }
   });
 });

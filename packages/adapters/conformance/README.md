@@ -27,13 +27,14 @@ silently flipping. The expectation is never an expected-value table kept in the 
 | `transportAbortFiresSignal` | a transport abort reaches `ctx.signal` | fully-buffered event, timeout-driven cancellation | #15 |
 | `rawRequestTarget` | the platform hands the target over un-reshaped | it resolved the target before the framework ran | #28 |
 | `honorsCloudflareIp` | `cf-connecting-ip` leads the client-IP precedence | falls through to `x-forwarded-for`/`x-real-ip` | #19 |
-| `honorsPostHandlerHeaderWrite` | a header written after the handler still lands (Web record model) | the response is already on the wire (Node) | #29 |
+| `honorsPostHandlerHeaderWrite` | a header written after the handler still lands (record-and-flush model) | the response is already flushed (early-flush adapter) | #29 |
+| `platformEnforcedBodyLimit` | the platform rejects an over-limit body before the handler with a bare 413 (real `Bun.serve` `maxRequestBodySize`) | the framework answers the shaped `BODY_TOO_LARGE` envelope | #11 |
 
-`honorsPostHandlerHeaderWrite` is what makes the two response models visible: the Web
-adapters build the `Response` after the middleware chain unwinds, so post-handler work
-(the timer's header, a compression step) can still affect it; the Node adapter has
-already written the response by then. The scenario is `#29` and it reports, driver by
-driver, which side each adapter is on.
+`honorsPostHandlerHeaderWrite` makes the response-flush model visible: every built-in
+adapter records the response and flushes it after the middleware chain unwinds, so
+post-handler work (the timer's header, a compression step) can still affect it. An
+adapter that flushes early declares `false`, and scenario `#29` then asserts the late
+header is absent instead of passing silently.
 
 ## Real-runtime runners
 
@@ -70,6 +71,14 @@ so it uses `--no-check`.
 Bundles the worker entry (edge adapter + app) with esbuild and loads it into a real
 `workerd` isolate via miniflare, then dispatches requests. Requires `miniflare` +
 `esbuild`:
+
+This runner is a **curated subset**, not the full shared suite: workerd runs as a
+separate isolate reached over HTTP, so the suite's per-test `configure` closures
+cannot cross into it (see the runner header for the full rationale). The subset
+mirrors the shared scenarios it can express statically (params, encoded params,
+duplicate headers, query parsing, body limit, streaming, error shapes, QUERY);
+everything else is proven for the edge engine by the simulated edge driver and the
+real Bun/Deno socket runners.
 
 ```bash
 pnpm --filter "@nextrush/adapter-edge..." build

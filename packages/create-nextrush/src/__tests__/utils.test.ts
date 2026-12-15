@@ -25,8 +25,8 @@ describe('validateProjectName', () => {
   });
 
   it('returns error for invalid characters', () => {
-    expect(validateProjectName('My-App')).toBeDefined();
-    expect(validateProjectName('my app')).toBeDefined();
+    expect(validateProjectName('My-App')).toBe('Invalid package name. Use lowercase letters, digits, hyphens, dots, or underscores.');
+    expect(validateProjectName('my app')).toBe('Invalid package name. Use lowercase letters, digits, hyphens, dots, or underscores.');
   });
 
   it('returns undefined for scoped names', () => {

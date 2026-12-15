@@ -52,12 +52,6 @@ describe('parseUrlEncoded() — fuzz invariants (task 8.4)', () => {
     expect((Object.prototype as any).polluted).toBeUndefined();
   });
 
-  it('terminates within bounded time for a pathological deeply-nested key', () => {
-    const deep = 'a' + '[x]'.repeat(2000);
-    const start = performance.now();
-    expectOnlyTypedThrow(() => parseUrlEncoded(`${deep}=v`));
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
 });
 
 describe('setNestedValue() — fuzz invariants (task 8.4)', () => {

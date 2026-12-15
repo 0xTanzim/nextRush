@@ -27,8 +27,6 @@ describe('M4 Adversarial: CardinalityGuard, TraceStreamHub Backpressure, RouteId
     const res = await app.fetch(new Request('http://127.0.0.1/stream'));
     expect(res.status).toBe(200);
 
-    // Default ReadableStream highWaterMark is 1 chunk; pushing 200 frames without reading
-    // should trip desiredSize <= 0 and stop enqueuing without throwing or bloating queue.
     const big = { payload: 'a'.repeat(1024) };
     for (let i = 0; i < 200; i++) {
       hub.push({
@@ -42,7 +40,6 @@ describe('M4 Adversarial: CardinalityGuard, TraceStreamHub Backpressure, RouteId
         attributes: big,
       });
     }
-    // Stalled client is evicted or dropped once queue is full; stream cancels cleanly
     await res.body?.cancel();
     hub.closeAll();
     await app.close();
@@ -57,13 +54,11 @@ describe('M4 Adversarial: CardinalityGuard, TraceStreamHub Backpressure, RouteId
     obs.onRouteMatched(tSub, 2, '/users', 0);
     obs.onRequestEnd(tSub, 200, 0, 10, false);
 
-    // Direct route with router-assigned ID 128 must NOT collide with sub-router's slot
     const dirCtx = { headers: {}, params: {}, get: () => undefined } as never;
     const tDir = obs.onRequestStart(dirCtx, 1_000_000);
     obs.onRouteMatched(tDir, 128, '/direct-128', 0);
     obs.onRequestEnd(tDir, 200, 0, 10, false);
 
-    // Overflow route must keep DYNAMIC_OVERFLOW pattern (not overwrite routeId=1 with arbitrary path)
     const ovCtx = { headers: {}, params: {}, get: () => undefined } as never;
     const tOv = obs.onRequestStart(ovCtx, 1_000_000);
     obs.onRouteMatched(tOv, 999, '/overflow-should-not-stick', 0);

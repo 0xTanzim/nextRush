@@ -268,10 +268,6 @@ function isSpecialHeader(field: string): boolean {
   return f0 === 0x73 && field.length === 10 && sameAsciiLower(field, 'set-cookie');
 }
 
-function toNodeError(err: unknown): Error {
-  return coerceError(err);
-}
-
 function utf8ByteLength(str: string): number {
   const len = str.length;
   if (len > 18) return Buffer.byteLength(str);
@@ -1040,7 +1036,7 @@ export class NodeContext implements AdapterContext {
 
   private writeStreamError(res: ServerResponse, err: unknown, withJson = true): void {
     if (res.headersSent) {
-      res.destroy(toNodeError(err));
+      res.destroy(coerceError(err));
       return;
     }
     res.statusCode = 500;
@@ -1061,7 +1057,7 @@ export class NodeContext implements AdapterContext {
     return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
       if (err instanceof Error && err.name === 'StreamAbortedError') return;
       this.writeStreamError(res, err, withJson);
-      if (rethrow) throw toNodeError(err);
+      if (rethrow) throw coerceError(err);
     });
   }
 

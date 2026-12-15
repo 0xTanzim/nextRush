@@ -75,163 +75,71 @@ describe('Token Engine', () => {
   });
 
   describe('generateToken', () => {
-    it('should generate a token in the format hmac.random', async () => {
+    it('emits hex hmac.random parts and unique tokens', async () => {
       const token = await generateToken(TEST_SECRET);
-      expect(token).toContain('.');
-      const parts = token.split('.');
-      expect(parts).toHaveLength(2);
-      expect(parts[0].length).toBeGreaterThan(0);
-      expect(parts[1].length).toBeGreaterThan(0);
+      expect(token).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
+      const tokens = await Promise.all(Array.from({ length: 10 }, () => generateToken(TEST_SECRET)));
+      expect(new Set(tokens).size).toBe(10);
     });
 
-    it('should generate hex-encoded values', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const [hmac, random] = token.split('.');
-      expect(hmac).toMatch(/^[0-9a-f]+$/);
-      expect(random).toMatch(/^[0-9a-f]+$/);
+    it.each([
+      [16, 32],
+      [64, 128],
+    ] as const)('encodes a %i-byte random part as %i hex chars', async (size, hex) => {
+      const [, random] = (await generateToken(TEST_SECRET, undefined, size)).split('.');
+      expect(random?.length).toBe(hex);
     });
 
-    it('should generate unique tokens on each call', async () => {
-      const tokens = await Promise.all(
-        Array.from({ length: 10 }, () => generateToken(TEST_SECRET))
-      );
-      const unique = new Set(tokens);
-      expect(unique.size).toBe(10);
-    });
-
-    it('should generate tokens with specified size', async () => {
-      const token16 = await generateToken(TEST_SECRET, undefined, 16);
-      const token64 = await generateToken(TEST_SECRET, undefined, 64);
-      const [, random16] = token16.split('.');
-      const [, random64] = token64.split('.');
-      expect(random16.length).toBe(32);
-      expect(random64.length).toBe(128);
-    });
-
-    it('should generate tokens with session binding', async () => {
+    it('binds tokens to the session', async () => {
       const token = await generateToken(TEST_SECRET, TEST_SESSION_ID);
-      expect(token).toContain('.');
-      const isValid = await validateToken(token, TEST_SECRET, TEST_SESSION_ID);
-      expect(isValid).toBe(true);
+      expect(await validateToken(token, TEST_SECRET, TEST_SESSION_ID)).toBe(true);
     });
   });
 
   describe('validateToken', () => {
-    it('should validate a correctly generated token', async () => {
+    it.each(['', 'abcdef1234567890', 'not-hex.also-not-hex', '.abcdef', 'abcdef.', '.abcdef1234567890', 'abcdef1234567890.', 'zzzz.abcdef1234567890', 'abcdef1234567890.zzzz'])('rejects malformed token %j', async (bad) => {
+      expect(await validateToken(bad, TEST_SECRET)).toBe(false);
+    });
+
+    it.each([null, undefined, 123, {}])('rejects non-string token %j', async (bad) => {
+      expect(await validateToken(bad as never, TEST_SECRET)).toBe(false);
+    });
+
+    it('accepts only the matching secret and session binding', async () => {
+      const plain = await generateToken(TEST_SECRET);
+      const bound = await generateToken(TEST_SECRET, TEST_SESSION_ID);
+      expect(await validateToken(plain, TEST_SECRET)).toBe(true);
+      expect(await validateToken(bound, TEST_SECRET, TEST_SESSION_ID)).toBe(true);
+      expect(await validateToken(plain, 'different-secret-that-is-also-32-characters-lo')).toBe(false);
+      expect(await validateToken(bound, TEST_SECRET, 'session-2')).toBe(false);
+      expect(await validateToken(plain, TEST_SECRET, TEST_SESSION_ID)).toBe(false);
+      expect(await validateToken(bound, TEST_SECRET)).toBe(false);
+    });
+
+    it('rejects tampering either part', async () => {
       const token = await generateToken(TEST_SECRET);
-      const isValid = await validateToken(token, TEST_SECRET);
-      expect(isValid).toBe(true);
-    });
-
-    it('should validate a session-bound token', async () => {
-      const token = await generateToken(TEST_SECRET, TEST_SESSION_ID);
-      const isValid = await validateToken(token, TEST_SECRET, TEST_SESSION_ID);
-      expect(isValid).toBe(true);
-    });
-
-    it('should reject a token with wrong secret', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const isValid = await validateToken(token, 'different-secret-that-is-also-32-characters-lo');
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject a token with wrong session ID', async () => {
-      const token = await generateToken(TEST_SECRET, 'session-1');
-      const isValid = await validateToken(token, TEST_SECRET, 'session-2');
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject a token generated without session when validated with session', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const isValid = await validateToken(token, TEST_SECRET, TEST_SESSION_ID);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject a token generated with session when validated without session', async () => {
-      const token = await generateToken(TEST_SECRET, TEST_SESSION_ID);
-      const isValid = await validateToken(token, TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject a tampered HMAC', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const [hmac, random] = token.split('.');
-      const tampered = (hmac[0] === 'a' ? 'b' : 'a') + hmac.slice(1);
-      const isValid = await validateToken(`${tampered}.${random}`, TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject a tampered random value', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const [hmac, random] = token.split('.');
-      const tampered = (random[0] === 'a' ? 'b' : 'a') + random.slice(1);
-      const isValid = await validateToken(`${hmac}.${tampered}`, TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject empty string', async () => {
-      const isValid = await validateToken('', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token without separator', async () => {
-      const isValid = await validateToken('abcdef1234567890', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject non-hex token parts', async () => {
-      const isValid = await validateToken('not-hex.also-not-hex', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token with empty HMAC part', async () => {
-      const isValid = await validateToken('.abcdef', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token with empty random part', async () => {
-      const isValid = await validateToken('abcdef.', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject null/undefined', async () => {
-      expect(await validateToken(null as unknown as string, TEST_SECRET)).toBe(false);
-      expect(await validateToken(undefined as unknown as string, TEST_SECRET)).toBe(false);
-    });
-
-    it('should reject non-string input', async () => {
-      expect(await validateToken(123 as unknown as string, TEST_SECRET)).toBe(false);
-      expect(await validateToken({} as unknown as string, TEST_SECRET)).toBe(false);
+      const [hmac, random] = token.split('.') as [string, string];
+      const flip = (s: string) => (s[0] === 'a' ? 'b' : 'a') + s.slice(1);
+      expect(await validateToken(`${flip(hmac)}.${random}`, TEST_SECRET)).toBe(false);
+      expect(await validateToken(`${hmac}.${flip(random)}`, TEST_SECRET)).toBe(false);
     });
   });
 
   describe('constantTimeEqual', () => {
-    it('should return true for identical strings', async () => {
-      expect(await constantTimeEqual('hello', 'hello')).toBe(true);
+    it.each([
+      ['hello', 'hello', true],
+      ['hello', 'world', false],
+      ['short', 'longer-string', false],
+      ['', '', true],
+      ['abcdef', 'abcdeg', false],
+    ] as const)('constantTimeEqual(%j, %j) is %s', async (a, b, want) => {
+      expect(await constantTimeEqual(a, b)).toBe(want);
     });
 
-    it('should return false for different strings', async () => {
-      expect(await constantTimeEqual('hello', 'world')).toBe(false);
-    });
-
-    it('should return false for strings of different lengths', async () => {
-      expect(await constantTimeEqual('short', 'longer-string')).toBe(false);
-    });
-
-    it('should return true for empty strings', async () => {
-      expect(await constantTimeEqual('', '')).toBe(true);
-    });
-
-    it('should return false for strings differing by one character', async () => {
-      expect(await constantTimeEqual('abcdef', 'abcdeg')).toBe(false);
-    });
-
-    it('should handle non-string inputs gracefully', async () => {
+    it('rejects non-string inputs', async () => {
       expect(await constantTimeEqual(null as unknown as string, 'test')).toBe(false);
       expect(await constantTimeEqual('test', undefined as unknown as string)).toBe(false);
-      expect(await constantTimeEqual(123 as unknown as string, 456 as unknown as string)).toBe(
-        false
-      );
+      expect(await constantTimeEqual(123 as unknown as string, 456 as unknown as string)).toBe(false);
     });
   });
 });
@@ -244,6 +152,34 @@ describe('CSRF Middleware', () => {
     next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   });
 
+  async function attempt(overrides: Parameters<typeof createMockContext>[0], options: unknown = defaultOptions()) {
+    const ctx = createMockContext(overrides);
+    await csrf(options as never)(ctx as never, next);
+    return ctx;
+  }
+
+  async function attempt2(
+    protect: ReturnType<typeof csrf>,
+    overrides: Parameters<typeof createMockContext>[0]
+  ) {
+    const ctx = createMockContext(overrides);
+    await protect(ctx as never, next);
+    return ctx;
+  }
+
+  async function withPair(cookieToken: string, presented: string) {
+    return attempt({ method: 'POST', headers: { cookie: `${DEFAULT_COOKIE_NAME}=${cookieToken}`, [CSRF_HEADER]: presented } });
+  }
+
+  async function issueAndCheck(mw: ReturnType<typeof csrf>, secret: string) {
+    const ctx = createMockContext({ method: 'GET' });
+    await mw(ctx as never, next);
+    const token = await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
+    expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+    expect(await validateToken(token, secret)).toBe(true);
+    return { ctx, token };
+  }
+
   describe('options validation', () => {
     it('should throw on missing secret', () => {
       expect(() => csrf({ secret: '' })).toThrow(ERRORS.MISSING_SECRET);
@@ -253,72 +189,38 @@ describe('CSRF Middleware', () => {
       expect(() => csrf({ secret: 'too-short' })).toThrow(ERRORS.SECRET_TOO_SHORT);
     });
 
-    it('should accept a secret of exactly 32 characters', () => {
-      expect(() =>
-        csrf({
-          secret: '12345678901234567890123456789012',
-          sessionBinding: 'none',
-          originCheck: false,
-        })
-      ).not.toThrow();
+    it('accepts a secret of exactly 32 characters and issues a valid token', async () => {
+      const exactSecret = '12345678901234567890123456789012';
+      const mw = csrf({ secret: exactSecret, sessionBinding: 'none', originCheck: false });
+      expect(typeof mw).toBe('function');
+      expect(typeof mw.tokenProvider).toBe('function');
+      const { ctx, token } = await issueAndCheck(mw, exactSecret);
+      expect(ctx.responseHeaders['Set-Cookie']).toBe(`${DEFAULT_COOKIE_NAME}=${token}; Path=/; Secure; SameSite=Strict`);
     });
 
-    it('should accept a function secret', () => {
-      expect(() =>
-        csrf({
-          secret: () => 'a-dynamic-secret-that-is-at-least-32-chars-long',
-          sessionBinding: 'none',
-          originCheck: false,
-        })
-      ).not.toThrow();
+    it('accepts a function secret and issues a valid token', async () => {
+      const dynamicSecret = 'a-dynamic-secret-that-is-at-least-32-chars-long';
+      const mw = csrf({ secret: () => dynamicSecret, sessionBinding: 'none', originCheck: false });
+      const { ctx, token } = await issueAndCheck(mw, dynamicSecret);
+      expect(ctx.responseHeaders['Set-Cookie']).toBe(`${DEFAULT_COOKIE_NAME}=${token}; Path=/; Secure; SameSite=Strict`);
     });
 
     it('should throw if function secret returns short string', () => {
       expect(() => csrf({ secret: () => 'short' })).toThrow(ERRORS.SECRET_TOO_SHORT);
     });
 
-    it('should throw if __Host- prefix used without secure', () => {
-      expect(() =>
-        csrf({
-          secret: TEST_SECRET,
-          sessionBinding: 'none',
-          originCheck: false,
-          cookie: { name: '__Host-csrf', secure: false },
-        })
-      ).toThrow('__Host- prefix require secure: true');
+    it.each([
+      { label: '__Host- without secure', cookie: { secure: false }, message: '__Host- prefix require secure: true' },
+      { label: '__Host- with domain', cookie: { domain: 'example.com' }, message: '__Host- prefix cannot have a Domain' },
+      { label: '__Host- with non-root path', cookie: { path: '/api' }, message: '__Host- prefix must have path: "/"' },
+    ])('rejects $label', ({ cookie, message }) => {
+      expect(() => csrf({ ...defaultOptions(), cookie: { name: '__Host-csrf', ...cookie } })).toThrow(message);
     });
 
-    it('should throw if __Host- prefix used with domain', () => {
-      expect(() =>
-        csrf({
-          secret: TEST_SECRET,
-          sessionBinding: 'none',
-          originCheck: false,
-          cookie: { name: '__Host-csrf', domain: 'example.com' },
-        })
-      ).toThrow('__Host- prefix cannot have a Domain');
-    });
-
-    it('should throw if __Host- prefix used with non-root path', () => {
-      expect(() =>
-        csrf({
-          secret: TEST_SECRET,
-          sessionBinding: 'none',
-          originCheck: false,
-          cookie: { name: '__Host-csrf', path: '/api' },
-        })
-      ).toThrow('__Host- prefix must have path: "/"');
-    });
-
-    it('should allow custom cookie name without __Host- prefix constraints', () => {
-      expect(() =>
-        csrf({
-          secret: TEST_SECRET,
-          sessionBinding: 'none',
-          originCheck: false,
-          cookie: { name: 'csrf-token', secure: false, path: '/api', domain: 'example.com' },
-        })
-      ).not.toThrow();
+    it('allows a custom cookie name with domain and non-root path', async () => {
+      const mw = csrf({ ...defaultOptions(), cookie: { name: 'csrf-token', secure: false, path: '/api', domain: 'example.com' } });
+      const { ctx, token } = await issueAndCheck(mw, TEST_SECRET);
+      expect(ctx.responseHeaders['Set-Cookie']).toBe(`csrf-token=${token}; Path=/api; Domain=example.com; SameSite=Strict`);
     });
   });
 
@@ -335,10 +237,19 @@ describe('CSRF Middleware', () => {
         const protect = csrf(defaultOptions());
         const ctx = createMockContext({ method });
         await protect(ctx as never, next);
-        expect(ctx.state.csrf).toBeDefined();
-        expect(
-          (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken
-        ).toBeTypeOf('function');
+        const csrfCtx = ctx.state.csrf as {
+          generateToken: () => Promise<string>;
+          cookieToken: string | undefined;
+        };
+        expect(typeof csrfCtx.generateToken).toBe('function');
+        expect(csrfCtx.cookieToken).toBeUndefined();
+        const token = await csrfCtx.generateToken();
+        expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+        expect(csrfCtx.cookieToken).toBe(token);
+        expect(ctx.responseHeaders['Set-Cookie']).toBe(
+          `${DEFAULT_COOKIE_NAME}=${token}; Path=/; Secure; SameSite=Strict`
+        );
+        expect(ctx.status).toBe(200);
       });
     }
 
@@ -358,7 +269,14 @@ describe('CSRF Middleware', () => {
         await protect(ctx as never, next);
         expect(next).not.toHaveBeenCalled();
         expect(ctx.status).toBe(403);
-        expect(ctx.json).toHaveBeenCalled();
+        expect(ctx.json).toHaveBeenCalledWith({
+          error: 'CSRF validation failed',
+          message: ERRORS.MISSING_COOKIE,
+        });
+        expect(ctx.body).toEqual({
+          error: 'CSRF validation failed',
+          message: ERRORS.MISSING_COOKIE,
+        });
       });
 
       it(`should reject ${method} with cookie but no submitted token`, async () => {
@@ -371,6 +289,10 @@ describe('CSRF Middleware', () => {
         await protect(ctx as never, next);
         expect(next).not.toHaveBeenCalled();
         expect(ctx.status).toBe(403);
+        expect(ctx.body).toEqual({
+          error: 'CSRF validation failed',
+          message: ERRORS.MISSING_TOKEN,
+        });
       });
 
       it(`should accept ${method} with valid cookie and header token`, async () => {
@@ -385,260 +307,91 @@ describe('CSRF Middleware', () => {
         });
         await protect(ctx as never, next);
         expect(next).toHaveBeenCalledOnce();
+        expect(ctx.status).toBe(200);
+        expect(ctx.body).toBeUndefined();
       });
     }
   });
 
   describe('token extraction', () => {
-    it('should extract token from x-csrf-token header', async () => {
+    it('accepts tokens via each extraction path and rejects a non-string body token', async () => {
       const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should extract token from x-xsrf-token header (Angular)', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [XSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should extract token from body._csrf field', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-        body: { [CSRF_FIELD]: token },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should prefer header over body over query', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const wrongToken = 'wrong.token';
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-        body: { [CSRF_FIELD]: wrongToken },
-        query: { [CSRF_FIELD]: wrongToken },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should use custom token extractor', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const customExtractor = vi.fn((ctx: MockContext) => ctx.requestHeaders['x-custom-csrf']);
-      const protect = csrf({
-        ...defaultOptions(),
-        getTokenFromRequest: customExtractor as never,
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          'x-custom-csrf': token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(customExtractor).toHaveBeenCalled();
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should ignore non-string body._csrf values', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-        body: { [CSRF_FIELD]: 12345 },
-      });
-      await protect(ctx as never, next);
+      const cookie = `${DEFAULT_COOKIE_NAME}=${token}`;
+      const cases: Array<Parameters<typeof createMockContext>[0]> = [
+        { method: 'POST', headers: { cookie, [CSRF_HEADER]: token } },
+        { method: 'POST', headers: { cookie, [XSRF_HEADER]: token } },
+        { method: 'POST', headers: { cookie }, body: { [CSRF_FIELD]: token } },
+        { method: 'POST', headers: { cookie, [CSRF_HEADER]: token }, body: { [CSRF_FIELD]: 'wrong.token' }, query: { [CSRF_FIELD]: 'wrong.token' } },
+      ];
+      for (const over of cases) {
+        next.mockClear();
+        const ctx = await attempt(over);
+        expect(ctx.status).toBe(200);
+        expect(next).toHaveBeenCalledOnce();
+      }
+      next.mockClear();
+      const queryOnly = await attempt({ method: 'POST', headers: { cookie }, query: { [CSRF_FIELD]: token } });
       expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
+      expect(queryOnly.status).toBe(403);
+      const customExtractor = vi.fn((ctx: MockContext) => ctx.requestHeaders['x-custom-csrf']);
+      next.mockClear();
+      const customCtx = await attempt({ method: 'POST', headers: { cookie, 'x-custom-csrf': token } }, { ...defaultOptions(), getTokenFromRequest: customExtractor as never });
+      expect(customExtractor).toHaveBeenCalledOnce();
+      expect(customCtx.status).toBe(200);
+      expect(next).toHaveBeenCalledOnce();
+      next.mockClear();
+      const badBody = await attempt({ method: 'POST', headers: { cookie }, body: { [CSRF_FIELD]: 12345 } });
+      expect(next).not.toHaveBeenCalled();
+      expect(badBody.status).toBe(403);
     });
   });
 
   describe('token validation', () => {
-    it('should reject mismatched cookie and header tokens', async () => {
-      const token1 = await generateToken(TEST_SECRET);
-      const token2 = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token1}`,
-          [CSRF_HEADER]: token2,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should reject a tampered token (same cookie and header, but HMAC invalid)', async () => {
+    it('rejects mismatched, tampered, and foreign-secret tokens', async () => {
       const token = await generateToken(TEST_SECRET);
-      const [hmac, random] = token.split('.');
-      const tamperedHmac = (hmac[0] === 'a' ? 'b' : 'a') + hmac.slice(1);
-      const tampered = `${tamperedHmac}.${random}`;
-
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${tampered}`,
-          [CSRF_HEADER]: tampered,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should reject a token signed with a different secret', async () => {
-      const otherSecret = 'another-secret-that-is-also-at-least-32-characters-long';
-      const token = await generateToken(otherSecret);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
+      const other = await generateToken(TEST_SECRET);
+      const [hmac, random] = token.split('.') as [string, string];
+      const tampered = `${hmac[0] === 'a' ? 'b' : 'a'}${hmac.slice(1)}.${random}`;
+      const foreign = await generateToken('another-secret-that-is-also-at-least-32-characters-long');
+      const pairs: Array<readonly [string, string]> = [[token, other], [tampered, tampered], [foreign, foreign]];
+      for (const [cookieToken, presented] of pairs) {
+        next.mockClear();
+        const ctx = await withPair(cookieToken, presented);
+        expect(next).not.toHaveBeenCalled();
+        expect(ctx.status).toBe(403);
+      }
     });
   });
 
   describe('session binding', () => {
-    it('should validate token bound to correct session', async () => {
-      const token = await generateToken(TEST_SECRET, TEST_SESSION_ID);
-      const protect = csrf(sessionOptions() as never);
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-        state: { sessionId: TEST_SESSION_ID },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should reject token bound to different session', async () => {
-      const token = await generateToken(TEST_SECRET, 'session-1');
-      const protect = csrf(sessionOptions() as never);
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-        state: { sessionId: 'session-2' },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should reject unbound token when session is expected', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(sessionOptions() as never);
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-        state: { sessionId: TEST_SESSION_ID },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
+    it.each([
+      { gen: TEST_SESSION_ID, at: TEST_SESSION_ID, ok: true },
+      { gen: 'session-1', at: 'session-2', ok: false },
+      { gen: undefined, at: TEST_SESSION_ID, ok: false },
+    ])('gen=$gen at=$at ok=$ok', async ({ gen, at, ok }) => {
+      const token = await generateToken(TEST_SECRET, gen);
+      const ctx = await attempt(
+        { method: 'POST', headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}`, [CSRF_HEADER]: token }, state: { sessionId: at } },
+        sessionOptions()
+      );
+      expect(next).toHaveBeenCalledTimes(ok ? 1 : 0);
+      if (!ok) expect(ctx.status).toBe(403);
     });
   });
 
   describe('path exclusion', () => {
-    it('should skip validation for exact excluded path', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/stripe'],
-      });
-      const ctx = createMockContext({ method: 'POST', path: '/api/webhooks/stripe' });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should not skip for non-matching path', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/stripe'],
-      });
-      const ctx = createMockContext({ method: 'POST', path: '/api/users' });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should support single wildcard pattern', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/*'],
-      });
-
-      const ctx1 = createMockContext({ method: 'POST', path: '/api/webhooks/stripe' });
-      await protect(ctx1 as never, next);
-      expect(next).toHaveBeenCalledOnce();
-
-      next.mockClear();
-
-      const ctx2 = createMockContext({ method: 'POST', path: '/api/webhooks/github' });
-      await protect(ctx2 as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should support double wildcard pattern', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/**'],
-      });
-
-      const ctx = createMockContext({ method: 'POST', path: '/api/webhooks/stripe/events' });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should not match wildcard across different paths', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/*'],
-      });
-      const ctx = createMockContext({ method: 'POST', path: '/api/users/123' });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
+    it.each([
+      { pattern: '/api/webhooks/stripe', path: '/api/webhooks/stripe', called: true },
+      { pattern: '/api/webhooks/stripe', path: '/api/users', called: false },
+      { pattern: '/api/webhooks/*', path: '/api/webhooks/stripe', called: true },
+      { pattern: '/api/webhooks/*', path: '/api/webhooks/github', called: true },
+      { pattern: '/api/webhooks/**', path: '/api/webhooks/stripe/events', called: true },
+      { pattern: '/api/webhooks/**', path: '/api/webhooks', called: true },
+      { pattern: '/api/webhooks/*', path: '/api/users/123', called: false },
+    ])('exclude $pattern path=$path called=$called', async ({ pattern, path, called }) => {
+      const ctx = await attempt({ method: 'POST', path }, { ...defaultOptions(), excludePaths: [pattern] });
+      expect(next).toHaveBeenCalledTimes(called ? 1 : 0);
+      if (!called) expect(ctx.status).toBe(403);
     });
   });
 
@@ -659,37 +412,14 @@ describe('CSRF Middleware', () => {
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toBeDefined();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain(DEFAULT_COOKIE_NAME);
+      const token = await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
+      expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+      expect(ctx.responseHeaders['Set-Cookie']).toBe(
+        `${DEFAULT_COOKIE_NAME}=${token}; Path=/; Secure; SameSite=Strict`
+      );
     });
 
-    it('should include Secure flag in cookie', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
 
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('Secure');
-    });
-
-    it('should NOT include HttpOnly flag in cookie', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
-
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).not.toContain('HttpOnly');
-    });
-
-    it('should include SameSite=Strict in cookie', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
-
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('SameSite=Strict');
-    });
 
     it('should set cookie only once per request', async () => {
       const protect = csrf(defaultOptions());
@@ -739,339 +469,112 @@ describe('CSRF Middleware', () => {
       const ctx = createMockContext({ method: 'POST' });
       await tokenProvider(ctx as never, next);
       expect(next).toHaveBeenCalledOnce();
-      expect(ctx.state.csrf).toBeDefined();
-    });
-
-    it('should allow generating tokens from tokenProvider', async () => {
-      const { tokenProvider } = csrf(defaultOptions());
-      const ctx = createMockContext({ method: 'GET' });
-      await tokenProvider(ctx as never, next);
-
-      const csrfCtx = ctx.state.csrf as { generateToken: () => Promise<string> };
+      const csrfCtx = ctx.state.csrf as {
+        generateToken: () => Promise<string>;
+        cookieToken: string | undefined;
+      };
+      expect(typeof csrfCtx.generateToken).toBe('function');
+      expect(csrfCtx.cookieToken).toBeUndefined();
       const token = await csrfCtx.generateToken();
-      expect(token).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
+      expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+      expect(csrfCtx.cookieToken).toBe(token);
+      expect(ctx.responseHeaders['Set-Cookie']).toBe(
+        `${DEFAULT_COOKIE_NAME}=${token}; Path=/; Secure; SameSite=Strict`
+      );
+      expect(ctx.status).toBe(200);
     });
+
+
   });
 
   describe('custom ignored methods', () => {
-    it('should allow customizing ignored methods', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        ignoredMethods: ['GET'],
-      });
-
-      const ctx = createMockContext({ method: 'HEAD' });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should handle case-insensitive method comparison', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        ignoredMethods: ['get', 'post'],
-      });
-
-      const ctx = createMockContext({ method: 'POST' });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
+    it.each([
+      { ignored: ['GET'], method: 'HEAD', called: false },
+      { ignored: ['get', 'post'], method: 'POST', called: true },
+    ])('ignored=$ignored method=$method called=$called', async ({ ignored, method, called }) => {
+      await attempt({ method }, { ...defaultOptions(), ignoredMethods: ignored });
+      expect(next).toHaveBeenCalledTimes(called ? 1 : 0);
     });
   });
 
   describe('custom error handler', () => {
-    it('should call custom error handler on failure', async () => {
-      const onError = vi.fn();
-      const protect = csrf({
-        ...defaultOptions(),
-        onError,
-      });
-      const ctx = createMockContext({ method: 'POST' });
-      await protect(ctx as never, next);
-
-      expect(onError).toHaveBeenCalledWith(ctx, ERRORS.MISSING_COOKIE);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should pass correct reason for missing token', async () => {
-      const onError = vi.fn();
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        onError,
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-      });
-      await protect(ctx as never, next);
-      expect(onError).toHaveBeenCalledWith(ctx, ERRORS.MISSING_TOKEN);
-    });
-
-    it('should pass correct reason for token mismatch', async () => {
-      const onError = vi.fn();
-      const token1 = await generateToken(TEST_SECRET);
-      const token2 = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        onError,
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token1}`,
-          [CSRF_HEADER]: token2,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(onError).toHaveBeenCalledWith(ctx, ERRORS.TOKEN_MISMATCH);
+    it('reports the exact failure reason for each class', async () => {
+      const t1 = await generateToken(TEST_SECRET);
+      const t2 = await generateToken(TEST_SECRET);
+      const cases = [
+        { headers: {}, reason: ERRORS.MISSING_COOKIE },
+        { headers: { cookie: `${DEFAULT_COOKIE_NAME}=${t1}` }, reason: ERRORS.MISSING_TOKEN },
+        { headers: { cookie: `${DEFAULT_COOKIE_NAME}=${t1}`, [CSRF_HEADER]: t2 }, reason: ERRORS.TOKEN_MISMATCH },
+      ];
+      for (const c of cases) {
+        const onError = vi.fn();
+        next.mockClear();
+        const ctx = await attempt({ method: 'POST', headers: c.headers }, { ...defaultOptions(), onError });
+        expect(onError).toHaveBeenCalledWith(ctx, c.reason);
+        expect(next).not.toHaveBeenCalled();
+      }
     });
   });
 
   describe('origin check', () => {
-    it('should reject cross-site requests via Sec-Fetch-Site', async () => {
+    it.each([
+      { label: 'cross-site rejected even with allowlisted origin', headers: { 'sec-fetch-site': 'cross-site', origin: 'https://example.com' }, ok: false },
+      { label: 'same-origin allowlisted', headers: { 'sec-fetch-site': 'same-origin', origin: 'https://example.com' }, ok: true },
+      { label: 'same-origin not allowlisted', headers: { 'sec-fetch-site': 'same-origin', origin: 'https://not-allowlisted.example' }, ok: false },
+      { label: 'none not allowlisted', headers: { 'sec-fetch-site': 'none', origin: 'https://not-allowlisted.example' }, ok: false },
+      { label: 'never falls back to origin-vs-host equality', headers: { origin: 'https://evil.com', host: 'evil.com' }, ok: false },
+      { label: 'allowlisted origin regardless of host', headers: { origin: 'https://example.com', host: 'internal-service' }, ok: true },
+      { label: 'trusted origin allowlisted', headers: { origin: 'https://trusted.com', host: 'api.example.com' }, allowed: ['https://trusted.com'], ok: true },
+      { label: 'disabled check accepts cross-site', headers: { 'sec-fetch-site': 'cross-site', origin: 'https://example.com' }, enabled: false, ok: true },
+      { label: 'malformed origin rejected', headers: { origin: 'not-a-valid-url', host: 'example.com' }, ok: false },
+      { label: 'evil origin without host rejected', headers: { origin: 'https://evil.com' }, ok: false },
+      { label: 'cross-origin without sec-fetch rejected', headers: { origin: 'https://evil.com', host: 'example.com' }, ok: false },
+      { label: 'no origin and no sec-fetch fails closed', headers: { host: 'example.com' }, ok: false },
+      { label: 'unknown sec-fetch evaluates allowlist', headers: { 'sec-fetch-site': 'unknown-value', origin: 'https://example.com', host: 'example.com' }, ok: true },
+      { label: 'allowed origin without sec-fetch', headers: { origin: 'https://allowed.com', host: 'api.example.com' }, allowed: ['https://allowed.com'], ok: true },
+      { label: 'unlisted origin without sec-fetch', headers: { origin: 'https://evil.com', host: 'api.example.com' }, allowed: ['https://allowed.com'], ok: false },
+    ])('$label', async ({ headers, allowed, enabled, ok }) => {
       const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'cross-site',
-          origin: 'https://example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should allow same-origin requests whose Origin is in the allowlist', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'same-origin',
-          origin: 'https://example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should reject Sec-Fetch-Site: same-origin when Origin is not in the allowlist', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'same-origin',
-          origin: 'https://not-allowlisted.example',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should reject Sec-Fetch-Site: none when Origin is not in the allowlist', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'none',
-          origin: 'https://not-allowlisted.example',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should never fall back to comparing Origin against Host', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://evil.com',
-          host: 'evil.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should accept an Origin present in the allowlist regardless of Host', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://example.com',
-          host: 'internal-service',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should allow requests from allowedOrigins', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://trusted.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://trusted.com',
-          host: 'api.example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should not perform origin check when disabled', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: false,
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'cross-site',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
+      const ctx = await attempt(
+        { method: 'POST', headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}`, [CSRF_HEADER]: token, ...headers } },
+        { ...defaultOptions(), originCheck: enabled ?? true, allowedOrigins: allowed ?? ['https://example.com'] }
+      );
+      expect(next).toHaveBeenCalledTimes(ok ? 1 : 0);
+      expect(ctx.status).toBe(ok ? 200 : 403);
+      if (!ok && headers['sec-fetch-site'] === 'cross-site') {
+        expect(ctx.body).toEqual({ error: 'CSRF validation failed', message: ERRORS.ORIGIN_MISMATCH });
+      }
     });
   });
 
   describe('cookie parsing', () => {
-    it('should extract token from cookie with multiple cookies', async () => {
+    it.each([
+      { label: 'multi-cookie header', header: (t: string) => `session=abc; ${DEFAULT_COOKIE_NAME}=${t}; other=value`, options: () => defaultOptions() },
+      { label: 'leading whitespace', header: (t: string) => `  ${DEFAULT_COOKIE_NAME}=${t}`, options: () => defaultOptions() },
+      { label: 'custom cookie name', header: (t: string) => `my-csrf=${t}`, options: () => ({ ...defaultOptions(), cookie: { name: 'my-csrf', secure: false } }) },
+    ])('parses $label', async ({ header, options }) => {
       const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `session=abc; ${DEFAULT_COOKIE_NAME}=${token}; other=value`,
-          [CSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
+      const ctx = await attempt({ method: 'POST', headers: { cookie: header(token), [CSRF_HEADER]: token } }, options());
       expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should handle cookie with leading whitespace', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `  ${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should use custom cookie name', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { name: 'my-csrf', secure: false },
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `my-csrf=${token}`,
-          [CSRF_HEADER]: token,
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
+      expect(ctx.status).toBe(200);
     });
   });
 
   describe('cookie attributes', () => {
-    it('should set custom SameSite=Lax', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { sameSite: 'lax' },
-      });
+    it.each([
+      { cookie: { sameSite: 'lax' as const }, needle: 'SameSite=Lax', present: true },
+      { cookie: { name: 'csrf', domain: 'example.com', secure: false }, needle: 'Domain=example.com', present: true },
+      { cookie: { maxAge: 3600 }, needle: 'Max-Age=3600', present: true },
+      { cookie: { name: 'csrf', httpOnly: true, secure: false }, needle: 'HttpOnly', present: true },
+      { cookie: { name: 'csrf', sameSite: '' as 'strict', secure: false }, needle: 'SameSite', present: false },
+      { cookie: { name: 'csrf', path: '', secure: false }, needle: 'Path=', present: false },
+    ])('cookie attr $needle present=$present', async ({ cookie, needle, present }) => {
+      const protect = csrf({ ...defaultOptions(), cookie });
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
-
       await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('SameSite=Lax');
-    });
-
-    it('should set custom cookie domain', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { name: 'csrf', domain: 'example.com', secure: false },
-      });
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
-
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('Domain=example.com');
-    });
-
-    it('should set Max-Age when specified', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { maxAge: 3600 },
-      });
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
-
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('Max-Age=3600');
+      if (present) expect(ctx.responseHeaders['Set-Cookie']).toContain(needle);
+      else expect(ctx.responseHeaders['Set-Cookie']).not.toContain(needle);
     });
   });
 
@@ -1098,149 +601,80 @@ describe('CSRF Middleware', () => {
   });
 
   describe('edge cases', () => {
-    it('should handle missing Cookie header gracefully', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({ method: 'POST' });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should handle empty Cookie header', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: '' },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should handle cookie with no matching CSRF cookie', async () => {
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: 'session=abc; other=value' },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should handle null body gracefully', async () => {
+    it('rejects every malformed submission shape with 403 and no next', async () => {
       const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-        body: null,
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should handle string body gracefully', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-        body: 'plain text body',
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should handle completely empty token submission', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: '',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
+      const cookie = `${DEFAULT_COOKIE_NAME}=${token}`;
+      const cases: Array<Parameters<typeof createMockContext>[0]> = [
+        { method: 'POST' },
+        { method: 'POST', headers: { cookie: '' } },
+        { method: 'POST', headers: { cookie: 'session=abc; other=value' } },
+        { method: 'POST', headers: { cookie }, body: null },
+        { method: 'POST', headers: { cookie }, body: 'plain text body' },
+        { method: 'POST', headers: { cookie, [CSRF_HEADER]: '' } },
+        { method: 'POST', headers: { cookie }, query: { [CSRF_FIELD]: 12345 as unknown as string } },
+      ];
+      for (const over of cases) {
+        next.mockClear();
+        const ctx = await attempt(over);
+        expect(next).not.toHaveBeenCalled();
+        expect(ctx.status).toBe(403);
+      }
     });
   });
 
   describe('full lifecycle', () => {
-    it('should complete a full generate → submit → validate cycle', async () => {
-      const opts = defaultOptions();
-      const protect = csrf(opts);
-
-      const getCtx = createMockContext({ method: 'GET' });
+    it.each([
+      { make: () => defaultOptions(), getSession: undefined, postSession: undefined, ok: true },
+      { make: () => sessionOptions(), getSession: TEST_SESSION_ID, postSession: TEST_SESSION_ID, ok: true },
+      { make: () => sessionOptions(), getSession: 'session-A', postSession: 'session-B', ok: false },
+    ])('lifecycle getSession=$getSession postSession=$postSession ok=$ok', async ({ make, getSession, postSession, ok }) => {
+      const protect = csrf(make() as never);
+      const getCtx = createMockContext({ method: 'GET', state: getSession ? { sessionId: getSession } : {} });
       await protect(getCtx as never, next);
-
-      const generatedToken = await (
-        getCtx.state.csrf as { generateToken: () => Promise<string> }
-      ).generateToken();
-      expect(generatedToken).toBeTruthy();
-
+      const token = await (getCtx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
+      expect(token).toMatch(/^[0-9a-f]{64}\.[0-9a-f]{64}$/);
+      expect(await validateToken(token, TEST_SECRET, getSession)).toBe(true);
       next.mockClear();
-      const postCtx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${generatedToken}`,
-          [CSRF_HEADER]: generatedToken,
-        },
-      });
-      await protect(postCtx as never, next);
-      expect(next).toHaveBeenCalledOnce();
+      const postCtx = await attempt2(protect, { method: 'POST', headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}`, [CSRF_HEADER]: token }, state: postSession ? { sessionId: postSession } : {} });
+      expect(next).toHaveBeenCalledTimes(ok ? 1 : 0);
+      if (!ok) expect(postCtx.status).toBe(403);
     });
+  });
 
-    it('should complete lifecycle with session binding', async () => {
-      const opts = sessionOptions();
-      const protect = csrf(opts as never);
-
-      const getCtx = createMockContext({
-        method: 'GET',
-        state: { sessionId: TEST_SESSION_ID },
-      });
-      await protect(getCtx as never, next);
-      const generatedToken = await (
-        getCtx.state.csrf as { generateToken: () => Promise<string> }
-      ).generateToken();
-
-      next.mockClear();
-      const postCtx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${generatedToken}`,
-          [CSRF_HEADER]: generatedToken,
-        },
-        state: { sessionId: TEST_SESSION_ID },
-      });
-      await protect(postCtx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should reject lifecycle with session mismatch', async () => {
-      const opts = sessionOptions();
-      const protect = csrf(opts as never);
-
-      const getCtx = createMockContext({
-        method: 'GET',
-        state: { sessionId: 'session-A' },
-      });
-      await protect(getCtx as never, next);
-      const generatedToken = await (
-        getCtx.state.csrf as { generateToken: () => Promise<string> }
-      ).generateToken();
-
-      next.mockClear();
-      const postCtx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${generatedToken}`,
-          [CSRF_HEADER]: generatedToken,
-        },
-        state: { sessionId: 'session-B' },
-      });
-      await protect(postCtx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(postCtx.status).toBe(403);
+  describe('interleaved concurrent attempts', () => {
+    it('decides 60 seeded mixed attempts independently under Promise.all', async () => {
+      const good = await generateToken(TEST_SECRET);
+      const [h, r] = good.split('.') as [string, string];
+      const tampered = `${h[0] === 'a' ? 'b' : 'a'}${h.slice(1)}.${r}`;
+      let seed = 0xc0ffee;
+      const rnd = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 2 ** 32;
+      };
+      const kinds = ['valid', 'mismatch', 'tampered', 'missing'] as const;
+      const plan = Array.from({ length: 60 }, () => kinds[Math.floor(rnd() * 4)]!);
+      const protect = csrf(defaultOptions());
+      const results = await Promise.all(
+        plan.map(async (kind, i) => {
+          if (i % 7 === 0) await new Promise((res) => setTimeout(res, i % 5));
+          const headers: Record<string, string> = {};
+          if (kind !== 'missing') headers.cookie = `${DEFAULT_COOKIE_NAME}=${kind === 'tampered' ? tampered : good}`;
+          if (kind === 'valid') headers[CSRF_HEADER] = good;
+          if (kind === 'tampered') headers[CSRF_HEADER] = tampered;
+          if (kind === 'mismatch') headers[CSRF_HEADER] = await generateToken(TEST_SECRET);
+          const call = vi.fn(async () => undefined);
+          const ctx = createMockContext({ method: 'POST', headers });
+          await protect(ctx as never, call);
+          return { kind, called: call.mock.calls.length, status: ctx.status };
+        })
+      );
+      for (const result of results) {
+        const ok = result.kind === 'valid';
+        expect(result.called).toBe(ok ? 1 : 0);
+        expect(result.status).toBe(ok ? 200 : 403);
+      }
+      expect(results.some((x) => x.kind === 'valid')).toBe(true);
+      expect(results.some((x) => x.kind !== 'valid')).toBe(true);
     });
   });
 
@@ -1264,245 +698,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  describe('malformed origin header', () => {
-    it('should reject request with malformed origin URL', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'not-a-valid-url',
-          host: 'example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
 
-    it('should reject request when host header is missing', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://evil.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-  });
 
-  describe('double-wildcard exact prefix match', () => {
-    it('should match path equal to double-wildcard prefix', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        excludePaths: ['/api/webhooks/**'],
-      });
-      const ctx = createMockContext({ method: 'POST', path: '/api/webhooks' });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-  });
 
-  describe('cookie serialization edge cases', () => {
-    it('should include HttpOnly when set to true', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { name: 'csrf', httpOnly: true, secure: false },
-      });
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
 
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).toContain('HttpOnly');
-    });
 
-    it('should omit SameSite when set to empty string', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { name: 'csrf', sameSite: '' as 'strict', secure: false },
-      });
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
 
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).not.toContain('SameSite');
-    });
-
-    it('should omit Path when set to empty string', async () => {
-      const protect = csrf({
-        ...defaultOptions(),
-        cookie: { name: 'csrf', path: '', secure: false },
-      });
-      const ctx = createMockContext({ method: 'GET' });
-      await protect(ctx as never, next);
-
-      await (ctx.state.csrf as { generateToken: () => Promise<string> }).generateToken();
-      expect(ctx.responseHeaders['Set-Cookie']).not.toContain('Path=');
-    });
-  });
-
-  describe('token validation edge branches', () => {
-    it('should reject token with empty HMAC part', async () => {
-      const isValid = await validateToken('.abcdef1234567890', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token with empty random part', async () => {
-      const isValid = await validateToken('abcdef1234567890.', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token with non-hex HMAC', async () => {
-      const isValid = await validateToken('zzzz.abcdef1234567890', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject token with non-hex random', async () => {
-      const isValid = await validateToken('abcdef1234567890.zzzz', TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject null value', async () => {
-      const isValid = await validateToken(null as never, TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-
-    it('should reject numeric value', async () => {
-      const isValid = await validateToken(123 as never, TEST_SECRET);
-      expect(isValid).toBe(false);
-    });
-  });
-
-  describe('origin check without Sec-Fetch-Site', () => {
-    it('should reject cross-origin request via Origin without Sec-Fetch-Site', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://evil.com',
-          host: 'example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('should reject a request with no Origin and no Sec-Fetch-Site (fail closed, SEC-04)', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          host: 'example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-      expect(ctx.status).toBe(403);
-    });
-
-    it('should evaluate the allowlist on an unrecognized Sec-Fetch-Site value', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://example.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          'sec-fetch-site': 'unknown-value',
-          origin: 'https://example.com',
-          host: 'example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should allow request from allowedOrigins without Sec-Fetch-Site', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://allowed.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://allowed.com',
-          host: 'api.example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should reject request not in allowedOrigins without Sec-Fetch-Site', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf({
-        ...defaultOptions(),
-        originCheck: true,
-        allowedOrigins: ['https://allowed.com'],
-      });
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: {
-          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
-          [CSRF_HEADER]: token,
-          origin: 'https://evil.com',
-          host: 'api.example.com',
-        },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('query token extraction edge cases', () => {
-    it('should not extract token from query when value is non-string', async () => {
-      const token = await generateToken(TEST_SECRET);
-      const protect = csrf(defaultOptions());
-      const ctx = createMockContext({
-        method: 'POST',
-        headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
-        query: { [CSRF_FIELD]: 12345 as unknown as string },
-      });
-      await protect(ctx as never, next);
-      expect(next).not.toHaveBeenCalled();
-    });
-  });
 });

@@ -39,7 +39,10 @@ function createMockCtx(): StreamCapableContext & {
     },
     async collected() {
       const chunks = await collectedPromise;
-      return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+      const decoder = new TextDecoder();
+      let out = '';
+      for (const chunk of chunks) out += decoder.decode(chunk, { stream: true });
+      return out + decoder.decode();
     },
     abort() {
       ac.abort();
@@ -48,51 +51,19 @@ function createMockCtx(): StreamCapableContext & {
 }
 
 describe('formatSSE', () => {
-  it('formats a minimal data-only event', () => {
-    expect(formatSSE({ data: 'hello' })).toBe('data: hello\n\n');
-  });
-
-  it('JSON-serializes non-string data', () => {
-    expect(formatSSE({ data: { a: 1 } })).toBe('data: {"a":1}\n\n');
-  });
-
-  it('emits event/id/retry fields before data', () => {
-    expect(formatSSE({ data: 'x', event: 'token', id: '7', retry: 1000 })).toBe(
-      'event: token\nid: 7\nretry: 1000\ndata: x\n\n',
-    );
-  });
-
-  it('splits multi-line data into one data: field per line', () => {
-    expect(formatSSE({ data: 'a\nb' })).toBe('data: a\ndata: b\n\n');
-  });
-
-  it('strips CR/LF from event and id to prevent field injection', () => {
-    expect(formatSSE({ data: 'x', event: 'a\nb', id: 'c\rd' })).toBe(
-      'event: ab\nid: cd\ndata: x\n\n',
-    );
-  });
-
-  it('truncates a fractional retry to an integer', () => {
-    expect(formatSSE({ data: 'x', retry: 1500.9 })).toContain('retry: 1500\n');
+  it.each([
+    { event: { data: 'hello' }, want: 'data: hello\n\n' },
+    { event: { data: { a: 1 } }, want: 'data: {"a":1}\n\n' },
+    { event: { data: 'x', event: 'token', id: '7', retry: 1000 }, want: 'event: token\nid: 7\nretry: 1000\ndata: x\n\n' },
+    { event: { data: 'a\nb' }, want: 'data: a\ndata: b\n\n' },
+    { event: { data: 'x', event: 'a\nb', id: 'c\rd' }, want: 'event: ab\nid: cd\ndata: x\n\n' },
+    { event: { data: 'x', retry: 1500.9 }, want: 'retry: 1500\ndata: x\n\n' },
+  ])('formats $event', ({ event, want }) => {
+    expect(formatSSE(event as never)).toBe(want);
   });
 });
 
 describe('StreamController.normalize', () => {
-  it('adapts a Web ReadableStream to an async iterator', async () => {
-    const controller = new StreamController(new AbortController().signal);
-    const rs = new ReadableStream<string>({
-      start(c) {
-        c.enqueue('a');
-        c.enqueue('b');
-        c.close();
-      },
-    });
-    const it = controller.normalize(rs);
-    expect((await it.next()).value).toBe('a');
-    expect((await it.next()).value).toBe('b');
-    expect((await it.next()).done).toBe(true);
-  });
-
   it('uses an AsyncIterable directly', async () => {
     const controller = new StreamController(new AbortController().signal);
     async function* gen() {
@@ -330,25 +301,48 @@ describe('StreamController lifecycle', () => {
   function attachedController() {
     const sc = new StreamController(new AbortController().signal);
     let rsc!: ReadableStreamDefaultController<Uint8Array>;
-    void new ReadableStream<Uint8Array>({
+    const stream = new ReadableStream<Uint8Array>({
       start(c) {
         rsc = c;
       },
     });
+    const originalClose = rsc.close.bind(rsc);
+    const originalError = rsc.error.bind(rsc);
+    const counts = { closes: 0, errors: [] as unknown[] };
+    const mutable = rsc as unknown as {
+      close: () => void;
+      error: (err: unknown) => void;
+    };
+    mutable.close = () => {
+      counts.closes += 1;
+      originalClose();
+    };
+    mutable.error = (err: unknown) => {
+      counts.errors.push(err);
+      originalError(err);
+    };
     sc.attach(rsc);
-    return sc;
+    return { sc, stream, counts };
   }
 
-  it('error() then close() is idempotent (close is a no-op after error)', () => {
-    const sc = attachedController();
-    expect(() => sc.error(new Error('x'))).not.toThrow();
-    expect(() => sc.close()).not.toThrow();
+  it('error() then close() is idempotent (close is a no-op after error)', async () => {
+    const { sc, stream, counts } = attachedController();
+    const boom = new Error('x');
+    expect(sc.error(boom)).toBeUndefined();
+    expect(sc.close()).toBeUndefined();
+    expect(counts.closes).toBe(0);
+    expect(counts.errors).toHaveLength(1);
+    expect(counts.errors[0]).toBe(boom);
+    await expect(stream.getReader().read()).rejects.toBe(boom);
   });
 
-  it('close() twice is idempotent', () => {
-    const sc = attachedController();
-    expect(() => sc.close()).not.toThrow();
-    expect(() => sc.close()).not.toThrow();
+  it('close() twice is idempotent', async () => {
+    const { sc, stream, counts } = attachedController();
+    expect(sc.close()).toBeUndefined();
+    expect(sc.close()).toBeUndefined();
+    expect(counts.closes).toBe(1);
+    expect(counts.errors).toEqual([]);
+    await expect(stream.getReader().read()).resolves.toEqual({ done: true, value: undefined });
   });
 
   it('enqueue on an unattached controller throws a clear error', async () => {
@@ -356,11 +350,17 @@ describe('StreamController lifecycle', () => {
     await expect(sc.enqueue(new Uint8Array([1]))).rejects.toThrow(/not attached/);
   });
 
-  it('close() and error() on an unattached controller are safe no-ops', () => {
+  it('close() and error() on an unattached controller are safe no-ops', async () => {
     const sc1 = new StreamController(new AbortController().signal);
-    expect(() => sc1.close()).not.toThrow();
+    expect(sc1.close()).toBeUndefined();
+    await expect(sc1.enqueue(new Uint8Array([1]))).rejects.toThrow(
+      'Cannot write to stream: client has disconnected.'
+    );
     const sc2 = new StreamController(new AbortController().signal);
-    expect(() => sc2.error(new Error('x'))).not.toThrow();
+    expect(sc2.error(new Error('x'))).toBeUndefined();
+    await expect(sc2.enqueue(new Uint8Array([1]))).rejects.toThrow(
+      'Cannot write to stream: client has disconnected.'
+    );
   });
 
   it('normalize() reader adapter cancels the source on return()', async () => {
@@ -400,14 +400,18 @@ describe('consumer cancellation', () => {
       },
     };
 
+    let abortedWrite: unknown;
+
     await runTextStream(ctx, async (w) => {
       await w.write('a');
       try {
         await w.write('b');
-      } catch {
+      } catch (err) {
+        abortedWrite = err;
       }
     });
 
+    expect(abortedWrite).toBeInstanceOf(StreamAbortedError);
     expect(cancelled).toBe(true);
   });
 });
@@ -423,16 +427,19 @@ describe('edge cases', () => {
   it('a client already gone before streaming starts: first write throws and is swallowed', async () => {
     const ctx = createMockCtx();
     ctx.abort();
-    let threw = false;
+    let caught: unknown;
+    let derivedSignalAborted = false;
     await runTextStream(ctx, async (w) => {
       try {
         await w.write('never delivered');
-      } catch {
-        threw = true;
+      } catch (err) {
+        caught = err;
+        derivedSignalAborted = w.signal.aborted;
         throw new StreamAbortedError();
       }
     });
-    expect(threw).toBe(true);
+    expect(caught).toBeInstanceOf(StreamAbortedError);
+    expect(derivedSignalAborted).toBe(true);
     expect(await ctx.collected()).toBe('');
   });
 
@@ -479,35 +486,6 @@ describe('edge cases', () => {
     const out = await ctx.collected();
     expect(out).not.toContain('\uFFFD');
     expect(out).toContain('🚀 বাংলা');
-  });
-
-  it('writer.signal.aborted becomes true when consumer calls reader.cancel()', async () => {
-    let capturedStream!: ReadableStream<Uint8Array>;
-    const ctx: StreamCapableContext = {
-      signal: new AbortController().signal,
-      set: () => {},
-      sendStream: async (source) => {
-        capturedStream = source;
-      },
-    };
-    let signalAborted = false;
-    let resolveCheck!: () => void;
-    const checked = new Promise<void>((r) => {
-      resolveCheck = r;
-    });
-
-    await runTextStream(ctx, async (w) => {
-      await w.write('first');
-      await new Promise((r) => setTimeout(r, 20));
-      signalAborted = w.signal.aborted;
-      resolveCheck();
-    });
-
-    const reader = capturedStream.getReader();
-    await reader.read();
-    await reader.cancel('stop');
-    await checked;
-    expect(signalAborted).toBe(true);
   });
 
   it('normalize() releases lock on non-iterable ReadableStream fallback', async () => {
@@ -663,5 +641,53 @@ describe('RFC-053: Edge DX & Stream v2 semantics', () => {
       },
       { flushHeaders: true }
     );
+  });
+});
+
+describe('slow consumer abort', () => {
+  it('preserves FIFO chunk order for a slow consumer, then stops production exactly once on cancel', async () => {
+    let capturedStream!: ReadableStream<Uint8Array>;
+    const ctx: StreamCapableContext = {
+      signal: new AbortController().signal,
+      set: () => {},
+      sendStream: async (source) => {
+        capturedStream = source;
+      },
+    };
+    let produced = 0;
+    let aborted = false;
+    let finallyCount = 0;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await runTextStream(ctx, async (w) => {
+      try {
+        for (let i = 0; i < 200; i++) {
+          await w.write(`c${i},`);
+          produced++;
+          await sleep(1);
+        }
+      } catch (err) {
+        if (err instanceof StreamAbortedError) aborted = true;
+        throw err;
+      } finally {
+        finallyCount++;
+      }
+    });
+    const reader = capturedStream.getReader();
+    const decoder = new TextDecoder();
+    const got: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const { value } = await reader.read();
+      got.push(decoder.decode(value));
+      await sleep(2);
+    }
+    await reader.cancel('slow consumer gone');
+    await sleep(30);
+    expect(got.join('')).toBe('c0,c1,c2,c3,c4,');
+    expect(aborted).toBe(true);
+    expect(finallyCount).toBe(1);
+    expect(produced).toBeLessThan(200);
+    const settledProduced = produced;
+    await sleep(10);
+    expect(produced).toBe(settledProduced);
   });
 });

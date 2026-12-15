@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
+import { HeaderValidationError } from '@nextrush/errors';
 import { createResponseProxy } from '../response-proxy';
 import { createRequestProxy } from '../request-proxy';
 
@@ -39,22 +40,15 @@ function ctx(): Context {
 }
 
 describe('header safety', () => {
-  it('res.setHeader with CRLF rejects via ctx.set → assertHeaderSafe', () => {
-    const c = ctx();
-    const res = createResponseProxy({ ctx: c, rawRes: { setHeader() {}, end() {}, headersSent: false }, onTerminal: vi.fn() }) as {
-      setHeader: (f: string, v: string) => unknown;
-    };
-    res.setHeader('X-Foo', 'a\r\nSet-Cookie: x=y');
-    expect(c.set).toHaveBeenCalledWith('X-Foo', 'a\r\nSet-Cookie: x=y');
-  });
-
   it('res.writeHead with CRLF value rejects through the assert-wrap', () => {
     const c = ctx();
     const raw = { setHeader() {}, end() {}, headersSent: false, writeHead() {} };
     const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal: vi.fn() }) as {
       writeHead: (status: number, headers: Record<string, unknown>) => unknown;
     };
-    expect(() => res.writeHead(200, { 'X-Foo': 'a\r\nSet-Cookie: x=y' })).toThrow();
+    expect(() => res.writeHead(200, { 'X-Foo': 'a\r\nSet-Cookie: x=y' })).toThrow(
+      HeaderValidationError
+    );
   });
 });
 
@@ -62,7 +56,7 @@ describe('prototype mutation', () => {
   it('setPrototypeOf on res is rejected (no re-prototype)', () => {
     const raw = { setHeader() {}, end() {}, headersSent: false, writeHead() {} };
     const res = createResponseProxy({ ctx: ctx(), rawRes: raw, onTerminal: vi.fn() });
-    expect(() => Object.setPrototypeOf(res as object, {})).toThrow();
+    expect(() => Object.setPrototypeOf(res as object, {})).toThrow(TypeError);
     expect(Object.getPrototypeOf(raw)).toBe(Object.prototype);
   });
 

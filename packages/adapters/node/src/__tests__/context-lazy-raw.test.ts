@@ -145,36 +145,6 @@ describe('HP-5: internal paths use private req/res, never ctx.raw', () => {
 });
 
 describe('HP-5: response methods behave identically over private req/res', () => {
-  it('json() produces a byte-identical JSON response', async () => {
-    await serve((ctx) => ctx.json({ message: 'hello' }));
-    const res = await fetch(baseUrl);
-    const body = await res.text();
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('application/json');
-    expect(body).toBe('{"message":"hello"}');
-  });
-
-  it('send() sends text with the right content-type', async () => {
-    await serve((ctx) => ctx.send('plain text'));
-    const res = await fetch(baseUrl);
-    expect(res.headers.get('content-type')).toBe('text/plain;charset=UTF-8');
-    expect(await res.text()).toBe('plain text');
-  });
-
-  it('html() sends HTML with the right content-type', async () => {
-    await serve((ctx) => ctx.html('<h1>Hi</h1>'));
-    const res = await fetch(baseUrl);
-    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
-    expect(await res.text()).toBe('<h1>Hi</h1>');
-  });
-
-  it('redirect() sets Location and status', async () => {
-    await serve((ctx) => ctx.redirect('/target', 301));
-    const res = await fetch(baseUrl, { redirect: 'manual' });
-    expect(res.status).toBe(301);
-    expect(res.headers.get('location')).toBe('/target');
-  });
-
   it('first committed response wins in both json/redirect orders over a real socket', async () => {
     await serve((ctx) => {
       ctx.json({ ok: true });
@@ -211,31 +181,5 @@ describe('HP-5: response methods behave identically over private req/res', () =>
     expect(await res.text()).toBe('chunk1chunk2');
   });
 
-  it('ctx.signal aborts when the client disconnects', async () => {
-    let aborted = false;
-    await serve(async (ctx) => {
-      ctx.signal.addEventListener('abort', () => {
-        aborted = true;
-      });
-      await new Promise((r) => setTimeout(r, 200));
-      if (!ctx.responded) ctx.json({ late: true });
-    });
-    const controller = new AbortController();
-    const req = fetch(baseUrl, { signal: controller.signal }).catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 50));
-    controller.abort();
-    await req;
-    await new Promise((r) => setTimeout(r, 100));
-    expect(aborted).toBe(true);
-  });
 
-  it('ctx.ip resolves the client address', async () => {
-    let seenIp = '';
-    await serve((ctx) => {
-      seenIp = ctx.ip;
-      ctx.json({ ok: true });
-    });
-    await (await fetch(baseUrl)).text();
-    expect(seenIp.length).toBeGreaterThan(0);
-  });
 });

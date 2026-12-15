@@ -185,6 +185,31 @@ describe('explicit root mount survives close() and failed boot', () => {
   });
 });
 
+describe('Application.syncDispatchSafe', () => {
+  it('is false when any application middleware is registered', async () => {
+    const app = createApp({ router: { routes: () => (() => RESOLVED_PROMISE) as Middleware, get: () => undefined } as never });
+    app.use(async (_ctx, next) => {
+      await next();
+    });
+    app.get('/', (ctx) => ctx.json({ ok: true }));
+
+    await app.ready();
+
+    expect(app.syncDispatchSafe).toBe(false);
+  });
+
+  it('is false for an application with no router', async () => {
+    const app = createApp();
+    app.use(async (_ctx, next) => {
+      await next();
+    });
+
+    await app.ready();
+
+    expect(app.syncDispatchSafe).toBe(false);
+  });
+});
+
 describe('frozen configuration message', () => {
   it.each(['use', 'route', 'extend', 'get', 'post'] as const)(
     '%s() reports the frozen state in one sentence naming the method once',
