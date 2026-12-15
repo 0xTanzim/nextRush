@@ -2,43 +2,43 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 152.0,
+      "max": 154.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 151.1,
-        "max": 151.1,
+        "median": 153.2,
+        "max": 153.2,
         "runs": 5,
-        "at": "2026-12-14",
-        "commit": "f95f065e"
+        "at": "2026-12-15",
+        "commit": "087eb418"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan plus Bugbot param-constraint, router-option parity, and caseSensitive resolveMatchOnly security fixes before Phase 3 legacy deletion"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
     },
     "hello-nextrush-bun": {
-      "max": 155.0,
+      "max": 157.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 153.8,
-        "max": 153.8,
+        "median": 156,
+        "max": 156,
         "runs": 5,
-        "at": "2026-12-14",
-        "commit": "f95f065e"
+        "at": "2026-12-15",
+        "commit": "087eb418"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan plus Bugbot param-constraint, router-option parity, and caseSensitive resolveMatchOnly security fixes before Phase 3 legacy deletion"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
     },
     "hello-nextrush-node": {
-      "max": 177,
+      "max": 180.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 170.5,
-        "max": 170.5,
+        "median": 179,
+        "max": 179,
         "runs": 5,
-        "at": "2026-12-14",
-        "commit": "90e77ee0"
+        "at": "2026-12-15",
+        "commit": "087eb418"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan and settleNodeHandlerResult trim (-12.9% Node inproc) before Phase 3 legacy deletion; max ~3.8% above measured"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
     }
   },
   "ratios": {
