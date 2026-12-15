@@ -10,14 +10,11 @@ import {
   type Context,
   type Middleware,
   type RouteHandler,
+  type TelemetryIRPassResult,
   type TelemetryObserver,
 } from '@nextrush/types';
 
-export interface TelemetryIRPassResult {
-  readonly ir: CompiledAppIR;
-  readonly routeCount: number;
-  readonly tracedRouteCount: number;
-}
+export type { TelemetryIRPassResult };
 
 export interface CoreCompilerHelpers<TState extends { readonly isProduction: boolean }> {
   readonly skipOnBodylessSymbol: symbol;

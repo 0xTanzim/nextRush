@@ -667,7 +667,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         });
 
     activeRouteIds.add(token.routeId >= 0 && token.routeId < maxRoutes ? token.routeId : DYNAMIC_OVERFLOW_ROUTE_ID);
-    if (decision.sampled) {
+    if (
+      decision.sampled &&
+      token.traceCtx.traceId !== UNTRACEABLE_SENTINEL.traceId &&
+      token.traceCtx.spanId !== UNTRACEABLE_SENTINEL.spanId
+    ) {
       bank.record(slot, durationMs, reqBytes, resBytes, token.traceCtx.traceId, token.traceCtx.spanId);
     } else {
       bank.record(slot, durationMs, reqBytes, resBytes);
@@ -1162,6 +1166,34 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     return sampledClsStore.run(ref, run);
   };
 
+  const runInContextHook = (
+    observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>
+  )[TELEMETRY_RUN_IN_CONTEXT_KEY];
+  const irPassConfig = Object.freeze({
+    childStageSpansMode,
+    serverTiming: options.serverTiming === true,
+    runInContext: runInContextHook,
+  });
+  const optionsClosedIrPass = (
+    ir: Parameters<typeof applyTelemetryIRPass>[0],
+    obs: Parameters<typeof applyTelemetryIRPass>[1],
+  ): ReturnType<typeof applyTelemetryIRPass> => {
+    const result = applyTelemetryIRPass(ir, obs ?? observer);
+    return {
+      ...result,
+      envelopeHooks: {
+        ...(typeof irPassConfig.runInContext === 'function'
+          ? { runInContext: irPassConfig.runInContext }
+          : {}),
+        isSampled: (token: unknown): boolean => {
+          const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
+            ?.traceCtx?.sampled;
+          return sampled === true;
+        },
+      },
+    };
+  };
+
   const instance: TelemetryInstance = {
     observer,
 
@@ -1228,7 +1260,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
     },
@@ -1674,7 +1706,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
   (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 
   return instance;

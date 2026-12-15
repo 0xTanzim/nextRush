@@ -22,32 +22,7 @@ export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 export const BIT_WILDCARD = 1 << 28;
 export const BIT_DEEP = 1 << 29;
 
-export function methodToId(method: string): number {
-  switch (method) {
-    case 'GET':
-      return 0;
-    case 'POST':
-      return 1;
-    case 'PUT':
-      return 2;
-    case 'DELETE':
-      return 3;
-    case 'PATCH':
-      return 4;
-    case 'HEAD':
-      return 5;
-    case 'OPTIONS':
-      return 6;
-    case 'CONNECT':
-      return 7;
-    case 'TRACE':
-      return 8;
-    case 'QUERY':
-      return 9;
-    default:
-      return -1;
-  }
-}
+export { methodToId } from '@nextrush/types';
 
 export interface TrieNode {
   segment: string;

@@ -1,6 +1,13 @@
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { createTelemetry } from '@nextrush/telemetry';
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { logger, type LogEntry, type LoggerMiddlewareOptions } from '../index';
+
+const UNTRACEABLE = '00000000000000000000000000000000';
+const W3C_TRACE = /^[0-9a-f]{32}$/;
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   const headers: Record<string, string | string[] | undefined> = {};
@@ -171,5 +178,99 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     ).resolves.toBeUndefined();
 
     expect(emitLog).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates live createTelemetry() W3C trace_id into log entries on sampled requests', async () => {
+    const spans: { traceId: string }[] = [];
+    const entries: LogEntry[] = [];
+    const tel = createTelemetry({
+      serviceName: 'logger-trace-correlation',
+      sampling: { ratio: 1 },
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+    });
+    const app = createApp({ router: createRouter(), telemetry: tel });
+    app.use(
+      logger({
+        logRequestStart: false,
+        transports: [(entry) => entries.push(entry)],
+      }),
+    );
+    app.get('/ok', (ctx) => {
+      ctx.status = 200;
+      ctx.send('ok');
+    });
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/ok'));
+    expect(res.status).toBe(200);
+    const completion = entries[entries.length - 1]!;
+    expect(completion.data?.trace_id).toMatch(W3C_TRACE);
+    expect(completion.data?.trace_id).not.toBe(UNTRACEABLE);
+    expect(spans[0]?.traceId).toMatch(W3C_TRACE);
+    expect(completion.data?.trace_id).toBe(spans[0]?.traceId);
+    await app.close();
+  });
+
+  it('never emits the all-zero untraceable sentinel as logger trace_id on unsampled requests', async () => {
+    const entries: LogEntry[] = [];
+    const tel = createTelemetry({
+      serviceName: 'logger-unsampled-trace',
+      sampling: { ratio: 0 },
+    });
+    const app = createApp({ router: createRouter(), telemetry: tel });
+    app.use(
+      logger({
+        logRequestStart: false,
+        transports: [(entry) => entries.push(entry)],
+      }),
+    );
+    app.get('/ok', (ctx) => {
+      ctx.status = 200;
+      ctx.send('ok');
+    });
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/ok'));
+    expect(res.status).toBe(200);
+    const completion = entries[entries.length - 1]!;
+    expect(completion.data?.trace_id).not.toBe(UNTRACEABLE);
+    await app.close();
+  });
+
+  it('reads carrier.token.traceCtx for log correlation and skips the all-zero sentinel', async () => {
+    const ctx = createMockContext();
+    (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
+      token: {
+        traceCtx: {
+          traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+          spanId: '00f067aa0ba902b7',
+          traceFlags: 1,
+        },
+      },
+    };
+
+    const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
+      await mw(ctx, async () => {
+        ctx.status = 200;
+      });
+    });
+    expect(entries[entries.length - 1]!.data?.trace_id).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+
+    const sentinelCtx = createMockContext();
+    (sentinelCtx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
+      token: {
+        traceCtx: {
+          traceId: UNTRACEABLE,
+          spanId: '00f067aa0ba902b7',
+          traceFlags: 0,
+        },
+      },
+    };
+    const sentinelEntries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
+      await mw(sentinelCtx, async () => {
+        sentinelCtx.status = 200;
+      });
+    });
+    expect(sentinelEntries[sentinelEntries.length - 1]!.data?.trace_id).not.toBe(UNTRACEABLE);
   });
 });
