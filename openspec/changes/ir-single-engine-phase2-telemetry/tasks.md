@@ -66,12 +66,13 @@
 
 ## 6. Honest Performance & Allocation Verification + Independent Final Review
 
-- [ ] 6.1 Run fast parity + dev-check + telemetry allocation comparison + bounded local X-Ray check (honest tiering, zero invented claims):
+- [x] 6.1 Run fast parity + dev-check + telemetry allocation comparison + bounded local X-Ray check (honest tiering, zero invented claims):
   - Parity: `node apps/benchmark/scripts/validate-parity.js` and `node apps/benchmark/scripts/validate-parity.js raw-bun nextrush-bun`.
   - Guardrails: `pnpm bench:dev:node && pnpm bench:dev:bun`.
   - Telemetry-ON allocation probe (`off`, `ratio: 0.01`, `ratio: 1.0`) comparing `origin/main` (`f066f4b3`) vs Phase 2 on Node & Bun (empirically measuring the `-1 WeakMap / -1 object` unsampled reduction).
   - Telemetry-OFF bounded local dev X-Ray (`node apps/benchmark/scripts/xray.mjs --rt <node|bun> --server <relpath> --passes 1,2 --warmup 5s --duration 10s --diag-duration 6s --json`, automatic pinning, `70%` saturation check, `0` errors), reported honestly as **`SMOKE_ONLY`**. If any cell regresses beyond measured A/A spread, escalate that cell to `node apps/benchmark/scripts/perf-loop.mjs init/evaluate --entry serve-nextrush --pairs 5` or `30s` `VERDICT_ELIGIBLE` X-Ray. Label Deno & `workerd` throughput `UNMEASURED`.
   - **Completion evidence:** Recorded exact commands, runtime versions, wall-clock, saturation (`0` runs `>= 70%`), `0` errors, and measured allocation/throughput deltas.
+  - Observed (HEAD `dc242b09`): parity Node+Bun OK; `bench:dev:node` PASS 24/0; `bench:dev:bun` PASS 28/0 after one noisy inproc.post re-run; Node alloc median B/op off/0.01/1.0 = 2730.5/3318.4/3747.9 vs baseline `f066f4b3` 2726.9/3180.7/4274.6 (ratio:1 overhead improved; ratio:0.01 overhead +~134 B/op — no verified `-1 WeakMap` win after always-attach carrier); Bun alloc HEAD 171.0/216.3/246.7 vs baseline 170.4/220.5/366.9; Node xray SMOKE_ONLY saturatedTools=[] errors=0; Bun 10s SMOKE_ONLY saturated oha 71.1% → escalated 30s VERDICT_ELIGIBLE saturatedTools=[] errors=0; Deno/workerd throughput UNMEASURED.
 
 - [ ] 6.2 Perform final exact-`HEAD` independent verification and clean handoff without pushing upstream:
   - Inspect full `git diff origin/main..HEAD` verifying: zero non-mandatory `//` comments added in owned code, zero workflow/ticket IDs (`Phase`, `Commit`, `Wave`, `P2-T*`, `CO-*`) in any new/touched test names, zero leaked internal IDs, `openspec/config.yaml` untouched, and exact net LOC count verified.

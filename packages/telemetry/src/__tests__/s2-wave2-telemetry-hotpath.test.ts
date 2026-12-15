@@ -160,7 +160,6 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
     try {
       await pending;
     } catch {
-      // aborted fetch may reject
     }
 
     expect(spans.length).toBeGreaterThanOrEqual(1);
