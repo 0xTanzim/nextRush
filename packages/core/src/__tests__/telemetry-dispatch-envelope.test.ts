@@ -1,4 +1,8 @@
 import {
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
   RESOLVED_PROMISE,
   RouteCaps,
   StageKind,
@@ -18,6 +22,7 @@ import { createMockContext } from './_shared/create-mock-context';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
+const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 
 interface DoubleRouteSpec {
   id: number;
@@ -343,6 +348,252 @@ describe('compiled dispatch keeps RESOLVED_PROMISE identity under telemetry', ()
     expect(result).toBe(RESOLVED_PROMISE);
     expect(observer.starts).toBe(1);
     expect(observer.ends).toBe(1);
+    await app.close();
+  });
+});
+
+describe('telemetry envelope carrier lifecycle', () => {
+  it('finalizes with 499 when RAW_SIGNAL_KEY aborts before settlement', async () => {
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/abort',
+        staticKey: '/abort',
+        handler: async (ctx) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 30));
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted });
+      },
+    });
+    await app.ready();
+
+    const ac = new AbortController();
+    const ctx = createMockContext({ method: 'GET', path: '/abort', url: '/abort' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = ac.signal;
+    const pending = app.compile().dispatch?.(ctx);
+    ac.abort();
+    await pending;
+    expect(ends.some((e) => e.status === 499 && e.aborted)).toBe(true);
+    await app.close();
+  });
+
+  it('finalizes with 499 from RAW_CLOSE_TARGET_KEY close and detaches the listener', async () => {
+    const ends: number[] = [];
+    const listeners = new Map<string, Set<() => void>>();
+    const closeTarget = {
+      once(event: 'close', fn: () => void) {
+        const set = listeners.get(event) ?? new Set();
+        set.add(fn);
+        listeners.set(event, set);
+      },
+      off(event: 'close', fn: () => void) {
+        listeners.get(event)?.delete(fn);
+      },
+    };
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/close',
+        staticKey: '/close',
+        handler: async (ctx) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 40));
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/close', url: '/close', signal: undefined });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = closeTarget;
+    const pending = app.compile().dispatch?.(ctx);
+    for (const fn of listeners.get('close') ?? []) fn();
+    await pending;
+    expect(ends).toContain(499);
+    expect(listeners.get('close')?.size ?? 0).toBe(0);
+    await app.close();
+  });
+
+  it('skips auto-finalize after claimOwnership until the owner settles the carrier', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/owned',
+        staticKey: '/owned',
+        handler: (ctx) => {
+          const carrier = (ctx as unknown as Record<symbol, { claimOwnership?: () => void }>)[
+            TELEMETRY_CARRIER_KEY
+          ];
+          carrier?.claimOwnership?.();
+          ctx.status = 201;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/owned', url: '/owned' });
+    await app.compile().dispatch?.(ctx);
+    expect(ends).toEqual([]);
+    app.finalizeTelemetry(ctx, 201);
+    expect(ends).toEqual([]);
+    const carrier = (ctx as unknown as Record<symbol, { finalize?: (a: boolean, e?: unknown, s?: number) => void }>)[
+      TELEMETRY_CARRIER_KEY
+    ];
+    carrier?.finalize?.(false, undefined, 201);
+    expect(ends).toEqual([201]);
+    carrier?.finalize?.(false, undefined, 500);
+    expect(ends).toEqual([201]);
+    await app.close();
+  });
+
+  it('keeps unsampled carriers off TELEMETRY_CARRIER_KEY and still finalizes once', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/quiet',
+        staticKey: '/quiet',
+        handler: (ctx) => {
+          expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeUndefined();
+          ctx.status = 204;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    const mw = Object.assign(
+      ((_ctx: Context, next?: () => Promise<void>) => (next ? next() : RESOLVED_PROMISE)) as Middleware,
+      {
+        [TELEMETRY_IR_PASS_KEY]: () => ({
+          apply: (ir: unknown) => ({ ir, routeCount: 1, tracedRouteCount: 1 }),
+          envelopeHooks: {
+            isSampled: () => false,
+          },
+        }),
+      }
+    );
+    app.use(mw);
+    app.setTelemetryObserver({
+      onRequestStart: () => ({
+        traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) },
+      }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/quiet'));
+    expect(res.status).toBe(204);
+    expect(ends).toEqual([204]);
+    await app.close();
+  });
+
+  it('reads nr.caughtError for handled 5xx when finalizeTelemetry is called without error', async () => {
+    const seen: unknown[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/caught',
+        staticKey: '/caught',
+        handler: (ctx) => {
+          const err = Object.assign(new Error('db down'), { code: 'UPSTREAM' });
+          (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
+          ctx.status = 500;
+          ctx.body = { error: true };
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, _status, _req, _res, _aborted, error) {
+        seen.push(error);
+      },
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/caught'));
+    expect(res.status).toBe(500);
+    expect(seen[0]).toMatchObject({ code: 'UPSTREAM' });
+    await app.close();
+  });
+
+  it('honors INGRESS_TIME_KEY and RAW_ABORTED_KEY on sync sampled completion', async () => {
+    const starts: number[] = [];
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/ingress',
+        staticKey: '/ingress',
+        handler: (ctx) => {
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart(_ctx, startNs) {
+        starts.push(startNs);
+        return { traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } };
+      },
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/ingress', url: '/ingress', runtime: 'edge' as never });
+    (ctx as unknown as Record<symbol, unknown>)[INGRESS_TIME_KEY] = 12.5;
+    (ctx as unknown as Record<symbol, unknown>)[RAW_ABORTED_KEY] = true;
+    await app.compile().dispatch?.(ctx);
+    expect(starts[0]).toBe(12_500_000);
+    expect(ends.some((e) => e.aborted && e.status === 499)).toBe(true);
+    await app.close();
+  });
+
+  it('passes through when the observer is missing onRequestEnd', async () => {
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/noop',
+        staticKey: '/noop',
+        handler: (ctx) => {
+          ctx.status = 204;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+    } as TelemetryObserver);
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/noop'));
+    expect(res.status).toBe(204);
     await app.close();
   });
 });
