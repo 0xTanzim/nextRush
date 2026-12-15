@@ -322,4 +322,66 @@ describe('compiled route telemetry parity', () => {
     tel.observer.onRequestEnd(tokenB, 200, 0, 0, false);
     void tokenB;
   });
+
+  it('keeps the next request trace isolated when a timed-out handler completes late through app.fetch', async () => {
+    const spans: SpanExportRecord[] = [];
+    const ends: number[] = [];
+    const tel = createTelemetry({
+      serviceName: 'token-pool-boundary',
+      sampling: { ratio: 1 },
+      childStageSpans: 'all',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+    });
+    const baseEnd = tel.observer.onRequestEnd.bind(tel.observer);
+    tel.observer.onRequestEnd = (token, status, reqBytes, resBytes, aborted, error) => {
+      ends.push(status);
+      return baseEnd(token, status, reqBytes, resBytes, aborted, error);
+    };
+    let releaseSlow: () => void = () => undefined;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let releaseFast: () => void = () => undefined;
+    const fastGate = new Promise<void>((resolve) => {
+      releaseFast = resolve;
+    });
+    let markFastEntered: () => void = () => undefined;
+    const fastEntered = new Promise<void>((resolve) => {
+      markFastEntered = resolve;
+    });
+    const app = createApp({
+      router: createRouter(),
+      telemetry: tel,
+      fetch: { timeout: 300 },
+    });
+    app.get('/slow', async (ctx) => {
+      await slowGate;
+      ctx.json({ slow: true });
+    });
+    app.get('/fast', async (ctx) => {
+      markFastEntered();
+      await fastGate;
+      ctx.json({ fast: true });
+    });
+    await app.ready();
+
+    const timedOut = await app.fetch(new Request('http://localhost/slow'));
+    expect(timedOut.status).toBe(504);
+    const pendingFast = app.fetch(new Request('http://localhost/fast'));
+    await fastEntered;
+
+    releaseSlow();
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    releaseFast();
+    const fast = await pendingFast;
+    expect(fast.status).toBe(200);
+    const fastHandlerSpans = spans.filter((s) => s.name === 'handler:/fast');
+    expect(fastHandlerSpans).toHaveLength(1);
+    const fastTraceId = fastHandlerSpans[0]!.traceId;
+
+    expect(ends).toEqual([504, 200]);
+    expect(spans.filter((s) => s.name === 'handler:/slow')).toHaveLength(0);
+    expect(spans.filter((s) => s.traceId === fastTraceId && s.name === 'handler:/slow')).toHaveLength(0);
+    await app.close();
+  });
 });
