@@ -114,7 +114,10 @@ const realBunDriver: ConformanceDriver = {
         await bare.stop(true);
       }
     }
-    const server = await serve(app, { port: 0 });
+    const server = await serve(
+      app,
+      init?.timeout !== undefined ? { port: 0, timeout: init.timeout } : { port: 0 }
+    );
     try {
       if (init?.verbatimTarget === true) return await verbatimFetch(server.port, init);
       const res = await rawFetch(server.port, init);
@@ -200,7 +203,7 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
     // eslint-disable-next-line no-console -- this runner's report IS the output
     console.log(scenarioReport());
     const records = scenarioRecords();
-    expect(records.length).toBe(87);
+    expect(records.length).toBe(89);
     expect(records.every((r) => r.satisfied)).toBe(true);
     expect(records.every((r) => r.transport === 'socket')).toBe(true);
   });

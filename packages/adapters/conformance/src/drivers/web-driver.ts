@@ -109,7 +109,12 @@ function createWebDriver(
       // but ready() is idempotent). Skipped for a `beforeBoot` dispatch, where
       // the handler being built is the thing under test.
       if (init?.beforeBoot !== true) await app.ready();
-      const response = await invoke(app, buildRequest(init), {}, init?.directIp ?? '');
+      const response = await invoke(
+        app,
+        buildRequest(init),
+        init?.timeout !== undefined ? { timeout: init.timeout } : {},
+        init?.directIp ?? ''
+      );
       return toResult(response);
     },
 

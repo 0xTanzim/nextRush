@@ -845,6 +845,64 @@ export function defineResponseConformance(
     expect(json<{ status: number }>(res).status).toBe(500);
   });
 
+  registerScenario(
+    driver,
+    '#12 mounted route async throw restores ctx.path before setErrorHandler observes it',
+    {},
+    async () => {
+      const res = await driver.dispatch(
+        (app) => {
+          const sub = createRouter();
+          sub.get('/orders/:id', async (ctx) => {
+            await Promise.resolve();
+            throw new Error(`boom:${ctx.path}`);
+          });
+          app.setErrorHandler((err, ctx) => {
+            ctx.json({ observedPath: ctx.path, err: err.message }, 500);
+          });
+          app.route('/api/v1', sub);
+        },
+        { path: '/api/v1/orders/99' }
+      );
+
+      expect(res.status).toBe(500);
+      expect(json<{ observedPath: string; err: string }>(res)).toEqual({
+        observedPath: '/api/v1/orders/99',
+        err: 'boom:/orders/99',
+      });
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#12 hung async setErrorHandler settles with 504 when handlerTimeout504 is enabled',
+    {},
+    async () => {
+      let lateWriteAttempted = false;
+      const res = await driver.dispatch(
+        (app) => {
+          app.setErrorHandler(async (_err, ctx) => {
+            await new Promise<void>((resolve) => setTimeout(resolve, 120));
+            lateWriteAttempted = true;
+            ctx.json({ late: true }, 418);
+          });
+          app.use(async () => {
+            await Promise.resolve();
+            throw new Error('trigger hung error handler');
+          });
+        },
+        { timeout: 25 }
+      );
+
+      if (driver.handlerTimeout504) {
+        expect(res.status).toBe(504);
+        expect(lateWriteAttempted).toBe(false);
+      } else {
+        expect(res.status).toBe(418);
+      }
+    }
+  );
+
   registerScenario(driver, '#12 an error status that nothing wrote is answered with the framework body', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => {

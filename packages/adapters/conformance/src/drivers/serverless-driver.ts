@@ -80,7 +80,10 @@ export const serverlessDriver: ConformanceDriver = {
     // Idempotent when the caller already booted; skipped for a `beforeBoot`
     // dispatch, where the handler must boot the application itself.
     if (init?.beforeBoot !== true) await app.ready();
-    const handler = createLambdaHandler(app);
+    const handler = createLambdaHandler(
+      app,
+      init?.timeout !== undefined ? { timeout: init.timeout } : undefined
+    );
     const result = await handler(toEvent(init));
     return toResult(result);
   },

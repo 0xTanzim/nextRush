@@ -448,3 +448,17 @@ test('ctx.headers shape, duplicate folding, set-cookie 0/1/2 parity, Object.free
   assert.equal(body2.frozen, true);
   assert.equal(body2.ownSymbolCount, 0);
 });
+
+test('mounted route async throw restores ctx.path before setErrorHandler observes it on real workerd', async () => {
+  const res = await (await getMf()).dispatchFetch('http://localhost/api/v1/orders/99');
+  assert.equal(res.status, 500);
+  assert.deepEqual(await res.json(), {
+    observedPath: '/api/v1/orders/99',
+    err: 'mounted-boom:/orders/99',
+  });
+});
+
+test('hung async setErrorHandler respects handler timeout 504 on real workerd', async () => {
+  const res = await (await getMf()).dispatchFetch('http://localhost/hung-error-handler');
+  assert.equal(res.status, 504);
+});

@@ -130,7 +130,10 @@ export const nodeDriver: ConformanceDriver = {
     if (init?.beforeBoot === true) {
       return toResult(await dispatchThroughBareHandler(app, init));
     }
-    const server = await serve(app, { port: 0 });
+    const server = await serve(
+      app,
+      init?.timeout !== undefined ? { port: 0, timeout: init.timeout } : { port: 0 }
+    );
     try {
       return toResult(await rawRequest(server.port, init));
     } finally {

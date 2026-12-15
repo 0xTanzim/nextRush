@@ -230,6 +230,7 @@ const NODE_RES_KIND_MASK = 3 << 5;
 const NODE_RES_BODY_CONSUMED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
 const NODE_RES_SETTLE_DONE = 1 << 11;
+const NODE_RES_ERROR_SETTLING = 1 << 12;
 const NODE_RES_HAS_TELEMETRY = 1 << 14;
 
 const JSON_CONTENT_TYPE = 'application/json';
@@ -1077,6 +1078,13 @@ export class NodeContext implements AdapterContext {
   /** @internal */
   get _resSettleDone(): boolean {
     return (this._resFlags & NODE_RES_SETTLE_DONE) !== 0;
+  }
+
+  /** @internal */
+  _beginNodeErrorSettle(): boolean {
+    if ((this._resFlags & (NODE_RES_SETTLE_DONE | NODE_RES_ERROR_SETTLING)) !== 0) return false;
+    this._resFlags |= NODE_RES_ERROR_SETTLING;
+    return true;
   }
 
   /** @internal */

@@ -184,8 +184,11 @@ const realDenoDriver: ConformanceDriver = {
         await server.shutdown();
       }
     }
-    return await withServer(app, {}, async (server) => {
-      if (init?.verbatimTarget === true) return await verbatimFetch(server.port, init);
+    return await withServer(
+      app,
+      init?.timeout !== undefined ? { timeout: init.timeout } : {},
+      async (server) => {
+        if (init?.verbatimTarget === true) return await verbatimFetch(server.port, init);
       const response = await rawFetch(server.port, init);
       return await toResult(response);
     });
@@ -270,7 +273,7 @@ defineConformanceSuite(realDenoDriver);
 Deno.test('proof levels', () => {
   console.log(scenarioReport());
   const records = scenarioRecords();
-  expect(records.length).toBe(87);
+  expect(records.length).toBe(89);
   expect(records.every((r) => r.satisfied)).toBe(true);
   expect(records.every((r) => r.transport === 'socket')).toBe(true);
 });

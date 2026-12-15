@@ -579,4 +579,72 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
 
     expect(outcome).toEqual({ kind: 'response', status: 504 });
   });
+
+  it('restores stripped mountPrefix ctx.path before onError observes an async mounted slot rejection', async () => {
+    let seenInsideRoute: string | undefined;
+    let seenInOnError: string | undefined;
+    const mountedRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/api/v1/orders/:id',
+      mountPrefix: '/api/v1',
+      handler: (async (ctx: Context) => {
+        seenInsideRoute = ctx.path;
+        await Promise.resolve();
+        throw new Error(`boom:${ctx.path}`);
+      }) as never,
+    });
+
+    const slotExec = async (ctx: Context): Promise<void> => {
+      const outer = ctx.path;
+      (ctx as { path: string }).path = outer.slice('/api/v1'.length) || '/';
+      try {
+        await mountedRoute.handler(ctx, async () => undefined);
+      } finally {
+        (ctx as { path: string }).path = outer;
+      }
+    };
+
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [mountedRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'mount-async-throw',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, { route: mountedRoute, exec: slotExec }],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: async (err, ctx) => {
+        seenInOnError = ctx.path;
+        return new Response(JSON.stringify({ observedPath: ctx.path, err: (err as Error).message }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    const handler = table?.['/api/v1/orders/:id']?.['GET'];
+    expect(handler).toBeDefined();
+    const res = await handler!(new Request('http://localhost/api/v1/orders/99'));
+    expect(res.status).toBe(500);
+    expect(seenInsideRoute).toBe('/orders/99');
+    expect(seenInOnError).toBe('/api/v1/orders/99');
+    expect(await res.json()).toEqual({
+      observedPath: '/api/v1/orders/99',
+      err: 'boom:/orders/99',
+    });
+  });
 });
