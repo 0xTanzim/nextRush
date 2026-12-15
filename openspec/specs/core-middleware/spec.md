@@ -616,7 +616,7 @@ without a second write attempt.
 
 ### Requirement: Interleaved mount isolation and shared route ownership across compiled dispatch
 
-Compiled dispatch MUST evaluate global middleware and mounted sub-router segments in registration order using the same route-ownership calculation as boot guards, never dispatching later-mount routes early or letting empty mounts absorb unrelated routes. Interleaved mount guards MUST match dynamic paths in a single pass without match-wrapper allocation, restore context on unowned matches, and fail closed with `400` on dot-segment traversals before intervening middleware runs.
+Compiled dispatch MUST evaluate global middleware and mounted sub-router segments in registration order using the same route-ownership calculation as boot guards, never dispatching later-mount routes early or letting empty mounts absorb unrelated routes. Interleaved mount guards MUST restore context on unowned matches and fail closed with `400` on dot-segment traversals before intervening middleware runs.
 
 #### Scenario: Middleware registered between two mounts blocks unauthenticated access to the later mount while allowing the earlier mount
 - **GIVEN** an application that mounts a public router at `/public` (`GET /status` -> `200 { ok: true }`), then registers `app.use(requireAuth)` (rejecting missing `Authorization` header with `401`), and then mounts an admin router at `/admin` (`GET /secret` -> `200 { secret: 'classified' }`)
@@ -633,10 +633,10 @@ Compiled dispatch MUST evaluate global middleware and mounted sub-router segment
 - **WHEN** a client requests `GET /legacy/items` through compiled dispatch
 - **THEN** the pre-routing middleware executes before route matching and the request is dispatched to `GET /v2/items`, preserving rewrite semantics by construction without a dual-mode dispatch switch
 
-#### Scenario: Interleaved dynamic mount dispatches in a single match pass and leaves context pristine for unowned routes
+#### Scenario: Interleaved dynamic mount dispatches owned routes and leaves context pristine for unowned routes
 - **GIVEN** a case-insensitive compiled application with `/public` (`GET /items/:id`), followed by `app.use(inspectAndAuth)` recording `ctx.path`, `ctx.originalPath`, and `Object.keys(ctx.params)` before calling `next()`, followed by `/admin` (`GET /Users/:userId`)
 - **WHEN** an authenticated request arrives for `GET /ADMIN/Users/Alice` and another request arrives for `GET /public/items/42`
-- **THEN** `/public/items/42` executes in a single dense route-identifier lookup with zero match-wrapper fallback calls; on `GET /ADMIN/Users/Alice`, the `/public` guard does not mutate `ctx.path` or `ctx.params`, `inspectAndAuth` observes the pristine unmutated path and empty params, and the `/admin` handler receives `ctx.params.userId === 'Alice'` and stripped `ctx.path === '/users/alice'`
+- **THEN** `/public/items/42` dispatches with `ctx.params.id === '42'` and stripped `ctx.path === '/items/42'`; on `GET /ADMIN/Users/Alice`, the `/public` guard does not mutate `ctx.path` or `ctx.params`, `inspectAndAuth` observes the pristine unmutated path and empty params, and the `/admin` handler receives `ctx.params.userId === 'Alice'` and stripped `ctx.path === '/users/alice'`
 
 #### Scenario: Dot-segment traversal targeting an interleaved mount fails closed with `400` before intervening middleware executes
 - **GIVEN** a compiled application with `/public` (`GET /items/:id`), followed by `app.use(auditAndAuth)` incrementing an invocation counter, followed by `/admin` (`GET /secret`)

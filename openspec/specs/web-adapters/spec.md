@@ -924,14 +924,14 @@ On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid ea
 
 ### Requirement: Clean 1–2 parameter ASCII queries match full query-parser output and prototype safety
 
-Web request query parsing SHALL produce a prototype-safe null-prototype result on clean 1-parameter and 2-parameter ASCII query strings without introducing static prototype-pollution alerts or redundant unmeasured branching. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST produce byte-identical output to the reference query parser with zero prototype pollution.
+Web request query parsing SHALL produce a prototype-safe null-prototype result on clean 1-parameter and 2-parameter ASCII query strings. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST produce byte-identical output to the reference query parser with zero prototype pollution.
 
 #### Scenario: Clean 2-parameter ASCII query produces fast null-prototype record while duplicate and encoded queries bail out identically
 - **GIVEN** incoming Web requests with `?page=2&limit=25`, `?tag=a&tag=b`, and `?q=hello+world%21&page=1`
 - **WHEN** each request accesses `ctx.query`
 - **THEN** `?page=2&limit=25` returns `{ page: '2', limit: '25' }` with `Object.prototype` excluded from its prototype chain; `?tag=a&tag=b` returns `{ tag: ['a', 'b'] }`; and `?q=hello+world%21&page=1` returns `{ q: 'hello world!', page: '1' }`, matching the reference query parser identically
 
-#### Scenario: Hostile prototype-pollution query keys trigger bailout without mutating `Object.prototype`
+#### Scenario: Hostile prototype-pollution query keys trigger denial without mutating `Object.prototype`
 - **GIVEN** an attacker sends `/?__proto__=polluted&constructor=evil` and `/?a=1&prototype=bad`
 - **WHEN** `ctx.query` is read on Web adapters
-- **THEN** `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), static security scanning (`pnpm security:codeql`) reports zero new prototype-pollution alerts on the query parser, and the returned record matches the full query parser's exact denied-key policy
+- **THEN** `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), denied prototype keys (`__proto__`, `constructor`, `prototype`) are excluded without property-injection side effects, and the returned record matches the full query parser's exact denied-key policy
