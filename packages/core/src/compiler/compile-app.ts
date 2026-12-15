@@ -18,14 +18,17 @@ import {
   type MountOwnershipAssignment,
 } from '../application-boot';
 import {
+  compileApplicationCallback,
   handleApplicationError,
   SKIP_ON_BODYLESS,
   type ApplicationPipelineState,
 } from '../application-pipeline';
+import { rejectSyncError } from '../middleware-fastpaths';
 import {
   buildCompiledDispatchPlan,
   guardOwnsRoute,
   isBodylessMethod,
+  resetRouteMiss404,
   type CompiledRouteBuildEntry,
   type GlobalStackModel,
   type MountSegmentPlan,
@@ -146,8 +149,7 @@ export function compileApp(
 ): CompiledApp {
   const warnDoubleResponse = !app.isProduction;
   const hasTelemetry = app._telemetryObserver !== undefined;
-  const runnerManagedErrors =
-    options?.runnerManagedErrors ?? app._runnerManagedErrors === true;
+  const runnerManagedErrors = options?.runnerManagedErrors === true;
   const rawRoutes = app.router?.compileRoutes?.() ?? [];
   const stackModel = buildGlobalStackModel(
     app.middlewareStack,
@@ -207,7 +209,14 @@ export function compileApp(
     const activePreStages = isBodyless
       ? routePreStages.filter((s) => s.skipOnBodyless !== true)
       : routePreStages;
-    const fullSlotExec = compileSlotWithPrefix(activePreStages, baseSlotExec, warnDoubleResponse);
+    const guardedBaseExec =
+      activePreStages.length > 0
+        ? (ctx: Context): Promise<void> => {
+            resetRouteMiss404(ctx);
+            return baseSlotExec(ctx);
+          }
+        : baseSlotExec;
+    const fullSlotExec = compileSlotWithPrefix(activePreStages, guardedBaseExec, warnDoubleResponse);
     const directHandlerOnly =
       base.stages.length === 1 &&
       base.stages[0]!.kind === StageKind.HANDLER &&
@@ -233,7 +242,6 @@ export function compileApp(
     (compiledRoutes.length > 0 ? createStructuralMatcher(compiledRoutes, routerOpts) : null);
   const fallbackStages = stackModel.fallbackStages;
   const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
-  const execute = app.compileRunnerCallback();
 
   const rawIr: CompiledAppIR = {
     routes: compiledRoutes,
@@ -266,17 +274,27 @@ export function compileApp(
     matcher,
     stackModel,
     warnDoubleResponse,
-    runnerManagedErrors,
     caseSensitive: ir.caseSensitive,
     attachError,
   });
 
-  const dispatch =
-    matcher === null && app.router !== undefined
-      ? runnerManagedErrors
-        ? execute
-        : (ctx: Context): Promise<void> => attachError(execute(ctx), ctx)
-      : dispatchPlan.dispatch;
+  let execute: (ctx: Context) => Promise<void>;
+  let dispatch: (ctx: Context) => Promise<void>;
+  if (matcher === null && app.router !== undefined) {
+    const legacyRaw = compileApplicationCallback(
+      app.middlewareStack as Middleware[],
+      app._rootRoutesMiddleware,
+      app,
+      true
+    );
+    execute = legacyRaw;
+    dispatch = runnerManagedErrors
+      ? legacyRaw
+      : (ctx: Context): Promise<void> => attachError(legacyRaw(ctx), ctx);
+  } else {
+    execute = dispatchPlan.dispatchRaw;
+    dispatch = runnerManagedErrors ? dispatchPlan.dispatchRaw : dispatchPlan.dispatchTracked;
+  }
 
   return {
     ir,
@@ -288,14 +306,31 @@ export function compileApp(
     dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {
+      resetRouteMiss404(ctx);
       const exec =
         (route.id >= 2
           ? routeExecutors.get(route.id)
           : overflowExecutors.get(`${route.method}\0${route.pattern}`)) ?? fallbackExec;
-      return runnerManagedErrors ? exec(ctx) : attachError(exec(ctx), ctx);
+      try {
+        const pending = exec(ctx);
+        return runnerManagedErrors || pending === RESOLVED_PROMISE
+          ? pending
+          : attachError(pending, ctx);
+      } catch (err: unknown) {
+        const rejected = rejectSyncError(err);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
+      }
     },
     executeFallback(ctx: Context): Promise<void> {
-      return runnerManagedErrors ? fallbackExec(ctx) : attachError(fallbackExec(ctx), ctx);
+      try {
+        const pending = fallbackExec(ctx);
+        return runnerManagedErrors || pending === RESOLVED_PROMISE
+          ? pending
+          : attachError(pending, ctx);
+      } catch (err: unknown) {
+        const rejected = rejectSyncError(err);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
+      }
     },
     handleError(error: unknown, ctx: Context): Promise<void> {
       return handleApplicationError(app, error, ctx);

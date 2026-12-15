@@ -694,9 +694,33 @@ describe('inline contract on the real fetch path — real-world cases', () => {
       };
       await run(0);
     };
+    const buildRoutes = (): CompiledRouteIR[] =>
+      list.map((r, idx) => {
+        const fns = r.entries.filter((e) => typeof e === 'function');
+        const stages = fns.map((fn, si) => ({
+          kind: si === fns.length - 1 ? StageKind.HANDLER : StageKind.ONION,
+          name: fn.name || 'stage',
+          fn,
+        }));
+        const segments = r.path.split('/').filter((s) => s.length > 0);
+        return {
+          id: idx + 2,
+          method: r.method as CompiledRouteIR['method'],
+          pattern: r.path,
+          staticSegments: segments,
+          params: [],
+          isWildcard: false,
+          allowHeader: r.method,
+          caps: 0 as CompiledRouteIR['caps'],
+          executionTier: 'tier1-onion',
+          stages,
+          handler: fns[fns.length - 1]!,
+          autoHead: false,
+        };
+      });
     const stub: Record<string, unknown> = {
-      compileRoutes: () => [],
-      compileMatcher: () => segmentMatcher([]),
+      compileRoutes: () => buildRoutes(),
+      compileMatcher: (compiled: readonly CompiledRouteIR[]) => segmentMatcher([...compiled]),
       routes: () => dispatchMw,
       seal: () => stub,
       mount: () => stub,
@@ -1180,7 +1204,7 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
   function bakingStubMain() {
     const routes: CompiledRouteIR[] = [];
     const dispatchMw: Middleware = (ctx, next) => {
-      const m = /^\/(?:api|pre)\/(a-only|b-only)$/.exec(ctx.path);
+      const m = /^\/(?:(?:api|pre)\/)?(a-only|b-only)$/.exec(ctx.path);
       if (m !== null) {
         ctx.json({ from: m[1], auth: (ctx.state as { auth?: boolean }).auth === true });
         return Promise.resolve();

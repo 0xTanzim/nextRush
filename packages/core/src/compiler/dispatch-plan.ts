@@ -80,14 +80,26 @@ interface CompiledDispatchPlanInput {
   readonly matcher: CompiledMatcher | null;
   readonly stackModel: GlobalStackModel;
   readonly warnDoubleResponse: boolean;
-  readonly runnerManagedErrors: boolean;
   readonly caseSensitive?: boolean;
   readonly attachError: (pending: Promise<void>, ctx: Context) => Promise<void>;
 }
 
 export interface CompiledDispatchPlan {
   readonly slotsById: readonly (CompiledSlot | undefined)[];
-  readonly dispatch: (ctx: Context) => Promise<void>;
+  readonly dispatchRaw: (ctx: Context) => Promise<void>;
+  readonly dispatchTracked: (ctx: Context) => Promise<void>;
+}
+
+export function resetRouteMiss404(ctx: Context): void {
+  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
+    ctx.status = 200;
+    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
+  }
+}
+
+function execMatchedSlot(ctx: Context, slot: CompiledSlot): Promise<void> {
+  resetRouteMiss404(ctx);
+  return slot.exec(ctx);
 }
 
 export function guardOwnsRoute(
@@ -141,7 +153,6 @@ export function buildCompiledDispatchPlan(
     matcher,
     stackModel,
     warnDoubleResponse,
-    runnerManagedErrors,
     caseSensitive = false,
     attachError,
   } = input;
@@ -228,18 +239,6 @@ export function buildCompiledDispatchPlan(
       methodMap.set(key, slot);
     }
   });
-
-  const executeTracked = (fn: (ctx: Context) => Promise<void>, ctx: Context): Promise<void> => {
-    try {
-      const pending = fn(ctx);
-      return runnerManagedErrors || pending === RESOLVED_PROMISE
-        ? pending
-        : attachError(pending, ctx);
-    } catch (err: unknown) {
-      const rejected = rejectSyncError(err);
-      return runnerManagedErrors ? rejected : attachError(rejected, ctx);
-    }
-  };
 
   const resolveStaticSlot = (method: HttpMethod, path: string): CompiledSlot | undefined => {
     const len = path.length;
@@ -354,7 +353,7 @@ export function buildCompiledDispatchPlan(
         return markDotSegmentReject(ctx);
       }
       if (slot !== undefined) {
-        return slot.exec(ctx);
+        return execMatchedSlot(ctx, slot);
       }
       return dispatchMiss(ctx);
     };
@@ -404,7 +403,7 @@ export function buildCompiledDispatchPlan(
                 (ctx as { originalPath: string }).originalPath = path;
               }
               ctx.params = EMPTY_PARAMS;
-              return staticSlot.exec(ctx);
+              return execMatchedSlot(ctx, staticSlot);
             }
             return next !== undefined ? next() : RESOLVED_PROMISE;
           }
@@ -424,7 +423,7 @@ export function buildCompiledDispatchPlan(
             (ctx as { params: Record<string, string> }).params = res.hit.params;
             const resolved = resolveOverflowOrDenseSlot(res.hit.route);
             if (resolved !== undefined) {
-              return resolved.exec(ctx);
+              return execMatchedSlot(ctx, resolved);
             }
           }
         } else {
@@ -438,7 +437,7 @@ export function buildCompiledDispatchPlan(
           if (id >= 2) {
             const resolved = baseSlotsById[id];
             if (resolved !== undefined && guardOwnsRoute(assignment, resolved.route)) {
-              return resolved.exec(ctx);
+              return execMatchedSlot(ctx, resolved);
             }
           } else if (id === -3) {
             const hit = matcher.match(method, path);
@@ -446,7 +445,7 @@ export function buildCompiledDispatchPlan(
               const resolved = resolveOverflowOrDenseSlot(hit.route);
               if (resolved !== undefined) {
                 (ctx as { params: Record<string, string> }).params = hit.params;
-                return resolved.exec(ctx);
+                return execMatchedSlot(ctx, resolved);
               }
             }
           }
@@ -494,10 +493,22 @@ export function buildCompiledDispatchPlan(
       isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : fullDispatch(ctx);
   }
 
+  const dispatchRaw = (ctx: Context): Promise<void> => {
+    try {
+      return rawDispatch(ctx);
+    } catch (err: unknown) {
+      return rejectSyncError(err);
+    }
+  };
+
+  const dispatchTracked = (ctx: Context): Promise<void> => {
+    const pending = dispatchRaw(ctx);
+    return pending === RESOLVED_PROMISE ? pending : attachError(pending, ctx);
+  };
+
   return {
     slotsById,
-    dispatch(ctx: Context): Promise<void> {
-      return executeTracked(rawDispatch, ctx);
-    },
+    dispatchRaw,
+    dispatchTracked,
   };
 }

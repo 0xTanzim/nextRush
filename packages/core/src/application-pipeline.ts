@@ -116,9 +116,10 @@ function compileSingleStack(
   stack: Middleware[],
   root: Middleware | undefined,
   warnDoubleResponse: boolean,
-  state: ApplicationPipelineState
+  state: ApplicationPipelineState,
+  runnerManagedOverride?: boolean
 ): (ctx: Context) => Promise<void> {
-  const runnerManaged = state._runnerManagedErrors === true;
+  const runnerManaged = runnerManagedOverride ?? state._runnerManagedErrors === true;
   if (root !== undefined && stack.length === 1 && stack[0] === root && isDirectRouterMiddleware(root)) {
     return (ctx: Context): Promise<void> => {
       try {
@@ -151,7 +152,8 @@ function compileSingleStack(
 export function compileApplicationCallback(
   middlewareStack: Middleware[],
   rootRoutesMiddleware: Middleware | undefined,
-  state: ApplicationPipelineState
+  state: ApplicationPipelineState,
+  runnerManagedOverride?: boolean
 ): (ctx: Context) => Promise<void> {
   if (state._telemetryObserver !== undefined && state._telemetryCompiler !== undefined) {
     return state._telemetryCompiler(
@@ -178,7 +180,8 @@ export function compileApplicationCallback(
     middlewareStack,
     rootRoutesMiddleware,
     warnDoubleResponse,
-    state
+    state,
+    runnerManagedOverride
   );
   if (bodylessStack.length === middlewareStack.length) {
     return fullRunner;
@@ -188,7 +191,8 @@ export function compileApplicationCallback(
     bodylessStack,
     rootRoutesMiddleware,
     warnDoubleResponse,
-    state
+    state,
+    runnerManagedOverride
   );
   return (ctx: Context): Promise<void> => {
     const m = ctx.method;

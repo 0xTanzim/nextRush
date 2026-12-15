@@ -174,6 +174,7 @@ export class Application {
       err.code = 'TELEMETRY_ALREADY_SEALED';
       throw err;
     }
+    this._compiledApp = undefined;
     this._telemetryObserver = observer;
     const obsSym = observer as unknown as Partial<Record<symbol, unknown>>;
     const compiler = obsSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
@@ -558,7 +559,12 @@ export class Application {
       }
     }
 
-    return compileApplicationCallback(this.middlewareStack, this._rootRoutesMiddleware, this);
+    if (this._telemetryObserver !== undefined && this._telemetryCompiler !== undefined) {
+      return compileApplicationCallback(this.middlewareStack, this._rootRoutesMiddleware, this);
+    }
+    const compiled = (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- compiled.execute is a standalone dispatch closure
+    return this._runnerManagedErrors ? compiled.execute : (compiled.dispatch ?? compiled.execute);
   }
 
   start(): void {

@@ -43,7 +43,13 @@ describe('Wave 4 CI Gate — V8 TurboFan inlining bytecode budget (<= 100 B)', (
       'createNodeContext',
       'flushResponse',
       'createRoutesMiddleware',
-      'dispatchParamRoute',
+      'dispatchRaw',
+      'dispatchTerminal',
+      'resolveSlotAny',
+      'matchRouteId',
+      'execMatchedSlot',
+      'resetRouteMiss404',
+      'runSingleHandlerStage',
       'assertHeaderSafe',
     ];
 
