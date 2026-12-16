@@ -183,16 +183,25 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const matchApi = router.match('GET', '/api/test');
       expect(matchApi).not.toBeNull();
-      const mockCtxApi = { path: '/api/test' } as any;
-      await matchApi?.executor(mockCtxApi);
-      expect(executed).toEqual(['sub-middleware', 'handler:/api/test']);
+      const dispatchCtx = (path: string) =>
+        ({
+          method: 'GET',
+          path,
+          status: 200,
+          responded: false,
+          params: {},
+          state: {},
+          setNext: () => undefined,
+          json: vi.fn(),
+        }) as any;
+      await router.routes()(dispatchCtx('/api/test'), async () => undefined);
+      expect(executed).toEqual(['sub-middleware', 'handler:/test']);
 
       executed.length = 0;
       const matchV1 = router.match('GET', '/v1/test');
       expect(matchV1).not.toBeNull();
-      const mockCtxV1 = { path: '/v1/test' } as any;
-      await matchV1?.executor(mockCtxV1);
-      expect(executed).toEqual(['sub-middleware', 'handler:/v1/test']);
+      await router.routes()(dispatchCtx('/v1/test'), async () => undefined);
+      expect(executed).toEqual(['sub-middleware', 'handler:/test']);
     });
   });
 

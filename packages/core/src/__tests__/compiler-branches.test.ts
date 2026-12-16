@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { isInlineRouteContract } from '../compiler/inline-contract';
-import { compileStageExecutor, tagStage } from '../compiler/stage-executor';
+import { compileStageExecutor, tagStage } from '@nextrush/types/executor';
 
 function schemaOf<T>(
   check: (value: unknown) => value is T,
@@ -169,7 +169,7 @@ describe('compileApp with a compiled-route router double', () => {
   }
 
   it('compiles routes with global stages, matcher, and bodyless executor selection', async () => {
-    const { SKIP_ON_BODYLESS } = await import('../application-pipeline');
+    const { SKIP_ON_BODYLESS } = await import('@nextrush/types');
     const trace: string[] = [];
     const skipMw = Object.assign(
       (_ctx: Context, next: () => Promise<void>) => {

@@ -1,8 +1,7 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/types';
+import { RESOLVED_PROMISE, StageKind } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { composePipeline } from '../middleware';
-import { MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
+import { compileStageExecutor, composePipeline, MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 function slotContext(): { ctx: Context; slotWrites: Next[] } {
@@ -118,5 +117,53 @@ describe('generic dispatcher: warning order', () => {
     expect(second).toBe(MULTIPLE_NEXT_MESSAGE);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('seals ctx.next when a direct stage throws synchronously', async () => {
+    const { ctx } = slotContext();
+    const exec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.BEFORE,
+          name: 'sync-throw',
+          fn: () => {
+            throw new Error('direct-sync-boom');
+          },
+        },
+      ],
+      { warnDoubleResponse: false },
+    );
+    await expect(exec(ctx)).rejects.toThrow('direct-sync-boom');
+    expect(await outcome(ctx.next!())).toBe(MULTIPLE_NEXT_MESSAGE);
+  });
+
+  it('isolates ctx.next inside stageToMiddleware when mixed with an onion stage', async () => {
+    const { ctx } = slotContext();
+    let directNextResult: string | undefined;
+    let onionRuns = 0;
+    const exec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.BEFORE,
+          name: 'direct-before',
+          fn: async (c) => {
+            directNextResult = await outcome(c.next!());
+          },
+        },
+        {
+          kind: StageKind.ONION,
+          name: 'onion-stage',
+          fn: async (_c, next) => {
+            onionRuns++;
+            await next();
+          },
+        },
+      ],
+      { warnDoubleResponse: false },
+    );
+    await exec(ctx);
+    expect(directNextResult).toBe('resolved');
+    expect(onionRuns).toBe(1);
+    expect(await outcome(ctx.next!())).toBe(MULTIPLE_NEXT_MESSAGE);
   });
 });

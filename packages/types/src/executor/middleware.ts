@@ -2,7 +2,7 @@ import {
   type Context,
   type Middleware,
   type Next,
-} from '@nextrush/types';
+} from '../index';
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,

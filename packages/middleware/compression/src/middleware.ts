@@ -1,4 +1,11 @@
-import { MIDDLEWARE_META, OUTGOING_RESPONSE, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import {
+  MIDDLEWARE_META,
+  OUTGOING_RESPONSE,
+  RESOLVED_PROMISE,
+  TRY_SKIP_UNCOMPRESSED,
+  type Context,
+  type Middleware,
+} from '@nextrush/types';
 import {
   compress,
   compressBufferSyncIfFast,
@@ -48,7 +55,6 @@ function resolveOptions(options: CompressionOptions = {}): CompiledCompressionOp
 }
 
 const TEXT_ENCODER = new TextEncoder();
-const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 
 function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOptions): boolean {
   const m = ctx.method;

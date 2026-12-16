@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MIDDLEWARE_META, type Context, type Middleware, type TraceHop } from '@nextrush/types';
-import { composePipeline } from '../middleware';
+import { composePipeline } from '@nextrush/types/executor';
 import { composeTracedPipeline, type PipelineTraceObserver } from '../middleware-trace';
 
 function createMockContext(path = '/'): Context & {
@@ -327,6 +327,85 @@ describe('composePipeline traceObserver', () => {
       expect(hops[0]!.hung).toBe(true);
       expect(hops[0]!.name).toBe('custom/unknown');
       expect(hops[0]!.state).toBe('unknown');
+    });
+  });
+
+  describe('metadata stage fallbacks and raw header snapshots', () => {
+    it('derives hop stage from scope when category is absent and defaults when both are absent', async () => {
+      const hops: TraceHop[] = [];
+      const scoped: Middleware = (_ctx, next) => next();
+      (scoped as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = {
+        name: 'scoped',
+        scope: 'route',
+      };
+      const bare: Middleware = (_ctx, next) => next();
+      (bare as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = { name: 'bare' };
+
+      const runner = composeTracedPipeline([scoped, bare], false, false, {
+        onStageEnd: (hop) => hops.push(hop),
+      });
+      await runner(createMockContext('/meta-arms'));
+      expect(hops.find((h) => h.name === 'scoped')?.stage).toBe('route');
+      expect(hops.find((h) => h.name === 'bare')?.stage).toBe('middleware');
+    });
+
+    it('snapshots raw node-style headers including array, numeric, and opaque values', async () => {
+      const hops: TraceHop[] = [];
+      const ctx = createMockContext('/raw-headers') as Context & {
+        res?: { getHeaders: () => Record<string, unknown> };
+        _responseHeaders: Headers;
+      };
+      let snapshotCount = 0;
+      ctx.res = {
+        getHeaders: () => {
+          snapshotCount++;
+          if (snapshotCount === 1) return {};
+          return {
+            'x-list': ['1', '2'],
+            'x-num': 42,
+            'x-bool': true,
+            'x-mixed': [true, 'tail'],
+            'x-skip': undefined,
+          };
+        },
+      };
+
+      const runner = composeTracedPipeline(
+        [
+          (_ctx, next) => next(),
+        ],
+        false,
+        false,
+        { onStageEnd: (hop) => hops.push(hop) },
+      );
+      await runner(ctx);
+      expect(hops).toHaveLength(1);
+      expect(hops[0]!.headersAdded).toEqual({
+        'x-list': '1, 2',
+        'x-num': '42',
+        'x-bool': '',
+        'x-mixed': ', tail',
+      });
+    });
+
+    it('falls back to the wall clock when performance.now is unavailable', async () => {
+      const hops: TraceHop[] = [];
+      const runner = composeTracedPipeline([(_ctx, next) => next()], false, false, {
+        onStageEnd: (hop) => hops.push(hop),
+      });
+
+      const original = globalThis.performance;
+      try {
+        vi.stubGlobal('performance', undefined);
+        await runner(createMockContext('/no-perf'));
+        vi.stubGlobal('performance', {});
+        await runner(createMockContext('/no-now'));
+      } finally {
+        vi.stubGlobal('performance', original);
+        vi.unstubAllGlobals();
+      }
+      expect(hops).toHaveLength(2);
+      expect(hops.every((h) => Number.isFinite(h.durationMs) && h.durationMs >= 0)).toBe(true);
     });
   });
 });

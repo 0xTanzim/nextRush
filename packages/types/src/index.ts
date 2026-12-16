@@ -2,6 +2,7 @@ export {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
+  isBodylessMethod,
   methodToId,
   type CommonHttpMethod,
   type ContentTypeValue,
@@ -174,11 +175,23 @@ export {
   type OutgoingResponseHandle,
 } from './outgoing-response';
 
-export { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from './dispatch-marker';
+export {
+  DISPATCH_SETTLED_SYNC,
+  RESOLVED_PROMISE,
+  ROUTER_DIRECT_DISPATCH,
+  SKIP_ON_BODYLESS,
+  TRY_SKIP_UNCOMPRESSED,
+  type DispatchMarkerCarrier,
+} from './dispatch-marker';
+
+export { describeThrown, toError } from './error-coercion';
+
+export { isThenable } from './thenable';
 
 export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
 
 export {
+  CAUGHT_ERROR_KEY,
   DYNAMIC_OVERFLOW_ROUTE_ID,
   INGRESS_TIME_KEY,
   MIDDLEWARE_NAME_KEY,
@@ -188,6 +201,7 @@ export {
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
+  TIMED_OUT_KEY,
   UNMATCHED_ROUTE_ID,
   UNTRACEABLE_TRACE_ID,
   type PipelineStage,

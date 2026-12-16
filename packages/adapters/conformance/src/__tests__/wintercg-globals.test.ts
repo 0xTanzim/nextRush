@@ -32,7 +32,9 @@ const FORBIDDEN_NODE_GLOBALS = ['process', 'Buffer', '__dirname', '__filename'] 
 
 const REQUEST_PATH_FILES = [
   'packages/core/src/application.ts',
-  'packages/core/src/middleware.ts',
+  'packages/types/src/executor/middleware.ts',
+  'packages/types/src/executor/middleware-fastpaths.ts',
+  'packages/types/src/executor/stage-executor.ts',
   'packages/core/src/error-handler.ts',
   'packages/core/src/route-mount.ts',
   'packages/core/src/errors.ts',
@@ -41,7 +43,6 @@ const REQUEST_PATH_FILES = [
   'packages/router/src/matching.ts',
   'packages/router/src/match-route.ts',
   'packages/router/src/composition.ts',
-  'packages/router/src/middleware-adapter.ts',
   'packages/router/src/registration.ts',
   'packages/router/src/segment-trie.ts',
   'packages/router/src/state.ts',

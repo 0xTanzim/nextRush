@@ -2,10 +2,16 @@ import { HttpError, NextRushError } from '@nextrush/errors';
 import {
   BODY_READER,
   DISPATCH_SETTLED_SYNC,
+  INGRESS_TIME_KEY,
   OUTGOING_RESPONSE,
+  RAW_ABORTED_KEY,
+  RAW_SIGNAL_KEY,
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
+  TIMED_OUT_KEY,
+  TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/types';
 import type {
   BaseStreamWriter,
@@ -81,12 +87,6 @@ const RES_META_MASK = 7 << RES_META_SHIFT;
 const RES_HAS_TELEMETRY = 1 << 14;
 const RES_SKIP_RESPONSE_CACHE = 1 << 15;
 const RES_TIMED_OUT = 1 << 16;
-const TIMED_OUT_KEY = Symbol.for('nr.timedOut');
-const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
-const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
-const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
 const FAST_RESPONSE_CACHE_CAP = 64;
 let lastMissBody: string | undefined;

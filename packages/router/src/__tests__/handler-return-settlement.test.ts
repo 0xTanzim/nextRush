@@ -6,7 +6,7 @@ import {
 } from '@nextrush/types';
 import { compose } from '@nextrush/core';
 import { describe, expect, it } from 'vitest';
-import { compileExecutor } from '../segment-trie';
+import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 
 const JSON_TYPE = 'application/json';
 const TEXT_TYPE = 'text/plain;charset=UTF-8';

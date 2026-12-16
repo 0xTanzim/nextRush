@@ -5,8 +5,8 @@ import {
   type DispatchMarkerCarrier,
   type Middleware,
   type Next,
-} from '@nextrush/types';
-import { toError } from './error-handler';
+} from '../index';
+import { toError } from '../error-coercion';
 import type { ComposedMiddleware } from './middleware';
 
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';

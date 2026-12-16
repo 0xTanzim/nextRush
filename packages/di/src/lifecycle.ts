@@ -1,4 +1,5 @@
 import { describeThrown, DIError } from './errors.js';
+import { isThenable } from '@nextrush/types';
 import type { Constructor, OnInit, OnRequestEnd, OnShutdown, ShutdownOptions } from './types.js';
 
 const SYM_DISPOSE: typeof Symbol.dispose | undefined =
@@ -94,19 +95,6 @@ function invokeAnyRequestDisposer(inst: unknown): unknown {
     return (obj[SYM_DISPOSE] as () => unknown).call(inst);
   }
   return undefined;
-}
-
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  if (typeof value === 'object' && value !== null) {
-    return (
-      (value as { then?: unknown }).then !== undefined &&
-      typeof (value as { then?: unknown }).then === 'function'
-    );
-  }
-  if (typeof value === 'function') {
-    return typeof (value as { then?: unknown }).then === 'function';
-  }
-  return false;
 }
 
 export const DISPOSED_SLOT_ARRAYS = new WeakSet<unknown[]>();
@@ -206,7 +194,7 @@ async function continueDisposeSecond(
     slots[s1] = uninitializedSentinel;
     try {
       const res1 = invokeAnyRequestDisposer(inst1);
-      if (res1 !== undefined && isPromiseLike(res1)) {
+      if (res1 !== undefined && isThenable(res1)) {
         await res1;
       }
     } catch (err) {
@@ -235,7 +223,7 @@ async function drainTransientAsync(
     const inst = transients[i];
     try {
       const res = invokeAnyRequestDisposer(inst);
-      if (res !== undefined && isPromiseLike(res)) {
+      if (res !== undefined && isThenable(res)) {
         await res;
       }
     } catch (err) {
@@ -261,7 +249,7 @@ function drainTransientSyncFirst(
     const inst = transients[i];
     try {
       const res = invokeAnyRequestDisposer(inst);
-      if (res !== undefined && isPromiseLike(res)) {
+      if (res !== undefined && isThenable(res)) {
         return drainTransientAsync(transients, i, res, errors, onDisposalError);
       }
     } catch (err) {
@@ -299,7 +287,7 @@ async function continueDisposeAsync(
     slots[slotId] = uninitializedSentinel;
     try {
       const res = invokeAnyRequestDisposer(inst);
-      if (res !== undefined && isPromiseLike(res)) {
+      if (res !== undefined && isThenable(res)) {
         await res;
       }
     } catch (err) {
@@ -336,7 +324,7 @@ function disposeSlotsInOrder(
     slots[slotId] = uninitializedSentinel;
     try {
       const res = invokeAnyRequestDisposer(inst);
-      if (res !== undefined && isPromiseLike(res)) {
+      if (res !== undefined && isThenable(res)) {
         return continueDisposeAsync(
           slots,
           disposableSlotIds,
@@ -392,7 +380,7 @@ export function compileSlotDisposer(
         slots[s0] = uninitializedSentinel;
         try {
           const res = (inst as OnRequestEnd).onRequestEnd();
-          if (res !== undefined && isPromiseLike(res)) {
+          if (res !== undefined && isThenable(res)) {
             return finishSingleAsyncDisposal(res, onDisposalError);
           }
         } catch (err) {
@@ -427,7 +415,7 @@ export function compileSlotDisposer(
         slots[s0] = uninitializedSentinel;
         try {
           const res: unknown = (inst as AsyncDisposable)[Symbol.asyncDispose]();
-          if (res !== undefined && isPromiseLike(res)) {
+          if (res !== undefined && isThenable(res)) {
             return finishSingleAsyncDisposal(res, onDisposalError);
           }
         } catch (err) {
@@ -445,7 +433,7 @@ export function compileSlotDisposer(
       slots[s0] = uninitializedSentinel;
       try {
         const res = invokeAnyRequestDisposer(inst);
-        if (res !== undefined && isPromiseLike(res)) {
+        if (res !== undefined && isThenable(res)) {
           return finishSingleAsyncDisposal(res, onDisposalError);
         }
       } catch (err) {
@@ -466,7 +454,7 @@ export function compileSlotDisposer(
         slots[s0] = uninitializedSentinel;
         try {
           const res0 = invokeAnyRequestDisposer(inst0);
-          if (res0 !== undefined && isPromiseLike(res0)) {
+          if (res0 !== undefined && isThenable(res0)) {
             return continueDisposeSecond(
               res0,
               slots,
@@ -486,7 +474,7 @@ export function compileSlotDisposer(
         slots[s1] = uninitializedSentinel;
         try {
           const res1 = invokeAnyRequestDisposer(inst1);
-          if (res1 !== undefined && isPromiseLike(res1)) {
+          if (res1 !== undefined && isThenable(res1)) {
             if (!errors) {
               return finishSingleAsyncDisposal(res1, onDisposalError);
             }

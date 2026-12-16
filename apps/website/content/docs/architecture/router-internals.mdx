@@ -6,9 +6,10 @@ keywords: [architecture, internals, nextrush, router]
 
 This page explains **how** `@nextrush/router` works internally. For routing concepts and usage
 patterns, see [Routing](/docs/concepts/routing). Every claim below is verified against
-`packages/router/src/segment-trie.ts` (node structure, executor compilation) and the sibling
+`packages/router/src/segment-trie.ts` (node structure) and the sibling
 modules `Router` (`router.ts`) delegates to — `registration.ts` (route insertion, conflict
-detection), `match-route.ts`/`matching.ts` (lookup, decoding), `state.ts`, `group-router.ts`,
+detection), `compiled-matcher.ts` (compiled matching and route slots), `match-route.ts`/`matching.ts`
+(lookup, decoding), `dispatch.ts` (standalone dispatch), `state.ts`, `group-router.ts`,
 `composition.ts` — plus the package's own
 [`ROUTER_AUDIT.md`](https://github.com/0xTanzim/nextRush/blob/main/packages/router/ROUTER_AUDIT.md),
 a correctness audit backed by a 200-test suite. `Router` itself is a thin, chainable facade over
@@ -170,36 +171,35 @@ returned `null` because the raw query string leaked into the static-route hash k
 requests were never affected (the Node adapter passes a query-free `ctx.path`) — only the
 standalone `match()` API used for testing/introspection was wrong.
 
-## Per-route middleware compiles to a dispatcher at registration time, not per request
+## Route dispatch slots compile lazily into a version-stamped snapshot, not per request
 
-`compileExecutor()` (in `segment-trie.ts`) builds the middleware-plus-handler dispatch function
-**once**, when the route is registered, not on every incoming request:
+Registering a route does not compile an executor. Matching runs through a compiled matcher, and the
+standalone `Router.routes()` middleware builds a snapshot of route slots plus the matcher for the
+current `state.version`. Each slot's middleware-plus-handler executor is compiled lazily on its
+first dispatch by the shared stage executor in `@nextrush/types/executor` — the same engine that
+runs compiled application dispatch:
 
 ```ts
-// packages/router/src/segment-trie.ts
-import type { Context } from '@nextrush/types';
-
-const NOOP_NEXT = (): Promise<void> => Promise.resolve();
-
-function compileExecutor(len: number, handler: (ctx: Context, next: () => Promise<void>) => unknown) {
-  // Fast path: no per-route middleware — skip the dispatcher entirely
-  if (len === 0) {
-    return async (ctx: Context) => {
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-      await handler(ctx, NOOP_NEXT);
-    };
-  }
-  // ...compiled dispatcher for the middleware+handler chain, when len > 0
-}
+// packages/router/src/dispatch.ts
+const exec = (slot.exec ??= compileStageExecutor(slot.route.stages, {
+  warnDoubleResponse: false,
+  isBodyless: isBodylessMethod(slot.route.method),
+  mountPrefix: slot.route.mountPrefix,
+}));
+return exec(ctx);
 ```
 
-When middleware is present, the compiled dispatcher mirrors `@nextrush/core`'s `compose()`
-exactly (see [Middleware Flow](/docs/architecture/middleware-internals)): `ctx.next()` and the
-`(ctx, next)` argument both advance the same index-based chain, calling `next()` twice rejects
-with an explicit error, and a synchronous throw inside a middleware is converted into a rejected
-promise rather than crashing the dispatch loop. `ROUTER_AUDIT.md` §11.3 documents this as a fixed
-bug — `ctx.next()` used to no-op in per-route middleware before `ctx.setNext` was wired into
-`compileExecutor`.
+Any mutation funnel — `addRoute`, `use()`, `mount()`, groups, redirects, or `reset()` — bumps
+`state.version`, so the next request rebuilds the snapshot instead of serving stale routes or
+middleware. `Router.match().executor` uses the same lazy stage executor, cached per route entry and
+invalidated by the same version counter.
+
+Because both standalone dispatch and compiled applications share the executor, the semantics match
+(see [Middleware Flow](/docs/architecture/middleware-internals)): onion ordering and tagged
+before/after stages, `SKIP_ON_BODYLESS` filtering on bodyless requests, `ctx.next()` and the
+`(ctx, next)` argument advancing the same chain, a second `next()` rejecting with an explicit
+error, and a synchronous throw inside a stage converted into a rejected promise rather than
+crashing the dispatch loop.
 
 ## Conflict detection at registration, not at request time
 
@@ -240,6 +240,6 @@ bugs, and would require an RFC to add:
     The mental model and usage patterns for `createRouter()`.
   </Card>
   <Card title="Middleware Flow" href="/docs/architecture/middleware-internals">
-    The same compose() dispatch mechanics this page's per-route executor mirrors.
+    The shared compose() and stage-executor mechanics that standalone router dispatch uses.
   </Card>
 </Cards>

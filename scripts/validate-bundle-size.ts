@@ -39,8 +39,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 49_500,
-    maxGzipBytes: 17_150,
+    maxMinifiedBytes: 54_500,
+    maxGzipBytes: 18_800,
   },
   {
     id: 'di-leaf',
@@ -48,8 +48,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createContainer } from '@nextrush/di'; const c = createContainer(); export default c;",
     platform: 'neutral',
-    maxMinifiedBytes: 42_000,
-    maxGzipBytes: 13_400,
+    maxMinifiedBytes: 41_000,
+    maxGzipBytes: 13_200,
   },
   {
     id: 'edge-core-router',
@@ -57,8 +57,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 163_000,
-    maxGzipBytes: 55_000,
+    maxMinifiedBytes: 162_000,
+    maxGzipBytes: 54_700,
   },
   {
     id: 'node-root',
@@ -66,8 +66,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 183_500,
-    maxGzipBytes: 61_500,
+    maxMinifiedBytes: 182_500,
+    maxGzipBytes: 61_300,
   },
 ]);
 

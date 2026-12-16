@@ -8,7 +8,7 @@ import {
 } from '@nextrush/types';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { compileExecutor } from '../segment-trie';
+import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 
 function makeContext(opts: { hasSetNext?: boolean; onJson?: (v: unknown) => void } = {}): {
   ctx: Context & DispatchMarkerCarrier;
@@ -128,7 +128,7 @@ async function oracleExecute(
   await run(0);
 }
 
-describe('WS-1A — unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concurrency', () => {
+describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concurrency', () => {
   it('sync-identity cell: returns exact RESOLVED_PROMISE reference for 0, 1, 2, 3, and 4 synchronous middleware layers', async () => {
     for (const count of [0, 1, 2, 3, 4]) {
       const mws: Middleware[] = Array.from({ length: count }, (_v, idx) => (ctx: Context) => {
@@ -254,11 +254,7 @@ describe('WS-1A — unrolled compileExecutor parity, RESOLVED_PROMISE identity, 
           expect(actualTrace).toEqual(oracleTrace);
           expect(actualCtx.ctx.status).toBe(oracleCtx.ctx.status);
           expect(actualCtx.ctx.responded).toBe(oracleCtx.ctx.responded);
-          if (modes.length > 0) {
-            await expect(actualCtx.getNextFn()()).rejects.toThrow('next() called multiple times');
-          } else {
-            await expect(actualCtx.getNextFn()()).resolves.toBeUndefined();
-          }
+          await expect(actualCtx.getNextFn()()).rejects.toThrow('next() called multiple times');
         }
       ),
       { numRuns: 200 }

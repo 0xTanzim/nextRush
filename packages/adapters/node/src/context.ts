@@ -27,11 +27,16 @@ import {
   BODY_READER,
   DISPATCH_SETTLED_SYNC,
   hdrBit,
+  INGRESS_TIME_KEY,
   OUTGOING_RESPONSE,
+  RAW_ABORTED_KEY,
+  RAW_SIGNAL_KEY,
   RESOLVED_PROMISE,
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
+  TRY_SKIP_UNCOMPRESSED,
   type AdapterContext,
   type BaseStreamWriter,
   type BodyReaderCarrier,
@@ -70,12 +75,7 @@ const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
   ));
 
 const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
-const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
-const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
-const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
 
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;

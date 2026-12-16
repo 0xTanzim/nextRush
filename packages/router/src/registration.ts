@@ -14,7 +14,6 @@ import { constraintKey, parseParamSegment } from './param-constraints';
 import {
   BIT_DEEP,
   BIT_WILDCARD,
-  compileExecutor,
   createNode,
   NodeType,
   type HandlerEntry,
@@ -41,6 +40,7 @@ export interface RegistrationState {
   readonly routeDefinitions: RouteDefinition[];
   readonly routeIds?: RouteIdTable;
   maxDepth: number;
+  version: number;
   dodTable?: unknown;
   hasUnsafeStaticKey?: boolean;
   onRouteRegistered?: (
@@ -325,8 +325,6 @@ export function addRoute(
         ? baseMiddleware.slice()
         : EMPTY_MIDDLEWARE;
 
-  const executor = compileExecutor(finalHandler, combinedMiddleware);
-
   const existing = node.handlers.get(method);
   if (existing && !(method === 'HEAD' && existing.autoHead)) {
     throw new RouterError(`Route conflict: ${method} ${normalized} is already registered.`, {
@@ -342,8 +340,6 @@ export function addRoute(
   const handlerEntry: HandlerEntry = {
     handler: finalHandler,
     middleware: combinedMiddleware,
-    executor,
-    directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
     autoHead: false,
     metadata: mergedMetadata,
     routeId,
@@ -358,6 +354,7 @@ export function addRoute(
   if (method === 'GET') node.getEntry = handlerEntry;
   else if (method === 'POST') node.postEntry = handlerEntry;
   state.dodTable = undefined;
+  state.version++;
 
   const staticKey = hasParams
     ? undefined
@@ -370,6 +367,7 @@ export function addRoute(
     derivedHead = {
       ...handlerEntry,
       autoHead: true,
+      autoHeadSource: handlerEntry,
       metadata: undefined,
       routeId: allocRouteId(state.routeIds, 'HEAD', normalized),
     };

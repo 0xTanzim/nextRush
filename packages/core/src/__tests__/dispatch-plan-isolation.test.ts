@@ -20,12 +20,12 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { SKIP_ON_BODYLESS } from '../application-pipeline';
+import { SKIP_ON_BODYLESS } from '@nextrush/types';
 import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
-import { compose, composePipeline } from '../middleware';
-import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
-import { compileSlotWithPrefix } from '../compiler/stage-executor';
+import { compose, composePipeline } from '@nextrush/types/executor';
+import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
+import { compileSlotWithPrefix } from '@nextrush/types/executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 interface TestRouteSpec {

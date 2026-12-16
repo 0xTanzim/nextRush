@@ -1,3 +1,7 @@
+import { describeThrown, toError } from '@nextrush/types';
+
+export { describeThrown, toError };
+
 export interface ErrorChainEntry {
   readonly name?: string;
   readonly message: string;
@@ -5,17 +9,7 @@ export interface ErrorChainEntry {
   readonly relation: 'root' | 'cause' | 'suppressed' | 'aggregate';
 }
 
-const UNCONVERTIBLE_THROWN = 'Non-Error value thrown (not convertible to string)';
 const MAX_CHAIN_DEPTH = 5;
-
-export function describeThrown(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    return String(value);
-  } catch {
-    return UNCONVERTIBLE_THROWN;
-  }
-}
 
 function safeReadString(record: Record<string, unknown>, key: string): string | undefined {
   try {
@@ -43,21 +37,6 @@ export function getErrorStatus(error: unknown): number {
     }
   }
   return 500;
-}
-
-export function toError(value: unknown): Error {
-  if (value instanceof Error) return value;
-  if (typeof value !== 'object' || value === null) {
-    return new Error(describeThrown(value), { cause: value });
-  }
-  const record = value as Record<string, unknown>;
-  const message = safeReadString(record, 'message') ?? describeThrown(value);
-  const error = new Error(message, { cause: value }) as Error & { status?: number; code?: string };
-  const status = safeReadNumber(record, 'status');
-  if (status !== undefined) error.status = status;
-  const code = safeReadString(record, 'code');
-  if (code !== undefined) error.code = code;
-  return error;
 }
 
 function pushChainNode(

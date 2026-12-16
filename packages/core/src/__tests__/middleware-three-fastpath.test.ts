@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '../middleware';
+import { compose } from '@nextrush/types/executor';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
 
 function makeContext(): Context & DispatchMarkerCarrier {

@@ -1,8 +1,11 @@
 import {
   DISPATCH_SETTLED_SYNC,
+  MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
+  SKIP_ON_BODYLESS,
   STAGE_KIND,
   StageKind,
+  isThenable,
   settleHandlerReturn,
   type Context,
   type DispatchMarkerCarrier,
@@ -10,9 +13,9 @@ import {
   type RouteHandler,
   type StageIR,
   type StageKindValue,
-} from '@nextrush/types';
-import { composePipeline } from '../middleware';
-import { rejectMultipleNext, rejectSyncError } from '../middleware-fastpaths';
+} from '../index';
+import { composePipeline } from './middleware';
+import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
@@ -33,12 +36,19 @@ export function classifyStageKind(fn: Middleware  ): StageKindValue {
   return StageKind.ONION;
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
+export function toStageIR(fn: Middleware, index = 0): StageIR {
+  const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
+  if ((fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true) {
+    return { ...stage, skipOnBodyless: true };
+  }
+  return stage;
+}
+
+function middlewareName(fn: Middleware, index: number): string {
+  const customName = (fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY];
+  if (typeof customName === 'string' && customName.length > 0) return customName;
+  if (typeof fn.name === 'string' && fn.name.length > 0) return fn.name;
+  return `middleware#${String(index)}`;
 }
 
 function markSync(ctx: Context): Promise<void> {
@@ -109,14 +119,25 @@ function resumeDirectStages(
       }
       continue;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let out: unknown;
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
-    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
-      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    sealNextSlot(ctx);
+    if (out !== undefined && out !== RESOLVED_PROMISE) {
+      let thenable: boolean;
+      try {
+        thenable = isThenable(out);
+      } catch (err: unknown) {
+        return rejectSyncError(err);
+      }
+      if (thenable) {
+        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
     }
   }
   return RESOLVED_PROMISE;
@@ -139,20 +160,31 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
       }
       continue;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let out: unknown;
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
-    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
-      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    sealNextSlot(ctx);
+    if (out !== undefined && out !== RESOLVED_PROMISE) {
+      let thenable: boolean;
+      try {
+        thenable = isThenable(out);
+      } catch (err: unknown) {
+        return rejectSyncError(err);
+      }
+      if (thenable) {
+        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
     }
   }
   return markSync(ctx);
 }
 
-function wrapMountedExecutor(
+export function wrapMountedExecutor(
   exec: (ctx: Context) => Promise<void>,
   mountPrefix: string
 ): (ctx: Context) => Promise<void> {
@@ -210,16 +242,23 @@ export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): M
     if (kind !== StageKind.AFTER && ctx.responded) {
       return hasDownstreamAfter ? next() : RESOLVED_PROMISE;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let res: unknown;
     try {
       res = fn(ctx, NOOP_NEXT);
     } catch (err) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
+    sealNextSlot(ctx);
     const cont = (): Promise<void> =>
       ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter ? RESOLVED_PROMISE : next();
     if (res === undefined || res === RESOLVED_PROMISE) return cont();
-    if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+    try {
+      if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+    } catch (err: unknown) {
+      return rejectSyncError(err);
+    }
     return cont();
   };
 }
@@ -348,4 +387,11 @@ export function compileStageExecutor(
   return mountPrefix !== undefined && mountPrefix !== '/'
     ? wrapMountedExecutor(exec, mountPrefix)
     : exec;
+}
+
+export function resetRouteMiss404(ctx: Context): void {
+  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
+    ctx.status = 200;
+    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
+  }
 }

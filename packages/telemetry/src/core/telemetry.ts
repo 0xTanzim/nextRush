@@ -1,5 +1,7 @@
 import {
+  CAUGHT_ERROR_KEY,
   RESOLVED_PROMISE,
+  TELEMETRY_CARRIER_KEY,
   type Context,
   type GlobalStackStages,
   type Middleware,
@@ -69,7 +71,6 @@ import {
   validateBaggagePolicy,
 } from './w3c-codec';
 
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
@@ -1250,7 +1251,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
             const clRaw = ctx.get('content-length');
             const reqBytes = clRaw ? Number.parseInt(clRaw, 10) || 0 : 0;
             const status = ctx.status || 200;
-            const caughtErr = status >= 500 ? (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.caughtError')] : undefined;
+            const caughtErr = status >= 500 ? (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] : undefined;
             finalizeRequest(token, status, reqBytes, 0, aborted, caughtErr);
           }
         };

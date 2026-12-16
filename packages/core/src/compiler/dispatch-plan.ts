@@ -1,6 +1,7 @@
 import {
   DISPATCH_SETTLED_SYNC,
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  isBodylessMethod,
   RESOLVED_PROMISE,
   StageKind,
   UNMATCHED_ROUTE_ID,
@@ -15,13 +16,14 @@ import {
   type StageIR,
 } from '@nextrush/types';
 import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from '../application-boot';
-import { composePipeline } from '../middleware';
-import { rejectSyncError } from '../middleware-fastpaths';
 import {
   appendStagesWithAfter,
   compileSlotWithPrefix,
   compileStageExecutor,
-} from './stage-executor';
+  composePipeline,
+  rejectSyncError,
+  resetRouteMiss404,
+} from '@nextrush/types/executor';
 import { hasUnsafeDotSeg } from './structural-matcher';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(
@@ -90,13 +92,6 @@ export interface CompiledDispatchPlan {
   readonly dispatchTracked: (ctx: Context) => Promise<void>;
 }
 
-export function resetRouteMiss404(ctx: Context): void {
-  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
-    ctx.status = 200;
-    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
-  }
-}
-
 function execMatchedSlot(ctx: Context, slot: CompiledSlot): Promise<void> {
   resetRouteMiss404(ctx);
   return slot.exec(ctx);
@@ -116,9 +111,7 @@ export function guardOwnsRoute(
   return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
 }
 
-export function isBodylessMethod(method: string): boolean {
-  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
-}
+export { isBodylessMethod };
 
 function filterBodylessStages(stages: readonly StageIR[]): StageIR[] {
   return stages.filter((s) => s.skipOnBodyless !== true);

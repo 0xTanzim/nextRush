@@ -5,6 +5,7 @@ import type {
   RouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
+import { isThenable } from '@nextrush/types';
 
 import { assertEndpointAuth, createTracedFetch } from './endpoints';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
@@ -401,14 +402,6 @@ function normalizeSpanOptions(attrsOrOpts?: SpanAttributes | SpanOptions): SpanO
     if (v !== undefined) clean[k] = v;
   }
   return { attributes: clean };
-}
-
-function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<T>).then === 'function'
-  );
 }
 
 export abstract class Tracer {
@@ -1132,7 +1125,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
           { traceId: bgTraceId, spanId: bgSpanId, sampled: true, activeSpanIds: [], observeHandle: handle },
           () => internal.withSpanSync(name, fn, { kind: 'INTERNAL', links }),
         );
-        if (isPromiseLike<unknown>(res)) {
+        if (isThenable(res)) {
           return Promise.resolve(res).finally(done) as unknown as T;
         }
         done();

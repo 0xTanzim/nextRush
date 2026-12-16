@@ -35,6 +35,37 @@ describe('Application cold AX ledger and app.request()', () => {
     expect(ledger.mounts[1]).toMatchObject({ prefix: '/legacy', state: 'unknown' });
   });
 
+  it('records name-only, full, and nameless middleware metadata arms', () => {
+    const app = createApp();
+
+    const nameOnly: Middleware = (_ctx, next) => next();
+    (nameOnly as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = { name: 'auth' };
+    const full: Middleware = (_ctx, next) => next();
+    (full as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = {
+      name: 'helmet',
+      category: 'security',
+      origin: { source: 'test' },
+    };
+    const nameless: Middleware = (_ctx, next) => next();
+    (nameless as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = { category: 'security' };
+
+    app.use(nameOnly, full, nameless);
+
+    const ledger = app[INSPECT_PROVIDER]();
+    expect(ledger.middleware).toEqual([
+      { name: 'auth', scope: 'global', state: 'declared', seq: 1 },
+      {
+        name: 'helmet',
+        category: 'security',
+        scope: 'global',
+        state: 'declared',
+        origin: { source: 'test' },
+        seq: 2,
+      },
+      { name: 'custom/unknown', scope: 'custom', state: 'unknown', seq: 3 },
+    ]);
+  });
+
   it('supports app.request() with relative path, URL, Request, and streaming body', async () => {
     const app = createApp();
     app.use(async (ctx) => {

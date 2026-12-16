@@ -1,10 +1,7 @@
-import type { Context, RouteHandler } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type RouteHandler } from '@nextrush/types';
 import { compose } from '@nextrush/core';
 import { describe, expect, it, vi } from 'vitest';
-import { createRoutesMiddleware } from '../dispatch';
-import { createNode, type HandlerEntry, type StaticRouteMap } from '../segment-trie';
-import { createRouterState, resolveRouterOptions } from '../state';
-import { compileExecutor } from '../segment-trie';
+import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 import { createRouter, type Router } from '../router';
 
 function createCtx(overrides: Partial<Context> = {}): Context {
@@ -39,29 +36,16 @@ const run = (router: Router, ctx: Context): Promise<void> =>
 
 const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) => e);
 
-describe('NF-1 §2.1: dispatch forwards without an extra async frame', () => {
-  it('createRoutesMiddleware returns the executor promise directly (identity)', () => {
-    const sentinel = Promise.resolve();
-    const entry: HandlerEntry = {
-      middleware: [],
-      executor: () => sentinel,
-      handler: (() => {}) as RouteHandler,
-      autoHead: false,
-    };
-    const staticRoutes: StaticRouteMap = new Map();
-    const state = createRouterState(
-      createNode(''),
-      resolveRouterOptions({}),
-      staticRoutes,
-      [],
-      []
-    );
-    state.staticGet?.set('/', entry);
-    const mw = createRoutesMiddleware(false, false, staticRoutes, state);
+describe('dispatch forwards without an extra async frame', () => {
+  it('dispatch returns the shared resolved promise directly for a synchronous handler (identity)', () => {
+    const router = createRouter();
+    router.get('/', ((ctx: Context) => {
+      ctx.json({ ok: true });
+    }) as RouteHandler);
 
-    const returned = mw(createCtx());
+    const returned = router.routes()(createCtx());
 
-    expect(returned).toBe(sentinel);
+    expect(returned).toBe(RESOLVED_PROMISE);
   });
 
   it('the len === 0 executor settles a handler promise and returns a promise', async () => {
@@ -90,7 +74,7 @@ describe('NF-1 §2.1: dispatch forwards without an extra async frame', () => {
   });
 });
 
-describe('NF-1 §2.2: a synchronous throw becomes a rejected promise', () => {
+describe('a synchronous throw becomes a rejected promise', () => {
   it('the executor never throws synchronously out of dispatch', async () => {
     const exec = compileExecutor((() => {
       throw new Error('sync boom');
@@ -114,7 +98,7 @@ describe('NF-1 §2.2: a synchronous throw becomes a rejected promise', () => {
   });
 });
 
-describe('NF-1 §2.3: async / returned-promise rejections propagate', () => {
+describe('async / returned-promise rejections propagate', () => {
   it('an async handler rejection propagates', async () => {
     const exec = compileExecutor((async () => {
       throw new Error('async boom');
@@ -129,7 +113,7 @@ describe('NF-1 §2.3: async / returned-promise rejections propagate', () => {
   });
 });
 
-describe('NF-1 §2.4: a thenable handler return is adopted (not dropped)', () => {
+describe('a thenable handler return is adopted (not dropped)', () => {
   it('awaits a non-Promise thenable so its async work completes', async () => {
     let sideEffectRan = false;
     const thenable = {
@@ -148,7 +132,7 @@ describe('NF-1 §2.4: a thenable handler return is adopted (not dropped)', () =>
   });
 });
 
-describe('NF-1 §2.5: a non-Error throw is wrapped as Error(String(thrown))', () => {
+describe('a non-Error throw is wrapped as Error(String(thrown))', () => {
   it.each([
     ['a string', 'string-error', 'string-error'],
     ['a number', 42, '42'],
@@ -166,7 +150,7 @@ describe('NF-1 §2.5: a non-Error throw is wrapped as Error(String(thrown))', ()
   });
 });
 
-describe('NF-1 §2.6: a miss sets 404 and forwards next()', () => {
+describe('a miss sets 404 and forwards next()', () => {
   it('a known-path/unregistered-method miss becomes 405 with Allow via allowedMethods', async () => {
     const router = createRouter();
     router.get('/users', ((ctx: Context) => ctx.json([])) as RouteHandler);
@@ -188,7 +172,7 @@ describe('NF-1 §2.6: a miss sets 404 and forwards next()', () => {
   });
 });
 
-describe('NF-1 §2.7: setNext(NOOP_NEXT) terminates the chain at the handler', () => {
+describe('setNext(NOOP_NEXT) terminates the chain at the handler', () => {
   it('a route handler calling ctx.next() does NOT advance into app middleware after the router', async () => {
     const router = createRouter();
     let handlerNextResolved = false;
@@ -209,7 +193,7 @@ describe('NF-1 §2.7: setNext(NOOP_NEXT) terminates the chain at the handler', (
   });
 });
 
-describe('NF-1 §2.8: the len >= 1 executor path is unchanged', () => {
+describe('the len >= 1 executor path is unchanged', () => {
   it('preserves onion ordering across a 5-layer ctx.next() chain', async () => {
     const router = createRouter();
     const order: string[] = [];
