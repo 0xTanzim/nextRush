@@ -40,7 +40,23 @@ export type ArgBinding =
   | { readonly kind: 'fn'; readonly fn: RawResolverFn };
 
 const EMPTY_DISPOSED_SLOTS: unknown[] = [];
+const STANDALONE_SLOTS: unknown[] = [];
 const ACTIVE_SCOPED_VIEWS = new WeakMap<unknown[], ScopedContainerView>();
+
+export class ResolutionChains {
+  private readonly _fallback: Token[] = [];
+  private readonly _bySlots = new WeakMap<unknown[], Token[]>();
+
+  chainFor(slots: unknown): Token[] {
+    if (!Array.isArray(slots) || slots === STANDALONE_SLOTS) return this._fallback;
+    let chain = this._bySlots.get(slots);
+    if (!chain) {
+      chain = [];
+      this._bySlots.set(slots, chain);
+    }
+    return chain;
+  }
+}
 type BoundMethodFn = (...args: unknown[]) => unknown;
 const DELAYED_BOUND_FN_CACHE = new WeakMap<object, Map<PropertyKey, BoundMethodFn>>();
 
@@ -58,20 +74,20 @@ export class ScopedContainerView implements Container {
   private readonly _rawResolvers: ReadonlyMap<Token, RawResolverFn>;
   private _slots: unknown[];
   private _disposed = false;
-  private readonly _resolvingChain: Token[];
+  private readonly _chains: ResolutionChains;
 
   constructor(
     base: Container,
     compiledSingletons: ReadonlyMap<Token, unknown>,
     rawResolvers: ReadonlyMap<Token, RawResolverFn>,
     slots: unknown[],
-    resolvingChain: Token[] = [],
+    chains: ResolutionChains = new ResolutionChains(),
   ) {
     this._base = base;
     this._compiledSingletons = compiledSingletons;
     this._rawResolvers = rawResolvers;
     this._slots = slots;
-    this._resolvingChain = resolvingChain;
+    this._chains = chains;
   }
 
   private assertActive(): void {
@@ -104,12 +120,10 @@ export class ScopedContainerView implements Container {
   resolve<T>(token: Token<T>): T {
     this.assertActive();
     if (token === CONTAINER) return this as unknown as T;
-    if (this._resolvingChain.includes(token)) {
-      const start = this._resolvingChain.indexOf(token);
-      throw new CircularDependencyError([
-        ...this._resolvingChain.slice(start),
-        token,
-      ].map(formatToken));
+    const chain = this._chains.chainFor(this._slots);
+    if (chain.includes(token)) {
+      const start = chain.indexOf(token);
+      throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
     }
     if (this._compiledSingletons.has(token)) {
       return this._compiledSingletons.get(token) as T;
@@ -156,11 +170,11 @@ function getOrCreateScopedView(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   slots: unknown[],
-  resolvingChain: Token[],
+  chains: ResolutionChains,
 ): ScopedContainerView {
   let view = ACTIVE_SCOPED_VIEWS.get(slots);
   if (!view) {
-    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots, resolvingChain);
+    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots, chains);
     ACTIVE_SCOPED_VIEWS.set(slots, view);
   }
   return view;
@@ -571,7 +585,7 @@ function resolveContainerArg(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
-  resolvingChain: Token[],
+  chains: ResolutionChains,
 ): Container {
   if (usesRequest && Array.isArray(slots)) {
     return getOrCreateScopedView(
@@ -579,35 +593,36 @@ function resolveContainerArg(
       compiledSingletons,
       rawResolvers,
       slots,
-      resolvingChain,
+      chains,
     );
   }
   return new ScopedContainerView(
     baseContainer,
     compiledSingletons,
     rawResolvers,
-    [],
-    resolvingChain,
+    STANDALONE_SLOTS,
+    chains,
   );
 }
 
 export function wrapResolutionChain(
   token: Token,
   rawFactory: RawResolverFn,
-  resolvingChain: Token[],
+  chains: ResolutionChains,
 ): RawResolverFn {
   return (slots, ctxValue, reg1) => {
-    const activeIndex = resolvingChain.indexOf(token);
+    const chain = chains.chainFor(slots);
+    const activeIndex = chain.indexOf(token);
     if (activeIndex !== -1) {
       throw new CircularDependencyError(
-        [...resolvingChain.slice(activeIndex), token].map(formatToken),
+        [...chain.slice(activeIndex), token].map(formatToken),
       );
     }
-    resolvingChain.push(token);
+    chain.push(token);
     try {
       return rawFactory(slots, ctxValue, reg1);
     } finally {
-      resolvingChain.pop();
+      chain.pop();
     }
   };
 }
@@ -617,7 +632,7 @@ export function makeContainerArgResolver(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
-  resolvingChain: Token[] = [],
+  chains: ResolutionChains = new ResolutionChains(),
 ): RawResolverFn {
   return (s) =>
     resolveContainerArg(
@@ -626,7 +641,7 @@ export function makeContainerArgResolver(
       compiledSingletons,
       rawResolvers,
       usesRequest,
-      resolvingChain,
+      chains,
     );
 }
 
@@ -653,7 +668,7 @@ export function buildFactoryThunk(
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
   enforceSyncResult: boolean,
-  resolvingChain: Token[] = [],
+  chains: ResolutionChains = new ResolutionChains(),
 ): RawResolverFn {
   const resolveBindingFn = (b: ArgBinding): RawResolverFn | undefined => {
     if (b.kind === 'container') {
@@ -664,7 +679,7 @@ export function buildFactoryThunk(
           compiledSingletons,
           rawResolvers,
           usesRequest,
-          resolvingChain,
+          chains,
         );
     }
     return bindingToFn(b);

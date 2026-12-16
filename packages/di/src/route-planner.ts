@@ -15,6 +15,7 @@ import {
   wrapResolutionChain,
   wrapTransientDisposable,
   type RawResolverFn,
+  type ResolutionChains,
 } from './thunk-compiler.js';
 import {
   CONTAINER,
@@ -40,7 +41,7 @@ export interface RoutePlannerContext {
   readonly createRawSlots: () => unknown[];
   readonly disposeFullSlots: SlotDisposerFn;
   readonly containerView: Container;
-  readonly resolvingChain: Token[];
+  readonly resolutionChains: ResolutionChains;
   readonly uninitialized: symbol;
   readonly resolving: symbol;
   readonly emptySlotsFactory: () => unknown[];
@@ -72,7 +73,7 @@ export function compileRoutePlanForGraph(
     createRawSlots,
     disposeFullSlots,
     containerView,
-    resolvingChain,
+    resolutionChains,
     uninitialized,
     resolving,
     emptySlotsFactory,
@@ -288,7 +289,7 @@ export function compileRoutePlanForGraph(
               singletons,
               localResolvers,
               true,
-              resolvingChain,
+              resolutionChains,
             )
           : undefined;
       const bindings = buildArgBindings(
@@ -324,7 +325,7 @@ export function compileRoutePlanForGraph(
           localResolvers,
           true,
           true,
-          resolvingChain,
+          resolutionChains,
         );
       }
       if (instanceVisitor !== undefined) {
@@ -347,7 +348,7 @@ export function compileRoutePlanForGraph(
       if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
         rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
-      rawFactory = wrapResolutionChain(token, rawFactory, resolvingChain);
+      rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
 
       if (token === hoisted0) {
         makeHoisted0 = rawFactory;
@@ -441,7 +442,7 @@ export function compileRoutePlanForGraph(
             singletons,
             localResolvers,
             true,
-            resolvingChain,
+            resolutionChains,
           )
         : undefined;
       const bindings = buildArgBindings(
@@ -475,7 +476,7 @@ export function compileRoutePlanForGraph(
         localResolvers,
         true,
         true,
-        resolvingChain,
+        resolutionChains,
       );
     }
 
@@ -501,7 +502,7 @@ export function compileRoutePlanForGraph(
     if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
       rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
     }
-    rawFactory = wrapResolutionChain(token, rawFactory, resolvingChain);
+    rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
 
     if (localSlot !== undefined) {
       const guardReentrancy =

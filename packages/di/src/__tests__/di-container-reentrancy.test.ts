@@ -309,3 +309,92 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
     );
   });
 });
+
+type ScopeReadKind = 'factory' | 'class';
+
+function buildScopeReadCase(kind: ScopeReadKind) {
+  const c = createContainer();
+  let viewB: Container | undefined;
+  let calls = 0;
+  let seen: unknown;
+
+  if (kind === 'factory') {
+    c.register(
+      'capture',
+      {
+        useFactory: (ctr: Container) => {
+          viewB = ctr;
+          return {};
+        },
+        inject: [CONTAINER],
+      },
+      { scope: 'request' }
+    );
+    c.register(
+      'worker',
+      {
+        useFactory: () => {
+          calls++;
+          if (calls === 1) return { source: 'B' };
+          const target = viewB;
+          assert.ok(target);
+          seen = target.resolve('worker');
+          return { source: 'A' };
+        },
+        inject: [CONTAINER],
+      },
+      { scope: 'request' }
+    );
+    return { c, capture: 'capture' as const, worker: 'worker' as const, calls: () => calls, seen: () => seen };
+  }
+
+  class Capture {
+    static readonly inject = [CONTAINER] as const;
+    constructor(ctr: Container) {
+      viewB = ctr;
+    }
+  }
+  class Worker {
+    static readonly inject = [CONTAINER] as const;
+    constructor() {
+      calls++;
+      if (calls > 1) {
+        const target = viewB;
+        assert.ok(target);
+        seen = target.resolve(Worker);
+      }
+    }
+  }
+  c.register(Capture, { useClass: Capture }, { scope: 'request' });
+  c.register(Worker, { useClass: Worker }, { scope: 'request' });
+  return { c, capture: Capture, worker: Worker, calls: () => calls, seen: () => seen };
+}
+
+describe('@nextrush/di — request-scope isolation for the compiled guard', () => {
+  for (const kind of ['factory', 'class'] as const) {
+    it(`lets one request read another request's cached worker (${kind})`, () => {
+      const testCase = buildScopeReadCase(kind);
+      const compiled = testCase.c.compile();
+      const scopeB = compiled.createRequestScope();
+      const scopeA = compiled.createRequestScope();
+      compiled.resolveInRequest(testCase.capture, scopeB);
+      const workerB = compiled.resolveInRequest(testCase.worker, scopeB);
+      compiled.resolveInRequest(testCase.worker, scopeA);
+      assert.equal(testCase.seen(), workerB);
+      assert.equal(testCase.calls(), 2);
+    });
+
+    it(`keeps the same request-scope isolation in route plans (${kind})`, () => {
+      const testCase = buildScopeReadCase(kind);
+      const compiled = testCase.c.compile();
+      const plan = compiled.compileRoutePlan([testCase.capture, testCase.worker]);
+      const slotsB = plan.createSlots();
+      const slotsA = plan.createSlots();
+      plan.getResolver(testCase.capture)(slotsB);
+      const workerB = plan.getResolver(testCase.worker)(slotsB);
+      plan.getResolver(testCase.worker)(slotsA);
+      assert.equal(testCase.seen(), workerB);
+      assert.equal(testCase.calls(), 2);
+    });
+  }
+});
