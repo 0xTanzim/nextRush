@@ -11,7 +11,7 @@
 | **Depends on** | `@nextrush/errors` (default error serializer) · `@nextrush/types` (contracts, erased at build) · `@nextrush/runtime` (universal fetch runner) · `@nextrush/stream` (lazy `import()` of the streaming runners at first `app.fetch` use) — no third-party runtime deps |
 | **Depended on by** | `@nextrush/router`, `@nextrush/class`, adapters, the `nextrush` meta package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 11 source files · about 1,670 LOC · largest `application.ts` 397 LOC |
+| **Internal modules** | Application shell + boot/pipeline + IR compiler modules (`compile-app.ts`, `dispatch-plan.ts`, `pipeline-segments.ts`, `mount-ownership.ts`, `router-options.ts`, `telemetry-envelope.ts`, `inline-contract.ts`) + AX runtime |
 | **On the request hot path?** | **Yes** — `callback()` wraps every request; `compose()` dispatches it |
 | **Runtime coupling** | None — Web-standard JavaScript only; no `node:*` / `process`. Dev warnings use `console` |
 | **State model** | App-scoped: middleware stack + extensions + decorations, mutated at registration, frozen after `ready()`. Per-request state lives in `Context` (owned by adapters) |
@@ -109,23 +109,36 @@ The remaining modules are deliberately small and single-purpose: `route-mount.ts
 
 ```text
 src/
-├── index.ts          # Public API barrel (exports only, no implementation)
-├── application.ts    # Application class + createApp; middleware/route/extension registration, lifecycle, error dispatch
-├── middleware.ts     # compose() + fast paths, isMiddleware, flattenMiddleware; ComposeOptions/ComposedMiddleware
-├── route-mount.ts    # createPrefixMount — the prefix-rewriting mount middleware used by app.route()
-├── error-handler.ts  # writeDefaultErrorResponse — default error serialization (delegates to @nextrush/errors)
-└── errors.ts         # Convenience re-export of the common error classes from @nextrush/errors
+├── index.ts                  # Public API barrel (exports only, no implementation)
+├── ax.ts                     # AX introspection barrel
+├── application.ts            # Application class + createApp; PipelineSegment registration & public lifecycle
+├── application-boot.ts       # Boot, extension lifecycle, rollback/reboot truncation, shutdown, fetch creation
+├── application-pipeline.ts   # Default error delegation & pipeline state contract
+├── route-mount.ts            # createPrefixMount / mountRouterToEntries for optionsDiffer unbaked mounts
+├── error-handler.ts          # writeDefaultErrorResponse — default error serialization (delegates to @nextrush/errors)
+├── errors.ts                 # Convenience re-export of common error classes from @nextrush/errors
+└── compiler/
+    ├── compile-app.ts        # CompiledApp builder deriving syncDispatchSafe from PipelineSegment[] + IR passes
+    ├── dispatch-plan.ts      # Static/dynamic compiled slot dispatch & mount ownership enforcement
+    ├── pipeline-segments.ts  # Internal PipelineSegment[] model (stage | baked-mount | unbaked-mount | root | error-marker)
+    ├── mount-ownership.ts    # Baked-mount prefix/pattern/ordinal ownership resolver
+    ├── router-options.ts     # matchingOptionsOf, hasUnsafeDotSeg traversal guard, assertCompilableRouter (fail-closed)
+    ├── telemetry-envelope.ts # Single core-owned telemetry span/CLS envelope
+    └── inline-contract.ts    # Inline route contract expansion into validation/OpenAPI metadata
 ```
 
 ### Module responsibilities
 
 | Module | Responsibility (the one thing it owns) |
 | ------ | -------------------------------------- |
-| `application.ts` | The stateful shell: registration, the boot/serve/shutdown lifecycle, and error dispatch. |
-| `middleware.ts` | The pure composer: order, single-call `next()`, and the zero/one/many fast paths. |
-| `route-mount.ts` | Rewriting `ctx.path` under a prefix while a mounted sub-router runs, then restoring it. |
+| `application.ts` | The stateful shell: ordered `PipelineSegment[]` registration, lifecycle entrypoints, and compile delegation. |
+| `application-boot.ts` | Extension ordering/execution, `_segments` / ledger baseline rollback on failed boot, and shutdown teardown. |
+| `application-pipeline.ts` | Default error serialization and error-handler delegation. |
+| `compiler/pipeline-segments.ts` | Compiling `PipelineSegment[]` into pre-stages, mount segments, fallback stages, and `root` ordering without boot-time guard splicing. |
+| `compiler/router-options.ts` | Extracting router matching options, fail-closed `NR_CORE_UNCOMPILABLE_ROUTER` enforcement, and dot-segment rejection. |
+| `compiler/compile-app.ts` | Materializing `CompiledApp`, running telemetry IR passes, and deriving `CompiledApp.syncDispatchSafe` from compiled plan state. |
+| `route-mount.ts` | Scoped `ctx.path`/`ctx.originalPath`/`ctx.params` preservation for `optionsDiffer` unbaked sub-routers. |
 | `error-handler.ts` | Writing the one default error response, delegating serialization to `@nextrush/errors`. |
-| `errors.ts` | Re-exporting the common error classes so app authors can import them from core. |
 
 ## Component relationships
 
@@ -205,13 +218,13 @@ stateDiagram-v2
     end note
 ```
 
-`Created -> Ready -> Listening -> Closing -> Closed` is the full arc. The non-obvious parts: `ready()` is idempotent (a second call returns the same memoized boot), config freezes at `Ready` (not at `Listening`), and `close()` resets the decorations, extension registry, and boot/shutdown memos so the *same* instance can be booted again — which is what makes hot-reload and test re-use safe. Reboot is clean: `ready()` records the middleware-stack length before it mounts the app-owned router, and `close()` or a failed boot truncates back to that baseline, so routers never accumulate across cycles. A failed `ready()` removes the decorations and middleware it added and returns the instance to the configurable state. It does not call `destroy()` on extensions whose `setup()` already finished: call `close()` to release them, which runs `destroy()` for every registered extension, including ones whose `setup()` never ran. A `close()` that races an in-flight boot is ordered by a lifecycle epoch, so a late-finishing boot cannot revive a closed app. The telemetry observer can no longer be replaced once the app is ready or running.
+`Created -> Ready -> Listening -> Closing -> Closed` is the full arc. The non-obvious parts: `ready()` is idempotent (a second call returns the same memoized boot), config freezes at `Ready` (not at `Listening`), and `close()` resets decorations, extension registry, and boot/shutdown memos so the *same* instance can be booted again — which is what makes hot-reload and test re-use safe. Reboot is clean: `ready()` snapshots `_bootBaselines` over `_segments` and ledgers before appending extensions or the terminal `root` segment, and `close()` or a failed boot truncates `_segments` and ledgers back to that baseline with zero residual entries. A failed `ready()` removes decorations and boot-added segments/ledgers and returns the instance to the configurable state. It does not call `destroy()` on extensions whose `setup()` already finished unless rolling back the failing boot or running `close()`. A `close()` that races an in-flight boot is ordered by a lifecycle epoch, so a late-finishing boot cannot revive a closed app. The telemetry observer cannot be replaced once the app is ready or running.
 
 ## State ownership
 
 | Owner | State it owns | Scope |
 | ----- | ------------- | ----- |
-| `Application` | `middlewareStack`, `extensions`, `extensionNames`, `decorations`, `_errorHandler`, lifecycle flags (`_isReady`/`_isRunning`), boot/close memos | app — mutated at registration, frozen after `ready()` |
+| `Application` | `_segments`, `extensions`, `extensionNames`, `decorations`, `_errorHandler`, lifecycle flags (`_isReady`/`_isRunning`), boot/close memos | app — mutated at registration, frozen after `ready()` |
 | `Application` (readonly) | `logger`, `options`, `router`, `container` | app — set at construction |
 | `compose()` closure | per-invocation `index` / `called` guard | per request — never shared across requests |
 | `Context` (owned by adapters) | request/response, `ctx.params`, `ctx.state`, `ctx.path` | per request |
@@ -229,7 +242,7 @@ classDiagram
       +ApplicationOptions options
       +Router? router
       +Container? container
-      -Middleware[] middlewareStack
+      -PipelineSegment[] _segments
       -Extension[] extensions
       +use(...mw) this
       +route(path, Routable) this
@@ -423,11 +436,11 @@ Rejected: composing on every request would allocate the dispatch closure and re-
 - **May change without notice:** internal module layout, the `compose()` fast-path structure, private lifecycle fields, and the exact dev-warning text (beyond the asserted `next() called multiple times` message).
 - **Changes only via RFC:** the composition model, the freeze-after-boot rule, the extension lifecycle contract, and the default-error-shape parity with `@nextrush/errors`.
 
-**Timeline:** `3.0` — `Application`, `compose()`, prefix mounting, the extension model → `3.1` — audit hardening: memoized idempotent `ready()`/`close()` (H-1/H-3), swallow-and-log default-handler safety (H-2), `@nextrush/errors` default-shape parity (C-1), the single-middleware fast path, extracted `route-mount`/`error-handler` modules (C-5).
+**Timeline:** `3.0` — `Application`, `compose()`, prefix mounting, the extension model → `3.1` — audit hardening → `4.0` — compiled dispatch plan & AX platform → `5.0 (Phase 4A)` — native `PipelineSegment[]` model (`pipeline-segments.ts`, `mount-ownership.ts`, `router-options.ts`), fail-closed `NR_CORE_UNCOMPILABLE_ROUTER`, deleted `structural-matcher.ts`, `compileUnbakedFallback()`, and boot-time mount-guard splicing (`RFC-059`).
 
 ## Contributor notes
 
-Before changing this package, read: the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `@nextrush/types/executor` fast-path invariants, and the `application.ts` lifecycle guards. `application.ts` (397 LOC) holds registration and the public lifecycle surface; boot and rollback live in `application-boot.ts`, application-level error handling in `application-pipeline.ts`, the unbaked-custom-router fallback dispatch in `compiler/compile-app.ts`, and the lifecycle flag bits in `lifecycle.ts`. Keep the guards together in those modules rather than scattering them. Anything touching `compose()` must keep the single-middleware fast path semantically identical to the general dispatcher and its allocation tests green.
+Before changing this package, read: [`RFC-059`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/framework-composition/059-ir-pipeline-and-pass-manager.md), the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), and the `@nextrush/types/executor` fast-path invariants. `application.ts` holds registration and the public lifecycle surface; boot and rollback live in `application-boot.ts`; application-level error handling in `application-pipeline.ts`; `PipelineSegment[]` compilation, dot-segment guards, fail-closed router validation, and plan-derived `syncDispatchSafe` in `compiler/{compile-app,dispatch-plan,pipeline-segments,mount-ownership,router-options}.ts`; and scoped unbaked prefix mounting in `route-mount.ts`. Keep the guards together in those modules rather than scattering them, and keep `dispatchRaw` allocation-free on pure compiled routes.
 
 ## Architecture checklist
 

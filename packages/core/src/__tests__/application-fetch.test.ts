@@ -1,41 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Context, Extension, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
+import type { Context, Extension } from '@nextrush/types';
 import { Application, createApp } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 function createTestRouter() {
-  const routes: Array<{ method: string; path: string; handler: RouteHandler }> = [];
-
-  const router = {
-    get(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'GET', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    post(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'POST', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    routes(): Middleware {
-      return (ctx, next) => {
-        const matched = routes.find((r) => r.method === ctx.method && r.path === ctx.path);
-        if (matched) {
-          const res = (matched.handler as (ctx: Context) => unknown)(ctx);
-          if (res instanceof Promise || typeof (res as { then?: unknown })?.then === 'function') {
-            return res as Promise<void>;
-          }
-          (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
-          return RESOLVED_PROMISE;
-        }
-        ctx.status = 404;
-        if (next) {
-          return next();
-        }
-        return RESOLVED_PROMISE;
-      };
-    },
-  };
-
-  return router;
+  return createCompilableTestRouter();
 }
 
 function req(urlOrPath: string, init?: RequestInit): Request {
@@ -455,20 +424,18 @@ describe('Application.prototype.fetch', () => {
   });
 
   describe('Synchronous Dispatch Fast Path & Default Envelopes', () => {
-    it('UNIT-FETCH-21: synchronous handler with syncDispatchSafe returns bare Response synchronously', async () => {
+    it('UNIT-FETCH-21: synchronous handler with compiled syncDispatchSafe returns bare Response synchronously', async () => {
       const syncApp = createApp({ router: createTestRouter() as never });
       syncApp.get('/pure-sync', (ctx) => {
         ctx.json({ fast: true });
       });
 
+      await syncApp.ready();
+      const compiled = syncApp.compile();
+      expect(compiled.syncDispatchSafe).toBe(true);
       const res = syncApp.fetch(req('/pure-sync'));
-      if (syncApp.syncDispatchSafe) {
-        expect(res).toBeInstanceOf(Response);
-        expect(typeof (res as Promise<Response>).then).toBe('undefined');
-      } else {
-        const resolved = await res;
-        expect(resolved.status).toBe(200);
-      }
+      expect(res).toBeInstanceOf(Response);
+      expect(typeof (res as Promise<Response>).then).toBe('undefined');
       await syncApp.close();
     });
 

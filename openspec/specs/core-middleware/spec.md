@@ -663,7 +663,7 @@ Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `n
 - **THEN** dispatch marks synchronous settlement (`DISPATCH_SETTLED_SYNC`) and resolves immediately with the shared resolved sentinel promise, while a synchronous throw in that handler still rejects into error handling
 
 #### Scenario: Async onion route middleware completes post-`next()` work before Web response finalization
-- **GIVEN** an application with no global middleware (`syncDispatchSafe === true`) and a route guarded by an async onion middleware `async (ctx, next) => { await next(); await delay(5); ctx.set('x-after', 'done'); }` wrapping a synchronous inner handler `(ctx) => { ctx.json({ ok: true }); }`
+- **GIVEN** an application with no global middleware whose compiled plan reports `syncDispatchSafe === true` and a route guarded by an async onion middleware `async (ctx, next) => { await next(); await delay(5); ctx.set('x-after', 'done'); }` wrapping a synchronous inner handler `(ctx) => { ctx.json({ ok: true }); }`
 - **WHEN** a steady-state request is dispatched via `app.fetch`
 - **THEN** the inner handler does NOT mark `DISPATCH_SETTLED_SYNC` prematurely, the response waits for `delay(5)` to complete, and the client receives `200 {"ok":true}` with header `x-after: done`
 
@@ -687,7 +687,7 @@ Compiled route slots SHALL resolve bodyless rules from the route's fixed HTTP me
 - **THEN** each dense route identifier (`>= 2`) maps to an executable compiled slot carrying its route metadata and execution callback, while sentinel indices `0` and `1` remain unassigned
 
 #### Scenario: Calling `compile()`, `callback()`, and `compileRunnerCallback()` in any order never pollutes error mode or recurses
-- **GIVEN** a booted application (including a subclass overriding `callback()` via `super.callback()`, and an unbaked custom-router app without a compiled matcher) with a custom `app.setErrorHandler()` returning `418`
+- **GIVEN** a booted application (including a subclass overriding `callback()` via `super.callback()`, and an application with an options-differing unbaked mounted sub-router) with a custom `app.setErrorHandler()` returning `418`
 - **WHEN** `app.compile()`, `app.callback()`, and `app.compileRunnerCallback()` are invoked in every permutation
 - **THEN** zero stack recursion occurs, `app.callback()` always handles errors internally (`418`), `app.compileRunnerCallback()` and `compiled.execute` always propagate rejections to the runner, and attaching a telemetry observer prior to boot invalidates any previously cached compilation
 
@@ -701,28 +701,24 @@ Compiled route slots SHALL resolve bodyless rules from the route's fixed HTTP me
 - **WHEN** a request is dispatched through `app.fetch` or `compiled.execute` / `compiled.executeRoute` / `compiled.executeFallback`
 - **THEN** the synchronous throw is caught and returned as a rejected promise rather than escaping synchronously, reaching the runner's error formatting boundary so the client receives `422` instead of bypassing to a hardcoded `500`
 
-### Requirement: Fallback structural matcher preserves `Accept-Query` discovery and router option parity
-
-When an application compiles routes from a router that does not supply its own compiled matcher, the fallback structural matcher SHALL preserve full `allowedMethods()` discovery parity with the primary router matcher, including emitting declared `Accept-Query` media types on `QUERY` routes alongside `Allow` methods (with `HEAD` synthesized once after `GET`) and rejecting dot-segment paths with an empty allowed-method set.
-
-#### Scenario: Fallback matcher emits `Accept-Query` and synthesized `HEAD` for `QUERY` and `GET` routes while failing closed on dot segments
-- **GIVEN** a compiled application using the fallback structural matcher with `GET /search`, `QUERY /search` declaring `acceptQuery: ['application/json', 'application/graphql']`, and `POST /orders/:id<int>`
-- **WHEN** allowed methods are queried for `/search`, `/orders/42`, `/orders/not-an-int`, and `/search/../admin`
-- **THEN** `/search` reports `allowed` containing `GET`, `HEAD`, and `QUERY` with `acceptQuery` equal to `['application/json', 'application/graphql']`; `/orders/42` reports `['POST']` with `acceptQuery` omitted; and both `/orders/not-an-int` and `/search/../admin` report empty `allowed: []` and `allowHeader: ''`
+#### Scenario: Unbaked mount throw restores outer params and original path before the error handler runs
+- **GIVEN** an options-differing unbaked mounted sub-router whose handler mutates `ctx.params` in place and then throws, plus a root-mounted sub-router whose dispatch rewrites `ctx.path` before missing downstream
+- **WHEN** requests are dispatched through `app.callback()`
+- **THEN** the application error handler observes the outer `ctx.params` and `ctx.originalPath` with no leaked child mutations, downstream of a root mount miss observes the outer `ctx.path`, and an outer onion middleware wrapping a successful unbaked hit still observes the child route params after `next()` settles
 
 ### Requirement: Default application dispatch runs standard, telemetry, and routerless applications through the compiled dispatch plan
 
-Default `app.callback()` and `app.compileRunnerCallback()` SHALL dispatch standard and telemetry-observed applications through `CompiledDispatchPlan` and a single core-owned telemetry envelope, running pre-compilation telemetry passes before materializing executors, matchers, and model hashes, while preserving routerless, unbaked custom router, and bare custom observer parity.
+Default `app.callback()` and `app.compileRunnerCallback()` SHALL dispatch standard, telemetry-observed, and routerless applications through `CompiledDispatchPlan` and a single core-owned telemetry envelope, running pre-compilation telemetry passes before materializing executors, matchers, and diagnostics, while preserving routerless and bare custom observer parity.
 
 #### Scenario: Routerless and manually mounted standalone-router applications preserve legacy dispatch parity
 - **GIVEN** (a) an empty `createApp()`, (b) a middleware-only `createApp().use(mw)`, (c) `createApp().use(router.routes()).use(router.allowedMethods())` without `{ router }`, and (d) an unbooted routerless app snapshotting `app.callback()` before adding another middleware
 - **WHEN** requests execute through `app.callback()` and `app.fetch`
-- **THEN** every configuration matches legacy `composePipeline` status codes (`200`/`404`/`405`), `Allow` headers, and snapshot-at-call-time semantics identically
+- **THEN** every configuration matches expected `composePipeline` status codes (`200`/`404`/`405`), `Allow` headers, and snapshot-at-call-time semantics identically
 
 #### Scenario: Full telemetry observer, bare custom observer, observer swap, and unbaked custom router all execute through the single core envelope
-- **GIVEN** (a) an application with full telemetry attached, (b) an application with a bare custom `{ onRequestStart, onRequestEnd }` observer carrying no IR pass, (c) an application that attaches a full telemetry observer pre-boot and swaps it to a bare custom observer before `ready()`, and (d) an application using an unbaked custom router without compiled route tables alongside telemetry
+- **GIVEN** (a) an application with full telemetry attached, (b) an application with a bare custom `{ onRequestStart, onRequestEnd }` observer carrying no IR pass, (c) an application that attaches a full telemetry observer pre-boot and swaps it to a bare custom observer before `ready()`, and (d) an application with an option-differing unbaked mounted sub-router alongside telemetry (while non-conforming custom routers lacking `compileRoutes`/`compileMatcher` fail closed with `NR_CORE_UNCOMPILABLE_ROUTER`)
 - **WHEN** requests execute across `app.fetch` and `app.callback()` on each application
-- **THEN** the full telemetry application executes through compiled dispatch with route/stage/CLS spans and zero legacy telemetry compiler usage; the bare custom observer invokes `onRequestStart` and `onRequestEnd` once per request; the swapped application retains zero stale compiler state from the prior observer; and the unbaked custom router still records full request start/end telemetry without silent degradation
+- **THEN** the full telemetry application executes through compiled dispatch with route/stage/CLS spans and zero legacy telemetry compiler usage; the bare custom observer invokes `onRequestStart` and `onRequestEnd` once per request; the swapped application retains zero stale compiler state from the prior observer; and the option-differing unbaked mounted sub-router still records full request start/end telemetry without silent degradation
 
 #### Scenario: Pre-compilation IR pass updates compiled model hash and route diagnostics accurately for opted-out routes
 - **GIVEN** two otherwise identical telemetry-observed applications where one marks `GET /health` with `{ trace: false }` and the other leaves it traced, plus a route `GET /users/:id` with default tracing
@@ -743,20 +739,6 @@ The shared middleware and stage executor SHALL preserve identical observable exe
 - **WHEN** all three requests execute concurrently
 - **THEN** request A rejects with the multiple-`next()` error, request B returns a rejected promise without escaping synchronously, and request C settles cleanly with `200` and zero cross-request state leakage
 
-### Requirement: Unbaked custom router fallback preserves error delegation, telemetry observation, bodyless skipping, and mount ordering
-
-Applications configured with an unbaked custom `Routable` that omits compiled route tables and compiled matchers SHALL continue dispatching requests with full parity for `SKIP_ON_BODYLESS` filtering, runner-owned vs callback-owned error delegation, telemetry request envelopes, and middleware ordering without requiring the deleted legacy application pipeline compiler.
-
-#### Scenario: Custom `Routable` with `SKIP_ON_BODYLESS`, custom error handler, and telemetry observer preserves full dispatch parity
-- **GIVEN** an application created with a custom `Routable` implementing only `routes()` (without `compileRoutes` or `compileMatcher`), a `SKIP_ON_BODYLESS` middleware, a custom `setErrorHandler` returning `418`, and an attached telemetry observer
-- **WHEN** requests arrive for (a) `GET /ok`, (b) `POST /ok`, and (c) `GET /fail` throwing an error across both `app.fetch` and `app.callback()`
-- **THEN** `GET /ok` skips the bodyless middleware and returns `200`, `POST /ok` executes the bodyless middleware and returns `200`, `GET /fail` reaches the `418` error handler on both entry points with zero unhandled rejection, and the telemetry observer records `onRequestStart` and `onRequestEnd` with the exact final status (`200`/`418`)
-
-#### Scenario: Interleaved middleware around mounted routes maintains security isolation without the legacy pipeline compiler
-- **GIVEN** an application registering a global authentication guard, mounting a protected sub-router, and registering a post-mount middleware
-- **WHEN** an unauthenticated request targets a route inside the mounted sub-router and an authenticated request targets the same route
-- **THEN** the unauthenticated request is rejected by the guard before the sub-router runs and the authenticated request traverses guard -> sub-router -> post-mount middleware in exact registration order
-
 ### Requirement: Shared thenable detection and error-coercion helpers preserve domain-specific error contracts
 
 Centralizing thenable detection and canonical error coercion in the shared types layer SHALL preserve hostile-getter safety and structured metadata (`message`, `status`, `code`, `cause`) for core and error consumers while strictly preserving domain-specific error contracts in telemetry span recording, Node request-body handling, stream writes, and dependency-injection lifecycle teardown.
@@ -770,3 +752,36 @@ Centralizing thenable detection and canonical error coercion in the shared types
 - **GIVEN** non-Error throws occurring inside (a) telemetry span error recording (`{ name: 'CustomFault', message: 'span fail', statusCode: 503, cause: inner }`), (b) Node adapter request-body reading (`{ secret: 'raw' }`), (c) stream controller write failure (`{ raw: 1 }`), and (d) DI teardown hooks
 - **WHEN** each subsystem converts the thrown value through its error boundary
 - **THEN** telemetry preserves `wrapped.name === 'CustomFault'`, `status === 503`, and nested `cause === inner`; Node request-body reading emits the sanitized `'Request body read failed'` message; stream write failure emits the sanitized `'Stream write failed'` message; and DI teardown preserves its existing error wrapping and `di-leaf` bundle isolation
+
+### Requirement: Application compilation derives dispatch ownership directly from ordered pipeline segments without boot-time guard splicing
+
+Application boot and compilation SHALL preserve exact registration ordering across global middleware, baked mounted sub-routers, option-differing unbaked sub-routers, error handlers, and root routes directly from an ordered pipeline model without splicing synthetic mount-guard middlewares into user middleware arrays, and failed-boot rollback MUST leave zero stale pipeline entries.
+
+#### Scenario: Interleaved global middleware, baked mounts, option-differing unbaked mounts, and error handlers preserve exact execution order and `middlewareCount`
+- **GIVEN** an application that registers `mwBefore`, mounts a same-options sub-router `app.route('/public', pub)`, registers `authGuard`, mounts a same-options sub-router `app.route('/admin', admin)`, mounts a case-sensitive sub-router `app.route('/Strict', strictChild)` (differing from parent `caseSensitive: false`), registers `mwAfter`, and configures `app.setErrorHandler()`
+- **WHEN** `app.ready()` boots and requests arrive for `GET /public/info`, `GET /admin/panel`, `GET /Strict/Case`, `GET /strict/case`, and a throwing route
+- **THEN** `/public/info` executes `mwBefore` -> `pub` -> `mwAfter` without `authGuard`; `/admin/panel` executes `mwBefore` -> `authGuard` -> `admin`; `/Strict/Case` matches `strictChild` while `/strict/case` misses with `404`; throwing routes reach `setErrorHandler`; and `app.middlewareCount` reflects only registered middleware stages with zero synthetic mount-guard entries
+
+#### Scenario: Failed extension setup during `app.ready()` rolls back pipeline state cleanly with zero duplicate stages on retry
+- **GIVEN** an application with global middleware, a mounted sub-router, and an extension whose `setup()` fails on the first `app.ready()` call and succeeds on the second call
+- **WHEN** `app.ready()` rejects on attempt 1 and succeeds on attempt 2, followed by a request to the mounted route
+- **THEN** rollback leaves zero stale root or mount entries, attempt 2 boots cleanly without duplicating any middleware or mount execution, and each middleware runs exactly once per request
+
+#### Scenario: Routerless `app.callback()` snapshot isolation and class controller rebinding remain intact without boot-time stack splicing
+- **GIVEN** (a) an unbooted routerless application that captures `const snap = app.callback()` before calling `app.use(lateMw)` and (b) an application with class controllers bound via pre-boot rebinding alongside telemetry
+- **WHEN** requests execute through `snap` and through the booted class application
+- **THEN** `snap` executes only the middleware registered prior to the snapshot (never running `lateMw`), and the class application binds and dispatches every controller route with intact stage ordering and telemetry observation
+
+### Requirement: Non-conforming routers without compile capabilities fail closed at registration and compilation
+
+`Router` implementations supplied to an application MUST provide both `compileRoutes()` and `compileMatcher()`. Supplying a router object lacking either method SHALL fail closed with a structured `NextRushError` carrying code `NR_CORE_UNCOMPILABLE_ROUTER` and actionable fix guidance rather than falling back to a duplicate runtime matcher or legacy pipeline compiler.
+
+#### Scenario: Passing a custom object implementing only `routes()` fails closed with `NR_CORE_UNCOMPILABLE_ROUTER`
+- **GIVEN** a custom object implementing `{ routes() }` without `compileRoutes()` or `compileMatcher()`
+- **WHEN** a caller passes it to `createApp({ router })` or mounts it via `app.route('/custom', router)` and boots or compiles the application
+- **THEN** the framework throws a `NextRushError` with `code === 'NR_CORE_UNCOMPILABLE_ROUTER'` naming the missing compile capability and actionable fix guidance, rather than silently executing through a legacy fallback
+
+#### Scenario: Standard child router with differing matching options mounts cleanly without triggering `NR_CORE_UNCOMPILABLE_ROUTER`
+- **GIVEN** a parent application router with `caseSensitive: false` and a standard child `createRouter({ caseSensitive: true })` implementing `compileRoutes()` and `compileMatcher()`
+- **WHEN** the child router is mounted via `app.route('/Exact', child)` and receives `GET /Exact/Item` and `GET /exact/item`
+- **THEN** mounting succeeds without error, `/Exact/Item` resolves to `200` with stripped and restored `ctx.path`, and `/exact/item` returns `404` preserving the child router's `caseSensitive: true` contract

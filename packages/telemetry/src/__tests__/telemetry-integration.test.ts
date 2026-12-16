@@ -21,7 +21,7 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
       ctx.send('world');
     });
     await app.ready();
-    expect(app.syncDispatchSafe).toBe(false);
+    expect(app.compile().syncDispatchSafe).toBe(false);
 
     expect(() => app.setTelemetryObserver(tel.observer)).toThrow(/TELEMETRY_ALREADY_SEALED/);
 

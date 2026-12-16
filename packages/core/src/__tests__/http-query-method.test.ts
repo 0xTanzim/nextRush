@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import {
+  StageKind,
+  type CompiledMatcher,
+  type CompiledRouteIR,
   type Context,
   type Middleware,
   type RouteEntry,
@@ -11,6 +14,45 @@ const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
 function createFakeRouter(): Router {
   const queryRoutes = new Map<string, RouteEntry[]>();
+  const compileRoutes = (): readonly CompiledRouteIR[] => {
+    const out: CompiledRouteIR[] = [];
+    let id = 2;
+    for (const [pattern, entries] of queryRoutes) {
+      const handler = entries[entries.length - 1] as unknown as Middleware;
+      out.push({
+        id: id++,
+        method: 'QUERY',
+        pattern,
+        handler,
+        autoHead: false,
+        staticSegments: pattern.split('/').filter(Boolean),
+        params: [],
+        isWildcard: false,
+        allowHeader: 'QUERY',
+        caps: 0 as CompiledRouteIR['caps'],
+        executionTier: 'tier1-direct',
+        stages: [
+          {
+            kind: StageKind.HANDLER,
+            name: 'queryHandler',
+            fn: handler,
+          },
+        ],
+      });
+    }
+    return out;
+  };
+  const compileMatcher = (compiled = compileRoutes()): CompiledMatcher => ({
+    match(method, path) {
+      if (method !== 'QUERY') return null;
+      const hit = compiled.find((r) => r.pattern === path);
+      return hit ? { route: hit, params: Object.create(null) as Record<string, string> } : null;
+    },
+    findAllowed(path) {
+      const has = compiled.some((r) => r.pattern === path);
+      return { allowHeader: has ? 'QUERY' : '', allowed: has ? ['QUERY'] : [] };
+    },
+  });
   return {
     get: vi.fn().mockReturnThis(),
     post: vi.fn().mockReturnThis(),
@@ -39,6 +81,8 @@ function createFakeRouter(): Router {
     },
     getRoutes: () => [],
     match: () => null,
+    compileRoutes,
+    compileMatcher,
   };
 }
 

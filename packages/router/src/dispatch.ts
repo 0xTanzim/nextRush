@@ -1,7 +1,6 @@
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
-  ROUTER_DIRECT_DISPATCH,
   isBodylessMethod,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -144,7 +143,6 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
     return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
   };
 
-  (routesMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
   return routesMiddleware;
 }
 

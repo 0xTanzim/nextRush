@@ -1,6 +1,7 @@
 import type { BenchmarkReport, Context, Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createTestApp(routes: Record<string, (ctx: Context) => unknown>) {
   const entries = Object.entries(routes).map(([path, handler]) => ({ method: 'GET', path, handler }));
@@ -15,10 +16,10 @@ function createTestApp(routes: Record<string, (ctx: Context) => unknown>) {
     await fn(ctx);
   };
   app.use(mw);
-  (app as unknown as { router: unknown }).router = {
+  (app as unknown as { router: unknown }).router = withCompileContract({
     getRoutes: () => entries.map((e) => ({ method: e.method, path: e.path })),
     routes: () => mw,
-  };
+  });
   return app;
 }
 import {

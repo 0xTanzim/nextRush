@@ -8,6 +8,7 @@ import {
   type Router,
 } from '@nextrush/types';
 import { createApp } from '../application';
+import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 import {
   batch,
   buildApplicationModel,
@@ -28,19 +29,19 @@ function createCustomRoutable(
     metadata?: Record<string, unknown>;
   }[],
 ): Router {
-  return {
+  return withCompileContract({
     routes: (): Middleware => async (_ctx, next) => {
       await next();
     },
     [INSPECT_PROVIDER]: () => ({
       routes: routes.map((r) => ({ ...r, state: 'declared' as const })),
     }),
-  } as unknown as Router;
+  }) as unknown as Router;
 }
 
 describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
   it('AX-01a: explain() finds routes on non-matchable mounted routers even when root router implements match()', () => {
-    const liveRoot = {
+    const liveRoot = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
@@ -49,7 +50,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       [INSPECT_PROVIDER]: () => ({
         routes: [{ method: 'GET', path: '/root', state: 'declared' as const }],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const customMount = createCustomRoutable([{ method: 'GET', path: '/items/:id' }]);
     const app = createApp({ router: liveRoot });
@@ -63,7 +64,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
   });
 
   it('AX-01b: explain() resolves matchedRoute metadata from the winning mounted router instead of a shadowed root route', () => {
-    const liveRoot = {
+    const liveRoot = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
@@ -79,9 +80,9 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
           },
         ],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
-    const mountedRoot = {
+    const mountedRoot = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
@@ -97,7 +98,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
           },
         ],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const app = createApp({ router: liveRoot });
     app.route('/', mountedRoot);
@@ -109,7 +110,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
 
   it('AX-02: surfaces real @nextrush/validation metadata.request schemas in buildApplicationModel() and 400 trace attribution', async () => {
     const bodySchema = { '~standard': { version: 1, vendor: 'zod' } };
-    const router = {
+    const router = withCompileContract({
       routes: (): Middleware => async (ctx) => {
         if (ctx.method === 'POST' && ctx.path === '/tasks') {
           ctx.status = 400;
@@ -128,7 +129,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
           },
         ],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const app = createApp({ router });
     const model = buildApplicationModel(app);
@@ -174,7 +175,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
   });
 
   it('AX-04: mounted router and root router hops carry MIDDLEWARE_META instead of custom/unknown', async () => {
-    const api = {
+    const api = withCompileContract({
       routes: (): Middleware => async (ctx, next) => {
         if (ctx.path === '/ping') {
           ctx.json({ pong: true });
@@ -185,7 +186,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       [INSPECT_PROVIDER]: () => ({
         routes: [{ method: 'GET', path: '/ping', state: 'declared' as const }],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const app = createApp();
     app.route('/api', api);
@@ -246,7 +247,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       ],
     };
 
-    const throwingRouter = {
+    const throwingRouter = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
@@ -254,7 +255,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       [DOCTOR_PROVIDER]: () => {
         throw new Error('broken doctor hook');
       },
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const app = createApp({ router: throwingRouter, container: containerMock as never });
     const doc = doctor(app);
@@ -274,7 +275,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
       circular.self = circular;
       const requireAuth: Middleware = async (_ctx, next) => next();
       Object.defineProperty(requireAuth, MIDDLEWARE_META, { value: { name: 'requireAuth', category: 'security' } });
-      const router = {
+      const router = withCompileContract({
         routes: (): Middleware => async (_ctx, next) => next(),
         [INSPECT_PROVIDER]: () => ({
           routes: [
@@ -287,7 +288,7 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
             },
           ],
         }),
-      } as unknown as Router;
+      }) as unknown as Router;
       return createApp({ router });
     };
 
@@ -358,25 +359,21 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
   });
 
   it('AX-09: trace() strips #fragment for 404 attribution and snapshot() isolates crashing probe routes', async () => {
-    const router = {
-      routes: (): Middleware => async (ctx) => {
-        if (ctx.path === '/boom') {
-          throw new Error('kaboom');
-        }
-        if (ctx.path === '/ok') {
-          ctx.json({ ok: true });
-          return;
-        }
+    const router = createCompilableTestRouter();
+    router.get('/boom', () => {
+      throw new Error('kaboom');
+    });
+    router.get('/ok', (ctx) => {
+      ctx.json({ ok: true });
+    });
+    const baseRoutes = router.routes.bind(router);
+    router.routes = () => async (ctx, next) => {
+      await baseRoutes()(ctx, async () => {
         ctx.status = 404;
         ctx.send('not found');
-      },
-      [INSPECT_PROVIDER]: () => ({
-        routes: [
-          { method: 'GET', path: '/boom', state: 'declared' as const },
-          { method: 'GET', path: '/ok', state: 'declared' as const },
-        ],
-      }),
-    } as unknown as Router;
+        await next();
+      });
+    };
 
     const app = createApp({ router });
 
@@ -495,14 +492,14 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
     expect(deepBatchRes.steps[1]?.diffs[0]).toContain('maximum nesting depth');
 
     const nonMatchableA = createCustomRoutable([{ method: 'GET', path: '/a', origin: { file: 'a.ts', line: 1 } }]);
-    const matchableB = {
+    const matchableB = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => next(),
       match: (method: string, path: string) =>
         method === 'GET' && path === '/b' ? { routePattern: '/b', params: {} } : null,
       [INSPECT_PROVIDER]: () => ({
         routes: [{ method: 'GET', path: '/b', state: 'declared' as const, origin: { file: 'b.ts', line: 2 } }],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
     const doubleMountApp = createApp();
     doubleMountApp.route('/api', nonMatchableA);
     doubleMountApp.route('/api', matchableB);
@@ -512,12 +509,12 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
     expect(expB.matchedRoute?.origin).toEqual({ file: 'b.ts', line: 2 });
 
     const batchApp = createApp({
-      router: {
+      router: withCompileContract({
         routes: (): Middleware => async (ctx) => {
           ctx.json({ ok: true });
         },
         [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/ok', state: 'declared' as const }] }),
-      } as unknown as Router,
+      }) as unknown as Router,
     });
     const batchRes = await batch(batchApp, [
       { path: '/ok', expect: null as unknown as { status?: number } },

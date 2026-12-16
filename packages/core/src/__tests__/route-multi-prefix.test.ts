@@ -1,8 +1,9 @@
-import type { Middleware } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application, Routable } from '../application';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(): Routable & {
   handlers: Map<string, Middleware>;
@@ -10,13 +11,13 @@ function createMockRouter(): Routable & {
 } {
   const handlers = new Map<string, Middleware>();
 
-  return {
+  return withCompileContract({
     handlers,
     addRoute(path: string, handler: Middleware) {
       handlers.set(path, handler);
     },
     routes(): Middleware {
-      return async (ctx, next) => {
+      return async (ctx: Context, next: Next) => {
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
@@ -25,7 +26,7 @@ function createMockRouter(): Routable & {
         }
       };
     },
-  };
+  });
 }
 
 describe('Multi-Prefix Router Mounting (app.route)', () => {
@@ -259,14 +260,14 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
         afterMiddlewarePath = ctx.path;
       });
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx) => {
+          return async (ctx: Context) => {
             subRouterPath = ctx.path;
             ctx.json({ path: ctx.path });
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1'], router);
 
@@ -281,13 +282,13 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
     });
 
     it('restores original path even if sub-router throws an error', async () => {
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
           return async () => {
             throw new Error('Handler crash');
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1'], router);
 
@@ -302,15 +303,15 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
     it('temporarily restores path across downstream next() invocation', async () => {
       const order: string[] = [];
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx, next) => {
+          return async (ctx: Context, next: Next) => {
             order.push(`sub-before:${ctx.path}`);
             if (next) await next();
             order.push(`sub-after:${ctx.path}`);
           };
         },
-      };
+      });
 
       app.route(['/api'], router);
 
@@ -338,15 +339,15 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
       let capturedOriginal: unknown;
       let capturedPrefix: unknown;
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx) => {
+          return async (ctx: Context) => {
             capturedOriginal = (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH];
             capturedPrefix = (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX];
             ctx.json({ done: true });
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1'], router);
 

@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { buildApplicationModel } from '../ax/model';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)', () => {
   it('AO-07: preserves route-level middleware identities from Router INSPECT_PROVIDER', () => {
@@ -27,7 +28,7 @@ describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)'
     };
     const anonMw: Middleware = async (_ctx, next) => next();
 
-    const fakeRouter = {
+    const fakeRouter = withCompileContract({
       routes: () => async (_ctx: unknown, next: () => Promise<void>) => next(),
       [INSPECT_PROVIDER]() {
         return {
@@ -52,7 +53,7 @@ describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)'
           },
         };
       },
-    };
+    });
 
     const app = createApp();
     app.route('/', fakeRouter as never);

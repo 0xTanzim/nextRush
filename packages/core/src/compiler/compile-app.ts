@@ -1,9 +1,7 @@
 import {
   RESOLVED_PROMISE,
-  ROUTER_DIRECT_DISPATCH,
   ROUTE_PATH_RESTORE_KEY,
   RouteCaps,
-  SKIP_ON_BODYLESS,
   StageKind,
   methodToId,
   type CompiledApp,
@@ -11,37 +9,30 @@ import {
   type CompiledRouteIR,
   type Context,
   type GlobalStackStages,
-  type Middleware,
   type Router,
   type StageIR,
   type TelemetryEnvelopeHooks,
   type TelemetryIRPassResult,
 } from '@nextrush/types';
-import {
-  MOUNT_GUARD_OWNERSHIP_KEY,
-  assignMountOwnership,
-  type MountGuardSpec,
-  type MountOwnershipAssignment,
-} from '../application-boot';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
   buildCompiledDispatchPlan,
-  guardOwnsRoute,
   isBodylessMethod,
   type CompiledRouteBuildEntry,
-  type GlobalStackModel,
-  type MountSegmentPlan,
 } from './dispatch-plan';
 import {
   compileSlotWithPrefix,
   compileStageExecutor,
-  composePipeline,
   rejectSyncError,
   resetRouteMiss404,
-  toStageIR,
 } from '@nextrush/types/executor';
-import { createStructuralMatcher, matchingOptionsOf } from './structural-matcher';
+import {
+  buildSegmentStackModel,
+  resolveRoutePreStages,
+  type PipelineSegment,
+} from './pipeline-segments';
+import { assertCompiledMatcher, assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './router-options';
 import {
   createTelemetryEnvelope,
   finalizeTelemetryCarrier,
@@ -50,11 +41,7 @@ import {
 
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
-  readonly middlewareStack: readonly Middleware[];
-  readonly _rootRoutesMiddleware?: Middleware;
-  readonly _mountGuardMiddlewareS?: readonly Middleware[];
-  readonly _mountGuardSpecs?: readonly MountGuardSpec[];
-  readonly syncDispatchSafe: boolean;
+  readonly _segments: readonly PipelineSegment[];
   compileRunnerCallback(): (ctx: Context) => Promise<void>;
 }
 
@@ -72,125 +59,6 @@ function fnv1aFeedByte(hash: number, code: number): number {
   return Math.imul(hash ^ code, 0x01000193) >>> 0;
 }
 
-function buildGlobalStackModel(
-  stack: readonly Middleware[],
-  rootMw: Middleware | undefined,
-  guards: readonly Middleware[] | undefined,
-  rawRoutes: readonly CompiledRouteIR[],
-  specs: readonly MountGuardSpec[] | undefined
-): GlobalStackModel {
-  const computedAssignments =
-    specs !== undefined && specs.length > 0
-      ? assignMountOwnership(rawRoutes, specs)
-      : [];
-  const guardSegments: MountSegmentPlan[] = [];
-  const beforeRootStages: StageIR[] = [];
-  const postStages: StageIR[] = [];
-  let deltaStages: StageIR[] = [];
-  let sawRoot = false;
-  let guardIdx = 0;
-  let stageIdx = 0;
-
-  for (const mw of stack) {
-    if (rootMw !== undefined && mw === rootMw) {
-      sawRoot = true;
-      continue;
-    }
-    if (guards?.includes(mw)) {
-      const attached = (mw as unknown as Record<symbol, MountOwnershipAssignment | undefined>)[
-        MOUNT_GUARD_OWNERSHIP_KEY
-      ];
-      const assignment = attached ?? computedAssignments[guardIdx];
-      guardIdx++;
-      if (assignment !== undefined) {
-        guardSegments.push({ preStages: deltaStages, assignment });
-        deltaStages = [];
-      }
-      continue;
-    }
-    const stage = toStageIR(mw, stageIdx++);
-    if (sawRoot) {
-      postStages.push(stage);
-    } else {
-      beforeRootStages.push(stage);
-      deltaStages.push(stage);
-    }
-  }
-
-  const fallbackStages = [...beforeRootStages, ...postStages];
-  return {
-    guardSegments,
-    rootPreStages: deltaStages,
-    postStages,
-    fallbackStages,
-    hasGlobalFallback: fallbackStages.length > 0,
-  };
-}
-
-function resolveRoutePreStages(
-  route: CompiledRouteIR,
-  model: GlobalStackModel
-): readonly StageIR[] {
-  const cumulative: StageIR[] = [];
-  for (const seg of model.guardSegments) {
-    for (const s of seg.preStages) cumulative.push(s);
-    if (guardOwnsRoute(seg.assignment, route)) {
-      return cumulative;
-    }
-  }
-  for (const s of model.rootPreStages) cumulative.push(s);
-  return cumulative;
-}
-
-function isDirectRouterMiddleware(mw: Middleware | undefined): mw is (ctx: Context) => Promise<void> {
-  return (
-    mw !== undefined &&
-    (mw as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
-  );
-}
-
-function compileUnbakedFallback(
-  stack: readonly Middleware[],
-  root: Middleware | undefined,
-  warnDoubleResponse: boolean
-): (ctx: Context) => Promise<void> {
-  const compileStack = (middlewares: readonly Middleware[]): ((ctx: Context) => Promise<void>) => {
-    if (root !== undefined && middlewares.length === 1 && middlewares[0] === root && isDirectRouterMiddleware(root)) {
-      return (ctx: Context): Promise<void> => {
-        try {
-          const res = root(ctx) as Promise<void> | undefined;
-          if (res === undefined || res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
-          return res;
-        } catch (err: unknown) {
-          return rejectSyncError(err);
-        }
-      };
-    }
-    const terminalLast =
-      root !== undefined &&
-      middlewares.length > 0 &&
-      middlewares[middlewares.length - 1] === root &&
-      isDirectRouterMiddleware(root);
-    const fn = composePipeline([...middlewares], warnDoubleResponse, terminalLast);
-    return (ctx: Context): Promise<void> => {
-      try {
-        return fn(ctx);
-      } catch (err: unknown) {
-        return rejectSyncError(err);
-      }
-    };
-  };
-
-  const bodylessStack = stack.filter(
-    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true
-  );
-  const fullRunner = compileStack(stack);
-  if (bodylessStack.length === stack.length) return fullRunner;
-  const bodylessRunner = compileStack(bodylessStack);
-  return (ctx: Context): Promise<void> =>
-    isBodylessMethod(ctx.method) ? bodylessRunner(ctx) : fullRunner(ctx);
-}
-
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;
 }
@@ -202,20 +70,20 @@ export function compileApp(
   const warnDoubleResponse = !app.isProduction;
   const hasTelemetry = app._telemetryObserver !== undefined;
   const runnerManagedErrors = options?.runnerManagedErrors === true;
-  const rawRoutes = app.router?.compileRoutes?.() ?? [];
-  let stackModel = buildGlobalStackModel(
-    app.middlewareStack,
-    app.router !== undefined ? app._rootRoutesMiddleware : undefined,
-    app._mountGuardMiddlewareS,
-    rawRoutes,
-    app._mountGuardSpecs
-  );
+  if (app.router !== undefined) {
+    assertCompilableRouter(app.router, 'app.compile()');
+  }
+  const rawRoutes =
+    app.router !== undefined ? assertCompiledRoutes(app.router.compileRoutes(), 'app.compile()') : [];
+  let stackModel = buildSegmentStackModel(app._segments.slice(), rawRoutes);
 
   const rawCount = rawRoutes.length;
   const compiledRoutes = new Array<CompiledRouteIR>(rawCount);
   let overflowExecutors: Map<string, (ctx: Context) => Promise<void>> | undefined;
   const routeBuildEntries = new Array<CompiledRouteBuildEntry>(rawCount);
-  const hasPreStages = stackModel.guardSegments.length > 0 || stackModel.rootPreStages.length > 0;
+  const hasPreStages =
+    stackModel.rootPreStages.length > 0 ||
+    stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
   let modelHashAcc = 0x811c9dc5;
 
   for (let idx = 0; idx < rawCount; idx++) {
@@ -300,6 +168,7 @@ export function compileApp(
       rootPreStages: [...wrapped.rootPreStages],
       postStages: [...wrapped.postStages],
       fallbackStages: [...wrapped.fallbackStages],
+      hasGlobalFallback: wrapped.fallbackStages.length > 0,
     };
   }
 
@@ -381,8 +250,9 @@ export function compileApp(
   }
 
   const matcher =
-    app.router?.compileMatcher?.(ir.routes) ??
-    (ir.routes.length > 0 ? createStructuralMatcher(ir.routes, routerOpts) : null);
+    app.router !== undefined
+      ? assertCompiledMatcher(app.router.compileMatcher(ir.routes), 'app.compile()')
+      : null;
   const fallbackExec = compileStageExecutor(ir.fallbackStages, { warnDoubleResponse });
 
   const attachError = (
@@ -430,35 +300,27 @@ export function compileApp(
         })
       : undefined;
 
-  let execute: (ctx: Context) => Promise<void>;
-  let dispatch: (ctx: Context) => Promise<void>;
-  if (matcher === null && app.router !== undefined) {
-    const legacyRaw = compileUnbakedFallback(
-      app.middlewareStack,
-      app._rootRoutesMiddleware,
-      warnDoubleResponse
-    );
-    const trackedLegacy = runnerManagedErrors
-      ? legacyRaw
-      : (ctx: Context): Promise<void> => attachError(legacyRaw(ctx), ctx);
-    execute = wrapEnvelope !== undefined ? wrapEnvelope(legacyRaw) : legacyRaw;
-    dispatch = wrapEnvelope !== undefined ? wrapEnvelope(trackedLegacy) : trackedLegacy;
-  } else {
-    const rawExecute = dispatchPlan.dispatchRaw;
-    const trackedDispatch = dispatchPlan.dispatchTracked;
-    execute = wrapEnvelope !== undefined ? wrapEnvelope(rawExecute) : rawExecute;
-    dispatch =
-      wrapEnvelope !== undefined
-        ? wrapEnvelope(runnerManagedErrors ? rawExecute : trackedDispatch)
-        : runnerManagedErrors
-          ? rawExecute
-          : trackedDispatch;
-  }
+  const rawExecute = dispatchPlan.dispatchRaw;
+  const trackedDispatch = dispatchPlan.dispatchTracked;
+  const execute = wrapEnvelope !== undefined ? wrapEnvelope(rawExecute) : rawExecute;
+  const dispatch =
+    wrapEnvelope !== undefined
+      ? wrapEnvelope(runnerManagedErrors ? rawExecute : trackedDispatch)
+      : runnerManagedErrors
+        ? rawExecute
+        : trackedDispatch;
+
+  const syncDispatchSafe =
+    !hasTelemetry &&
+    !stackModel.hasGlobalFallback &&
+    !hasPreStages &&
+    !stackModel.hasUnbakedMounts &&
+    app.router !== undefined;
 
   return {
     ir,
     matcher,
-    syncDispatchSafe: app.syncDispatchSafe,
+    syncDispatchSafe,
     hasGlobalFallback: stackModel.hasGlobalFallback,
     hasTelemetry,
     slotsById: dispatchPlan.slotsById,

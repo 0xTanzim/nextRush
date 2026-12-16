@@ -23,7 +23,7 @@ function createMockApp(
     isReady: false,
     isProduction: true,
     logger,
-    syncDispatchSafe,
+    compile: () => ({ syncDispatchSafe }),
     get readyCalls() {
       return readyCalls;
     },

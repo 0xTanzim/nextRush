@@ -21,11 +21,12 @@ import {
   withOverrides,
 } from '../ax';
 import { composeTracedPipeline } from '../middleware-trace';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createDeclarativeOnlyRouter(
   routes: ReadonlyArray<{ method: string; path: string; origin?: { file: string; line: number } }>
 ): Router {
-  const router = {
+  const router: Record<string, unknown> = {
     routes: (): Middleware => async (_ctx, next) => {
       await next();
     },
@@ -44,8 +45,8 @@ function createDeclarativeOnlyRouter(
     [INSPECT_PROVIDER]: () => ({
       routes: routes.map((r) => ({ ...r, state: 'declared' })),
     }),
-  } as unknown as Router;
-  return router;
+  };
+  return withCompileContract(router) as unknown as Router;
 }
 
 describe('AX queries, model, runtime & trace branch hardening', () => {
@@ -73,11 +74,11 @@ describe('AX queries, model, runtime & trace branch hardening', () => {
       await next();
     });
 
-    const opaqueChild = {
+    const opaqueChild = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
-    };
+    });
     app.route('/opaque', opaqueChild);
 
     const t = tree(app, { method: 'get', prefix: '/api' });
@@ -126,7 +127,7 @@ describe('AX queries, model, runtime & trace branch hardening', () => {
   });
 
   it('covers live-router explain() with custom live matchers and stripMountPrefix fallbacks', () => {
-    const liveSub = {
+    const liveSub = withCompileContract({
       routes: (): Middleware => async (_ctx, next) => {
         await next();
       },
@@ -145,7 +146,7 @@ describe('AX queries, model, runtime & trace branch hardening', () => {
           { method: 'GET', path: '/', state: 'declared' },
         ],
       }),
-    } as unknown as Router;
+    }) as unknown as Router;
 
     const app = createApp({ router: createDeclarativeOnlyRouter([]) });
     app.route('/api', liveSub);
@@ -194,7 +195,7 @@ describe('AX queries, model, runtime & trace branch hardening', () => {
     expect(buildApplicationModel(diApp3 as never).di).toBeUndefined();
 
     const opaqueApp = createApp({
-      router: { routes: () => async (_c: unknown, n: () => Promise<void>) => n() } as never,
+      router: withCompileContract({ routes: () => async (_c: unknown, n: () => Promise<void>) => n() }) as never,
     });
     expect(buildApplicationModel(opaqueApp).missingProviders).toContain('router');
   });

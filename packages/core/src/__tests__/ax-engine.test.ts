@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, type Context, type Middleware } from '@nextrush/types';
+import { INSPECT_PROVIDER, StageKind, type CompiledRouteIR, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
 import { createApp } from '../application';
+import { withCompileContract } from './_shared/compilable-test-router';
 import {
   batch,
   context,
@@ -73,12 +74,36 @@ function buildFixtureApp() {
     await next();
   };
 
-  const router = {
-    routes: () => mw,
-    [INSPECT_PROVIDER]: () => ({
-      routes: routes.map((r) => ({ method: r.method, path: r.path, state: 'declared' as const, middleware: [] })),
-    }),
-  };
+  const compiledRoutes: CompiledRouteIR[] = routes.map((r, idx) => ({
+    id: idx + 2,
+    method: r.method as HttpMethod,
+    pattern: r.path,
+    handler: r.handler as Middleware,
+    autoHead: false,
+    staticSegments: r.path.split('/').filter(Boolean),
+    params: [],
+    isWildcard: false,
+    allowHeader: r.method,
+    caps: 0 as CompiledRouteIR['caps'],
+    executionTier: 'tier1-direct',
+    stages: [
+      {
+        kind: StageKind.HANDLER,
+        name: 'handler',
+        fn: r.handler as Middleware,
+      },
+    ],
+  }));
+
+  const router = withCompileContract(
+    {
+      routes: () => mw,
+      [INSPECT_PROVIDER]: () => ({
+        routes: routes.map((r) => ({ method: r.method, path: r.path, state: 'declared' as const, middleware: [] })),
+      }),
+    },
+    () => compiledRoutes,
+  );
 
   const app = createApp({ router: router as never });
   app.use((_ctx, next) => next());

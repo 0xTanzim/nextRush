@@ -570,3 +570,17 @@ In production (`NODE_ENV === 'production'`), `/_nextrush/metrics`, `/_nextrush/t
 - **GIVEN** a production server with `/_nextrush/metrics` or `/_nextrush/profile` mounted
 - **WHEN** `authorize` is omitted at boot, or a concurrent capture is requested while one is active
 - **THEN** boot SHALL throw `TELEMETRY_ENDPOINT_UNPROTECTED` when `authorize` is missing, and concurrent `/_nextrush/profile` requests SHALL return `409 Conflict`
+
+### Requirement: Native pipeline compilation preserves interleaved-mount authentication isolation and dot-segment traversal defenses
+
+Replacing boot-time mount-guard splicing with typed pipeline segments and deleting the fallback structural matcher SHALL preserve exact interleaved-mount authentication isolation across baked, multi-prefix, nested, and option-differing sub-routers, and MUST continue rejecting raw and percent-encoded dot-segment traversal paths with `400 Bad Request` before invoking any route handler.
+
+#### Scenario: Interleaved authentication guard blocks unauthenticated mounted access identically to the pre-migration baseline
+- **GIVEN** an application interleaving `app.route('/public', pub)`, `app.use(requireAuth)` (rejecting missing `Authorization` with `401`), `app.route(['/admin', '/internal'], admin)` (including nested sub-routers and an option-differing sub-router), and a post-mount middleware
+- **WHEN** unauthenticated and authenticated requests arrive across static, parametric, multi-prefix, nested, and case-variant paths
+- **THEN** every unauthenticated request to `/admin/*`, `/internal/*`, or post-guard mounts terminates with `401` before any protected handler executes, `/public/*` remains accessible without `requireAuth`, and effective stage ordering, status, headers, and `ctx.path` match the `origin/main` `88794f36` golden differential oracle across all seeded fuzz cases
+
+#### Scenario: Raw and percent-encoded dot-segment traversal paths fail closed with `400` after fallback structural matcher removal
+- **GIVEN** a compiled application with `GET /admin/secret` and `GET /files/*` registered and the fallback structural matcher deleted
+- **WHEN** requests arrive targeting `/files/../admin/secret`, `/files/%2e%2e/admin/secret`, `/files/.%2e/admin/secret`, and `/%2e/admin/secret`
+- **THEN** every traversal request terminates immediately with `400 Bad Request` before reaching `/admin/secret` or `/files/*`, while legitimate non-traversal paths such as `/files/v1..2/report%2F2026.pdf` continue matching normally

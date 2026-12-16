@@ -9,11 +9,19 @@ import type {
   ModelHashes,
   ReceiptCheckEntry,
   RequestTraceReport,
+  Router,
   TraceHop,
   VerificationReceipt,
 } from '@nextrush/types';
 import type { Application } from '../application';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
+import {
+  assignMountOwnership,
+  matchesFoldedMountPrefix,
+  type MountGuardSpec,
+} from '../compiler/mount-ownership';
+import type { PipelineSegment } from '../compiler/pipeline-segments';
+import { assertCompiledMatcher } from '../compiler/router-options';
 import { composeTracedPipeline } from '../middleware-trace';
 import { buildApplicationModel } from './model';
 import { CookieJar } from './cookie-jar';
@@ -224,12 +232,14 @@ async function executeTracedRequest(
 ): Promise<Response> {
   const appInternal = app as unknown as ApplicationPipelineState & {
     ready?: () => Promise<unknown>;
-    middlewareStack?: Middleware[];
+    _segments?: readonly PipelineSegment[];
+    router?: Router;
   };
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  if (!Array.isArray(appInternal.middlewareStack)) {
+  const segments: readonly PipelineSegment[] | undefined = appInternal._segments;
+  if (segments === undefined) {
     return await app.request(pathOrUrl, init);
   }
 
@@ -239,38 +249,86 @@ async function executeTracedRequest(
       : new URL(pathOrUrl, 'http://localhost').href;
   const req = new Request(url, init);
 
-  const stack = appInternal.middlewareStack;
+  const stack: Middleware[] = [];
   const routerHopLabels = new Map<number, string>();
-  const mountRecords =
-    (appInternal as unknown as {
-      _mountLedger?: readonly { readonly prefix: string; readonly baked?: boolean }[];
-    })._mountLedger ?? [];
-  const rootMw = (appInternal as unknown as { _rootRoutesMiddleware?: Middleware })._rootRoutesMiddleware;
-  const guardMws =
-    (appInternal as unknown as { _mountGuardMiddlewareS?: readonly Middleware[] })
-      ._mountGuardMiddlewareS ?? [];
   const guardPrefixesByIndex = new Map<number, readonly string[]>();
-  let mountCursor = 0;
-  for (let idx = 0; idx < stack.length; idx++) {
-    const fn = stack[idx];
-    if (fn === undefined) continue;
-    const guardPrefix = (fn as unknown as Record<symbol, unknown>)[
-      Symbol.for('nr.mountGuardPrefix')
-    ];
-    if ((fn as unknown as { _rm?: 1 })._rm === 1) {
-      while (mountRecords[mountCursor]?.baked === true) {
-        mountCursor++;
+
+  const hasBakedMounts = segments.some((s) => s.kind === 'baked-mount');
+  const rootRouter = appInternal.router;
+  const rootMw = rootRouter?.routes();
+  let bakedAssignments: ReturnType<typeof assignMountOwnership> | undefined;
+  let bakedMatcher: ReturnType<Router['compileMatcher']> | undefined;
+  if (hasBakedMounts && rootRouter !== undefined && rootMw !== undefined) {
+    const specs: MountGuardSpec[] = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (seg?.kind === 'baked-mount') {
+        specs.push({
+          index: i,
+          prefixes: seg.prefixes,
+          ...(seg.patterns !== undefined ? { patterns: seg.patterns } : {}),
+          ...(seg.ordinals !== undefined ? { ordinals: seg.ordinals } : {}),
+        });
       }
-      const prefix = mountRecords[mountCursor]?.prefix ?? '/';
-      mountCursor++;
-      routerHopLabels.set(idx, `router:${prefix}`);
-    } else if (Array.isArray(guardPrefix) && guardPrefix.length > 0) {
-      const prefixes = guardPrefix as readonly string[];
-      guardPrefixesByIndex.set(idx, prefixes);
-      routerHopLabels.set(idx, `router:${prefixes[0]!}`);
-    } else if (rootMw !== undefined && (fn === rootMw || guardMws.includes(fn))) {
-      routerHopLabels.set(idx, 'router:/');
     }
+    const rawRoutes = rootRouter.compileRoutes();
+    if (rawRoutes.some((r) => r.mountPrefix !== undefined)) {
+      bakedMatcher = assertCompiledMatcher(rootRouter.compileMatcher(rawRoutes), 'AX trace');
+      bakedAssignments = assignMountOwnership(rawRoutes, specs);
+    }
+  }
+
+  let bakedCursor = 0;
+  for (const seg of segments) {
+    if (seg.kind === 'error-marker') continue;
+    if (seg.kind === 'stage') {
+      stack.push(seg.middleware);
+      continue;
+    }
+    if (seg.kind === 'unbaked-mount') {
+      routerHopLabels.set(stack.length, `router:${seg.prefixes[0] ?? '/'}`);
+      stack.push(seg.middleware);
+      continue;
+    }
+    if (seg.kind === 'root') {
+      if (rootMw !== undefined) {
+        routerHopLabels.set(stack.length, 'router:/');
+        stack.push(rootMw);
+      }
+      continue;
+    }
+    if (rootMw === undefined || bakedAssignments === undefined || bakedMatcher === undefined) {
+      continue;
+    }
+    const assignment = bakedAssignments[bakedCursor++];
+    if (assignment === undefined) continue;
+    const prefixes = seg.prefixes;
+    const patterns = assignment.patterns;
+    const folded = prefixes.map((p: string) => p.toLowerCase());
+    const matcher = bakedMatcher;
+    const traceIdx = stack.length;
+    const firstPrefix = prefixes[0];
+    if (firstPrefix !== undefined) {
+      guardPrefixesByIndex.set(traceIdx, prefixes);
+      routerHopLabels.set(traceIdx, `router:${firstPrefix}`);
+    }
+    stack.push((ctx: Context, next?: () => Promise<void>) => {
+      if (patterns?.size === 0) {
+        return next !== undefined ? next() : Promise.resolve();
+      }
+      const hit = matcher.match(ctx.method, ctx.path);
+      if (patterns !== undefined) {
+        if (hit === null || !patterns.has(`${hit.route.method} ${hit.route.pattern}`)) {
+          return next !== undefined ? next() : Promise.resolve();
+        }
+        return rootMw(ctx, next as () => Promise<void>);
+      }
+      const hitPrefix = hit === null ? undefined : hit.route.mountPrefix?.toLowerCase();
+      if (!matchesFoldedMountPrefix(hitPrefix, folded)) {
+        return next !== undefined ? next() : Promise.resolve();
+      }
+      return rootMw(ctx, next as () => Promise<void>);
+    });
   }
   const warnDoubleResponse = !appInternal.isProduction;
   const entrySlots = new Map<number, number>();
@@ -311,6 +369,10 @@ async function executeTracedRequest(
 
   const target = Object.create(app, {
     callback: { value: () => tracedCallback, configurable: true },
+    compile: {
+      value: () => ({ syncDispatchSafe: false }),
+      configurable: true,
+    },
     ready: { value: () => Promise.resolve(app), configurable: true },
   }) as unknown;
   const fetchOptions = appInternal.options.fetch;

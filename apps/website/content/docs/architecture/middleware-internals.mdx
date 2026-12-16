@@ -237,48 +237,27 @@ This means both `throw new Error(...)` and `return Promise.reject(...)` behave i
 
 ## The callback() Pipeline
 
-`Application.callback()` builds the complete request handler. It snapshots the middleware stack once, at call time — passing `warnDoubleResponse: !this.isProduction` so the double-response warning is on everywhere except production — then wraps the composed function with error handling:
+`Application.callback()` builds the complete request handler from a snapshot of the pipeline segments recorded at call time — global middleware, mounts, the router root, and the error handler, in registration order — compiled once into the dispatch plan and executed with errors handled internally (unless runner-managed error ownership is in effect):
 
 ```ts
-// Actual implementation (faithful to real behavior — see packages/core/src/application.ts)
-import type { Context, Middleware } from '@nextrush/types';
-import { compose } from '@nextrush/core';
-
-class Application {
-  private readonly middlewareStack: Middleware[] = [];
-  private readonly isProduction: boolean = false;
-  private handleError(error: unknown, ctx: Context): Promise<void> {
-    return Promise.resolve();
-  }
-
-  callback(): (ctx: Context) => Promise<void> {
-    const fn = compose(this.middlewareStack, {
-      warnDoubleResponse: !this.isProduction,
-    });
-
-    return async (ctx: Context): Promise<void> => {
-      try {
-        await fn(ctx);
-      } catch (error) {
-        await this.handleError(error, ctx);
-      }
-    };
-  }
+// Sketch of packages/core/src/application.ts
+callback(): (ctx: Context) => Promise<void> {
+  const compiled = this.compile(); // snapshot of pipeline segments at call time
+  return compiled.execute;
 }
 ```
 
-Note what this does **not** do: there is no plugin-hook system, no `onRequest`/`onResponse`/`onError`/`extendContext` collection step. Every piece of per-request behavior — logging, auth, context augmentation — is a middleware function in `this.middlewareStack`, dispatched by `compose()`. Extensions that need to touch every request add their own middleware inside `setup()` (via `ctx.app.use(...)`); they don't get a separate hook lane.
+Note what this does **not** do: there is no plugin-hook system, no `onRequest`/`onResponse`/`onError`/`extendContext` collection step. Every piece of per-request behavior — logging, auth, context augmentation — is a middleware registered as a pipeline stage. Extensions that need to touch every request add their own middleware inside `setup()` (via `ctx.app.use(...)`); they don't get a separate hook lane.
 
 The execution order for each request is:
 
-1. `compose()`'s dispatch loop runs the middleware stack (see [The Dispatch Mechanism](#the-dispatch-mechanism) above)
-2. If any middleware throws or its returned promise rejects, `handleError()` runs: the custom error handler set via `setErrorHandler()` if one exists, otherwise the default handler
+1. The compiled dispatch plan runs the recorded stages in registration order, with mounted sub-routers interleaved at their mount points
+2. If any middleware throws or its returned promise rejects, the application error handler runs: the custom error handler set via `setErrorHandler()` if one exists, otherwise the default handler
 
 <Callout type="warn">
-  `callback()` snapshots the middleware stack at call time. Middleware registered after `callback()`
-  is called will not be included in the returned handler. Adapters call `app.ready()` (which mounts
-  the app-owned router as the final middleware entry) and then `callback()` once during server
-  startup.
+  `callback()` snapshots the recorded pipeline segments at call time. Middleware registered after `callback()`
+  is called will not be included in the returned handler. Adapters call `app.ready()` (which seals the
+  pipeline and applies baked sub-router mounts) and then `callback()` once during server startup.
 </Callout>
 
 ## Runtime Safety

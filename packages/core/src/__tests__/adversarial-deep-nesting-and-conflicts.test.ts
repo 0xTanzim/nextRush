@@ -4,6 +4,7 @@ import type { Application, Routable } from '../application';
 import { createApp } from '../application';
 import { createPrefixMount } from '../route-mount';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 interface NestedRouterDouble extends Routable {
   routes(): Middleware;
@@ -16,7 +17,7 @@ function createNestedRouter(): NestedRouterDouble {
   const stack: Middleware[] = [];
   const routesMap = new Map<string, Middleware>();
 
-  const router: NestedRouterDouble = {
+  const router = {
     get(path: string, handler: Middleware) {
       routesMap.set(path, handler);
       return this;
@@ -68,7 +69,7 @@ function createNestedRouter(): NestedRouterDouble {
     },
   };
 
-  return router;
+  return withCompileContract(router) as NestedRouterDouble;
 }
 
 describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification', () => {
@@ -174,7 +175,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
 
   describe('2. Parameter Extraction & Path Scoping across Multi-Prefixes', () => {
     it('correctly isolates scoped path and binds extracted parameters across multi-prefix mounts', async () => {
-      const paramRouter: Routable = {
+      const paramRouter: Routable = withCompileContract({
         routes(): Middleware {
           return async (ctx, next) => {
             const match = /^\/users\/([^/]+)$/.exec(ctx.path);
@@ -186,7 +187,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
             }
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1', '/enterprise/v2'], paramRouter);
 
@@ -208,7 +209,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
     });
 
     it('isolates wildcard paths across multiple mounted prefixes', async () => {
-      const wildcardRouter: Routable = {
+      const wildcardRouter: Routable = withCompileContract({
         routes(): Middleware {
           return async (ctx, next) => {
             if (ctx.path.startsWith('/files/')) {
@@ -220,7 +221,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
             }
           };
         },
-      };
+      });
 
       app.route(['/cdn', '/public', '/assets'], wildcardRouter);
 

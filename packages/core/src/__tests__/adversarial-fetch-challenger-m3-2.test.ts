@@ -1,48 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Context, Extension, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
+import type { Context, Extension } from '@nextrush/types';
 import { Application, createApp } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 function createTestRouter() {
-  const routes: Array<{ method: string; path: string; handler: RouteHandler }> = [];
-
-  const router = {
-    get(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'GET', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    post(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'POST', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    put(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'PUT', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    delete(path: string, ...entries: RouteEntry[]) {
-      routes.push({ method: 'DELETE', path, handler: entries[entries.length - 1] as RouteHandler });
-      return router;
-    },
-    routes(): Middleware {
-      return (ctx, next) => {
-        const matched = routes.find((r) => r.method === ctx.method && r.path === ctx.path);
-        if (matched) {
-          const res = (matched.handler as (ctx: Context) => unknown)(ctx);
-          if (res instanceof Promise || typeof (res as { then?: unknown })?.then === 'function') {
-            return res as Promise<void>;
-          }
-          (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
-          return RESOLVED_PROMISE;
-        } else if (next) {
-          return next();
-        }
-        ctx.status = 404;
-        return RESOLVED_PROMISE;
-      };
-    },
-  };
-
-  return router;
+  return createCompilableTestRouter();
 }
 
 function req(urlOrPath: string, init?: RequestInit): Request {

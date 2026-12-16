@@ -464,6 +464,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
           },
         ],
         compileRoutes: () => [],
+        compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
         routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       };
       const mount2Sub = {
@@ -478,6 +479,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
           },
         ],
         compileRoutes: () => [],
+        compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
         routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       };
 
@@ -617,7 +619,8 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
         },
       };
 
-      const emptyPublic = { _subRoutes: [], compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() };
+      const emptyMatcher = () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) });
+      const emptyPublic = { _subRoutes: [], compileRoutes: () => [], compileMatcher: emptyMatcher, routes: () => async (_c: Context, n: () => Promise<void>) => n() };
       const guardedPublic = {
         _subRoutes: [
           {
@@ -633,6 +636,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
           },
         ],
         compileRoutes: () => [],
+        compileMatcher: emptyMatcher,
         routes: () => async (_c: Context, n: () => Promise<void>) => n(),
       };
       const headV1First = {
@@ -648,6 +652,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
           },
         ],
         compileRoutes: () => [],
+        compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
         routes: () => async (_c: Context, n: () => Promise<void>) => n(),
       };
       const headV1Second = {
@@ -664,6 +669,7 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
           },
         ],
         compileRoutes: () => [],
+        compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
         routes: () => async (_c: Context, n: () => Promise<void>) => n(),
       };
 
@@ -831,6 +837,13 @@ function bakingMatcherlessRouter() {
       }
     },
     compileRoutes: (): readonly CompiledRouteIR[] => routes,
+    compileMatcher: (compiled = routes) => ({
+      match(method: HttpMethod, path: string) {
+        const hit = compiled.find((r) => r.method === method && r.pattern === path);
+        return hit !== undefined ? { route: hit, params: {} } : null;
+      },
+      findAllowed: () => ({ allowed: [], allowHeader: '' }),
+    }),
     routes: () => async (ctx: Context, next: () => Promise<void>) => {
       const hit = routes.find((r) => r.method === ctx.method && r.pattern === ctx.path);
       if (hit === undefined) {

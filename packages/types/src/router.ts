@@ -56,9 +56,9 @@ export interface Router {
 
   readonly isSealed?: boolean;
 
-  compileRoutes?(): readonly CompiledRouteIR[];
+  compileRoutes(): readonly CompiledRouteIR[];
 
-  compileMatcher?(routes?: readonly CompiledRouteIR[]): CompiledMatcher;
+  compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher;
 }
 
 export interface RouterOptions {

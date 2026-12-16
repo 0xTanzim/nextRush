@@ -331,6 +331,8 @@ app.use(mw);
 app.router = {
   getRoutes: () => [{ method: 'GET', path: '/items' }],
   routes: () => mw,
+  compileRoutes: () => [],
+  compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
 };
 export default app;
 `;
@@ -403,6 +405,8 @@ app.use(mw);
 app.router = {
   getRoutes: () => [{ method: 'GET', path: '/hang' }, { method: 'GET', path: '/ok' }],
   routes: () => mw,
+  compileRoutes: () => [],
+  compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
 };
 export default app;
 `,

@@ -53,19 +53,6 @@ export interface WebRunnerContext extends FetchContext {
  */
 export interface WebRunnerApp<THandler> extends BootableApp<THandler> {
   readonly logger: Logger;
-
-  /**
-   * Whether a synchronous dispatch of a fully settled route completes the
-   * request (see `Application.syncDispatchSafe`).
-   *
-   * @remarks
-   * Optional so a structural test double stays valid; absent means `false`, the
-   * conservative answer. When true, a dispatch that reports
-   * {@link DISPATCH_SETTLED_SYNC} lets the runner return the built `Response`
-   * without a promise hop — the difference between a synchronous and an async
-   * handler at the runtime boundary.
-   */
-  readonly syncDispatchSafe?: boolean;
   readonly telemetryObserver?: unknown;
   formatDispatchError?: (error: unknown, ctx: FetchContext) => void | Promise<void>;
 }
@@ -335,13 +322,9 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   });
   const logger = options.logger ?? app.logger;
 
-  // Booted handler, read synchronously once boot has completed. Only the first
-  // request awaits the barrier, so a steady-state request adds no promise hop.
   let handler = boot.handler;
-
-  // Whether a synchronous dispatch really completes the request. The middleware
-  // stack is only final after boot, so this is re-read once the barrier clears.
-  let syncDispatchSafe = app.syncDispatchSafe === true;
+  let syncDispatchSafe =
+    handler !== undefined ? app.compile?.().syncDispatchSafe === true : false;
   let hasTelemetry = app.telemetryObserver !== undefined;
 
   const settleTelemetry = (ctx: TCtx, statusCode: number, error?: unknown): void => {
@@ -447,7 +430,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   async function bootAndAnswer(ctx: TCtx): Promise<Response> {
     try {
       handler ??= await boot.ensure();
-      syncDispatchSafe = app.syncDispatchSafe === true;
+      syncDispatchSafe = app.compile?.().syncDispatchSafe === true;
       hasTelemetry = app.telemetryObserver !== undefined;
       return await answer(ctx, handler(ctx));
     } catch (error) {
