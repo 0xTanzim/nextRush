@@ -129,9 +129,7 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
     }
     ctx.params = hit.params;
     const origRec = ctx as { originalPath?: string };
-    if (origRec.originalPath === undefined) {
-      origRec.originalPath = originalPath;
-    }
+    origRec.originalPath ??= originalPath;
     const slot = slotForRoute(cache, method, hit.route);
     return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
   };
