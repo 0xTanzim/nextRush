@@ -699,11 +699,11 @@ function finalizeRegistration<TApp extends AppLike>(
     appMountedRoutes.set(app, seenRoutes);
   }
   const existingRouterRoutes = (
-    app.router as { getRoutes?: () => readonly { method: string; path: string }[] } | undefined
-  )?.getRoutes?.();
+    app.router as { compileRoutes?: () => readonly { method: string; pattern: string }[] } | undefined
+  )?.compileRoutes?.();
   if (existingRouterRoutes) {
     for (const existing of existingRouterRoutes) {
-      const existingKey = `${existing.method.toUpperCase()} ${existing.path}`;
+      const existingKey = `${existing.method.toUpperCase()} ${existing.pattern}`;
       if (!seenRoutes.has(existingKey)) {
         seenRoutes.set(existingKey, 'functional route');
       }

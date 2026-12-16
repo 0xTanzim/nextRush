@@ -1,6 +1,6 @@
 import {
+  CLASS_OBSERVED_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   type PipelineStage,
   type StageStartOptions,
   type TelemetryObserver,
@@ -12,7 +12,7 @@ import {
   type CompiledGuardEntry,
   type CompiledInterceptorEntry,
 } from './pipeline-stages.js';
-import { isPromiseLike } from './response-settler.js';
+import { combineWithPrimaryError, isPromiseLike } from './response-settler.js';
 import {
   METRIC_METADATA_KEY,
   NO_TRACE_METADATA_KEY,
@@ -47,8 +47,6 @@ interface TelemetryCarrier {
   readonly token?: unknown;
 }
 
-const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
-
 function nowMs(): number {
   return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
     ? globalThis.performance.now()
@@ -65,18 +63,11 @@ function getActiveTelemetry(
   fallbackObserver: TelemetryObserver,
 ): { readonly observer: TelemetryObserver; readonly token: unknown } {
   const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
-  const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+  const carrier = rec[TELEMETRY_CARRIER_KEY];
   if (carrier?.observer !== undefined) {
     return { observer: carrier.observer, token: carrier.token };
   }
   return { observer: fallbackObserver, token: undefined };
-}
-
-function combineSuppressed(primary: unknown, disposal: unknown): unknown {
-  if (typeof SuppressedError === 'function') {
-    return new SuppressedError(disposal, primary, 'An error was suppressed during disposal');
-  }
-  return primary;
 }
 
 function runWithStage<T>(
@@ -169,7 +160,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
   ) {
     return tagClassObserved((ctx: RouteContext): unknown => {
       const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
-      const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+      const carrier = rec[TELEMETRY_CARRIER_KEY];
       const hasCarrier = carrier?.observer !== undefined;
       const observer = carrier?.observer ?? compileTimeObserver;
       const token = hasCarrier ? carrier.token : undefined;
@@ -366,7 +357,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
           await disposeSlots(slots);
         } catch (disposalErr: unknown) {
           if (hasPrimary) {
-            throw combineSuppressed(primary, disposalErr);
+            throw combineWithPrimaryError(primary, disposalErr);
           }
           throw disposalErr;
         }
@@ -379,7 +370,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       } catch (disposalErr: unknown) {
         observer.onStageEnd?.(token, endToken, disposalErr);
         if (hasPrimary) {
-          throw combineSuppressed(primary, disposalErr);
+          throw combineWithPrimaryError(primary, disposalErr);
         }
         if (ctx.responded && (!ctx.status || ctx.status < 400)) {
           ctx.status = 500;

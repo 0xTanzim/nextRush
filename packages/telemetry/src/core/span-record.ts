@@ -2,7 +2,6 @@ import { isThenable, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {
-  TELEMETRY_CONTEXT_KEY,
   type ActiveSpan,
   type SpanEventRecord,
   type SpanExportRecord,
@@ -290,7 +289,7 @@ export function executeWithSpanSync<T>(
   let activeStack: string[] | undefined;
   if (ctx !== undefined) {
     const rec = ctx as unknown as Partial<Record<symbol, { readonly token?: { activeSpanIds?: string[] } }>>;
-    const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+    const carrier = rec[TELEMETRY_CARRIER_KEY];
     activeStack = carrier?.token?.activeSpanIds;
   } else if (ambientParent?.activeSpanIds !== undefined) {
     activeStack = ambientParent.activeSpanIds;

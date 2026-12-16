@@ -279,9 +279,7 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
       const res = await app.fetch(new Request('http://localhost/cold'));
       expect(res.status).toBe(200);
 
-      const flushKey = Symbol.for('nr.telemetryFlush');
-      const flushFn = (obs.observer as unknown as Record<symbol, () => Promise<unknown>>)[flushKey];
-      await flushFn();
+      await obs.observer.flush?.();
 
       expect(deliveredSpans).toBeGreaterThanOrEqual(1);
       await app.close();

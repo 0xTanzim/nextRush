@@ -35,7 +35,6 @@ import {
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   TRY_SKIP_UNCOMPRESSED,
   type AdapterContext,
   type BaseStreamWriter,
@@ -510,15 +509,6 @@ export class NodeContext implements AdapterContext {
   set [STREAM_OBSERVER_KEY](value: unknown) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
     this._telStreamObs = value;
-  }
-
-  get [TELEMETRY_CONTEXT_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telCtx : undefined;
-  }
-
-  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telCtx = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {

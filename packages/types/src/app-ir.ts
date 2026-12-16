@@ -95,6 +95,8 @@ export interface CompiledRouteIR {
   readonly pattern: string;
   readonly mountPrefix?: string;
   readonly mountOrdinal?: number;
+  readonly groupPrefix?: string;
+  readonly isAnyMethod?: boolean;
   readonly staticSegments: readonly (string | null)[];
   readonly params: readonly ParamDescriptorIR[];
   readonly isWildcard: boolean;
@@ -110,13 +112,13 @@ export interface CompiledRouteIR {
 }
 
 export interface CompiledAppIR {
+  readonly irSchemaVersion: 1;
   readonly routes: readonly CompiledRouteIR[];
   readonly fallbackStages: readonly StageIR[];
   readonly hasTelemetry: boolean;
   readonly isProduction: boolean;
   readonly strict: boolean;
   readonly caseSensitive: boolean;
-  readonly modelHash: string;
 }
 
 export interface CompiledRouteMatch {
@@ -177,4 +179,32 @@ export interface TelemetryIRPassResult {
   readonly tracedRouteCount: number;
   readonly stackStages?: GlobalStackStages;
   readonly envelopeHooks?: TelemetryEnvelopeHooks;
+}
+
+export interface IrPassContext {
+  readonly app: unknown;
+  readonly stackStages: GlobalStackStages;
+}
+
+export interface IrPassResult {
+  readonly ir: CompiledAppIR;
+  readonly stackStages?: GlobalStackStages;
+  readonly envelopeHooks?: TelemetryEnvelopeHooks;
+}
+
+export interface IrPass {
+  readonly name: string;
+  readonly order: number;
+  apply(ir: CompiledAppIR, context: IrPassContext): IrPassResult;
+}
+
+export interface AppIntrospection {
+  readonly router?: import('./router').Router;
+  readonly container?: unknown;
+  readonly isProduction: boolean;
+  readonly ready: boolean;
+  readonly hasErrorHandler: boolean;
+  readonly telemetryAttached: boolean;
+  readonly extensionNames: readonly string[];
+  readonly decorations: ReadonlySet<string>;
 }

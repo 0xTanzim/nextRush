@@ -1,70 +1,35 @@
-import type { Context, Middleware, RouteHandler } from '@nextrush/types';
+import type {
+  Context,
+  Middleware,
+  PipelineStage,
+  RouteHandler,
+  RouteTelemetryMeta,
+  StageStartOptions,
+  TelemetryObserver,
+} from '@nextrush/types';
+import {
+  CLASS_OBSERVED_KEY,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  MIDDLEWARE_NAME_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  UNMATCHED_ROUTE_ID,
+} from '@nextrush/types';
 
-export const UNMATCHED_ROUTE_ID = 0;
-export const DYNAMIC_OVERFLOW_ROUTE_ID = 1;
+export {
+  CLASS_OBSERVED_KEY,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  MIDDLEWARE_NAME_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  UNMATCHED_ROUTE_ID,
+  type PipelineStage,
+  type RouteTelemetryMeta,
+  type StageStartOptions,
+  type TelemetryObserver,
+};
+
 export const UNMATCHED_ROUTE_PATTERN = 'UNMATCHED';
-
-export const TELEMETRY_CONTEXT_KEY: unique symbol = Symbol.for('nr.telemetry') as never;
-export const MIDDLEWARE_NAME_KEY: unique symbol = Symbol.for('nr.mwName') as never;
-export const STREAM_OBSERVER_KEY: unique symbol = Symbol.for('nr.streamObs') as never;
-export const TELEMETRY_OBSERVER_KEY: unique symbol = Symbol.for('nr.telemetryObserver') as never;
-
-export interface RouteTelemetryMeta {
-  readonly routeId: number;
-  readonly routePattern: string;
-  readonly methodId: number;
-}
-
-export type PipelineStage =
-  | 'adapter.ingress'
-  | 'middleware'
-  | 'router.match'
-  | 'class.guard'
-  | 'class.validate'
-  | 'class.interceptor.before'
-  | 'class.service'
-  | 'handler'
-  | 'class.interceptor.after'
-  | 'class.filter'
-  | 'class.onRequestEnd'
-  | 'stream.firstChunk'
-  | 'adapter.flush';
-
-export interface StageStartOptions {
-  readonly kind?: 'INTERNAL' | 'SERVER' | 'CLIENT';
-  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
-}
-
-export interface TelemetryObserver {
-  onRequestStart(ctx: Context, startNs: number): unknown;
-  onRouteMatched?(token: unknown, routeId: number, routePattern: string, methodId: number): void;
-  onStageStart?(
-    token: unknown,
-    stage: PipelineStage,
-    name: string,
-    options?: StageStartOptions,
-  ): unknown;
-  onStageEnd?(token: unknown, stageToken: unknown, error?: unknown): void;
-  onMetricRecord?(
-    name: string,
-    value: number,
-    kind: 'counter' | 'histogram',
-    labels?: Readonly<Record<string, string | number | boolean>>,
-    meta?: { readonly unit?: string; readonly description?: string },
-  ): void;
-  onStreamFirstToken?(token: unknown, ttftMs: number): void;
-  onStreamTokens?(token: unknown, count: number): void;
-  onMetricSnapshot?(snapshot: TelemetrySnapshot): void;
-  onProfile?(profile: unknown): void;
-  onRequestEnd(
-    token: unknown,
-    statusCode: number,
-    reqBytes: number,
-    resBytes: number,
-    aborted: boolean,
-    error?: unknown,
-  ): void;
-}
 
 export type TenantTier = string;
 

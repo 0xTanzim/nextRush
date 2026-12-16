@@ -37,14 +37,11 @@ import {
   MIDDLEWARE_META,
   RESOLVED_PROMISE,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   UNTRACEABLE_TRACE_ID,
   type Context,
   type Middleware,
 } from '@nextrush/types';
 
-const LEGACY_TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
-const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
 const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 const REDACTED = '[REDACTED]';
 
@@ -171,11 +168,6 @@ function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined 
     if (fromCarrier !== undefined) return fromCarrier;
   }
 
-  const fromContext =
-    correlationFromTraceLike(rec[TELEMETRY_CONTEXT_KEY]) ??
-    correlationFromTraceLike(rec[LEGACY_TELEMETRY_CONTEXT_KEY]);
-  if (fromContext !== undefined) return fromContext;
-
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
       | { logContext?: () => TraceCorrelationFields | undefined }
@@ -223,7 +215,8 @@ function forwardToTelemetryLogSink(
   err?: unknown,
 ): void {
   try {
-    const obs = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY] as
+    const carrier = (ctx as unknown as Partial<Record<symbol, { readonly observer?: unknown }>>)[TELEMETRY_CARRIER_KEY];
+    const obs = carrier?.observer as
       | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
       | undefined;
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as

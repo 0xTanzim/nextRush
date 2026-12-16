@@ -1,4 +1,4 @@
-import { TELEMETRY_CARRIER_KEY, TELEMETRY_CONTEXT_KEY, UNTRACEABLE_TRACE_ID } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID } from '@nextrush/types';
 
 function readTraceIdFromUnknown(raw: unknown): string | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;
@@ -32,10 +32,5 @@ export function readActiveTraceId(ctx: object): string | undefined {
       if (fromToken !== undefined) return fromToken;
     }
   }
-
-  const fromContext = readTraceIdFromUnknown(rec[TELEMETRY_CONTEXT_KEY]);
-  if (fromContext !== undefined) return fromContext;
-
-  const legacy = Symbol.for('nr.telemetryContext');
-  return readTraceIdFromUnknown(rec[legacy]);
+  return undefined;
 }

@@ -1,5 +1,4 @@
 import type { Middleware } from './context';
-import type { HttpMethod } from './http';
 import type { StandardSchemaV1 } from './standard-schema';
 
 // Symbol.for so identity holds across duplicate package instances.
@@ -30,14 +29,4 @@ export interface RouteMetadata {
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
   readonly trace?: false | string;
-}
-
-export interface RouteDefinition {
-  /** Canonical route key: `${METHOD} ${pathPattern}`. */
-  readonly key: string;
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly metadata?: RouteMetadata;
-  /** `true` for `router.all()` / `@All()` routes; `undefined` for single-method routes. */
-  readonly isAnyMethod?: boolean;
 }

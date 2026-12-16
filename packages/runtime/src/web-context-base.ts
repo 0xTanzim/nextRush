@@ -9,7 +9,6 @@ import {
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/types';
@@ -311,15 +310,6 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   set [STREAM_OBSERVER_KEY](value: unknown) {
     this._resFlags |= RES_HAS_TELEMETRY;
     this._ensureCold()[15] = value;
-  }
-
-  get [TELEMETRY_CONTEXT_KEY](): unknown {
-    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[16] : undefined;
-  }
-
-  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
-    this._resFlags |= RES_HAS_TELEMETRY;
-    this._ensureCold()[16] = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {

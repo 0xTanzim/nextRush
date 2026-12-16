@@ -232,10 +232,10 @@ describe('Audit Gaps — @Validate({ headers }), Cross-Paradigm Duplicate Routes
   });
 
   it('detects duplicate routes when a functional route was already registered on app.router', () => {
-    const existingRoutes = [{ method: 'GET', path: '/users' }];
-    const app: AppLike & { router: { getRoutes(): readonly { method: string; path: string }[] } } = {
+    const existingRoutes = [{ method: 'GET', pattern: '/users' }];
+    const app: AppLike & { router: { compileRoutes(): readonly { method: string; pattern: string }[] } } = {
       router: {
-        getRoutes: () => existingRoutes,
+        compileRoutes: () => existingRoutes,
       },
       route() {},
     };

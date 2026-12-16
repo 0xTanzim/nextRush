@@ -84,6 +84,14 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
         },
 
         onMetricRecord: inner.onMetricRecord?.bind(inner),
+        ...(inner.irPass ? { irPass: inner.irPass.bind(inner) } : {}),
+        ...(inner.shutdown ? { shutdown: inner.shutdown.bind(inner) } : {}),
+        ...(inner.flush ? { flush: inner.flush.bind(inner) } : {}),
+        ...(inner.mountEndpoints ? { mountEndpoints: inner.mountEndpoints.bind(inner) } : {}),
+        ...(inner.runInContext ? { runInContext: inner.runInContext.bind(inner) } : {}),
+        ...(inner.emitLog ? { emitLog: inner.emitLog.bind(inner) } : {}),
+        ...(inner.onMetricSnapshot ? { onMetricSnapshot: inner.onMetricSnapshot.bind(inner) } : {}),
+        ...(inner.onProfile ? { onProfile: inner.onProfile.bind(inner) } : {}),
 
         onRequestEnd(
           token: unknown,

@@ -1,7 +1,7 @@
 import type { CompiledMatcher, CompiledRouteIR } from './app-ir';
 import type { Context, Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
-import type { RouteDefinition, RouteEntry } from './route-metadata';
+import type { RouteEntry } from './route-metadata';
 
 export interface Route {
   method: HttpMethod;
@@ -45,8 +45,6 @@ export interface Router {
   redirect(from: string, to: string, status?: 301 | 302 | 303 | 307 | 308): this;
 
   routes(): Middleware;
-
-  getRoutes(): readonly RouteDefinition[];
 
   match(method: HttpMethod, path: string): RouteMatch | null;
 

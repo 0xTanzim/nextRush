@@ -131,9 +131,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     const bridge = createDiagnosticsBridge();
     const wrapped = bridge.wrapObserver(tel.observer);
 
-    expect(typeof (wrapped as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryIrPass')]).toBe(
-      'function'
-    );
+    expect(typeof wrapped.irPass).toBe('function');
     expect(typeof wrapped.onMetricRecord).toBe('function');
 
     await tel.shutdown(200);
@@ -143,9 +141,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     const tel = createTelemetry({ serviceName: 'm2-leak', sampling: { ratio: 1.0 } });
     const fakeCtx = { headers: {}, params: {}, get: () => undefined, set: () => {} } as never;
     const tok = tel.observer.onRequestStart(fakeCtx, 1000);
-    const runInCtx = (tel.observer as unknown as Record<symbol, (t: unknown, fn: () => unknown) => unknown>)[
-      Symbol.for('nr.telemetryRunInContext')
-    ];
+    const runInCtx = tel.observer.runInContext!;
     expect(runInCtx(tok, () => isSampledTraceActive())).toBe(true);
     await tel.shutdown(200);
     expect(runInCtx(tok, () => isSampledTraceActive())).toBe(false);

@@ -57,10 +57,14 @@ async function runWithCapturedLogs(
 describe('E3 @nextrush/logger telemetry, redaction, and error containment', () => {
   it('propagates trace_id, span_id, and trace_flags from telemetryContext into log entries', async () => {
     const ctx = createMockContext();
-    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryContext')] = {
-      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
-      spanId: '00f067aa0ba902b7',
-      traceFlags: 1,
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryCarrier')] = {
+      token: {
+        traceCtx: {
+          traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+          spanId: '00f067aa0ba902b7',
+          traceFlags: 1,
+        },
+      },
     };
 
     const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
@@ -166,8 +170,8 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
       throw new Error('sink failure');
     });
     const ctx = createMockContext();
-    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryObserver')] = {
-      emitLog,
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryCarrier')] = {
+      observer: { emitLog },
     };
 
     const mw = logger({ logRequestStart: false });

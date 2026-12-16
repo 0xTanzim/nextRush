@@ -30,8 +30,6 @@ import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
-  TELEMETRY_CONTEXT_KEY,
-  TELEMETRY_OBSERVER_KEY,
   UNMATCHED_ROUTE_ID,
   UNMATCHED_ROUTE_PATTERN,
   type ActiveSpan,
@@ -71,7 +69,6 @@ import {
   validateBaggagePolicy,
 } from './w3c-codec';
 
-const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
   traceId: '00000000000000000000000000000000',
@@ -292,9 +289,6 @@ const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
-const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
-const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
-const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
 const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
 
@@ -1170,31 +1164,26 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       if (!token) return;
       finalizeRequest(token, statusCode, reqBytes, resBytes, aborted, error);
     },
+    runInContext<T>(rawToken: unknown, run: () => T): T {
+      const token = rawToken as RequestToken | undefined;
+      if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
+        return run();
+      }
+      const ref = (token.clsRef ??= {
+        traceId: token.traceCtx.traceId,
+        spanId: token.traceCtx.spanId,
+        sampled: true,
+        ...(token.traceCtx.traceState !== undefined ? { traceState: token.traceCtx.traceState } : {}),
+        activeSpanIds: token.activeSpanIds,
+        ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
+        requestSeqId: token.requestSeqId,
+      });
+      return sampledClsStore.run(ref, run);
+    },
   };
 
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_RUN_IN_CONTEXT_KEY] = (
-    rawToken: unknown,
-    run: () => unknown,
-  ): unknown => {
-    const token = rawToken as RequestToken | undefined;
-    if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
-      return run();
-    }
-    const ref = (token.clsRef ??= {
-      traceId: token.traceCtx.traceId,
-      spanId: token.traceCtx.spanId,
-      sampled: true,
-      ...(token.traceCtx.traceState !== undefined ? { traceState: token.traceCtx.traceState } : {}),
-      activeSpanIds: token.activeSpanIds,
-      ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
-      requestSeqId: token.requestSeqId,
-    });
-    return sampledClsStore.run(ref, run);
-  };
-
-  const runInContextHook = (
-    observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>
-  )[TELEMETRY_RUN_IN_CONTEXT_KEY];
+  const runInContextHook = <T>(rawToken: unknown, run: () => T): T =>
+    observer.runInContext ? observer.runInContext(rawToken, run) : run();
   const irPassConfig = Object.freeze({
     childStageSpansMode,
     serverTiming: options.serverTiming === true,
@@ -1227,7 +1216,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
-        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+        const carrier = rec[TELEMETRY_CARRIER_KEY];
         const managedByCore = carrier?.observer === observer && carrier.token !== undefined;
         const token = managedByCore
           ? carrier.token
@@ -1282,9 +1271,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         );
       }) as unknown as Middleware;
 
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
+      Object.defineProperty(mw, 'telemetryObserver', {
+        value: observer,
+        enumerable: false,
+        configurable: true,
+      });
       return mw;
     },
 
@@ -1727,8 +1718,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
   };
 
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
+  observer.irPass = (inputIr, obs, stack) =>
+    optionsClosedIrPass(inputIr, obs, stack);
+  observer.shutdown = () => instance.shutdown();
+  observer.flush = () => instance.flush().then(() => undefined);
+  observer.mountEndpoints = () => undefined;
   (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 
   return instance;

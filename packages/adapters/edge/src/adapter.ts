@@ -78,7 +78,6 @@ interface EdgeExtras {
 }
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
-const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
 
 function reportFlushError(err: unknown, onFlushError?: (error: unknown) => void): void {
   if (onFlushError !== undefined) {
@@ -143,8 +142,8 @@ function createEdgeRunner(
     onError: options.onError,
   });
 
-  const obs = app.telemetryObserver as (Record<symbol, unknown> | undefined);
-  const flushFn = obs !== undefined ? (obs[TELEMETRY_FLUSH_KEY] as (() => Promise<unknown>) | undefined) : undefined;
+  const obs = app.telemetryObserver;
+  const flushFn = typeof obs?.flush === 'function' ? () => obs.flush!() : undefined;
   if (typeof flushFn !== 'function') {
     return runner;
   }

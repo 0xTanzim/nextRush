@@ -25,6 +25,13 @@ export interface SourceOrigin {
   readonly column?: number;
 }
 
+export interface MiddlewareMeta {
+  readonly name: string;
+  readonly category?: string;
+  readonly scope?: string;
+  readonly origin?: SourceOrigin;
+}
+
 export interface DiagnosticEvidence {
   readonly kind: string;
   readonly reference: string;

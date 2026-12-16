@@ -249,7 +249,6 @@ const OBSERVE_SAMPLED_CHECK_KEY = Symbol.for('nr.observeIsSampled');
 const OBSERVE_RUN_SYNC_SPAN_KEY = Symbol.for('nr.observeRunSyncSpan');
 const OBSERVE_MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
 const OBSERVE_ASYNC_FACTORY_KEY = Symbol.for('nr.observeAsyncFactory');
-const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 function readEnv(key: string): string | undefined {
   const g = globalThis as unknown as {
@@ -1393,10 +1392,13 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
     if (shouldAutoMount) {
       let mounted = false;
-      obsRec[TELEMETRY_MOUNT_ENDPOINTS_KEY] = (app: {
-        get?: (path: string, handler: RouteHandler) => unknown;
-        post?: (path: string, handler: RouteHandler) => unknown;
-      }): void => {
+      (obsRec as unknown as { mountEndpoints?: (app: unknown) => void }).mountEndpoints = (
+        rawApp: unknown
+      ): void => {
+        const app = rawApp as {
+          get?: (path: string, handler: RouteHandler) => unknown;
+          post?: (path: string, handler: RouteHandler) => unknown;
+        };
         if (mounted || typeof app.get !== 'function') return;
         mounted = true;
         const mountMetrics = endpointsOpt === 'dev' || endpointsOpt.metrics !== false;

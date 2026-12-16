@@ -13,7 +13,6 @@ import {
   type SpanExportRecord,
 } from '../index';
 
-const MOUNT_KEY = Symbol.for('nr.telemetryMountEndpoints');
 const MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
 const OTEL_FACTORY_KEY = Symbol.for('nr.otelSinkFactory');
 
@@ -783,8 +782,7 @@ describe('telemetry endpoint mount matrix', () => {
 
   it('does not mount twice and survives an app without post()', async () => {
     const obs = observe({ service: 'mount-once', sample: 1, endpoints: 'dev' });
-    const observer = obs.telemetry.observer as unknown as Record<symbol, unknown>;
-    const mount = observer[MOUNT_KEY] as (app: unknown) => void;
+    const mount = obs.telemetry.observer.mountEndpoints;
     expect(typeof mount).toBe('function');
 
     const getRoutes: string[] = [];

@@ -3,7 +3,6 @@ import {
   MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
   STREAM_OBSERVER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   type Context,
   type Middleware,
   type TelemetryObserver,

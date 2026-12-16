@@ -24,7 +24,6 @@ import {
   STAGE_KIND,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
   UNTRACEABLE_TRACE_ID,
   RAW_ABORTED_KEY,
@@ -116,7 +115,6 @@ import type {
   ResponseHeaders,
   ResponseOptions,
   Route,
-  RouteDefinition,
   RouteEntry,
   RouteExplainReport,
   RouteHandler,
@@ -236,11 +234,11 @@ describe('Public API surface (runtime exports)', () => {
       'DISPATCH_SETTLED_SYNC',
       'RESOLVED_PROMISE',
       'BODY_READER',
+      'CLASS_OBSERVED_KEY',
       'SET_TRUSTED_HEADERS',
       'hdrBit',
       'UNMATCHED_ROUTE_ID',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
-      'TELEMETRY_CONTEXT_KEY',
       'TELEMETRY_CARRIER_KEY',
       'MIDDLEWARE_NAME_KEY',
       'STREAM_OBSERVER_KEY',
@@ -289,7 +287,6 @@ describe('Public API surface (runtime exports)', () => {
     expect(SKIP_ON_BODYLESS).toBe(Symbol.for('nextrush.skipOnBodyless'));
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
-    expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));
     expect(TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
     expect(MIDDLEWARE_NAME_KEY).toBe(Symbol.for('nr.mwName'));
     expect(STREAM_OBSERVER_KEY).toBe(Symbol.for('nr.streamObs'));
@@ -392,7 +389,6 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ResponseHeaders,
       ResponseOptions,
       Route,
-      RouteDefinition,
       RouteEntry,
       RouteExplainReport,
       RouteHandler,

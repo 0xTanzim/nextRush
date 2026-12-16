@@ -592,7 +592,9 @@ describe('endpoints helpers and traced fetch', () => {
         return traceCtx();
       },
     };
-    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetry')] = lazy;
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryCarrier')] = {
+      token: { traceCtx: lazy },
+    };
     expect(getTraceContext(ctx)?.traceId).toHaveLength(32);
     expect(getTraceContext(ctx)?.traceId).toHaveLength(32);
     expect(calls).toBe(1);

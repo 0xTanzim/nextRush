@@ -1,10 +1,15 @@
+import type {
+  CompiledAppIR,
+  GlobalStackStages,
+  TelemetryIRPassResult,
+} from './app-ir';
 import type { Context } from './context';
 
 export const UNMATCHED_ROUTE_ID = 0;
 export const DYNAMIC_OVERFLOW_ROUTE_ID = 1;
 
-export const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetry');
 export const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+export const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
 export const MIDDLEWARE_NAME_KEY = Symbol.for('nr.mwName');
 export const STREAM_OBSERVER_KEY = Symbol.for('nr.streamObs');
 export const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
@@ -60,6 +65,22 @@ export interface TelemetryObserver {
   ): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
   onStreamTokens?(token: unknown, count: number): void;
+  onMetricSnapshot?(snapshot: unknown): void;
+  onProfile?(profile: unknown): void;
+  irPass?(
+    ir: CompiledAppIR,
+    observer: TelemetryObserver,
+    stackStages?: GlobalStackStages
+  ): TelemetryIRPassResult;
+  shutdown?(): Promise<void>;
+  flush?(): Promise<void>;
+  mountEndpoints?(app: unknown): void;
+  runInContext?<T>(token: unknown, run: () => T): T;
+  emitLog?(
+    level: string,
+    message: string,
+    attrs?: Readonly<Record<string, string | number | boolean>>
+  ): void;
   onRequestEnd(
     token: unknown,
     statusCode: number,

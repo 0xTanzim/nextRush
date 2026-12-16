@@ -1,10 +1,11 @@
 import {
+  CLASS_OBSERVED_KEY,
+  MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
   RouteCaps,
   StageKind,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   type CompiledAppIR,
   type CompiledRouteIR,
   type Context,
@@ -17,9 +18,6 @@ import {
 } from '@nextrush/types';
 
 export type { TelemetryIRPassResult };
-
-const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
-const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
 
 export type ChildStageSpansMode = 'middleware-and-async' | 'all' | 'none';
 
@@ -48,7 +46,7 @@ function wrapStageFn(
 
   const wrapped: Middleware = (ctx: Context, next): Promise<void> => {
     const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-    const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
+    const carrier = rec[TELEMETRY_CARRIER_KEY] as
       | { readonly token?: unknown }
       | undefined;
     const token = carrier?.token;
@@ -98,7 +96,7 @@ function wrapStageFn(
     const runHandler = inner as (ctx: Context, next?: () => Promise<void>) => unknown;
     const handlerWrapped = (ctx: Context, next?: () => Promise<void>): unknown => {
       const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-      const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
+      const carrier = rec[TELEMETRY_CARRIER_KEY] as
         | { readonly token?: unknown }
         | undefined;
       const token = carrier?.token;
@@ -142,6 +140,10 @@ function wrapStageFn(
   if (typeof customName === 'string' && customName.length > 0) {
     (wrapped as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY] = customName;
   }
+  const meta = (inner as unknown as Partial<Record<symbol, unknown>>)[MIDDLEWARE_META];
+  if (meta !== undefined) {
+    (wrapped as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = meta;
+  }
   return { ...stage, fn: wrapped };
 }
 
@@ -153,7 +155,7 @@ function shouldElideSelfMiddleware(
 ): boolean {
   if (serverTiming) return false;
   if (elisionStages !== null && !elisionStages.has(stage)) return false;
-  const marked = (stage.fn as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY];
+  const marked = (stage.fn as { readonly telemetryObserver?: TelemetryObserver }).telemetryObserver;
   return marked === observer;
 }
 

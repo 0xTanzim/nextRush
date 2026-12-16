@@ -3,7 +3,7 @@ import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
 import {
   MIDDLEWARE_NAME_KEY,
-  TELEMETRY_CONTEXT_KEY,
+  TELEMETRY_CARRIER_KEY,
   type EndpointAuthOptions,
   type FetchLike,
   type LogCorrelation,
@@ -15,13 +15,16 @@ import { formatTraceparent, generateSpanId, generateTraceId, serializeBaggage } 
 
 export function getTraceContext(ctx: Context | undefined): TraceContext | undefined {
   if (!ctx) return undefined;
-  const rec = ctx as unknown as Record<symbol, TraceContext | undefined>;
-  const tc = rec[TELEMETRY_CONTEXT_KEY];
+  const rec = ctx as unknown as Record<symbol, { token?: { traceCtx?: TraceContext } } | undefined>;
+  const carrier = rec[TELEMETRY_CARRIER_KEY];
+  const tc = carrier?.token?.traceCtx;
   if (tc !== undefined) {
     const lazy = tc as unknown as { readonly materialize?: () => TraceContext };
     if (typeof lazy.materialize === 'function') {
       const materialized = lazy.materialize();
-      rec[TELEMETRY_CONTEXT_KEY] = materialized;
+      if (carrier?.token !== undefined) {
+        carrier.token.traceCtx = materialized;
+      }
       return materialized;
     }
   }
@@ -29,7 +32,17 @@ export function getTraceContext(ctx: Context | undefined): TraceContext | undefi
 }
 
 export function setTraceContext(ctx: Context, traceCtx: TraceContext): void {
-  (ctx as unknown as Record<symbol, TraceContext | undefined>)[TELEMETRY_CONTEXT_KEY] = traceCtx;
+  const rec = ctx as unknown as Record<symbol, { token?: { traceCtx?: TraceContext } } | undefined>;
+  const existing = rec[TELEMETRY_CARRIER_KEY];
+  if (existing !== undefined && typeof existing === 'object') {
+    if (existing.token !== undefined && typeof existing.token === 'object') {
+      existing.token.traceCtx = traceCtx;
+      return;
+    }
+    existing.token = { traceCtx };
+    return;
+  }
+  rec[TELEMETRY_CARRIER_KEY] = { token: { traceCtx } };
 }
 
 export function getLogCorrelation(ctx: Context | undefined): LogCorrelation | undefined {
