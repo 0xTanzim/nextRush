@@ -34,7 +34,7 @@
 
 - [x] 5.1 Run the full repository verification gate cleanly: `pnpm build && pnpm verify && pnpm validate:package-exports && pnpm validate:hot-path-fences && pnpm validate:bundle-size && pnpm validate:security-hygiene && pnpm validate:doc-links && pnpm validate:changeset-baselines && bun scripts/sync-docs.ts --check && openspec validate --specs` and confirm exit `0` with exact pass/fail/skip counts reported.
 - [x] 5.2 Run all 4 real-runtime adapter conformance runners fresh (`Node.js`, `Bun` `bun-runner`, `Deno` `deno-runner`, Cloudflare `workerd` `workerd-runner` under `packages/adapters/conformance`) and record exact runtime versions and pass counts.
-- [ ] 5.3 Run local static security analysis `pnpm security:codeql` across the exact final `HEAD` and confirm `0` alerts across JS/TS and GitHub Actions workflows.
+- [x] 5.3 Run local static security analysis `pnpm security:codeql` across the exact final `HEAD` and confirm `0` alerts across JS/TS and GitHub Actions workflows.
 
 ## 6. Performance, Registration-Cost & Independent Final Review
 
