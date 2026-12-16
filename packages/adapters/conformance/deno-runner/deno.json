@@ -2,6 +2,7 @@
   "//": "Real-runtime conformance runner (F-01, ADR-0010). Runs the FULL shared defineConformanceSuite under REAL Deno (not simulated under Node/vitest). @nextrush/* map to built dist — run `pnpm --filter @nextrush/adapter-conformance... build` first.",
   "imports": {
     "@nextrush/types": "../../../types/dist/index.js",
+    "@nextrush/types/executor": "../../../types/dist/executor.js",
     "@nextrush/errors": "../../../errors/dist/index.js",
     "@nextrush/core": "../../../core/dist/index.js",
     "@nextrush/router": "../../../router/dist/index.js",
