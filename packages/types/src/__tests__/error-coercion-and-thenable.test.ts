@@ -29,7 +29,7 @@ describe('thenable detection accepts promises and thenables without throwing on 
     expect(isThenable(() => undefined)).toBe(false);
   });
 
-  it('reads the then property exactly once and never throws when the getter throws', () => {
+  it('reads the then property exactly once and surfaces throwing getters to the caller', () => {
     let reads = 0;
     const counting = {
       get then() {
@@ -45,8 +45,7 @@ describe('thenable detection accepts promises and thenables without throwing on 
         throw new Error('getter boom');
       },
     };
-    expect(() => isThenable(hostile)).not.toThrow();
-    expect(isThenable(hostile)).toBe(false);
+    expect(() => isThenable(hostile)).toThrow('getter boom');
   });
 });
 

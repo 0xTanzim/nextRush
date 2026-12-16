@@ -102,14 +102,24 @@ function resumeDirectStages(
       }
       continue;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let out: unknown;
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
-    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
-      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    sealNextSlot(ctx);
+    if (out !== undefined && out !== RESOLVED_PROMISE) {
+      let thenable: boolean;
+      try {
+        thenable = isThenable(out);
+      } catch (err: unknown) {
+        return rejectSyncError(err);
+      }
+      if (thenable) {
+        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
     }
   }
   return RESOLVED_PROMISE;
@@ -132,14 +142,24 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
       }
       continue;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let out: unknown;
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
-    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
-      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    sealNextSlot(ctx);
+    if (out !== undefined && out !== RESOLVED_PROMISE) {
+      let thenable: boolean;
+      try {
+        thenable = isThenable(out);
+      } catch (err: unknown) {
+        return rejectSyncError(err);
+      }
+      if (thenable) {
+        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
     }
   }
   return markSync(ctx);
@@ -212,7 +232,11 @@ export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): M
     const cont = (): Promise<void> =>
       ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter ? RESOLVED_PROMISE : next();
     if (res === undefined || res === RESOLVED_PROMISE) return cont();
-    if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+    try {
+      if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+    } catch (err: unknown) {
+      return rejectSyncError(err);
+    }
     return cont();
   };
 }

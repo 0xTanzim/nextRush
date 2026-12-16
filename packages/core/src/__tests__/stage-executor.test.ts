@@ -16,6 +16,7 @@ import { compileApp, type CompilableApplication } from '../compiler/compile-app'
 import {
   classifyStageKind,
   compileStageExecutor,
+  composePipeline,
   tagStage,
 } from '@nextrush/types/executor';
 
@@ -540,5 +541,60 @@ describe('Phase 0a — Sync direct lane, mountPrefix restore, compile-time bodyl
     await allowExec(okCtx);
     expect(okCtx.status).toBe(200);
     expect(allowEvents).toEqual(['onion-pre', 'allow-guard', 'handler', 'after', 'onion-post']);
+  });
+
+  it('rejects a hostile thenable returned from a direct stage without running the handler', async () => {
+    let handlerCalls = 0;
+    const hostile = {
+      get then(): unknown {
+        throw new Error('then getter boom');
+      },
+    };
+    const exec = compileStageExecutor(
+      [
+        { kind: StageKind.FILTER, name: 'guard', fn: (() => hostile) as never },
+        {
+          kind: StageKind.HANDLER,
+          name: 'handler',
+          fn: () => {
+            handlerCalls++;
+          },
+        },
+      ],
+      { warnDoubleResponse: false }
+    );
+    await expect(exec(createMockCtx())).rejects.toThrow('then getter boom');
+    expect(handlerCalls).toBe(0);
+  });
+
+  it('keeps ctx.next() inside a direct stage from reaching the outer pipeline', async () => {
+    const calls: string[] = [];
+    const slotExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.FILTER,
+          name: 'guard',
+          fn: (async (ctx: Context) => {
+            calls.push('guard');
+            await ctx.next();
+            calls.push('guard-after');
+          }) as never,
+        },
+        {
+          kind: StageKind.HANDLER,
+          name: 'handler',
+          fn: () => {
+            calls.push('handler');
+          },
+        },
+      ],
+      { warnDoubleResponse: false }
+    );
+    const downstream: Middleware = async () => {
+      calls.push('downstream');
+    };
+    const pipeline = composePipeline([slotExec, downstream], false, false);
+    await pipeline(createMockCtx());
+    expect(calls).toEqual(['guard', 'guard-after', 'handler']);
   });
 });

@@ -212,6 +212,21 @@ describe('standalone routes nesting, chaining, and telemetry parity', () => {
     }
   });
 
+  it('strips a mount root request down to slash inside the mounted handler', async () => {
+    const seen: string[] = [];
+    const child = createRouter();
+    child.get('/', (ctx) => {
+      seen.push(ctx.path);
+    });
+    const parent = createRouter();
+    parent.mount('/api', child);
+
+    const ctx = createCtx({ method: 'GET', path: '/api' });
+    await parent.routes()(ctx, async () => undefined);
+    expect(seen).toEqual(['/']);
+    expect(ctx.path).toBe('/api');
+  });
+
   it('never strips ctx.path for prefix-option routers', async () => {
     let seen: string | undefined;
     const router = createRouter({ prefix: '/v1' });

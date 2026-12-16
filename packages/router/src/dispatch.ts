@@ -118,8 +118,12 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
 
     const hit = matcher.match(method, originalPath);
     if (hit === null) {
-      if (matcher.matchRouteId === undefined && mayHaveDotSegment(originalPath) && hasDotSegment(originalPath)) {
-        return rejectDotSegment(ctx, originalPath);
+      if (matcher.matchRouteId === undefined) {
+        const queryIdx = originalPath.indexOf('?');
+        const scanPath = queryIdx === -1 ? originalPath : originalPath.slice(0, queryIdx);
+        if (mayHaveDotSegment(scanPath) && hasDotSegment(scanPath)) {
+          return rejectDotSegment(ctx, originalPath);
+        }
       }
       return finishRouteMiss(ctx, next);
     }

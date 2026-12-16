@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createContainer } from '../container.js';
+import type { OnRequestEnd } from '../types.js';
 
 class StringThrowDisposer implements Disposable {
   [Symbol.dispose](): void {
@@ -24,6 +25,16 @@ class ErrorThrowDisposer implements Disposable {
 class AsyncStringThrowDisposer implements AsyncDisposable {
   [Symbol.asyncDispose](): Promise<void> {
     return Promise.reject('async dispose string boom');
+  }
+}
+
+class HostileThenDisposer implements OnRequestEnd {
+  onRequestEnd(): Promise<void> {
+    return {
+      get then(): unknown {
+        throw new Error('then getter boom');
+      },
+    } as never;
   }
 }
 
@@ -79,6 +90,23 @@ describe('disposal error wrapping converts thrown values to plain Errors without
     scope[Symbol.dispose]();
     expect(captured).toHaveLength(1);
     expect(captured[0]).toBe(SENTINEL);
+  });
+
+  it('reports a hostile then getter returned from a disposer instead of treating disposal as complete', () => {
+    const captured: Error[] = [];
+    const container = createContainer();
+    container.register(HostileThenDisposer, { useClass: HostileThenDisposer }, { scope: 'request' });
+    const compiled = container.compile({
+      onDisposalError: (err: Error) => {
+        captured.push(err);
+      },
+    });
+    const scope = compiled.createRequestScope();
+    compiled.resolveInRequest(HostileThenDisposer, scope);
+    scope[Symbol.dispose]();
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toBeInstanceOf(Error);
+    expect(captured[0]?.message).toContain('then getter boom');
   });
 
   it('wraps a rejected string from an async disposer into an Error carrying the string message', async () => {
