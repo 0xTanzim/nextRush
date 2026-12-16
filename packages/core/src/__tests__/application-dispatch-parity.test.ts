@@ -14,14 +14,9 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
-import {
-  compileApplicationCallback,
-  type TelemetryCompilerFn,
-} from '../application-pipeline';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 import { createMockContext } from './_shared/create-mock-context';
 
-const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 
 interface DoubleRouteSpec {
@@ -434,23 +429,22 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       app.use((ctx) => ctx.json({ ok: true }));
       const firstCompiled = app.compile();
 
-      let compilerInvoked = 0;
-      const compiler: TelemetryCompilerFn = (stack, root, state) => {
-        compilerInvoked++;
-        return compileApplicationCallback(stack, root, { ...state, _telemetryCompiler: undefined });
-      };
-      const observer = {
-        onRequestStart: () => ({}),
+      let starts = 0;
+      const observer: TelemetryObserver = {
+        onRequestStart: () => {
+          starts += 1;
+          return {};
+        },
         onRequestEnd: () => undefined,
-        [TELEMETRY_COMPILER_KEY]: compiler,
-      } as unknown as TelemetryObserver;
+      };
       app.setTelemetryObserver(observer);
 
       const cb = app.callback();
       const ctx = makeStatefulMockCtx({ path: '/' });
       await cb(ctx);
-      expect(compilerInvoked).toBeGreaterThanOrEqual(1);
+      expect(starts).toBe(1);
       expect(app.compile()).not.toBe(firstCompiled);
+      expect(app.compile().hasTelemetry).toBe(true);
     });
   });
 
@@ -581,8 +575,8 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
     });
   });
 
-  describe('Telemetry compiler bridge and observer-without-compiler compatibility', () => {
-    it('routes telemetry-with-compiler through the telemetry compiler and observer-without-compiler through compiled dispatch', async () => {
+  describe('Telemetry envelope and incomplete-observer compatibility', () => {
+    it('wraps complete observers with the request envelope and passes through incomplete observers', async () => {
       const router1 = createCompiledRouterDouble([
         {
           id: 2,
@@ -593,26 +587,22 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         },
       ]);
       const instrumentedApp = createApp({ router: router1 });
-      let telemetryCalls = 0;
-      const telemetryCompiler: TelemetryCompilerFn = (stack, root, state) => {
-        const inner = compileApplicationCallback(stack, root, {
-          ...state,
-          _telemetryCompiler: undefined,
-        });
-        return (ctx) => {
-          telemetryCalls++;
-          return inner(ctx);
-        };
-      };
+      let starts = 0;
+      let ends = 0;
       instrumentedApp.setTelemetryObserver({
-        onRequestStart: () => ({}),
-        onRequestEnd: () => undefined,
-        [TELEMETRY_COMPILER_KEY]: telemetryCompiler,
-      } as unknown as TelemetryObserver);
+        onRequestStart: () => {
+          starts += 1;
+          return {};
+        },
+        onRequestEnd: () => {
+          ends += 1;
+        },
+      });
       await instrumentedApp.ready();
       const instrumentedRes = await instrumentedApp.fetch(new Request('http://localhost/ping'));
       expect(instrumentedRes.status).toBe(200);
-      expect(telemetryCalls).toBe(1);
+      expect(starts).toBe(1);
+      expect(ends).toBe(1);
 
       const router2 = createCompiledRouterDouble([
         {

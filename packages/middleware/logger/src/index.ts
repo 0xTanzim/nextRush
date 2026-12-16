@@ -33,10 +33,17 @@ export {
 
 import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import {
+  MIDDLEWARE_META,
+  RESOLVED_PROMISE,
+  TELEMETRY_CARRIER_KEY,
+  TELEMETRY_CONTEXT_KEY,
+  UNTRACEABLE_TRACE_ID,
+  type Context,
+  type Middleware,
+} from '@nextrush/types';
 
-const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
-const TELEMETRY_KEY = Symbol.for('nr.telemetry');
+const LEGACY_TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
 const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
 const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 const REDACTED = '[REDACTED]';
@@ -129,41 +136,52 @@ function formatTraceFlags(raw: unknown): string {
   return '01';
 }
 
+function correlationFromTraceLike(raw: unknown): TraceCorrelationFields | undefined {
+  let value = raw;
+  if (typeof value === 'object' && value !== null) {
+    const materialize = (value as { materialize?: () => unknown }).materialize;
+    if (typeof materialize === 'function') {
+      value = materialize.call(value);
+    }
+  }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const tc = value as {
+    traceId?: unknown;
+    spanId?: unknown;
+    traceFlags?: unknown;
+    trace_id?: unknown;
+    span_id?: unknown;
+    trace_flags?: unknown;
+  };
+  const traceId = typeof tc.traceId === 'string' ? tc.traceId : typeof tc.trace_id === 'string' ? tc.trace_id : undefined;
+  const spanId = typeof tc.spanId === 'string' ? tc.spanId : typeof tc.span_id === 'string' ? tc.span_id : undefined;
+  if (!traceId || !spanId || traceId === UNTRACEABLE_TRACE_ID) return undefined;
+  return {
+    trace_id: traceId,
+    span_id: spanId,
+    trace_flags: formatTraceFlags(tc.traceFlags ?? tc.trace_flags),
+  };
+}
+
 function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined {
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-  let raw = rec[TELEMETRY_CONTEXT_KEY] ?? rec[TELEMETRY_KEY];
-  if (typeof raw === 'object' && raw !== null) {
-    const materialize = (raw as { materialize?: () => unknown }).materialize;
-    if (typeof materialize === 'function') {
-      raw = materialize.call(raw);
-    }
+  const carrier = rec[TELEMETRY_CARRIER_KEY];
+  if (typeof carrier === 'object' && carrier !== null) {
+    const fromCarrier = correlationFromTraceLike((carrier as { token?: { traceCtx?: unknown } }).token?.traceCtx);
+    if (fromCarrier !== undefined) return fromCarrier;
   }
-  if (typeof raw === 'object' && raw !== null) {
-    const tc = raw as {
-      traceId?: unknown;
-      spanId?: unknown;
-      traceFlags?: unknown;
-      trace_id?: unknown;
-      span_id?: unknown;
-      trace_flags?: unknown;
-    };
-    const traceId = typeof tc.traceId === 'string' ? tc.traceId : typeof tc.trace_id === 'string' ? tc.trace_id : undefined;
-    const spanId = typeof tc.spanId === 'string' ? tc.spanId : typeof tc.span_id === 'string' ? tc.span_id : undefined;
-    if (traceId && spanId) {
-      return {
-        trace_id: traceId,
-        span_id: spanId,
-        trace_flags: formatTraceFlags(tc.traceFlags ?? tc.trace_flags),
-      };
-    }
-  }
+
+  const fromContext =
+    correlationFromTraceLike(rec[TELEMETRY_CONTEXT_KEY]) ??
+    correlationFromTraceLike(rec[LEGACY_TELEMETRY_CONTEXT_KEY]);
+  if (fromContext !== undefined) return fromContext;
 
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
       | { logContext?: () => TraceCorrelationFields | undefined }
       | undefined;
     const lc = handle?.logContext?.();
-    if (lc && typeof lc.trace_id === 'string' && typeof lc.span_id === 'string') {
+    if (lc && typeof lc.trace_id === 'string' && typeof lc.span_id === 'string' && lc.trace_id !== UNTRACEABLE_TRACE_ID) {
       return {
         trace_id: lc.trace_id,
         span_id: lc.span_id,

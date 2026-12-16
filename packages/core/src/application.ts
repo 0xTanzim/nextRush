@@ -24,11 +24,7 @@ import {
   runExtensionTeardown,
   type ApplicationBootTarget,
 } from './application-boot';
-import {
-  compileApplicationCallback,
-  handleApplicationError,
-  type TelemetryCompilerFn,
-} from './application-pipeline';
+import { handleApplicationError } from './application-pipeline';
 import type {
   ApplicationOptions,
   ErrorHandler,
@@ -66,7 +62,6 @@ export {
 };
 
 const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
-const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
@@ -84,8 +79,6 @@ export class Application {
   _errorHandler: ErrorHandler | null = null;
   /** @internal */
   _telemetryObserver: TelemetryObserver | undefined;
-  /** @internal */
-  _telemetryCompiler: TelemetryCompilerFn | undefined;
   /** @internal */
   _runnerManagedErrors = false;
   private _inCompileRunner = false;
@@ -177,15 +170,15 @@ export class Application {
     this._compiledApp = undefined;
     this._telemetryObserver = observer;
     const obsSym = observer as unknown as Partial<Record<symbol, unknown>>;
-    const compiler = obsSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
-    if (typeof compiler === 'function') {
-      this._telemetryCompiler = compiler;
-    }
     const mountEndpoints = obsSym[TELEMETRY_MOUNT_ENDPOINTS_KEY] as ((app: Application) => void) | undefined;
     if (typeof mountEndpoints === 'function') {
       mountEndpoints(this);
     }
     return this;
+  }
+
+  finalizeTelemetry(ctx: Context, statusCode: number, error?: unknown): void {
+    this._compiledApp?.finalizeTelemetry?.(ctx, statusCode, error);
   }
 
   private _wireTelemetryShutdown(shutdownFn: (() => Promise<void>) | undefined): void {
@@ -236,10 +229,6 @@ export class Application {
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
-        const compiler = mwSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
-        if (typeof compiler === 'function') {
-          this._telemetryCompiler = compiler;
-        }
         this.setTelemetryObserver(detectedObserver);
       }
       const detectedShutdown = mwSym[TELEMETRY_SHUTDOWN_KEY] as (() => Promise<void>) | undefined;
@@ -518,7 +507,6 @@ export class Application {
 
   callback(): (ctx: Context) => Promise<void> {
     const prev = this._runnerManagedErrors;
-    this._runnerManagedErrors = false;
     try {
       return this._compileCallback();
     } finally {
@@ -559,9 +547,6 @@ export class Application {
       }
     }
 
-    if (this._telemetryObserver !== undefined && this._telemetryCompiler !== undefined) {
-      return compileApplicationCallback(this.middlewareStack, this._rootRoutesMiddleware, this);
-    }
     const compiled = (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
     // eslint-disable-next-line @typescript-eslint/unbound-method -- compiled.execute is a standalone dispatch closure
     return this._runnerManagedErrors ? compiled.execute : (compiled.dispatch ?? compiled.execute);

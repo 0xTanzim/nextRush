@@ -35,11 +35,14 @@ describe('Public API surface (runtime exports)', () => {
       'parseSegments',
       'canonicalizePath',
       'hasDotSegment',
+      'methodToId',
       'settleHandlerReturn',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
     expect(typeof NodeType).toBe('object');
+    expect(routerApi.methodToId('GET')).toBe(0);
+    expect(routerApi.methodToId('HEAD')).toBe(5);
   });
 
   it('exports the intended @nextrush/router/ax runtime symbols', () => {

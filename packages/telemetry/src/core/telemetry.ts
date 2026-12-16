@@ -1,7 +1,13 @@
-import { RESOLVED_PROMISE, type Context, type Middleware, type RouteHandler } from '@nextrush/types';
+import {
+  RESOLVED_PROMISE,
+  type Context,
+  type GlobalStackStages,
+  type Middleware,
+  type RouteHandler,
+} from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { applyTelemetryIRPass, compileInstrumentedApplicationCallback } from './ir-pass';
+import { applyTelemetryIRPass } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -64,7 +70,6 @@ import {
 } from './w3c-codec';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
@@ -288,7 +293,6 @@ const TOK_N_PLUS_ONE = 1 << 5;
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
-const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
 const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
@@ -327,6 +331,7 @@ interface RequestToken {
   childNameCounts: Map<string, number>;
   stageTimings: Float64Array;
   userContext: RequestUserContext | undefined;
+  pendingStages: number;
   activeSpanIds: string[];
   clsRef: (ActiveSpanContextRef & { requestSeqId?: number }) | undefined;
 }
@@ -593,6 +598,20 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     return events;
   };
 
+  const recycleToken = (token: RequestToken): void => {
+    if (tokenPool.length >= 64) return;
+    token.ctx = undefined as unknown as Context;
+    token.traceCtx = UNTRACEABLE_SENTINEL;
+    token.childNameCounts.clear();
+    token.stageTimings.fill(0);
+    token.userContext = undefined;
+    token.activeSpanIds.length = 0;
+    token.slowestSpanName = undefined;
+    token.clsRef = undefined;
+    token.pendingStages = -1;
+    tokenPool.push(token);
+  };
+
   const finalizeRequest = (
     token: RequestToken,
     statusCode: number,
@@ -667,7 +686,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         });
 
     activeRouteIds.add(token.routeId >= 0 && token.routeId < maxRoutes ? token.routeId : DYNAMIC_OVERFLOW_ROUTE_ID);
-    if (decision.sampled) {
+    if (
+      decision.sampled &&
+      token.traceCtx.traceId !== UNTRACEABLE_SENTINEL.traceId &&
+      token.traceCtx.spanId !== UNTRACEABLE_SENTINEL.spanId
+    ) {
       bank.record(slot, durationMs, reqBytes, resBytes, token.traceCtx.traceId, token.traceCtx.spanId);
     } else {
       bank.record(slot, durationMs, reqBytes, resBytes);
@@ -817,17 +840,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         });
       }
     }
-    if (tokenPool.length < 64) {
-      token.ctx = undefined as unknown as Context;
-      token.traceCtx = UNTRACEABLE_SENTINEL;
-      token.childNameCounts.clear();
-      token.stageTimings.fill(0);
-      token.userContext = undefined;
-      token.activeSpanIds.length = 0;
-      token.slowestSpanName = undefined;
-      token.clsRef = undefined;
-      tokenPool.push(token);
-    }
+    if (token.pendingStages === 0) recycleToken(token);
   };
 
   const tokenPool: RequestToken[] = [];
@@ -912,6 +925,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         token.slowestSpanName = undefined;
         token.slowestSpanMs = 0;
         token.userContext = undefined;
+        token.pendingStages = 0;
         token.clsRef = undefined;
       } else {
         token = {
@@ -938,6 +952,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           childNameCounts: new Map<string, number>(),
           stageTimings: new Float64Array(PIPELINE_STAGES.length),
           userContext: undefined,
+          pendingStages: 0,
           activeSpanIds: [],
           clsRef: undefined,
         };
@@ -1029,20 +1044,27 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const token = rawToken as RequestToken | undefined;
       if (!token || !token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return undefined;
       if (childStageSpansMode === 'none') return undefined;
-      if (stage === 'middleware') {
+      if (stage === 'middleware' || (typeof stage === 'string' && stage.startsWith('class.'))) {
         token.flags |= TOK_HAS_MIDDLEWARE;
-      } else if (stage === 'handler' && (token.flags & TOK_HAS_MIDDLEWARE) === 0 && childStageSpansMode !== 'all') {
+      } else if (
+        stage === 'handler' &&
+        (token.flags & TOK_HAS_MIDDLEWARE) === 0 &&
+        childStageSpansMode !== 'all' &&
+        stageOpts?.attributes === undefined
+      ) {
         return undefined;
       }
       if (token.spanCount >= maxSpansPerTrace) {
         droppedSpans += 1;
         return undefined;
       }
+      if (token.pendingStages < 0) return undefined;
       const stack = token.activeSpanIds;
       const parentSpanId = stack.length > 0 ? (stack[stack.length - 1] ?? token.traceCtx.spanId) : token.traceCtx.spanId;
       const seqHex = ((nextStageSpanSeq++) >>> 0).toString(16).padStart(8, '0');
       const spanId = `${token.traceCtx.spanId.slice(0, 8)}${seqHex}`;
       stack.push(spanId);
+      token.pendingStages += 1;
       return {
         stage,
         name,
@@ -1057,7 +1079,14 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     onStageEnd(rawToken: unknown, rawStageToken: unknown, error?: unknown): void {
       const token = rawToken as RequestToken | undefined;
       const stageToken = rawStageToken as StageToken | undefined;
-      if (!token || !stageToken || !token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return;
+      if (!token || !stageToken) return;
+      if (token.pendingStages < 0) return;
+      if (token.pendingStages > 0) token.pendingStages -= 1;
+      if ((token.flags & TOK_ENDED) !== 0) {
+        if (token.pendingStages === 0) recycleToken(token);
+        return;
+      }
+      if (!token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return;
       const stack = token.activeSpanIds;
       if (stack.length > 0) {
         if (stack[stack.length - 1] === stageToken.spanId) {
@@ -1118,13 +1147,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     onStreamFirstToken(rawToken: unknown, ttftMs: number): void {
       const token = rawToken as RequestToken | undefined;
-      if (!token || token.ttftMs !== undefined) return;
+      if (!token || token.ttftMs !== undefined || (token.flags & TOK_ENDED) !== 0) return;
       token.ttftMs = ttftMs;
     },
 
     onStreamTokens(rawToken: unknown, count: number): void {
       const token = rawToken as RequestToken | undefined;
-      if (!token || count <= 0) return;
+      if (!token || count <= 0 || (token.flags & TOK_ENDED) !== 0) return;
       token.streamTokens += count;
     },
 
@@ -1162,16 +1191,42 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     return sampledClsStore.run(ref, run);
   };
 
+  const runInContextHook = (
+    observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>
+  )[TELEMETRY_RUN_IN_CONTEXT_KEY];
+  const irPassConfig = Object.freeze({
+    childStageSpansMode,
+    serverTiming: options.serverTiming === true,
+    runInContext: runInContextHook,
+  });
+  const optionsClosedIrPass = (
+    ir: Parameters<typeof applyTelemetryIRPass>[0],
+    obs: Parameters<typeof applyTelemetryIRPass>[1],
+    stackStages?: GlobalStackStages,
+  ): ReturnType<typeof applyTelemetryIRPass> =>
+    applyTelemetryIRPass(ir, obs ?? observer, {
+      childStageSpansMode: irPassConfig.childStageSpansMode,
+      serverTiming: irPassConfig.serverTiming,
+      ...(stackStages !== undefined ? { stackStages } : {}),
+      envelopeHooks: {
+        ...(typeof irPassConfig.runInContext === 'function'
+          ? { runInContext: irPassConfig.runInContext }
+          : {}),
+        isSampled: (token: unknown): boolean => {
+          const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
+            ?.traceCtx?.sampled;
+          return sampled === true;
+        },
+      },
+    });
+
   const instance: TelemetryInstance = {
     observer,
 
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
-        const unsampledMap = (globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as
-          | WeakMap<object, { readonly observer?: unknown; readonly token?: RequestToken }>
-          | undefined;
-        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY] ?? unsampledMap?.get(ctx);
+        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
         const managedByCore = carrier?.observer === observer && carrier.token !== undefined;
         const token = managedByCore
           ? carrier.token
@@ -1227,8 +1282,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }) as unknown as Middleware;
 
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
     },
@@ -1673,8 +1727,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
   (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 
   return instance;

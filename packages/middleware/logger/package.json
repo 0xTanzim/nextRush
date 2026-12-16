@@ -51,9 +51,12 @@
   },
   "devDependencies": {
     "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/telemetry": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },
+
   "peerDependencies": {
     "@nextrush/core": "workspace:^"
   },

@@ -95,20 +95,18 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
   };
 
   const diagnoseIfMismatched = async (
-    engine: ReturnType<typeof createFetchHandler>,
     resolvedApp: Application,
     pathname: string,
     context: NextRouteContext | undefined
   ): Promise<void> => {
-    if (resolvedApp.isProduction) return;
+    if (resolvedApp.isProduction || !resolvedApp.isReady) return;
 
     const params = (await context?.params) ?? {};
     const split = resolveMountSplit(pathname, params);
     if (split === undefined) return;
 
-    const probeRequest = new Request(new URL(split.stripped, 'http://localhost'));
-    const probeResponse = await engine(probeRequest);
-    const matched = probeResponse.status !== 404;
+    const matcher = resolvedApp.compile().matcher;
+    const matched = matcher !== null && matcher.match('GET', split.stripped) !== null;
 
     const hint = explainMountMismatch({
       pathname,
@@ -119,7 +117,6 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
   };
 
   const finishWarmResponse = (
-    engine: ReturnType<typeof createFetchHandler>,
     appInstance: Application,
     request: Request,
     context: NextRouteContext | undefined,
@@ -130,22 +127,17 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     }
     if (res instanceof Response) {
       if (res.status !== 404) return Promise.resolve(res);
-      return diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context).then(
-        () => res
-      );
+      return diagnoseIfMismatched(appInstance, extractPathname(request.url), context).then(() => res);
     }
     return res.then((r) => {
       if (r.status !== 404) return r;
-      return diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context).then(
-        () => r
-      );
+      return diagnoseIfMismatched(appInstance, extractPathname(request.url), context).then(() => r);
     });
   };
 
   const dispatch = (request: Request, context?: NextRouteContext): Promise<Response> => {
     if (resolvedEngine !== undefined && resolvedApp !== undefined && afterResolved) {
       return finishWarmResponse(
-        resolvedEngine,
         resolvedApp,
         request,
         context,
@@ -178,7 +170,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
 
     const response = await engine(request, warmExecCtx);
     if (response.status === 404) {
-      await diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context);
+      await diagnoseIfMismatched(appInstance, extractPathname(request.url), context);
     }
     return response;
   };

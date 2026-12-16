@@ -126,12 +126,14 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     await tel.shutdown(200);
   });
 
-  it('preserves compiler symbol and onMetricRecord when wrapping observer with createDiagnosticsBridge', async () => {
+  it('preserves IR pass symbol and onMetricRecord when wrapping observer with createDiagnosticsBridge', async () => {
     const tel = createTelemetry({ serviceName: 'm2-diag', sampling: { ratio: 0 } });
     const bridge = createDiagnosticsBridge();
     const wrapped = bridge.wrapObserver(tel.observer);
 
-    expect(typeof (wrapped as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryCompiler')]).toBe('function');
+    expect(typeof (wrapped as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryIrPass')]).toBe(
+      'function'
+    );
     expect(typeof wrapped.onMetricRecord).toBe('function');
 
     await tel.shutdown(200);

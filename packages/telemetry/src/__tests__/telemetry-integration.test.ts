@@ -74,16 +74,14 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     expect(spans.map((s) => s.name)).toEqual([
       'handler:/items',
       'middleware:authGuard',
-      'middleware:mw',
       '/items',
     ]);
-    expect(spans.map((s) => s.kind)).toEqual(['INTERNAL', 'INTERNAL', 'INTERNAL', 'SERVER']);
-    expect(spans.map((s) => [s.statusCode, s.error])).toEqual(Array.from({ length: 4 }, () => [200, false]));
+    expect(spans.map((s) => s.kind)).toEqual(['INTERNAL', 'INTERNAL', 'SERVER']);
+    expect(spans.map((s) => [s.statusCode, s.error])).toEqual(Array.from({ length: 3 }, () => [200, false]));
     expect(new Set(spans.map((s) => s.traceId)).size).toBe(1);
     expect(spans[0]?.parentSpanId).toBe(spans[1]?.spanId);
     expect(spans[1]?.parentSpanId).toBe(spans[2]?.spanId);
-    expect(spans[2]?.parentSpanId).toBe(spans[3]?.spanId);
-    expect(spans[3]?.parentSpanId).toBeUndefined();
+    expect(spans[2]?.parentSpanId).toBeUndefined();
     expect(tel.snapshot().inFlight).toBe(0);
     await app.close();
   });
@@ -138,6 +136,40 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     expect(new Set(ids).size).toBe(2);
     expect(Math.abs(ids[0]! - ids[1]!)).toBe(1);
     await app.close();
+  });
+
+  it('records middleware-mounted route templates under unsampled production head ratio', async () => {
+    const tel = createTelemetry({
+      serviceName: 'mw-route-unsampled',
+      transport: { mode: 'inline' },
+      environment: 'production',
+      sampling: { ratio: 0 },
+    });
+    const configure = (app: ReturnType<typeof createApp>): void => {
+      app.use(tel.middleware());
+      const router = createRouter();
+      router.get('/users/:id', (ctx) => {
+        ctx.json({ id: ctx.params.id });
+      });
+      app.use(router.routes());
+    };
+
+    for (const path of ['/users/101', '/users/202', '/missing-alpha', '/missing-beta']) {
+      const app = createApp();
+      configure(app);
+      await app.ready();
+      const res = await app.fetch(new Request(`http://localhost${path}`));
+      expect(res.status).toBe(path.startsWith('/users/') ? 200 : 404);
+      await app.close();
+    }
+
+    const snap = tel.snapshot();
+    const matched = snap.routes.filter((r) => r.routePattern === '/users/:id');
+    const unmatched = snap.routes.filter((r) => r.routePattern === 'UNMATCHED');
+    expect(matched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+    expect(unmatched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+    expect(snap.routes.some((r) => r.routePattern === '/users/101')).toBe(false);
+    await tel.shutdown();
   });
 
   it('bounds telemetry shutdown inside app.close() when a sink hangs', async () => {

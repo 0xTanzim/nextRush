@@ -4,8 +4,14 @@ export const UNMATCHED_ROUTE_ID = 0;
 export const DYNAMIC_OVERFLOW_ROUTE_ID = 1;
 
 export const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetry');
+export const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 export const MIDDLEWARE_NAME_KEY = Symbol.for('nr.mwName');
 export const STREAM_OBSERVER_KEY = Symbol.for('nr.streamObs');
+export const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
+export const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
+export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
+export const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+export const UNTRACEABLE_TRACE_ID = '00000000000000000000000000000000';
 
 export interface RouteTelemetryMeta {
   readonly routeId: number;
@@ -60,4 +66,15 @@ export interface TelemetryObserver {
     aborted: boolean,
     error?: unknown
   ): void;
+}
+
+export interface TelemetryCarrier {
+  readonly observer: TelemetryObserver;
+  readonly token: unknown;
+  readonly startMs: number;
+  owned: boolean;
+  finalized: boolean;
+  claimOwnership(): void;
+  releaseOwnership?(): void;
+  finalize(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void;
 }

@@ -10,20 +10,6 @@ import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './
 import { composePipeline } from './middleware';
 import { rejectSyncError } from './middleware-fastpaths';
 
-export type TelemetryCompilerFn = (
-  middlewareStack: Middleware[],
-  rootRoutesMiddleware: Middleware | undefined,
-  state: ApplicationPipelineState,
-  observer: TelemetryObserver,
-  helpers: {
-    readonly skipOnBodylessSymbol: symbol;
-    readonly handleError: (state: ApplicationPipelineState, error: unknown, ctx: Context) => Promise<void>;
-    readonly isDirectRouter: (mw: Middleware | undefined) => boolean;
-    readonly composePipeline: typeof composePipeline;
-    readonly rejectSyncError: typeof rejectSyncError;
-  }
-) => (ctx: Context) => Promise<void>;
-
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
@@ -33,7 +19,6 @@ export interface ApplicationPipelineState {
   readonly isProduction: boolean;
   readonly _errorHandler: ErrorHandler | null;
   readonly _telemetryObserver?: TelemetryObserver;
-  readonly _telemetryCompiler?: TelemetryCompilerFn;
   _runnerManagedErrors?: boolean;
   _defaultErrorOpts?: DefaultErrorOptions;
 }
@@ -155,22 +140,6 @@ export function compileApplicationCallback(
   state: ApplicationPipelineState,
   runnerManagedOverride?: boolean
 ): (ctx: Context) => Promise<void> {
-  if (state._telemetryObserver !== undefined && state._telemetryCompiler !== undefined) {
-    return state._telemetryCompiler(
-      middlewareStack,
-      rootRoutesMiddleware,
-      state,
-      state._telemetryObserver,
-      {
-        skipOnBodylessSymbol: SKIP_ON_BODYLESS,
-        handleError: handleApplicationError,
-        isDirectRouter: isDirectRouterMiddleware,
-        composePipeline,
-        rejectSyncError,
-      }
-    );
-  }
-
   const warnDoubleResponse = !state.isProduction;
   const bodylessStack = middlewareStack.filter(
     (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true

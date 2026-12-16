@@ -156,4 +156,25 @@ export interface CompiledApp {
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
   executeFallback(ctx: Context): Promise<void>;
   handleError(error: unknown, ctx: Context): Promise<void>;
+  finalizeTelemetry?(ctx: Context, statusCode: number, error?: unknown): void;
+}
+
+export interface GlobalStackStages {
+  readonly guardPreStages: readonly (readonly StageIR[])[];
+  readonly rootPreStages: readonly StageIR[];
+  readonly postStages: readonly StageIR[];
+  readonly fallbackStages: readonly StageIR[];
+}
+
+export interface TelemetryEnvelopeHooks {
+  readonly runInContext?: (token: unknown, run: () => unknown) => unknown;
+  readonly isSampled?: (token: unknown) => boolean;
+}
+
+export interface TelemetryIRPassResult {
+  readonly ir: CompiledAppIR;
+  readonly routeCount: number;
+  readonly tracedRouteCount: number;
+  readonly stackStages?: GlobalStackStages;
+  readonly envelopeHooks?: TelemetryEnvelopeHooks;
 }

@@ -10,11 +10,7 @@ import {
 } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  compileInstrumentedApplicationCallback,
-  type CoreCompilerHelpers,
-  type StreamTelemetryBridge,
-} from '../core/ir-pass';
+import { applyTelemetryIRPass } from '../core/ir-pass';
 import {
   assertEndpointAuth,
   createMetricsHandler,
@@ -368,56 +364,13 @@ describe('span-record coverage', () => {
   });
 });
 
-describe('core-compiler coverage', () => {
-  function createHelpers(): CoreCompilerHelpers<{ readonly isProduction: boolean }> & {
-    lastTerminalLast: boolean | undefined;
-    handledErrors: unknown[];
-  } {
-    const skipOnBodylessSymbol = Symbol('skipOnBodyless');
-    const directRouterSym = Symbol('directRouter');
-    const handledErrors: unknown[] = [];
-    let lastTerminalLast: boolean | undefined;
-
-    return {
-      skipOnBodylessSymbol,
-      get lastTerminalLast() {
-        return lastTerminalLast;
-      },
-      handledErrors,
-      handleError: async (_state, error, ctx) => {
-        handledErrors.push(error);
-        if (error === 'rethrow-me') {
-          throw new Error('rethrow-failure');
-        }
-        ctx.status = 500;
-      },
-      isDirectRouter: (mw) => Boolean(mw && (mw as unknown as Record<symbol, boolean>)[directRouterSym]),
-      composePipeline: (stack, _warn, terminalLast) => {
-        lastTerminalLast = terminalLast;
-        return async (ctx: Context) => {
-          let idx = -1;
-          const dispatch = async (i: number): Promise<void> => {
-            if (i <= idx) throw new Error('next() called multiple times');
-            idx = i;
-            const fn = stack[i];
-            if (!fn) return RESOLVED_PROMISE;
-            return fn(ctx, () => dispatch(i + 1));
-          };
-          return dispatch(0);
-        };
-      },
-      rejectSyncError: (err) => Promise.reject(err),
-    };
-  }
-
-  it('handles bodyless GET/HEAD vs POST split, direct router fast path, middleware naming, sync/async throws, and aborts', async () => {
-    const helpers = createHelpers();
+describe('telemetry IR pass and stream ownership coverage', () => {
+  it('applies IR pass wrapping, claimOwnership skips auto finalize, and incomplete observers pass through', async () => {
     const events: string[] = [];
-
     const observer: TelemetryObserver = {
       onRequestStart(_ctx, startNs) {
         events.push(`reqStart:${String(startNs > 0)}`);
-        return { id: 1 };
+        return { traceCtx: { sampled: true } };
       },
       onStageStart(_token, _kind, name) {
         events.push(`stageStart:${name}`);
@@ -432,95 +385,45 @@ describe('core-compiler coverage', () => {
       },
     };
 
-    const bodyParserCalls: string[] = [];
-    const bodyParserMw: Middleware = nameMiddleware('bodyParser', async (ctx, next) => {
-      bodyParserCalls.push(ctx.method);
-      await next();
+    const { createApp } = await import('@nextrush/core');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.setTelemetryObserver(observer);
+    app.use(
+      nameMiddleware('namedMw', async (_ctx, next) => {
+        await next();
+      })
+    );
+    app.get('/ok', (ctx) => {
+      ctx.status = 204;
     });
-    (bodyParserMw as unknown as Record<symbol, boolean>)[helpers.skipOnBodylessSymbol] = true;
+    app.get('/owned', (ctx) => {
+      const carrier = (ctx as unknown as Record<symbol, { claimOwnership?: () => void }>)[
+        STREAM_OBSERVER_KEY
+      ];
+      carrier?.claimOwnership?.();
+      ctx.status = 204;
+    });
+    await app.ready();
 
-    const syncMw: Middleware = function syncStage() {
-      return RESOLVED_PROMISE;
-    };
+    const compiled = app.compile();
+    const pass = applyTelemetryIRPass(compiled.ir, observer, {
+      childStageSpansMode: 'all',
+    });
+    expect(pass.tracedRouteCount).toBeGreaterThan(0);
+    expect(pass.ir.hasTelemetry).toBe(true);
 
-    const directRouter: Middleware = async (ctx) => {
-      ctx.status = 201;
-    };
+    const ok = await app.fetch(new Request('http://localhost/ok'));
+    expect(ok.status).toBe(204);
+    expect(events.some((e) => e.startsWith('reqStart:'))).toBe(true);
+    expect(events.some((e) => e.startsWith('reqEnd:204:'))).toBe(true);
 
-    const customHelpers: CoreCompilerHelpers<{ readonly isProduction: boolean }> = {
-      ...helpers,
-      isDirectRouter: (mw) => mw === directRouter,
-    };
+    const endsBeforeOwned = events.filter((e) => e.startsWith('reqEnd:')).length;
+    const owned = await app.fetch(new Request('http://localhost/owned'));
+    expect(owned.status).toBe(204);
+    expect(events.filter((e) => e.startsWith('reqEnd:')).length).toBe(endsBeforeOwned);
 
-    const callback = compileInstrumentedApplicationCallback(
-      [bodyParserMw, (_ctx, next) => next(), syncMw, directRouter],
-      directRouter,
-      { isProduction: false },
-      observer,
-      customHelpers,
-    );
-
-    expect(helpers.lastTerminalLast).toBe(true);
-
-    const getMock = createMockContext({ method: 'GET' });
-    (getMock.ctx as unknown as Record<symbol, number>)[Symbol.for('nr.ingressMs')] = 1234;
-    await callback(getMock.ctx);
-    expect(bodyParserCalls).toEqual([]);
-    expect(events).toContain('stageStart:middleware#0');
-    expect(events).toContain('stageStart:syncStage');
-
-    const postMock = createMockContext({ method: 'POST' });
-    await callback(postMock.ctx);
-    expect(bodyParserCalls).toEqual(['POST']);
-
-    const ac = new AbortController();
-    let resolvePending!: () => void;
-    const pendingMw: Middleware = () =>
-      new Promise<void>((r) => {
-        resolvePending = r;
-      });
-    const abortCallback = compileInstrumentedApplicationCallback(
-      [pendingMw],
-      undefined,
-      { isProduction: true },
-      observer,
-      customHelpers,
-    );
-    const abortMock = createMockContext({ method: 'GET', signal: ac.signal });
-    const pendingRun = abortCallback(abortMock.ctx);
-    ac.abort();
-    resolvePending();
-    await pendingRun;
-    expect(events.some((e) => e.startsWith('reqEnd:') && e.includes(':true:ok'))).toBe(true);
-
-    const syncThrowMw: Middleware = () => {
-      throw 'rethrow-me';
-    };
-    const throwCallback = compileInstrumentedApplicationCallback(
-      [syncThrowMw],
-      undefined,
-      { isProduction: true },
-      observer,
-      customHelpers,
-    );
-    const throwMock = createMockContext({ method: 'GET' });
-    await expect(throwCallback(throwMock.ctx)).rejects.toThrow('rethrow-failure');
-
-    const streamMw: Middleware = async (ctx) => {
-      const bridge = (ctx as unknown as Record<symbol, StreamTelemetryBridge>)[STREAM_OBSERVER_KEY];
-      bridge?.claimOwnership();
-    };
-    const endEventsBefore = events.filter((e) => e.startsWith('reqEnd:')).length;
-    const streamCallback = compileInstrumentedApplicationCallback(
-      [streamMw],
-      undefined,
-      { isProduction: true },
-      observer,
-      customHelpers,
-    );
-    await streamCallback(createMockContext().ctx);
-    const endEventsAfter = events.filter((e) => e.startsWith('reqEnd:')).length;
-    expect(endEventsAfter).toBe(endEventsBefore);
+    await app.close();
   });
 });
 

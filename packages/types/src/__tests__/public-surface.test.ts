@@ -19,8 +19,15 @@ import {
   SET_TRUSTED_HEADERS,
   STAGE_KIND,
   STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
+  UNTRACEABLE_TRACE_ID,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  INGRESS_TIME_KEY,
+  methodToId,
   hdrBit,
 } from '../index';
 
@@ -63,6 +70,7 @@ import type {
   FetchContext,
   FetchHandler,
   FetchHandlerOptions,
+  GlobalStackStages,
   HandlerOptions,
   HttpMethod,
   HttpStatusCode,
@@ -131,6 +139,9 @@ import type {
   StandardSchemaV1,
   StreamRun,
   StreamSource,
+  TelemetryCarrier,
+  TelemetryEnvelopeHooks,
+  TelemetryIRPassResult,
   TelemetryObserver,
   TextStreamWriter,
   Token,
@@ -219,8 +230,15 @@ describe('Public API surface (runtime exports)', () => {
       'UNMATCHED_ROUTE_ID',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
       'TELEMETRY_CONTEXT_KEY',
+      'TELEMETRY_CARRIER_KEY',
       'MIDDLEWARE_NAME_KEY',
       'STREAM_OBSERVER_KEY',
+      'RAW_ABORTED_KEY',
+      'RAW_SIGNAL_KEY',
+      'RAW_CLOSE_TARGET_KEY',
+      'INGRESS_TIME_KEY',
+      'UNTRACEABLE_TRACE_ID',
+      'methodToId',
       'RouteCaps',
       'STAGE_KIND',
       'StageKind',
@@ -246,8 +264,18 @@ describe('Public API surface (runtime exports)', () => {
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
     expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));
+    expect(TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
     expect(MIDDLEWARE_NAME_KEY).toBe(Symbol.for('nr.mwName'));
     expect(STREAM_OBSERVER_KEY).toBe(Symbol.for('nr.streamObs'));
+    expect(RAW_ABORTED_KEY).toBe(Symbol.for('nr.rawAborted'));
+    expect(RAW_SIGNAL_KEY).toBe(Symbol.for('nr.rawSignal'));
+    expect(RAW_CLOSE_TARGET_KEY).toBe(Symbol.for('nr.rawCloseTarget'));
+    expect(INGRESS_TIME_KEY).toBe(Symbol.for('nr.ingressMs'));
+    expect(UNTRACEABLE_TRACE_ID).toBe('00000000000000000000000000000000');
+    expect(methodToId('GET')).toBe(0);
+    expect(methodToId('HEAD')).toBe(5);
+    expect(methodToId('QUERY')).toBe(9);
+    expect(methodToId('NOPE')).toBe(-1);
     expect(NEXTRUSH_ERROR_BRAND).toBe(Symbol.for('nextrush.error.v1'));
     expect(MIDDLEWARE_META).toBe(Symbol.for('nextrush.middleware.meta'));
     expect(INSPECT_PROVIDER).toBe(Symbol.for('nextrush.inspect.provider'));
@@ -365,7 +393,11 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       StandardSchemaV1,
       StreamRun<BaseStreamWriter>,
       StreamSource<unknown>,
+      TelemetryCarrier,
+      TelemetryEnvelopeHooks,
+      TelemetryIRPassResult,
       TelemetryObserver,
+      GlobalStackStages,
       TextStreamWriter,
       Token,
       TraceHop,

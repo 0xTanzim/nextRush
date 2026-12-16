@@ -2,6 +2,7 @@ export {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
+  methodToId,
   type CommonHttpMethod,
   type ContentTypeValue,
   type HttpMethod,
@@ -98,6 +99,7 @@ export {
   type CompiledRouteMatch,
   type CompiledSlot,
   type ExecutionTier,
+  type GlobalStackStages,
   type InlineRouteContract,
   type ParamConstraintIR,
   type ParamConstraintKind,
@@ -105,6 +107,8 @@ export {
   type RouteCapsMask,
   type StageIR,
   type StageKindValue,
+  type TelemetryEnvelopeHooks,
+  type TelemetryIRPassResult,
 } from './app-ir';
 
 export {
@@ -176,13 +180,20 @@ export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
 
 export {
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  INGRESS_TIME_KEY,
   MIDDLEWARE_NAME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
   STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
+  UNTRACEABLE_TRACE_ID,
   type PipelineStage,
   type RouteTelemetryMeta,
   type StageStartOptions,
+  type TelemetryCarrier,
   type TelemetryObserver,
 } from './telemetry';
 

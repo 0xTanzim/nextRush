@@ -1,9 +1,24 @@
 import { toError } from '@nextrush/errors';
 import type { FetchContext, Logger } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
+import {
+  DISPATCH_SETTLED_SYNC,
+  INGRESS_TIME_KEY,
+  RESOLVED_PROMISE,
+  type DispatchMarkerCarrier,
+} from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
+
+function monotonicNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function stampIngress(ctx: WebRunnerContext): void {
+  (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = monotonicNowMs();
+}
 
 /**
  * A Web context the runner can drive.
@@ -51,6 +66,7 @@ export interface WebRunnerApp<THandler> extends BootableApp<THandler> {
    * handler at the runtime boundary.
    */
   readonly syncDispatchSafe?: boolean;
+  readonly telemetryObserver?: unknown;
   formatDispatchError?: (error: unknown, ctx: FetchContext) => void | Promise<void>;
 }
 
@@ -165,7 +181,8 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
   timeoutMs: number,
   handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
   onTimeoutUnanswered: (ctx: TCtx) => Response,
-  finishCtx: (ctx: TCtx) => Response | Promise<Response>
+  finishCtx: (ctx: TCtx) => Response | Promise<Response>,
+  settleTelemetry: (ctx: TCtx, statusCode: number, error?: unknown) => void
 ): (ctx: TCtx, dispatch: Dispatch) => Promise<Response> {
   const deadlines = new DeadlineScheduler();
 
@@ -175,9 +192,22 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
     const c = s.c;
     try {
       c.triggerTimeout();
-      s.r(c.responded ? c.getResponse() : onTimeoutUnanswered(c));
+      const response = c.responded ? c.getResponse() : onTimeoutUnanswered(c);
+      settleTelemetry(c, response.status);
+      s.r(response);
     } catch (error: unknown) {
-      s.r(handleError(error, c));
+      const failed = handleError(error, c);
+      Promise.resolve(failed).then(
+        (value) => {
+          settleTelemetry(c, value.status, error);
+          s.r(value);
+        },
+        (fatal: unknown) => {
+          const fallback = jsonErrorResponse(500, 'Internal Server Error');
+          settleTelemetry(c, fallback.status, fatal);
+          s.r(fallback);
+        }
+      );
     }
   }
 
@@ -186,7 +216,27 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
     if (ok) {
       s.d = true;
       if (s.id !== 0) deadlines.cancelId(s.id);
-      s.r(finishCtx(s.c));
+      const finished = finishCtx(s.c);
+      Promise.resolve(finished).then(
+        (value) => {
+          settleTelemetry(s.c, value.status);
+          s.r(value);
+        },
+        (fatal: unknown) => {
+          const failed = handleError(fatal, s.c);
+          Promise.resolve(failed).then(
+            (value) => {
+              settleTelemetry(s.c, value.status, fatal);
+              s.r(value);
+            },
+            (inner: unknown) => {
+              const fallback = jsonErrorResponse(500, 'Internal Server Error');
+              settleTelemetry(s.c, fallback.status, inner);
+              s.r(fallback);
+            }
+          );
+        }
+      );
       return;
     }
     const res = handleError(error, s.c);
@@ -195,13 +245,25 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
         if (s.d) return;
         s.d = true;
         if (s.id !== 0) deadlines.cancelId(s.id);
+        settleTelemetry(s.c, value.status, error);
         s.r(value);
       },
       (fatal: unknown) => {
         if (s.d) return;
         s.d = true;
         if (s.id !== 0) deadlines.cancelId(s.id);
-        s.r(handleError(fatal, s.c));
+        const failed = handleError(fatal, s.c);
+        Promise.resolve(failed).then(
+          (value) => {
+            settleTelemetry(s.c, value.status, fatal);
+            s.r(value);
+          },
+          (inner: unknown) => {
+            const fallback = jsonErrorResponse(500, 'Internal Server Error');
+            settleTelemetry(s.c, fallback.status, inner);
+            s.r(fallback);
+          }
+        );
       }
     );
   }
@@ -280,6 +342,30 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   // Whether a synchronous dispatch really completes the request. The middleware
   // stack is only final after boot, so this is re-read once the barrier clears.
   let syncDispatchSafe = app.syncDispatchSafe === true;
+  let hasTelemetry = app.telemetryObserver !== undefined;
+
+  const settleTelemetry = (ctx: TCtx, statusCode: number, error?: unknown): void => {
+    try {
+      app.finalizeTelemetry?.(ctx, statusCode, error);
+    } catch (err: unknown) {
+      logger.error('Telemetry settlement failed:', err);
+    }
+  };
+
+  const settleAndReturn = (
+    ctx: TCtx | undefined,
+    result: Response | Promise<Response>,
+    error?: unknown
+  ): Response | Promise<Response> => {
+    if (result instanceof Promise) {
+      return result.then((value) => {
+        if (ctx !== undefined) settleTelemetry(ctx, value.status, error);
+        return value;
+      });
+    }
+    if (ctx !== undefined) settleTelemetry(ctx, result.status, error);
+    return result;
+  };
 
   const internalError = (e: unknown): Response => {
     logger.error('Request error:', e);
@@ -339,15 +425,22 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
   const settleWithTimeout =
     options.timeout > 0
-      ? createDeadlineSettler(options.timeout, handleDispatchError, onTimeoutUnanswered, finishCtx)
+      ? createDeadlineSettler(
+          options.timeout,
+          handleDispatchError,
+          onTimeoutUnanswered,
+          finishCtx,
+          settleTelemetry
+        )
       : undefined;
 
   function answer(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     return settleWithTimeout !== undefined
       ? settleWithTimeout(ctx, dispatch)
       : dispatch.then(
-          () => finishCtx(ctx),
-          (error: unknown) => handleDispatchError(error, ctx)
+          () => settleAndReturn(ctx, finishCtx(ctx)) as Promise<Response>,
+          (error: unknown) =>
+            settleAndReturn(ctx, handleDispatchError(error, ctx), error) as Promise<Response>
         );
   }
 
@@ -355,9 +448,10 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     try {
       handler ??= await boot.ensure();
       syncDispatchSafe = app.syncDispatchSafe === true;
+      hasTelemetry = app.telemetryObserver !== undefined;
       return await answer(ctx, handler(ctx));
     } catch (error) {
-      return handleError(error, ctx);
+      return await settleAndReturn(ctx, handleError(error, ctx), error);
     }
   }
 
@@ -373,6 +467,10 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       return handleError(error, undefined);
     }
 
+    if (hasTelemetry) {
+      stampIngress(ctx);
+    }
+
     const ready = handler;
     if (ready === undefined) return bootAndAnswer(ctx);
 
@@ -385,16 +483,20 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
         (dispatch === RESOLVED_PROMISE && (syncDispatchSafe || ctx.responded || settledSync)) ||
         (syncDispatchSafe && settledSync)
       ) {
-        return finalizeWebResponse(ctx);
+        const response = finalizeWebResponse(ctx);
+        settleTelemetry(ctx, response.status);
+        return response;
       }
 
       if (dispatch === RESOLVED_PROMISE) {
-        return Promise.resolve(finalizeWebResponse(ctx));
+        const response = finalizeWebResponse(ctx);
+        settleTelemetry(ctx, response.status);
+        return Promise.resolve(response);
       }
 
       return answer(ctx, dispatch);
     } catch (error) {
-      return handleError(error, ctx);
+      return settleAndReturn(ctx, handleError(error, ctx), error);
     }
   };
 }

@@ -30,14 +30,13 @@ export interface CompiledIRDiagnostic {
 function describeDeoptReasons(
   caps: number,
   executionTier: ExecutionTier,
-  hasTelemetry: boolean,
   hasGlobalFallback: boolean
 ): string[] {
   const reasons: string[] = [];
   if ((caps & RouteCaps.HAS_ONION_WRAPPER) !== 0) {
     reasons.push('HAS_ONION_WRAPPER');
   }
-  if (hasTelemetry || (caps & RouteCaps.HAS_TELEMETRY) !== 0) {
+  if ((caps & RouteCaps.HAS_TELEMETRY) !== 0) {
     reasons.push('HAS_TELEMETRY');
   }
   if (hasGlobalFallback) {
@@ -58,12 +57,7 @@ export function inspectCompiledIR(app: Application): CompiledIRDiagnostic {
     pattern: r.pattern,
     executionTier: r.executionTier,
     caps: r.caps,
-    deoptReasons: describeDeoptReasons(
-      r.caps,
-      r.executionTier,
-      ir.hasTelemetry,
-      compiled.hasGlobalFallback
-    ),
+    deoptReasons: describeDeoptReasons(r.caps, r.executionTier, compiled.hasGlobalFallback),
     params: r.params,
     allowHeader: r.allowHeader,
     autoHead: r.autoHead,

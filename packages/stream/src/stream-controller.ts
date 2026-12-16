@@ -21,6 +21,8 @@ export interface StreamTelemetryBridge {
   readonly startMs: number;
   owned: boolean;
   claimOwnership(): void;
+  releaseOwnership?(): void;
+  finalize?(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void;
 }
 
 function monotonicNowMs(): number {
@@ -117,8 +119,12 @@ export class StreamController {
     const obs = this._streamObs;
     if (obs === undefined || this._streamFinalized) return;
     this._streamFinalized = true;
-    const statusCode = aborted ? 499 : err !== undefined ? 500 : 200;
-    obs.observer.onRequestEnd(obs.token, statusCode, 0, this._bytesWritten, aborted, err);
+    const statusOverride = aborted ? 499 : err !== undefined ? 500 : undefined;
+    if (typeof obs.finalize === 'function') {
+      obs.finalize(aborted, err, statusOverride, this._bytesWritten);
+    } else {
+      obs.observer.onRequestEnd(obs.token, statusOverride ?? 200, 0, this._bytesWritten, aborted, err);
+    }
   }
 
   onPull(): void {
@@ -328,19 +334,30 @@ export class StreamController {
 
   private _finishStream(errored: boolean, err?: unknown): void {
     if (!this._closeState()) return;
-    this._finalizeTelemetry(this._aborted, err);
-    if (this._sink !== null) {
-      if (errored) this._sink.error(err);
-      else this._sink.close();
-      return;
-    }
-    if (!this._rsController) return;
+    let telErr: unknown;
+    let hasTelErr = false;
     try {
-      if (errored) this._rsController.error(err);
-      else this._rsController.close();
-    } catch (err) {
-      void err;
+      this._finalizeTelemetry(this._aborted, err);
+    } catch (caught: unknown) {
+      telErr = caught;
+      hasTelErr = true;
     }
+    if (this._sink !== null) {
+      try {
+        if (errored) this._sink.error(err);
+        else this._sink.close();
+      } catch (sinkErr: unknown) {
+        if (!hasTelErr) throw sinkErr;
+      }
+    } else if (this._rsController) {
+      try {
+        if (errored) this._rsController.error(err);
+        else this._rsController.close();
+      } catch (closeErr) {
+        void closeErr;
+      }
+    }
+    if (hasTelErr) throw telErr;
   }
 
   close(): void {
@@ -348,6 +365,9 @@ export class StreamController {
   }
 
   discard(): void {
+    if (!this._streamFinalized) {
+      this._streamObs?.releaseOwnership?.();
+    }
     this._streamObs = undefined;
     this._abortCallbacks = [];
     if (!this._closeState()) return;
@@ -366,7 +386,14 @@ export class StreamController {
 
   private _onAbort = (): void => {
     this._aborted = true;
-    this._finalizeTelemetry(true);
+    let telErr: unknown;
+    let hasTelErr = false;
+    try {
+      this._finalizeTelemetry(true);
+    } catch (caught: unknown) {
+      telErr = caught;
+      hasTelErr = true;
+    }
     if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
       this._signalCtrl.abort(this._baseSignal.reason);
     }
@@ -380,6 +407,7 @@ export class StreamController {
         void err;
       }
     }
+    if (hasTelErr) throw telErr;
   };
 
   private _resolvePull(): void {
