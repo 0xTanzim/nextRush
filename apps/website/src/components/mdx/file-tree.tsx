@@ -66,15 +66,15 @@ function TreeEntry({
       >
         {node.isFile ? (
           <>
-            <FileCode className="size-3.5 shrink-0 text-zinc-500" />
-            <span className={highlighted ? 'text-amber-300 font-medium' : 'text-zinc-400'}>
+            <FileCode className="size-3.5 shrink-0 text-[var(--code-punctuation)]" />
+            <span className={highlighted ? 'text-[var(--brand-link)] font-medium' : 'text-[var(--code-variable)]'}>
               {node.name}
             </span>
           </>
         ) : (
           <>
             <Folder className="size-3.5 shrink-0 text-[var(--learning-context)]" />
-            <span className={highlighted ? 'text-amber-300 font-medium' : 'font-medium text-zinc-200'}>
+            <span className={highlighted ? 'text-[var(--brand-link)] font-medium' : 'font-medium text-[var(--code-variable)]'}>
               {node.name}
             </span>
           </>
@@ -98,11 +98,11 @@ export function FileTree({ root, files, highlight = [] }: FileTreeProps) {
   const highlighted = new Set(highlight);
 
   return (
-    <div className="not-prose my-4 rounded-lg overflow-hidden border border-[var(--bg-border)] bg-zinc-900 dark:bg-[var(--bg-card)]">
+    <div className="not-prose my-4 rounded-lg overflow-hidden border border-[var(--bg-border)] bg-[var(--surface-code)]">
 
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--bg-border)] bg-zinc-800/80 dark:bg-zinc-800/40">
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--bg-border)] bg-[var(--surface-elevated)]">
         <FolderOpen className="size-3.5 text-[var(--learning-context)]" />
-        <span className="text-[13px] font-medium text-zinc-200">{root}</span>
+        <span className="text-[13px] font-medium text-[var(--ds-text-primary)]">{root}</span>
       </div>
 
       <div className="py-1">

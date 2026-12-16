@@ -36,6 +36,21 @@ export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
 
   const fullCommand = [mainCommand, devCommand].filter(Boolean).join('\n');
 
+  const onTabKeyDown = (e: React.KeyboardEvent) => {
+    const names = packageManagers.map((p) => p.name);
+    const idx = names.indexOf(activeTab);
+    let next: PackageManager | undefined;
+    if (e.key === 'ArrowRight') next = names[(idx + 1) % names.length];
+    else if (e.key === 'ArrowLeft') next = names[(idx - 1 + names.length) % names.length];
+    else if (e.key === 'Home') next = names[0];
+    else if (e.key === 'End') next = names[names.length - 1];
+    if (next) {
+      e.preventDefault();
+      setActiveTab(next);
+      e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[names.indexOf(next)]?.focus();
+    }
+  };
+
   const copyCommand = async () => {
     await navigator.clipboard.writeText(fullCommand);
     setCopied(true);
@@ -43,19 +58,24 @@ export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
   };
 
   return (
-    <div className="my-6 rounded-xl overflow-hidden border border-[var(--bg-border)] bg-[var(--bg-card)]">
+    <div className="my-6 overflow-hidden rounded-[0.9rem] border border-[color-mix(in_srgb,var(--neutral-0)_10%,var(--ink-code))] bg-[var(--ink-code)] shadow-[0_18px_40px_-24px_rgba(10,12,15,0.5)]">
 
-      <div className="flex border-b border-[var(--bg-border)]">
+      <div role="tablist" aria-label="Package manager" tabIndex={-1} onKeyDown={onTabKeyDown} className="terminal-tabs flex overflow-x-auto gap-1 px-3 pt-3">
         {packageManagers.map((p) => {
           const Icon = p.icon;
           return (
             <button
+              role="tab"
+              id={`tab-${p.name}`}
+              aria-controls="package-install-panel"
+              aria-selected={activeTab === p.name}
+              tabIndex={activeTab === p.name ? 0 : -1}
               key={p.name}
               onClick={() => setActiveTab(p.name)}
-              className={`flex flex-1 items-center justify-center gap-1.5 px-3 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                 activeTab === p.name
-                  ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] border-b-2 border-[var(--brand-link)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]/50'
+                  ? 'bg-[color-mix(in_srgb,var(--neutral-0)_10%,transparent)] text-[var(--editor-fg)]'
+                  : 'text-[var(--editor-icon)] hover:text-[var(--editor-fg)]'
               }`}
             >
               <Icon className="size-4 shrink-0" aria-hidden />
@@ -65,29 +85,29 @@ export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
         })}
       </div>
 
-      <div className="relative p-4 bg-zinc-900 dark:bg-[var(--bg-card)]">
+      <div role="tabpanel" id="package-install-panel" aria-labelledby={`tab-${activeTab}`} className="relative border-t border-[color-mix(in_srgb,var(--neutral-0)_8%,transparent)] p-4">
         <pre className="font-mono text-sm overflow-x-auto">
           {mainCommand && (
             <div>
-              <span className="text-zinc-500">$ </span>
-              <span className="text-cyan-400">{mainCommand}</span>
+              <span className="text-[var(--editor-muted)]">$ </span>
+              <span className="text-[var(--editor-accent)]">{mainCommand}</span>
             </div>
           )}
           {devCommand && (
             <div className="mt-1">
-              <span className="text-zinc-500">$ </span>
-              <span className="text-cyan-400">{devCommand}</span>
+              <span className="text-[var(--editor-muted)]">$ </span>
+              <span className="text-[var(--editor-accent)]">{devCommand}</span>
             </div>
           )}
         </pre>
 
         <button
           onClick={copyCommand}
-          className="absolute top-4 right-4 p-2 rounded-md hover:bg-zinc-800 transition-colors text-zinc-400 hover:text-zinc-200"
+          className="absolute top-4 right-4 p-2 rounded-md transition-colors text-[var(--editor-icon)] hover:bg-[color-mix(in_srgb,var(--neutral-0)_10%,transparent)] hover:text-[var(--neutral-0)]"
           aria-label="Copy command"
         >
           {copied ? (
-            <Check className="size-4 text-green-400" />
+            <Check className="size-4 text-[var(--hue-success-dark)]" />
           ) : (
             <Copy className="size-4" />
           )}

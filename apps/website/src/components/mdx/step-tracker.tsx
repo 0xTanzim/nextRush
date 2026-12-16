@@ -13,7 +13,7 @@ export function StepTracker({ steps, current = 1, className }: StepTrackerProps)
   return (
     <ol
       className={`step-tracker not-prose ${className ?? ''}`}
-      aria-label="Page progress"
+      aria-label="In this guide"
     >
       {list.map((label, i) => {
         const isDone = i < current;

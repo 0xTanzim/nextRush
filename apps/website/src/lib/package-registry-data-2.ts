@@ -65,7 +65,7 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     type: 'Middleware',
     status: 'New',
     summary:
-      'Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware.',
+      'Records timings and simple metrics for your app, using only web standards.',
     sinceVersion: '1.0.0',
   },
   {
@@ -74,7 +74,7 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     type: 'Extension',
     status: 'New',
     summary:
-      'Zero-dep hybrid OTLP/HTTP (Protobuf & JSON) wire codec, exporter transport, and Deno/OTel-API bridge.',
+      'Sends traces and metrics to your observability tool over HTTP.',
     sinceVersion: '1.0.0',
   },
   {

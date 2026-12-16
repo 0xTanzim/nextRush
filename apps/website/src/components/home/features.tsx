@@ -80,7 +80,7 @@ export function Features() {
                 key={feature.title}
                 className={
                   feature.emphasis
-                    ? 'home-card group rounded-2xl p-6 shadow-[0_10px_32px_-18px_rgba(0,0,0,0.14)] transition-transform hover:-translate-y-0.5 dark:shadow-[0_10px_32px_-18px_rgba(0,0,0,0.45)]'
+                    ? 'home-card group rounded-2xl p-6 shadow-home transition-transform hover:-translate-y-0.5'
                     : 'home-card group rounded-2xl p-6 opacity-95 transition-opacity hover:opacity-100'
                 }
                 style={{ '--feature-color': color } as React.CSSProperties}

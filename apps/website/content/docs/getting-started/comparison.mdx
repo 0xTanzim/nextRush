@@ -1,0 +1,150 @@
+---
+title: How NextRush compares
+description: Why NextRush exists, and how it trades off against Express, Koa, Fastify, NestJS, and Hono.
+keywords: [comparison, compare, express, fastify, hono, koa, nestjs, trade-off]
+---
+
+## Why NextRush exists
+
+Bare Node frameworks and full platforms each give something away. NextRush is built to skip that trade:
+
+<div className="my-6 grid gap-3 md:grid-cols-3">
+  <div className="rounded-xl border border-fd-border p-4" style={{ backgroundImage: 'var(--grad-card-top)' }}>
+    <h4 className="mb-2 font-semibold">Tiny framework</h4>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Pros</p>
+    <ul className="mb-3 list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Small, learnable core</span></li>
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Easy to understand</span></li>
+    </ul>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Trade-offs</p>
+    <ul className="list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>Reinvent middleware</span></li>
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>Weak scalability</span></li>
+    </ul>
+  </div>
+  <div className="rounded-xl border border-fd-border p-4" style={{ backgroundImage: 'var(--grad-card-top)' }}>
+    <h4 className="mb-2 font-semibold">Heavy framework</h4>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Pros</p>
+    <ul className="mb-3 list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Batteries included</span></li>
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Scales for big teams</span></li>
+    </ul>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Trade-offs</p>
+    <ul className="list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>Large runtime</span></li>
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>Smallest service pays for the whole machine</span></li>
+    </ul>
+  </div>
+  <div className="relative rounded-xl border border-[color-mix(in_srgb,var(--brand-link)_45%,transparent)] p-5" style={{ backgroundImage: 'var(--grad-card-top)' }}>
+    <span className="absolute -top-3 left-4 rounded-full bg-[var(--brand-solid)] px-2.5 py-0.5 text-xs font-semibold text-white">★ Recommended</span>
+    <h4 className="mb-2 font-semibold">NextRush</h4>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Pros</p>
+    <ul className="mb-3 list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Explicit</span></li>
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Modular</span></li>
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Typed</span></li>
+      <li className="flex items-start gap-2 text-fd-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span><span>Portable</span></li>
+    </ul>
+    <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Trade-offs</p>
+    <ul className="list-none space-y-1 p-0 text-sm">
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>Smaller ecosystem than Express</span></li>
+      <li className="flex items-start gap-2 text-fd-muted-foreground"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] text-[0.65rem] font-bold text-[var(--text-muted)]" aria-hidden>✗</span><span>No SSR or full-stack routing</span></li>
+    </ul>
+  </div>
+</div>
+
+One request path explains every feature; nothing is hidden behind a decorator or a global — on a core
+that stays under 3,000 lines and runs the same code across all five runtimes.
+
+
+## Where other frameworks trade off
+
+If you've shipped HTTP APIs before, you've felt these edges. Each card names the one job a framework
+wins at and the cost you take on — so you can place NextRush against what you already know.
+
+<CompareGrid>
+  <CompareItem
+    name="Express"
+    bestFor="A familiar API up fast on the largest middleware ecosystem."
+    tradeoff="You wire middleware by hand and add types after the fact."
+  
+    migrateHref="/docs/migrate/from-express"
+  />
+  <CompareItem
+    name="Koa"
+    bestFor="A clean async/await core with a minimal surface."
+    tradeoff="Smaller ecosystem, and plugin quality varies."
+  
+    migrateHref="/docs/migrate/from-koa"
+  />
+  <CompareItem
+    name="Fastify"
+    bestFor="High Node throughput with a rich plugin system."
+    tradeoff="Verbose JSON-Schema validation, and Node-only."
+  
+    migrateHref="/docs/migrate/from-fastify"
+  />
+  <CompareItem
+    name="NestJS"
+    bestFor="Batteries-included structure and DI for large teams."
+    tradeoff="Heavier runtime; Angular-style patterns for a small service."
+  
+    migrateHref="/docs/migrate/from-nestjs"
+  />
+  <CompareItem
+    name="Hono"
+    bestFor="Edge-first deploys on a modern, fast core."
+    tradeoff="Younger ecosystem; defaults feel tight for a classic Node server."
+  
+    migrateHref="/docs/migrate"
+  />
+</CompareGrid>
+
+**Migrating from Express, Fastify, Hono, or NestJS?** — the [migration guide](/docs/migrate) maps
+each one's habits to NextRush's, with side-by-side snippets and a difficulty rating per origin.
+
+### Choose NextRush if...
+
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>REST APIs and backend services that want strict TypeScript end to end</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Projects that start functional and may grow into controllers and DI later</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Deploying the same application code to more than one runtime (Node, Bun, Deno, Edge)</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Teams who'd rather wire things explicitly than inherit implicit framework behavior</span>
+    </li>
+  </ul>
+</div>
+
+### Choose another framework if...
+
+<Callout type="warn" title="It's a backend API framework, not a full-stack one">
+  NextRush doesn't do SSR or full-stack routing. For that, reach for Next.js, Remix, or SvelteKit.
+</Callout>
+
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>You need SSR or full-stack page routing</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>You want the widest npm middleware catalog available today (Express)</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>You need the longest production track record (Express, Fastify)</span>
+    </li>
+  </ul>
+</div>

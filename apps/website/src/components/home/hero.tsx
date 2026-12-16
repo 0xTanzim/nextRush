@@ -6,64 +6,72 @@ import { DOCS_GETTING_STARTED } from '@/lib/docs-links';
 export function Hero() {
   return (
     <section aria-label="Why NextRush" className="relative overflow-hidden">
-      <div className="absolute inset-0 -z-10">
-        <div className="absolute -top-32 left-1/4 size-[600px] rounded-full bg-[var(--brand-link)]/15 blur-[120px] dark:bg-[var(--brand-link)]/20" />
-        <div className="absolute right-1/3 top-0 size-[500px] rounded-full bg-[var(--learning-middleware)]/10 blur-[120px] dark:bg-[var(--learning-middleware)]/15" />
-        <div className="absolute -bottom-20 left-1/2 size-[400px] rounded-full bg-[var(--learning-context)]/8 blur-[120px] dark:bg-[var(--learning-context)]/10" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 55% 48% at 18% -5%, color-mix(in srgb, var(--brand-500) 17%, transparent), transparent 62%), radial-gradient(ellipse 48% 44% at 86% 0%, color-mix(in srgb, var(--learning-context) 12%, transparent), transparent 62%)',
+        }}
+      >
+        <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[var(--surface-page)] to-transparent" />
       </div>
-
-      <div className="container mx-auto px-4 pt-6 pb-7 md:pt-7 md:pb-8">
+      <div className="relative container mx-auto px-4 pt-10 pb-8 md:pt-14 md:pb-10">
         <div className="mx-auto flex max-w-[720px] flex-col items-center text-center">
-          <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/50 px-4 py-1.5 backdrop-blur-md animate-fade-up">
-            <output className="relative flex size-2" aria-label="Live">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-[var(--success)] opacity-75" />
-              <span className="relative inline-flex size-2 rounded-full bg-[var(--success)]" />
+          <div className="mb-7 inline-flex items-center gap-2 rounded-md border border-fd-border bg-fd-card px-3 py-1 animate-fade-up motion-reduce:animate-none">
+            <output className="relative flex size-1.5" aria-label="Live">
+              <span className="relative inline-flex size-1.5 rounded-full bg-[var(--success)]" />
             </output>
-            <span className="text-sm text-fd-muted-foreground">
-              Node.js 22+ &middot; Bun &middot; Deno &middot; Edge
+            <span className="flex items-center gap-2 text-[0.8125rem] text-fd-muted-foreground">
+              <span>Node.js 24+</span>
+              <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+              <span>Bun</span>
+              <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+              <span>Deno</span>
+              <span aria-hidden="true" className="text-fd-muted-foreground">/</span>
+              <span>Edge</span>
             </span>
           </div>
 
-          <div className="relative mb-6 flex items-center gap-3.5 animate-fade-up animate-delay-100">
-            <div
+          <div className="relative mb-5 flex items-center gap-3.5 animate-fade-up motion-reduce:animate-none animate-delay-100">
+            <span
               aria-hidden
-              className="absolute -inset-x-8 -inset-y-5 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--brand-500)_20%,transparent)_0%,transparent_68%)]"
+              className="absolute -inset-x-10 -inset-y-6 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--brand-500)_18%,transparent),transparent_70%)] blur-md"
             />
+            <Logo className="size-9 md:size-12" aria-hidden="true" />
 
-            <Logo className="size-10 md:size-[3.75rem]" aria-hidden="true" />
-
-            <h1 className="text-[3.15rem] font-bold leading-none text-[#F16913] md:text-[3.9rem]">NextRush</h1>
+            <h1 className="text-[3rem] font-semibold leading-none tracking-[-0.03em] text-[var(--brand-500)] md:text-[3.6rem]">NextRush</h1>
           </div>
 
-          <p className="mb-5 text-[1.5rem] font-semibold tracking-tight text-fd-foreground md:text-[1.8rem] animate-fade-up animate-delay-200">
+          <p className="mb-4 text-[1.4375rem] font-medium tracking-[-0.02em] text-fd-foreground md:text-[1.625rem] animate-fade-up motion-reduce:animate-none animate-delay-200">
             TypeScript-first backend framework
           </p>
 
-          <p className="mb-4 text-xl font-medium text-fd-foreground/75 animate-fade-up animate-delay-200">
+          <p className="mb-3 text-[1.0625rem] font-normal text-fd-muted-foreground animate-fade-up motion-reduce:animate-none animate-delay-200">
             Explicit architecture. Zero hidden behavior.
           </p>
 
-          <p className="mb-8 max-w-[40rem] text-base leading-[1.6] text-fd-muted-foreground md:text-lg animate-fade-up animate-delay-300">
+          <p className="mb-8 max-w-[36rem] text-[1.0625rem] leading-[1.7] text-fd-muted-foreground animate-fade-up motion-reduce:animate-none animate-delay-300">
             Build composable HTTP APIs with explicit routing and middleware.
             <br className="hidden sm:block" />
             Start with a small core and scale without hidden framework behavior.
           </p>
 
-          <div className="flex flex-col gap-3 sm:flex-row animate-fade-up animate-delay-400">
+          <div className="flex flex-col gap-3 sm:flex-row animate-fade-up motion-reduce:animate-none animate-delay-400">
             <Link
               href={DOCS_GETTING_STARTED}
-              className="btn-primary inline-flex min-h-12 items-center justify-center gap-2 px-7 text-lg transition-shadow hover:shadow-[0_0_24px_-4px_var(--brand-link)]"
+              className="btn-primary inline-flex min-h-11 items-center justify-center gap-2 px-6 text-base"
             >
               Get started
-              <ArrowRight className="size-5" aria-hidden="true" />
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
             <a
               href="https://github.com/0xTanzim/nextrush"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-outline inline-flex min-h-12 items-center justify-center gap-2 px-7 text-base"
+              className="btn-outline inline-flex min-h-11 items-center justify-center gap-2 px-6 text-base"
             >
-              <GitFork className="size-5" aria-hidden="true" />
+              <GitFork className="size-4" aria-hidden="true" />
               View on GitHub
             </a>
           </div>

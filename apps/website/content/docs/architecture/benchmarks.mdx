@@ -4,7 +4,18 @@ description: Side-by-side code comparison of NextRush, Express, Fastify, Hono, a
 keywords: [architecture, benchmarks, comparison, framework, nextrush]
 ---
 
+<DocHero eyebrow="Not only speed — how you write code">
+
 How NextRush compares to popular Node.js frameworks — not only speed, but how you write code.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Routing</DocHeroPill>
+  <DocHeroPill>Middleware</DocHeroPill>
+  <DocHeroPill>Error handling</DocHeroPill>
+  <DocHeroPill>TypeScript support</DocHeroPill>
+</div>
+
+</DocHero>
 
 <Callout type="info" title="Looking for benchmarks?">
   This page compares **code patterns and architecture**. For raw performance numbers, see
@@ -13,10 +24,12 @@ How NextRush compares to popular Node.js frameworks — not only speed, but how 
 
 ## At a Glance
 
+Runtime-deps counts are direct dependencies at the versions pinned in `apps/benchmark` — Express 5.3.0, Fastify 5.12.8, Hono 5.0.0, Koa 3.3.0. NextRush's core packages depend only on `@nextrush/*` workspace packages.
+
 | Feature          | NextRush                    | Express                | Fastify              | Hono                  | Koa                 |
 | ---------------- | --------------------------- | ---------------------- | -------------------- | --------------------- | ------------------- |
 | TypeScript       | First-class (strict)        | Bolt-on (`@types`)     | Built-in             | Built-in              | Bolt-on (`@types`)  |
-| Runtime deps     | 0                           | 31                     | 15                   | 0                     | 24                  |
+| Runtime deps     | 0                           | 28                     | 15                   | 0                     | 18                  |
 | Multi-runtime    | Node, Bun, Deno, Edge       | Node only              | Node only            | Node, Bun, Deno, Edge | Node only           |
 | Context API      | Single `ctx` object         | `req` + `res` + `next` | `request` + `reply`  | Single `c` object     | Single `ctx` object |
 | Middleware model | Koa-style onion             | Linear chain           | Hooks + lifecycle    | Koa-style onion       | Onion model         |
@@ -25,10 +38,25 @@ How NextRush compares to popular Node.js frameworks — not only speed, but how 
 | Extensibility    | Extension + middleware      | `app.use()`            | Encapsulated plugins | Middleware only       | `app.use()`         |
 | Routing          | Segment trie (O(k))         | Linear scan (O(n))     | Radix tree (O(k))    | Radix tree (O(k))     | Via koa-router      |
 
-NextRush's extensibility model is layered: `app.use()` middleware for the vast majority of
-cases, plain-function registrars (e.g. `registerControllers`) for wiring subsystems, and the
-rare, long-lived `Extension` (via `app.extend()` + `await app.ready()`) for app-scoped services
-like an event bus. There is no `Plugin` interface or plugin registration API.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Extensibility, layered</span>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">NextRush's extensibility model is layered:</p>
+  <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
+    <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+      <p className="text-sm font-semibold text-[var(--ds-text-primary)]"><code>app.use()</code> middleware</p>
+      <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">For the vast majority of cases.</p>
+    </div>
+    <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+      <p className="text-sm font-semibold text-[var(--ds-text-primary)]">Plain-function registrars</p>
+      <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">For wiring subsystems — e.g. <code>registerControllers</code>.</p>
+    </div>
+    <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)]" style={{ animationDelay: '240ms' }}>
+      <p className="text-sm font-semibold text-[var(--ds-text-primary)]"><code>Extension</code></p>
+      <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">The rare, long-lived option, via <code>app.extend()</code> + <code>await app.ready()</code>, for app-scoped services like an event bus.</p>
+    </div>
+  </div>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">There is no <code>Plugin</code> interface or plugin registration API.</p>
+</div>
 
 ---
 
@@ -53,6 +81,7 @@ The same endpoint in every framework.
 
   <Tab value="Express">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import express from 'express';
 
     const app = express();
@@ -68,6 +97,7 @@ The same endpoint in every framework.
 
   <Tab value="Fastify">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import Fastify from 'fastify';
 
     const app = Fastify();
@@ -83,6 +113,7 @@ The same endpoint in every framework.
 
   <Tab value="Hono">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import { Hono } from 'hono';
     import { serve } from '@hono/node-server';
 
@@ -97,6 +128,7 @@ The same endpoint in every framework.
 
   <Tab value="Koa">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import Koa from 'koa';
     import Router from 'koa-router';
 
@@ -125,6 +157,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Koa-style onion model. Code before `ctx.next()` runs on the way in, code after runs on the way out.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use(async (ctx) => {
       const start = Date.now();
@@ -147,6 +180,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Linear chain with `next()` callback. Error handling is a separate signature.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use((req, res, next) => {
       const start = Date.now();
@@ -176,6 +210,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Hook-based lifecycle instead of middleware chain.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing via hooks
     app.addHook('onRequest', async (request, reply) => {
       request.startTime = Date.now();
@@ -201,6 +236,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Onion model — same pattern as NextRush.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use(async (ctx, next) => {
       const start = Date.now();
@@ -220,7 +256,14 @@ How each framework composes middleware — logging, auth, and error handling.
   </Tab>
 </Tabs>
 
-**Key difference**: NextRush and Koa share the onion model — you write both "before" and "after" logic in one function. Express uses linear chains with separate error middleware. Fastify uses lifecycle hooks.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Key difference</span>
+  <ul className="mt-2.5 flex flex-col gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li><strong className="text-[var(--ds-text-primary)]">NextRush and Koa</strong> share the onion model — you write both "before" and "after" logic in one function.</li>
+    <li><strong className="text-[var(--ds-text-primary)]">Express</strong> uses linear chains with separate error middleware.</li>
+    <li><strong className="text-[var(--ds-text-primary)]">Fastify</strong> uses lifecycle hooks.</li>
+  </ul>
+</div>
 
 ---
 
@@ -231,6 +274,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Typed error classes with automatic status codes. Thrown errors become JSON responses.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     import { NotFoundError, ValidationError } from '@nextrush/errors';
 
     router.get('/users/:id', (ctx) => {
@@ -255,6 +299,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Manual status codes. Error middleware requires 4 parameters.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     app.get('/users/:id', (req, res, next) => {
       const user = db.find(req.params.id);
       if (!user) {
@@ -277,6 +322,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Schema-based error serialization. Custom error handler per route or global.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     app.get('/users/:id', async (request, reply) => {
       const user = db.find(request.params.id);
       if (!user) {
@@ -300,6 +346,8 @@ How each framework composes middleware — logging, auth, and error handling.
 
 ## TypeScript Support
 
+Aspect by aspect — NextRush, Express, and Fastify compared on types.
+
 | Aspect                | NextRush                         | Express                       | Fastify                |
 | --------------------- | -------------------------------- | ----------------------------- | ---------------------- |
 | Source language       | TypeScript                       | JavaScript                    | TypeScript             |
@@ -309,6 +357,7 @@ How each framework composes middleware — logging, auth, and error handling.
 | Strict mode           | Enforced — zero `any`            | Optional                      | Optional               |
 
 ```typescript
+// @ts-nocheck — competitor sample excerpt
 // NextRush — types flow naturally
 router.get('/users/:id', (ctx) => {
   const id = ctx.params.id; // string (typed)
@@ -320,6 +369,8 @@ router.get('/users/:id', (ctx) => {
 ---
 
 ## When to Choose What
+
+Read down the priority column first — the likely fit is the short answer for each row.
 
 | Your priority                             | Likely fit       | Notes                                         |
 | ----------------------------------------- | ---------------- | --------------------------------------------- |

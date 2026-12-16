@@ -45,7 +45,11 @@ export function PackageCatalog({ packages }: PackageCatalogProps) {
 
   return (
     <div>
-      <div className="mb-6 flex items-center gap-2 rounded-lg border border-fd-border bg-fd-card px-3 py-2">
+      <div
+        className="sticky top-[52px] z-20 mb-6 rounded-xl border border-[var(--border-default)] p-3 sm:p-4"
+        style={{ backgroundColor: 'var(--surface-card)' }}
+      >
+      <div className="mb-3 flex items-center gap-2 rounded-lg border border-fd-border bg-fd-card px-3 py-2">
         <Search className="size-4 shrink-0 text-fd-muted-foreground" aria-hidden />
         <input
           type="search"
@@ -57,27 +61,43 @@ export function PackageCatalog({ packages }: PackageCatalogProps) {
         />
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <fieldset className="mb-4 flex flex-wrap items-center gap-1.5 border-0 m-0 p-0">
+        <legend className="sr-only">Filter by area</legend>
+        <span className="w-11 shrink-0 text-xs font-semibold uppercase tracking-wider text-fd-muted-foreground" aria-hidden="true">Area</span>
         <FilterPill label="All categories" active={category === 'All'} onClick={() => setCategory('All')} />
         {CATEGORIES.map((c) => (
           <FilterPill key={c} label={c} active={category === c} onClick={() => setCategory(c)} />
         ))}
-      </div>
+      </fieldset>
 
-      <div className="mb-8 flex flex-wrap gap-2">
+      <fieldset className="mb-4 flex flex-wrap items-center gap-1.5 border-0 m-0 p-0">
+        <legend className="sr-only">Filter by kind</legend>
+        <span className="w-11 shrink-0 text-xs font-semibold uppercase tracking-wider text-fd-muted-foreground" aria-hidden="true">Kind</span>
         <FilterPill label="All types" active={type === 'All'} onClick={() => setType('All')} />
         {TYPES.map((t) => (
           <FilterPill key={t} label={t} active={type === t} onClick={() => setType(t)} />
         ))}
-      </div>
+      </fieldset>
 
-      <p className="mb-4 text-sm text-fd-muted-foreground">
+      <p className="text-sm text-fd-muted-foreground">
         {filtered.length} of {packages.length} packages
       </p>
+      </div>
 
       {filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-fd-border bg-fd-card/50 px-6 py-16 text-center">
           <p className="text-fd-muted-foreground">No packages match these filters.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setCategory('All');
+              setType('All');
+            }}
+            className="mt-4 inline-flex min-h-9 items-center rounded-lg border border-fd-border bg-fd-card px-4 text-sm font-medium text-fd-foreground transition-colors hover:border-[var(--brand-hover)] hover:text-[var(--brand-hover)]"
+          >
+            Clear search &amp; filters
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -107,9 +127,9 @@ function FilterPill({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+      className={`rounded-full border px-2 py-1 text-xs font-medium transition-colors ${
         active
-          ? 'border-fd-primary bg-fd-primary/10 text-fd-primary'
+          ? 'border-[var(--brand-hover)] bg-[var(--brand-wash)] text-[var(--brand-hover)]'
           : 'border-fd-border bg-fd-card text-fd-muted-foreground hover:text-fd-foreground'
       }`}
     >

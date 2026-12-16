@@ -4,7 +4,9 @@
   "pages": [
     "index",
     "overview",
+    "comparison",
     "installation",
+    "---Build your first app---",
     "create-nextrush",
     "runtime",
     "frameworks",
