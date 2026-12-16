@@ -340,6 +340,7 @@ export interface CompiledRoute {
   readonly hasValidation: boolean;
   readonly metadata?: RouteDocMetadata;
   readonly metadataKeys?: readonly string[];
+  readonly preStages?: readonly MiddlewareFn[];
   readonly handler: RouteHandler;
 }
 

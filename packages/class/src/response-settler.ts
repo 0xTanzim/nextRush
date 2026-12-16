@@ -1,5 +1,4 @@
-import { settleHandlerReturn } from '@nextrush/router';
-import type { Context } from '@nextrush/types';
+import { isThenable as isPromiseLike, settleHandlerReturn, type Context } from '@nextrush/types';
 import type { RedirectMetadata, RouteContext } from './types.js';
 
 const HAS_WEB_RESPONSE = typeof Response !== 'undefined';
@@ -12,7 +11,7 @@ export type ErrorHandlerFn = (
   slots: unknown[] | undefined,
 ) => unknown;
 
-export { isThenable as isPromiseLike } from '@nextrush/types';
+export { isPromiseLike };
 
 export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   if (ctx.responded || result === undefined) return result;
@@ -25,7 +24,7 @@ export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-function settleStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
+export function settleStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
   if (ctx.responded) return result;
   if (typeof result === 'object' && result !== null) {
     const ctor = (result as { constructor?: unknown }).constructor;
@@ -33,11 +32,10 @@ function settleStatus(ctx: RouteContext, result: unknown, statusCode: number): u
       ctx.status = statusCode;
       return ctx.json(result);
     }
-    if (HAS_WEB_RESPONSE && result instanceof Response) {
-      return settleHandlerReturn(ctx as unknown as Context, result);
-    }
   }
-  ctx.status = statusCode;
+  if (!(HAS_WEB_RESPONSE && result instanceof Response)) {
+    ctx.status = statusCode;
+  }
   if (result === undefined) return undefined;
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
@@ -201,91 +199,9 @@ export async function settleAsyncWithErrorAndDispose(
   }
 }
 
-function finishPlainThenable(ctx: RouteContext, result: object): unknown {
-  if (typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncPlain(result as PromiseLike<unknown>, ctx);
-  }
-  if (ctx.responded) return result;
-  const ctor = result.constructor;
-  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-    return ctx.json(result);
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
-}
-
-function finishPlainCold(ctx: RouteContext, result: unknown): unknown {
-  if (result === undefined || ctx.responded) return result;
-  if (typeof result === 'function' && typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncPlain(result as unknown as PromiseLike<unknown>, ctx);
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
-}
-
 export function finishPlain(ctx: RouteContext, result: unknown): unknown {
-  if (typeof result === 'object' && result !== null) {
-    if ((result as { then?: unknown }).then !== undefined) {
-      return finishPlainThenable(ctx, result);
-    }
-    if (ctx.responded) return result;
-    const ctor = result.constructor;
-    if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-      return ctx.json(result);
-    }
-  }
-  return finishPlainCold(ctx, result);
-}
-
-function finishPlainWithErrorThenable(
-  ctx: RouteContext,
-  result: object,
-  slots: unknown[] | undefined,
-  handleError: ErrorHandlerFn,
-): unknown {
-  if (typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncWithError(result as PromiseLike<unknown>, ctx, slots, settlePlain, handleError);
-  }
-  if (ctx.responded) return result;
-  const ctor = result.constructor;
-  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-    return ctx.json(result);
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
-}
-
-function finishPlainWithErrorCold(
-  ctx: RouteContext,
-  result: unknown,
-  slots: unknown[] | undefined,
-  handleError: ErrorHandlerFn,
-): unknown {
-  if (result === undefined || ctx.responded) return result;
-  if (typeof result === 'function' && typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncWithError(
-      result as unknown as PromiseLike<unknown>,
-      ctx,
-      slots,
-      settlePlain,
-      handleError,
-    );
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
-}
-
-function finishPlainWithErrorObj(
-  ctx: RouteContext,
-  result: object,
-  slots: unknown[] | undefined,
-  handleError: ErrorHandlerFn,
-): unknown {
-  if ((result as { then?: unknown }).then !== undefined) {
-    return finishPlainWithErrorThenable(ctx, result, slots, handleError);
-  }
-  if (ctx.responded) return result;
-  const ctor = result.constructor;
-  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-    return ctx.json(result);
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
+  if (isPromiseLike(result)) return settleAsyncPlain(result, ctx);
+  return settlePlain(ctx, result);
 }
 
 export function finishPlainWithError(
@@ -294,57 +210,15 @@ export function finishPlainWithError(
   slots: unknown[] | undefined,
   handleError: ErrorHandlerFn,
 ): unknown {
-  if (typeof result === 'object' && result !== null) {
-    return finishPlainWithErrorObj(ctx, result, slots, handleError);
+  if (isPromiseLike(result)) {
+    return settleAsyncWithError(result, ctx, slots, settlePlain, handleError);
   }
-  return finishPlainWithErrorCold(ctx, result, slots, handleError);
-}
-
-function finishStatusThenable(ctx: RouteContext, result: object, statusCode: number): unknown {
-  if (typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncStatus(result as PromiseLike<unknown>, ctx, statusCode);
-  }
-  if (ctx.responded) return result;
-  const ctor = result.constructor;
-  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-    ctx.status = statusCode;
-    return ctx.json(result);
-  }
-  if (HAS_WEB_RESPONSE && result instanceof Response) {
-    return settleHandlerReturn(ctx as unknown as Context, result);
-  }
-  ctx.status = statusCode;
-  return settleHandlerReturn(ctx as unknown as Context, result);
-}
-
-function finishStatusObj(ctx: RouteContext, result: object, statusCode: number): unknown {
-  if ((result as { then?: unknown }).then !== undefined) {
-    return finishStatusThenable(ctx, result, statusCode);
-  }
-  if (ctx.responded) return result;
-  const ctor = result.constructor;
-  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-    ctx.status = statusCode;
-    return ctx.json(result);
-  }
-  return finishStatusThenable(ctx, result, statusCode);
-}
-
-function finishStatusCold(ctx: RouteContext, result: unknown, statusCode: number): unknown {
-  if (ctx.responded) return result;
-  ctx.status = statusCode;
-  if (result === undefined) return undefined;
-  if (typeof result === 'function' && typeof (result as { then?: unknown }).then === 'function') {
-    return settleAsyncStatus(result as unknown as PromiseLike<unknown>, ctx, statusCode);
-  }
-  return settleHandlerReturn(ctx as unknown as Context, result);
+  return settlePlain(ctx, result);
 }
 
 export function finishStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
-  if (typeof result === 'object' && result !== null) {
-    return finishStatusObj(ctx, result, statusCode);
-  }
-  return finishStatusCold(ctx, result, statusCode);
+  if (isPromiseLike(result)) return settleAsyncStatus(result, ctx, statusCode);
+  return settleStatus(ctx, result, statusCode);
 }
 
 export function buildSettler(

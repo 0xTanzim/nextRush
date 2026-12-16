@@ -68,7 +68,7 @@ function matchesPattern(
   return false;
 }
 
-function shouldTraceConstructor(ctor: Constructor, option: TraceServicesOption): boolean {
+export function shouldTraceConstructor(ctor: Constructor, option: TraceServicesOption): boolean {
   if (option === false) return false;
   if (getControllerMetadata(ctor) !== undefined) return false;
 
@@ -155,13 +155,17 @@ function compileMethodWrappers(
     };
     const metricKind = metricMeta?.options?.kind ?? 'histogram';
 
-    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+    const wrapped = function (this: unknown): unknown {
       const hasMetric = metricMeta !== undefined && observer.onMetricRecord !== undefined;
       const sampled = isSampledFn !== undefined ? isSampledFn() : false;
 
       if (!sampled && !hasMetric) {
-        return Reflect.apply(origFn, this, args);
+        // oxlint-disable-next-line eslint/prefer-rest-params
+        return Reflect.apply(origFn, this, arguments as unknown as unknown[]);
       }
+
+      // oxlint-disable-next-line eslint/prefer-rest-params
+      const args = Array.prototype.slice.call(arguments) as unknown[];
 
       const start = hasMetric && metricKind === 'histogram' ? nowMs() : 0;
       const recordMetric = (): void => {

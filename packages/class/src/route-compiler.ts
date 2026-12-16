@@ -4,7 +4,8 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
-import type { TelemetryObserver } from '@nextrush/types';
+import { StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
+import { tagStage } from '@nextrush/types/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';
@@ -12,8 +13,8 @@ import { ClassError } from './errors.js';
 import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
 import {
   buildFusedAction,
-  buildFusedPlainHandler,
   buildMethodInvoker,
+  wrapSelfSettlingHandler,
   type MethodFn,
 } from './param-invoker.js';
 import {
@@ -137,6 +138,7 @@ interface CompileRouteInput {
   readonly globalPrefix: string;
   readonly moduleName?: string;
   readonly telemetryObserver?: TelemetryObserver;
+  readonly isCompilableHost?: boolean;
 }
 
 function buildRouteDocMetadata(
@@ -321,42 +323,87 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     (hasDisposers ? RF_DISPOSERS : 0) |
     (needsErrorBoundary ? RF_ERROR_BOUNDARY : 0);
 
-  let handler: RouteHandler;
+  const lowerToStageIr =
+    input.isCompilableHost === true &&
+    !needsSlotArray &&
+    !hasFilters &&
+    !hasDisposers &&
+    icLen === 0 &&
+    (mwLen === 0 || (guardLen === 0 && valLen === 0));
 
-  if (input.telemetryObserver !== undefined) {
-    const runAction = buildFusedAction(
-      singletonController,
-      controllerResolver,
-      protoMethod,
-      effectiveParams,
-      invokeMethod,
-    );
-    handler = compileObservedClassRoute({
-      controllerName: ctrlCtor.name || '<Anonymous>',
-      handlerName: route.handlerName,
-      routeMetadata,
-      compiledMiddlewares,
-      compiledGuards,
-      compiledValidators,
-      compiledInterceptors,
-      compiledFilters,
-      runAction,
-      settle,
-      needsSlotArray,
-      hasDisposers,
-      createSlots,
-      disposeSlots,
-      fullCtxSlotId,
-      compileTimeObserver: input.telemetryObserver,
-    });
-  } else if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
-    if (isPlainSettler) {
-      handler = buildFusedPlainHandler(
+  let preStages: MiddlewareFn[] | undefined;
+
+  const compileDirectUnobservedHandler = (allowPreStages: boolean): RouteHandler => {
+    let handler: RouteHandler;
+    if (
+      allowPreStages &&
+      !needsSlotArray &&
+      !hasFilters &&
+      !hasDisposers &&
+      icLen === 0 &&
+      (mwLen === 0 || (guardLen === 0 && valLen === 0))
+    ) {
+      const stagesOut: MiddlewareFn[] = [];
+      for (const mw of compiledMiddlewares) {
+        stagesOut.push(mw);
+      }
+      for (const g of compiledGuards) {
+        const guardFn = g.fn;
+        const guardStage: MiddlewareFn = (ctx) => {
+          const allowed = guardFn(new LazyGuardContext(ctx, routeMetadata));
+          if (allowed === true) return;
+          if (allowed === false) {
+            ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+            return;
+          }
+          return (allowed as PromiseLike<boolean>).then((ok) => {
+            if (!ok) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+          });
+        };
+        tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
+        stagesOut.push(guardStage);
+      }
+      for (const v of compiledValidators) {
+        const valFn = v;
+        const valStage: MiddlewareFn = (ctx) => {
+          const outcome = valFn(ctx);
+          if (outcome === undefined || outcome === VALIDATION_ABORTED) return;
+          return (outcome as PromiseLike<unknown>).then(() => undefined);
+        };
+        tagStage(valStage as unknown as CoreMiddleware, StageKind.VALIDATE);
+        stagesOut.push(valStage);
+      }
+      if (stagesOut.length > 0) {
+        preStages = stagesOut;
+      }
+      const runDirect = buildFusedAction(
         singletonController,
         controllerResolver,
         protoMethod,
         effectiveParams,
         invokeMethod,
+      );
+      if (isPlainSettler) {
+        return runDirect;
+      }
+      if (isStatusOnlySettler) {
+        const status = route.statusCode;
+        return (ctx: RouteContext) => finishStatus(ctx, runDirect(ctx), status);
+      }
+      return (ctx: RouteContext) => {
+        const res = runDirect(ctx);
+        return isPromiseLike(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
+      };
+    } else if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
+    if (isPlainSettler) {
+      handler = wrapSelfSettlingHandler(
+        buildFusedAction(
+          singletonController,
+          controllerResolver,
+          protoMethod,
+          effectiveParams,
+          invokeMethod,
+        ),
       );
     } else {
       const status = route.statusCode!;
@@ -785,6 +832,43 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     }
     }
   }
+    return handler;
+  };
+
+  let handler: RouteHandler;
+  if (input.telemetryObserver !== undefined) {
+    const runAction = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    const runUnobserved = compileDirectUnobservedHandler(false);
+    handler = compileObservedClassRoute({
+      controllerName: ctrlCtor.name || '<Anonymous>',
+      handlerName: route.handlerName,
+      routeMetadata,
+      compiledMiddlewares,
+      compiledGuards,
+      compiledValidators,
+      compiledInterceptors,
+      compiledFilters,
+      runAction,
+      settle,
+      needsSlotArray,
+      hasDisposers,
+      createSlots,
+      disposeSlots,
+      fullCtxSlotId,
+      shortCircuitErrors,
+      needsErrorBoundary,
+      runUnobserved,
+      compileTimeObserver: input.telemetryObserver,
+    });
+  } else {
+    handler = compileDirectUnobservedHandler(lowerToStageIr);
+  }
 
   const docMetadata = buildRouteDocMetadata(controllerMeta, route);
   if (docMetadata) {
@@ -812,6 +896,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       routeMetadata.size > 0
         ? Object.freeze(Array.from(routeMetadata.keys(), (k) => String(k)))
         : undefined,
+    ...(preStages !== undefined ? { preStages } : {}),
     handler,
   });
 }

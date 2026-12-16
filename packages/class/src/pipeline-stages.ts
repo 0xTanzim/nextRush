@@ -480,7 +480,7 @@ export function composeMiddlewares(
   return current;
 }
 
-function collectMatchingFilters(
+export function collectMatchingFilters(
   filters: readonly CompiledFilter[],
   error: unknown,
 ): CompiledFilter[] {
@@ -502,7 +502,7 @@ function collectMatchingFilters(
   return matched;
 }
 
-function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
+export function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
   if (error instanceof GuardForbiddenError) {
     return error.message === 'Forbidden'
       ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)

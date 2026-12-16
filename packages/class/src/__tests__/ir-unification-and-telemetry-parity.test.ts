@@ -1,0 +1,238 @@
+import { Service, type OnRequestEnd } from '@nextrush/di';
+import { CLASS_OBSERVED_KEY, StageKind, type Middleware } from '@nextrush/types';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../../../core/src/index.js';
+import { createRouter } from '../../../router/src/index.js';
+import { createTelemetry, observe, type SpanExportRecord } from '../../../telemetry/src/index.js';
+import {
+  Catch,
+  Controller,
+  Get,
+  Query,
+  UseFilter,
+  UseGuard,
+  UseMiddleware,
+  Validate,
+} from '../decorators.js';
+import { GuardForbiddenError } from '../index.js';
+import { registerControllers } from '../module-bootstrap.js';
+import { Span } from '../telemetry-decorators.js';
+import type { ExceptionFilter, RouteContext, StandardSchemaV1 } from '../types.js';
+
+class SpecificError extends Error {
+  constructor(msg: string) {
+    super(msg);
+    this.name = 'SpecificError';
+  }
+}
+
+const nameSchema: StandardSchemaV1<{ name: string }> = {
+  '~standard': {
+    version: 1,
+    vendor: 'test',
+    validate(v) {
+      if (typeof v === 'object' && v !== null && typeof (v as { name?: unknown }).name === 'string') {
+        return { value: v as { name: string } };
+      }
+      return { issues: [{ message: 'name required' }] };
+    },
+  },
+};
+
+describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity', () => {
+  it('avoids box.handler indirection when telemetry is absent, preserves syncDispatchSafe, and lowers slot-free guards/validators to StageIR', async () => {
+    @Controller('/ir')
+    class IrController {
+      @Get('/plain')
+      plain(): { ok: boolean } {
+        return { ok: true };
+      }
+
+      @Get('/guarded')
+      @UseGuard((ctx) => ctx.get('x-allow') === '1')
+      @Validate({ query: nameSchema })
+      guarded(@Query('name') name: string): { name: string } {
+        return { name };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [IrController]);
+    await app.ready();
+
+    const compiled = app.compile();
+    expect(compiled.syncDispatchSafe).toBe(true);
+
+    const plainRoute = compiled.ir.routes.find((r) => r.method === 'GET' && r.pattern === '/ir/plain');
+    expect(plainRoute).toBeDefined();
+    expect((plainRoute!.handler as unknown as Record<symbol, unknown>)[CLASS_OBSERVED_KEY]).toBeUndefined();
+
+    const guardedRoute = compiled.ir.routes.find((r) => r.method === 'GET' && r.pattern === '/ir/guarded');
+    expect(guardedRoute).toBeDefined();
+    expect(guardedRoute!.stages.some((s) => s.kind === StageKind.GUARD)).toBe(true);
+    expect(guardedRoute!.stages.some((s) => s.kind === StageKind.VALIDATE)).toBe(true);
+    expect(guardedRoute!.stages[guardedRoute!.stages.length - 1]?.kind).toBe(StageKind.HANDLER);
+
+    expect((await app.fetch(new Request('http://localhost/ir/plain'))).status).toBe(200);
+    expect((await app.fetch(new Request('http://localhost/ir/guarded'))).status).toBe(403);
+    expect(
+      (await app.fetch(new Request('http://localhost/ir/guarded', { headers: { 'x-allow': '1' } }))).status
+    ).toBe(400);
+    expect(
+      (
+        await app.fetch(
+          new Request('http://localhost/ir/guarded?name=alice', { headers: { 'x-allow': '1' } })
+        )
+      ).status
+    ).toBe(200);
+
+    await app.close();
+  });
+
+  it('guarantees byte-identical HTTP status & body between unobserved and observed modes across guard filters, @Catch precedence, and validation + middleware (property)', async () => {
+    @Catch()
+    class CatchAllFilter implements ExceptionFilter {
+      catch(_err: unknown, _ctx: RouteContext): { caughtBy: string } {
+        return { caughtBy: 'catch-all' };
+      }
+    }
+
+    @Catch(SpecificError)
+    class SpecificFilter implements ExceptionFilter {
+      catch(err: unknown, _ctx: RouteContext): { caughtBy: string; msg: string } {
+        return { caughtBy: 'specific', msg: err instanceof Error ? err.message : '' };
+      }
+    }
+
+    @Catch(GuardForbiddenError)
+    class ForbiddenFilter implements ExceptionFilter {
+      catch(_err: unknown, ctx: RouteContext): Response {
+        return ctx.json({ customForbidden: true }, 418);
+      }
+    }
+
+    const noopMw: Middleware = async (_ctx, next) => next();
+
+    const scenarios = ['guard-filter', 'catch-order', 'validate-mw', 'unsampled'] as const;
+    for (const scenario of scenarios) {
+      let disposePlain = 0;
+      let disposeObs = 0;
+
+      function makeCtrl(onDispose: () => void) {
+        @Service({ scope: 'request' })
+        class ReqResource implements OnRequestEnd {
+          onRequestEnd(): void {
+            onDispose();
+          }
+        }
+
+        @Controller('/parity')
+        class ParityCtrl {
+          constructor(readonly _res: ReqResource) {}
+          static readonly inject = [ReqResource] as const;
+
+          @Get('/guard-filter')
+          @UseGuard(() => false)
+          @UseFilter(ForbiddenFilter)
+          guardFilter(): { ok: boolean } {
+            return { ok: true };
+          }
+
+          @Get('/catch-order')
+          @UseFilter(CatchAllFilter, SpecificFilter)
+          catchOrder(): never {
+            throw new SpecificError('boom');
+          }
+
+          @Get('/validate-mw')
+          @UseMiddleware(noopMw)
+          @Validate({ query: nameSchema })
+          validateMw(@Query('name') name: string): { name: string } {
+            return { name };
+          }
+
+          @Get('/unsampled')
+          unsampled(): { ok: boolean } {
+            return { ok: true };
+          }
+        }
+
+        return { ParityCtrl, ReqResource };
+      }
+
+      const aSpec = makeCtrl(() => {
+        disposePlain++;
+      });
+      const appPlain = createApp({ router: createRouter() });
+      registerControllers(appPlain, [aSpec.ParityCtrl], { providers: [aSpec.ReqResource] });
+      await appPlain.ready();
+
+      const bSpec = makeCtrl(() => {
+        disposeObs++;
+      });
+      const tel = createTelemetry({
+        serviceName: 'parity-prop',
+        sampling: { ratio: scenario === 'unsampled' ? 0 : 1 },
+      });
+      const appObs = createApp({ router: createRouter() });
+      appObs.use(tel.middleware());
+      registerControllers(appObs, [bSpec.ParityCtrl], { providers: [bSpec.ReqResource] });
+      await appObs.ready();
+
+      const url = `http://localhost/parity/${scenario}`;
+      const resPlain = await appPlain.fetch(new Request(url));
+      const resObs = await appObs.fetch(new Request(url));
+      const plainText = await resPlain.text();
+      const obsText = await resObs.text();
+
+      if (scenario === 'guard-filter') {
+        expect(resPlain.status, `plain body: ${plainText}`).toBe(418);
+      }
+      expect(resObs.status, `obs body: ${obsText}`).toBe(resPlain.status);
+      expect(obsText).toBe(plainText);
+      expect(disposeObs).toBe(disposePlain);
+
+      await Promise.all([appPlain.close(), appObs.close()]);
+    }
+  });
+
+  it('traces request-scoped service methods when observe().middleware() is attached AFTER registerControllers()', async () => {
+    const spans: SpanExportRecord[] = [];
+    const obs = observe({
+      serviceName: 'late-req-service',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+      endpoints: false,
+    });
+
+    @Service({ scope: 'request' })
+    class LateReqService {
+      @Span('late.reqWork')
+      compute(): string {
+        return 'computed';
+      }
+    }
+
+    @Controller('/late-req')
+    class LateReqController {
+      static readonly inject = [LateReqService] as const;
+      constructor(private readonly svc: LateReqService) {}
+
+      @Get('/')
+      run(): { out: string } {
+        return { out: this.svc.compute() };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [LateReqController], { providers: [LateReqService] });
+    app.use(obs.middleware());
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/late-req'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ out: 'computed' });
+    expect(spans.some((s) => s.name === 'late.reqWork')).toBe(true);
+
+    await app.close();
+  });
+});

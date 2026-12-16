@@ -48,6 +48,7 @@ export interface CompilableApplication extends ApplicationPipelineState {
 }
 
 const EMPTY_STAGE_LIST: readonly StageIR[] = [];
+const CLASS_OBSERVE_PASS_KEY = Symbol.for('nr.classObservePasses');
 
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;
@@ -132,9 +133,14 @@ export function compileApp(
     postStages: stackModel.postStages,
     fallbackStages: stackModel.fallbackStages,
   };
+  const classPasses = (
+    app as unknown as Partial<Record<symbol, readonly IrPass[]>>
+  )[CLASS_OBSERVE_PASS_KEY];
+  const extraPasses = options?.extraPasses;
   const passes =
-    options?.extraPasses !== undefined && options.extraPasses.length > 0
-      ? [...PASS_REGISTRY, ...options.extraPasses]
+    (classPasses !== undefined && classPasses.length > 0) ||
+    (extraPasses !== undefined && extraPasses.length > 0)
+      ? [...PASS_REGISTRY, ...(classPasses ?? []), ...(extraPasses ?? [])]
       : PASS_REGISTRY;
   const passResult = runIrPasses(rawIr, passes, { app, stackStages: stackStagesInput });
   const ir: CompiledAppIR = passResult.ir;
