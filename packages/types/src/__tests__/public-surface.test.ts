@@ -522,6 +522,7 @@ describe('Public API surface (@nextrush/types/executor subpath)', () => {
       'resetRouteMiss404',
       'stageToMiddleware',
       'tagStage',
+      'toStageIR',
       'wrapMountedExecutor',
     ].sort();
 

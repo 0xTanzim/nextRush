@@ -1,6 +1,7 @@
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter, type Router } from '../index';
+import { MAX_DENSE_ROUTE_ID } from '../route-id';
 
 function createCtx(overrides: Partial<Context> = {}): Context {
   let stored: (() => Promise<void>) | undefined;
@@ -212,7 +213,7 @@ describe('standalone routes mutation invalidation after capture', () => {
     expect((missCtx as { originalPath?: string }).originalPath).toBe('/MISSING/?x=1');
   });
 
-  it('syncs originalPath on ctx for overflow routes dispatched via fallback matcher', async () => {
+  it('dispatches dense route ids above 64 with canonical path and raw originalPath', async () => {
     const router = createRouter();
     for (let i = 0; i < 65; i++) {
       router.get(`/r-${String(i)}`, (ctx) => ctx.json({ i }));
@@ -221,5 +222,27 @@ describe('standalone routes mutation invalidation after capture', () => {
     const ctx = createCtx({ method: 'GET', path: '/r-64?q=1' });
     await mw(ctx, async () => undefined);
     expect((ctx as { originalPath?: string }).originalPath).toBe('/r-64?q=1');
+  });
+
+  it('dispatches a dynamic-overflow route id through routes() with canonical path and raw originalPath', async () => {
+    const router = createRouter({ caseSensitive: false });
+    const state = (
+      router as unknown as { state: { routeIds: { nextId: number } } }
+    ).state;
+    state.routeIds.nextId = MAX_DENSE_ROUTE_ID + 1;
+
+    const seen: string[] = [];
+    router.get('/r-overflow', (ctx) => {
+      seen.push(ctx.path);
+      return ctx.json({ overflow: true });
+    });
+
+    const mw = router.routes();
+    const ctx = createCtx({ method: 'GET', path: '/R-OVERFLOW?q=1' });
+    await mw(ctx, async () => undefined);
+
+    expect(seen).toEqual(['/r-overflow']);
+    expect((ctx as { originalPath?: string }).originalPath).toBe('/R-OVERFLOW?q=1');
+    expect(ctx.json).toHaveBeenCalledWith({ overflow: true });
   });
 });

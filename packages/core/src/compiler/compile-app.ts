@@ -1,5 +1,4 @@
 import {
-  MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
   ROUTER_DIRECT_DISPATCH,
   ROUTE_PATH_RESTORE_KEY,
@@ -35,12 +34,12 @@ import {
   type MountSegmentPlan,
 } from './dispatch-plan';
 import {
-  classifyStageKind,
   compileSlotWithPrefix,
   compileStageExecutor,
   composePipeline,
   rejectSyncError,
   resetRouteMiss404,
+  toStageIR,
 } from '@nextrush/types/executor';
 import { createStructuralMatcher, matchingOptionsOf } from './structural-matcher';
 import {
@@ -71,24 +70,6 @@ function fnv1aFeed(hash: number, input: string): number {
 
 function fnv1aFeedByte(hash: number, code: number): number {
   return Math.imul(hash ^ code, 0x01000193) >>> 0;
-}
-
-function toStageIR(mw: Middleware, index = 0): StageIR {
-  const skipOnBodyless =
-    (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] === true;
-  const customName = (mw as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY];
-  const name =
-    typeof customName === 'string' && customName.length > 0
-      ? customName
-      : typeof mw.name === 'string' && mw.name.length > 0
-        ? mw.name
-        : `middleware#${String(index)}`;
-  return {
-    kind: classifyStageKind(mw),
-    name,
-    fn: mw,
-    ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
-  };
 }
 
 function buildGlobalStackModel(
