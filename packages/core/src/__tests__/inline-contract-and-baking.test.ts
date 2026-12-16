@@ -161,13 +161,18 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
       ctx.json({ created: ctx.body });
     };
 
+    const bodySchema = createBodySchema();
+    const querySchema = createStringSchema(1);
+    const responseSchema = createStringSchema(1);
+
     app.post(
       '/users',
       {
         summary: 'Create user',
         statusCode: 201,
-        body: createBodySchema(),
-        query: createStringSchema(1),
+        body: bodySchema,
+        query: querySchema,
+        response: { 201: responseSchema },
       },
       handler
     );
@@ -181,6 +186,13 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
     const metaMarker = entry.entries[0] as unknown as Record<symbol, Record<string, unknown>>;
     expect(metaMarker[ROUTE_METADATA]?.['summary']).toBe('Create user');
     expect(metaMarker[ROUTE_METADATA]?.['statusCode']).toBe(201);
+    expect(metaMarker[ROUTE_METADATA]?.['request']).toEqual({
+      body: bodySchema,
+      query: querySchema,
+    });
+    expect(metaMarker[ROUTE_METADATA]?.['responses']).toEqual({ 201: responseSchema });
+    expect(metaMarker[ROUTE_METADATA]?.['bodySchema']).toBeUndefined();
+    expect(metaMarker[ROUTE_METADATA]?.['responseSchemas']).toBeUndefined();
 
     const validateStage = entry.entries[1] as Middleware;
     expect(classifyStageKind(validateStage)).toBe(StageKind.VALIDATE);

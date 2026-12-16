@@ -119,11 +119,13 @@ export function expandInlineContractEntries(
   if (contract.deprecated !== undefined) meta.deprecated = contract.deprecated;
   if (contract.visibility !== undefined) meta.visibility = contract.visibility;
   if (contract.acceptQuery !== undefined) meta.acceptQuery = contract.acceptQuery;
-  if (contract.body !== undefined) meta.bodySchema = contract.body;
-  if (contract.query !== undefined) meta.querySchema = contract.query;
-  if (contract.params !== undefined) meta.paramsSchema = contract.params;
-  if (contract.headers !== undefined) meta.headersSchema = contract.headers;
-  if (contract.response !== undefined) meta.responseSchemas = contract.response;
+  const request: Record<string, unknown> = {};
+  if (contract.body !== undefined) request.body = contract.body;
+  if (contract.query !== undefined) request.query = contract.query;
+  if (contract.params !== undefined) request.params = contract.params;
+  if (contract.headers !== undefined) request.headers = contract.headers;
+  if (Object.keys(request).length > 0) meta.request = request;
+  if (contract.response !== undefined) meta.responses = contract.response;
   if (contract.statusCode !== undefined) meta.statusCode = contract.statusCode;
   if (contract.trace !== undefined) meta.trace = contract.trace;
 

@@ -546,9 +546,24 @@ describe('inline contract expansion — property oracle', () => {
           return;
         }
         const marker = out[0] as unknown as Record<symbol, Record<string, unknown>>;
-        expect(Object.keys(marker[ROUTE_METADATA] as object).sort()).toEqual(
-          keys.map((k) => metadataKeyOf[k]!).sort()
-        );
+        const meta = marker[ROUTE_METADATA]!;
+        const expectedRequest: Record<string, unknown> = {};
+        if (keys.includes('body')) expectedRequest.body = contractValue.body;
+        if (keys.includes('query')) expectedRequest.query = contractValue.query;
+        if (keys.includes('params')) expectedRequest.params = contractValue.params;
+        if (keys.includes('headers')) expectedRequest.headers = contractValue.headers;
+        if (Object.keys(expectedRequest).length > 0) {
+          expect(meta.request).toEqual(expectedRequest);
+        } else {
+          expect(meta.request).toBeUndefined();
+        }
+        if (keys.includes('response')) {
+          expect(meta.responses).toEqual(contractValue.response);
+        }
+        for (const k of ['statusCode', 'summary', 'description', 'tags', 'deprecated', 'visibility', 'acceptQuery'] as const) {
+          if (keys.includes(k)) expect(meta[k]).toEqual(contractValue[k]);
+        }
+        void metadataKeyOf;
         expect(out[out.length - 1]).toBe(handler);
       }),
       { numRuns: 200 }
