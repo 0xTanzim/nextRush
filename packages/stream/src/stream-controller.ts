@@ -342,21 +342,22 @@ export class StreamController {
       telErr = caught;
       hasTelErr = true;
     }
-    try {
-      if (this._sink !== null) {
+    if (this._sink !== null) {
+      try {
         if (errored) this._sink.error(err);
         else this._sink.close();
-      } else if (this._rsController) {
-        try {
-          if (errored) this._rsController.error(err);
-          else this._rsController.close();
-        } catch (closeErr) {
-          void closeErr;
-        }
+      } catch (sinkErr: unknown) {
+        if (!hasTelErr) throw sinkErr;
       }
-    } finally {
-      if (hasTelErr) throw telErr;
+    } else if (this._rsController) {
+      try {
+        if (errored) this._rsController.error(err);
+        else this._rsController.close();
+      } catch (closeErr) {
+        void closeErr;
+      }
     }
+    if (hasTelErr) throw telErr;
   }
 
   close(): void {
@@ -393,23 +394,20 @@ export class StreamController {
       telErr = caught;
       hasTelErr = true;
     }
-    try {
-      if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
-        this._signalCtrl.abort(this._baseSignal.reason);
-      }
-      this._resolvePull();
-      const callbacks = this._abortCallbacks;
-      this._abortCallbacks = [];
-      for (const cb of callbacks) {
-        try {
-          cb();
-        } catch (err) {
-          void err;
-        }
-      }
-    } finally {
-      if (hasTelErr) throw telErr;
+    if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
+      this._signalCtrl.abort(this._baseSignal.reason);
     }
+    this._resolvePull();
+    const callbacks = this._abortCallbacks;
+    this._abortCallbacks = [];
+    for (const cb of callbacks) {
+      try {
+        cb();
+      } catch (err) {
+        void err;
+      }
+    }
+    if (hasTelErr) throw telErr;
   };
 
   private _resolvePull(): void {
