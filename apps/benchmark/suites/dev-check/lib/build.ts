@@ -26,9 +26,36 @@ function scan(dir: string, depth: number, kind: 'src' | 'dist'): void {
     if (!statSync(p).isDirectory()) continue;
     const pkgJson = join(p, 'package.json');
     if (existsSync(pkgJson)) {
-      const name = JSON.parse(readFileSync(pkgJson, 'utf8')).name as string | undefined;
+      const pkg = JSON.parse(readFileSync(pkgJson, 'utf8')) as {
+        name?: string;
+        exports?: Record<string, unknown>;
+      };
+      const name = pkg.name;
       const main = kind === 'src' ? join(p, 'src', 'index.ts') : join(p, 'dist', 'index.js');
       if (name && existsSync(main)) map.set(name, main);
+      if (pkg.exports !== null && typeof pkg.exports === 'object') {
+        for (const [subpath, target] of Object.entries(pkg.exports)) {
+          if (!subpath.startsWith('./') || subpath === '.') continue;
+          const importTarget =
+            typeof target === 'string'
+              ? target
+              : target !== null && typeof target === 'object'
+                ? ((target as { import?: unknown; default?: unknown }).import ??
+                  (target as { default?: unknown }).default)
+                : undefined;
+          if (typeof importTarget !== 'string' || !importTarget.startsWith('./dist/')) continue;
+          const distFile = join(p, importTarget.slice(2));
+          if (kind === 'dist') {
+            if (name && existsSync(distFile)) map.set(`${name}/${subpath.slice(2)}`, distFile);
+            continue;
+          }
+          const srcSuffix = importTarget
+            .slice('./dist/'.length)
+            .replace(/\.js$/, '.ts');
+          const srcFile = join(p, 'src', srcSuffix);
+          if (name && existsSync(srcFile)) map.set(`${name}/${subpath.slice(2)}`, srcFile);
+        }
+      }
       if (name === 'nextrush') {
         for (const sub of ['class', 'nextjs']) {
           const file = kind === 'src' ? join(p, 'src', `${sub}.ts`) : join(p, 'dist', `${sub}.js`);
