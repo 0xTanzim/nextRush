@@ -8,12 +8,16 @@ import {
   Catch,
   Controller,
   Get,
+  Header,
+  Param,
+  Post,
   Query,
   UseFilter,
   UseGuard,
   UseMiddleware,
   Validate,
 } from '../decorators.js';
+import { Body } from '../decorators.js';
 import { GuardForbiddenError } from '../index.js';
 import { registerControllers } from '../module-bootstrap.js';
 import { Span } from '../telemetry-decorators.js';
@@ -234,5 +238,133 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(spans.some((s) => s.name === 'late.reqWork')).toBe(true);
 
     await app.close();
+  });
+
+  it('honors late observe({ traceServices: { exclude } }) on request-scoped services', async () => {
+    const spans: SpanExportRecord[] = [];
+
+    @Service({ scope: 'request' })
+    class ExcludedReqService {
+      @Span('late.excludedWork')
+      run(): string {
+        return 'excluded';
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class IncludedReqService {
+      @Span('late.includedWork')
+      run(): string {
+        return 'included';
+      }
+    }
+
+    @Controller('/late-filter')
+    class LateFilterController {
+      static readonly inject = [ExcludedReqService, IncludedReqService] as const;
+      constructor(
+        private readonly ex: ExcludedReqService,
+        private readonly inc: IncludedReqService,
+      ) {}
+
+      @Get('/')
+      handle(): { ex: string; inc: string } {
+        return { ex: this.ex.run(), inc: this.inc.run() };
+      }
+    }
+
+    const obs = observe({
+      serviceName: 'late-filter-svc',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+      traceServices: { exclude: [ExcludedReqService] },
+      endpoints: false,
+    });
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [LateFilterController], {
+      providers: [ExcludedReqService, IncludedReqService],
+    });
+    app.use(obs.middleware());
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/late-filter'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ex: 'excluded', inc: 'included' });
+    expect(spans.some((s) => s.name === 'late.includedWork')).toBe(true);
+    expect(spans.some((s) => s.name === 'late.excludedWork')).toBe(false);
+
+    await app.close();
+  });
+
+  it('guards 2-param and 3-param controller fast paths against prototype-chain and non-own body keys', async () => {
+    @Controller('/proto-guards')
+    class ProtoGuardController {
+      @Post('/two/:constructor')
+      two(@Param('constructor') ctorParam: unknown, @Body() body: unknown): { ctorType: string; body: unknown } {
+        return { ctorType: typeof ctorParam, body };
+      }
+
+      @Post('/three/:constructor')
+      three(
+        @Param('constructor') ctorParam: unknown,
+        @Body('map') mapField: unknown,
+        @Header('x-h') hdr: unknown,
+      ): { ctorType: string; mapType: string; hdr: unknown } {
+        return { ctorType: typeof ctorParam, mapType: typeof mapField, hdr };
+      }
+    }
+
+    const mounted: Record<string, (ctx: RouteContext) => unknown> = {};
+    const mockApp = {
+      post(path: string, h: (ctx: RouteContext) => unknown) {
+        mounted[path] = h;
+        return mockApp;
+      },
+    };
+    registerControllers(mockApp as never, [ProtoGuardController]);
+
+    const makeMockCtx = (overrides: Partial<RouteContext>): RouteContext => {
+      let jsonOut: unknown;
+      return {
+        method: 'POST',
+        path: '/proto-guards/two/val',
+        params: { ok: '1' },
+        query: {},
+        headers: { 'x-h': 'hdr' },
+        state: {},
+        status: 200,
+        responded: false,
+        set() {},
+        send(d) {
+          jsonOut = d;
+          return d;
+        },
+        json(d) {
+          jsonOut = d;
+          return jsonOut;
+        },
+        ...overrides,
+      };
+    };
+
+    const r2Sync = await mounted['/proto-guards/two/:constructor']!(
+      makeMockCtx({ body: { x: 1 } }),
+    );
+    expect(r2Sync).toEqual({ ctorType: 'undefined', body: { x: 1 } });
+
+    const r2Async = await mounted['/proto-guards/two/:constructor']!(
+      makeMockCtx({ readBody: async () => ({ x: 2 }) }),
+    );
+    expect(r2Async).toEqual({ ctorType: 'undefined', body: { x: 2 } });
+
+    const r3Sync = await mounted['/proto-guards/three/:constructor']!(
+      makeMockCtx({ body: ['item'] }),
+    );
+    expect(r3Sync).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdr: 'hdr' });
+
+    const r3Async = await mounted['/proto-guards/three/:constructor']!(
+      makeMockCtx({ readBody: async () => ['item'] }),
+    );
+    expect(r3Async).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdr: 'hdr' });
   });
 });

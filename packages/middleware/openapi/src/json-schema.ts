@@ -34,16 +34,23 @@ interface StandardJsonSchemaProps {
   };
 }
 
-export function stripNestedDollarSchema(value: unknown, isRoot = true): unknown {
+const DENIED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function stripNestedDollarSchema(
+  value: unknown,
+  _isRoot = true,
+  seen = new WeakSet<object>()
+): unknown {
   if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) return {};
+  seen.add(value);
   if (Array.isArray(value)) {
-    return value.map((item) => stripNestedDollarSchema(item, false));
+    return value.map((item) => stripNestedDollarSchema(item, false, seen));
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (k === '$schema' && !isRoot) continue;
-    if (k === '$schema') continue;
-    out[k] = stripNestedDollarSchema(v, false);
+    if (k === '$schema' || DENIED_SCHEMA_KEYS.has(k)) continue;
+    out[k] = stripNestedDollarSchema(v, false, seen);
   }
   return out;
 }

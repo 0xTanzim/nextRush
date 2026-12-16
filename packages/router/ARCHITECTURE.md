@@ -200,7 +200,7 @@ stateDiagram-v2
 
 | Owner | State it owns | Scope |
 | ----- | ------------- | ----- |
-| `Router` | trie root, method-nested static map, `routeDefinitions`, options, `_frozen` flag, version-stamped compiled snapshot (`state.version`, `compiledRoutesCache`, `matchExecutorCache`) | app — mutated at registration, read-only during dispatch |
+| `Router` | trie root, method-nested static map, `routeDefinitions`, options, `_frozen` flag, version-stamped compiled snapshot (`state.version`, `compiledRoutesCache`) | app — mutated at registration, read-only during dispatch |
 | `resolveMatch` / `matching` | the captured-params object | per request — a fresh object per match |
 | `Context` (owned by `core`) | request/response, `ctx.params` (populated from the match) | per request |
 

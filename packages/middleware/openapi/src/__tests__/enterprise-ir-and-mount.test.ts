@@ -414,4 +414,48 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       expect((err as Record<symbol, unknown>)[NEXTRUSH_ERROR_BRAND]).toBe(true);
     }
   });
+
+  it('guards against cyclic schemas, prototype keys in stripNestedDollarSchema/SchemaRegistry, and prototype path params', async () => {
+    const cyclicObj: Record<string, unknown> = { type: 'object', $schema: 'https://example.com/s' };
+    Object.defineProperty(cyclicObj, '__proto__', {
+      value: { polluted: true },
+      enumerable: true,
+      configurable: true,
+    });
+    cyclicObj.self = cyclicObj;
+
+    const protoTitled = { '~standard': { version: 1, vendor: 'custom' } } as StandardSchemaV1;
+    const paramSchema = { '~standard': { version: 1, vendor: 'custom' } } as StandardSchemaV1;
+
+    const doc = await generateDocument(
+      [
+        makeRoute({
+          method: 'POST',
+          pattern: '/a/:toString',
+          metadata: {
+            request: {
+              body: cyclicObj as unknown as StandardSchemaV1,
+              params: paramSchema,
+            },
+            responses: { 200: protoTitled, 201: protoTitled },
+          },
+        }),
+      ],
+      {
+        toJsonSchema: (s) => {
+          if (s === cyclicObj) return cyclicObj;
+          if (s === paramSchema) return { type: 'object', properties: { name: { type: 'string' } } };
+          return { title: '__proto__', type: 'object', properties: { ok: { type: 'boolean' } } };
+        },
+      }
+    );
+
+    const op = doc.paths['/a/{toString}']?.post;
+    expect(op).toBeDefined();
+    expect(op?.parameters?.[0]?.schema).toEqual({ type: 'string' });
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(doc.components?.schemas ?? {}, '__proto__')).toBe(false);
+    const bodySchema = op?.requestBody?.content?.['application/json']?.schema as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(bodySchema, '__proto__')).toBe(false);
+  });
 });

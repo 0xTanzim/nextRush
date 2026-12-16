@@ -716,9 +716,10 @@ function finalizeRegistration<TApp extends AppLike>(
             );
           },
           visit(instance, meta) {
-            return lateVisitorRef.current !== undefined
-              ? lateVisitorRef.current.visit(instance, meta)
-              : instance;
+            const visitor = lateVisitorRef.current;
+            if (visitor === undefined) return instance;
+            if (visitor.match !== undefined && !visitor.match(meta)) return instance;
+            return visitor.visit(instance, meta);
           },
         }
       : undefined);

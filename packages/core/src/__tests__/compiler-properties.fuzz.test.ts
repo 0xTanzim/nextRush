@@ -500,20 +500,6 @@ describe('inline contract expansion — property oracle', () => {
     'visibility',
     'acceptQuery',
   ] as const;
-  const metadataKeyOf: Record<string, string> = {
-    body: 'bodySchema',
-    query: 'querySchema',
-    params: 'paramsSchema',
-    headers: 'headersSchema',
-    response: 'responseSchemas',
-    statusCode: 'statusCode',
-    summary: 'summary',
-    description: 'description',
-    tags: 'tags',
-    deprecated: 'deprecated',
-    visibility: 'visibility',
-    acceptQuery: 'acceptQuery',
-  };
   const contractValue: Record<string, unknown> = {
     body: stringSchema,
     query: stringSchema,
@@ -563,7 +549,6 @@ describe('inline contract expansion — property oracle', () => {
         for (const k of ['statusCode', 'summary', 'description', 'tags', 'deprecated', 'visibility', 'acceptQuery'] as const) {
           if (keys.includes(k)) expect(meta[k]).toEqual(contractValue[k]);
         }
-        void metadataKeyOf;
         expect(out[out.length - 1]).toBe(handler);
       }),
       { numRuns: 200 }

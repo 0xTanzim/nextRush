@@ -160,11 +160,11 @@ function compileMethodWrappers(
       const sampled = isSampledFn !== undefined ? isSampledFn() : false;
 
       if (!sampled && !hasMetric) {
-        // oxlint-disable-next-line eslint/prefer-rest-params
+        // oxlint-disable-next-line eslint/prefer-rest-params -- avoids per-call rest array allocation on unsampled fast path
         return Reflect.apply(origFn, this, arguments as unknown as unknown[]);
       }
 
-      // oxlint-disable-next-line eslint/prefer-rest-params
+      // oxlint-disable-next-line eslint/prefer-rest-params -- pairs with argument-forwarding fast path without extra slice unless active
       const args = Array.prototype.slice.call(arguments) as unknown[];
 
       const start = hasMetric && metricKind === 'histogram' ? nowMs() : 0;

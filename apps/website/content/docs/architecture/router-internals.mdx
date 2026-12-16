@@ -191,8 +191,7 @@ return exec(ctx);
 
 Any mutation funnel — `addRoute`, `use()`, `mount()`, groups, redirects, or `reset()` — bumps
 `state.version`, so the next request rebuilds the snapshot instead of serving stale routes or
-middleware. `Router.match().executor` uses the same lazy stage executor, cached per route entry and
-invalidated by the same version counter.
+middleware.
 
 Because both standalone dispatch and compiled applications share the executor, the semantics match
 (see [Middleware Flow](/docs/architecture/middleware-internals)): onion ordering and tagged

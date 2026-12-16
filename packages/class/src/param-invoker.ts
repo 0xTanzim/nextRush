@@ -536,21 +536,25 @@ export function buildFusedAction(
       const p1 = params[0]!.index === 0 ? params[1]! : params[0]!;
       if (p0.index === 0 && p1.index === 1 && p0.source === 'param' && p0.key !== undefined) {
         const k0 = p0.key;
+        const e0: SyncExtractor = isDeniedKey(k0)
+          ? UNDEFINED_EXTRACTOR
+          : isUnshadowedPlainKey(k0)
+            ? (ctx) => extractUnshadowedKey(ctx.params, k0)
+            : (ctx) => extractSafeOwnKey(ctx.params, k0);
         if (p1.source === 'validated' && p1.key === 'body') {
           return (ctx) => {
             const bag = ctx.state.validated as { body?: unknown } | undefined;
             return protoMethod.call(
               singletonController,
-              ctx.params[k0],
+              e0(ctx),
               bag !== undefined ? bag.body : undefined,
             );
           };
         }
         if (p1.source === 'body' && p1.key === undefined) {
-          const e0: SyncExtractor = (ctx) => ctx.params[k0];
           return (ctx) => {
             const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
-            if (raw !== undefined) return protoMethod.call(singletonController, ctx.params[k0], raw);
+            if (raw !== undefined) return protoMethod.call(singletonController, e0(ctx), raw);
             if (typeof ctx.readBody === 'function') {
               return finishBodyCall2(
                 ctx.readBody(),
@@ -565,7 +569,7 @@ export function buildFusedAction(
                 UNDEFINED_EXTRACTOR,
               );
             }
-            return protoMethod.call(singletonController, ctx.params[k0], undefined);
+            return protoMethod.call(singletonController, e0(ctx), undefined);
           };
         }
       }
@@ -588,9 +592,12 @@ export function buildFusedAction(
       ) {
         const k0 = p0.key;
         const bKey = p1.key;
-        const fastBodyKey = bKey !== undefined && isUnshadowedPlainKey(bKey);
         const hKey = p2.key.toLowerCase();
-        const e0: SyncExtractor = (ctx) => ctx.params[k0];
+        const e0: SyncExtractor = isDeniedKey(k0)
+          ? UNDEFINED_EXTRACTOR
+          : isUnshadowedPlainKey(k0)
+            ? (ctx) => extractUnshadowedKey(ctx.params, k0)
+            : (ctx) => extractSafeOwnKey(ctx.params, k0);
         const e2: SyncExtractor = (ctx) =>
           typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
         return (ctx) => {
@@ -613,13 +620,8 @@ export function buildFusedAction(
             );
           }
           const hVal = typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
-          const bVal =
-            bKey === undefined
-              ? raw
-              : fastBodyKey
-                ? extractUnshadowedKey(raw, bKey)
-                : extractBodyKey(raw, bKey);
-          return protoMethod.call(singletonController, ctx.params[k0], bVal, hVal);
+          const bVal = bKey === undefined ? raw : extractBodyKey(raw, bKey);
+          return protoMethod.call(singletonController, e0(ctx), bVal, hVal);
         };
       }
     }

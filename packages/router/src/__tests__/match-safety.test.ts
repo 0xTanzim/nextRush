@@ -144,7 +144,7 @@ describe('HP-11 — deep-path DoS safety (iterative walk)', () => {
   });
 });
 
-describe('HP-11 — miss / 405 / routes dispatch critical flow', () => {
+describe('miss / 405 / routes dispatch critical flow', () => {
   it('returns null cleanly on a miss', () => {
     const router = createRouter();
     router.get('/x/:id', noop);

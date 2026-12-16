@@ -66,7 +66,7 @@ function isTraceSampled(token: unknown): boolean {
     token !== undefined
       ? (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx
       : undefined;
-  return traceCtx !== undefined ? traceCtx.sampled === true : true;
+  return traceCtx !== undefined ? (traceCtx.sampled ?? true) : true;
 }
 
 function tagClassObserved(handler: RouteHandler): RouteHandler {

@@ -157,7 +157,6 @@ export function addRoute(
           details: { path: normalized, paramName },
         });
       } else {
-        ranks.push(2);
         seenParams.add(paramName);
       }
 
@@ -202,7 +201,6 @@ export function addRoute(
             }
           );
         } else {
-        ranks.push(2);
           node = existing;
         }
       } else {

@@ -200,9 +200,12 @@ function objectProps(
   }));
 }
 
+const DENIED_OPENAPI_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function propSchema(schema: unknown, name: string): unknown {
+  if (DENIED_OPENAPI_KEYS.has(name)) return undefined;
   const props = asObject(asObject(schema)?.properties);
-  return props?.[name];
+  return props && Object.hasOwn(props, name) ? props[name] : undefined;
 }
 
 function constraintToSchema(constraint?: ParamConstraintIR): Record<string, unknown> {
@@ -348,10 +351,11 @@ class SchemaRegistry {
         obj && typeof obj.title === 'string' && /^[A-Za-z0-9._-]+$/.test(obj.title)
           ? obj.title
           : fallbackHint;
-      const sanitized = titleCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
+      const rawSanitized = titleCandidate.replace(/[^A-Za-z0-9._-]+/g, '_') || 'Schema';
+      const sanitized = DENIED_OPENAPI_KEYS.has(rawSanitized) ? 'Schema' : rawSanitized;
       let candidate = sanitized;
       let idx = 2;
-      while (this.usedComponentNames.has(candidate)) {
+      while (this.usedComponentNames.has(candidate) || DENIED_OPENAPI_KEYS.has(candidate)) {
         candidate = `${sanitized}_${String(idx++)}`;
       }
       this.usedComponentNames.add(candidate);
