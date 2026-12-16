@@ -356,13 +356,16 @@ export function compileApp(
     (ir.routes.length > 0 ? createStructuralMatcher(ir.routes, routerOpts) : null);
   const fallbackExec = compileStageExecutor(ir.fallbackStages, { warnDoubleResponse });
 
-  const attachError = (pending: Promise<void>, ctx: Context): Promise<void> => {
+  const attachError = (
+    pending: Promise<void>,
+    ctx: Context,
+    finalizeOnBypass = true
+  ): Promise<void> => {
     if (pending === RESOLVED_PROMISE) return pending;
     if (app.options.fetch?.onError && app._errorHandler === null) {
+      if (!finalizeOnBypass) return pending;
       return pending.then(undefined, (err: unknown) => {
-        if (!app._runnerManagedErrors) {
-          finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
-        }
+        finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
         throw err;
       });
     }
@@ -443,10 +446,10 @@ export function compileApp(
         const pending = exec(ctx);
         return runnerManagedErrors || pending === RESOLVED_PROMISE
           ? pending
-          : attachError(pending, ctx);
+          : attachError(pending, ctx, false);
       } catch (err: unknown) {
         const rejected = rejectSyncError(err);
-        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx, false);
       }
     },
     executeFallback(ctx: Context): Promise<void> {
@@ -454,10 +457,10 @@ export function compileApp(
         const pending = fallbackExec(ctx);
         return runnerManagedErrors || pending === RESOLVED_PROMISE
           ? pending
-          : attachError(pending, ctx);
+          : attachError(pending, ctx, false);
       } catch (err: unknown) {
         const rejected = rejectSyncError(err);
-        return runnerManagedErrors ? rejected : attachError(rejected, ctx);
+        return runnerManagedErrors ? rejected : attachError(rejected, ctx, false);
       }
     },
     handleError(error: unknown, ctx: Context): Promise<void> {

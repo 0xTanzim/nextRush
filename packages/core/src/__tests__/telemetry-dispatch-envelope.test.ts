@@ -16,7 +16,7 @@ import {
   type TelemetryObserver,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { Application, createApp } from '../application';
 import { inspectCompiledIR } from '../ax/compiled-ir';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -757,7 +757,12 @@ describe('telemetry envelope carrier lifecycle', () => {
     await app.close();
   });
 
-  it('defers fetch.onError settlement on compiled.dispatch when runnerManagedErrors is active', async () => {
+  it('records the runner-formatted 418 status when a subclass callback override runs through app.fetch', async () => {
+    class SubApp extends Application {
+      override callback() {
+        return super.callback();
+      }
+    }
     const ends: number[] = [];
     const router = createCompiledRouterDouble([
       {
@@ -770,7 +775,7 @@ describe('telemetry envelope carrier lifecycle', () => {
         },
       },
     ]);
-    const app = createApp({
+    const app = new SubApp({
       router,
       fetch: { onError: () => new Response('teapot', { status: 418 }) },
     });
@@ -781,12 +786,8 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     });
     await app.ready();
-    const dispatch = app.compile().dispatch!;
-    (app as unknown as { _runnerManagedErrors: boolean })._runnerManagedErrors = true;
-    const ctx = createMockContext({ method: 'GET', path: '/runner-callback', url: '/runner-callback' });
-    await expect(dispatch(ctx)).rejects.toThrow('runner-boom');
-    expect(ends).toEqual([]);
-    app.finalizeTelemetry(ctx, 418);
+    const res = await app.fetch(new Request('http://localhost/runner-callback'));
+    expect(res.status).toBe(418);
     expect(ends).toEqual([418]);
     await app.close();
   });
@@ -821,6 +822,35 @@ describe('telemetry envelope carrier lifecycle', () => {
     });
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/abandon-stream'));
+    expect(res.status).toBe(500);
+    expect(ends).toEqual([500]);
+    await app.close();
+  });
+
+  it('settles telemetry exactly once when an SSE producer fails before the first write through app.fetch', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/sse-fail',
+        staticKey: '/sse-fail',
+        handler: async (ctx) => {
+          await ctx.sse(async () => {
+            throw new Error('pre-write boom');
+          });
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/sse-fail'));
     expect(res.status).toBe(500);
     expect(ends).toEqual([500]);
     await app.close();

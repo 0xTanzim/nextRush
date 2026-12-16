@@ -507,7 +507,6 @@ export class Application {
 
   callback(): (ctx: Context) => Promise<void> {
     const prev = this._runnerManagedErrors;
-    this._runnerManagedErrors = false;
     try {
       return this._compileCallback();
     } finally {
