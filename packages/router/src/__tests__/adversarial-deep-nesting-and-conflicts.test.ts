@@ -97,35 +97,37 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
       childRouter.mount(['/c1', '/c2'], leafRouter);
       parentRouter.mount(['/p1', '/p2'], childRouter);
       topRouter.mount(['/top1', '/top2'], parentRouter);
-      topRouter.routes();
+      const dispatch = topRouter.routes();
 
       const match = topRouter.match('GET', '/top2/p1/c2/action');
       expect(match).not.toBeNull();
 
-      if (match) {
-        const dummyCtx = {
-          method: 'GET',
-          path: '/top2/p1/c2/action',
-          status: 200,
-          responded: false,
-          params: {},
-          state: {},
-          setNext: () => undefined,
-          json: vi.fn(),
-        } as any;
-        await match.executor(dummyCtx);
-        expect(sequence).toEqual([
-          'top:enter',
-          'parent:enter',
-          'child:enter',
-          'leaf:enter',
-          'handler:action',
-          'leaf:exit',
-          'child:exit',
-          'parent:exit',
-          'top:exit',
-        ]);
-      }
+      let nextFn: () => Promise<void> = () => Promise.resolve();
+      const dummyCtx = {
+        method: 'GET',
+        path: '/top2/p1/c2/action',
+        status: 200,
+        responded: false,
+        params: {},
+        state: {},
+        setNext: (fn: () => Promise<void>) => {
+          nextFn = fn;
+        },
+        next: () => nextFn(),
+        json: vi.fn(),
+      } as any;
+      await dispatch(dummyCtx, async () => undefined);
+      expect(sequence).toEqual([
+        'top:enter',
+        'parent:enter',
+        'child:enter',
+        'leaf:enter',
+        'handler:action',
+        'leaf:exit',
+        'child:exit',
+        'parent:exit',
+        'top:exit',
+      ]);
     });
 
     it('supports multiple sibling branches in deep nesting without cross-contamination', () => {

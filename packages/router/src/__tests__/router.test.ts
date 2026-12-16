@@ -1,6 +1,7 @@
 import type { Context, HttpMethod, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
+import { NodeType, parseSegments } from '../segment-trie';
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   return {
@@ -540,6 +541,19 @@ describe('Router', () => {
 
       expect(router.match('GET', '/old')).toBeNull();
       expect(router.match('GET', '/new')).not.toBeNull();
+    });
+  });
+
+  describe('parseSegments', () => {
+    it('extracts parameter name cleanly for constrained params via parseParamSegment', () => {
+      const segs = parseSegments('/users/:id<int>/tags/:role<admin|user>/*');
+      expect(segs[0]).toEqual({ segment: 'users', type: NodeType.STATIC });
+      expect(segs[1]?.type).toBe(NodeType.PARAM);
+      expect(segs[1]?.paramName).toBe('id');
+      expect(segs[2]).toEqual({ segment: 'tags', type: NodeType.STATIC });
+      expect(segs[3]?.type).toBe(NodeType.PARAM);
+      expect(segs[3]?.paramName).toBe('role');
+      expect(segs[4]).toEqual({ segment: '*', type: NodeType.WILDCARD });
     });
   });
 });

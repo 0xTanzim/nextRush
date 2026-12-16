@@ -1,7 +1,3 @@
-import type { HttpMethod } from '@nextrush/types';
-import type { HandlerEntry, TrieNode } from './segment-trie';
-import { matchNodeIndexedPooled, type WalkPool } from './walk-pool';
-
 export type { WalkFrame, WalkPool } from './walk-pool';
 export { createWalkPool } from './walk-pool';
 
@@ -61,32 +57,4 @@ export function normalizePathForMatch(
 ): string {
   const folded = caseSensitive || isProvablyLowerAscii(path) ? path : path.toLowerCase();
   return collapseAndStrip(folded, strict);
-}
-
-export function matchNodeIndexed(
-  root: TrieNode,
-  path: string,
-  startPos: number,
-  bindNames: string[],
-  bindValues: string[],
-  method: HttpMethod,
-  decode: boolean,
-  foldSegments: boolean,
-  pool?: WalkPool,
-  segCount = -1,
-  strictTrailing = false
-): HandlerEntry | null {
-  return matchNodeIndexedPooled(
-    root,
-    path,
-    startPos,
-    bindNames,
-    bindValues,
-    method,
-    decode,
-    foldSegments,
-    pool,
-    segCount,
-    strictTrailing
-  );
 }

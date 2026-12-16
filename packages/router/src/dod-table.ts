@@ -9,6 +9,7 @@ import {
 import { decodeParam } from './matching';
 import type { ParamConstraintValidator } from './param-constraints';
 import { methodToId, type HandlerEntry, type TrieNode } from './segment-trie';
+import { comparePrecedenceKeys, precedenceOf } from './walk-pool';
 
 const DOD_BUCKET_CAP = 16;
 export const DOD_FALLBACK = {} as HandlerEntry;
@@ -51,25 +52,8 @@ interface DodBuildState {
   nextRank: number;
 }
 
-function segmentRank(route: DodRoute, segIdx: number): number {
-  if (route[0][segIdx] !== null) return 0;
-  const validators = route[5];
-  if (validators === undefined) return 2;
-  const pPos = route[2];
-  for (let i = 0; i < pPos.length; i++) {
-    if (pPos[i] === segIdx) return validators[i] !== undefined ? 1 : 2;
-  }
-  return 2;
-}
-
 function cmpDod(a: DodRoute, b: DodRoute): number {
-  const sa = a[0];
-  for (let i = 0; i < sa.length; i++) {
-    const ka = segmentRank(a, i);
-    const kb = segmentRank(b, i);
-    if (ka !== kb) return ka - kb;
-  }
-  return a[3].routeId - b[3].routeId;
+  return comparePrecedenceKeys(precedenceOf(a[3]), precedenceOf(b[3]));
 }
 
 function computeStaticMask(segs: readonly (string | null)[]): number {
@@ -192,7 +176,10 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
         for (const splitRoute of list) {
           if (splitRoute[0][idx] === null) continue;
           for (let p = 1; p < idx; p++) {
-            if (segmentRank(tailRoute, p) < segmentRank(splitRoute, p)) {
+            if (
+              (precedenceOf(tailRoute[3]).ranks[p] ?? 2) <
+              (precedenceOf(splitRoute[3]).ranks[p] ?? 2)
+            ) {
               precedenceSafe = false;
               break;
             }

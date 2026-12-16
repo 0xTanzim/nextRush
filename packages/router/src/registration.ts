@@ -128,6 +128,7 @@ export function addRoute(
   let isWildcard = false;
   let seenParams: Set<string> | undefined;
   let paramDescriptors: ParamDescriptorIR[] | undefined;
+  const ranks: number[] = [];
 
   const normLen = normalized.length;
   let pos = 0;
@@ -156,6 +157,7 @@ export function addRoute(
           details: { path: normalized, paramName },
         });
       } else {
+        ranks.push(2);
         seenParams.add(paramName);
       }
 
@@ -166,6 +168,7 @@ export function addRoute(
       (paramDescriptors ??= []).push(desc);
 
       if (parsed.constraint !== undefined) {
+        ranks.push(1);
         const cKey = constraintKey(parsed.constraint);
         const list = (node.constrainedParamChildren ??= []);
         let existing: TrieNode | undefined;
@@ -199,9 +202,11 @@ export function addRoute(
             }
           );
         } else {
+        ranks.push(2);
           node = existing;
         }
       } else {
+        ranks.push(2);
         if (!node.paramChild) {
           node.paramChild = createNode(part, NodeType.PARAM, 0);
           node.paramChild.paramName = paramName;
@@ -221,10 +226,12 @@ export function addRoute(
     } else if (part === '*') {
       hasParams = true;
       isWildcard = true;
+      ranks.push(3);
       node.wildcardChild ??= createNode('*', NodeType.WILDCARD, 0);
       ancestors.push((node = node.wildcardChild));
       break;
     } else {
+      ranks.push(0);
       const key = state.caseSensitive ? part : part.toLowerCase();
       let child = node.children.get(key);
       if (!child) {
@@ -340,6 +347,11 @@ export function addRoute(
     metadata: mergedMetadata,
     routeId,
     routePattern: normalized,
+    precedence: {
+      ranks,
+      routeId,
+      wildcard: isWildcard,
+    },
     mountPrefix,
     mountOrdinal,
     ...(paramDescriptors !== undefined ? { params: paramDescriptors } : {}),
@@ -363,12 +375,18 @@ export function addRoute(
 
   let derivedHead: HandlerEntry | undefined;
   if (method === 'GET' && !node.handlers.has('HEAD')) {
+    const derivedRouteId = allocRouteId(state.routeIds, 'HEAD', normalized);
     derivedHead = {
       ...handlerEntry,
       autoHead: true,
       autoHeadSource: handlerEntry,
       metadata: undefined,
-      routeId: allocRouteId(state.routeIds, 'HEAD', normalized),
+      routeId: derivedRouteId,
+      precedence: {
+        ranks,
+        routeId: derivedRouteId,
+        wildcard: isWildcard,
+      },
     };
     node.handlers.set('HEAD', derivedHead);
   }

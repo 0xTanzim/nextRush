@@ -1,5 +1,5 @@
 import type { CompiledMatcher, CompiledRouteIR } from './app-ir';
-import type { Context, Middleware, RouteHandler } from './context';
+import type { Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
 import type { RouteEntry } from './route-metadata';
 
@@ -14,7 +14,6 @@ export interface RouteMatch {
   handler: RouteHandler;
   params: Record<string, string>;
   middleware: Middleware[];
-  executor?: (ctx: Context) => Promise<void>;
   routeId?: number;
   routePattern?: string;
 }

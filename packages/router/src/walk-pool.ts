@@ -1,6 +1,14 @@
 import type { HttpMethod } from '@nextrush/types';
-import { BIT_DEEP, BIT_WILDCARD, type HandlerEntry, type TrieNode } from './segment-trie';
+import {
+  BIT_DEEP,
+  BIT_WILDCARD,
+  type HandlerEntry,
+  type PrecedenceKey,
+  type TrieNode,
+} from './segment-trie';
 import { decodeParam, foldSegment } from './matching';
+
+export type { PrecedenceKey };
 
 export interface WalkFrame {
   node: TrieNode;
@@ -32,10 +40,19 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.bound = false;
 }
 
-export interface PrecedenceKey {
-  ranks: number[];
-  routeId: number;
-  wildcard: boolean;
+export function precedenceOf(entry: HandlerEntry): PrecedenceKey {
+  if (entry.precedence !== undefined) return entry.precedence;
+  const segs = entry.routePattern.split('/').filter((s) => s.length > 0);
+  const ranks = segs.map((s) =>
+    s.startsWith(':') ? (s.includes('<') ? 1 : 2) : s === '*' || s === '**' ? 3 : 0
+  );
+  const computed: PrecedenceKey = {
+    ranks,
+    routeId: entry.routeId,
+    wildcard: ranks.length > 0 && ranks[ranks.length - 1] === 3,
+  };
+  entry.precedence = computed;
+  return computed;
 }
 
 export function comparePrecedenceKeys(a: PrecedenceKey, b: PrecedenceKey): number {
@@ -54,18 +71,6 @@ export function createWalkPool(maxDepth: number): WalkPool {
   const frames: WalkFrame[] = [];
   for (let i = 0; i <= maxDepth; i++) frames.push(makeFrame(undefined as unknown as TrieNode, 0));
   return { frames, bindNames: [], bindValues: [] };
-}
-
-function entryPrecedenceKey(entry: HandlerEntry): PrecedenceKey {
-  const segs = entry.routePattern.split('/').filter((s) => s.length > 0);
-  const ranks = segs.map((s) =>
-    s.startsWith(':') ? (s.includes('<') ? 1 : 2) : s === '*' || s === '**' ? 3 : 0
-  );
-  return {
-    ranks,
-    routeId: entry.routeId,
-    wildcard: ranks.length > 0 && ranks[ranks.length - 1] === 3,
-  };
 }
 
 function getMethodEntry(node: TrieNode, method: HttpMethod): HandlerEntry | undefined {
@@ -123,7 +128,7 @@ export function matchNodeIndexedPooled(
     values: string[];
   } = { entry: null, key: null, names: [], values: [] };
   const recordMatch = (entry: HandlerEntry): void => {
-    const key = entryPrecedenceKey(entry);
+    const key = precedenceOf(entry);
     if (bestRec.entry === null || comparePrecedenceKeys(key, bestRec.key!) < 0) {
       bestRec.entry = entry;
       bestRec.key = key;

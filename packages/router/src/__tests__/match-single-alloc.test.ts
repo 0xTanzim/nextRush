@@ -5,6 +5,7 @@ import { createRouter } from '../router';
 const noop: RouteHandler = async () => {};
 
 function executorCtx(path: string): Context {
+  let nextFn: () => Promise<void> = () => Promise.resolve();
   return {
     method: 'GET',
     path,
@@ -12,13 +13,16 @@ function executorCtx(path: string): Context {
     status: 200,
     responded: false,
     state: {},
-    setNext: () => undefined,
+    setNext: (fn: () => Promise<void>) => {
+      nextFn = fn;
+    },
+    next: () => nextFn(),
     json: vi.fn(),
   } as unknown as Context;
 }
 
-describe('Router.match attaches router middleware and a working lazy executor', () => {
-  it('attaches routerMiddleware and compiles the executor on the param walk', async () => {
+describe('Router.match attaches router middleware and routes() dispatches matched routes', () => {
+  it('attaches routerMiddleware on the param walk and dispatches through routes()', async () => {
     const router = createRouter();
     const routerMiddleware: Middleware = async (_ctx, next) => next?.();
     router.use(routerMiddleware);
@@ -28,13 +32,13 @@ describe('Router.match attaches router middleware and a working lazy executor', 
 
     expect(match).not.toBeNull();
     expect(match?.handler).toBe(noop);
-    expect(match?.executor).toBeDefined();
     expect(match?.params).toEqual({ id: '42' });
     expect(match?.middleware).toContain(routerMiddleware);
-    await expect(match!.executor!(executorCtx('/users/42'))).resolves.toBeUndefined();
+    const dispatch = router.routes();
+    await expect(dispatch(executorCtx('/users/42'), async () => undefined)).resolves.toBeUndefined();
   });
 
-  it('attaches routerMiddleware on the static fast path too', async () => {
+  it('attaches routerMiddleware on the static fast path and dispatches through routes()', async () => {
     const router = createRouter();
     const routerMiddleware: Middleware = async (_ctx, next) => next?.();
     router.use(routerMiddleware);
@@ -44,8 +48,8 @@ describe('Router.match attaches router middleware and a working lazy executor', 
 
     expect(match?.handler).toBe(noop);
     expect(match?.middleware).toContain(routerMiddleware);
-    expect(match?.executor).toBeDefined();
-    await expect(match!.executor!(executorCtx('/s'))).resolves.toBeUndefined();
+    const dispatch = router.routes();
+    await expect(dispatch(executorCtx('/s'), async () => undefined)).resolves.toBeUndefined();
   });
 
   it('Router.match attaches the SAME routerMiddleware array on every match (attached once, not rebuilt)', () => {

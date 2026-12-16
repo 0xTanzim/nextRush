@@ -61,13 +61,25 @@ const oneParam = router.match('GET', '/users/42').params;
 const threeParams = router.match('GET', '/deep/1/2/3').params;
 const emptyParams = router.match('GET', '/users/list').params;
 
-assertFast('params, 1 bound param', oneParam);
-assertNoObjectPrototype('params, 1 bound param', oneParam);
-assertFast('params, 3 bound params', threeParams);
-assertNoObjectPrototype('params, 3 bound params', threeParams);
+assertFast('params, 1 bound param (router.match)', oneParam);
+assertNoObjectPrototype('params, 1 bound param (router.match)', oneParam);
+assertFast('params, 3 bound params (router.match)', threeParams);
+assertNoObjectPrototype('params, 3 bound params (router.match)', threeParams);
 // Read on every static-route request; a dictionary miss-read is ~2.2x slower.
-assertFast('shared EMPTY_PARAMS (static-route hit)', emptyParams);
-assertNoObjectPrototype('shared EMPTY_PARAMS (static-route hit)', emptyParams);
+assertFast('shared EMPTY_PARAMS (static-route hit, router.match)', emptyParams);
+assertNoObjectPrototype('shared EMPTY_PARAMS (static-route hit, router.match)', emptyParams);
+
+const compiledMatcher = router.compileMatcher();
+const compiledOneParam = compiledMatcher.match('GET', '/users/42').params;
+const compiledThreeParams = compiledMatcher.match('GET', '/deep/1/2/3').params;
+const compiledEmptyParams = compiledMatcher.match('GET', '/users/list').params;
+
+assertFast('params, 1 bound param (compileMatcher.match)', compiledOneParam);
+assertNoObjectPrototype('params, 1 bound param (compileMatcher.match)', compiledOneParam);
+assertFast('params, 3 bound params (compileMatcher.match)', compiledThreeParams);
+assertNoObjectPrototype('params, 3 bound params (compileMatcher.match)', compiledThreeParams);
+assertFast('shared EMPTY_PARAMS (compileMatcher.match)', compiledEmptyParams);
+assertNoObjectPrototype('shared EMPTY_PARAMS (compileMatcher.match)', compiledEmptyParams);
 
 console.log('\n=== ctx.query (runtime) ===');
 const oneKey = parseQueryString('q=hello');

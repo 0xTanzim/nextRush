@@ -9,16 +9,28 @@ describe('HEAD auto-registration for GET routes', () => {
     { route: '/health', url: '/health', params: {} },
     { route: '/users/:id', url: '/users/42', params: { id: '42' } },
     { route: '/static/*', url: '/static/a/b.txt', params: { '*': 'a/b.txt' } },
-  ])('HEAD mirrors GET for $route with the same handler, executor, and params', ({ route, url, params }) => {
+  ])('HEAD mirrors GET for $route with the same handler, params, and routes() dispatch', async ({ route, url, params }) => {
     const router = createRouter();
     router.get(route, noop);
     const get = router.match('GET', url);
     const head = router.match('HEAD', url);
     expect(get?.handler).toBe(noop);
     expect(head?.handler).toBe(noop);
-    expect(head?.executor).toBe(get?.executor);
     expect(get?.params).toEqual(params);
     expect(head?.params).toEqual(params);
+
+    const dispatch = router.routes();
+    const headCtx = {
+      method: 'HEAD',
+      path: url,
+      params: {},
+      status: 200,
+      responded: false,
+      state: {},
+      setNext: () => undefined,
+      json: () => undefined,
+    };
+    await expect(dispatch(headCtx as never, async () => undefined)).resolves.toBeUndefined();
   });
 
   it('does not auto-register HEAD for non-GET methods', () => {

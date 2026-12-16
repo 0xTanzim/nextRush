@@ -2,7 +2,7 @@ import type { HttpMethod } from '@nextrush/types';
 import { hasDotSegment } from './canonicalize';
 import { collapseAndStrip, decodeParam, mayHaveDotSegment, normalizePathForMatch, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
-import { comparePrecedenceKeys, type PrecedenceKey } from './walk-pool';
+import { comparePrecedenceKeys, precedenceOf, type PrecedenceKey } from './walk-pool';
 
 interface WalkEntry {
   node: TrieNode;
@@ -126,7 +126,7 @@ export function findAllowedRouteInfo(
   let acceptQuery: readonly string[] | undefined;
   let bestAcceptKey: PrecedenceKey | null = null;
   const requestTrailing = normalized.length > 1 && normalized.endsWith('/');
-  const collect = (node: TrieNode, ranks: readonly number[]): void => {
+  const collect = (node: TrieNode): void => {
     for (const method of node.handlers.keys()) {
       const entry = node.handlers.get(method)!;
       if (
@@ -144,19 +144,15 @@ export function findAllowedRouteInfo(
     const queryEntry = node.handlers.get('QUERY');
     const candidate = queryEntry?.metadata?.acceptQuery;
     if (candidate !== undefined) {
-      const key: PrecedenceKey = {
-        ranks: [...ranks],
-        routeId: queryEntry!.routeId,
-        wildcard: ranks.length > 0 && ranks[ranks.length - 1] === 3,
-      };
+      const key = precedenceOf(queryEntry!);
       if (bestAcceptKey === null || comparePrecedenceKeys(key, bestAcceptKey) < 0) {
         bestAcceptKey = key;
         acceptQuery = candidate;
       }
     }
   };
-  walkFind(root, normalized, 1, decode, valueSegs, (node, ranks) => {
-    if (node.handlers.size > 0) collect(node, ranks);
+  walkFind(root, normalized, 1, decode, valueSegs, (node) => {
+    if (node.handlers.size > 0) collect(node);
     return false;
   });
   if (allowed.length === 0) return EMPTY_ALLOWED_INFO;

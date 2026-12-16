@@ -144,7 +144,7 @@ describe('HP-11 — deep-path DoS safety (iterative walk)', () => {
   });
 });
 
-describe('HP-11 — miss / 405 / executor critical flow', () => {
+describe('HP-11 — miss / 405 / routes dispatch critical flow', () => {
   it('returns null cleanly on a miss', () => {
     const router = createRouter();
     router.get('/x/:id', noop);
@@ -163,10 +163,13 @@ describe('HP-11 — miss / 405 / executor critical flow', () => {
     expect(router.match('POST', '/w/a/b')).toBeNull();
   });
 
-  it('returns the pre-compiled executor on a matched param route (not re-composed)', () => {
+  it('matches param route cleanly via match() and dispatches via routes()', async () => {
     const router = createRouter();
     router.get('/x/:id', noop);
     const match = router.match('GET', '/x/42');
-    expect(typeof match?.executor).toBe('function');
+    expect(match?.handler).toBe(noop);
+    expect(match?.params).toEqual({ id: '42' });
+    const dispatch = router.routes();
+    expect(typeof dispatch).toBe('function');
   });
 });

@@ -400,7 +400,6 @@ export class Router extends RoutableBase {
     this.state.dodTable = undefined;
     this.state.version++;
     this.state.compiledRoutesCache = undefined;
-    this.state.matchExecutorCache = undefined;
     resetRouteIdTable(this.state.routeIds);
     this._frozen = false;
   }

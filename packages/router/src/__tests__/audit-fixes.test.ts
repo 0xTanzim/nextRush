@@ -41,13 +41,25 @@ describe('RT-7: routes() is idempotent w.r.t. router middleware sealing', () => 
       ctx.body = 'ok';
     });
 
-    router.routes();
+    const dispatch = router.routes();
     router.routes();
 
-    const match = router.match('GET', '/x');
-    expect(match).not.toBeNull();
-    const ctx = { method: 'GET', path: '/x', params: {}, body: undefined } as unknown as Context;
-    await match!.executor!(ctx);
+    let nextFn: () => Promise<void> = () => Promise.resolve();
+    const ctx = {
+      method: 'GET',
+      path: '/x',
+      params: {},
+      body: undefined,
+      status: 200,
+      responded: false,
+      state: {},
+      setNext: (fn: () => Promise<void>) => {
+        nextFn = fn;
+      },
+      next: () => nextFn(),
+      json: vi.fn(),
+    } as unknown as Context;
+    await dispatch(ctx, async () => undefined);
     expect(calls.n).toBe(1);
   });
 });
