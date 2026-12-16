@@ -172,11 +172,11 @@ Before declaring completion, all must hold (unchecked = not done; state the gap 
 - [ ] Tests, conformance, builds, docs, examples complete — or gaps disclosed with exact commands run and results.
 - [ ] Performance claims credible, larger than noise, per-runtime or `UNMEASURED`.
 - [ ] Evidence labeled per §2 (`verified`/`partially verified`/`not verified`/`blocked`); no invented numbers, results, reviews, or completion.
-- [ ] Major milestones recorded in `docs/engineering/journey/` and indexed in `engineering-journey.md`.
+- [ ] Major milestones recorded in `docs/engineering/journey/engineering-journey.md`.
 
 Report proportionately: what changed and why; key files; decisions and deviations; verification commands with actual results (verified / partially verified / not verified / blocked — never conflated); commits made or why none; limitations, risks, uncertainty; decisions needing maintainer input. Do not call work complete while required verification or documentation remains outstanding.
 
-For major milestones, architecture shifts, or performance pushes, record a numbered chapter in `docs/engineering/journey/` and index it in `docs/engineering/journey/engineering-journey.md`.
+For major milestones, architecture shifts, or performance pushes, append a chapter to `docs/engineering/journey/engineering-journey.md`.
 
 NextRush succeeds when developers spend less time learning the framework and more time building their applications.
 </completion_check>

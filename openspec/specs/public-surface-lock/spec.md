@@ -143,3 +143,12 @@ Package surface-lock tests for `@nextrush/types`, `@nextrush/router`, `@nextrush
 - **GIVEN** a production build of `@nextrush/types` consumed by `@nextrush/di` (root `.` only), `@nextrush/router` (root `.` + `./executor`), and `@nextrush/core` (root `.` + `./executor`)
 - **WHEN** bundle-size validation builds and inspects `di-leaf`, `router-leaf`, `edge-core-router`, and `node-root`
 - **THEN** `di-leaf` contains zero executor code from `@nextrush/types/executor`, shared root helpers are not duplicated into both entry chunks when a consumer imports both `.` and `./executor`, and every measured bundle target stays within its declared budget
+
+### Requirement: v5 native-pipeline contract removals and required `Router` compile methods are locked with zero leaf bundle growth
+
+Public-surface locks for `@nextrush/types`, `@nextrush/core`, and `@nextrush/router` SHALL enforce the v5 removal of `ROUTER_DIRECT_DISPATCH` and `Application.syncDispatchSafe`, lock `Router.compileRoutes()` and `Router.compileMatcher()` as required interface members, keep `PipelineSegment` internal to `@nextrush/core`, and verify zero bundle growth on `di-leaf` and `router-leaf`.
+
+#### Scenario: Surface-lock tests, package export checks, Deno import map, and bundle budgets pass after v5 contract tightening
+- **GIVEN** the built ESM bundles, TypeScript declarations, `public-surface.test.ts` suites, and `deno-runner/deno.json` import map after removing `ROUTER_DIRECT_DISPATCH`, `Application.syncDispatchSafe`, and `structural-matcher.ts`
+- **WHEN** `pnpm build`, `pnpm verify`, `pnpm validate:package-exports`, and `pnpm validate:bundle-size` run
+- **THEN** `ROUTER_DIRECT_DISPATCH` is absent from `@nextrush/types` runtime exports, `Application.syncDispatchSafe` is absent from `@nextrush/core`, `Router.compileRoutes` and `Router.compileMatcher` are required in TypeScript contracts, `di-leaf` and `router-leaf` incur `0 B` bundle growth, and `edge-core-router` and `node-root` shrink measurably

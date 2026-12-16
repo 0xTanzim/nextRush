@@ -524,3 +524,12 @@ Web adapter runners SHALL accept a structural optional `finalizeTelemetry` hook 
 - **GIVEN** a telemetry-observed application dispatched via `app.fetch` and via `@nextrush/adapter-bun`
 - **WHEN** requests execute through both entrypoints
 - **THEN** `app.fetch` stamps ingress timing prior to dispatch matching Node/Bun/Deno/Edge adapters, and `@nextrush/adapter-bun` keeps native route lowering disabled (`buildBunNativeRoutes` returns `undefined`) while serving telemetry requests through `CompiledDispatchPlan` on the Web runner fallback
+
+### Requirement: Adapters and Web runners derive synchronous dispatch eligibility from the compiled application plan
+
+Web runners and runtime adapters SHALL determine synchronous dispatch eligibility exclusively from `CompiledApp.syncDispatchSafe` computed from the compiled pipeline plan (true only when there is no telemetry, no global fallback, no pre-stages, and no unbaked mounts) rather than inspecting `Application` middleware-stack length or identity heuristics.
+
+#### Scenario: Synchronous fast path activates only for pure compiled route dispatch and deactivates cleanly under fallback, telemetry, or unbaked mounts
+- **GIVEN** four booted applications executed via `createWebRunner` across Node, Bun, Deno, and Cloudflare `workerd`: (a) a pure compiled route app (`GET /ping`), (b) an app with global middleware (`app.use(mw)`), (c) an app with an option-differing unbaked mounted sub-router, and (d) an app with an attached telemetry observer
+- **WHEN** requests execute against all four applications
+- **THEN** only application (a) reports `compiled.syncDispatchSafe === true` and takes the synchronous completion fast path, while (b), (c), and (d) report `compiled.syncDispatchSafe === false`, complete all async/fallback/telemetry hooks accurately, and never drop response writes or `onRequestEnd` settlement
