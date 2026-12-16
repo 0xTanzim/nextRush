@@ -169,7 +169,7 @@ describe('compileApp with a compiled-route router double', () => {
   }
 
   it('compiles routes with global stages, matcher, and bodyless executor selection', async () => {
-    const { SKIP_ON_BODYLESS } = await import('../application-pipeline');
+    const { SKIP_ON_BODYLESS } = await import('@nextrush/types');
     const trace: string[] = [];
     const skipMw = Object.assign(
       (_ctx: Context, next: () => Promise<void>) => {

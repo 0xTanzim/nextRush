@@ -20,7 +20,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { SKIP_ON_BODYLESS } from '../application-pipeline';
+import { SKIP_ON_BODYLESS } from '@nextrush/types';
 import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
 import { compose, composePipeline } from '@nextrush/types/executor';

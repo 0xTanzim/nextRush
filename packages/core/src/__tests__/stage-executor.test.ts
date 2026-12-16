@@ -11,7 +11,7 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { SKIP_ON_BODYLESS } from '../application-pipeline';
+import { SKIP_ON_BODYLESS } from '@nextrush/types';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 import {
   classifyStageKind,

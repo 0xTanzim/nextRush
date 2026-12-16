@@ -1,8 +1,10 @@
 import {
   MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
+  ROUTER_DIRECT_DISPATCH,
   ROUTE_PATH_RESTORE_KEY,
   RouteCaps,
+  SKIP_ON_BODYLESS,
   StageKind,
   methodToId,
   type CompiledApp,
@@ -22,12 +24,7 @@ import {
   type MountGuardSpec,
   type MountOwnershipAssignment,
 } from '../application-boot';
-import {
-  compileApplicationCallback,
-  handleApplicationError,
-  SKIP_ON_BODYLESS,
-  type ApplicationPipelineState,
-} from '../application-pipeline';
+import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
   buildCompiledDispatchPlan,
@@ -41,6 +38,7 @@ import {
   classifyStageKind,
   compileSlotWithPrefix,
   compileStageExecutor,
+  composePipeline,
   rejectSyncError,
   resetRouteMiss404,
 } from '@nextrush/types/executor';
@@ -161,6 +159,55 @@ function resolveRoutePreStages(
   }
   for (const s of model.rootPreStages) cumulative.push(s);
   return cumulative;
+}
+
+function isDirectRouterMiddleware(mw: Middleware | undefined): mw is (ctx: Context) => Promise<void> {
+  return (
+    mw !== undefined &&
+    (mw as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
+  );
+}
+
+function compileUnbakedFallback(
+  stack: readonly Middleware[],
+  root: Middleware | undefined,
+  warnDoubleResponse: boolean
+): (ctx: Context) => Promise<void> {
+  const compileStack = (middlewares: readonly Middleware[]): ((ctx: Context) => Promise<void>) => {
+    if (root !== undefined && middlewares.length === 1 && middlewares[0] === root && isDirectRouterMiddleware(root)) {
+      return (ctx: Context): Promise<void> => {
+        try {
+          const res = root(ctx) as Promise<void> | undefined;
+          if (res === undefined || res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+          return res;
+        } catch (err: unknown) {
+          return rejectSyncError(err);
+        }
+      };
+    }
+    const terminalLast =
+      root !== undefined &&
+      middlewares.length > 0 &&
+      middlewares[middlewares.length - 1] === root &&
+      isDirectRouterMiddleware(root);
+    const fn = composePipeline([...middlewares], warnDoubleResponse, terminalLast);
+    return (ctx: Context): Promise<void> => {
+      try {
+        return fn(ctx);
+      } catch (err: unknown) {
+        return rejectSyncError(err);
+      }
+    };
+  };
+
+  const bodylessStack = stack.filter(
+    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true
+  );
+  const fullRunner = compileStack(stack);
+  if (bodylessStack.length === stack.length) return fullRunner;
+  const bodylessRunner = compileStack(bodylessStack);
+  return (ctx: Context): Promise<void> =>
+    isBodylessMethod(ctx.method) ? bodylessRunner(ctx) : fullRunner(ctx);
 }
 
 export interface CompileAppOptions {
@@ -405,11 +452,10 @@ export function compileApp(
   let execute: (ctx: Context) => Promise<void>;
   let dispatch: (ctx: Context) => Promise<void>;
   if (matcher === null && app.router !== undefined) {
-    const legacyRaw = compileApplicationCallback(
-      app.middlewareStack as Middleware[],
+    const legacyRaw = compileUnbakedFallback(
+      app.middlewareStack,
       app._rootRoutesMiddleware,
-      app,
-      true
+      warnDoubleResponse
     );
     const envelopedLegacy = wrapEnvelope !== undefined ? wrapEnvelope(legacyRaw) : legacyRaw;
     execute = envelopedLegacy;

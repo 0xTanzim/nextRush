@@ -20,7 +20,7 @@ function makeRouterPlugin(onHit: (ctx: Context) => void) {
   };
 }
 
-describe('Wave 3: SKIP_ON_BODYLESS pre-compiled pipeline split', () => {
+describe('bodyless pipeline split skips tagged middleware on bodyless methods', () => {
   it('skips tagged body-parser middleware on GET/HEAD/OPTIONS/TRACE while preserving execution on POST/DELETE', async () => {
     const parserCalls: string[] = [];
     const fakeParser = Object.assign(

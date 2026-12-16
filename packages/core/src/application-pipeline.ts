@@ -1,17 +1,11 @@
 import {
   RESOLVED_PROMISE,
-  ROUTER_DIRECT_DISPATCH,
-  SKIP_ON_BODYLESS,
   type Context,
   type Logger,
-  type Middleware,
   type TelemetryObserver,
 } from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
-import { composePipeline, rejectSyncError } from '@nextrush/types/executor';
-
-export { ROUTER_DIRECT_DISPATCH, SKIP_ON_BODYLESS };
 
 export interface ApplicationPipelineState {
   readonly logger: Logger;
@@ -81,92 +75,3 @@ export function handleApplicationError(
   return finishErrorResponse(state, err, ctx);
 }
 
-function attachErrorHandler(
-  pending: Promise<void>,
-  ctx: Context,
-  state: ApplicationPipelineState
-): Promise<void> {
-  if (state.options.fetch?.onError && state._errorHandler === null) return pending;
-  return pending.then(undefined, (error: unknown) => handleApplicationError(state, error, ctx));
-}
-
-function isDirectRouterMiddleware(mw: Middleware | undefined): mw is (ctx: Context) => Promise<void> {
-  return (
-    mw !== undefined &&
-    (mw as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
-  );
-}
-
-function compileSingleStack(
-  stack: Middleware[],
-  root: Middleware | undefined,
-  warnDoubleResponse: boolean,
-  state: ApplicationPipelineState,
-  runnerManagedOverride?: boolean
-): (ctx: Context) => Promise<void> {
-  const runnerManaged = runnerManagedOverride ?? state._runnerManagedErrors === true;
-  if (root !== undefined && stack.length === 1 && stack[0] === root && isDirectRouterMiddleware(root)) {
-    return (ctx: Context): Promise<void> => {
-      try {
-        const res = root(ctx) as Promise<void> | undefined;
-        if (res === undefined || res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
-        return runnerManaged ? res : attachErrorHandler(res, ctx, state);
-      } catch (err: unknown) {
-        return runnerManaged ? rejectSyncError(err) : handleApplicationError(state, err, ctx);
-      }
-    };
-  }
-
-  const terminalLast =
-    root !== undefined &&
-    stack.length > 0 &&
-    stack[stack.length - 1] === root &&
-    isDirectRouterMiddleware(root);
-
-  const fn = composePipeline(stack, warnDoubleResponse, terminalLast);
-  return (ctx: Context): Promise<void> => {
-    try {
-      const res = fn(ctx);
-      return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
-    } catch (err: unknown) {
-      return runnerManaged ? rejectSyncError(err) : handleApplicationError(state, err, ctx);
-    }
-  };
-}
-
-export function compileApplicationCallback(
-  middlewareStack: Middleware[],
-  rootRoutesMiddleware: Middleware | undefined,
-  state: ApplicationPipelineState,
-  runnerManagedOverride?: boolean
-): (ctx: Context) => Promise<void> {
-  const warnDoubleResponse = !state.isProduction;
-  const bodylessStack = middlewareStack.filter(
-    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true
-  );
-
-  const fullRunner = compileSingleStack(
-    middlewareStack,
-    rootRoutesMiddleware,
-    warnDoubleResponse,
-    state,
-    runnerManagedOverride
-  );
-  if (bodylessStack.length === middlewareStack.length) {
-    return fullRunner;
-  }
-
-  const bodylessRunner = compileSingleStack(
-    bodylessStack,
-    rootRoutesMiddleware,
-    warnDoubleResponse,
-    state,
-    runnerManagedOverride
-  );
-  return (ctx: Context): Promise<void> => {
-    const m = ctx.method;
-    return m === 'GET' || m === 'HEAD' || m === 'OPTIONS' || m === 'TRACE'
-      ? bodylessRunner(ctx)
-      : fullRunner(ctx);
-  };
-}
