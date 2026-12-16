@@ -12,7 +12,6 @@ import {
   getRecordDisposerKind,
   isTokenPotentiallyDisposable,
   makeContainerArgResolver,
-  wrapResolutionChain,
   wrapTransientDisposable,
   type RawResolverFn,
   type ResolutionChains,
@@ -348,8 +347,6 @@ export function compileRoutePlanForGraph(
       if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
         rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
-      rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
-
       if (token === hoisted0) {
         makeHoisted0 = rawFactory;
         localResolvers.set(token, REG0_RESOLVER);
@@ -502,8 +499,6 @@ export function compileRoutePlanForGraph(
     if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
       rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
     }
-    rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
-
     if (localSlot !== undefined) {
       const guardReentrancy =
         delayedTargets.has(token) || deps.some((d) => isDelayedToken(d.token));

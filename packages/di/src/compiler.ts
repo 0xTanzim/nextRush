@@ -205,6 +205,18 @@ export function compileContainerGraph(
   const graph = analyzeDependencyGraph(records, options.strictScopes);
   const { topoOrder, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
 
+  let hasGraphContainerToken = false;
+  for (const deps of depsByToken.values()) {
+    for (const d of deps) {
+      const target = isDelayedToken(d.token) ? unwrapDelayedToken(d.token) : d.token;
+      if (target === CONTAINER) {
+        hasGraphContainerToken = true;
+        break;
+      }
+    }
+    if (hasGraphContainerToken) break;
+  }
+
   const slotIds = new Map<Token, number>();
   const fullDisposableSlotIds: number[] = [];
   const fullDisposableKinds: ('onRequestEnd' | 'asyncDispose' | 'dispose' | 'dynamic')[] = [];
@@ -343,7 +355,9 @@ export function compileContainerGraph(
       }
     }
 
-    rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
+    if (hasGraphContainerToken) {
+      rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
+    }
 
     if (scopeKind === 'singleton') {
       resolvingSingletonChain.push(token);
@@ -377,16 +391,6 @@ export function compileContainerGraph(
     }
   }
 
-  let hasGraphContainerToken = false;
-  for (const deps of depsByToken.values()) {
-    for (const d of deps) {
-      if (d.token === CONTAINER) {
-        hasGraphContainerToken = true;
-        break;
-      }
-    }
-    if (hasGraphContainerToken) break;
-  }
   const trackFullWeakDisposal = delayedTargets.size > 0 || hasGraphContainerToken;
 
   const plannerCtx = {

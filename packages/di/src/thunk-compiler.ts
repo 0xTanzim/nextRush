@@ -40,15 +40,19 @@ export type ArgBinding =
   | { readonly kind: 'fn'; readonly fn: RawResolverFn };
 
 const EMPTY_DISPOSED_SLOTS: unknown[] = [];
-const STANDALONE_SLOTS: unknown[] = [];
 const ACTIVE_SCOPED_VIEWS = new WeakMap<unknown[], ScopedContainerView>();
 
 export class ResolutionChains {
   private readonly _fallback: Token[] = [];
   private readonly _bySlots = new WeakMap<unknown[], Token[]>();
+  private readonly _standaloneSlots = new WeakSet<unknown[]>();
+
+  markStandalone(slots: unknown[]): void {
+    this._standaloneSlots.add(slots);
+  }
 
   chainFor(slots: unknown): Token[] {
-    if (!Array.isArray(slots) || slots === STANDALONE_SLOTS) return this._fallback;
+    if (!Array.isArray(slots) || this._standaloneSlots.has(slots)) return this._fallback;
     let chain = this._bySlots.get(slots);
     if (!chain) {
       chain = [];
@@ -596,11 +600,13 @@ function resolveContainerArg(
       chains,
     );
   }
+  const standaloneSlots: unknown[] = [];
+  chains.markStandalone(standaloneSlots);
   return new ScopedContainerView(
     baseContainer,
     compiledSingletons,
     rawResolvers,
-    STANDALONE_SLOTS,
+    standaloneSlots,
     chains,
   );
 }

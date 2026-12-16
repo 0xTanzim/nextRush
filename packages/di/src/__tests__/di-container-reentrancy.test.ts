@@ -1,7 +1,14 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { CONTAINER, CircularDependencyError, createContainer, type Container } from '../index.js';
+import {
+  CONTAINER,
+  CircularDependencyError,
+  createContainer,
+  type CompiledRoutePlan,
+  type Container,
+} from '../index.js';
+import { ResolutionChains } from '../thunk-compiler.js';
 
 const captureCycleError = (fn: () => unknown): CircularDependencyError => {
   try {
@@ -397,4 +404,82 @@ describe('@nextrush/di — request-scope isolation for the compiled guard', () =
       assert.equal(testCase.calls(), 2);
     });
   }
+});
+
+
+describe('@nextrush/di — resolution chain isolation and lazy tracking', () => {
+  it('isolates disposal slots between standalone CONTAINER views', () => {
+    const c = createContainer();
+    const views: Container[] = [];
+    c.register(
+      'standalone',
+      {
+        useFactory: (ctr: Container) => {
+          views.push(ctr);
+          return { view: views.length };
+        },
+        inject: [CONTAINER],
+      },
+      { scope: 'transient' }
+    );
+    const compiled = c.compile();
+    const resolveStandalone = compiled.getResolver('standalone');
+    resolveStandalone();
+    resolveStandalone();
+    const slotsOf = (view: Container): unknown[] =>
+      (view as unknown as { _slots: unknown[] })._slots;
+    assert.notEqual(slotsOf(views[0]!), slotsOf(views[1]!));
+  });
+
+  it('does not allocate per-request resolution chains without CONTAINER usage', () => {
+    const original = ResolutionChains.prototype.chainFor;
+    let calls = 0;
+    ResolutionChains.prototype.chainFor = function (slots: unknown) {
+      calls++;
+      return original.call(this, slots);
+    };
+    try {
+      const c = createContainer();
+      c.register('svc', { useFactory: () => ({ ok: true }) }, { scope: 'request' });
+      const compiled = c.compile();
+      const scopeA = compiled.createRequestScope();
+      const scopeB = compiled.createRequestScope();
+      compiled.resolveInRequest('svc', scopeA);
+      compiled.resolveInRequest('svc', scopeB);
+      assert.equal(calls, 0);
+    } finally {
+      ResolutionChains.prototype.chainFor = original;
+    }
+  });
+
+  it('allows independent nested zero-slot tree route resolutions without a false cycle', () => {
+    const c = createContainer();
+    let nested: unknown;
+    let serviceCalls = 0;
+    let rootCalls = 0;
+    let plan!: CompiledRoutePlan;
+    class Shared {
+      readonly id = ++serviceCalls;
+    }
+    class Root {
+      static readonly inject = ['shared'] as const;
+      readonly shared: unknown;
+      constructor(shared: unknown) {
+        if (rootCalls++ === 0) {
+          nested = plan.getResolver('root')();
+        }
+        this.shared = shared;
+      }
+    }
+    c.register('shared', { useClass: Shared }, { scope: 'request' });
+    c.register('root', { useClass: Root }, { scope: 'request' });
+    const compiled = c.compile();
+    plan = compiled.compileRoutePlan(['root']);
+    assert.equal(plan.mode, 'tree');
+    assert.equal(plan.slotCount, 0);
+    const outer = plan.getResolver('root')();
+    assert.ok(outer);
+    assert.ok(nested);
+    assert.equal(serviceCalls, 2);
+  });
 });
