@@ -4,14 +4,43 @@ description: How @Module groups a feature's controllers and providers, enforces 
 keywords: [class, concepts, modules, nextrush, runtime]
 ---
 
+<DocHero eyebrow="Flat list, no boundary">
+
 A small class-based app registers a flat list of controllers, and each controller's services register themselves through `@Service`. That works until the app grows a "users" feature and a "billing" feature side by side — each with its own controllers, its own services, and its own sub-features it depends on. Nothing today says "this is the users feature and here is everything it owns"; the boundary lives only in which files happen to sit in the same folder.
+
+<div className="not-prose mt-5 flex flex-wrap items-center gap-2">
+  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--status-info)_35%,transparent)] bg-[color-mix(in_srgb,var(--status-info)_14%,var(--color-fd-card))] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--status-info-text)]" style={{ animationDelay: '0ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" />"users" feature</span>
+  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+    <span aria-hidden className="px-0.5 text-sm font-semibold text-[var(--text-secondary)]">side by side</span>
+    <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)] bg-[var(--brand-wash)] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--brand-link)]" style={{ animationDelay: '140ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--brand-solid)]" />"billing" feature</span>
+  </span>
+</div>
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why a flat controller list stops expressing a feature's boundary as an app grows
-- **Understand** how `@Module` groups controllers and providers, and how `imports` and `exports` enforce encapsulation
-- **Recognize** what `registerModule` and `registerModuleAsync` do — walk the graph, enforce visibility, compile the DI container, and mount routes
-- **Choose** between standard modules, `@Module({ global: true })`, and `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`)
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why a flat controller list stops expressing a feature's boundary as an app grows</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how `@Module` groups controllers and providers, and how `imports` and `exports` enforce encapsulation</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** what `registerModule` and `registerModuleAsync` do — walk the graph, enforce visibility, compile the DI container, and mount routes</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** between standard modules, `@Module({ global: true })`, and `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`)</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -53,23 +82,68 @@ registerControllers(app, [UserController, BillingController]); // users and bill
 serve(app, { port: 8080 });
 ```
 
-`UserController` and `BillingController` sit in the same array with no marker that they belong to different features. Add a third feature that depends on "users" — say, "orders" needs `UserService` — and there's no declared relationship to read; you'd only discover it by tracing imports across files.
+<Callout type="warn" title="No declared relationship">
+  `UserController` and `BillingController` sit in the same array with no marker that they belong to different features. Add a third feature that depends on "users" — say, "orders" needs `UserService` — and there's no declared relationship to read; you'd only discover it by tracing imports across files.
+</Callout>
 
 ## Why this matters
 
-A feature boundary that exists only in folder layout is invisible to the framework and erodes as a team grows. "Which controllers belong to billing?" and "does orders depend on users?" become questions answered by reading source, not by reading a declaration. That cost is small in a demo app and compounds precisely where it matters most — a codebase with enough features that composing them by hand is itself becoming the risk.
+<Callout type="info" title="Invisible to the framework">
+  A feature boundary that exists only in folder layout is invisible to the framework and erodes as a team grows. "Which controllers belong to billing?" and "does orders depend on users?" become questions answered by reading source, not by reading a declaration.
+
+  That cost is small in a demo app and compounds precisely where it matters most — a codebase with enough features that composing them by hand is itself becoming the risk.
+</Callout>
 
 ## The solution
 
-NextRush's `@Module` decorator groups a feature's `controllers` and `providers` behind one class, and its `imports` and `exports` fields compose and encapsulate other `@Module` classes into a graph. A single call to `registerModule(app, RootModule)` (or `await registerModuleAsync(app, RootModule.forRootAsync(...))`) walks that graph, registers every module's providers, compiles the DI container with boot-time module visibility enforcement, and mounts every controller's routes onto the app.
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Group</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">NextRush's `@Module` decorator groups a feature's `controllers` and `providers` behind one class.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Compose and encapsulate</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">its `imports` and `exports` fields compose and encapsulate other `@Module` classes into a graph.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)] sm:col-span-2" style={{ animationDelay: '280ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Register, walk, compile, mount</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">A single call to `registerModule(app, RootModule)` (or `await registerModuleAsync(app, RootModule.forRootAsync(...))`):</p>
+    <ol className="mt-3 grid list-none gap-2 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>1</span>
+        <span>**Walk the graph**</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>2</span>
+        <span>**Register every module's providers**</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>3</span>
+        <span>**Compile the DI container with boot-time module visibility enforcement**</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>4</span>
+        <span>**Mount every controller's routes onto the app**</span>
+      </li>
+    </ol>
+  </div>
+</div>
 
 ## Core idea
 
-Think of a module as an **encapsulated compartment** with an explicit public surface. `@Module` says "these controllers and providers belong together, these providers are `exports` (public API), and these `imports` are the dependencies this module can see." At boot time, `container.compile({ modules })` verifies every injection edge: if a service in Module A tries to inject an unexported provider from Module B, boot fails immediately with `ModuleVisibilityError` — with zero per-request overhead.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="leading-relaxed text-[var(--text-primary)]">Think of a module as an **encapsulated compartment** with an explicit public surface.</p>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">`@Module` says "these controllers and providers belong together, these providers are `exports` (public API), and these `imports` are the dependencies this module can see."</p>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">At boot time, `container.compile({ modules })` verifies every injection edge: if a service in Module A tries to inject an unexported provider from Module B, boot fails immediately with `ModuleVisibilityError` — with zero per-request overhead.</p>
+</div>
 
 ## Mental model
 
-<Mermaid
+<ModulesExplorer label="Walk the registration stages" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: AppModule imports UserModule and BillingModule; each module's providers register into the shared DI container."
   chart="
 flowchart TD
   AppModule((AppModule))
@@ -92,10 +166,11 @@ flowchart TD
   AppModule --> BillingModule
   UserSvc --> Container
   BillingSvc --> Container
-"
-/>
+"/>
 
-Read the arrows from `AppModule` into `UserModule` and `BillingModule` as `imports` — `AppModule` composes both without owning their internals. Providers inside each module are private to that module unless listed in `exports` (or the module is marked `global: true`), and `container.compile()` enforces those boundaries at boot.
+<div className="not-prose mt-4 border-l-2 border-[var(--brand-link)] pl-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <p>Read the arrows from `AppModule` into `UserModule` and `BillingModule` as `imports` — `AppModule` composes both without owning their internals. Providers inside each module are private to that module unless listed in `exports` (or the module is marked `global: true`), and `container.compile()` enforces those boundaries at boot.</p>
+</div>
 
 ## Quick example
 
@@ -133,7 +208,9 @@ registerModule(app, AppModule, { prefix: '/api' });
 serve(app, { port: 8080 });
 ```
 
-`AppModule` declares no controllers or providers of its own — it composes `UserModule` through `imports`. One `registerModule` call registers `UserService` into the container and wires `UserController`'s route, exactly as `registerControllers` would have with an explicit `controllers` array.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">`AppModule` declares no controllers or providers of its own — it composes `UserModule` through `imports`. One `registerModule` call registers `UserService` into the container and wires `UserController`'s route, exactly as `registerControllers` would have with an explicit `controllers` array.</p>
+</div>
 
 ## How it works
 
@@ -185,13 +262,28 @@ serve(app, { port: 8080 });
 
 **Explanation** — a few rules from the module registrar produce that behavior:
 
-- **The import graph is walked once per module, and collisions fail loudly.** `registerModule` visits `imports` depth-first, deduplicating repeated module references (diamond imports) and guarding against import cycles. If two distinct `@Module` classes share the same class name in the graph, boot throws `ModuleCollisionError` (`CLASS_MODULE_COLLISION`).
-- **Providers register with the flat provider shape.** Bare classes use their `@Service` scope (or `singleton` if undecorated); token bindings use the flat `{ provide, useClass | useValue | useFactory, inject?, scope?, multi? }` shape.
-- **Module visibility is enforced at boot.** `container.compile({ modules })` checks every dependency edge against `imports`, `exports`, and `@Module({ global: true })`. If a consumer in one module tries to inject a non-exported or non-imported provider from another module, boot throws `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`).
-- **Dynamic modules & async boot.** A module can expose static `forRoot()`, `forRootAsync()`, or `forFeature()` methods returning a `DynamicModule` (`{ module, imports?, controllers?, providers?, exports?, global? }`) or `Promise<DynamicModule>`. Use `await registerModuleAsync(app, AppModule)` when the module tree contains async dynamic modules.
-- **A class missing `@Module` fails loudly.** If the root or anything in `imports` lacks `@Module` metadata (and is not a `DynamicModule`), `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`).
+<GuideAccordion icon="list" iconColor="blue" title="Import graph walk + loud collisions" defaultOpen>
+  `registerModule` visits `imports` depth-first, deduplicating repeated module references (diamond imports) and guarding against import cycles. If two distinct `@Module` classes share the same class name in the graph, boot throws `ModuleCollisionError` (`CLASS_MODULE_COLLISION`).
+</GuideAccordion>
 
-The exact metadata shape, `DynamicModule`, and `registerModuleAsync` signatures live in the [`@nextrush/class` reference](/docs/reference/class/modules) — a concept teaches the model, not every field.
+<GuideAccordion icon="terminal" iconColor="purple" title="Provider registration shape">
+  Bare classes use their `@Service` scope (or `singleton` if undecorated); token bindings use the flat `{ provide, useClass | useValue | useFactory, inject?, scope?, multi? }` shape.
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="green" title="Boot-time visibility enforcement">
+  `container.compile({ modules })` checks every dependency edge against `imports`, `exports`, and `@Module({ global: true })`. If a consumer in one module tries to inject a non-exported or non-imported provider from another module, boot throws `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`).
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="amber" title="Dynamic modules & async boot">
+  A module can expose static `forRoot()`, `forRootAsync()`, or `forFeature()` methods returning a `DynamicModule` (`{ module, imports?, controllers?, providers?, exports?, global? }`) or `Promise<DynamicModule>`. Use `await registerModuleAsync(app, AppModule)` when the module tree contains async dynamic modules.
+</GuideAccordion>
+
+<GuideAccordion icon="alert-triangle" iconColor="red" title="Missing @Module fails loudly">
+  If the root or anything in `imports` lacks `@Module` metadata (and is not a `DynamicModule`), `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`).
+</GuideAccordion>
+
+
+<p className="text-sm leading-relaxed text-[var(--text-secondary)]">The exact metadata shape, `DynamicModule`, and `registerModuleAsync` signatures live in the [`@nextrush/class` reference](/docs/reference/class/modules) — a concept teaches the model, not every field.</p>
 
 <Callout type="info" title="Boot-time encapsulation with zero request overhead">
   `@Module({ exports: [...] })` is strictly enforced at boot by `container.compile({ modules })`.
@@ -203,15 +295,29 @@ The exact metadata shape, `DynamicModule`, and `registerModuleAsync` signatures 
 
 Reach for a module when a feature is big enough that its composition is worth declaring:
 
-- **Grouping a feature's own controllers and services** — one `@Module` per feature keeps its pieces named together instead of scattered across a flat `controllers: [...]` array.
-- **Composing sub-features into a larger app** — `imports` lets `AppModule` say "the app is users plus billing plus orders" without listing every controller those features own.
-- **Reusing the same feature across apps** — a self-contained module (its own controllers, its own providers) can be imported wherever the feature is needed, since `registerModule` walks whatever graph it's given.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Grouping a feature's own controllers and services** — one `@Module` per feature keeps its pieces named together instead of scattered across a flat `controllers: [...]` array.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Composing sub-features into a larger app** — `imports` lets `AppModule` say "the app is users plus billing plus orders" without listing every controller those features own.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Reusing the same feature across apps** — a self-contained module (its own controllers, its own providers) can be imported wherever the feature is needed, since `registerModule` walks whatever graph it's given.</span>
+    </li>
+  </ul>
+</div>
+
 
 A single-controller app, or one where every controller already shares one flat namespace, gains little from a module — see the [decision guide](#decision-guide).
 
 ## Configuration
 
-`registerModule` takes `RegisterOptions` and returns a `RegisteredApplication` (with `.inspect()`, `.init()`, `.shutdown()`):
+**registerModule** takes **RegisterOptions** and returns **RegisteredApplication** (with **.inspect()**, **.init()**, **.shutdown()**):
 
 ```ts title="registration-options.ts"
 import { Module, registerModule } from 'nextrush/class';
@@ -233,20 +339,50 @@ const report = reg.inspect();
 serve(app, { port: 8080 });
 ```
 
-You can inspect the compiled module graph, visibility, and per-route allocation plans at any time via `reg.inspect()` or `nextrush inspect` — see the [Introspection reference](/docs/reference/class/inspect). The full option table lives in the [Modules reference](/docs/reference/class/modules).
+<Callout type="info" title="Inspect the compiled module graph">
+  You can inspect the compiled module graph, visibility, and per-route allocation plans at any time via `reg.inspect()` or `nextrush inspect` — see the [Introspection reference](/docs/reference/class/inspect). The full option table lives in the [Modules reference](/docs/reference/class/modules).
+</Callout>
 
 ## Performance
 
-- **Complexity** — the import graph is walked once, at `registerModule` time, not per request. Graph size is the number of distinct modules reachable through `imports`, and the walk is linear in that count plus the number of import edges.
-- **Memory** — provider instances follow the same scope rules as [dependency injection](/docs/concepts/dependency-injection) — a singleton provider registered by a module is built once and shared, regardless of which module registered it.
-- **Scaling** — module composition is a startup-time cost, not a request-time one; once `registerModule` resolves, request handling goes through the same route table `registerControllers` would have built directly. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="w-full">the import graph is walked once, at `registerModule` time, not per request. Graph size is the number of distinct modules reachable through `imports`, and the walk is linear in that count plus the number of import edges.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="w-full">provider instances follow the same scope rules as [dependency injection](/docs/concepts/dependency-injection) — a singleton provider registered by a module is built once and shared, regardless of which module registered it.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="w-full">module composition is a startup-time cost, not a request-time one; once `registerModule` resolves, request handling goes through the same route table `registerControllers` would have built directly. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.</span>
+</p>
+</div>
+
 
 ## Security
 
 Modules enforce **compile-time encapsulation** between features, which protects internal services from accidental cross-feature coupling:
 
-- **Accidental internal provider access.** *Threat:* a team writes an internal service (a credential store, an admin-only client) into a module without listing it in `exports`, and another module tries to inject it. *Why:* `container.compile({ modules })` enforces `exports` and `imports` at boot. *Safe default:* keep internal services out of `exports`; only export the public facade. *Result:* any unauthorized cross-module injection fails at boot with `ModuleVisibilityError` before a single request is served.
-- **Module name collisions.** *Threat:* two different `@Module` classes in the graph share the same class name, making visibility rules ambiguous. *Why:* visibility nodes are keyed by module name. *Safe default:* give every `@Module` class a distinct name; `registerModule` throws `ModuleCollisionError` immediately if a collision occurs.
+<GuideAccordion icon="shield" iconColor="red" title="Accidental internal provider access" defaultOpen>
+  <p><strong>Threat:</strong> a team writes an internal service (a credential store, an admin-only client) into a module without listing it in `exports`, and another module tries to inject it.</p>
+
+  <p><strong>Why:</strong> `container.compile({ modules })` enforces `exports` and `imports` at boot.</p>
+
+  <p><strong>Safe default:</strong> keep internal services out of `exports`; only export the public facade.</p>
+
+  <p><strong>Result:</strong> any unauthorized cross-module injection fails at boot with `ModuleVisibilityError` before a single request is served.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Module name collisions">
+  <p><strong>Threat:</strong> two different `@Module` classes in the graph share the same class name, making visibility rules ambiguous.</p>
+
+  <p><strong>Why:</strong> visibility nodes are keyed by module name.</p>
+
+  <p><strong>Safe default:</strong> give every `@Module` class a distinct name; `registerModule` throws `ModuleCollisionError` immediately if a collision occurs.</p>
+</GuideAccordion>
+
 
 <Callout type="info">
   Remember that module encapsulation is a *boot-time architecture boundary*, not HTTP request
@@ -255,36 +391,133 @@ Modules enforce **compile-time encapsulation** between features, which protects 
 
 ## Trade-offs
 
-**Why boot-time encapsulation with zero runtime containers** — checking module visibility during `container.compile()` gives strict `exports`/`imports` boundaries without creating per-module child containers or adding per-request lookup overhead.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A feature's controllers and providers are named together. `exports` and `imports` form a real encapsulation boundary checked at boot (`ModuleVisibilityError`).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`global: true` avoids boilerplate for shared infrastructure. `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) supports parameterized and async configuration.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Diamond imports and import cycles are handled automatically.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Modules require explicit `exports` and `imports` wiring (mitigated by `global: true` for cross-cutting modules).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Dynamic resolution via `container.resolve()` inside a request bypasses static module graph checks unless wired through DI constructors or factory `inject` arrays.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A flat `registerControllers(app, [...])` call is simpler and loses nothing for a small app with no feature boundaries.</p>
+</div>
+  <div className="flex flex-col gap-3 rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] p-5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
+    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why boot-time encapsulation</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Checking module visibility during <code>container.compile()</code> gives strict <code>exports</code>/<code>imports</code> boundaries without creating per-module child containers or adding per-request lookup overhead.</p>
+  </div>
+</div>
 
-- **Benefits** — a feature's controllers and providers are named together; `exports` and `imports` form a real encapsulation boundary checked at boot (`ModuleVisibilityError`); `global: true` avoids boilerplate for shared infrastructure; `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) supports parameterized and async configuration; diamond imports and import cycles are handled automatically.
-- **Costs** — modules require explicit `exports` and `imports` wiring (mitigated by `global: true` for cross-cutting modules); dynamic resolution via `container.resolve()` inside a request bypasses static module graph checks unless wired through DI constructors or factory `inject` arrays.
-- **Alternatives** — a flat `registerControllers(app, [...])` call is simpler and loses nothing for a small app with no feature boundaries.
 
 ## Decision guide
 
-**Choose a module when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose a module when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>A feature has enough controllers and providers that naming them together, in one declaration, is worth the indirection</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You're composing an app from sub-features (`AppModule` importing `UserModule`, `BillingModule`, …) rather than listing every controller flat</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You want diamond-import and import-cycle handling done for you instead of by convention</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ A feature has enough controllers and providers that naming them together, in one declaration, is worth the indirection
-- ✓ You're composing an app from sub-features (`AppModule` importing `UserModule`, `BillingModule`, …) rather than listing every controller flat
-- ✓ You want diamond-import and import-cycle handling done for you instead of by convention
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Avoid a module when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The app has one or two controllers with no real feature boundary — a flat `registerControllers(app, [Ctrl])` call is simpler.</span>
+      </li>
+  </ul>
+</div>
 
-- **Avoid a module when:**
-  - ✗ The app has one or two controllers with no real feature boundary — a flat `registerControllers(app, [Ctrl])` call is simpler.
 
 ## Common mistakes
 
-- **Forgetting to export a provider before importing its module.** *Why it happens:* you add `UserModule` to `BillingModule`'s `imports`, but forget `exports: [UserService]` on `UserModule`. *Correct approach:* list every public provider in `exports` (or mark shared infrastructure `@Module({ global: true })`). *If ignored:* boot throws `ModuleVisibilityError` naming both modules and the exact missing export.
-- **Forgetting `@Module` on a class listed in `imports`.** *Why it happens:* a plain class looks like it should compose the same way a module does. *Correct approach:* every entry in `imports` (and the root passed to `registerModule`) must carry `@Module` metadata or be a `DynamicModule`. *If ignored:* `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`) before routes are mounted.
-- **Using `registerModule` with an async `DynamicModule`.** *Why it happens:* `forRootAsync()` returns a `Promise<DynamicModule>`. *Correct approach:* call `await registerModuleAsync(app, AppModule)` whenever any module in the tree is async.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Forgetting to export a provider before importing its module"
+    symptom="Boot throws ModuleVisibilityError naming both modules and the exact missing export."
+    cause="You add UserModule to BillingModule's imports, but forget exports: [UserService] on UserModule."
+    fix="List every public provider in exports (or mark shared infrastructure @Module({ global: true }))."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting @Module on a class listed in imports"
+    symptom="registerModule throws ClassError (CLASS_MISSING_MODULE_METADATA) before routes are mounted."
+    cause="A plain class looks like it should compose the same way a module does."
+    fix="Every entry in imports (and the root passed to registerModule) must carry @Module metadata or be a DynamicModule."
+  />
+  <Mistake
+    severity="warn"
+    title="Using registerModule with an async DynamicModule"
+    symptom="registerModule receives a Promise instead of a module, and the async module's routes never mount."
+    cause="forRootAsync() returns a Promise<DynamicModule>."
+    fix="Call await registerModuleAsync(app, AppModule) whenever any module in the tree is async."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- `@Module` groups a feature's `controllers` and `providers` under one declaration; `imports` and `exports` enforce encapsulation at boot (`ModuleVisibilityError`).
-- `registerModule(app, RootModule)` and `await registerModuleAsync(app, RootModule)` walk the graph, compile the DI container, and mount routes with zero runtime encapsulation overhead.
-- `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) and `@Module({ global: true })` handle parameterized, async, and cross-cutting modules.
-- Diamond imports register once; import cycles are guarded; duplicate module names throw `ModuleCollisionError`.
-- Inspect the compiled module graph, visibility, and allocation plans with `reg.inspect()` or `nextrush inspect`.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`@Module` groups a feature's `controllers` and `providers` under one declaration; `imports` and `exports` enforce encapsulation at boot (`ModuleVisibilityError`).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`registerModule(app, RootModule)` and `await registerModuleAsync(app, RootModule)` walk the graph, compile the DI container, and mount routes with zero runtime encapsulation overhead.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) and `@Module({ global: true })` handle parameterized, async, and cross-cutting modules.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Diamond imports register once; import cycles are guarded; duplicate module names throw `ModuleCollisionError`.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Inspect the compiled module graph, visibility, and allocation plans with `reg.inspect()` or `nextrush inspect`.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

@@ -4,14 +4,35 @@ description: How NextRush turns a thrown typed error into a safe, consistent HTT
 keywords: [concepts, core, errors, framework, nextrush]
 ---
 
+<DocHero eyebrow="Throw, don't build">
+
 A handler can fail in a dozen ways: a record is missing, a token is invalid, a database call times out. Node gives you `throw` and nothing else — so every handler grows its own `try/catch`, its own status code, and its own JSON shape. The day one of them forgets, a raw stack trace goes out to the client with a `500`, and every other handler answers failures in a slightly different shape.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why an ad-hoc `try/catch` in every handler produces inconsistent, leaky error responses
-- **Understand** how throwing a typed `HttpError` lets the framework turn a failure into a correct HTTP response
-- **Recognize** the difference between exposed (4xx) and non-exposed (5xx) output, and why production never leaks internals
-- **Choose** between throwing an error class, `ctx.throw()`, and a custom error handler
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why an ad-hoc `try/catch` in every handler produces inconsistent, leaky error responses</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how throwing a typed `HttpError` lets the framework turn a failure into a correct HTTP response</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the difference between exposed (4xx) and non-exposed (5xx) output, and why production never leaks internals</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** between throwing an error class, `ctx.throw()`, and a custom error handler</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -41,19 +62,59 @@ users.get('/:id', async (ctx) => {
 declare function findUser(id: string): Promise<unknown>;
 ```
 
+<Callout type="warn" title="Drift, then leak">
+
 This works for one handler and drifts across a hundred. Each one picks its own status, its own key names (`error` here, `message` there), and its own idea of what is safe to send back. The `catch` that stringifies `err` ships internal detail — a file path, a query, a stack — straight to the caller.
+
+</Callout>
 
 ## Why this matters
 
+<Callout type="info" title="Fixed once, at the framework boundary">
+
 Error paths run on every failure, and failures happen in production far more than in a test. A response shape that drifts per handler is a contract clients cannot rely on; a single forgotten `catch` is a stack trace handed to an attacker. Because this cost is paid on the unhappy path — the path least exercised in development — it stays invisible until the day it matters most. Fixing it once, at the framework boundary, means every handler answers failures the same safe way without writing a line of error-plumbing.
+
+</Callout>
 
 ## The solution
 
-NextRush treats an error as a value you **throw**, not a response you build. You throw a typed error — `throw new NotFoundError()` — and the framework catches it at the edge of the middleware pipeline, reads its status code, and serializes one consistent, safe JSON body. A handler declares *what went wrong*; the framework owns *turning that into an HTTP response*.
+NextRush treats an error as a value you **throw**, not a response you build.
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Throw a typed error</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">You throw a typed error — `throw new NotFoundError()`.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Caught at the pipeline edge</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">the framework catches it at the edge of the middleware pipeline, reads its status code.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">One safe JSON body</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">serializes one consistent, safe JSON body.</p>
+  </div>
+</div>
+
+A handler declares *what went wrong*; the framework owns *turning that into an HTTP response*.
 
 ## Core idea
 
 Throwing is the control flow. An `HttpError` carries everything the response needs — a `status`, a machine-readable `code`, and an `expose` flag that decides whether its message is safe to send — so the handler's only job is to throw the right one. The framework's pipeline wraps every handler in a single `try/catch`; you never write that `catch` yourself.
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-mono text-sm font-bold text-[var(--text-primary)]">status</p>
+    <p className="mt-1 text-sm text-[var(--text-secondary)]">The HTTP status code — fixed by the class (404, 400, …).</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-mono text-sm font-bold text-[var(--text-primary)]">code</p>
+    <p className="mt-1 text-sm text-[var(--text-secondary)]">Machine-readable, e.g. <code>NOT_FOUND</code>.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_7%,var(--color-fd-card))] px-4 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_30%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-mono text-sm font-bold text-[var(--text-primary)]">expose</p>
+    <p className="mt-1 text-sm text-[var(--text-secondary)]">Decides whether its message is safe to send to the client.</p>
+  </div>
+</div>
 
 ## Mental model
 
@@ -126,12 +187,20 @@ function c(ctx: Context, user: unknown) {
 }
 ```
 
+<ThrowWaysExplorer label="The same throw, three ways" />
+
 **Observation** — all three produce an identical `404` response. `ctx.throw(404)` constructs and throws an `HttpError` under the hood, and `ctx.assert` throws the same when its condition is falsy.
 
 **Explanation** — two mechanisms back that behavior:
 
-- **A typed hierarchy carries the response data.** Every error extends `HttpError`, which extends the base `NextRushError`. The class fixes the `status` and `code` (`NotFoundError` → `404`/`NOT_FOUND`), and each error serializes itself through its own `toJSON()`. That method is the single source of truth for the body — a subclass that adds fields (a validation error's `issues`, a rate-limit's `retryAfter`) overrides it without the framework needing to know.
-- **The pipeline catches at one boundary.** The framework runs your middleware and handler inside one `try/catch`. A thrown `HttpError` (or any error) is caught there and passed to the default error handler, which sets `ctx.status` from the error and writes `error.toJSON()`. A plain, untyped `throw` becomes a safe coded `500`.
+<GuideAccordion icon="list" iconColor="blue" title="A typed hierarchy carries the response data" defaultOpen>
+  Every error extends `HttpError`, which extends the base `NextRushError`. The class fixes the `status` and `code` (`NotFoundError` → `404`/`NOT_FOUND`), and each error serializes itself through its own `toJSON()`. That method is the single source of truth for the body — a subclass that adds fields (a validation error's `issues`, a rate-limit's `retryAfter`) overrides it without the framework needing to know.
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="amber" title="The pipeline catches at one boundary">
+  The framework runs your middleware and handler inside one `try/catch`. A thrown `HttpError` (or any error) is caught there and passed to the default error handler, which sets `ctx.status` from the error and writes `error.toJSON()`. A plain, untyped `throw` becomes a safe coded `500`.
+</GuideAccordion>
+
 
 <Mermaid
   chart="
@@ -214,24 +283,78 @@ app.use(
 declare const myLogger: { error(msg: string, err: Error): void };
 ```
 
-- **`includeStack`** decides whether the error's stack trace is added to the response body. Gate it on the environment so a stack appears while you develop and never in production.
-- **`validationErrorStatus`** lets you remap default 400 `ValidationError` instances to 422 (or any custom 4xx status) application-wide for specs that mandate Unprocessable Entity for schema failures.
-- **`logger`** replaces the default console logging — the hook to route errors into your own observability stack.
-- **`transform`** lets you rewrite the response body when your API needs a shape other than the default. The full option list is in the Reference; this page covers only what changing each one *means*.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">includeStack</span>
+  <span className="block w-full">Decides whether the error's stack trace is added to the response body. Gate it on the environment so a stack appears while you develop and never in production.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">validationErrorStatus</span>
+  <span className="block w-full">Lets you remap default 400 `ValidationError` instances to 422 (or any custom 4xx status) application-wide for specs that mandate Unprocessable Entity for schema failures.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">logger</span>
+  <span className="block w-full">Replaces the default console logging — the hook to route errors into your own observability stack.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">transform</span>
+  <span className="block w-full">Lets you rewrite the response body when your API needs a shape other than the default. The full option list is in the Reference; this page covers only what changing each one *means*.</span>
+</p>
+</div>
+
 
 ## Performance
 
-- **Complexity** — throwing and catching is constant-time; the pipeline's single `try/catch` adds no per-hop cost on the success path, and serialization is one `toJSON()` call on failure.
-- **Memory** — a `4xx` client error that is exposed skips V8 stack-trace capture, because those are expected control-flow signals rather than bugs; `5xx` errors keep their stack for diagnosis. That keeps the common rejection path cheap.
-- **Scaling** — error cost is per-failure, not per-request, so it never enters the throughput budget of healthy traffic. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) if you need numbers on your own hardware.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="block w-full">throwing and catching is constant-time; the pipeline's single `try/catch` adds no per-hop cost on the success path, and serialization is one `toJSON()` call on failure.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="block w-full">a `4xx` client error that is exposed skips V8 stack-trace capture, because those are expected control-flow signals rather than bugs; `5xx` errors keep their stack for diagnosis. That keeps the common rejection path cheap.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="block w-full">error cost is per-failure, not per-request, so it never enters the throughput budget of healthy traffic. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) if you need numbers on your own hardware.</span>
+</p>
+</div>
+
 
 ## Security
 
 The error path is where internal detail most easily escapes, so its defaults are built to keep server internals server-side.
 
-- **Leaking internals in the body.** *Threat:* a raw error message or stack trace reveals file paths, queries, and code structure. *Why:* stringifying an unknown error sends whatever it holds. *Safe default:* the framework only exposes the message of an error whose `expose` flag is true — `4xx` by default — and replaces every `5xx` body with a generic `Internal Server Error`. *Avoid:* hand-writing a `catch` that returns `String(err)` to the client.
-- **Stack traces in production.** *Threat:* a stack trace in the response is a map of your codebase. *Why:* `includeStack` adds it to the body. *Safe default:* the built-in handler never includes a stack; only opt in through `errorHandler({ includeStack })`, gated on a non-production environment. *Avoid:* enabling `includeStack` unconditionally.
-- **Trusting a thrown message as safe.** *Threat:* a message built from user input can reflect an injection payload back. *Why:* the message is sent verbatim when the error is exposed. *Safe default:* keep thrown messages descriptive but generic. *Avoid:* interpolating raw request data into a `4xx` message you expose.
+<GuideAccordion icon="shield" iconColor="red" title="Leaking internals in the body" defaultOpen>
+  <p><strong>Threat:</strong> a raw error message or stack trace reveals file paths, queries, and code structure.</p>
+
+  <p><strong>Why:</strong> stringifying an unknown error sends whatever it holds.</p>
+
+  <p><strong>Safe default:</strong> the framework only exposes the message of an error whose `expose` flag is true — `4xx` by default — and replaces every `5xx` body with a generic `Internal Server Error`.</p>
+
+  <p><strong>Avoid:</strong> hand-writing a `catch` that returns `String(err)` to the client.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Stack traces in production">
+  <p><strong>Threat:</strong> a stack trace in the response is a map of your codebase.</p>
+
+  <p><strong>Why:</strong> `includeStack` adds it to the body.</p>
+
+  <p><strong>Safe default:</strong> the built-in handler never includes a stack; only opt in through `errorHandler({ includeStack })`, gated on a non-production environment.</p>
+
+  <p><strong>Avoid:</strong> enabling `includeStack` unconditionally.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Trusting a thrown message as safe">
+  <p><strong>Threat:</strong> a message built from user input can reflect an injection payload back.</p>
+
+  <p><strong>Why:</strong> the message is sent verbatim when the error is exposed.</p>
+
+  <p><strong>Safe default:</strong> keep thrown messages descriptive but generic.</p>
+
+  <p><strong>Avoid:</strong> interpolating raw request data into a `4xx` message you expose.</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
 An error with `expose: false` (every `5xx` by default) never sends its real message to the client — the body is a generic `Internal Server Error`. Read the true cause from your server logs, not the HTTP response.
@@ -241,42 +364,158 @@ An error with `expose: false` (every `5xx` by default) never sends its real mess
 
 **Why typed errors over per-handler `try/catch`** — it optimizes for one consistent, safe response contract across every handler, with no error-plumbing in application code.
 
-- **Benefits** — one response shape framework-wide; a leak-safe default (`5xx` messages hidden, no stack in the body); status and code carried by the type, not repeated at every call site; failures converge on one handler you can observe or replace.
-- **Costs** — you learn a small hierarchy of error classes, and control flow now includes `throw` as a normal signal rather than only an exception.
-- **Alternatives** — returning an error value and letting each handler format it (the hand-rolled model) keeps everything explicit but reintroduces the drift and leak risk this design removes; for class-based apps, an [exception filter](/docs/concepts/exception-filters) maps a thrown error to a response with finer, per-controller control.
-- **Why NextRush chose this** — the same application code runs across Node, Bun, Deno, and edge runtimes, and a single catch-and-serialize boundary is what makes error behavior identical everywhere while keeping handlers free of response boilerplate.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>One response shape framework-wide.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>A leak-safe default (`5xx` messages hidden, no stack in the body).</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Status and code carried by the type, not repeated at every call site.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Failures converge on one handler you can observe or replace.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">You learn a small hierarchy of error classes, and control flow now includes `throw` as a normal signal rather than only an exception.</p>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>Returning an error value and letting each handler format it (the hand-rolled model) keeps everything explicit but reintroduces the drift and leak risk this design removes.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>For class-based apps, an [exception filter](/docs/concepts/exception-filters) maps a thrown error to a response with finer, per-controller control.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The same application code runs across Node, Bun, Deno, and edge runtimes, and a single catch-and-serialize boundary is what makes error behavior identical everywhere while keeping handlers free of response boilerplate.</p>
+  </div>
+</div>
+
 
 ## Decision guide
 
-**Throw a typed error class when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Throw a typed error class when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You are in a handler or middleware and the request cannot proceed — this is the default and the right choice for essentially all failure paths</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You want the status, code, and safe response shape decided by the error type</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ You are in a handler or middleware and the request cannot proceed — this is the default and the right choice for essentially all failure paths
-- ✓ You want the status, code, and safe response shape decided by the error type
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Use ctx.throw() / ctx.assert() when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>You prefer a terse guard clause and don't need a specific error subclass — both throw an `HttpError` for you</span>
+      </li>
+  </ul>
+</div>
 
-**Use `ctx.throw()` / `ctx.assert()` when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Reach for a custom handler or exception filter when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Your API needs a response shape other than the default, or per-controller error mapping</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>Avoid rebuilding the default behavior by hand — you would trade the safe default for maintenance you don't need</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ You prefer a terse guard clause and don't need a specific error subclass — both throw an `HttpError` for you
-
-**Reach for a custom handler or exception filter when:**
-
-- ✓ Your API needs a response shape other than the default, or per-controller error mapping
-- ✗ Avoid rebuilding the default behavior by hand — you would trade the safe default for maintenance you don't need
 
 ## Common mistakes
 
-- **Catching an error and returning `String(err)`.** *Why it happens:* it looks like helpful detail. *Correct approach:* throw a typed error and let the framework serialize it. *If ignored:* internal messages and stack traces reach the client.
-- **Sending a response *and* throwing.** *Why it happens:* a handler calls `ctx.json()` and then throws in a later branch. *Correct approach:* either respond or throw, never both, on one path. *If ignored:* the error handler tries to write to an already-committed response and the second write is dropped.
-- **Throwing a plain `Error` for an expected client failure.** *Why it happens:* `throw new Error('bad id')` is habit. *Correct approach:* throw `BadRequestError` so the client gets `400`, not `500`. *If ignored:* an expected `4xx` is reported as a server fault and its message is hidden.
-- **Enabling `includeStack` in production.** *Why it happens:* it was left on from development. *Correct approach:* gate it on `NODE_ENV`. *If ignored:* every error response leaks a stack trace.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Catching an error and returning String(err)"
+    symptom="Internal messages and stack traces reach the client."
+    cause="It looks like helpful detail."
+    fix="Throw a typed error and let the framework serialize it."
+  />
+  <Mistake
+    severity="warn"
+    title="Sending a response and throwing"
+    symptom="The error handler tries to write to an already-committed response and the second write is dropped."
+    cause="A handler calls ctx.json() and then throws in a later branch."
+    fix="Either respond or throw, never both, on one path."
+  />
+  <Mistake
+    severity="warn"
+    title="Throwing a plain Error for an expected client failure"
+    symptom="An expected 4xx is reported as a server fault and its message is hidden."
+    cause="throw new Error('bad id') is habit."
+    fix="Throw BadRequestError so the client gets 400, not 500."
+  />
+  <Mistake
+    severity="error"
+    title="Enabling includeStack in production"
+    symptom="Every error response leaks a stack trace."
+    cause="It was left on from development."
+    fix="Gate it on NODE_ENV."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- A handler signals failure by throwing a typed error; the framework catches it and writes the response.
-- Every error extends `HttpError` → `NextRushError`, carrying `status`, `code`, and an `expose` flag; each serializes through its own `toJSON()`.
-- `ctx.throw(status, message?)` and `ctx.assert(condition, status, message?)` are shorthands that throw an `HttpError`.
-- Exposed errors (`4xx` by default) send their message; non-exposed errors (`5xx`) send a generic body — production never leaks internals.
-- The built-in handler is safe with zero configuration; `errorHandler()` options (`includeStack`, `logger`, `transform`) reshape it.
-- A plain, untyped `throw` becomes a safe coded `500` — never a leaked stack.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A handler signals failure by throwing a typed error; the framework catches it and writes the response.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Every error extends `HttpError` → `NextRushError`, carrying `status`, `code`, and an `expose` flag; each serializes through its own `toJSON()`.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`ctx.throw(status, message?)` and `ctx.assert(condition, status, message?)` are shorthands that throw an `HttpError`.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Exposed errors (`4xx` by default) send their message; non-exposed errors (`5xx`) send a generic body — production never leaks internals.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The built-in handler is safe with zero configuration; `errorHandler()` options (`includeStack`, `logger`, `transform`) reshape it.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A plain, untyped `throw` becomes a safe coded `500` — never a leaked stack.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

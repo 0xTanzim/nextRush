@@ -4,19 +4,46 @@ description: How middleware, registrars, Extensions, and adapters compose into o
 keywords: [architecture, capability, composition, nextrush]
 ---
 
+<DocHero eyebrow="No Plugin interface — four idioms">
+
 NextRush has no `Plugin` interface and no `app.plugin()`. Capability is added through four
 distinct idioms, each solving a different composition problem, and each verified against real
 source rather than a single unifying abstraction that would blur the differences between them:
 **middleware**, **registrar**, **Extension**, and **adapter**.
 
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Middleware</DocHeroPill>
+  <DocHeroPill>Registrar</DocHeroPill>
+  <DocHeroPill>Extension</DocHeroPill>
+  <DocHeroPill>Adapter</DocHeroPill>
+</div>
+
+</DocHero>
+
 ## The four idioms
 
-| Idiom | Frequency | Registration | Runs | Example |
-| --- | --- | --- | --- | --- |
-| Middleware | ~99% | `app.use(mw)` | Per request, in registration order | `cors()`, `helmet()`, `json()` |
-| Registrar | ~0.9% | Called directly, once | At call time (synchronous or one `await`) | `registerControllers()`, `createWebSocketExtension()`'s caller |
-| Extension | ~0.1% | `app.extend(ext)` | `setup()` once at `app.ready()`; `destroy()` once at `app.close()` | `createWebSocketExtension()`, `events()` |
-| Adapter | One per runtime | `serve(app)` / `createHandler(app)` / `createFetchHandler(app)` | Owns (or hands back) the actual request/response cycle | `@nextrush/adapter-node`, `-bun`, `-deno`, `-edge` |
+<div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-2">
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Middleware</p>
+    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~99%</p>
+    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>app.use(mw)</code>. Runs per request, in registration order. Examples: <code>cors()</code>, <code>helmet()</code>, <code>json()</code>.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Registrar</p>
+    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~0.9%</p>
+    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: called directly, once. Runs at call time (synchronous or one <code>await</code>). Example: <code>registerControllers(app, […])</code>.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Extension</p>
+    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): ~0.1%</p>
+    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>app.extend(ext)</code>. Runs <code>setup()</code> once at <code>app.ready()</code>; <code>destroy()</code> once at <code>app.close()</code>. Examples: <code>createWebSocketExtension()</code>, <code>events()</code>.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Adapter</p>
+    <p className="mt-1 text-xs text-[var(--text-secondary)]">Typical share (illustrative): one per runtime</p>
+    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Registration: <code>serve(app)</code>, <code>createHandler(app)</code>, <code>createFetchHandler(app)</code>, <code>createServerlessAdapter(app)</code>, or <code>handle(app)</code> (Next.js). Owns (or hands back) the actual request/response cycle. Examples: <code>@nextrush/adapter-node</code>, <code>-bun</code>, <code>-deno</code>, <code>-edge</code>, <code>-serverless</code>, <code>-nextjs</code>.</p>
+  </div>
+</div>
 
 Reach for middleware first — it covers nearly everything: logging, parsing, security headers,
 static files, streaming, template rendering. Only fall back to a registrar or an Extension when
@@ -28,29 +55,35 @@ source rather than restating the taxonomy in the abstract.
 
 Each idiom answers a different structural question a single `Plugin` interface would conflate:
 
-- **Middleware** answers *"what runs on every request, in what order?"* — a `Middleware` is
-  `(ctx, next) => Promise<void>` (or the modern `ctx.next()` form); composing two middlewares is
-  composing two functions. No lifecycle, no state beyond `ctx`.
-- **Registrar** answers *"what needs to run once, at startup, to wire something up?"* — a plain
-  function, not a class implementing an interface. `registerControllers(app, options)`
-  (`packages/class/src/registrar/registrar.ts`) is the canonical example: it walks a discovery
-  source, builds routes on `app.router`, and returns — no `setup`/`destroy` pair, because
-  controller registration has no ongoing lifecycle to manage after routes exist.
-- **Extension** answers *"what needs to exist for the app's whole lifetime, boot asynchronously,
-  and clean up on shutdown?"* — the one idiom with a real lifecycle contract
-  (see [Contracts](/docs/architecture/contracts)).
-- **Adapter** answers *"how does a Web-standard-shaped `Application` become a real running
-  server (or fetch handler) on this specific runtime?"* — the one idiom that touches the actual
-  network layer, and the one place runtime identity is allowed to matter at all.
+<div className="not-prose my-5 grid items-start gap-3 sm:grid-cols-2">
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <h3 className="text-base font-semibold text-[var(--text-primary)]">Middleware</h3>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what runs on every request, in what order?"</em> — a <code>Middleware</code> is <code>(ctx, next) =&gt; Promise&lt;void&gt;</code> (or the modern <code>ctx.next()</code> form); composing two middlewares is composing two functions. No lifecycle, no state beyond <code>ctx</code>.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <h3 className="text-base font-semibold text-[var(--text-primary)]">Registrar</h3>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what needs to run once, at startup, to wire something up?"</em> — a plain function, not a class implementing an interface. <code>registerControllers(app, controllers, options)</code> (<code>packages/class/src/module-bootstrap.ts</code>) is the canonical example: it registers each controller's routes on <code>app.router</code> and returns — no <code>setup</code>/<code>destroy</code> pair, because controller registration has no ongoing lifecycle to manage after routes exist.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <h3 className="text-base font-semibold text-[var(--text-primary)]">Extension</h3>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"what needs to exist for the app's whole lifetime, boot asynchronously, and clean up on shutdown?"</em> — the one idiom with a real lifecycle contract (see <a href="/docs/architecture/contracts">Contracts</a>).</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <h3 className="text-base font-semibold text-[var(--text-primary)]">Adapter</h3>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Answers <em>"how does a Web-standard-shaped <code>Application</code> become a real running server (or fetch handler) on this specific runtime?"</em> — the one idiom that touches the actual network layer, and the one place runtime identity is allowed to matter at all.</p>
+  </div>
+</div>
 
-Collapsing these into one `Plugin.setup()` would force every middleware author to write a
-lifecycle object for something that's actually a plain function, and would force every registrar
-to accept a `destroy()` it will never use.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold text-[var(--text-primary)]">Collapsing these into one <code>Plugin.setup()</code> would force every middleware author to write a lifecycle object for something that's actually a plain function, and would force every registrar to accept a <code>destroy()</code> it will never use.</p>
+</div>
 
 ## A concrete example: `@nextrush/websocket` uses two idioms in one package
 
 `packages/extensions/websocket/src/index.ts` demonstrates why "idiom" is a per-registration
 choice, not a per-package one. `createWebSocketExtension()` returns a real `Extension`:
+
+Consumer-side excerpt — imports adapted from `packages/extensions/websocket/src/index.ts`:
 
 ```typescript
 import type { Extension, ExtensionContext } from '@nextrush/types';
@@ -74,9 +107,11 @@ export function createWebSocketExtension(
 
 Registered with `app.extend(createWebSocketExtension())` — because a `WebSocketServer` is
 exactly the case an Extension exists for: it must outlive any single request, needs to attach
-itself to the app as `app.wss`, and must close its sockets on shutdown. The same package's
-middleware for upgrading individual connections is ordinary per-request middleware, registered
-with `app.use()`. One package, two idioms, because it has two different composition problems.
+itself to the app as `app.wss`, and must close its sockets on shutdown.
+
+The same package's middleware for upgrading individual connections is ordinary per-request
+middleware, registered with `app.use()`. One package, two idioms, because it has two different
+composition problems.
 
 ## How the four idioms compose into one request path
 
@@ -91,7 +126,7 @@ sequenceDiagram
 
     Boot->>Boot: app.use(mw) — queued in call order
     Boot->>Ext: app.extend(extension) — queued, NOT booted yet
-    Boot->>Boot: registerControllers(app, opts) — runs NOW, builds routes on app.router
+    Boot->>Boot: registerControllers(app, controllers, opts) — runs NOW, builds routes on app.router
     Adapter->>Ready: await app.ready()
     Ready->>Ext: run every setup(ctx) in registration order
     Ext->>Ready: ctx.decorate(name, value)
@@ -103,12 +138,15 @@ sequenceDiagram
     MW-->>Adapter: response
 ```
 
+Sequence diagram — you can pan the diagram on narrow screens, where its labels may be too small to read; the three numbered guarantees below restate this ordering in text.
+
 Three ordering guarantees fall out of this, all verified against `Application` in
-`packages/core/src/application.ts`:
+`packages/core/src/application.ts`, whose `ready()` delegates boot to `runApplicationBoot` in
+`packages/core/src/application-boot.ts`:
 
 1. **Registrars run synchronously at call time** — before `ready()` exists at all, from the
    registrar's caller's point of view. `registerControllers()` has already built every route on
-   `app.router` by the time `await registerControllers(...)` returns.
+   app.router once `registerControllers(…)` returns; it is synchronous, so there is no await.
 2. **Extensions boot at `ready()`, not at `extend()`.** `app.extend(x)` only queues; `x.setup()`
    runs later, in registration order, when `ready()` is awaited — which every adapter's
    `serve()`/`listen()` does for you before it starts accepting connections.

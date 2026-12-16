@@ -4,14 +4,35 @@ description: How NextRush wraps a controller method with code that runs before a
 keywords: [class, concepts, interceptors, nextrush, runtime]
 ---
 
+<DocHero eyebrow="Around the handler">
+
 Some behavior has to run *around* a handler, not only before it: start a timer, then read it once the response is ready; wrap every result in a consistent envelope; return a cached value without running the handler at all. A [guard](/docs/concepts/guards) answers one yes/no question before the handler and then steps aside; [middleware](/docs/concepts/middleware) wraps the whole request but never sees a controller method's typed return value. Behavior that runs on both sides of one handler — and can reshape what it returned — needs a different tool.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why some cross-cutting behavior has to run both before *and* after a handler
-- **Understand** how an interceptor wraps a controller method and can transform its return value
-- **Recognize** the onion order — class interceptors outside, method interceptors inside
-- **Choose** an interceptor over a guard or middleware, and know when the reverse is true
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why some cross-cutting behavior has to run both before *and* after a handler</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how an interceptor wraps a controller method and can transform its return value</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the onion order — class interceptors outside, method interceptors inside</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** an interceptor over a guard or middleware, and know when the reverse is true</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -42,23 +63,53 @@ class ApiController {
 }
 ```
 
+<Callout type="warn">
 Each method repeats the same before-and-after scaffolding. Change the envelope shape and you edit every handler; add a new route and it starts life without the timing until someone remembers to paste it in.
+</Callout>
 
 ## Why this matters
 
+<Callout type="info">
 Response shaping, timing, and caching are not features of one route — they are behavior a whole controller surface is expected to share. Copied into each handler, the wrapping is code you read past to find the one line that matters, and a route that forgets it is inconsistent in a way no type checker will catch. The behavior wants to live once, in a declared layer, not scattered across every method that happens to need it.
+</Callout>
 
 ## The solution
 
-NextRush lets you attach an **interceptor** to a controller or a route with `@UseInterceptor`. An interceptor is a class whose `intercept(ctx, next)` method wraps the handler: code before `next()` runs on the way in, `next()` invokes the handler (or the next interceptor), and code after `next()` runs on the way out — with access to whatever the handler returned. Whatever `intercept()` returns becomes the result, so an interceptor can pass a value through unchanged or reshape it. Interceptors are resolved from the DI container, so one can inject a logger, a metrics client, or a cache exactly as a controller can.
+NextRush lets you attach an **interceptor** to a controller or a route with `@UseInterceptor`.
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Wrap with `intercept(ctx, next)`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">An interceptor is a class whose `intercept(ctx, next)` method wraps the handler.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Before → `next()` → after, with the value</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">code before `next()` runs on the way in, `next()` invokes the handler (or the next interceptor), and code after `next()` runs on the way out — with access to whatever the handler returned.</p>
+  </div>
+  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+    <p className="font-semibold text-[var(--text-primary)]">Return decides the result</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Whatever `intercept()` returns becomes the result, so an interceptor can pass a value through unchanged or reshape it.</p>
+  </div>
+</div>
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Interceptors are resolved from the DI container, so one can inject a logger, a metrics client, or a cache exactly as a controller can.</p>
+</div>
 
 ## Core idea
 
-Think of an interceptor as a **layer wrapped around the handler**, not a step before it. The request passes *inward* through each interceptor to reach the handler, and the result passes *outward* back through the same interceptors. Each layer gets two moments: one before it calls `next()`, and one after `next()` resolves — and on the way out it can transform the value before handing it up. This is "around" behavior, which is exactly what a [guard](/docs/concepts/guards) (before-only, yes/no) and [middleware](/docs/concepts/middleware) (whole request, untyped) cannot express over a single controller method's return value.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="font-semibold leading-relaxed text-[var(--text-primary)]">Think of an interceptor as a **layer wrapped around the handler**, not a step before it.</p>
+  <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">The request passes *inward* through each interceptor to reach the handler, and the result passes *outward* back through the same interceptors. Each layer gets two moments: one before it calls `next()`, and one after `next()` resolves — and on the way out it can transform the value before handing it up. This is "around" behavior, which is exactly what a [guard](/docs/concepts/guards) (before-only, yes/no) and [middleware](/docs/concepts/middleware) (whole request, untyped) cannot express over a single controller method's return value.</p>
+</div>
 
 ## Mental model
 
-<Mermaid
+<InterceptorExplorer label="Walk the layers" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: the full sequence, all stages."
   chart="
 sequenceDiagram
     actor Client
@@ -83,8 +134,7 @@ sequenceDiagram
     Note over Class: after next() — e.g. set X-Response-Time
     Class-->>Client: final result → response
     deactivate Class
-"
-/>
+"/>
 
 Don't read this as a straight line: each interceptor runs code on the way *in* (before `next()`) and again on the way *out* (after it resolves), and the value returned on the way out is what the layer above — and finally response handling — actually sees.
 
@@ -167,10 +217,22 @@ class ReportController {
 
 **Explanation** — a few rules from the interceptor runner govern that behavior:
 
-- **One contract.** An interceptor is a class implementing `Interceptor` — a single `intercept(ctx, next)` method. `next()` returns a `Promise` of the downstream result (the next interceptor, or at the innermost layer the controller method); return its value to pass through, or return something else to transform it.
-- **Resolved from the DI container.** `@UseInterceptor` takes interceptor *classes*, and the runner resolves each from the same container your controllers and [services](/docs/concepts/dependency-injection) use — so an interceptor's constructor can declare injected collaborators like a logger or cache.
-- **Onion order is fixed.** Class interceptors are always outermost and method interceptors always innermost, regardless of decorator order on the method. The runner folds the list from the inside out, so the first (class) interceptor ends up as the outer layer that runs first and returns last.
-- **The outermost return value is the response.** Whatever the outer interceptor returns is what response handling serializes — the controller method's original return value only survives if every layer passes it through.
+<GuideAccordion icon="terminal" iconColor="blue" title="One contract: intercept(ctx, next)" defaultOpen>
+  An interceptor is a class implementing `Interceptor` — a single `intercept(ctx, next)` method. `next()` returns a `Promise` of the downstream result (the next interceptor, or at the innermost layer the controller method); return its value to pass through, or return something else to transform it.
+</GuideAccordion>
+
+<GuideAccordion icon="list-checks" iconColor="purple" title="Resolved from the DI container">
+  `@UseInterceptor` takes interceptor *classes*, and the runner resolves each from the same container your controllers and [services](/docs/concepts/dependency-injection) use — so an interceptor's constructor can declare injected collaborators like a logger or cache.
+</GuideAccordion>
+
+<GuideAccordion icon="list" iconColor="amber" title="Onion order is fixed">
+  Class interceptors are always outermost and method interceptors always innermost, regardless of decorator order on the method. The runner folds the list from the inside out, so the first (class) interceptor ends up as the outer layer that runs first and returns last.
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="green" title="The outermost return value is the response">
+  Whatever the outer interceptor returns is what response handling serializes — the controller method's original return value only survives if every layer passes it through.
+</GuideAccordion>
+
 
 The exact fold and per-request resolution live in the [`@nextrush/class` reference](/docs/reference/class/decorators) — a concept teaches the model, not every signature.
 
@@ -178,9 +240,23 @@ The exact fold and per-request resolution live in the [`@nextrush/class` referen
 
 Interceptors fit behavior that has to see and shape a handler's result:
 
-- **Response shaping** — wrap every controller result in a consistent `{ data, meta }` envelope in one declared place.
-- **Timing and metrics** — record how long a handler took and emit it as a header or to a metrics client, using the before/after split.
-- **Result caching** — check a cache before `next()` and return the hit without running the handler, or store `next()`'s value on the way out.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Response shaping** — wrap every controller result in a consistent `{ data, meta }` envelope in one declared place.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Timing and metrics** — record how long a handler took and emit it as a header or to a metrics client, using the before/after split.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Result caching** — check a cache before `next()` and return the hit without running the handler, or store `next()`'s value on the way out.</span>
+    </li>
+  </ul>
+</div>
+
 
 Each needs the value the handler produced, or both sides of its execution. Access decisions belong in a [guard](/docs/concepts/guards); behavior that must run on every request regardless of controller belongs in [middleware](/docs/concepts/middleware).
 
@@ -222,17 +298,56 @@ To parameterize an interceptor — a cache TTL, an envelope key — inject the c
 
 ## Performance
 
-- **Complexity** — the interceptor list for a route is resolved once, when the route handler is built, and captured in a closure; it is not re-read from metadata per request. A request then runs the layers in sequence, so a route's interceptor cost is the *sum* of its layers, not the max.
-- **Memory** — a route with no `@UseInterceptor` pays nothing: the runner is invoked only when at least one interceptor applies, and otherwise the method is called directly. A singleton interceptor (`@Service()` default) resolves to one shared instance; a `transient` one is rebuilt per request.
-- **Scaling** — because each layer wraps the next, an interceptor that does async work on the way in and out adds that latency to every wrapped request. Keep the hot-path layers cheap, and order a short-circuiting layer (like a cache) close enough to the handler that a hit skips the work below it. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span>the interceptor list for a route is resolved once, when the route handler is built, and captured in a closure; it is not re-read from metadata per request. A request then runs the layers in sequence, so a route's interceptor cost is the *sum* of its layers, not the max.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span>a route with no `@UseInterceptor` pays nothing: the runner is invoked only when at least one interceptor applies, and otherwise the method is called directly. A singleton interceptor (`@Service()` default) resolves to one shared instance; a `transient` one is rebuilt per request.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span>because each layer wraps the next, an interceptor that does async work on the way in and out adds that latency to every wrapped request. Keep the hot-path layers cheap, and order a short-circuiting layer (like a cache) close enough to the handler that a hit skips the work below it. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.</span>
+</p>
+</div>
+
 
 ## Security
 
 An interceptor sees and can reshape the handler's return value, so what it exposes and what it swallows both matter.
 
-- **Leaked fields on the way out.** *Threat:* an envelope or serialization interceptor returns the handler's object verbatim, exposing fields the handler never meant to send. *Why:* the interceptor operates on the raw return value, not a view of it. *Safe default:* shape an allow-list of fields when wrapping a result. *Avoid:* spreading an entity straight into the response envelope.
-- **Swallowed errors.** *Threat:* an interceptor wraps `next()` in a broad `try/catch` and returns a fallback, hiding a failure — including one a guard or the handler raised deliberately. *Why:* a caught error never reaches the [exception filters](/docs/concepts/exception-filters) that wrap the interceptor chain. *Safe default:* catch only the errors you can meaningfully recover and rethrow the rest. *Avoid:* a catch-all that turns every failure into a `200`.
-- **Untrusted request input.** *Threat:* an interceptor reads `ctx` values (headers, query) to build a cache key or branch, trusting client-supplied data. *Why:* `ctx` carries unvalidated input verbatim. *Safe default:* validate anything from `ctx` before using it. *Avoid:* keying a cache on a raw header an attacker controls.
+<GuideAccordion icon="shield" iconColor="red" title="Leaked fields on the way out" defaultOpen>
+  <p><strong>Threat:</strong> an envelope or serialization interceptor returns the handler's object verbatim, exposing fields the handler never meant to send.</p>
+
+  <p><strong>Why:</strong> the interceptor operates on the raw return value, not a view of it.</p>
+
+  <p><strong>Safe default:</strong> shape an allow-list of fields when wrapping a result.</p>
+
+  <p><strong>Avoid:</strong> spreading an entity straight into the response envelope.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Swallowed errors">
+  <p><strong>Threat:</strong> an interceptor wraps `next()` in a broad `try/catch` and returns a fallback, hiding a failure — including one a guard or the handler raised deliberately.</p>
+
+  <p><strong>Why:</strong> a caught error never reaches the [exception filters](/docs/concepts/exception-filters) that wrap the interceptor chain.</p>
+
+  <p><strong>Safe default:</strong> catch only the errors you can meaningfully recover and rethrow the rest.</p>
+
+  <p><strong>Avoid:</strong> a catch-all that turns every failure into a `200`.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Untrusted request input">
+  <p><strong>Threat:</strong> an interceptor reads `ctx` values (headers, query) to build a cache key or branch, trusting client-supplied data.</p>
+
+  <p><strong>Why:</strong> `ctx` carries unvalidated input verbatim.</p>
+
+  <p><strong>Safe default:</strong> validate anything from `ctx` before using it.</p>
+
+  <p><strong>Avoid:</strong> keying a cache on a raw header an attacker controls.</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
 An interceptor that catches every error and returns a fallback silently swallows failures the
@@ -244,40 +359,164 @@ rejection. Catch narrowly and rethrow what you cannot recover.
 
 **Why an around-the-handler layer** — it isolates behavior that needs both sides of a handler's execution, and access to its typed return value, into a declared, reusable, injectable unit.
 
-- **Benefits** — cross-cutting shaping (envelopes, timing, caching) declared once and reused across a controller; the layer sees the handler's actual return value, which middleware operating on raw `ctx` cannot as directly; the onion order is deterministic; interceptors are DI-resolved and unit-testable in isolation.
-- **Costs** — interceptors apply only to class-based controller routes, not functional routes; the model is Promise-based, so it wraps a single result rather than a stream; an interceptor that forgets to `return` replaces the result with `undefined`; interceptors run inside guards and filters, so they cannot gate access.
-- **Alternatives** — a [guard](/docs/concepts/guards) for a yes/no access decision before the handler; [middleware](/docs/concepts/middleware) when the behavior must run on every request or on functional routes; an [exception filter](/docs/concepts/exception-filters) when the job is turning an error into a response.
-- **Why NextRush chose this** — an async/await onion mirrors how middleware already composes, so there is no new stream abstraction to learn, and resolving interceptors from the container keeps them consistent with the rest of the class runtime.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Cross-cutting shaping (envelopes, timing, caching) declared once and reused across a controller.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The layer sees the handler's actual return value, which middleware operating on raw `ctx` cannot as directly.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The onion order is deterministic.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Interceptors are DI-resolved and unit-testable in isolation.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>Interceptors apply only to class-based controller routes, not functional routes.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The model is Promise-based, so it wraps a single result rather than a stream.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>An interceptor that forgets to `return` replaces the result with `undefined`.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>Interceptors run inside guards and filters, so they cannot gate access.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A [guard](/docs/concepts/guards) for a yes/no access decision before the handler. [Middleware](/docs/concepts/middleware) when the behavior must run on every request or on functional routes. An [exception filter](/docs/concepts/exception-filters) when the job is turning an error into a response.</p>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">An async/await onion mirrors how middleware already composes, so there is no new stream abstraction to learn, and resolving interceptors from the container keeps them consistent with the rest of the class runtime.</p>
+  </div>
+</div>
+
 
 ## Decision guide
 
-**Choose an interceptor when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose an interceptor when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Behavior must run before *and* after a controller method and see or transform its return value</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You want response shaping, timing, or caching declared once on a controller or route and reused across its methods</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The behavior benefits from injected services — a logger, a metrics client, a cache</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ Behavior must run before *and* after a controller method and see or transform its return value
-- ✓ You want response shaping, timing, or caching declared once on a controller or route and reused across its methods
-- ✓ The behavior benefits from injected services — a logger, a metrics client, a cache
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Reach for something else when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The decision is yes/no access control — that is a [guard](/docs/concepts/guards), which runs before the interceptor chain even starts</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The behavior must run on *every* request regardless of controller, or on a functional route — register [middleware](/docs/concepts/middleware)</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>You are turning an error into an HTTP response — that is an [exception filter](/docs/concepts/exception-filters)</span>
+      </li>
+  </ul>
+</div>
 
-**Reach for something else when:**
-
-- ✗ The decision is yes/no access control — that is a [guard](/docs/concepts/guards), which runs before the interceptor chain even starts
-- ✗ The behavior must run on *every* request regardless of controller, or on a functional route — register [middleware](/docs/concepts/middleware)
-- ✗ You are turning an error into an HTTP response — that is an [exception filter](/docs/concepts/exception-filters)
 
 ## Common mistakes
 
-- **Forgetting to return `next()`'s value.** *Why it happens:* the interceptor `await`s `next()` but doesn't return anything. *Correct approach:* always `return` from `intercept()` — the passed-through value, or your transformed one. *If ignored:* the handler's real result is replaced with `undefined` and the response is empty.
-- **Expecting interceptors on routes without `@UseInterceptor`.** *Why it happens:* interceptors feel like global middleware. *Correct approach:* attach the interceptor to the specific controller or method. *If ignored:* the behavior silently never runs — there is no global interceptor registration.
-- **Using an interceptor for access control.** *Why it happens:* an interceptor runs before the handler too. *Correct approach:* use a [guard](/docs/concepts/guards) for allow/deny; an interceptor can only shape a result that is already going to be computed. *If ignored:* rejection logic ends up in the wrong layer, running after guards and parameter resolution have already done their work.
-- **Assuming decorator stacking controls the onion order.** *Why it happens:* stacked decorators apply bottom-to-top. *Correct approach:* rely on the fixed rule — class interceptors are always outermost, method interceptors always innermost. *If ignored:* you reason about the wrong nesting and a transform wraps the wrong value.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Forgetting to return next()'s value"
+    symptom="The handler's real result is replaced with undefined and the response is empty."
+    cause="The interceptor awaits next() but doesn't return anything."
+    fix="Always return from intercept() — the passed-through value, or your transformed one."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting interceptors on routes without @UseInterceptor"
+    symptom="The behavior silently never runs — there is no global interceptor registration."
+    cause="Interceptors feel like global middleware."
+    fix="Attach the interceptor to the specific controller or method."
+  />
+  <Mistake
+    severity="error"
+    title="Using an interceptor for access control"
+    symptom="Rejection logic ends up in the wrong layer, running after guards and parameter resolution have already done their work."
+    cause="An interceptor runs before the handler too."
+    fix="Use a guard for allow/deny; an interceptor can only shape a result that is already going to be computed."
+  />
+  <Mistake
+    severity="warn"
+    title="Assuming decorator stacking controls the onion order"
+    symptom="You reason about the wrong nesting and a transform wraps the wrong value."
+    cause="Stacked decorators apply bottom-to-top."
+    fix="Rely on the fixed rule — class interceptors are always outermost, method interceptors always innermost."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- An interceptor wraps a controller method: code runs before `next()` and again after it resolves, around the handler.
-- `@UseInterceptor` takes interceptor *classes* implementing `Interceptor.intercept(ctx, next)`, resolved from the DI container so they can inject services.
-- `next()` runs the downstream layer or the handler; whatever `intercept()` returns becomes the result — return it unchanged to pass through, or return something else to transform.
-- Class interceptors are always outermost and method interceptors always innermost, regardless of decorator order.
-- A route with no `@UseInterceptor` pays zero interceptor cost — the method is called directly.
-- Interceptors shape results; they do not gate access (that is a guard) or run app-wide (that is middleware).
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>An interceptor wraps a controller method: code runs before `next()` and again after it resolves, around the handler.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`@UseInterceptor` takes interceptor *classes* implementing `Interceptor.intercept(ctx, next)`, resolved from the DI container so they can inject services.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`next()` runs the downstream layer or the handler; whatever `intercept()` returns becomes the result — return it unchanged to pass through, or return something else to transform.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Class interceptors are always outermost and method interceptors always innermost, regardless of decorator order.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A route with no `@UseInterceptor` pays zero interceptor cost — the method is called directly.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Interceptors shape results; they do not gate access (that is a guard) or run app-wide (that is middleware).</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

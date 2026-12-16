@@ -11,11 +11,22 @@ aliases: []
 lifecycle: stable
 ---
 
-**Status:** 423 Locked
+<DocHero eyebrow="423 · Locked">
+
+<div className="not-prose flex flex-wrap items-center gap-2.5">
+  <span className="inline-flex items-center rounded-lg bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-3 py-1.5 font-mono text-base font-bold text-[var(--status-warning-text)]">423</span>
+  <span className="font-mono text-base font-bold text-[var(--text-primary)]">LOCKED</span>
+</div>
+
+</DocHero>
+
+[← Error Reference index — client errors](/docs/errors#client-errors-4xx)
 
 ## Fix
 
-Wait for the resource lock to be released, then retry.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <p className="text-[var(--text-primary)]">Wait for the resource lock to be released, then retry.</p>
+</div>
 
 ## Detect in code
 
@@ -27,7 +38,7 @@ console.log(getErrorCatalogEntry('LOCKED')?.fix);
 
 ## Response shape
 
-Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+<Callout type="info">Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.</Callout>
 
 ```json
 {

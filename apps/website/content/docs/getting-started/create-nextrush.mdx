@@ -13,13 +13,13 @@ are all generated.
 
 <div className="not-prose mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
   <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> Generated
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Generated
   </div>
   <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> Running
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Running
   </div>
   <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> Tested
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Tested
   </div>
 </div>
 
@@ -53,9 +53,9 @@ a middleware preset, and a runtime for you.
 A new folder that runs with `pnpm dev` and ships a real unit test — everything wired for you:
 
 <DocStatStrip className="doc-stat-strip--flow">
-  <DocStat label="📁 Project" value="Ready-to-run" hint="package.json, tsconfig, src/, .gitignore" />
-  <DocStat label="⚡ Server" value="Live dev server" hint="Welcome route + /health (or /api/health)" />
-  <DocStat label="✅ Tests" value="Passing" hint="vitest run — at least one real unit test" />
+  <DocStat label="Project" value="Ready-to-run" hint="package.json, tsconfig, src/, .gitignore" />
+  <DocStat label="Server" value="Live dev server" hint="Welcome route + /health (or /api/health)" />
+  <DocStat label="Tests" value="Passing" hint="vitest run — at least one real unit test" />
 </DocStatStrip>
 
 <DocSectionEyebrow>Setup · 3 steps</DocSectionEyebrow>
@@ -221,15 +221,18 @@ Defaults to **yes** — `git init` plus an initial commit. Say no to skip.
 Every prompt has a matching flag. A fully-specified command never pauses:
 
 ```bash
-pnpm create nextrush@latest my-api --style functional --runtime node --middleware api
+pnpm create nextrush@latest my-api \
+  --style functional --runtime node --middleware api
 ```
 
 ```bash
-pnpm create nextrush@latest my-bun-api --style functional --runtime bun --middleware full
+pnpm create nextrush@latest my-bun-api \
+  --style functional --runtime bun --middleware full
 ```
 
 ```bash
-pnpm create nextrush@latest my-deno-api --style class-based --runtime deno --middleware api
+pnpm create nextrush@latest my-deno-api \
+  --style class-based --runtime deno --middleware api
 ```
 
 `-y` / `--yes` accepts every default without specifying each option:
@@ -485,22 +488,28 @@ point.
   </Tab>
 </Tabs>
 
-<details>
-<summary>Generated scripts reference</summary>
+</GuideAccordion>
 
-`package.json` scripts differ by runtime. Every style also includes `"test": "vitest run"`.
+<GuideAccordion
+  icon="list-checks"
+  iconColor="green"
+  title="Generated scripts reference"
+  description="package.json scripts differ by runtime — every style also includes a test script."
+>
 
-| Runtime | `dev` | `build` | `start` | `test` |
-| --- | --- | --- | --- | --- |
-| `node` | `nextrush dev` | `nextrush build` | `node dist/index.js` | `vitest run` |
-| `bun` | `bun nextrush dev` | `bun nextrush build` | `bun dist/index.js` | `vitest run` |
-| `deno` | `deno run … npm:nextrush dev` | `deno run … npm:nextrush build` | `deno run --allow-net --allow-read --allow-env dist/index.js` | `vitest run` |
+| Runtime | `dev` | `build` |
+| --- | --- | --- |
+| `node` | `nextrush dev` | `nextrush build` |
+| `bun` | `bun nextrush dev` | `bun nextrush build` |
+| `deno` | `deno run … npm:nextrush dev` | `deno run … npm:nextrush build` |
+
+Start scripts: `node dist/index.js` (Node), `bun dist/index.js` (Bun), and
+`deno run --allow-net --allow-read --allow-env dist/index.js` (Deno). Every style's `test` script
+is `vitest run`.
 
 Deno's `dev`/`build` scripts route through `nextrush dev` and `nextrush build` (not a raw
 `deno run` on the entry file) so decorator metadata stays consistent with Node and Bun. The
 `--allow-*` flags are Deno's permission model — see [Deno onboarding](/docs/getting-started/runtime/deno).
-
-</details>
 
 </GuideAccordion>
 

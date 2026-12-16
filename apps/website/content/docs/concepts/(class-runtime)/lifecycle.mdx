@@ -4,14 +4,35 @@ description: OnInit, OnShutdown, and OnRequestEnd — duck-typed lifecycle hooks
 keywords: [application, class, concepts, lifecycle, nextrush, runtime]
 ---
 
+<DocHero eyebrow="The two moments outside the request/response cycle">
+
 A service that owns a resource — a database pool, a queue subscription, a background timer — needs to open that resource once, before the app takes its first request, and close it once, when the app shuts down. A constructor is the wrong place for either: constructors run the moment something first resolves the class, which can happen earlier than boot and has no equivalent moment for teardown at all.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why app-scoped setup/teardown and per-request disposal need hooks distinct from a class constructor
-- **Recognize** `OnInit`, `OnShutdown`, and `OnRequestEnd` as duck-typed interfaces, not decorators
-- **Distinguish** app boot/shutdown hooks (`OnInit`/`OnShutdown` bridged to `serve()`) from per-request disposal (`OnRequestEnd`) and async middleware/`@nextrush/cls` setup
-- **Choose** when a service needs a lifecycle hook versus when plain construction or `@nextrush/cls` is enough
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why app-scoped setup/teardown and per-request disposal need hooks distinct from a class constructor</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** `OnInit`, `OnShutdown`, and `OnRequestEnd` as duck-typed interfaces, not decorators</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Distinguish** app boot/shutdown hooks (`OnInit`/`OnShutdown` bridged to `serve()`) from per-request disposal (`OnRequestEnd`) and async middleware/`@nextrush/cls` setup</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** when a service needs a lifecycle hook versus when plain construction or `@nextrush/cls` is enough</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -29,25 +50,52 @@ class Database {
 }
 ```
 
-The pool opens whenever the DI container first resolves `Database` — which could be before other setup finishes, or lazily on the first request if nothing eager forces resolution first. There's no matching moment to close it: a process exit that skips `pool.end()` leaves connections open until the OS reclaims them.
+<Callout type="warn">
+  The pool opens whenever the DI container first resolves `Database` — which could be before other setup finishes, or lazily on the first request if nothing eager forces resolution first. There's no matching moment to close it: a process exit that skips `pool.end()` leaves connections open until the OS reclaims them.
+</Callout>
 
 ## Why this matters
 
-An app that opens a resource with no defined shutdown step works fine in development, where the process rarely lives long enough to expose the leak. In production, every redeploy or restart repeats the same missing teardown, and the failure mode is not a crash — it's a slow accumulation of open connections until the database refuses new ones. Because construction order and shutdown order are two separate problems, solving only one (eager service instantiation) without the other (a guaranteed close step) fixes half the bug.
+<Callout type="info">
+  An app that opens a resource with no defined shutdown step works fine in development, where the process rarely lives long enough to expose the leak. In production, every redeploy or restart repeats the same missing teardown, and the failure mode is not a crash — it's a slow accumulation of open connections until the database refuses new ones. Because construction order and shutdown order are two separate problems, solving only one (eager service instantiation) without the other (a guaranteed close step) fixes half the bug.
+</Callout>
 
 ## The solution
 
-NextRush defines three duck-typed lifecycle interfaces — `OnInit`, `OnShutdown`, and `OnRequestEnd` — that a `@Service`, `@Repository`, or controller class opts into by implementing the matching method (or ES `[Symbol.dispose]` / `[Symbol.asyncDispose]` for request-scoped disposal). There is no decorator: `@nextrush/di` detects hooks via `isOnInit`, `isOnShutdown`, and `hasPrototypeOnRequestEnd`. When `compiled.hasLifecycleHooks` is true, `registerControllers()` and `registerModule()` bridge `compiled.init()` and `compiled.shutdown(options)` onto `app.extend()` (or `app.onClose`), so `serve(app)` automatically runs `onInit` at boot and `compiled.shutdown({ timeout })` on graceful shutdown.
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Three duck-typed hooks</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">NextRush defines three duck-typed lifecycle interfaces — `OnInit`, `OnShutdown`, and `OnRequestEnd` — that a `@Service`, `@Repository`, or controller class opts into by implementing the matching method (or ES `[Symbol.dispose]` / `[Symbol.asyncDispose]` for request-scoped disposal).</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Detected, not decorated</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">There is no decorator: `@nextrush/di` detects hooks via `isOnInit`, `isOnShutdown`, and `hasPrototypeOnRequestEnd`.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Bridged by the registrar</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">When `compiled.hasLifecycleHooks` is true, `registerControllers()` and `registerModule()` bridge `compiled.init()` and `compiled.shutdown(options)` onto `app.extend()` (or `app.onClose`).</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">So `serve(app)` automatically runs `onInit` at boot and `compiled.shutdown({ timeout })` on graceful shutdown.</p>
+  </div>
+</div>
 
-For **per-request async setup** (such as resolving a tenant or opening a request-scoped transaction before handlers run), use async middleware writing to `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware`), and pair it with `OnRequestEnd` on request-scoped services for guaranteed reverse-topological cleanup.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">For **per-request async setup** (such as resolving a tenant or opening a request-scoped transaction before handlers run), use async middleware writing to `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware`), and pair it with `OnRequestEnd` on request-scoped services for guaranteed reverse-topological cleanup.</p>
+</div>
 
 ## Core idea
 
-Think of the app lifecycle as **the two moments outside the request/response cycle** — the instant before the server accepts its first connection, and the instant after it stops accepting new ones. Everything in between is the request lifecycle's territory: routing, middleware, handlers. A service with an `onInit`/`onShutdown` method is opting into "run this once, at one of those two boundary moments," not "run this on some request."
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">Think of the app lifecycle as **the two moments outside the request/response cycle** — the instant before the server accepts its first connection, and the instant after it stops accepting new ones.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">Everything in between is the request lifecycle's territory: routing, middleware, handlers. A service with an `onInit`/`onShutdown` method is opting into "run this once, at one of those two boundary moments," not "run this on some request."</p>
+</div>
 
 ## Mental model
 
-<Mermaid
+<HookLifecycleExplorer label="Walk the hook order" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: Created, Initializing (onInit in dependency order), Ready self-loop with per-request OnRequestEnd disposal, ShuttingDown (onShutdown in reverse order, timeout-bounded), Closed."
   chart="
 stateDiagram-v2
     [*] --> Created: createApp()
@@ -57,8 +105,7 @@ stateDiagram-v2
     Ready --> ShuttingDown: serve() signal / compiled.shutdown({ timeout })
     ShuttingDown --> Closed: onShutdown (reverse order, timeout-bounded)
     Closed --> [*]
-"
-/>
+"/>
 
 The self-loop on **Ready** is the point: the app lifecycle passes through that state once and stays there for the application's entire run, while the [request lifecycle](/docs/concepts/request-lifecycle) — context creation, the middleware onion, routing, the handler — repeats independently for every request that arrives during it. `onInit` runs during the single **Initializing** transition, before **Ready** is reached; `onShutdown` runs during the single **ShuttingDown** transition, after **Ready** ends. Neither hook has any per-request equivalent — that's what distinguishes this page from [request lifecycle](/docs/concepts/request-lifecycle).
 
@@ -126,10 +173,22 @@ Db: closing
 
 **Explanation** — three things happen inside `@nextrush/di` and `module-bootstrap`:
 
-- **Boot-time compilation.** `container.compile()` precomputes the topological initialization order for `OnInit` singletons and the reverse topological order for `OnShutdown` singletons, setting `compiled.hasLifecycleHooks`.
-- **Automatic `serve()` ↔ `compiled.shutdown({ timeout })` bridge.** When `compiled.hasLifecycleHooks` is true, `registerControllers()` / `registerModule()` registers an internal `Extension` via `app.extend({ setup: () => compiled.init(), destroy: (opts) => compiled.shutdown(opts) })` (or `app.onClose` if `app.extend` is absent). `serve(app)`'s graceful shutdown forwards `{ timeout }` straight into `compiled.shutdown({ timeout })`. If a hook exceeds `timeout`, `compiled.shutdown()` collects a `TeardownTimeoutError` (`DI_TEARDOWN_TIMEOUT`) without hanging the process.
-- **Per-request `OnRequestEnd` disposal.** Request-scoped services implementing `onRequestEnd()` (or `[Symbol.asyncDispose]` / `[Symbol.dispose]`) are disposed in reverse topological order when the request finishes — whether the handler returns, resolves, throws, or rejects. If both the handler and a disposer throw, NextRush preserves both errors via `SuppressedError`. Routes with no request-scoped disposers pay **0 ns** hot-path overhead.
-- **Per-request async setup.** `OnInit` is app-scoped and runs once at boot. For per-request async setup (loading session/tenant state), run async middleware that populates `ctx.state` or use [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware` — see the [`@nextrush/cls` reference](/docs/reference/class/cls)) so singleton services can read request context without request-scope bubbling.
+<GuideAccordion icon="list" iconColor="blue" title="Boot-time compilation" defaultOpen>
+  `container.compile()` precomputes the topological initialization order for `OnInit` singletons and the reverse topological order for `OnShutdown` singletons, setting `compiled.hasLifecycleHooks`.
+</GuideAccordion>
+
+<GuideAccordion icon="terminal" iconColor="purple" title="The serve() ↔ compiled.shutdown bridge">
+  When `compiled.hasLifecycleHooks` is true, `registerControllers()` / `registerModule()` registers an internal `Extension` via `app.extend({ setup: () => compiled.init(), destroy: (opts) => compiled.shutdown(opts) })` (or `app.onClose` if `app.extend` is absent). `serve(app)`'s graceful shutdown forwards `{ timeout }` straight into `compiled.shutdown({ timeout })`. If a hook exceeds `timeout`, `compiled.shutdown()` collects a `TeardownTimeoutError` (`DI_TEARDOWN_TIMEOUT`) without hanging the process.
+</GuideAccordion>
+
+<GuideAccordion icon="refresh-cw" iconColor="amber" title="Per-request OnRequestEnd disposal">
+  Request-scoped services implementing `onRequestEnd()` (or `[Symbol.asyncDispose]` / `[Symbol.dispose]`) are disposed in reverse topological order when the request finishes — whether the handler returns, resolves, throws, or rejects. If both the handler and a disposer throw, NextRush preserves both errors via `SuppressedError`. Routes with no request-scoped disposers pay **0 ns** hot-path overhead.
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="green" title="Per-request async setup belongs elsewhere">
+  `OnInit` is app-scoped and runs once at boot. For per-request async setup (loading session/tenant state), run async middleware that populates `ctx.state` or use [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware` — see the [`@nextrush/cls` reference](/docs/reference/class/cls)) so singleton services can read request context without request-scope bubbling.
+</GuideAccordion>
+
 
 <Callout type="info" title="Registering after boot throws">
   `app.extend()` can only be called while the application is in the Configuring state. Always call
@@ -138,9 +197,23 @@ Db: closing
 
 ## Typical use cases
 
-- **A connection pool or client that must open before the first request** — a database, a cache, a message broker client.
-- **A background interval or subscription that must stop cleanly** — a polling loop, a queue consumer, a file watcher.
-- **A resource with an explicit close step required by its own API** — anything whose client library exposes a `.close()`/`.end()`/`.disconnect()` that leaks a handle if skipped.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**A connection pool or client that must open before the first request** — a database, a cache, a message broker client.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**A background interval or subscription that must stop cleanly** — a polling loop, a queue consumer, a file watcher.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**A resource with an explicit close step required by its own API** — anything whose client library exposes a `.close()`/`.end()`/`.disconnect()` that leaks a handle if skipped.</span>
+    </li>
+  </ul>
+</div>
+
 
 None of these need a hook if the resource has no setup cost and nothing to release — most services fall into that category and implement neither interface.
 
@@ -166,14 +239,44 @@ const errors = await reg.shutdown({ timeout: 5000 });
 
 ## Performance
 
-- **Complexity** — collection is O(n) in the size of the reachable service graph, run once at `app.ready()`, never on the request path. `onInit`/`onShutdown` themselves run once each, for the application's whole life.
-- **Memory** — the collected instance list is a flat array held by one closure inside the internal Extension; no additional per-service bookkeeping beyond what the DI container already holds for singletons.
-- **Scaling** — an application with no lifecycle hooks anywhere in its graph gets no Extension at all, so there's zero always-on overhead for the majority of services that never implement either interface.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="w-full">collection is O(n) in the size of the reachable service graph, run once at `app.ready()`, never on the request path. `onInit`/`onShutdown` themselves run once each, for the application's whole life.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="w-full">the collected instance list is a flat array held by one closure inside the internal Extension; no additional per-service bookkeeping beyond what the DI container already holds for singletons.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="w-full">an application with no lifecycle hooks anywhere in its graph gets no Extension at all, so there's zero always-on overhead for the majority of services that never implement either interface.</span>
+</p>
+</div>
+
 
 ## Security
 
-- **Unhandled `onInit` rejection.** *Threat:* an async `onInit` that throws propagates out of `app.ready()` and fails the entire boot. *Why:* boot does not complete until every collected `onInit` has settled — one failing hook blocks the whole application from starting. *Safe default:* catch a recoverable failure (a database that might be briefly unreachable) inside `onInit()` itself, and only let genuinely fatal setup failures propagate. *Avoid:* letting a hook reject for a condition that should degrade gracefully instead of blocking startup entirely.
-- **Silent skip on an unresolvable service.** *Threat:* a service whose constructor dependencies can't be satisfied is skipped during hook collection with no error at that point. *Why:* `collectLifecycleInstances()` wraps each resolve in a try/catch and continues past a failure, so a broken dependency graph doesn't crash collection itself. *Safe default:* rely on `registerControllers()`'s separate eager-validation step to catch a genuinely broken dependency graph — that's the intended place for that failure to surface, not lifecycle collection. *Avoid:* assuming a missing `onInit` log line means the hook didn't run; check DI validation errors first.
+<GuideAccordion icon="shield" iconColor="red" title="Unhandled onInit rejection" defaultOpen>
+  <p><strong>Threat:</strong> an async `onInit` that throws propagates out of `app.ready()` and fails the entire boot.</p>
+
+  <p><strong>Why:</strong> boot does not complete until every collected `onInit` has settled — one failing hook blocks the whole application from starting.</p>
+
+  <p><strong>Safe default:</strong> catch a recoverable failure (a database that might be briefly unreachable) inside `onInit()` itself, and only let genuinely fatal setup failures propagate.</p>
+
+  <p><strong>Avoid:</strong> letting a hook reject for a condition that should degrade gracefully instead of blocking startup entirely.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Silent skip on an unresolvable service">
+  <p><strong>Threat:</strong> a service whose constructor dependencies can't be satisfied is skipped during hook collection with no error at that point.</p>
+
+  <p><strong>Why:</strong> `collectLifecycleInstances()` wraps each resolve in a try/catch and continues past a failure, so a broken dependency graph doesn't crash collection itself.</p>
+
+  <p><strong>Safe default:</strong> rely on `registerControllers()`'s separate eager-validation step to catch a genuinely broken dependency graph — that's the intended place for that failure to surface, not lifecycle collection.</p>
+
+  <p><strong>Avoid:</strong> assuming a missing `onInit` log line means the hook didn't run; check DI validation errors first.</p>
+</GuideAccordion>
+
 
 <Callout type="warn" title="A hook error during boot fails the whole boot">
   An async `onInit` that rejects propagates out of `app.ready()` and stops the application from
@@ -184,37 +287,140 @@ const errors = await reg.shutdown({ timeout: 5000 });
 
 **Why duck typing instead of a decorator** — it keeps the contract to one thing: implement a method with the right name. No import to remember beyond the type (optional, for compile-time checking), no annotation to apply on top of `@Service()`, and it works on any resolved instance, not only ones the registrar constructed itself.
 
-- **Benefits** — a service opts in with zero extra syntax beyond the method itself; the collector can detect hooks on plain objects too, not only decorated classes; there's no risk of a decorator applied without the matching method, or a method present with a forgotten decorator.
-- **Costs** — a typo in the method name (`onInt` instead of `onInit`) fails silently: the class never participates, with no error to flag the mistake. TypeScript's structural typing catches this only if you declare `implements OnInit`.
-- **Alternatives** — a `@OnInit()` decorator would give a compile-time-checkable, explicit opt-in, at the cost of one more decorator to import and apply correctly, and would still need a duck-typed detection fallback for plain objects the container didn't construct.
-- **Why NextRush chose duck typing** — the same reasoning as the rest of the class runtime's detection strategy: minimize what a developer has to remember on top of the method they're already writing.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A service opts in with zero extra syntax beyond the method itself.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The collector can detect hooks on plain objects too, not only decorated classes.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>There's no risk of a decorator applied without the matching method, or a method present with a forgotten decorator.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>A typo in the method name (`onInt` instead of `onInit`) fails silently: the class never participates, with no error to flag the mistake.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>TypeScript's structural typing catches this only if you declare `implements OnInit`.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A `@OnInit()` decorator would give a compile-time-checkable, explicit opt-in, at the cost of one more decorator to import and apply correctly, and would still need a duck-typed detection fallback for plain objects the container didn't construct.</p>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose duck typing</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">The same reasoning as the rest of the class runtime's detection strategy: minimize what a developer has to remember on top of the method they're already writing.</p>
+</div>
+</div>
+
 
 ## Decision guide
 
-**Implement `OnInit`/`OnShutdown` when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Implement OnInit/OnShutdown when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The service opens a connection, subscription, or timer that should live exactly as long as the application does</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Skipping teardown would leak a handle, socket, or resource the underlying client library requires you to close</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ The service opens a connection, subscription, or timer that should live exactly as long as the application does
-- ✓ Skipping teardown would leak a handle, socket, or resource the underlying client library requires you to close
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Skip both interfaces when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>The service is stateless, or its state needs no explicit open/close step</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>Don't reach for `onInit` to do work that belongs in the [request lifecycle](/docs/concepts/request-lifecycle) instead — per-request setup is a middleware's job, not an app-lifecycle hook's</span>
+      </li>
+  </ul>
+</div>
 
-**Skip both interfaces when:**
-
-- ✓ The service is stateless, or its state needs no explicit open/close step
-- ✗ Don't reach for `onInit` to do work that belongs in the [request lifecycle](/docs/concepts/request-lifecycle) instead — per-request setup is a middleware's job, not an app-lifecycle hook's
 
 ## Common mistakes
 
-- **Adding `@OnInit()` or `@OnShutdown()` as decorators.** *Why it happens:* every other class-runtime feature (`@Get`, `@UseGuard`) is a decorator, so this looks like a gap. *Correct approach:* implement the plain method `onInit`/`onShutdown` — no decorator exists or is needed. *If ignored:* TypeScript reports an unknown decorator, or (if invented locally) the decorator has no effect the collector reads.
-- **Registering controllers after `serve()`/`listen()`.** *Why it happens:* registration and server start look independent, so ordering feels optional. *Correct approach:* call `registerControllers()`/`registerModule()` before `serve()` or `listen()`. *If ignored:* `app.extend()` throws because the app's configuration is already frozen.
-- **Expecting a singleton's `OnRequestEnd` to run per request.** *Why it happens:* `OnRequestEnd` only disposes `scope: 'request'` instances created during that request. *Correct approach:* mark per-request resources `scope: 'request'` for `OnRequestEnd`, or use async middleware + [`@nextrush/cls`](/docs/concepts/cls) for request-scoped context.
-- **Confusing `OnInit`/`OnShutdown` with the per-request lifecycle.** *Why it happens:* "lifecycle" sounds singular, but NextRush has both app-level and request-level hooks. *Correct approach:* use `OnInit`/`OnShutdown` for boot/shutdown, `OnRequestEnd` for request-scoped disposal, and middleware / `@nextrush/cls` for per-request async setup.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Adding @OnInit() or @OnShutdown() as decorators"
+    symptom="TypeScript reports an unknown decorator, or (if invented locally) the decorator has no effect the collector reads."
+    cause="Every other class-runtime feature (@Get, @UseGuard) is a decorator, so this looks like a gap."
+    fix="Implement the plain method onInit/onShutdown — no decorator exists or is needed."
+  />
+  <Mistake
+    severity="error"
+    title="Registering controllers after serve()/listen()"
+    symptom="app.extend() throws because the app's configuration is already frozen."
+    cause="Registration and server start look independent, so ordering feels optional."
+    fix="Call registerControllers()/registerModule() before serve() or listen()."
+  />
+  <Mistake
+    severity="error"
+    title="Expecting a singleton's OnRequestEnd to run per request"
+    symptom="A singleton's OnRequestEnd never runs per request, so its per-request resources are never disposed."
+    cause="OnRequestEnd only disposes scope: 'request' instances created during that request."
+    fix="Mark per-request resources scope: 'request' for OnRequestEnd, or use async middleware + @nextrush/cls for request-scoped context."
+  />
+  <Mistake
+    severity="warn"
+    title="Confusing OnInit/OnShutdown with the per-request lifecycle"
+    symptom="Per-request setup is wired into app-lifecycle hooks that run once, not per request."
+    cause="'Lifecycle' sounds singular, but NextRush has both app-level and request-level hooks."
+    fix="Use OnInit/OnShutdown for boot/shutdown, OnRequestEnd for request-scoped disposal, and middleware / @nextrush/cls for per-request async setup."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- `OnInit`, `OnShutdown`, and `OnRequestEnd` are duck-typed interfaces — implement the method with no decorator required.
-- `onInit` runs in dependency order at boot; `onShutdown` runs in reverse order on shutdown, bounded by `ShutdownOptions.timeout` (`TeardownTimeoutError`).
-- `registerControllers()` and `registerModule()` automatically bridge `compiled.init()` and `compiled.shutdown()` onto `app.extend()` for `serve(app)` graceful shutdown.
-- `OnRequestEnd` (and `[Symbol.dispose]` / `[Symbol.asyncDispose]`) disposes request-scoped instances in reverse topological order and preserves `SuppressedError` if both handler and disposer fail — with 0 ns cost on routes without disposers.
-- For per-request async setup without request-scope bubbling, pair async middleware with `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls).
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`OnInit`, `OnShutdown`, and `OnRequestEnd` are duck-typed interfaces — implement the method with no decorator required.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`onInit` runs in dependency order at boot; `onShutdown` runs in reverse order on shutdown, bounded by `ShutdownOptions.timeout` (`TeardownTimeoutError`).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`registerControllers()` and `registerModule()` automatically bridge `compiled.init()` and `compiled.shutdown()` onto `app.extend()` for `serve(app)` graceful shutdown.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`OnRequestEnd` (and `[Symbol.dispose]` / `[Symbol.asyncDispose]`) disposes request-scoped instances in reverse topological order and preserves `SuppressedError` if both handler and disposer fail — with 0 ns cost on routes without disposers.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>For per-request async setup without request-scope bubbling, pair async middleware with `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls).</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

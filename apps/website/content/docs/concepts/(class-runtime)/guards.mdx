@@ -4,14 +4,35 @@ description: How NextRush runs a yes/no access check before a controller handler
 keywords: [concepts, guards, nextrush, system]
 ---
 
+<DocHero eyebrow="Allowed or not">
+
 Every protected route asks the same question before it does any real work: is this caller allowed in? Answer it inline and the check is copy-pasted into the top of each handler — read the token, verify it, check the role, bail out on failure — with the one line that matters buried underneath. Miss it in a single handler and you have a hole no one sees until it is exploited.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why an access check copied into every handler is both duplication and a security risk
-- **Understand** how a guard runs *before* the handler and decides, with one boolean, whether the request proceeds
-- **Recognize** the two guard shapes — a `GuardFn` function and a `CanActivate` class — and when each fits
-- **Choose** guards for access decisions, and something else (middleware, an interceptor) when the job isn't yes/no
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why an access check copied into every handler is both duplication and a security risk</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how a guard runs *before* the handler and decides, with one boolean, whether the request proceeds</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the two guard shapes — a `GuardFn` function and a `CanActivate` class — and when each fits</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** guards for access decisions, and something else (middleware, an interceptor) when the job isn't yes/no</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -48,23 +69,49 @@ router.get('/admin/users', async (ctx) => {
 });
 ```
 
-Each new admin route repeats the same preamble. A change to how tokens are verified has to be found and edited in every handler, and a handler that forgets the check fails silently — it serves data it should have refused.
+<Callout type="warn">
+  Each new admin route repeats the same preamble. A change to how tokens are verified has to be found and edited in every handler, and a handler that forgets the check fails silently — it serves data it should have refused.
+</Callout>
 
 ## Why this matters
 
-Access control is not a feature you write once; it is a rule every protected handler has to honor, forever. Multiply the inline check across a growing controller surface and a growing team, and "did this route remember to verify the caller?" becomes a question you cannot answer by reading one file. The cost is rarely a single dramatic bug — it is a security posture that depends on no one ever forgetting, which is not a posture at all.
+<Callout type="info">
+  Access control is not a feature you write once; it is a rule every protected handler has to honor, forever. Multiply the inline check across a growing controller surface and a growing team, and "did this route remember to verify the caller?" becomes a question you cannot answer by reading one file. The cost is rarely a single dramatic bug — it is a security posture that depends on no one ever forgetting, which is not a posture at all.
+</Callout>
 
 ## The solution
 
-NextRush lets you attach a **guard** to a controller or a route with `@UseGuard`. A guard is a function or a class that runs before the handler and returns a boolean: `true` lets the request through, `false` rejects it. Guards run in order and every one must pass, so you declare *what protection a route needs* once, next to the route, and every request behind it inherits the check. The handler runs only after the guards say yes — and never sees the requests they turned away.
+NextRush lets you attach a **guard** to a controller or a route with `@UseGuard`.
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Declare with `@UseGuard`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">You declare *what protection a route needs* once, next to the route, and every request behind it inherits the check.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Boolean decides</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">A guard is a function or a class that runs before the handler and returns a boolean: `true` lets the request through, `false` rejects it. Guards run in order and every one must pass. A class guard is resolved from the DI container so it can use injected services.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Handler runs only after yes</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">The handler runs only after the guards say yes — and never sees the requests they turned away.</p>
+  </div>
+</div>
 
 ## Core idea
 
-Think of a guard as a **gate that stands in front of the handler**. The request reaches the gate first; the gate answers one question — allowed or not — and only an allowed request continues to the handler. A gate that says no ends the request there. There is no "maybe," no transformation of the response — a guard's entire job is the yes/no decision.
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">Think of a guard as a **gate that stands in front of the handler**.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">The request reaches the gate first; the gate answers one question — allowed or not — and only an allowed request continues to the handler. A gate that says no ends the request there. There is no "maybe," no transformation of the response — a guard's entire job is the yes/no decision.</p>
+</div>
 
 ## Mental model
 
-<Mermaid
+<GuardChainExplorer label="Walk the checkpoint chain" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: the full sequence, all stages."
   chart="
 sequenceDiagram
     actor Client
@@ -93,8 +140,7 @@ sequenceDiagram
         deactivate Role
     end
     deactivate Auth
-"
-/>
+"/>
 
 Read the diagram as a checkpoint chain, not parallel checks: the runner awaits each guard before the next, and the first `false` or thrown error ends the request — the handler is reached only down the all-`true` path. Notice the two failure arrows differ: a `false` return becomes a 403, while a *thrown* error keeps its own status.
 
@@ -173,9 +219,18 @@ class AdminController {
 
 **Explanation** — a few rules govern that behavior, all of them from the guard runner:
 
-- **Two contracts, one pipeline.** A `GuardFn` receives a `GuardContext` and returns `boolean | Promise<boolean>`. A class implementing `CanActivate` does the same through a `canActivate(ctx)` method, and the runner resolves it from the DI container per request — so a class guard can declare its collaborators as constructor parameters (`constructor(private auth: AuthService) {}`) and the container injects them, exactly as it does for a [service](/docs/concepts/dependency-injection).
-- **`GuardContext` is a read-only snapshot with route metadata and one live channel.** Guards see `method`, `path`, `params`, `query`, `headers`, `body`, and `get(name)` captured when guards begin, plus route/controller metadata via `ctx.getMetadata(key)`, `ctx.hasMetadata(key)`, and `ctx.metadata` (set with `@SetMetadata` or `createMetadataDecorator`); they cannot send a response. The exception is `ctx.state`, which is the *live* state bag — the supported way for a guard to pass a verified user forward to later guards and the handler.
-- **Order is class-then-method, and the chain short-circuits.** Guards on the `@Controller` class run before guards on the method, and within a single `@UseGuard(A, B, C)` call they run left to right. The runner awaits each and stops at the first that fails, so a rejected request never reaches controller resolution, parameter injection, or the handler.
+<GuideAccordion icon="terminal" iconColor="blue" title="Two contracts, one pipeline" defaultOpen>
+  A `GuardFn` receives a `GuardContext` and returns `boolean | Promise<boolean>`. A class implementing `CanActivate` does the same through a `canActivate(ctx)` method, and the runner resolves it from the DI container per request — so a class guard can declare its collaborators as constructor parameters (`constructor(private auth: AuthService) {}`) and the container injects them, exactly as it does for a [service](/docs/concepts/dependency-injection).
+</GuideAccordion>
+
+<GuideAccordion icon="list" iconColor="purple" title="GuardContext snapshot + the live ctx.state channel">
+  Guards see `method`, `path`, `params`, `query`, `headers`, `body`, and `get(name)` captured when guards begin, plus route/controller metadata via `ctx.getMetadata(key)`, `ctx.hasMetadata(key)`, and `ctx.metadata` (set with `@SetMetadata` or `createMetadataDecorator`); they cannot send a response. The exception is `ctx.state`, which is the *live* state bag — the supported way for a guard to pass a verified user forward to later guards and the handler.
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="amber" title="Order: class-then-method, short-circuit">
+  Guards on the `@Controller` class run before guards on the method, and within a single `@UseGuard(A, B, C)` call they run left to right. The runner awaits each and stops at the first that fails, so a rejected request never reaches controller resolution, parameter injection, or the handler.
+</GuideAccordion>
+
 
 The exact resolution and snapshotting live in the [`@nextrush/class` reference](/docs/reference/class/decorators) — a concept teaches the model, not every field.
 
@@ -189,9 +244,23 @@ The exact resolution and snapshotting live in the [`@nextrush/class` reference](
 
 Guards fit any decision that resolves to "let this request through or not":
 
-- **Authentication** — verify a token or session and reject anonymous callers, attaching the resolved user to `ctx.state` for everything downstream.
-- **Authorization** — check the authenticated user's role, ownership, or permission against what the route requires.
-- **Coarse gating** — feature flags, per-plan access, or a maintenance lock that closes a route to everyone.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Authentication** — verify a token or session and reject anonymous callers, attaching the resolved user to `ctx.state` for everything downstream.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Authorization** — check the authenticated user's role, ownership, or permission against what the route requires.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Coarse gating** — feature flags, per-plan access, or a maintenance lock that closes a route to everyone.</span>
+    </li>
+  </ul>
+</div>
+
 
 Each is a yes/no call made before the handler. Work that transforms the request or response, or that must run on every request regardless of route, belongs in [middleware](/docs/concepts/middleware) instead.
 
@@ -253,17 +322,56 @@ You can also write a **guard factory** — a function that takes options and ret
 
 ## Performance
 
-- **Complexity** — the guard list for a route is resolved once, when the controller's route handler is built, and captured in a closure; it is not re-read from metadata per request. Each request then runs the guards sequentially, so a route's guard cost is the *sum* of its guards' latencies, not the max.
-- **Memory** — the resolved guard list is shared across every request to that route. A class guard registered as a singleton (`@Service()` default) resolves to one cached instance; a `transient` guard is rebuilt on each request.
-- **Scaling** — because guards run in series, order them cheapest-first so a fast in-memory check can reject before an expensive network call runs. A rejected guard skips controller resolution and parameter injection entirely — no work is wasted on a request that was refused. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="w-full min-w-0">the guard list for a route is resolved once, when the controller's route handler is built, and captured in a closure; it is not re-read from metadata per request. Each request then runs the guards sequentially, so a route's guard cost is the *sum* of its guards' latencies, not the max.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="w-full min-w-0">the resolved guard list is shared across every request to that route. A class guard registered as a singleton (`@Service()` default) resolves to one cached instance; a `transient` guard is rebuilt on each request.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="w-full min-w-0">because guards run in series, order them cheapest-first so a fast in-memory check can reject before an expensive network call runs. A rejected guard skips controller resolution and parameter injection entirely — no work is wasted on a request that was refused. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before tuning.</span>
+</p>
+</div>
+
 
 ## Security
 
 Guards *are* the access boundary for controller routes, so how they fail and what they trust is the whole point.
 
-- **Unverified input.** *Threat:* a guard trusts a header or `ctx.state` value that was never validated. *Why:* `GuardContext` carries client-supplied data verbatim, and `ctx.state` is only as trustworthy as whatever wrote to it. *Safe default:* verify tokens cryptographically and attach a user to `ctx.state` only *after* a successful check. *Avoid:* returning `true` on the mere presence of a header, or reading a role from an unverified `ctx.state`.
-- **Ordering.** *Threat:* a `RoleGuard` that reads `ctx.state.user` runs before the `AuthGuard` that sets it. *Why:* guards run in a defined order and share state through it. *Safe default:* put the guard that establishes identity before any guard that reads it, in a single `@UseGuard` call. *Avoid:* relying on stacked-decorator order for a security-critical sequence.
-- **Leaked failure detail.** *Threat:* a rejection response exposes the guard name or internal message. *Why:* `GuardForbiddenError` records the `guardName` for diagnostics. *Safe default:* let your error boundary map rejections to a clean 403 in production. *Avoid:* returning the raw error body to clients — see [exception filters](/docs/concepts/exception-filters).
+<GuideAccordion icon="shield" iconColor="red" title="Unverified input" defaultOpen>
+  <p><strong>Threat:</strong> a guard trusts a header or `ctx.state` value that was never validated.</p>
+
+  <p><strong>Why:</strong> `GuardContext` carries client-supplied data verbatim, and `ctx.state` is only as trustworthy as whatever wrote to it.</p>
+
+  <p><strong>Safe default:</strong> verify tokens cryptographically and attach a user to `ctx.state` only *after* a successful check.</p>
+
+  <p><strong>Avoid:</strong> returning `true` on the mere presence of a header, or reading a role from an unverified `ctx.state`.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Ordering">
+  <p><strong>Threat:</strong> a `RoleGuard` that reads `ctx.state.user` runs before the `AuthGuard` that sets it.</p>
+
+  <p><strong>Why:</strong> guards run in a defined order and share state through it.</p>
+
+  <p><strong>Safe default:</strong> put the guard that establishes identity before any guard that reads it, in a single `@UseGuard` call.</p>
+
+  <p><strong>Avoid:</strong> relying on stacked-decorator order for a security-critical sequence.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Leaked failure detail">
+  <p><strong>Threat:</strong> a rejection response exposes the guard name or internal message.</p>
+
+  <p><strong>Why:</strong> `GuardForbiddenError` records the `guardName` for diagnostics.</p>
+
+  <p><strong>Safe default:</strong> let your error boundary map rejections to a clean 403 in production.</p>
+
+  <p><strong>Avoid:</strong> returning the raw error body to clients — see [exception filters](/docs/concepts/exception-filters).</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
   A guard's `state` field is the live `ctx.state` — the one writable surface it has. Attach a user to
@@ -275,39 +383,153 @@ Guards *are* the access boundary for controller routes, so how they fail and wha
 
 **Why a boolean gate before the handler** — it isolates the one decision "may this request proceed?" into a declared, reusable unit, kept out of the handler entirely.
 
-- **Benefits** — one place to change an access rule instead of every handler; a guard is a pure, unit-testable function (or an injectable class); a rejected request costs nothing downstream; the protection a route needs is visible in its decorators.
-- **Costs** — guards apply only to class-based controller routes, not functional routes; the read-only `GuardContext` means a guard cannot shape the response, only permit or deny; a `false` return always yields a 403, so a different status needs a thrown error.
-- **Alternatives** — [middleware](/docs/concepts/middleware) can gate a request too, and is the right tool when the check must run on every route or must also transform the response; an [interceptor](/docs/concepts/interceptors) wraps the handler to shape input and output but is not an access gate.
-- **Why NextRush chose this** — a dedicated yes/no primitive keeps access control declarative and legible: reading a controller's decorators tells you what it requires, and the boolean contract keeps each guard testable in isolation.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>One place to change an access rule instead of every handler.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A guard is a pure, unit-testable function (or an injectable class).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A rejected request costs nothing downstream.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The protection a route needs is visible in its decorators.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Guards apply only to class-based controller routes, not functional routes.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>The read-only `GuardContext` means a guard cannot shape the response, only permit or deny.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>A `false` return always yields a 403, so a different status needs a thrown error.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">[Middleware](/docs/concepts/middleware) can gate a request too, and is the right tool when the check must run on every route or must also transform the response. An [interceptor](/docs/concepts/interceptors) wraps the handler to shape input and output but is not an access gate.</p>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A dedicated yes/no primitive keeps access control declarative and legible: reading a controller's decorators tells you what it requires, and the boolean contract keeps each guard testable in isolation.</p>
+</div>
+</div>
+
 
 ## Decision guide
 
-**Choose a guard when:**
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose a guard when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The decision is yes/no access control — authentication, authorization, a feature gate — on a controller route</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>You want the check declared next to the route and reused across its methods</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The guard benefits from injected services (use a `CanActivate` class) or from configuration (use a `GuardFn` factory)</span>
+      </li>
+  </ul>
+</div>
 
-- ✓ The decision is yes/no access control — authentication, authorization, a feature gate — on a controller route
-- ✓ You want the check declared next to the route and reused across its methods
-- ✓ The guard benefits from injected services (use a `CanActivate` class) or from configuration (use a `GuardFn` factory)
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Reach for something else when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>You need to transform the request or response — that is [middleware](/docs/concepts/middleware) or an [interceptor](/docs/concepts/interceptors), not a guard</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The check must run on *every* request regardless of controller — register [middleware](/docs/concepts/middleware) instead</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>You are on a functional route with no controller — guards require the `@UseGuard` decorator</span>
+      </li>
+  </ul>
+</div>
 
-**Reach for something else when:**
-
-- ✗ You need to transform the request or response — that is [middleware](/docs/concepts/middleware) or an [interceptor](/docs/concepts/interceptors), not a guard
-- ✗ The check must run on *every* request regardless of controller — register [middleware](/docs/concepts/middleware) instead
-- ✗ You are on a functional route with no controller — guards require the `@UseGuard` decorator
 
 ## Common mistakes
 
-- **Forgetting to `await` an async check.** *Why it happens:* a guard calls an async verifier but returns before it resolves. *Correct approach:* `await` the async call and return its result. *If ignored:* the guard returns a truthy promise-less value early and lets everyone through — an open door.
-- **Not attaching the verified user to `ctx.state`.** *Why it happens:* the guard checks the token but discards the user it resolved. *Correct approach:* set `ctx.state.user` after verifying, so later guards and the handler can read it. *If ignored:* downstream code has no user, and a role check has nothing to authorize against.
-- **Expecting a thrown `UnauthorizedError` to become a 403.** *Why it happens:* guards are associated with 403 rejections. *Correct approach:* know that a *thrown* error propagates unchanged — throw `UnauthorizedError` for a 401 and return `false` for a 403. *If ignored:* you fight the framework trying to change the status of a `false` return, when throwing the typed error was the tool all along.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Forgetting to await an async check"
+    symptom="The guard returns a truthy promise-less value early and lets everyone through — an open door."
+    cause="A guard calls an async verifier but returns before it resolves."
+    fix="Await the async call and return its result."
+  />
+  <Mistake
+    severity="warn"
+    title="Not attaching the verified user to ctx.state"
+    symptom="Downstream code has no user, and a role check has nothing to authorize against."
+    cause="The guard checks the token but discards the user it resolved."
+    fix="Set ctx.state.user after verifying, so later guards and the handler can read it."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting a thrown UnauthorizedError to become a 403"
+    symptom="A false return always yields 403, so the 401 you intended never reaches the client."
+    cause="Guards are associated with 403 rejections."
+    fix="Know that a thrown error propagates unchanged — throw UnauthorizedError for a 401 and return false for a 403."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- A guard runs before the handler and answers one question — allow or deny — so access checks stop living at the top of every handler.
-- Two shapes share one pipeline: a `GuardFn` function, and a `CanActivate` class resolved from the DI container with its dependencies injected.
-- `return true` lets the request through; `return false` throws a `GuardForbiddenError` (403); a *thrown* error propagates unchanged, so throwing `UnauthorizedError` yields a 401.
-- Guards run in order — class guards before method guards, left-to-right within one `@UseGuard` call — and the chain stops at the first failure.
-- `GuardContext` is a read-only snapshot except for `ctx.state`, the live channel a guard uses to pass a verified user forward.
-- Guards are for yes/no access only; use middleware or an interceptor when the job is to transform the request or response.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A guard runs before the handler and answers one question — allow or deny — so access checks stop living at the top of every handler.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Two shapes share one pipeline: a `GuardFn` function, and a `CanActivate` class resolved from the DI container with its dependencies injected.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`return true` lets the request through; `return false` throws a `GuardForbiddenError` (403); a *thrown* error propagates unchanged, so throwing `UnauthorizedError` yields a 401.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Guards run in order — class guards before method guards, left-to-right within one `@UseGuard` call — and the chain stops at the first failure.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`GuardContext` is a read-only snapshot except for `ctx.state`, the live channel a guard uses to pass a verified user forward.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Guards are for yes/no access only; use middleware or an interceptor when the job is to transform the request or response.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

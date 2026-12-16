@@ -4,6 +4,18 @@ description: 'NextRush ships no session/authentication/JWT package today. This p
 keywords: [architecture, nextrush, position, session]
 ---
 
+<DocHero eyebrow="Documented, not silently closed">
+
+<div className="not-prose mt-1 flex flex-wrap items-center gap-2">
+  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--status-info)_35%,transparent)] bg-[color-mix(in_srgb,var(--status-info)_14%,var(--color-fd-card))] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--status-info-text)]" style={{ animationDelay: '0ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--status-info)]" />Signed cookie values</span>
+  <span aria-hidden className="px-0.5 text-sm font-semibold text-[var(--text-secondary)]">→</span>
+  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)] bg-[var(--brand-wash)] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--brand-link)]" style={{ animationDelay: '140ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--brand-solid)]" />Server-side session record</span>
+  <span aria-hidden className="px-0.5 text-sm font-semibold text-[var(--text-secondary)]">→</span>
+  <span className="pipeline-stage inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--status-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--status-warning)_14%,var(--color-fd-card))] px-3.5 py-1.5 font-mono text-sm font-semibold text-[var(--status-warning-text)]" style={{ animationDelay: '280ms' }}><span aria-hidden className="mr-2 size-1.5 shrink-0 rounded-full bg-[var(--status-warning)]" />A JWT recommendation</span>
+</div>
+
+</DocHero>
+
 <Callout type="warning" title="Not yet implemented">
   This page describes a **decision**, not a shipped feature. `@nextrush/session` does not exist.
   Reading this page tells you the gap is known and committed-to — it does not close it.
@@ -11,29 +23,42 @@ keywords: [architecture, nextrush, position, session]
 
 ## What exists today
 
-`packages/middleware/*` and `packages/extensions/*` contain no session, authentication, or JWT
+packages/middleware/* and packages/extensions/* contain no session, authentication, or JWT
 package. The nearest primitive is [`@nextrush/cookies`](/docs/reference/cookies)'
 [signed cookies](/docs/reference/cookies#signed-cookies), which are name-bound and can carry an
 embedded expiry, but have no server-side record, no store, no revocation, and no
-rotation-on-privilege-change semantics. A signed cookie is a signed *value*; a session is a
-server-side-tracked, revocable authentication state — the two are not the same primitive, and
-NextRush currently ships only the former.
+rotation-on-privilege-change semantics.
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold text-[var(--text-primary)]">A signed cookie is a signed <em>value</em>; a session is a server-side-tracked, revocable authentication state.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">The two are not the same primitive, and NextRush currently ships only the former.</p>
+</div>
 
 ## Why this matters
 
-Session fixation, missing rotation on login, and absent revocation are among the most common
-real-world authentication defects. Every NextRush application today reinvents this surface from
-scratch, on top of a primitive (`signedCookies`) that was never designed to be a session
-abstraction. The security review that produced `harden-security-boundaries` looked for this
-surface explicitly and found nothing to audit — an absence, not a fixable finding.
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Session fixation, missing rotation on login, and absent revocation are among the most common real-world authentication defects.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Every NextRush application today reinvents this surface from scratch, on top of a primitive (**signedCookies**) that was never designed to be a session abstraction.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>The security review that produced **harden-security-boundaries** looked for this surface explicitly and found nothing to audit — an absence, not a fixable finding.</span>
+    </li>
+  </ul>
+</div>
 
 ## The framework's position
 
-NextRush will own a session primitive, per [AGENTS.md §4](https://github.com/0xTanzim/nextRush/blob/main/AGENTS.md)'s
-"the framework owns complexity" principle — session management is exactly the kind of
-high-CVE-density, easy-to-get-wrong surface an application developer should not have to build
-themselves. It does not exist yet, and its design is deliberately **not** decided inside this
-document or inside the `harden-security-boundaries` change that produced it.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold text-[var(--text-primary)]">NextRush will own a session primitive, per <a href="https://github.com/0xTanzim/nextRush/blob/main/AGENTS.md">AGENTS.md §1</a>'s "the framework owns complexity" principle — session management is exactly the kind of high-CVE-density, error-prone surface an application developer should not have to build themselves.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">It does not exist yet, and its design is deliberately <strong className="font-semibold text-[var(--text-primary)]">not</strong> decided inside this document or inside the <strong className="font-semibold text-[var(--text-primary)]">harden-security-boundaries</strong> change that produced it.</p>
+</div>
 
 | What | Owner today | Owner once `@nextrush/session` ships |
 | --- | --- | --- |
@@ -51,9 +76,10 @@ rotation semantics need the same rigor every other RFC-gated addition gets.
 ## What happens next
 
 Implementation is gated behind a separate, future, RFC-gated change — not this one. That RFC
-will decide the open questions this position deliberately leaves open: cookie-backed sessions
-only, or also header/token-backed (bearer) sessions under one abstraction; and whether the
-framework ships `@nextrush/jwt` or documents a recommended external library instead.
+will decide the open questions this position deliberately leaves open:
+
+- Cookie-backed sessions only, or also header/token-backed (bearer) sessions under one abstraction?
+- Whether the framework ships **@nextrush/jwt** or documents a recommended external library instead.
 
 ## Read the full RFC
 

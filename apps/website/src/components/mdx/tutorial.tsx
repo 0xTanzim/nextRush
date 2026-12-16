@@ -1,3 +1,5 @@
+import { AlertTriangle, ArrowRight, ChevronDown, CircleX, History, Info, Sparkles } from 'lucide-react';
+
 import type { ReactNode } from 'react';
 
 export function TutorialProgress({
@@ -199,7 +201,10 @@ export function LearningGoals({ children }: { children: ReactNode }) {
 export function LearningGoal({ children }: { children: ReactNode }) {
   return (
     <li className="flex items-start gap-2">
-      <span className="mt-0.5 font-semibold text-[var(--accent-success-fg)]" aria-hidden>
+      <span
+        className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]"
+        aria-hidden
+      >
         ✓
       </span>
       <span>{children}</span>
@@ -222,19 +227,30 @@ export function WhatChanged({
         What changed
       </p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-        <div className="rounded-lg bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] px-3 py-2.5">
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+        <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] px-3 py-2.5">
+          <p className="flex items-center gap-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+            <History className="size-3.5" aria-hidden />
             Before
           </p>
           <p className="mt-1 font-mono text-xs leading-relaxed text-[var(--text-primary)] sm:text-sm">
             {before}
           </p>
         </div>
-        <span className="hidden text-[var(--text-secondary)] sm:block" aria-hidden>
-          →
+        <span
+          className="hidden size-8 items-center justify-center justify-self-center rounded-full bg-[var(--brand-solid)] text-[var(--on-brand)] sm:flex"
+          aria-hidden
+        >
+          <ArrowRight className="size-4" strokeWidth={2.5} />
         </span>
-        <div className="rounded-lg bg-[color-mix(in_srgb,var(--brand-wash)_18%,var(--color-fd-card))] px-3 py-2.5">
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--brand-link)]">
+        <span
+          className="flex size-8 rotate-90 items-center justify-center justify-self-center rounded-full bg-[var(--brand-solid)] text-[var(--on-brand)] sm:hidden"
+          aria-hidden
+        >
+          <ArrowRight className="size-4" strokeWidth={2.5} />
+        </span>
+        <div className="rounded-lg bg-[color-mix(in_srgb,var(--brand-wash)_18%,var(--color-fd-card))] px-3 py-2.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]">
+          <p className="flex items-center gap-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--brand-link)]">
+            <Sparkles className="size-3.5" aria-hidden />
             After
           </p>
           <p className="mt-1 font-mono text-xs leading-relaxed text-[var(--text-primary)] sm:text-sm">
@@ -305,7 +321,10 @@ export function TutorialCheckpoint({
 export function CheckpointItem({ children }: { children: ReactNode }) {
   return (
     <li className="flex items-start gap-2">
-      <span className="mt-0.5 font-semibold text-[var(--accent-success-fg)]" aria-hidden>
+      <span
+        className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]"
+        aria-hidden
+      >
         ✓
       </span>
       <span>{children}</span>
@@ -336,7 +355,10 @@ export function TutorialGraduation({
 export function GraduationItem({ children }: { children: ReactNode }) {
   return (
     <li className="flex items-start gap-2">
-      <span className="mt-0.5 font-semibold text-[var(--brand-link)]" aria-hidden>
+      <span
+        className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]"
+        aria-hidden
+      >
         ✓
       </span>
       <span>{children}</span>
@@ -378,7 +400,7 @@ export function ArchitectQuestion({
 }
 
 export function ChallengeList({ children }: { children: ReactNode }) {
-  return <div className="not-prose my-5 grid gap-3">{children}</div>;
+return <div className="not-prose my-5 grid gap-3 sm:grid-cols-2">{children}</div>;
 }
 
 export function Challenge({
@@ -424,6 +446,7 @@ export function Challenge({
       ) : null}
     </div>
   );
+
 }
 
 export function MistakeList({ children }: { children: ReactNode }) {
