@@ -37,6 +37,7 @@ export interface RoutePlannerContext {
   readonly requestSlotCount: number;
   readonly hasRequestDisposers: boolean;
   readonly hasGraphTransientDisposers: boolean;
+  readonly hasGraphContainerToken: boolean;
   readonly createRawSlots: () => unknown[];
   readonly disposeFullSlots: SlotDisposerFn;
   readonly containerView: Container;
@@ -69,6 +70,7 @@ export function compileRoutePlanForGraph(
     requestSlotCount,
     hasRequestDisposers,
     hasGraphTransientDisposers,
+    hasGraphContainerToken,
     createRawSlots,
     disposeFullSlots,
     containerView,
@@ -87,6 +89,7 @@ export function compileRoutePlanForGraph(
   const getNoneResolver = <T>(tok: Token<T>): RouteScopedResolver<T> => {
     const r = rawResolvers.get(tok);
     if (!r) throw new DependencyResolutionError(tok);
+    if (!hasGraphContainerToken) return r as RouteScopedResolver<T>;
     return ((slots, ctxValue) =>
       resolutionChains.runInScope(() => r(slots, ctxValue))) as RouteScopedResolver<T>;
   };

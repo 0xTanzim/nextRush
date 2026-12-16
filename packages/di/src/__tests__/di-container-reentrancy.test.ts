@@ -452,6 +452,38 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     }
   });
 
+  it('skips chain scope entry for mode-none plans only when the graph has no CONTAINER token', () => {
+    const original = ResolutionChains.prototype.runInScope;
+    let scopes = 0;
+    ResolutionChains.prototype.runInScope = function (fn: () => unknown) {
+      scopes++;
+      return original.call(this, fn);
+    };
+    try {
+      class TransientController {}
+      const c = createContainer();
+      c.register(TransientController, { useClass: TransientController }, { scope: 'transient' });
+      const plan = c.compile().compileRoutePlan([TransientController]);
+      assert.equal(plan.mode, 'none');
+      for (let i = 0; i < 10; i++) assert.ok(plan.getResolver(TransientController)());
+      assert.equal(scopes, 0);
+
+      class UnrelatedContainerConsumer {
+        static readonly inject = [CONTAINER] as const;
+        constructor(readonly ctr: Container) {}
+      }
+      const c2 = createContainer();
+      c2.register(UnrelatedContainerConsumer, { useClass: UnrelatedContainerConsumer });
+      c2.register(TransientController, { useClass: TransientController }, { scope: 'transient' });
+      const plan2 = c2.compile().compileRoutePlan([TransientController]);
+      assert.equal(plan2.mode, 'none');
+      for (let i = 0; i < 10; i++) assert.ok(plan2.getResolver(TransientController)());
+      assert.equal(scopes, 10);
+    } finally {
+      ResolutionChains.prototype.runInScope = original;
+    }
+  });
+
   it('isolates independent mode-none route plan invocations when CONTAINER is enabled on an unrelated provider', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 4 }), (depth) => {

@@ -401,6 +401,7 @@ export function compileContainerGraph(
     requestSlotCount,
     hasRequestDisposers,
     hasGraphTransientDisposers,
+    hasGraphContainerToken,
     createRawSlots,
     disposeFullSlots: (slots: unknown[]): void | Promise<void> =>
       runDisposeAndClear(slots, disposeFullSlots, trackFullWeakDisposal, hasGraphContainerToken),
