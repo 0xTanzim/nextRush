@@ -125,6 +125,7 @@ describe('generic dispatcher: warning order', () => {
       [
         {
           kind: StageKind.BEFORE,
+          name: 'sync-throw',
           fn: () => {
             throw new Error('direct-sync-boom');
           },
@@ -144,12 +145,14 @@ describe('generic dispatcher: warning order', () => {
       [
         {
           kind: StageKind.BEFORE,
+          name: 'direct-before',
           fn: async (c) => {
             directNextResult = await outcome(c.next!());
           },
         },
         {
           kind: StageKind.ONION,
+          name: 'onion-stage',
           fn: async (_c, next) => {
             onionRuns++;
             await next();
