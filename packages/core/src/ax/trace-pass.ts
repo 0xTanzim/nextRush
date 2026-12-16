@@ -27,24 +27,38 @@ function nowMs(): number {
 }
 
 function snapshotResponseHeaders(ctx: Context): Record<string, string> {
-  const out: Record<string, string> = {};
-  const rawRes = (ctx as unknown as { res?: { getHeaders?: () => Record<string, unknown> } }).res;
-  if (rawRes !== undefined && typeof rawRes.getHeaders === 'function') {
-    for (const [k, v] of Object.entries(rawRes.getHeaders())) {
-      if (v !== undefined) {
-        out[k.toLowerCase()] = Array.isArray(v)
-          ? v.map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item) : '')).join(', ')
-          : typeof v === 'string' || typeof v === 'number'
-            ? String(v)
-            : '';
+  const out = Object.create(null) as Record<string, string>;
+  const rawRes = (
+    ctx as unknown as { res?: { getHeaders?: () => Record<string, unknown> | null | undefined } | null }
+  ).res;
+  if (rawRes !== undefined && rawRes !== null && typeof rawRes.getHeaders === 'function') {
+    const hdrs = rawRes.getHeaders();
+    if (hdrs !== undefined && hdrs !== null && typeof hdrs === 'object') {
+      for (const [k, v] of Object.entries(hdrs)) {
+        if (v !== undefined) {
+          out[k.toLowerCase()] = Array.isArray(v)
+            ? v.map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item) : '')).join(', ')
+            : typeof v === 'string' || typeof v === 'number'
+              ? String(v)
+              : '';
+        }
       }
     }
     return out;
   }
   const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
   if (Array.isArray(cold)) {
-    const rec = cold[5] as { extraHeaders?: () => readonly (readonly [string, string | readonly string[]])[] } | undefined;
-    if (rec !== undefined && typeof rec.extraHeaders === 'function') {
+    const rec = cold[5] as
+      | {
+          extraHeaders?: () => readonly (readonly [string, string | readonly string[]])[];
+          contentType?: string | null;
+        }
+      | null
+      | undefined;
+    if (rec !== undefined && rec !== null && typeof rec.extraHeaders === 'function') {
+      if (typeof rec.contentType === 'string' && rec.contentType.length > 0) {
+        out['content-type'] = rec.contentType;
+      }
       for (const [k, v] of rec.extraHeaders()) {
         out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
       }
@@ -71,10 +85,10 @@ function diffResponseHeaders(
   before: Readonly<Record<string, string>>,
   after: Readonly<Record<string, string>>
 ): { headersAdded: Record<string, string>; headersModified: Record<string, string> } {
-  const headersAdded: Record<string, string> = {};
-  const headersModified: Record<string, string> = {};
+  const headersAdded = Object.create(null) as Record<string, string>;
+  const headersModified = Object.create(null) as Record<string, string>;
   for (const [k, v] of Object.entries(after)) {
-    const prev = before[k];
+    const prev = Object.hasOwn(before, k) ? before[k] : undefined;
     if (prev === undefined) {
       headersAdded[k] = v;
     } else if (prev !== v) {
