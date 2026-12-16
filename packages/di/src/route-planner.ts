@@ -12,6 +12,7 @@ import {
   getRecordDisposerKind,
   isTokenPotentiallyDisposable,
   makeContainerArgResolver,
+  wrapResolutionChain,
   wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
@@ -346,6 +347,7 @@ export function compileRoutePlanForGraph(
       if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
         rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
+      rawFactory = wrapResolutionChain(token, rawFactory, resolvingChain);
 
       if (token === hoisted0) {
         makeHoisted0 = rawFactory;
@@ -496,12 +498,15 @@ export function compileRoutePlanForGraph(
     }
 
     const localSlot = localSlotIds.get(token);
+    if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
+      rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
+    }
+    rawFactory = wrapResolutionChain(token, rawFactory, resolvingChain);
+
     if (localSlot !== undefined) {
       const guardReentrancy =
         delayedTargets.has(token) || deps.some((d) => isDelayedToken(d.token));
       localResolvers.set(token, wrapSlotMemo(token, localSlot, rawFactory, guardReentrancy));
-    } else if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
-      localResolvers.set(token, wrapTransientDisposable(rawFactory, !('useClass' in record.provider)));
     } else {
       localResolvers.set(token, rawFactory);
     }

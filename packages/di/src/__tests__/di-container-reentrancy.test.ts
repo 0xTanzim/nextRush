@@ -186,6 +186,41 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
     assert.ok(calls <= 3, `constructor calls must be bounded, got ${calls}`);
   });
 
+  it('includes intermediate providers in compiled transient cycle paths through CONTAINER', () => {
+    const c = createContainer();
+    let calls = 0;
+    c.register(
+      'A',
+      { useFactory: (b: unknown) => ({ b }), inject: ['B'] },
+      { scope: 'transient' }
+    );
+    c.register(
+      'B',
+      {
+        useFactory: (ctr: unknown) => {
+          calls++;
+          return (ctr as Container).resolve('A');
+        },
+        inject: [CONTAINER],
+      },
+      { scope: 'transient' }
+    );
+
+    const baseErr = captureCycleError(() => c.resolve('A'));
+    const compiled = c.compile();
+    const resolveA = compiled.getResolver('A');
+    const compiledErr = captureCycleError(() => resolveA());
+
+    assert.deepEqual(baseErr.cycle, [
+      JSON.stringify('A'),
+      JSON.stringify('B'),
+      JSON.stringify('A'),
+    ]);
+    assert.deepEqual(compiledErr.cycle, baseErr.cycle);
+    assert.equal(compiledErr.code, 'DI_CIRCULAR_DEPENDENCY');
+    assert.ok(calls <= 4, `factory calls must be bounded, got ${calls}`);
+  });
+
   it('allows a multi-provider factory to resolve its own token when a later value provider wins', () => {
     const c = createContainer();
     c.register(

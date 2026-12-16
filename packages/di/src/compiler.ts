@@ -29,6 +29,7 @@ import {
   invalidateScopedView,
   isTokenPotentiallyDisposable,
   makeContainerArgResolver,
+  wrapResolutionChain,
   wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
@@ -340,6 +341,8 @@ export function compileContainerGraph(
         rawFactory = (slots, ctxValue) => visitor.visit(innerFactory(slots, ctxValue), meta);
       }
     }
+
+    rawFactory = wrapResolutionChain(token, rawFactory, resolvingChain);
 
     if (scopeKind === 'singleton') {
       resolvingSingletonChain.push(token);

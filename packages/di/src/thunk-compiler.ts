@@ -116,12 +116,7 @@ export class ScopedContainerView implements Container {
     }
     const compiledFn = this._rawResolvers.get(token);
     if (compiledFn) {
-      this._resolvingChain.push(token);
-      try {
-        return compiledFn(this._slots) as T;
-      } finally {
-        this._resolvingChain.pop();
-      }
+      return compiledFn(this._slots) as T;
     }
     return this._base.resolve(token);
   }
@@ -594,6 +589,27 @@ function resolveContainerArg(
     [],
     resolvingChain,
   );
+}
+
+export function wrapResolutionChain(
+  token: Token,
+  rawFactory: RawResolverFn,
+  resolvingChain: Token[],
+): RawResolverFn {
+  return (slots, ctxValue, reg1) => {
+    const activeIndex = resolvingChain.indexOf(token);
+    if (activeIndex !== -1) {
+      throw new CircularDependencyError(
+        [...resolvingChain.slice(activeIndex), token].map(formatToken),
+      );
+    }
+    resolvingChain.push(token);
+    try {
+      return rawFactory(slots, ctxValue, reg1);
+    } finally {
+      resolvingChain.pop();
+    }
+  };
 }
 
 export function makeContainerArgResolver(
