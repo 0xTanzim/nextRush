@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toError } from '../core/span-record';
+import { toError, unwrapErrorChain } from '../core/span-record';
 
 describe('span error wrapping preserves name, statusCode, and nested cause', () => {
   it('keeps the custom name, statusCode fallback, and nested cause from a structured throw', () => {
@@ -51,5 +51,19 @@ describe('span error wrapping preserves name, statusCode, and nested cause', () 
       wrapped = toError(hostile);
     }).not.toThrow();
     expect(wrapped).toBeInstanceOf(Error);
+  });
+
+  it('never throws on hostile cause, suppressed, errors, or error getters in toError and unwrapErrorChain', () => {
+    const hostile: Record<string, unknown> = { name: 'HostileObj' };
+    for (const key of ['cause', 'suppressed', 'errors', 'error']) {
+      Object.defineProperty(hostile, key, {
+        enumerable: true,
+        get(): unknown {
+          throw new Error(`${key} boom`);
+        },
+      });
+    }
+    expect(() => toError(hostile)).not.toThrow();
+    expect(() => unwrapErrorChain(hostile)).not.toThrow();
   });
 });

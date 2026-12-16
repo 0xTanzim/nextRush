@@ -457,11 +457,11 @@ export function compileApp(
       app._rootRoutesMiddleware,
       warnDoubleResponse
     );
-    const envelopedLegacy = wrapEnvelope !== undefined ? wrapEnvelope(legacyRaw) : legacyRaw;
-    execute = envelopedLegacy;
-    dispatch = runnerManagedErrors
-      ? envelopedLegacy
-      : (ctx: Context): Promise<void> => attachError(envelopedLegacy(ctx), ctx);
+    const trackedLegacy = runnerManagedErrors
+      ? legacyRaw
+      : (ctx: Context): Promise<void> => attachError(legacyRaw(ctx), ctx);
+    execute = wrapEnvelope !== undefined ? wrapEnvelope(legacyRaw) : legacyRaw;
+    dispatch = wrapEnvelope !== undefined ? wrapEnvelope(trackedLegacy) : trackedLegacy;
   } else {
     const rawExecute = dispatchPlan.dispatchRaw;
     const trackedDispatch = dispatchPlan.dispatchTracked;

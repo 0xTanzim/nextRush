@@ -82,7 +82,14 @@ export function describeThrown(err: unknown): DescribedThrown {
 export function toError(err: unknown): Error {
   if (err instanceof Error) return err;
   const described = describeThrown(err);
-  const cause = typeof err === 'object' && err !== null ? (err as { cause?: unknown }).cause : undefined;
+  let cause: unknown;
+  if (typeof err === 'object' && err !== null) {
+    try {
+      cause = (err as { cause?: unknown }).cause;
+    } catch {
+      cause = undefined;
+    }
+  }
   const wrapped = new Error(described.message, cause !== undefined ? { cause } : undefined);
   wrapped.name = described.name;
   if (described.code !== undefined) {
@@ -114,23 +121,36 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
 
     if (typeof node === 'object') {
       const rec = node as {
-        name?: unknown;
         error?: unknown;
         suppressed?: unknown;
         errors?: unknown;
         cause?: unknown;
       };
-      if (rec.error !== undefined || rec.suppressed !== undefined) {
+      try {
         if (rec.error !== undefined) queue.push({ node: rec.error, depth: current.depth + 1 });
+      } catch (err) {
+        void err;
+      }
+      try {
         if (rec.suppressed !== undefined) queue.push({ node: rec.suppressed, depth: current.depth + 1 });
+      } catch (err) {
+        void err;
       }
-      if (Array.isArray(rec.errors)) {
-        for (let i = 0; i < rec.errors.length && i < 8; i++) {
-          queue.push({ node: rec.errors[i], depth: current.depth + 1 });
+      try {
+        if (Array.isArray(rec.errors)) {
+          for (let i = 0; i < rec.errors.length && i < 8; i++) {
+            queue.push({ node: rec.errors[i], depth: current.depth + 1 });
+          }
         }
+      } catch (err) {
+        void err;
       }
-      if (rec.cause !== undefined) {
-        queue.push({ node: rec.cause, depth: current.depth + 1 });
+      try {
+        if (rec.cause !== undefined) {
+          queue.push({ node: rec.cause, depth: current.depth + 1 });
+        }
+      } catch (err) {
+        void err;
       }
     }
   }

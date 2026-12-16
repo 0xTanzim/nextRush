@@ -191,4 +191,33 @@ describe('standalone routes mutation invalidation after capture', () => {
     expect(ctx.params).toEqual({ id: '9' });
     expect(ctx.json).toHaveBeenCalledWith({ id: '9' });
   });
+
+  it('strips query string before matchRouteId and restores mutated ctx.path on 404 miss', async () => {
+    const router = createRouter({ caseSensitive: false });
+    router.get('/items', (ctx) => ctx.json({ ok: true }));
+    const mw = router.routes();
+
+    const hitCtx = createCtx({ method: 'GET', path: '/items?a=1' });
+    await mw(hitCtx, async () => undefined);
+    expect(hitCtx.json).toHaveBeenCalledWith({ ok: true });
+
+    const missCtx = createCtx({ method: 'GET', path: '/MISSING/?x=1' });
+    let downstreamPath: string | undefined;
+    await mw(missCtx, async () => {
+      downstreamPath = missCtx.path;
+    });
+    expect(missCtx.path).toBe('/MISSING/?x=1');
+    expect(downstreamPath).toBe('/MISSING/?x=1');
+  });
+
+  it('syncs originalPath on ctx for overflow routes dispatched via fallback matcher', async () => {
+    const router = createRouter();
+    for (let i = 0; i < 65; i++) {
+      router.get(`/r-${String(i)}`, (ctx) => ctx.json({ i }));
+    }
+    const mw = router.routes();
+    const ctx = createCtx({ method: 'GET', path: '/r-64?q=1' });
+    await mw(ctx, async () => undefined);
+    expect((ctx as { originalPath?: string }).originalPath).toBe('/r-64');
+  });
 });

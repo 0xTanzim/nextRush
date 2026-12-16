@@ -107,6 +107,7 @@ function resumeDirectStages(
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
     sealNextSlot(ctx);
@@ -147,6 +148,7 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
     try {
       out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
     sealNextSlot(ctx);
@@ -223,12 +225,15 @@ export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): M
     if (kind !== StageKind.AFTER && ctx.responded) {
       return hasDownstreamAfter ? next() : RESOLVED_PROMISE;
     }
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let res: unknown;
     try {
       res = fn(ctx, NOOP_NEXT);
     } catch (err) {
+      sealNextSlot(ctx);
       return rejectSyncError(err);
     }
+    sealNextSlot(ctx);
     const cont = (): Promise<void> =>
       ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter ? RESOLVED_PROMISE : next();
     if (res === undefined || res === RESOLVED_PROMISE) return cont();

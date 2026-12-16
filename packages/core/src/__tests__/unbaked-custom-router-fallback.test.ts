@@ -161,4 +161,30 @@ describe('unbaked custom router fallback dispatch parity', () => {
 
     await app.close();
   });
+
+  it('finalizes telemetry exactly once without leaking carriers when an unbaked router throws under callback()', async () => {
+    const ends: number[] = [];
+    const customRouter = {
+      routes: (): Middleware =>
+        (async () => {
+          throw new Error('unbaked boom');
+        }) as Middleware,
+    };
+    const app = createApp({ router: customRouter as never });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: (_tok, status) => {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+
+    const handle = app.callback();
+    const ctx = createMockContext({ method: 'GET', path: '/err' } as Partial<Context>);
+    await handle(ctx);
+    expect(ctx.status).toBe(500);
+    expect(ends).toEqual([500]);
+
+    await app.close();
+  });
 });
