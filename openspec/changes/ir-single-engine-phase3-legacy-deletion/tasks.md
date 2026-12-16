@@ -41,7 +41,7 @@
 - [x] 6.1 Run parity verification `node apps/benchmark/scripts/validate-parity.js` followed by `pnpm bench:dev:node && pnpm bench:dev:bun`, confirming zero parity regressions before timing.
 - [x] 6.2 Measure registration cost, cold startup, and standalone first-request latency before vs after Phase 3 (`node apps/benchmark/scripts/registration-cost.js`, `node apps/benchmark/scripts/startup-hyperfine.mjs`, and a standalone `Router.routes()` 100/1000-route cold first-hit probe) to empirically test the `registration.ts:328` dead-executor removal hypothesis and quantify any lazy-snapshot first-hit shift.
 - [x] 6.3 Run bounded local `xray.mjs` (`--rt <node|bun> --server <relpath> --passes 1,2 --warmup 5s --duration 10s --diag-duration 6s --json`, checking `< 70%` client CPU saturation and `0` errors — labeled `SMOKE_ONLY`), escalating any regressed cell to `perf-loop.mjs init/evaluate --entry serve-nextrush --pairs 5` or `30s` `VERDICT_ELIGIBLE`, and explicitly recording Deno and `workerd` throughput as `UNMEASURED`.
-- [ ] 6.4 Run fresh-context independent verification (`se-validator`, `se-security-reviewer`, and `se-contract-checker`) against the exact final `HEAD` diff and test/conformance/CodeQL/benchmark evidence, resolving any finding locally and re-verifying until zero open issues remain. Stop before `git push` until explicit user approval.
+- [x] 6.4 Run fresh-context independent verification (`se-validator`, `se-security-reviewer`, and `se-contract-checker`) against the exact final `HEAD` diff and test/conformance/CodeQL/benchmark evidence, resolving any finding locally and re-verifying until zero open issues remain. Stop before `git push` until explicit user approval.
 
 ## Workflow follow-up
 
