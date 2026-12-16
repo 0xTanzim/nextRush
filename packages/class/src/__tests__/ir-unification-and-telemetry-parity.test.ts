@@ -308,9 +308,9 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
       three(
         @Param('constructor') ctorParam: unknown,
         @Body('map') mapField: unknown,
-        @Header('x-h') hdr: unknown,
-      ): { ctorType: string; mapType: string; hdr: unknown } {
-        return { ctorType: typeof ctorParam, mapType: typeof mapField, hdr };
+        @Header('constructor') hdr: unknown,
+      ): { ctorType: string; mapType: string; hdrType: string } {
+        return { ctorType: typeof ctorParam, mapType: typeof mapField, hdrType: typeof hdr };
       }
     }
 
@@ -360,11 +360,11 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     const r3Sync = await mounted['/proto-guards/three/:constructor']!(
       makeMockCtx({ body: ['item'] }),
     );
-    expect(r3Sync).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdr: 'hdr' });
+    expect(r3Sync).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdrType: 'undefined' });
 
     const r3Async = await mounted['/proto-guards/three/:constructor']!(
       makeMockCtx({ readBody: async () => ['item'] }),
     );
-    expect(r3Async).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdr: 'hdr' });
+    expect(r3Async).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdrType: 'undefined' });
   });
 });

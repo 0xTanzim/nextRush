@@ -11,6 +11,7 @@ import {
   type StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
+import { createRouter, endpoint } from '../../../../router/src/index.js';
 import { z } from 'zod';
 import * as openapiApi from '../index.js';
 import { extractPathParams, generateDocument, toOpenApiPath } from '../generate.js';
@@ -457,5 +458,59 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
     expect(Object.prototype.hasOwnProperty.call(doc.components?.schemas ?? {}, '__proto__')).toBe(false);
     const bodySchema = op?.requestBody?.content?.['application/json']?.schema as Record<string, unknown>;
     expect(Object.prototype.hasOwnProperty.call(bodySchema, '__proto__')).toBe(false);
+  });
+
+  it('preserves shared DAG sub-schemas across properties and preserves endpoint() OpenAPI metadata through router.compileRoutes()', async () => {
+    const sharedCity = { type: 'string', minLength: 2 };
+    const dagSchema = { '~standard': { version: 1, vendor: 'custom' } } as StandardSchemaV1;
+
+    const router = createRouter();
+    router.post(
+      '/orders',
+      endpoint({
+        operationId: 'createOrderCustom',
+        security: [{ bearerAuth: [] }],
+        requestMediaType: 'application/vnd.api+json',
+        responseMediaType: 'application/vnd.api+json',
+        responseHeaders: { 201: { 'X-Order-Id': { description: 'Order ID', schema: { type: 'string' } } } },
+        request: { body: dagSchema },
+        responses: { 201: dagSchema },
+      }),
+      (ctx) => ctx.json({ ok: true }, 201)
+    );
+
+    const doc = await generateDocument(
+      router.compileRoutes(),
+      {
+        toJsonSchema: () => ({
+          type: 'object',
+          properties: {
+            billingCity: sharedCity,
+            shippingCity: sharedCity,
+          },
+        }),
+      }
+    );
+
+    const op = doc.paths['/orders']?.post;
+    expect(op?.operationId).toBe('createOrderCustom');
+    expect(op?.security).toEqual([{ bearerAuth: [] }]);
+    expect(op?.requestBody?.content?.['application/vnd.api+json']).toBeDefined();
+    expect(op?.responses?.['201']?.content?.['application/vnd.api+json']).toBeDefined();
+    expect(op?.responses?.['201']?.headers?.['X-Order-Id']).toBeDefined();
+    const refPath = (op?.requestBody?.content?.['application/vnd.api+json'] as { schema?: { $ref?: string } })?.schema?.$ref;
+    const compName = refPath?.replace('#/components/schemas/', '') ?? '';
+    const resolved = doc.components?.schemas?.[compName] as {
+      properties?: Record<string, unknown>;
+    };
+    expect(resolved?.properties?.billingCity).toEqual({ type: 'string', minLength: 2 });
+    expect(resolved?.properties?.shippingCity).toEqual({ type: 'string', minLength: 2 });
+
+    const protoDoc = await generateDocument(
+      [makeRoute({ method: 'POST', pattern: '__proto__' })],
+      {}
+    );
+    expect(({} as { post?: unknown }).post).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(protoDoc.paths, '__proto__')).toBe(false);
   });
 });

@@ -267,7 +267,7 @@ Registration stores a plain `HandlerEntry` (handler + route middleware) and bump
 
 ### Standalone dispatch snapshot — the zero-per-request-allocation path
 
-Standalone `routes()` dispatch lazily builds a version-stamped snapshot on first use (and rebuilds it whenever `version` changes): compiled routes become dense dispatch slots whose executors come from the shared `compileStageExecutor` in `@nextrush/types/executor` — the same executor compiled application dispatch uses. A snapshot hit costs one integer comparison. For the common **zero-middleware** route the executor is a direct handler call with no extra async frame, wrapping the return so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract); with middleware it runs the guarded pipeline where `ctx.next()` and the `(ctx, next)` argument advance the same chain and calling `next()` twice rejects. `Router.match()` compiles its per-route executor lazily through the same executor, cached against the state version (derived HEAD shares the GET executor).
+Standalone `routes()` dispatch lazily builds a version-stamped snapshot on first use (and rebuilds it whenever `version` changes): compiled routes become dense dispatch slots whose executors come from the shared `compileStageExecutor` in `@nextrush/types/executor` — the same executor compiled application dispatch uses. A snapshot hit costs one integer comparison. For the common **zero-middleware** route the executor is a direct handler call with no extra async frame, wrapping the return so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract); with middleware it runs the guarded pipeline where `ctx.next()` and the `(ctx, next)` argument advance the same chain and calling `next()` twice rejects.
 
 ---
 
@@ -291,7 +291,7 @@ interface TrieNode {
 type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
 
 // The handler bundle — plain registration data; executors are compiled
-// lazily into the version-stamped dispatch snapshot / match cache.
+// lazily into the version-stamped dispatch snapshot.
 interface HandlerEntry {
   handler: RouteHandler;
   middleware: Middleware[];

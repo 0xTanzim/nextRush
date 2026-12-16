@@ -43,10 +43,12 @@ describe('Router precedence and parameter constraint safety', () => {
     await app.close();
   });
 
-  it('rejects malformed underscore-heavy parameter names in linear time without ReDoS', () => {
-    const payload = '/:' + '_'.repeat(28) + '!';
-    const t0 = performance.now();
-    expect(() => parseSegments(payload)).toThrowError(RouterError);
-    expect(performance.now() - t0).toBeLessThan(100);
+  it('rejects malformed underscore, ZWNJ, and ZWJ parameter names in linear time without ReDoS', () => {
+    for (const ch of ['_', '\u200c', '\u200d']) {
+      const payload = '/:a' + ch.repeat(26) + '!';
+      const t0 = performance.now();
+      expect(() => parseSegments(payload)).toThrowError(RouterError);
+      expect(performance.now() - t0).toBeLessThan(100);
+    }
   });
 });

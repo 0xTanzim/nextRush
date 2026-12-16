@@ -730,12 +730,20 @@ export async function generateDocument(
 
   for (const route of visibleRoutes) {
     const oaPath = toOpenApiPath(route.pattern);
-    const pathItem = (paths[oaPath] ??= {});
+    if (DENIED_OPENAPI_KEYS.has(oaPath)) continue;
+    let pathItem = Object.hasOwn(paths, oaPath) ? paths[oaPath] : undefined;
+    if (pathItem === undefined) {
+      pathItem = {};
+      paths[oaPath] = pathItem;
+    }
 
     const verbs = route.isAnyMethod ? anyMethodVerbs : [route.method.toLowerCase()];
     for (const verb of verbs) {
+      if (DENIED_OPENAPI_KEYS.has(verb)) continue;
       const built = await buildOperation(route, verb, registry, usedIds, options);
-      const existing = pathItem[verb] as Record<string, unknown> | undefined;
+      const existing = Object.hasOwn(pathItem, verb)
+        ? (pathItem[verb] as Record<string, unknown>)
+        : undefined;
       pathItem[verb] = existing ? mergeOperations(existing, built) : built;
     }
   }

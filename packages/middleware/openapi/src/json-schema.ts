@@ -44,15 +44,19 @@ export function stripNestedDollarSchema(
   if (value === null || typeof value !== 'object') return value;
   if (seen.has(value)) return {};
   seen.add(value);
-  if (Array.isArray(value)) {
-    return value.map((item) => stripNestedDollarSchema(item, false, seen));
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => stripNestedDollarSchema(item, false, seen));
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === '$schema' || DENIED_SCHEMA_KEYS.has(k)) continue;
+      out[k] = stripNestedDollarSchema(v, false, seen);
+    }
+    return out;
+  } finally {
+    seen.delete(value);
   }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (k === '$schema' || DENIED_SCHEMA_KEYS.has(k)) continue;
-    out[k] = stripNestedDollarSchema(v, false, seen);
-  }
-  return out;
 }
 
 export async function defaultConvert(schema: StandardSchemaV1): Promise<unknown> {

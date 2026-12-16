@@ -157,7 +157,7 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
       if (desc.key !== undefined) {
         const lowerKey = desc.key.toLowerCase();
         return (ctx) =>
-          typeof ctx.get === 'function' ? ctx.get(lowerKey) : ctx.headers[lowerKey];
+          typeof ctx.get === 'function' ? ctx.get(lowerKey) : extractOwnKey(ctx.headers, lowerKey);
       }
       return HEADERS_EXTRACTOR;
     case 'validated':
@@ -210,7 +210,7 @@ function buildSingleSyncArgReader(
     if (p0.key !== undefined) {
       const lowerKey = p0.key.toLowerCase();
       return (ctx) =>
-        typeof ctx.get === 'function' ? ctx.get(lowerKey) : ctx.headers[lowerKey];
+        typeof ctx.get === 'function' ? ctx.get(lowerKey) : extractOwnKey(ctx.headers, lowerKey);
     }
     return (ctx) => ctx.headers;
   }
@@ -599,7 +599,7 @@ export function buildFusedAction(
             ? (ctx) => extractUnshadowedKey(ctx.params, k0)
             : (ctx) => extractSafeOwnKey(ctx.params, k0);
         const e2: SyncExtractor = (ctx) =>
-          typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
+          typeof ctx.get === 'function' ? ctx.get(hKey) : extractOwnKey(ctx.headers, hKey);
         return (ctx) => {
           const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
           if (raw === undefined && typeof ctx.readBody === 'function') {
@@ -619,7 +619,8 @@ export function buildFusedAction(
               e2,
             );
           }
-          const hVal = typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
+          const hVal =
+            typeof ctx.get === 'function' ? ctx.get(hKey) : extractOwnKey(ctx.headers, hKey);
           const bVal = bKey === undefined ? raw : extractBodyKey(raw, bKey);
           return protoMethod.call(singletonController, e0(ctx), bVal, hVal);
         };
