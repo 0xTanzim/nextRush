@@ -244,7 +244,7 @@ describe('compiled route telemetry parity', () => {
     const observer = tel.observer;
     const selfMw = tel.middleware();
     const routeStage: StageIR = { kind: StageKind.ONION, name: 'routeSelf', fn: selfMw };
-    const globalStage: StageIR = { kind: StageKind.ONION, name: 'globalSelf', fn: tel.middleware() };
+    const globalStage: StageIR = { kind: StageKind.ONION, name: 'globalSelf', fn: selfMw };
     const ir = {
       routes: [
         {

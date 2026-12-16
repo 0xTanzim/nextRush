@@ -149,10 +149,10 @@ function shouldElideSelfMiddleware(
   stage: StageIR,
   observer: TelemetryObserver,
   serverTiming: boolean,
-  elisionFns: ReadonlySet<unknown> | null
+  elisionStages: ReadonlySet<StageIR> | null
 ): boolean {
   if (serverTiming) return false;
-  if (elisionFns !== null && !elisionFns.has(stage.fn)) return false;
+  if (elisionStages !== null && !elisionStages.has(stage)) return false;
   const marked = (stage.fn as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY];
   return marked === observer;
 }
@@ -167,14 +167,14 @@ function wrapStages(
   mode: ChildStageSpansMode,
   serverTiming: boolean,
   routeTraced: boolean,
-  elisionFns: ReadonlySet<unknown> | null
+  elisionStages: ReadonlySet<StageIR> | null
 ): StageIR[] {
   if (!routeTraced || mode === 'none') {
     let changed = false;
     const out = new Array<StageIR>(stages.length);
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]!;
-      if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionFns)) {
+      if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionStages)) {
         changed = true;
         out[i] = { ...stage, fn: elidePassThrough() };
       } else {
@@ -187,7 +187,7 @@ function wrapStages(
   const out = new Array<StageIR>(stages.length);
   for (let i = 0; i < stages.length; i++) {
     const stage = stages[i]!;
-    if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionFns)) {
+    if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionStages)) {
       out[i] = { ...stage, fn: elidePassThrough() };
       continue;
     }
@@ -208,10 +208,10 @@ export function applyTelemetryIRPass(
 
   const mode = options?.childStageSpansMode ?? 'middleware-and-async';
   const serverTiming = options?.serverTiming === true;
-  const globalStackFns = new Set<unknown>();
+  const globalStackStages = new Set<StageIR>();
   if (options?.stackStages !== undefined) {
     const collect = (stages: readonly StageIR[]): void => {
-      for (const stage of stages) globalStackFns.add(stage.fn);
+      for (const stage of stages) globalStackStages.add(stage);
     };
     for (const seg of options.stackStages.guardPreStages) collect(seg);
     collect(options.stackStages.rootPreStages);
@@ -233,7 +233,7 @@ export function applyTelemetryIRPass(
           : r;
       routes[i] = {
         ...cleared,
-        stages: wrapStages(cleared.stages, observer, 'none', serverTiming, false, globalStackFns),
+        stages: wrapStages(cleared.stages, observer, 'none', serverTiming, false, globalStackStages),
       };
       continue;
     }
@@ -254,7 +254,7 @@ export function applyTelemetryIRPass(
     );
     routes[i] = {
       ...withCaps,
-      stages: wrapStages(labeledStages, observer, mode, serverTiming, true, globalStackFns),
+      stages: wrapStages(labeledStages, observer, mode, serverTiming, true, globalStackStages),
     };
   }
 
@@ -264,7 +264,7 @@ export function applyTelemetryIRPass(
     mode,
     serverTiming,
     true,
-    options?.stackStages !== undefined ? globalStackFns : null
+    options?.stackStages !== undefined ? globalStackStages : null
   );
 
   let stackStages: GlobalStackStages | undefined;
