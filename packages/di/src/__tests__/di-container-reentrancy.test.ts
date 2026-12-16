@@ -239,6 +239,26 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
     ]);
   });
 
+  it('returns a cached singleton when resolveAll or bootstrap invokes its factory again', async () => {
+    const c = createContainer();
+    let calls = 0;
+    const first = { source: 'first' };
+    c.register('service', {
+      useFactory: (ctr: unknown) => {
+        calls++;
+        if (calls === 1) return first;
+        return (ctr as Container).resolve('service');
+      },
+      inject: [CONTAINER],
+    });
+
+    assert.equal(c.resolve('service'), first);
+    assert.deepEqual(c.resolveAll('service'), [first]);
+    await c.bootstrap();
+    assert.equal(c.resolve('service'), first);
+    assert.equal(calls, 3);
+  });
+
   it('allows an independent resolveAsync while bootstrap awaits an async singleton', async () => {
     const c = createContainer();
     let release!: () => void;
