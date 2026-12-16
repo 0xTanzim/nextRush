@@ -276,7 +276,7 @@ export function matchDynamicEntry(
 
 export interface CompiledSlot {
   readonly route: CompiledRouteIR;
-  readonly exec: (ctx: Context) => Promise<void>;
+  exec?: (ctx: Context) => Promise<void>;
 }
 
 export interface CompiledRoutesCache {

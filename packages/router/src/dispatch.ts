@@ -49,12 +49,7 @@ function buildSlots(routes: readonly CompiledRouteIR[]): {
   const slotsById: (CompiledSlot | undefined)[] = [];
   let overflowByKey: Map<string, CompiledSlot> | undefined;
   for (const route of routes) {
-    const exec = compileStageExecutor(route.stages, {
-      warnDoubleResponse: false,
-      isBodyless: isBodylessMethod(route.method),
-      mountPrefix: route.mountPrefix,
-    });
-    const slot: CompiledSlot = { route, exec };
+    const slot: CompiledSlot = { route };
     if (route.id >= 2) {
       slotsById[route.id] = slot;
     } else {
@@ -96,7 +91,12 @@ function slotForRoute(cache: CompiledRoutesCache, method: string, route: Compile
 function dispatchSlot(ctx: Context, slot: CompiledSlot, method: string): Promise<void> {
   resetRouteMiss404(ctx);
   notifyRouteMatched(ctx, { routeId: slot.route.id, routePattern: slot.route.pattern }, method as never);
-  return slot.exec(ctx);
+  const exec = (slot.exec ??= compileStageExecutor(slot.route.stages, {
+    warnDoubleResponse: false,
+    isBodyless: isBodylessMethod(slot.route.method),
+    mountPrefix: slot.route.mountPrefix,
+  }));
+  return exec(ctx);
 }
 
 function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledMatcher): Middleware {
