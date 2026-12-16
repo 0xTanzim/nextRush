@@ -20,7 +20,6 @@ import {
   tree,
   withOverrides,
 } from '../ax';
-import { composeTracedPipeline } from '../middleware-trace';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createDeclarativeOnlyRouter(
@@ -267,137 +266,7 @@ describe('AX queries, model, runtime & trace branch hardening', () => {
     expect(receipt.summary).toEqual({ pass: 1, fail: 1, notRun: 1, skipped: 1 });
   });
 
-  it('covers composeTracedPipeline validation, empty stack, and Node-style res.getHeaders() diffing', async () => {
-    expect(() => composeTracedPipeline('bad' as never, false, false, { onStageEnd: () => undefined })).toThrow(TypeError);
-    expect(() => composeTracedPipeline(['bad' as never], false, false, { onStageEnd: () => undefined })).toThrow(TypeError);
-
-    const empty = composeTracedPipeline([], false, false, { onStageEnd: () => undefined });
-    let nextCalled = false;
-    await empty({} as never, async () => {
-      nextCalled = true;
-    });
-    expect(nextCalled).toBe(true);
-
-    const hops: unknown[] = [];
-    const headers: Record<string, unknown> = { 'x-init': '1' };
-    const ctx = {
-      path: '/test',
-      status: 200,
-      responded: false,
-      res: {
-        getHeaders: () => headers,
-      },
-    };
-    const mw: Middleware = async (_c, next) => {
-      headers['x-added'] = ['a', 'b'];
-      headers['x-init'] = '2';
-      await next();
-    };
-    const traced = composeTracedPipeline([mw], false, false, {
-      onStageEnd: (h) => hops.push(h),
-    });
-    await traced(ctx as never);
-    expect(hops).toHaveLength(1);
-    const hop = hops[0] as { headersAdded: Record<string, string>; headersModified: Record<string, string> };
-    expect(hop.headersAdded['x-added']).toBe('a, b');
-    expect(hop.headersModified['x-init']).toBe('2');
-  });
-
-  it('covers traced pipeline hang warnings, double responses, unawaited next, path rewrite, and sync/async throws', async () => {
-    const events: string[] = [];
-    const headers: Record<string, unknown> = {};
-    const ctx = {
-      path: '/start',
-      status: 200,
-      responded: false,
-      res: { getHeaders: () => headers },
-    };
-
-    const slowMw: Middleware = async (c, next) => {
-      (c as unknown as { path: string }).path = '/rewritten';
-      await new Promise((r) => setTimeout(r, 15));
-      await next();
-    };
-    const doubleRespMw: Middleware = async (c, next) => {
-      (c as unknown as { responded: boolean }).responded = true;
-      await next();
-    };
-    const mutateAfterRespMw: Middleware = (c) => {
-      c.status = 201;
-      headers['x-late'] = 'yes';
-    };
-
-    const traced = composeTracedPipeline(
-      [slowMw, doubleRespMw, mutateAfterRespMw],
-      true,
-      false,
-      {
-        hangTimeoutMs: 5,
-        onHangWarning: () => events.push('hang'),
-        onDoubleResponse: () => events.push('double'),
-        onStageEnd: (h) => {
-          if (h.rewrittenPath === '/rewritten') events.push('rewritten');
-        },
-      },
-    );
-    await traced(ctx as never);
-    expect(events).toContain('hang');
-    expect(events).toContain('double');
-    expect(events).toContain('rewritten');
-
-    let unawaited = false;
-    const unawaitedPipeline = composeTracedPipeline(
-      [
-        (_c, next) => {
-          void next();
-        },
-        async () => {
-          await new Promise((r) => setTimeout(r, 5));
-        },
-      ],
-      false,
-      false,
-      { onUnawaitedNext: () => (unawaited = true) },
-    );
-    await unawaitedPipeline({ path: '/', status: 200, responded: false } as never);
-    expect(unawaited).toBe(true);
-
-    const syncThrowPipeline = composeTracedPipeline(
-      [
-        () => {
-          throw new Error('sync boom');
-        },
-      ],
-      false,
-      false,
-      { onStageEnd: () => undefined },
-    );
-    await expect(syncThrowPipeline({ path: '/', status: 200, responded: false } as never)).rejects.toThrow('sync boom');
-
-    const asyncThrowPipeline = composeTracedPipeline(
-      [
-        async () => {
-          throw new Error('async boom');
-        },
-      ],
-      false,
-      false,
-      { onStageEnd: () => undefined },
-    );
-    await expect(asyncThrowPipeline({ path: '/', status: 200, responded: false } as never)).rejects.toThrow('async boom');
-
-    const multiNextPipeline = composeTracedPipeline(
-      [
-        async (_c, next) => {
-          await next();
-          await next();
-        },
-      ],
-      false,
-      false,
-      { onStageEnd: () => undefined },
-    );
-    await expect(multiNextPipeline({ path: '/', status: 200, responded: false } as never)).rejects.toThrow();
+  it('covers SSE bounded streaming and raw text POST body in trace()', async () => {
 
     const app = createApp({
       router: createDeclarativeOnlyRouter([

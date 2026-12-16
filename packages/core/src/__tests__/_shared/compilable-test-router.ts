@@ -8,7 +8,6 @@ import {
   type Context,
   type HttpMethod,
   type Middleware,
-  type RouteDefinition,
   type RouteEntry,
   type RouteHandler,
   type RouteMatch,
@@ -105,6 +104,7 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
   }[] = [];
 
   const register = (method: HttpMethod, rawPath: string, routeEntries: RouteEntry[]): void => {
+    if (sealed) throw new Error('Router is sealed');
     if (routeEntries.length === 0) return;
     const handler = routeEntries[routeEntries.length - 1] as RouteHandler;
     const mws = [...routerMws, ...(routeEntries.slice(0, -1) as Middleware[])];
@@ -244,14 +244,6 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
         }
         return RESOLVED_PROMISE;
       };
-    },
-    getRoutes(): readonly RouteDefinition[] {
-      return entries.map((e) => ({
-        key: `${e.method} ${e.pattern}`,
-        method: e.method,
-        path: e.pattern,
-        handler: e.handler,
-      }));
     },
     match(method, path): RouteMatch | null {
       const hit = compileMatcher(compileRoutes()).match(method, path);

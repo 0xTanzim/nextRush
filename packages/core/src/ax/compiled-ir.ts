@@ -20,7 +20,6 @@ export interface CompiledRouteDiagnostic {
 }
 
 export interface CompiledIRDiagnostic {
-  readonly modelHash: string;
   readonly hasTelemetry: boolean;
   readonly isProduction: boolean;
   readonly routeCount: number;
@@ -64,7 +63,6 @@ export function inspectCompiledIR(app: Application): CompiledIRDiagnostic {
   }));
 
   return {
-    modelHash: ir.modelHash,
     hasTelemetry: ir.hasTelemetry,
     isProduction: ir.isProduction,
     routeCount: routes.length,

@@ -5,6 +5,7 @@ import type {
   ParamDescriptorIR,
   RouteHandler,
   RouteMetadata,
+  SourceOrigin,
 } from '@nextrush/types';
 import type { ParamConstraintValidator } from './param-constraints';
 
@@ -50,6 +51,9 @@ export interface HandlerEntry {
   mountOrdinal: number | undefined;
   params?: readonly ParamDescriptorIR[];
   isWildcard?: boolean;
+  origin?: SourceOrigin;
+  groupPrefix?: string;
+  isAnyMethod?: boolean;
 }
 
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;

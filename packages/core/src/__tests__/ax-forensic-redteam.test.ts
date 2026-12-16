@@ -4,6 +4,7 @@ import {
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
+  type Context,
   type Middleware,
   type Router,
 } from '@nextrush/types';
@@ -109,27 +110,64 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
   });
 
   it('AX-02: surfaces real @nextrush/validation metadata.request schemas in buildApplicationModel() and 400 trace attribution', async () => {
-    const bodySchema = { '~standard': { version: 1, vendor: 'zod' } };
-    const router = withCompileContract({
-      routes: (): Middleware => async (ctx) => {
-        if (ctx.method === 'POST' && ctx.path === '/tasks') {
-          ctx.status = 400;
-          ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
-        }
+    const bodySchema = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'zod',
+        validate: (v: unknown) => ({ value: v }),
       },
-      match: (method: string, path: string) =>
-        method === 'POST' && path === '/tasks' ? { routePattern: '/tasks', params: {} } : null,
-      [INSPECT_PROVIDER]: () => ({
-        routes: [
-          {
-            method: 'POST',
-            path: '/tasks',
-            state: 'declared' as const,
-            metadata: { request: { body: bodySchema } },
+    };
+    const router = withCompileContract(
+      {
+        routes: (): Middleware => async (ctx) => {
+          if (ctx.method === 'POST' && ctx.path === '/tasks') {
+            ctx.status = 400;
+            ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
+          }
+        },
+        match: (method: string, path: string) =>
+          method === 'POST' && path === '/tasks' ? { routePattern: '/tasks', params: {} } : null,
+        [INSPECT_PROVIDER]: () => ({
+          routes: [
+            {
+              method: 'POST',
+              path: '/tasks',
+              state: 'declared' as const,
+              metadata: { request: { body: bodySchema } },
+            },
+          ],
+        }),
+      },
+      () => [
+        {
+          id: 2,
+          method: 'POST',
+          pattern: '/tasks',
+          staticSegments: ['tasks'],
+          params: [],
+          isWildcard: false,
+          allowHeader: 'POST',
+          caps: 0,
+          executionTier: 'route-first-lean',
+          stages: [
+            {
+              kind: 5,
+              name: 'tasks',
+              fn: async (ctx: Context) => {
+                ctx.status = 400;
+                ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
+              },
+            },
+          ],
+          handler: async (ctx: Context) => {
+            ctx.status = 400;
+            ctx.json({ code: 'VALIDATION_ERROR', message: 'Invalid body' });
           },
-        ],
-      }),
-    }) as unknown as Router;
+          autoHead: false,
+          metadata: { request: { body: bodySchema } },
+        },
+      ]
+    ) as unknown as Router;
 
     const app = createApp({ router });
     const model = buildApplicationModel(app);
@@ -509,12 +547,40 @@ describe('AX Forensic Red Team — @nextrush/core (AX-01..AX-11)', () => {
     expect(expB.matchedRoute?.origin).toEqual({ file: 'b.ts', line: 2 });
 
     const batchApp = createApp({
-      router: withCompileContract({
-        routes: (): Middleware => async (ctx) => {
-          ctx.json({ ok: true });
+      router: withCompileContract(
+        {
+          routes: (): Middleware => async (ctx) => {
+            ctx.json({ ok: true });
+          },
+          [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/ok', state: 'declared' as const }] }),
         },
-        [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/ok', state: 'declared' as const }] }),
-      }) as unknown as Router,
+        () => [
+          {
+            id: 2,
+            method: 'GET',
+            pattern: '/ok',
+            staticSegments: ['ok'],
+            params: [],
+            isWildcard: false,
+            allowHeader: 'GET',
+            caps: 0,
+            executionTier: 'route-first-lean',
+            stages: [
+              {
+                kind: 5,
+                name: 'ok',
+                fn: async (ctx: Context) => {
+                  ctx.json({ ok: true });
+                },
+              },
+            ],
+            handler: async (ctx: Context) => {
+              ctx.json({ ok: true });
+            },
+            autoHead: false,
+          },
+        ]
+      ) as unknown as Router,
     });
     const batchRes = await batch(batchApp, [
       { path: '/ok', expect: null as unknown as { status?: number } },

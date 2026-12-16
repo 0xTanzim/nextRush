@@ -1,7 +1,6 @@
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
   methodToId,
   type Context,
@@ -45,7 +44,7 @@ export function notifyRouteMatched(
 ): void {
   if ((ctx as unknown as { _telActive?: boolean })._telActive === false) return;
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-  const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as CarrierRef | undefined;
+  const carrier = rec[TELEMETRY_CARRIER_KEY] as CarrierRef | undefined;
   if (carrier === undefined) return;
   const observer = carrier.observer;
   if (observer?.onRouteMatched !== undefined) {

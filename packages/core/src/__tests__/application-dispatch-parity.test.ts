@@ -78,7 +78,13 @@ function createCompiledRouterDouble(
     method: spec.method,
     pattern: spec.pattern,
     handler: spec.handler,
-    staticSegments: spec.pattern === '/' ? [] : spec.pattern.slice(1).split('/'),
+    staticSegments:
+      spec.pattern === '/'
+        ? []
+        : spec.pattern
+            .slice(1)
+            .split('/')
+            .map((seg) => (seg.startsWith(':') || seg === '*' ? null : seg)),
     params: spec.pattern.includes(':id') ? [{ name: 'id', segmentIndex: 1 }] : [],
     isWildcard: spec.pattern.endsWith('/*'),
     mountPrefix: spec.mountPrefix,

@@ -4,6 +4,7 @@ import {
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  StageKind,
   type ApplicationModel,
   type DoctorCheck,
   type HttpMethod,
@@ -12,8 +13,7 @@ import {
   type ModelHashes,
   type SourceOrigin,
 } from '@nextrush/types';
-import type { Application } from '../application';
-import type { ApplicationMountRecord } from '../ax-ledger';
+import type { Application, ApplicationMountRecord } from '../application';
 
 const FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
@@ -217,17 +217,34 @@ export function extractRoutesFromRouter(
   if (typeof provider === 'function') {
     providerFound = true;
     rawRoutes = providerRoutes(provider.call(router));
-  } else if (typeof (router as { getRoutes?: unknown }).getRoutes === 'function') {
-    rawRoutes = (router as { getRoutes: () => readonly RawRouterRoute[] }).getRoutes();
+  } else if (typeof (router as { compileRoutes?: unknown }).compileRoutes === 'function') {
+    rawRoutes = (router as { compileRoutes: () => readonly RawRouterRoute[] }).compileRoutes().map((r) => ({
+      ...r,
+      path: (r as { pattern?: string }).pattern ?? '/',
+    }));
   }
 
   const securityEntries: string[] = [];
-  const routes: ApplicationModel['routes'][number][] = rawRoutes.map((r) => {
-    const rawPath = typeof r.path === 'string' ? r.path : '/';
+  const routes: ApplicationModel['routes'][number][] = rawRoutes
+    .filter((r) => (r as { autoHead?: boolean }).autoHead !== true)
+    .map((r) => {
+      const pattern = (r as { pattern?: unknown }).pattern;
+      const rawPath =
+        typeof r.path === 'string'
+          ? r.path
+          : typeof pattern === 'string'
+            ? pattern
+            : '/';
     const fullPath = mountPrefix ? joinPaths(mountPrefix, rawPath) : rawPath;
     const method = (typeof r.method === 'string' ? r.method.toUpperCase() : 'GET') as HttpMethod | '*';
     const schemas = extractRouteSchemas(r);
-    const mw = toMiddlewareNameList(r.middleware);
+    const stages = (r as { readonly stages?: readonly { kind: number; fn: unknown }[] }).stages;
+    const rawMw =
+      r.middleware ??
+      (stages !== undefined
+        ? stages.filter((s) => s.kind !== StageKind.HANDLER).map((s) => s.fn)
+        : undefined);
+    const mw = toMiddlewareNameList(rawMw);
     for (const secName of mw.securityNames) {
       securityEntries.push(`rsec:${method}:${fullPath}:${secName}`);
     }
@@ -398,6 +415,7 @@ function extractDiInspection(appAny: Record<string | symbol, unknown>): DiInspec
 }
 
 export function buildApplicationModel(app: Application): ApplicationModel {
+  const intro = typeof app.introspect === 'function' ? app.introspect() : undefined;
   const appAny = app as unknown as {
     router?: unknown;
     container?: unknown;
@@ -408,9 +426,14 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     [key: symbol]: unknown;
   };
 
-  const environment = appAny.isProduction ? 'production' : 'development';
-  const ready = typeof appAny._flags === 'number' ? (appAny._flags & 1) !== 0 : false;
-  const extensions = appAny.extensionNames ? Array.from(appAny.extensionNames) : [];
+  const environment = (intro?.isProduction ?? appAny.isProduction) ? 'production' : 'development';
+  const ready = intro?.ready ?? (typeof appAny._flags === 'number' ? (appAny._flags & 1) !== 0 : false);
+  const extensions = intro?.extensionNames
+    ? [...intro.extensionNames]
+    : appAny.extensionNames
+      ? Array.from(appAny.extensionNames)
+      : [];
+  const router = intro?.router ?? appAny.router;
 
   const ledger: AppLedgerSnapshot =
     typeof appAny[INSPECT_PROVIDER] === 'function'
@@ -423,8 +446,8 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const routeSecurityEntries: string[] = [];
 
   const rootRouteKeys = new Set<string>();
-  if (appAny.router !== undefined) {
-    const rootRes = extractRoutesFromRouter(appAny.router);
+  if (router !== undefined) {
+    const rootRes = extractRoutesFromRouter(router);
     allRoutes.push(...rootRes.routes);
     for (const r of rootRes.routes) {
       if (r.mountPrefix !== undefined) rootRouteKeys.add(`${r.method} ${r.path}`);

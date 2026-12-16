@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../router';
 
 describe('RT-1: reset() clears the introspection registry', () => {
-  it('getRoutes() is empty after reset()', () => {
+  it('compileRoutes() is empty after reset()', () => {
     const router = createRouter();
     router.get('/users', vi.fn());
     router.get('/users/:id', vi.fn());
-    expect(router.getRoutes().length).toBeGreaterThan(0);
+    expect(router.compileRoutes().length).toBeGreaterThan(0);
 
     router.reset();
-    expect(router.getRoutes()).toHaveLength(0);
+    expect(router.compileRoutes()).toHaveLength(0);
   });
 });
 

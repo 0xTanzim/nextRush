@@ -1,4 +1,4 @@
-import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
+import type { CompiledRouteIR, StandardSchemaV1 } from '@nextrush/types';
 import { resolveConverter } from './json-schema.js';
 import type { OpenApiDocument, OpenApiOptions, SchemaConverter } from './types.js';
 
@@ -76,8 +76,8 @@ const ALL_OPENAPI_VERBS_32 = [
 ] as const;
 const ALL_OPENAPI_VERBS_31 = ALL_OPENAPI_VERBS_32.filter((verb) => verb !== 'query');
 
-function deriveOperationId(route: RouteDefinition, verb: string): string {
-  const slug = route.path.split(/[^A-Za-z0-9]+/).filter(Boolean).join('_');
+function deriveOperationId(route: CompiledRouteIR, verb: string): string {
+  const slug = route.pattern.split(/[^A-Za-z0-9]+/).filter(Boolean).join('_');
   return `${verb}${slug ? `_${slug}` : ''}`;
 }
 
@@ -109,7 +109,7 @@ async function buildResponses(
 }
 
 async function buildOperation(
-  route: RouteDefinition,
+  route: CompiledRouteIR,
   verb: string,
   convert: SchemaConverter
 ): Promise<Record<string, unknown>> {
@@ -124,7 +124,7 @@ async function buildOperation(
   const parameters: unknown[] = [];
 
   const paramsSchema = md?.request?.params ? await convert(md.request.params) : undefined;
-  for (const name of extractPathParams(route.path)) {
+  for (const name of extractPathParams(route.pattern)) {
     parameters.push({
       name,
       in: 'path',
@@ -217,7 +217,7 @@ class OpenApiConfigError extends Error {
 }
 
 export async function generateDocument(
-  routes: readonly RouteDefinition[],
+  routes: readonly CompiledRouteIR[],
   options: Pick<OpenApiOptions, 'info' | 'exclude' | 'toJsonSchema' | 'openapiVersion'>
 ): Promise<OpenApiDocument> {
   const requestedVersion: unknown = options.openapiVersion;
@@ -239,11 +239,17 @@ export async function generateDocument(
   };
   if (options.info?.description) info.description = options.info.description;
 
-  const visibleRoutes: RouteDefinition[] = [];
+  const visibleRoutes: CompiledRouteIR[] = [];
+  const seenAnyPatterns = new Set<string>();
   let hasQueryRoute = false;
   for (const route of routes) {
+    if (route.autoHead) continue;
     if (route.metadata?.visibility === 'internal') continue;
-    if (isExcluded(route.path, options.exclude)) continue;
+    if (isExcluded(route.pattern, options.exclude)) continue;
+    if (route.isAnyMethod) {
+      if (seenAnyPatterns.has(route.pattern)) continue;
+      seenAnyPatterns.add(route.pattern);
+    }
     visibleRoutes.push(route);
     if (!route.isAnyMethod && route.method === 'QUERY') {
       hasQueryRoute = true;
@@ -265,7 +271,7 @@ export async function generateDocument(
   const paths: Record<string, Record<string, unknown>> = {};
 
   for (const route of visibleRoutes) {
-    const oaPath = toOpenApiPath(route.path);
+    const oaPath = toOpenApiPath(route.pattern);
     const pathItem = (paths[oaPath] ??= {});
 
     const verbs = route.isAnyMethod ? anyMethodVerbs : [route.method.toLowerCase()];

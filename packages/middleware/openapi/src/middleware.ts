@@ -27,7 +27,7 @@ export function openapi(options: OpenApiOptions): Middleware {
         sendCachedJson(ctx, cachedJson);
         return RESOLVED_PROMISE;
       }
-      pendingJson ??= generateDocument(options.router.getRoutes(), options).then(
+      pendingJson ??= generateDocument(options.router.compileRoutes(), options).then(
         (doc) => {
           cachedJson = JSON.stringify(doc);
           return cachedJson;

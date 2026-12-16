@@ -3,7 +3,9 @@ import {
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  StageKind,
   type AXFragment,
+  type CompiledRouteIR,
   type DoctorCheck,
   type DoctorReport,
   type HttpMethod,
@@ -13,8 +15,7 @@ import {
   type RouteMetadata,
   type SourceOrigin,
 } from '@nextrush/types';
-import type { RouterLedgerSnapshot, RouteRegistrationRecord } from './ax-ledger';
-import type { Router } from './router';
+import type { Router, RouterLedgerSnapshot } from './router';
 
 export interface InspectedRoute {
   readonly method: HttpMethod | '*';
@@ -99,12 +100,7 @@ function readLedger(router: Router): RouterLedgerSnapshot {
     routerMiddleware: [],
     mounts: [],
     groups: [],
-    registrations: router.getRoutes().map((r) => ({
-      method: r.isAnyMethod ? '*' : r.method,
-      path: r.path,
-      middleware: [],
-      ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
-    })),
+    routes: router.compileRoutes(),
   };
 }
 
@@ -112,18 +108,21 @@ export function inspectRouter(router: Router): RouterInspection {
   const ledger = readLedger(router);
   const routerMiddleware = ledger.routerMiddleware.map((mw) => identifyMiddleware(mw, 'router'));
 
-  const routes: InspectedRoute[] = ledger.registrations.map((reg) => ({
-    method: reg.method,
-    path: reg.path,
-    ...(reg.mountPrefix !== undefined ? { mountPrefix: reg.mountPrefix } : {}),
-    ...(reg.groupPrefix !== undefined ? { groupPrefix: reg.groupPrefix } : {}),
-    state: 'declared',
-    ...(reg.origin !== undefined ? { origin: reg.origin } : {}),
-    ...(reg.metadata !== undefined ? { metadata: reg.metadata } : {}),
-    middleware: reg.middleware.map((mw) =>
-      identifyMiddleware(mw, reg.groupPrefix ? 'group' : 'route')
-    ),
-  }));
+  const routes: InspectedRoute[] = ledger.routes
+    .filter((r) => !r.autoHead)
+    .sort((a, b) => a.id - b.id)
+    .map((r) => ({
+      method: r.isAnyMethod ? '*' : r.method,
+      path: r.pattern,
+      ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+      ...(r.groupPrefix !== undefined ? { groupPrefix: r.groupPrefix } : {}),
+      state: 'declared',
+      ...(r.origin !== undefined ? { origin: r.origin } : {}),
+      ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
+      middleware: r.stages
+        .filter((s) => s.kind !== StageKind.HANDLER)
+        .map((s) => identifyMiddleware(s.fn, r.groupPrefix ? 'group' : 'route')),
+    }));
 
   return {
     schema: 'nextrush.router.ax.v1',
@@ -154,19 +153,19 @@ function isWildcardShadowing(earlier: string, later: string): boolean {
 function findDoublePrefixTarget(
   router: Router,
   path: string,
-  registrations: readonly RouteRegistrationRecord[],
+  routes: readonly CompiledRouteIR[],
   upperMethod: HttpMethod
 ): string | undefined {
-  for (const r of registrations) {
-    if (r.method !== upperMethod && r.method !== '*') continue;
+  for (const r of routes) {
+    if (r.method !== upperMethod && !r.isAnyMethod) continue;
     if (
       r.mountPrefix &&
       r.mountPrefix !== '/' &&
       (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
     ) {
       const doubled = `${r.mountPrefix}${path}`;
-      if (r.path === doubled) {
-        return r.path;
+      if (r.pattern === doubled) {
+        return r.pattern;
       }
       const doubledMatch = router.match(upperMethod, doubled);
       if (doubledMatch) {
@@ -190,7 +189,7 @@ function findDoublePrefixTarget(
         if (match) {
           return match.routePattern ?? collapsed;
         }
-        if (registrations.some((r) => r.path === collapsed)) {
+        if (routes.some((r) => r.pattern === collapsed)) {
           return collapsed;
         }
       }
@@ -242,8 +241,8 @@ export function explainRoute(
 
   if (directMatch) {
     const matchedPattern = directMatch.routePattern ?? path;
-    const reg = ledger.registrations.find(
-      (r) => (r.method === upperMethod || r.method === '*') && r.path === matchedPattern
+    const reg = ledger.routes.find(
+      (r) => (r.method === upperMethod || r.isAnyMethod) && r.pattern === matchedPattern
     );
     return {
       schema: 'nextrush.explain.v1',
@@ -299,10 +298,10 @@ export function explainRoute(
   }
 
   if (ledger.caseSensitive) {
-    const caseMatches = ledger.registrations.filter(
+    const caseMatches = ledger.routes.filter(
       (r) =>
-        (r.method === upperMethod || r.method === '*') &&
-        matchesPatternCaseInsensitive(r.path, path)
+        (r.method === upperMethod || r.isAnyMethod) &&
+        matchesPatternCaseInsensitive(r.pattern, path)
     );
       if (caseMatches.length > 0 && caseMatches[0]) {
         return {
@@ -312,13 +311,13 @@ export function explainRoute(
           matched: false,
           state: 'observed',
           reason: 'CASE_MISMATCH',
-          candidates: caseMatches.map((r) => `${r.method} ${r.path}`),
-          fix: `Match the exact casing "${caseMatches[0].path}" (router has caseSensitive: true).`,
+          candidates: caseMatches.map((r) => `${r.method} ${r.pattern}`),
+          fix: `Match the exact casing "${caseMatches[0].pattern}" (router has caseSensitive: true).`,
         };
       }
   }
 
-  const doublePrefixMatch = findDoublePrefixTarget(router, path, ledger.registrations, upperMethod);
+  const doublePrefixMatch = findDoublePrefixTarget(router, path, ledger.routes, upperMethod);
   if (doublePrefixMatch) {
     return {
       schema: 'nextrush.explain.v1',
@@ -332,12 +331,12 @@ export function explainRoute(
     };
   }
 
-  const suffixMatches = ledger.registrations.filter(
+  const suffixMatches = ledger.routes.filter(
     (r) =>
-      (r.method === upperMethod || r.method === '*') &&
+      (r.method === upperMethod || r.isAnyMethod) &&
       path !== '/' &&
-      r.path.endsWith(path) &&
-      r.path.length > path.length
+      r.pattern.endsWith(path) &&
+      r.pattern.length > path.length
   );
   if (suffixMatches.length > 0 && suffixMatches[0]) {
     return {
@@ -347,8 +346,8 @@ export function explainRoute(
       matched: false,
       state: 'inferred',
       reason: 'PREFIX_NOT_MOUNTED',
-      candidates: suffixMatches.map((r) => `${r.method} ${r.path}`),
-      fix: `Include the mount/router prefix: "${suffixMatches[0].path}".`,
+      candidates: suffixMatches.map((r) => `${r.method} ${r.pattern}`),
+      fix: `Include the mount/router prefix: "${suffixMatches[0].pattern}".`,
     };
   }
 
@@ -359,7 +358,7 @@ export function explainRoute(
     matched: false,
     state: 'observed',
     reason: 'NO_ROUTE',
-    candidates: ledger.registrations.slice(0, 5).map((r) => `${r.method} ${r.path}`),
+    candidates: ledger.routes.slice(0, 5).map((r) => `${r.method} ${r.pattern}`),
     fix: `Register a handler for ${upperMethod} ${path} or inspect registered routes via inspectRouter(router).`,
   };
 }

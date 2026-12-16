@@ -26,7 +26,7 @@ function makeCtx(path: string, method: 'GET' | 'POST' | 'HEAD' = 'GET'): Context
 }
 
 describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
-  it('matches static UTF-8 routes for both raw and percent-encoded URLs without duplicate getRoutes()', async () => {
+  it('matches static UTF-8 routes for both raw and percent-encoded URLs without duplicate compiled routes', async () => {
     const router = createRouter();
     let hits = 0;
     router.get('/café', (() => {
@@ -36,7 +36,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
       hits += 10;
     }) as RouteHandler);
 
-    expect(router.getRoutes()).toHaveLength(2);
+    expect(router.compileRoutes().filter((r) => !r.autoHead)).toHaveLength(2);
 
     const mw = router.routes();
     await mw(makeCtx('/café'));

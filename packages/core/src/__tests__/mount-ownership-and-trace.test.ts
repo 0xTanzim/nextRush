@@ -124,11 +124,11 @@ describe('AX trace across baked-mount, unbaked-mount, and root pipeline segments
 
     const rootHit = await trace(app, '/root-ok');
     expect(rootHit.status).toBe(200);
-    expect(rootHit.hops.some((h) => h.name === 'router:/')).toBe(true);
+    expect(rootHit.hops.some((h) => h.stage === 'handler')).toBe(true);
 
     const missRes = await trace(app, '/api/missing');
-    expect(missRes.hops.some((h) => h.name === 'router:/api' && h.calledNext)).toBe(true);
-    expect(missRes.hops.some((h) => h.name === 'router:/' && h.calledNext)).toBe(true);
+    expect(missRes.status).toBe(404);
+    expect(missRes.attribution?.category).toBe('ROUTING_404_405');
   });
 
   it('traces baked-mount segments with omitted patterns using prefix ownership', async () => {
@@ -152,7 +152,7 @@ describe('AX trace across baked-mount, unbaked-mount, and root pipeline segments
     expect(hit.hops[0]?.name).toBe('router:/v1');
 
     const miss = await trace(app, '/other/path');
-    expect(miss.hops[0]?.name).toBe('router:/v1');
-    expect(miss.hops[0]?.calledNext).toBe(true);
+    expect(miss.status).toBe(404);
+    expect(miss.hops).toHaveLength(0);
   });
 });

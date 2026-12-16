@@ -45,9 +45,8 @@ export interface GroupRouterHost {
     path: string,
     entries: RouteEntry[],
     groupMiddleware: Middleware[],
-    recordIntrospection?: boolean
+    isAnyMethod?: boolean
   ): void;
-  _pushAnyMethodRouteDefinition(path: string): void;
 }
 
 export interface RouteGroup {
@@ -96,9 +95,8 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
 
   all(path: string, ...handlers: RouteHandler[]): this {
     for (const method of HTTP_METHODS) {
-      this.parent._addGroupRoute(method, this.fullPath(path), handlers, this.middleware, false);
+      this.parent._addGroupRoute(method, this.fullPath(path), handlers, this.middleware, true);
     }
-    this.parent._pushAnyMethodRouteDefinition(this.fullPath(path));
     return this;
   }
 

@@ -329,9 +329,23 @@ const mw = async (ctx) => {
 };
 app.use(mw);
 app.router = {
-  getRoutes: () => [{ method: 'GET', path: '/items' }],
   routes: () => mw,
-  compileRoutes: () => [],
+  compileRoutes: () => [
+    {
+      id: 2,
+      method: 'GET',
+      pattern: '/items',
+      staticSegments: ['items'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'route-first-lean',
+      stages: [{ kind: 5, name: 'items', fn: mw }],
+      handler: mw,
+      autoHead: false,
+    },
+  ],
   compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
 };
 export default app;
@@ -403,9 +417,37 @@ const mw = async (ctx) => {
 };
 app.use(mw);
 app.router = {
-  getRoutes: () => [{ method: 'GET', path: '/hang' }, { method: 'GET', path: '/ok' }],
   routes: () => mw,
-  compileRoutes: () => [],
+  compileRoutes: () => [
+    {
+      id: 2,
+      method: 'GET',
+      pattern: '/hang',
+      staticSegments: ['hang'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'route-first-lean',
+      stages: [{ kind: 5, name: 'hang', fn: mw }],
+      handler: mw,
+      autoHead: false,
+    },
+    {
+      id: 3,
+      method: 'GET',
+      pattern: '/ok',
+      staticSegments: ['ok'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'route-first-lean',
+      stages: [{ kind: 5, name: 'ok', fn: mw }],
+      handler: mw,
+      autoHead: false,
+    },
+  ],
   compileMatcher: () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
 };
 export default app;

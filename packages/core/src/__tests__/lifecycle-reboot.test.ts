@@ -506,3 +506,30 @@ describe('setTelemetryObserver lifecycle guard', () => {
     expect((app as unknown as { _telemetryObserver?: unknown })._telemetryObserver).toBe(observer);
   });
 });
+
+describe('mounted child router sealing from pipeline segments', () => {
+  it('seals mounted child routers on successful boot, leaves them mutable after rolled-back boot, and carries no _mountLedger', async () => {
+    const childOk = createCompilableTestRouter();
+    childOk.get('/ping', (ctx) => ctx.json({ ok: true }));
+    const okApp = createApp({ router: createCompilableTestRouter() });
+    okApp.route('/ok', childOk as never);
+    expect('_mountLedger' in okApp).toBe(false);
+    expect('_mwLedger' in okApp).toBe(false);
+    await okApp.ready();
+    expect(() => childOk.get('/late', (ctx) => ctx.json({ late: true }))).toThrow(/sealed/i);
+    await okApp.close();
+
+    const childRolledBack = createCompilableTestRouter();
+    childRolledBack.get('/ping', (ctx) => ctx.json({ ok: true }));
+    const failingApp = createApp({ router: createCompilableTestRouter() });
+    failingApp.route('/fail', childRolledBack as never);
+    failingApp.extend({
+      name: 'fail-boot',
+      setup: () => {
+        throw new Error('rollback-child');
+      },
+    });
+    await expect(failingApp.ready()).rejects.toThrow('rollback-child');
+    expect(() => childRolledBack.get('/after-rollback', (ctx) => ctx.json({ ok: true }))).not.toThrow();
+  });
+});

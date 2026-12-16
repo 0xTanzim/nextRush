@@ -7,8 +7,7 @@ import {
   type MiddlewareIdentity,
   type RouteExplainReport,
 } from '@nextrush/types';
-import type { Application } from '../application';
-import type { ApplicationMountRecord } from '../ax-ledger';
+import type { Application, ApplicationMountRecord } from '../application';
 import { buildApplicationModel, extractRoutesFromRouter, safeStableJson } from './model';
 
 export interface FilterOptions {

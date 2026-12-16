@@ -21,7 +21,6 @@ import { inspectCompiledIR } from '../ax/compiled-ir';
 import { createMockContext } from './_shared/create-mock-context';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
 const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 
 interface DoubleRouteSpec {
@@ -211,11 +210,11 @@ describe('core telemetry dispatch envelope', () => {
     await app.close();
   });
 
-  it('produces distinct modelHash for trace:false vs traced routes and clears route HAS_TELEMETRY deopt', async () => {
+  it('clears route HAS_TELEMETRY deopt and route caps for trace:false vs traced routes', async () => {
     const pass = (ir: {
+      irSchemaVersion: 1;
       routes: CompiledRouteIR[];
       hasTelemetry: boolean;
-      modelHash: string;
     }) => {
       const routes = ir.routes.map((r) => {
         const traceDisabled = r.metadata !== undefined && r.metadata.trace === false;
@@ -233,7 +232,7 @@ describe('core telemetry dispatch envelope', () => {
 
     const makeApp = async (traceFalse: boolean) => {
       const observer = Object.assign(createCountingObserver(), {
-        [TELEMETRY_IR_PASS_KEY]: pass,
+        irPass: pass,
       }) as TelemetryObserver;
       const router = createCompiledRouterDouble([
         {
@@ -255,9 +254,8 @@ describe('core telemetry dispatch envelope', () => {
 
     const traced = await makeApp(false);
     const optedOut = await makeApp(true);
-    const tracedHash = traced.compile().ir.modelHash;
-    const optedOutHash = optedOut.compile().ir.modelHash;
-    expect(optedOutHash).not.toBe(tracedHash);
+    expect((traced.compile().ir.routes[0]!.caps & RouteCaps.HAS_TELEMETRY) !== 0).toBe(true);
+    expect((optedOut.compile().ir.routes[0]!.caps & RouteCaps.HAS_TELEMETRY) !== 0).toBe(false);
 
     const diag = inspectCompiledIR(optedOut);
     expect(diag.hasTelemetry).toBe(true);
@@ -553,21 +551,19 @@ describe('telemetry envelope carrier lifecycle', () => {
       },
     ]);
     const app = createApp({ router });
-    const mw = Object.assign(
-      ((_ctx: Context, next?: () => Promise<void>) => (next ? next() : RESOLVED_PROMISE)) as Middleware,
-      {
-        [TELEMETRY_IR_PASS_KEY]: () => ({
-          apply: (ir: unknown) => ({ ir, routeCount: 1, tracedRouteCount: 1 }),
-          envelopeHooks: {
-            isSampled: () => false,
-          },
-        }),
-      }
-    );
+    const mw = ((_ctx: Context, next?: () => Promise<void>) => (next ? next() : RESOLVED_PROMISE)) as Middleware;
     app.use(mw);
     app.setTelemetryObserver({
       onRequestStart: () => ({
         traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) },
+      }),
+      irPass: (ir) => ({
+        ir,
+        routeCount: 1,
+        tracedRouteCount: 1,
+        envelopeHooks: {
+          isSampled: () => false,
+        },
       }),
       onRequestEnd(_token, status) {
         ends.push(status);

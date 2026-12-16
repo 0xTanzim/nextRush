@@ -35,12 +35,6 @@ import type {
   TelemetryAttachment,
 } from './application-types';
 import {
-  recordAppMiddleware,
-  recordAppMount,
-  type ApplicationLedgerSnapshot,
-  type ApplicationMountRecord,
-} from './ax-ledger';
-import {
   FLAG_DRAINING,
   FLAG_READY,
   FLAG_RUNNING,
@@ -63,15 +57,22 @@ export {
   type TelemetryAttachment,
 };
 
-const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
-const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
-const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
+export interface ApplicationMountRecord {
+  readonly prefix: string;
+  readonly router: Routable;
+  readonly state: import('@nextrush/types').KnowledgeState;
+  readonly seq?: number;
+  readonly baked?: boolean;
+}
+
+export interface ApplicationLedgerSnapshot {
+  readonly middleware: readonly import('@nextrush/types').MiddlewareIdentity[];
+  readonly mounts: readonly ApplicationMountRecord[];
+}
 
 export class Application {
   /** @internal */
   readonly _segments: PipelineSegment[] = [];
-  private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
-  private readonly _mountLedger: ApplicationMountRecord[] = [];
   /** @internal */
   _ledgerSeq = 0;
   private readonly securityAudits: SecurityAuditCheck[] = [];
@@ -166,10 +167,8 @@ export class Application {
     }
     this._compiledApp = undefined;
     this._telemetryObserver = observer;
-    const obsSym = observer as unknown as Partial<Record<symbol, unknown>>;
-    const mountEndpoints = obsSym[TELEMETRY_MOUNT_ENDPOINTS_KEY] as ((app: Application) => void) | undefined;
-    if (typeof mountEndpoints === 'function') {
-      mountEndpoints(this);
+    if (typeof observer.mountEndpoints === 'function') {
+      observer.mountEndpoints(this);
     }
     return this;
   }
@@ -222,22 +221,22 @@ export class Application {
     }
     for (const mw of middleware) {
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
-      const meta = mwSym[MIDDLEWARE_META] as { readonly category?: string } | undefined;
+      const meta = mwSym[MIDDLEWARE_META] as import('@nextrush/types').MiddlewareMeta | undefined;
       const seq = ++this._ledgerSeq;
       this._segments.push({
         kind: 'stage',
         middleware: mw,
         seq,
         ...(meta?.category !== undefined ? { category: meta.category } : {}),
+        ...(meta !== undefined ? { meta } : {}),
       });
-      recordAppMiddleware(this._mwLedger, mw, seq);
-      const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
+      const detectedObserver = (mw as { readonly telemetryObserver?: TelemetryObserver }).telemetryObserver;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
         this.setTelemetryObserver(detectedObserver);
       }
-      const detectedShutdown = mwSym[TELEMETRY_SHUTDOWN_KEY] as (() => Promise<void>) | undefined;
-      if (typeof detectedShutdown === 'function') {
-        this._wireTelemetryShutdown(detectedShutdown);
+      if (typeof detectedObserver?.shutdown === 'function') {
+        const shutdown = () => detectedObserver.shutdown!();
+        this._wireTelemetryShutdown(shutdown);
       }
       const audit = mwSym[SECURITY_AUDIT] as SecurityAuditCheck | undefined;
       if (typeof audit === 'function') {
@@ -273,12 +272,18 @@ export class Application {
         normalizeMountPrefix(p as string)
       );
       const seq = ++this._ledgerSeq;
+      const mountState =
+        typeof router === 'object' &&
+        typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function'
+          ? ('declared' as const)
+          : ('unknown' as const);
       if (this._bootInProgress) {
         this._segments.push({
           kind: 'baked-mount',
           prefixes: specPrefixes,
           mountPath: path,
           router,
+          state: mountState,
           seq,
         });
       } else {
@@ -315,21 +320,23 @@ export class Application {
           prefixes: specPrefixes,
           mountPath: path,
           router,
+          state: mountState,
           patterns,
           ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
           applied: true,
           seq,
         });
       }
-      for (const prefix of specPrefixes) {
-        recordAppMount(this._mountLedger, prefix, router, { seq, baked: true });
-      }
       return this;
     }
+    const mountState =
+      typeof router === 'object' &&
+      typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function'
+        ? ('declared' as const)
+        : ('unknown' as const);
     const mountedEntries = mountRouterToEntries(
       path,
       router,
-      this._mountLedger,
       () => ++this._ledgerSeq
     );
     for (const entry of mountedEntries) {
@@ -338,6 +345,7 @@ export class Application {
         prefixes: [entry.prefix],
         middleware: entry.middleware,
         router,
+        state: mountState,
         seq: entry.seq,
       });
     }
@@ -499,11 +507,62 @@ export class Application {
   }
 
   [INSPECT_PROVIDER](): ApplicationLedgerSnapshot {
-    return { middleware: [...this._mwLedger], mounts: [...this._mountLedger] };
+    const middleware: import('@nextrush/types').MiddlewareIdentity[] = [];
+    const mounts: ApplicationMountRecord[] = [];
+    for (const seg of this._segments) {
+      if (seg.kind === 'stage') {
+        const m = seg.meta;
+        middleware.push(
+          m?.name
+            ? {
+                name: m.name,
+                ...(m.category ? { category: m.category } : {}),
+                scope: 'global',
+                state: 'declared',
+                ...(m.origin ? { origin: m.origin } : {}),
+                seq: seg.seq,
+              }
+            : { name: 'custom/unknown', scope: 'custom', state: 'unknown', seq: seg.seq }
+        );
+      } else if (seg.kind === 'baked-mount') {
+        for (const prefix of seg.prefixes) {
+          mounts.push({
+            prefix,
+            router: seg.router,
+            state: seg.state ?? 'unknown',
+            seq: seg.seq,
+            baked: true,
+          });
+        }
+      } else if (seg.kind === 'unbaked-mount') {
+        for (const prefix of seg.prefixes) {
+          mounts.push({
+            prefix,
+            router: seg.router,
+            state: seg.state ?? 'unknown',
+            seq: seg.seq,
+          });
+        }
+      }
+    }
+    return { middleware, mounts };
   }
 
   hasDecorator(name: string): boolean {
     return this.decorations.has(name);
+  }
+
+  introspect(): import('@nextrush/types').AppIntrospection {
+    return {
+      router: this.router,
+      container: this.container,
+      isProduction: this.isProduction,
+      ready: this.isReady,
+      hasErrorHandler: this._errorHandler !== null,
+      telemetryAttached: this._telemetryObserver !== undefined,
+      extensionNames: Array.from(this.extensionNames),
+      decorations: this.decorations,
+    };
   }
 
   formatDispatchError(error: unknown, ctx: Context): Promise<void> {

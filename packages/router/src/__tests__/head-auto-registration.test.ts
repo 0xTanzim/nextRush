@@ -58,18 +58,19 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(() => register(router)).toThrow(/already registered/);
   });
 
-  it('emits no derived HEAD row, and exactly one HEAD row when explicit', () => {
+  it('marks derived HEAD with autoHead: true, and autoHead: false when explicit', () => {
     const derived = createRouter();
     derived.get('/users/:id', noop);
-    const rows = derived.getRoutes();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.method).toBe('GET');
-    expect(rows.some((r) => r.method === 'HEAD')).toBe(false);
+    const rows = derived.compileRoutes();
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.method === 'GET')?.autoHead).toBe(false);
+    expect(rows.find((r) => r.method === 'HEAD')?.autoHead).toBe(true);
     const explicit = createRouter();
     explicit.get('/x', noop);
     explicit.head('/x', noop);
-    expect(explicit.getRoutes().filter((r) => r.method === 'HEAD')).toHaveLength(1);
-    expect(explicit.getRoutes().filter((r) => r.method === 'GET')).toHaveLength(1);
+    expect(explicit.compileRoutes().filter((r) => r.method === 'HEAD')).toHaveLength(1);
+    expect(explicit.compileRoutes().filter((r) => r.method === 'HEAD')[0]?.autoHead).toBe(false);
+    expect(explicit.compileRoutes().filter((r) => r.method === 'GET')).toHaveLength(1);
   });
 
   it('leaves router.all() working (its own HEAD registration must not conflict)', () => {
@@ -82,15 +83,16 @@ describe('HEAD auto-registration for GET routes', () => {
       expect(matched?.handler).toBe(noop);
       expect(matched?.params).toEqual({});
     }
-    expect(router.getRoutes()).toHaveLength(1);
-    expect(router.getRoutes().map((r) => r.method)).toEqual(['GET']);
+    const compiled = router.compileRoutes();
+    expect(compiled.every((r) => r.isAnyMethod === true)).toBe(true);
+    expect(compiled.filter((r) => r.method === 'HEAD')).toHaveLength(1);
   });
 
   it('leaves redirect() working (it registers GET and HEAD itself)', () => {
     const router = createRouter();
     router.redirect('/old', '/new');
 
-    expect(router.getRoutes().map((r) => [r.method, r.path, r.key])).toEqual([
+    expect(router.compileRoutes().map((r) => [r.method, r.pattern, `${r.method} ${r.pattern}`])).toEqual([
       ['GET', '/old', 'GET /old'],
       ['HEAD', '/old', 'HEAD /old'],
     ]);
@@ -116,7 +118,7 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(parent.match('HEAD', '/users/7')?.handler).toBe(noop);
     expect(parent.match('HEAD', '/users/7')?.params).toEqual({ id: '7' });
 
-    const rows = parent.getRoutes();
+    const rows = parent.compileRoutes().filter((r) => !r.autoHead);
     expect(rows.filter((r) => r.method === 'HEAD')).toHaveLength(0);
     expect(rows.filter((r) => r.method === 'GET')).toHaveLength(2);
   });

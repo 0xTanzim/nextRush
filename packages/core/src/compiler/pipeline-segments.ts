@@ -1,4 +1,11 @@
-import type { CompiledRouteIR, Middleware, Router, StageIR } from '@nextrush/types';
+import type {
+  CompiledRouteIR,
+  KnowledgeState,
+  Middleware,
+  MiddlewareMeta,
+  Router,
+  StageIR,
+} from '@nextrush/types';
 import { toStageIR } from '@nextrush/types/executor';
 import { guardOwnsRoute, type GlobalStackModel, type MountSegmentPlan } from './dispatch-plan';
 import { assignMountOwnership, type MountGuardSpec } from './mount-ownership';
@@ -9,12 +16,14 @@ export type PipelineSegment =
       readonly middleware: Middleware;
       readonly seq: number;
       readonly category?: string;
+      readonly meta?: MiddlewareMeta;
     }
   | {
       readonly kind: 'baked-mount';
       readonly prefixes: readonly string[];
       readonly mountPath: string | readonly string[];
       readonly router: Router;
+      readonly state?: KnowledgeState;
       readonly patterns?: readonly string[];
       readonly ordinals?: readonly number[];
       readonly applied?: boolean;
@@ -25,6 +34,7 @@ export type PipelineSegment =
       readonly prefixes: readonly string[];
       readonly middleware: Middleware;
       readonly router: Router;
+      readonly state?: KnowledgeState;
       readonly seq: number;
     }
   | {

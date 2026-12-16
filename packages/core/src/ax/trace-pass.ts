@@ -1,0 +1,200 @@
+import {
+  MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
+  StageKind,
+  type CompiledAppIR,
+  type CompiledRouteIR,
+  type Context,
+  type GlobalStackStages,
+  type IrPass,
+  type IrPassContext,
+  type Middleware,
+  type MiddlewareMeta,
+  type SourceOrigin,
+  type StageIR,
+  type TraceHop,
+} from '@nextrush/types';
+
+export interface TraceHopSink {
+  onStageStart?(index: number): void;
+  onStageEnd(hop: TraceHop): void;
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function resolveStageLabel(
+  stage: StageIR,
+  route?: CompiledRouteIR
+): {
+  readonly name: string;
+  readonly category: string;
+  readonly state: 'declared' | 'unknown';
+  readonly origin?: SourceOrigin;
+} {
+  if (stage.kind === StageKind.HANDLER) {
+    if (route?.mountPrefix !== undefined && route.mountPrefix !== '/') {
+      return {
+        name: `router:${route.mountPrefix}`,
+        category: 'routing',
+        state: 'declared',
+        ...(route.origin !== undefined ? { origin: route.origin } : {}),
+      };
+    }
+    return {
+      name: stage.name || 'handler',
+      category: 'handler',
+      state: 'declared',
+      ...(route?.origin !== undefined ? { origin: route.origin } : {}),
+    };
+  }
+  const fnCarrier = stage.fn as unknown as Partial<Record<symbol, unknown>>;
+  const meta = fnCarrier[MIDDLEWARE_META] as MiddlewareMeta | undefined;
+  if (meta?.name) {
+    return {
+      name: meta.name,
+      category: meta.category ?? stage.category ?? 'custom',
+      state: 'declared',
+      ...(meta.origin !== undefined ? { origin: meta.origin } : {}),
+    };
+  }
+  const named = fnCarrier[MIDDLEWARE_NAME_KEY];
+  if (typeof named === 'string' && named.length > 0) {
+    return {
+      name: named,
+      category: stage.category ?? 'custom',
+      state: 'declared',
+    };
+  }
+  if (stage.name && !stage.name.startsWith('middleware#') && stage.name !== 'mw') {
+    return {
+      name: stage.name,
+      category: stage.category ?? 'custom',
+      state: 'declared',
+    };
+  }
+  return {
+    name: 'custom/unknown',
+    category: stage.category ?? 'custom',
+    state: 'unknown',
+  };
+}
+
+export function createAxTracePass(sink: TraceHopSink): IrPass {
+  const wrappedCache = new WeakMap<StageIR, StageIR>();
+  let stageCounter = 0;
+
+  const wrapStage = (stage: StageIR, route?: CompiledRouteIR): StageIR => {
+    const cached = wrappedCache.get(stage);
+    if (cached !== undefined) return cached;
+
+    const label = resolveStageLabel(stage, route);
+    const inner = stage.fn;
+
+    const tracedFn: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
+      const index = stageCounter++;
+      sink.onStageStart?.(index);
+      const start = nowMs();
+      const enteredPath = ctx.path;
+      const statusBefore = ctx.status;
+      const respondedBefore = ctx.responded;
+      let calledNext = false;
+      let nextSettled = false;
+
+      const wrappedNext: (() => Promise<void>) | undefined = next
+        ? () => {
+            calledNext = true;
+            return next().then(
+              () => {
+                nextSettled = true;
+              },
+              (err: unknown) => {
+                nextSettled = true;
+                throw err;
+              }
+            );
+          }
+        : undefined;
+
+      const finish = (err?: unknown): void => {
+        const respondedAfter = ctx.responded;
+        const hop: TraceHop = {
+          index,
+          name: label.name,
+          stage: label.category,
+          state: label.state,
+          enteredPath,
+          ...(ctx.path !== enteredPath ? { rewrittenPath: ctx.path } : {}),
+          durationMs: Math.max(0, nowMs() - start),
+          calledNext,
+          responded: !respondedBefore && respondedAfter,
+          threw: err !== undefined,
+          statusBefore,
+          statusAfter: ctx.status,
+          headersAdded: {},
+          headersModified: {},
+          ...(label.origin !== undefined ? { origin: label.origin } : {}),
+          ...(calledNext && !nextSettled ? { unawaitedNext: true } : {}),
+        };
+        sink.onStageEnd(hop);
+      };
+
+      try {
+        const out = (inner as (c: Context, n?: () => Promise<void>) => unknown)(ctx, wrappedNext);
+        if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
+          return Promise.resolve(out).then(
+            () => {
+              finish();
+            },
+            (err: unknown) => {
+              finish(err);
+              throw err;
+            }
+          );
+        }
+        finish();
+        return out as Promise<void>;
+      } catch (err: unknown) {
+        finish(err);
+        throw err;
+      }
+    };
+
+    const out: StageIR = { ...stage, fn: tracedFn };
+    wrappedCache.set(stage, out);
+    return out;
+  };
+
+  return {
+    name: 'ax-trace',
+    order: 200,
+    apply(ir: CompiledAppIR, context: IrPassContext) {
+      const wrapList = (list: readonly StageIR[], route?: CompiledRouteIR): StageIR[] =>
+        list.map((s) => wrapStage(s, route));
+      const routes = ir.routes.map((route) => {
+        const stages = wrapList(route.stages, route);
+        const handlerStage = stages.find((s) => s.kind === StageKind.HANDLER);
+        return {
+          ...route,
+          stages,
+          ...(handlerStage !== undefined ? { handler: handlerStage.fn } : {}),
+        };
+      });
+      const fallbackStages = wrapList(ir.fallbackStages);
+      const ss = context.stackStages;
+      const stackStages: GlobalStackStages = {
+        guardPreStages: ss.guardPreStages.map((list) => wrapList(list)),
+        rootPreStages: wrapList(ss.rootPreStages),
+        postStages: wrapList(ss.postStages),
+        fallbackStages,
+      };
+      return {
+        ir: { ...ir, routes, fallbackStages },
+        stackStages,
+      };
+    },
+  };
+}

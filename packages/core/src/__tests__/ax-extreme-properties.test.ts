@@ -1,4 +1,4 @@
-import type { BenchmarkReport, Context, Middleware } from '@nextrush/types';
+import { StageKind, type BenchmarkReport, type Context, type Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { withCompileContract } from './_shared/compilable-test-router';
@@ -16,10 +16,24 @@ function createTestApp(routes: Record<string, (ctx: Context) => unknown>) {
     await fn(ctx);
   };
   app.use(mw);
-  (app as unknown as { router: unknown }).router = withCompileContract({
-    getRoutes: () => entries.map((e) => ({ method: e.method, path: e.path })),
-    routes: () => mw,
-  });
+  const compiledRoutes = entries.map((e, i) => ({
+    id: i + 2,
+    method: e.method as never,
+    pattern: e.path,
+    staticSegments: [],
+    params: [],
+    isWildcard: false,
+    allowHeader: e.method,
+    caps: 0,
+    executionTier: 'route-first-lean' as const,
+    stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: e.handler as never }],
+    handler: e.handler as never,
+    autoHead: false,
+  }));
+  (app as unknown as { router: unknown }).router = withCompileContract(
+    { routes: () => mw },
+    () => compiledRoutes
+  );
   return app;
 }
 import {
@@ -501,7 +515,22 @@ describe('Extreme Adversarial & Property Suite — @nextrush/core/ax', () => {
       const fakeApp = {
         ...app,
         router: {
-          getRoutes: () => [{ method: 'GET', path: '/items/:__proto__' }],
+          compileRoutes: () => [
+            {
+              id: 2,
+              method: 'GET',
+              pattern: '/items/:__proto__',
+              staticSegments: ['items', null],
+              params: [{ name: '__proto__', segmentIndex: 1 }],
+              isWildcard: false,
+              allowHeader: 'GET',
+              caps: 0,
+              executionTier: 'route-first-lean',
+              stages: [],
+              handler: () => undefined,
+              autoHead: false,
+            },
+          ],
         },
       };
       const exp = explain(fakeApp as unknown as ReturnType<typeof createApp>, 'GET', '/items/polluted');

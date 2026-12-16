@@ -31,8 +31,6 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly container?: Container;
   readonly isProduction: boolean;
   readonly _segments: PipelineSegment[];
-  readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[];
-  readonly _mountLedger: import('./ax-ledger').ApplicationMountRecord[];
   readonly securityAudits: SecurityAuditCheck[];
   readonly extensions: Extension<unknown>[];
   readonly extensionNames: Set<string>;
@@ -192,8 +190,10 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   }
   if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) !== 0) {
     target.router.seal?.();
-    for (const mount of target._mountLedger) {
-      (mount.router as { seal?: () => unknown }).seal?.();
+    for (const seg of target._segments) {
+      if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
+        (seg.router as { seal?: () => unknown } | undefined)?.seal?.();
+      }
     }
   }
   target._compiledApp = undefined;
@@ -203,8 +203,6 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
 function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
   return [
     target._segments,
-    target._mwLedger,
-    target._mountLedger,
     target.securityAudits,
     target.teardownUnits,
   ];

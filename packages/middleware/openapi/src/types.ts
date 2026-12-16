@@ -12,9 +12,9 @@ export interface OpenApiInfo {
 export interface OpenApiOptions {
   /**
    * The router whose routes to document (the same router you pass to `registerControllers`).
-   * Only its `getRoutes()` projection is read — never per request.
+   * Only its `compileRoutes()` projection is read — never per request.
    */
-  router: Pick<Router, 'getRoutes'>;
+  router: Pick<Router, 'compileRoutes'>;
   /** Document info block. Defaults: title 'API', version '1.0.0'. */
   info?: OpenApiInfo;
   /** Path serving the JSON spec. Default `/openapi.json`. */

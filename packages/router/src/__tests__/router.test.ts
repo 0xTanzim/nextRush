@@ -85,15 +85,15 @@ describe('Router', () => {
       }
     });
 
-    it('should register .all() as a single route-table entry, not one per method (T016)', () => {
+    it('should mark .all() routes with isAnyMethod across HTTP methods', () => {
       const handler: RouteHandler = vi.fn();
       router.all('/any', handler);
 
-      const routes = router.getRoutes();
-      const anyRoutes = routes.filter((r) => r.path === '/any');
+      const routes = router.compileRoutes();
+      const anyRoutes = routes.filter((r) => r.pattern === '/any');
 
-      expect(anyRoutes).toHaveLength(1);
-      expect(anyRoutes[0]?.isAnyMethod).toBe(true);
+      expect(anyRoutes.length).toBeGreaterThanOrEqual(8);
+      expect(anyRoutes.every((r) => r.isAnyMethod === true)).toBe(true);
     });
 
     it('should allow method chaining', () => {

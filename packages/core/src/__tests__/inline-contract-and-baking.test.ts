@@ -6,7 +6,6 @@ import {
   type Context,
   type HttpMethod,
   type Middleware,
-  type RouteDefinition,
   type RouteEntry,
   type RouteHandler,
   type RouteMatch,
@@ -131,9 +130,6 @@ function createStubRouter(): Router & {
     },
     routes(): Middleware {
       return async () => {};
-    },
-    getRoutes(): readonly RouteDefinition[] {
-      return [];
     },
     match(): RouteMatch | null {
       return null;

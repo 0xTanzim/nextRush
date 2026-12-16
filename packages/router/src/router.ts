@@ -6,19 +6,12 @@ import {
   type CompiledRouteIR,
   type HttpMethod,
   type Middleware,
-  type RouteDefinition,
   type RouteEntry,
   type RouteMatch,
   type RouterOptions,
+  type SourceOrigin,
 } from '@nextrush/types';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
-import {
-  captureSourceOrigin,
-  type RouteGroupRecord,
-  type RouteRegistrationRecord,
-  type RouterLedgerSnapshot,
-  type RouterMountRecord,
-} from './ax-ledger';
 import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
 import { type RedirectStatus } from './redirect';
@@ -29,7 +22,6 @@ import { composeMountPrefix, copyRoutes } from './composition';
 import {
   addRoute as addRouteImpl,
   normalizeRegistrationPath,
-  pushAnyMethodDefinition,
   registerRedirect,
   type RegistrationState,
 } from './registration';
@@ -42,6 +34,56 @@ import {
 } from './mount-prefix';
 import { resetRouteIdTable } from './route-id';
 
+export interface RouterMountRecord {
+  readonly prefix: string;
+  readonly middlewareCount: number;
+  readonly childrenCount: number;
+  readonly origin?: SourceOrigin;
+}
+
+export interface RouteGroupRecord {
+  readonly prefix: string;
+  readonly middlewareCount: number;
+  readonly origin?: SourceOrigin;
+}
+
+export interface RouterLedgerSnapshot {
+  readonly prefix: string;
+  readonly caseSensitive: boolean;
+  readonly strict: boolean;
+  readonly decode?: boolean;
+  readonly routerMiddleware: readonly Middleware[];
+  readonly mounts: readonly RouterMountRecord[];
+  readonly groups: readonly RouteGroupRecord[];
+  readonly routes: readonly CompiledRouteIR[];
+}
+
+function captureSourceOrigin(): SourceOrigin | undefined {
+  const stack = new Error().stack;
+  if (!stack) return undefined;
+  const lines = stack.split('\n');
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (
+      !line ||
+      line.includes('packages/router/src/') ||
+      line.includes('packages/router/dist/') ||
+      line.includes('@nextrush/router')
+    ) {
+      continue;
+    }
+    const match = /\(([^()]+):(\d+):(\d+)\)\s*$/.exec(line) ?? /at\s+([^()\s]+):(\d+):(\d+)\s*$/.exec(line);
+    if (match?.[1] && match[2] && match[3]) {
+      return {
+        file: match[1],
+        line: Number(match[2]),
+        column: Number(match[3]),
+      };
+    }
+  }
+  return undefined;
+}
+
 export { endpoint } from './route-metadata';
 
 export class Router extends RoutableBase {
@@ -51,13 +93,9 @@ export class Router extends RoutableBase {
 
   private readonly staticRoutes: StaticRouteMap = new Map();
 
-  private readonly routeDefinitions: RouteDefinition[] = [];
-
   private readonly mounts: RouterMountRecord[] = [];
 
   private readonly groups: RouteGroupRecord[] = [];
-
-  private readonly registrations: RouteRegistrationRecord[] = [];
 
   private activeMountPrefix: string | undefined;
 
@@ -85,21 +123,8 @@ export class Router extends RoutableBase {
       this.root,
       this.opts,
       this.staticRoutes,
-      this.routeDefinitions,
       this.routerMiddleware
     );
-    this.state.onRouteRegistered = (method, path, middleware, metadata, mountPrefix) => {
-      const effectiveMountPrefix = mountPrefix ?? this.activeMountPrefix;
-      this.registrations.push({
-        method,
-        path,
-        ...(effectiveMountPrefix !== undefined ? { mountPrefix: effectiveMountPrefix } : {}),
-        ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
-        middleware,
-        ...(metadata !== undefined ? { metadata } : {}),
-        ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
-      });
-    };
   }
 
   private assertMutable(operation: string): void {
@@ -117,7 +142,7 @@ export class Router extends RoutableBase {
     path: string,
     entries: RouteEntry[],
     middleware: Middleware[] = [],
-    recordIntrospection = true,
+    isAnyMethod = false,
     innerMountPrefix?: string
   ): void {
     this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
@@ -135,6 +160,7 @@ export class Router extends RoutableBase {
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
     const effectiveMountPrefix = composeMountPrefix(this.activeMountPrefix, innerMountPrefix);
     const depthBefore = this.state.maxDepth;
+    const origin = this.opts.captureOrigins ? captureSourceOrigin() : undefined;
     if (
       addRouteImpl(
         method,
@@ -142,9 +168,15 @@ export class Router extends RoutableBase {
         entries,
         middleware,
         this.state,
-        recordIntrospection,
         effectiveMountPrefix,
-        this.activeMountOrdinal
+        this.activeMountOrdinal,
+        origin !== undefined || this.activeGroupPrefix !== undefined || isAnyMethod
+          ? {
+              ...(origin !== undefined ? { origin } : {}),
+              ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
+              ...(isAnyMethod ? { isAnyMethod: true } : {}),
+            }
+          : undefined
       )
     ) {
       this.hasParamRoutes = true;
@@ -166,23 +198,9 @@ export class Router extends RoutableBase {
 
   all(path: string, ...entries: RouteEntry[]): this {
     for (const method of HTTP_METHODS) {
-      this.addRoute(method, path, entries, [], false);
+      this.addRoute(method, path, entries, [], true);
     }
-    const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
-    pushAnyMethodDefinition(this.routeDefinitions, normalized);
-    this.registrations.push({
-      method: '*',
-      path: normalized,
-      ...(this.activeMountPrefix !== undefined ? { mountPrefix: this.activeMountPrefix } : {}),
-      ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
-      middleware: [],
-      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
-    });
     return this;
-  }
-
-  getRoutes(): readonly RouteDefinition[] {
-    return this.routeDefinitions;
   }
 
   redirect(from: string, to: string, status: RedirectStatus = 301): this {
@@ -283,7 +301,7 @@ export class Router extends RoutableBase {
     this.mounts.push({
       prefix: displayPrefix,
       middlewareCount: router.routerMiddleware.length,
-      childrenCount: router.registrations.length,
+      childrenCount: router.compileRoutes().length,
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
     const prevMountPrefix = this.activeMountPrefix;
@@ -292,7 +310,7 @@ export class Router extends RoutableBase {
     this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
-        this.addRoute(m, p, e, mw, true, innerMountPrefix);
+        this.addRoute(m, p, e, mw, false, innerMountPrefix);
       });
       this.state.version++;
     } finally {
@@ -360,7 +378,7 @@ export class Router extends RoutableBase {
   }
 
   compileRoutes(): readonly CompiledRouteIR[] {
-    return buildCompiledRoutes(this.root, this.routerMiddleware, this.registrations);
+    return buildCompiledRoutes(this.root, this.routerMiddleware);
   }
 
   compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher {
@@ -375,10 +393,8 @@ export class Router extends RoutableBase {
     this.routerMiddleware.length = 0;
     this.hasParamRoutes = false;
     this.state.hasParamRoutes = false;
-    this.routeDefinitions.length = 0;
     this.mounts.length = 0;
     this.groups.length = 0;
-    this.registrations.length = 0;
     this.state.maxDepth = 0;
     this.state.walkPool = undefined;
     this.state.dodTable = undefined;
@@ -398,7 +414,7 @@ export class Router extends RoutableBase {
       routerMiddleware: this.routerMiddleware.slice(),
       mounts: this.mounts.slice(),
       groups: this.groups.slice(),
-      registrations: this.registrations.slice(),
+      routes: this.compileRoutes(),
     };
     return {
       providerId: 'nextrush.router',
@@ -414,16 +430,9 @@ export class Router extends RoutableBase {
     path: string,
     entries: RouteEntry[],
     groupMiddleware: Middleware[],
-    recordIntrospection = true
+    isAnyMethod = false
   ): void {
-    this.addRoute(method, path, entries, groupMiddleware, recordIntrospection);
-  }
-
-  _pushAnyMethodRouteDefinition(path: string): void {
-    pushAnyMethodDefinition(
-      this.routeDefinitions,
-      normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict)
-    );
+    this.addRoute(method, path, entries, groupMiddleware, isAnyMethod);
   }
 }
 

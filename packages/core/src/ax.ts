@@ -16,6 +16,7 @@ export {
 } from './ax/compiled-ir';
 export { CookieJar } from './ax/cookie-jar';
 export { buildApplicationModel } from './ax/model';
+export { computeModelHash } from './ax/model-hash';
 export {
   context,
   doctor,

@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
+import type { HttpMethod, RouteMetadata, StandardSchemaV1 } from '@nextrush/types';
+import { createRouter, endpoint } from '../../../packages/router/src/index';
 import { generateDocument } from '@nextrush/openapi';
 import { z } from 'zod';
 
@@ -21,16 +22,18 @@ const ErrorResponse = z.object({ error: z.string(), status: z.number() });
 
 const s = (schema: z.ZodType) => schema as unknown as StandardSchemaV1;
 
+const router = createRouter();
+const noop = () => undefined;
+
 function route(
-  method: RouteDefinition['method'],
+  method: HttpMethod,
   routePath: string,
-  metadata: RouteDefinition['metadata']
-): RouteDefinition {
-  return { key: `${method} ${routePath}`, method, path: routePath, metadata };
+  metadata: RouteMetadata
+): void {
+  router.route(method, routePath, endpoint(metadata), noop);
 }
 
-const routes: RouteDefinition[] = [
-  route('GET', '/health', {
+route('GET', '/health', {
     summary: 'Liveness probe',
     description: 'Returns `{ status: "ok" }` when the service is up.',
     tags: ['System'],
@@ -69,11 +72,10 @@ const routes: RouteDefinition[] = [
     tags: ['Auth'],
     request: { body: s(LoginBody) },
     responses: { 200: s(Token), 401: s(ErrorResponse) },
-  }),
-];
+  });
 
 async function main() {
-  const doc = await generateDocument(routes, {
+  const doc = await generateDocument(router.compileRoutes(), {
     info: {
       title: 'NextRush Example API',
       version: '1.0.0',
