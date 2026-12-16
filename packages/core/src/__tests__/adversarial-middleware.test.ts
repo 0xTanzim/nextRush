@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compose } from '../middleware';
-import { MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
+import { compose } from '@nextrush/types/executor';
+import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE,

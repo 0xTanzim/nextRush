@@ -7,8 +7,7 @@ import {
 } from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
-import { composePipeline } from './middleware';
-import { rejectSyncError } from './middleware-fastpaths';
+import { composePipeline, rejectSyncError } from '@nextrush/types/executor';
 
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');

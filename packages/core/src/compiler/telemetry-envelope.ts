@@ -1,4 +1,5 @@
 import {
+  CAUGHT_ERROR_KEY,
   INGRESS_TIME_KEY,
   RAW_ABORTED_KEY,
   RAW_CLOSE_TARGET_KEY,
@@ -6,6 +7,7 @@ import {
   RESOLVED_PROMISE,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
+  TIMED_OUT_KEY,
   type Context,
   type TelemetryCarrier,
   type TelemetryEnvelopeHooks,
@@ -14,7 +16,6 @@ import {
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
-const TIMED_OUT_KEY = Symbol.for('nr.timedOut');
 
 interface CloseTarget {
   once(event: 'close', fn: () => void): void;
@@ -128,7 +129,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       status >= 500 &&
       ctx !== undefined
     ) {
-      endError = (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.caughtError')];
+      endError = (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY];
     }
     try {
       this.observer.onRequestEnd(

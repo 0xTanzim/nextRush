@@ -17,7 +17,7 @@ import {
   classifyStageKind,
   compileStageExecutor,
   tagStage,
-} from '../compiler/stage-executor';
+} from '@nextrush/types/executor';
 
 function createMockCtx(method = 'GET', path = '/test'): Context {
   const headers = new Map<string, string>();

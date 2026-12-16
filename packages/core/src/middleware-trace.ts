@@ -11,8 +11,8 @@ import {
   type SourceOrigin,
   type TraceHop,
 } from '@nextrush/types';
-import { createEmptyMiddlewareRunner, emitDoubleResponseWarning, rejectMultipleNext } from './middleware-fastpaths';
-import type { ComposedMiddleware } from './middleware';
+import { createEmptyMiddlewareRunner, emitDoubleResponseWarning, rejectMultipleNext } from '@nextrush/types/executor';
+import type { ComposedMiddleware } from '@nextrush/types/executor';
 
 export interface MiddlewareMeta {
   readonly name: string;

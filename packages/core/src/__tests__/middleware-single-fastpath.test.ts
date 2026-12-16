@@ -1,6 +1,6 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '../middleware';
+import { compose } from '@nextrush/types/executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';

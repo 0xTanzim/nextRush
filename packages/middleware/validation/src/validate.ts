@@ -3,6 +3,7 @@ import {
   BODY_READER,
   MIDDLEWARE_META,
   ROUTE_METADATA,
+  isThenable,
   type BodyReaderCarrier,
   type Context,
   type MetadataContribution,
@@ -15,13 +16,6 @@ import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput
 
 const VALIDATED_STATE_KEY = 'validated';
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<unknown>).then === 'function'
-  );
-}
 
 function toRejectedValidation(err: unknown, errorStatus: number): Promise<never> {
   if (err instanceof ValidationError) {

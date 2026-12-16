@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '../middleware';
+import { compose } from '@nextrush/types/executor';
 import { Application } from '../application';
 import { type Context } from '@nextrush/types';
 import { createMockContext } from './_shared/create-mock-context';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
-import { compose } from '../middleware';
+import { compose } from '@nextrush/types/executor';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import { createMockContext } from './_shared/create-mock-context';
 

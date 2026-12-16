@@ -12,6 +12,7 @@ import {
 import {
   computeLatencyPercentiles,
   computeLatencyQuality,
+  cvPct,
   detectTukeyOutliers,
   mean,
   median,
@@ -1113,5 +1114,75 @@ describe('RFC-6265 CookieJar & Upgraded batch()', () => {
     expect(mem.boundary).toBe('steady-state-post-warmup');
     expect(mem.heapDeltaBytes).toBe((samplePoints[2]! - samplePoints[1]!) * 100);
     expect(mem.warmupHeapDeltaBytes).toBe((samplePoints[1]! - samplePoints[0]!) * 100);
+  });
+});
+
+describe('benchmark-stats sparse and invalid-input fallbacks', () => {
+  it('reads missing slots in sparse array-likes as zero without throwing', () => {
+    expect(percentileR7({ length: 1 } as unknown as ArrayLike<number>, 0.5)).toBe(0);
+    expect(percentileR7({ length: 3, 1: 20 } as unknown as ArrayLike<number>, 0)).toBe(0);
+    expect(percentileR7({ length: 4, 0: 10, 2: 30 } as unknown as ArrayLike<number>, 0.5)).toBe(15);
+    expect(percentileR7({ length: 4, 0: 10, 2: 30 } as unknown as ArrayLike<number>, 1)).toBe(0);
+  });
+
+  it('filters non-finite, negative, and non-number latencies before computing percentiles', () => {
+    expect(computeLatencyPercentiles([Number.NaN, -1, Number.POSITIVE_INFINITY])).toEqual({
+      minMs: 0,
+      p50Ms: 0,
+      p75Ms: 0,
+      p95Ms: 0,
+      p99Ms: 0,
+      maxMs: 0,
+      meanMs: 0,
+    });
+
+    const mixed = computeLatencyPercentiles([5, Number.NaN, 15, -2]);
+    expect(mixed.minMs).toBe(5);
+    expect(mixed.maxMs).toBe(15);
+    expect(mixed.meanMs).toBe(10);
+    expect(mixed.p50Ms).toBe(10);
+    expect(mixed.p75Ms).toBe(12.5);
+
+    const typed = computeLatencyPercentiles(['4' as never, 8]);
+    expect(typed.minMs).toBe(8);
+    expect(typed.p50Ms).toBe(8);
+    expect(typed.meanMs).toBe(8);
+  });
+
+  it('covers coefficient-of-variation, zero-IQR, and holey-input statistics edges', () => {
+    expect(cvPct([])).toBe(0);
+    expect(cvPct([7])).toBe(0);
+    expect(cvPct([0, 0])).toBe(0);
+    expect(cvPct([10, 20])).toBeGreaterThan(0);
+
+    expect(detectTukeyOutliers([5, 5, 5, 5, 5])).toEqual([false, false, false, false, false]);
+    expect(detectTukeyOutliers([1, 2, 3, 4, 100])).toEqual([false, false, false, false, true]);
+
+    const sparse = [1, , 3, 100, 2] as readonly number[];
+    expect(Number.isNaN(sampleVariance(sparse))).toBe(true);
+    expect(detectTukeyOutliers(sparse)).toHaveLength(5);
+
+    expect(studentTCdf(Number.NaN, 10)).toBeNaN();
+    expect(studentTCdf(1, 0)).toBeNaN();
+    expect(studentTCdf(Number.POSITIVE_INFINITY, 10)).toBeNaN();
+
+    expect(studentTCriticalTwoTailed(0)).toBe(1.959963984540054);
+    expect(studentTCriticalTwoTailed(Number.NaN)).toBe(1.959963984540054);
+    expect(studentTCriticalTwoTailed(2e5)).toBe(1.959963984540054);
+  });
+
+  it('covers Welch t-test degenerate inputs and zero-mean delta signs', () => {
+    const tooSmall = welchTTest([1], [1, 2]);
+    expect(tooSmall.pValue).toBe(1);
+    expect(tooSmall.df).toBe(0);
+    expect(Number.isNaN(tooSmall.deltaPct)).toBe(true);
+
+    const nonFinite = welchTTest([1, Number.NaN], [1, 2]);
+    expect(Number.isNaN(nonFinite.meanA)).toBe(true);
+    expect(nonFinite.pValue).toBe(1);
+
+    expect(welchTTest([0, 0], [0, 0]).deltaPct).toBe(0);
+    expect(welchTTest([0, 0], [1, 2]).deltaPct).toBe(Number.POSITIVE_INFINITY);
+    expect(welchTTest([0, 0], [-1, -2]).deltaPct).toBe(Number.NEGATIVE_INFINITY);
   });
 });

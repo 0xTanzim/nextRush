@@ -28,12 +28,11 @@ import {
   SKIP_ON_BODYLESS,
   type ApplicationPipelineState,
 } from '../application-pipeline';
-import { rejectSyncError } from '../middleware-fastpaths';
+
 import {
   buildCompiledDispatchPlan,
   guardOwnsRoute,
   isBodylessMethod,
-  resetRouteMiss404,
   type CompiledRouteBuildEntry,
   type GlobalStackModel,
   type MountSegmentPlan,
@@ -42,7 +41,9 @@ import {
   classifyStageKind,
   compileSlotWithPrefix,
   compileStageExecutor,
-} from './stage-executor';
+  rejectSyncError,
+  resetRouteMiss404,
+} from '@nextrush/types/executor';
 import { createStructuralMatcher, matchingOptionsOf } from './structural-matcher';
 import {
   createTelemetryEnvelope,

@@ -15,13 +15,14 @@ import {
   type StageIR,
 } from '@nextrush/types';
 import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from '../application-boot';
-import { composePipeline } from '../middleware';
-import { rejectSyncError } from '../middleware-fastpaths';
 import {
   appendStagesWithAfter,
   compileSlotWithPrefix,
   compileStageExecutor,
-} from './stage-executor';
+  composePipeline,
+  rejectSyncError,
+  resetRouteMiss404,
+} from '@nextrush/types/executor';
 import { hasUnsafeDotSeg } from './structural-matcher';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(
@@ -88,13 +89,6 @@ export interface CompiledDispatchPlan {
   readonly slotsById: readonly (CompiledSlot | undefined)[];
   readonly dispatchRaw: (ctx: Context) => Promise<void>;
   readonly dispatchTracked: (ctx: Context) => Promise<void>;
-}
-
-export function resetRouteMiss404(ctx: Context): void {
-  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
-    ctx.status = 200;
-    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
-  }
 }
 
 function execMatchedSlot(ctx: Context, slot: CompiledSlot): Promise<void> {

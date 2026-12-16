@@ -1,4 +1,5 @@
 import {
+  TELEMETRY_CARRIER_KEY,
   TELEMETRY_CONTEXT_KEY,
   type PipelineStage,
   type StageStartOptions,
@@ -46,7 +47,6 @@ interface TelemetryCarrier {
   readonly token?: unknown;
 }
 
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
 
 function nowMs(): number {

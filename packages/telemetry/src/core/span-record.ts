@@ -1,3 +1,4 @@
+import { isThenable, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {
@@ -11,7 +12,6 @@ import {
 } from './types';
 import { generateSpanId, generateTraceId } from './w3c-codec';
 
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const DEFAULT_MAX_EVENTS_PER_SPAN = 32;
 const DEFAULT_MAX_ATTRIBUTES_PER_SPAN = 64;
 
@@ -253,14 +253,6 @@ export interface WithSpanRuntime {
   readonly runWithActiveSpan?: <R>(ref: ActiveSpanContextRef, fn: () => R) => R;
 }
 
-function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<T>).then === 'function'
-  );
-}
-
 export function executeWithSpanSync<T>(
   name: string,
   fn: (span: ActiveSpan) => T,
@@ -474,7 +466,7 @@ export function executeWithSpanSync<T>(
           )
         : runBody();
 
-    if (isPromiseLike<unknown>(result)) {
+    if (isThenable(result)) {
       return Promise.resolve(result).then(
         (val) => {
           cleanupStackAndEnd();

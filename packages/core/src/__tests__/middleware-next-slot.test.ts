@@ -1,8 +1,8 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { composePipeline } from '../middleware';
-import { MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
+import { composePipeline } from '@nextrush/types/executor';
+import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 function slotContext(): { ctx: Context; slotWrites: Next[] } {

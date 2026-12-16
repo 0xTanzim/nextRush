@@ -1,20 +1,12 @@
 import { ValidationError } from '@nextrush/errors';
 import { mapIssues } from './issues.js';
-import type { InferOutput, StandardSchemaResult, StandardSchemaV1 } from '@nextrush/types';
+import { isThenable, type InferOutput, type StandardSchemaResult, type StandardSchemaV1 } from '@nextrush/types';
 
 function unwrapSchemaResult<T>(result: StandardSchemaResult<T>, pathPrefix: string): T {
   if (result.issues) {
     throw new ValidationError(mapIssues(result.issues, pathPrefix));
   }
   return result.value;
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    typeof (value as PromiseLike<unknown>).then === 'function'
-  );
 }
 
 export function runSchemaSyncOrAsync<S extends StandardSchemaV1>(

@@ -1,4 +1,5 @@
 import {
+  CAUGHT_ERROR_KEY,
   MIDDLEWARE_META,
   RESOLVED_PROMISE,
   SECURITY_AUDIT,
@@ -12,8 +13,6 @@ import { getErrorStatus, toError } from './coerce';
 import { toErrorEnvelope } from './envelope';
 import { readActiveTraceId } from './trace-context';
 import { ValidationError } from './validation';
-
-const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 
 export interface ErrorHandlerOptions {
   includeStack?: boolean;

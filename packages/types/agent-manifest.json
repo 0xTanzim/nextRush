@@ -5,7 +5,8 @@
   "description": "Shared TypeScript types for NextRush framework",
   "source": "packages/types",
   "entrypoints": [
-    "."
+    ".",
+    "./executor"
   ],
   "dependencies": {},
   "peerDependencies": {},

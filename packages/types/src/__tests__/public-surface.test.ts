@@ -1,9 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import * as executorApi from '../executor';
 import * as typesApi from '../index';
+
+import type { CompileStageOptions, ComposeOptions, ComposedMiddleware } from '../executor';
 
 import {
   AX_CAPTURE,
   BODY_READER,
+  CAUGHT_ERROR_KEY,
   DISPATCH_SETTLED_SYNC,
   DOCTOR_PROVIDER,
   DYNAMIC_OVERFLOW_ROUTE_ID,
@@ -15,6 +19,7 @@ import {
   RESOLVED_PROMISE,
   ROUTE_METADATA,
   ROUTE_PATH_RESTORE_KEY,
+  ROUTER_DIRECT_DISPATCH,
   SECURITY_AUDIT,
   SET_TRUSTED_HEADERS,
   STAGE_KIND,
@@ -27,8 +32,13 @@ import {
   RAW_CLOSE_TARGET_KEY,
   RAW_SIGNAL_KEY,
   INGRESS_TIME_KEY,
+  TIMED_OUT_KEY,
+  TRY_SKIP_UNCOMPRESSED,
   methodToId,
   hdrBit,
+  describeThrown,
+  isThenable,
+  toError,
 } from '../index';
 
 import type {
@@ -243,6 +253,13 @@ describe('Public API surface (runtime exports)', () => {
       'STAGE_KIND',
       'StageKind',
       'settleHandlerReturn',
+      'CAUGHT_ERROR_KEY',
+      'ROUTER_DIRECT_DISPATCH',
+      'TIMED_OUT_KEY',
+      'TRY_SKIP_UNCOMPRESSED',
+      'describeThrown',
+      'isThenable',
+      'toError',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -261,6 +278,9 @@ describe('Public API surface (runtime exports)', () => {
     expect(STAGE_KIND).toBe(Symbol.for('nextrush.stageKind'));
     expect(ROUTE_PATH_RESTORE_KEY).toBe(Symbol.for('nr.routePathRestore'));
     expect(typeof hdrBit).toBe('function');
+    expect(typeof describeThrown).toBe('function');
+    expect(typeof isThenable).toBe('function');
+    expect(typeof toError).toBe('function');
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
     expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));
@@ -271,6 +291,10 @@ describe('Public API surface (runtime exports)', () => {
     expect(RAW_SIGNAL_KEY).toBe(Symbol.for('nr.rawSignal'));
     expect(RAW_CLOSE_TARGET_KEY).toBe(Symbol.for('nr.rawCloseTarget'));
     expect(INGRESS_TIME_KEY).toBe(Symbol.for('nr.ingressMs'));
+    expect(CAUGHT_ERROR_KEY).toBe(Symbol.for('nr.caughtError'));
+    expect(TIMED_OUT_KEY).toBe(Symbol.for('nr.timedOut'));
+    expect(TRY_SKIP_UNCOMPRESSED).toBe(Symbol.for('nr.skipZ'));
+    expect(ROUTER_DIRECT_DISPATCH).toBe(Symbol.for('nextrush.directRouterDispatch'));
     expect(UNTRACEABLE_TRACE_ID).toBe('00000000000000000000000000000000');
     expect(methodToId('GET')).toBe(0);
     expect(methodToId('HEAD')).toBe(5);
@@ -460,5 +484,45 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       WorkspaceProjectModel,
     ];
     expectTypeOf<Surface>().not.toBeNever();
+  });
+});
+
+describe('Public API surface (@nextrush/types/executor subpath)', () => {
+  it('exports exactly the intended runtime symbols', () => {
+    const expectedRuntime = [
+      'MULTIPLE_NEXT_MESSAGE',
+      'appendStagesWithAfter',
+      'classifyStageKind',
+      'compileSlotWithPrefix',
+      'compileStageExecutor',
+      'compose',
+      'composePipeline',
+      'createCursorMiddlewareRunner',
+      'createEmptyMiddlewareRunner',
+      'createFourMiddlewareRunner',
+      'createSingleMiddlewareRunner',
+      'createThreeMiddlewareRunner',
+      'createTwoMiddlewareRunner',
+      'emitDoubleResponseWarning',
+      'flattenMiddleware',
+      'invokeEntryStep',
+      'invokeTerminalStep',
+      'invokeUnrolledStep',
+      'isMiddleware',
+      'rejectMultipleNext',
+      'rejectSyncError',
+      'resetRouteMiss404',
+      'stageToMiddleware',
+      'tagStage',
+      'wrapMountedExecutor',
+    ].sort();
+
+    expect(Object.keys(executorApi).sort()).toEqual(expectedRuntime);
+    expect(typeof executorApi.compileStageExecutor).toBe('function');
+    expect(typeof executorApi.composePipeline).toBe('function');
+    expect(executorApi.MULTIPLE_NEXT_MESSAGE).toBe('next() called multiple times');
+    expectTypeOf<ComposeOptions>().toBeObject();
+    expectTypeOf<ComposedMiddleware>().toBeFunction();
+    expectTypeOf<CompileStageOptions>().toBeObject();
   });
 });

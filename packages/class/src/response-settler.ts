@@ -12,14 +12,7 @@ export type ErrorHandlerFn = (
   slots: unknown[] | undefined,
 ) => unknown;
 
-export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    (value as { then?: unknown }).then !== undefined &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
-}
+export { isThenable as isPromiseLike } from '@nextrush/types';
 
 export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   if (ctx.responded || result === undefined) return result;

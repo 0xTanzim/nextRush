@@ -11,6 +11,8 @@ export const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
 export const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
 export const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+export const TIMED_OUT_KEY = Symbol.for('nr.timedOut');
+export const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 export const UNTRACEABLE_TRACE_ID = '00000000000000000000000000000000';
 
 export interface RouteTelemetryMeta {

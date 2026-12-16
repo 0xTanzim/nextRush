@@ -6,3 +6,7 @@ export interface DispatchMarkerCarrier {
 
 export const RESOLVED_PROMISE: Promise<void> = Promise.resolve();
 
+export const ROUTER_DIRECT_DISPATCH: unique symbol = Symbol.for('nextrush.directRouterDispatch');
+
+export const TRY_SKIP_UNCOMPRESSED: unique symbol = Symbol.for('nr.skipZ');
+

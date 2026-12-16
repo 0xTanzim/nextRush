@@ -3,6 +3,7 @@ import {
   RESOLVED_PROMISE,
   STAGE_KIND,
   StageKind,
+  isThenable,
   settleHandlerReturn,
   type Context,
   type DispatchMarkerCarrier,
@@ -10,9 +11,9 @@ import {
   type RouteHandler,
   type StageIR,
   type StageKindValue,
-} from '@nextrush/types';
-import { composePipeline } from '../middleware';
-import { rejectMultipleNext, rejectSyncError } from '../middleware-fastpaths';
+} from '../index';
+import { composePipeline } from './middleware';
+import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
@@ -31,14 +32,6 @@ export function classifyStageKind(fn: Middleware  ): StageKindValue {
     return tagged as StageKindValue;
   }
   return StageKind.ONION;
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
 }
 
 function markSync(ctx: Context): Promise<void> {
@@ -152,7 +145,7 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
   return markSync(ctx);
 }
 
-function wrapMountedExecutor(
+export function wrapMountedExecutor(
   exec: (ctx: Context) => Promise<void>,
   mountPrefix: string
 ): (ctx: Context) => Promise<void> {
@@ -348,4 +341,11 @@ export function compileStageExecutor(
   return mountPrefix !== undefined && mountPrefix !== '/'
     ? wrapMountedExecutor(exec, mountPrefix)
     : exec;
+}
+
+export function resetRouteMiss404(ctx: Context): void {
+  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
+    ctx.status = 200;
+    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
+  }
 }

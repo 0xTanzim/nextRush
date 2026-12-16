@@ -2,7 +2,7 @@ import { NextRushError } from '@nextrush/errors';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
 import { recordAppMount, type ApplicationMountRecord } from './ax-ledger';
-import { rejectSyncError } from './middleware-fastpaths';
+import { rejectSyncError } from '@nextrush/types/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
 
