@@ -27,8 +27,8 @@
 
 ## 4. Measured Bundle Cap Calibration, Documentation Hygiene & Changeset (Commit 4)
 
-- [ ] 4.1 Record exact measured minified and gzipped bytes across all 4 targets (`di-leaf`, `router-leaf`, `edge-core-router`, `node-root`) from `pnpm validate:bundle-size` against the `origin/main` (`50febc06`) baseline; calibrate any lowered caps in `scripts/validate-bundle-size.ts` strictly from measured output (never guessed numbers) and re-run `pnpm validate:bundle-size` to verify green.
-- [ ] 4.2 Author `.changeset/ir-single-engine-phase3-legacy-deletion.md` listing ONLY the published packages actually modified in the final `git diff origin/main..HEAD` (verifying package names and semver bump levels: minor for additive `@nextrush/types` `"./executor"` subpath, patch for internal unification/cleanup); sweep all touched owned source files to confirm zero non-mandatory comments in `git diff`; verify with `pnpm validate:changeset-baselines && pnpm validate:doc-links && bun scripts/sync-docs.ts --check`.
+- [x] 4.1 Record exact measured minified and gzipped bytes across all 4 targets (`di-leaf`, `router-leaf`, `edge-core-router`, `node-root`) from `pnpm validate:bundle-size` against the `origin/main` (`50febc06`) baseline; calibrate any lowered caps in `scripts/validate-bundle-size.ts` strictly from measured output (never guessed numbers) and re-run `pnpm validate:bundle-size` to verify green.
+- [x] 4.2 Author `.changeset/ir-single-engine-phase3-legacy-deletion.md` listing ONLY the published packages actually modified in the final `git diff origin/main..HEAD` (verifying package names and semver bump levels: minor for additive `@nextrush/types` `"./executor"` subpath, patch for internal unification/cleanup); sweep all touched owned source files to confirm zero non-mandatory comments in `git diff`; verify with `pnpm validate:changeset-baselines && pnpm validate:doc-links && bun scripts/sync-docs.ts --check`.
 
 ## 5. Full Monorepo, 4-Runtime Conformance & Local CodeQL Verification
 
