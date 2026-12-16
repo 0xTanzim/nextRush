@@ -37,6 +37,10 @@ export function methodToId(method: string): number {
   }
 }
 
+export function isBodylessMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
+}
+
 export type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'QUERY';
 
 // TRACE (XST risk) and CONNECT (tunneling) are excluded from default routing.

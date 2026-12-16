@@ -43,7 +43,6 @@ const REQUEST_PATH_FILES = [
   'packages/router/src/matching.ts',
   'packages/router/src/match-route.ts',
   'packages/router/src/composition.ts',
-  'packages/router/src/middleware-adapter.ts',
   'packages/router/src/registration.ts',
   'packages/router/src/segment-trie.ts',
   'packages/router/src/state.ts',

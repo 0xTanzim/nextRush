@@ -1,5 +1,7 @@
 import {
   RESOLVED_PROMISE,
+  ROUTER_DIRECT_DISPATCH,
+  SKIP_ON_BODYLESS,
   type Context,
   type Logger,
   type Middleware,
@@ -9,8 +11,7 @@ import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 import { composePipeline, rejectSyncError } from '@nextrush/types/executor';
 
-export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
-export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
+export { ROUTER_DIRECT_DISPATCH, SKIP_ON_BODYLESS };
 
 export interface ApplicationPipelineState {
   readonly logger: Logger;

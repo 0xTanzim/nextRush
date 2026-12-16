@@ -10,3 +10,5 @@ export const ROUTER_DIRECT_DISPATCH: unique symbol = Symbol.for('nextrush.direct
 
 export const TRY_SKIP_UNCOMPRESSED: unique symbol = Symbol.for('nr.skipZ');
 
+export const SKIP_ON_BODYLESS: unique symbol = Symbol.for('nextrush.skipOnBodyless');
+

@@ -1,4 +1,16 @@
-import type { Context, HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
+import {
+  SKIP_ON_BODYLESS,
+  StageKind,
+  isBodylessMethod,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type Context,
+  type HttpMethod,
+  type Middleware,
+  type RouteMatch,
+  type StageIR,
+} from '@nextrush/types';
+import { classifyStageKind, compileStageExecutor } from '@nextrush/types/executor';
 import { EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';
 import { hasDotSegment } from './canonicalize';
@@ -20,7 +32,6 @@ import {
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
-import { dispatchMatchedRoute } from './route-id';
 
 function resolveFromPool(
   root: TrieNode,
@@ -65,7 +76,8 @@ export function matchRoute(
   decode: boolean,
   routerMiddleware: Middleware[],
   canonical?: CanonicalPaths,
-  walkPool?: WalkPool
+  walkPool?: WalkPool,
+  stateForExecutor?: MatchState
 ): RouteMatch | null {
   let lookupPath: string;
   let walkPath: string;
@@ -103,7 +115,10 @@ export function matchRoute(
         handler: staticEntry.handler,
         params: EMPTY_PARAMS,
         middleware: routerMiddleware,
-        executor: staticEntry.executor,
+        executor:
+          stateForExecutor !== undefined
+            ? getOrCompileMatchExecutor(stateForExecutor, staticEntry, method)
+            : undefined,
         routeId: staticEntry.routeId,
         routePattern: staticEntry.routePattern,
       };
@@ -119,7 +134,10 @@ export function matchRoute(
     handler: resolved.entry.handler,
     params: resolved.params,
     middleware: routerMiddleware,
-    executor: resolved.entry.executor,
+    executor:
+      stateForExecutor !== undefined
+        ? getOrCompileMatchExecutor(stateForExecutor, resolved.entry, method)
+        : undefined,
     routeId: resolved.entry.routeId,
     routePattern: resolved.entry.routePattern,
   };
@@ -256,17 +274,46 @@ export function matchDynamicEntry(
   return resolved.entry;
 }
 
-export function dispatchParamRoute(
+export interface CompiledSlot {
+  readonly route: CompiledRouteIR;
+  readonly exec: (ctx: Context) => Promise<void>;
+}
+
+export interface CompiledRoutesCache {
+  readonly version: number;
+  readonly matcher: CompiledMatcher;
+  readonly slotsById: readonly (CompiledSlot | undefined)[];
+  readonly overflowByKey?: ReadonlyMap<string, CompiledSlot>;
+}
+
+export function toStageIR(fn: Middleware): StageIR {
+  const stage: StageIR = { kind: classifyStageKind(fn), name: fn.name || 'middleware', fn };
+  if ((fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true) {
+    return { ...stage, skipOnBodyless: true };
+  }
+  return stage;
+}
+
+function getOrCompileMatchExecutor(
   state: MatchState,
-  method: HttpMethod,
-  lookupPath: string,
-  valuePath: string,
-  segCount: number,
-  flags: number,
-  ctx: Context
-): Promise<void> | null {
-  const hit = matchDynamicEntry(state, method, lookupPath, valuePath, segCount, flags, ctx);
-  return hit !== null ? dispatchMatchedRoute(ctx, hit, method, flags > 3) : null;
+  entry: HandlerEntry,
+  method: HttpMethod
+): (ctx: Context) => Promise<void> {
+  const cacheEntry = entry.autoHeadSource ?? entry;
+  const cache = (state.matchExecutorCache ??= new WeakMap());
+  const hit = cache.get(cacheEntry);
+  if (hit !== undefined && hit.version === state.version) return hit.exec;
+  const stages: StageIR[] = [];
+  for (const fn of state.routerMiddleware) stages.push(toStageIR(fn));
+  for (const fn of entry.middleware) stages.push(toStageIR(fn));
+  stages.push({ kind: StageKind.HANDLER, name: entry.handler.name || 'handler', fn: entry.handler });
+  const exec = compileStageExecutor(stages, {
+    warnDoubleResponse: false,
+    isBodyless: isBodylessMethod(method),
+    mountPrefix: entry.mountPrefix,
+  });
+  cache.set(cacheEntry, { version: state.version, exec });
+  return exec;
 }
 
 export function resolveMatch(
@@ -287,7 +334,8 @@ export function resolveMatch(
     state.decode,
     state.routerMiddleware,
     canonical,
-    state.walkPool
+    state.walkPool,
+    state
   );
 }
 
@@ -304,4 +352,7 @@ export interface MatchState {
   walkPool?: WalkPool;
   dodTable?: DodRouteTable;
   hasUnsafeStaticKey?: boolean;
+  version: number;
+  compiledRoutesCache?: CompiledRoutesCache;
+  matchExecutorCache?: WeakMap<HandlerEntry, { readonly version: number; readonly exec: (ctx: Context) => Promise<void> }>;
 }

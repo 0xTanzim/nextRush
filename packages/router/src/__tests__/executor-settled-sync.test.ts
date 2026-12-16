@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
-import { compileExecutor } from '../segment-trie';
+import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 
 function makeContext(): Context & DispatchMarkerCarrier {
   return {

@@ -1,7 +1,6 @@
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
-  STAGE_KIND,
   StageKind,
   UNMATCHED_ROUTE_ID,
   type AllowedMethodsResult,
@@ -13,7 +12,6 @@ import {
   type Middleware,
   type ParamDescriptorIR,
   type StageIR,
-  type StageKindValue,
 } from '@nextrush/types';
 import type { RouteRegistrationRecord } from './ax-ledger';
 import { EMPTY_PARAMS } from './constants';
@@ -23,7 +21,7 @@ import {
   splitCanonicalSegments,
 } from './canonicalize';
 import { findAllowedRouteInfo } from './find-node';
-import { lookupStaticEntry, matchDynamicEntry, type MatchState } from './match-route';
+import { lookupStaticEntry, matchDynamicEntry, toStageIR, type MatchState } from './match-route';
 import type { HandlerEntry, TrieNode } from './segment-trie';
 
 const EMPTY_ALLOWED: AllowedMethodsResult = {
@@ -38,18 +36,6 @@ function stripQuery(raw: string): string {
   return qIdx === -1 ? raw : raw.slice(0, qIdx);
 }
 
-function classifyMiddlewareKind(fn: Middleware): StageKindValue {
-  const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
-  if (
-    typeof tagged === 'number' &&
-    tagged >= StageKind.ONION &&
-    tagged <= StageKind.FILTER
-  ) {
-    return tagged as StageKindValue;
-  }
-  return StageKind.ONION;
-}
-
 function buildMiddlewareStages(
   middleware: readonly Middleware[],
   target: StageIR[],
@@ -57,9 +43,9 @@ function buildMiddlewareStages(
 ): boolean {
   let hasOnion = initialHasOnion;
   for (const fn of middleware) {
-    const kind = classifyMiddlewareKind(fn);
-    if (kind === StageKind.ONION) hasOnion = true;
-    target.push({ kind, name: fn.name || 'middleware', fn });
+    const stage = toStageIR(fn);
+    if (stage.kind === StageKind.ONION) hasOnion = true;
+    target.push(stage);
   }
   return hasOnion;
 }

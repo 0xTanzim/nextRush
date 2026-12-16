@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
-import { createRoutesMiddleware } from '../dispatch';
+import { createCompiledRoutesMiddleware } from '../dispatch';
 import { createNode, type StaticRouteMap } from '../segment-trie';
 import { createRouterState, resolveRouterOptions } from '../state';
 
@@ -13,7 +13,7 @@ function createMissMiddleware() {
     [],
     []
   );
-  return createRoutesMiddleware(false, false, staticRoutes, state);
+  return createCompiledRoutesMiddleware(state);
 }
 
 function makeContext(path = '/unknown'): Context & DispatchMarkerCarrier {

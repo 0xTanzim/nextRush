@@ -78,14 +78,14 @@ flowchart TB
 
 The router answers one question on every request — *which handler serves `METHOD path`?* — and it must answer it fast no matter how large the route table grows. The single organizing idea is a **segment trie**: a tree keyed by whole path segments (`users`, `:id`, `*`), so registering and matching both walk the tree one level per URL segment. Match cost is therefore O(k) in the number of segments `k`, completely independent of the number of registered routes.
 
-Two design choices turn that idea into something production-grade. First, purely **static routes bypass the trie**: they're stored in a method-nested hash map for an O(1) lookup, because most routes in a real app have no parameters and shouldn't pay for tree traversal. Second, the middleware-plus-handler **executor for each route is compiled once at registration**, not rebuilt per request, so dispatch allocates no per-request closures on the hot path.
+Two design choices turn that idea into something production-grade. First, purely **static routes bypass the trie**: they're stored in a method-nested hash map for an O(1) lookup, because most routes in a real app have no parameters and shouldn't pay for tree traversal. Second, route execution **shares the unified stage executor** (`@nextrush/types/executor`) with compiled application dispatch: standalone dispatch slots are compiled once into a version-stamped snapshot and rebuilt only when the router mutates, so the hot path allocates no per-request closures and registration itself compiles nothing.
 
 The public `Router` class is a deliberately thin facade. It holds the trie root, the static map, and options, and delegates registration, matching, dispatch, composition, and grouping to focused sibling modules — which is what keeps every file under the 300-line ceiling.
 
 ### Design principles
 
 1. **Match cost tracks URL depth, not route count.** Enforced by the segment trie (`segment-trie.ts`) plus the O(1) static map — and guarded by `__tests__/match-hotpath-guard.test.ts` and `match-single-alloc.test.ts`.
-2. **The hot path allocates nothing it doesn't have to.** Executors are pre-compiled (`compileExecutor`); the static map is method-nested so no `` `${method} ${path}` `` key string is built per request (HP-9); a resolved promise is cached (`NOOP_NEXT`).
+2. **The hot path allocates nothing it doesn't have to.** Dispatch slots are pre-compiled into the version-stamped snapshot (`compileStageExecutor`); the static map is method-nested so no `` `${method} ${path}` `` key string is built per request (HP-9); a resolved promise is cached (`RESOLVED_PROMISE`).
 3. **Introspection never touches dispatch.** Route metadata lives in a separate `routeDefinitions` registry read only by `getRoutes()` — never during `match()`. The merged metadata is *additionally* retained on the trie's `HandlerEntry` (registration-time state, write-only at registration) so `copyRoutes()` can re-emit it when the route is mounted into a parent router — dispatch still never reads it.
 4. **The facade stays thin; modules stay small.** `Router` delegates to `registration`/`matching`/`dispatch`/`composition`/`group-router`; the 300-LOC cap is a structural forcing function.
 5. **Untrusted input is handled defensively.** Parameter decoding and normalization are ReDoS- and prototype-pollution-aware (`matching.ts`, proven by `__tests__/match-safety.test.ts`).
@@ -101,17 +101,16 @@ src/
 ├── registration.ts      # addRoute, path normalization, redirect registration, .all() consolidation
 ├── canonicalize.ts      # canonicalizePath — the single request-path normalization owner (folded path + case-preserved value path)
 ├── matching.ts          # Match hot path: fold/collapse, indexed node walk, param decode (ReDoS/pollution-safe)
-├── segment-trie.ts      # TrieNode/NodeType/HandlerEntry/StaticRouteMap, createNode, parseSegments, compileExecutor
+├── segment-trie.ts      # TrieNode/NodeType/HandlerEntry/StaticRouteMap, createNode, parseSegments
 ├── walk-pool.ts         # Reused WalkFrame cursor + the pooled variant of the trie walk
 ├── match-route.ts       # resolveMatch — orchestrates static-map probe → trie walk
 ├── group-router.ts      # GroupRouter facade, runRouteGroup, prefix composition
 ├── find-node.ts         # findNode / findAllowedMethods trie descent
-├── dispatch.ts          # createRoutesMiddleware, createAllowedMethodsMiddleware (bridge to core middleware)
+├── dispatch.ts          # createCompiledRoutesMiddleware (standalone dispatch over CompiledMatcher + types executor), createAllowedMethodsMiddleware
 ├── composition.ts       # copyRoutes — sub-router mounting
 ├── redirect.ts          # compileRedirectTarget, createRedirectHandler, RedirectStatus
 ├── route-metadata.ts    # endpoint() inline metadata + RouteDefinition
-├── middleware-adapter.ts# sealRouterMiddleware — prepend router-level middleware into executors
-├── state.ts             # createRouterState, resolveRouterOptions (shared registration/match state)
+├── state.ts             # createRouterState, resolveRouterOptions (shared registration/match state, incl. mutation version)
 └── constants.ts         # shared constants
 ```
 
@@ -120,13 +119,13 @@ src/
 | Module | Responsibility (the one thing it owns) |
 | ------ | -------------------------------------- |
 | `router.ts` | The public chainable facade; holds root trie, static map, options; delegates everything else. |
-| `registration.ts` | Insert a route: normalize the path, build trie nodes, compile the executor, populate the static map. |
+| `registration.ts` | Insert a route: normalize the path, build trie nodes, populate the static map, bump the mutation version. |
 | `canonicalize.ts` | The single owner of request-path normalization: reject dot segments, decide case-foldability once, and return both the folded path and the case-preserved value path. Every consumer that asks "what path is this request" calls it. |
 | `matching.ts` | The read hot path: walk the segment trie, fold each segment for its child lookup, bind and safely decode params. |
-| `segment-trie.ts` | The data structures (`TrieNode`, `HandlerEntry`, `StaticRouteMap`) and `compileExecutor`. |
+| `segment-trie.ts` | The data structures (`TrieNode`, `HandlerEntry`, `StaticRouteMap`), node creation, and segment parsing. |
 | `walk-pool.ts` | The reused `WalkFrame` cursor plus the pooled walk variant, so dispatch allocates no per-request stack. |
 | `match-route.ts` | Orchestrate a match: try the static map, else walk the trie; assemble the `RouteMatch`. |
-| `dispatch.ts` | Wrap `match()` as NextRush `Middleware` for `routes()` and `allowedMethods()`. |
+| `dispatch.ts` | Standalone `routes()` middleware: resolve through `CompiledMatcher`, execute pre-compiled slots from `@nextrush/types/executor`, forward misses/`405` handling for `allowedMethods()`. |
 | `group-router.ts` | Prefix + middleware grouping, delegating registration back to the parent `Router`. |
 | `composition.ts` | Copy one router's routes onto another under a prefix (`mount`/`use`), re-emitting each route's metadata so copies are introspection-lossless. |
 
@@ -142,7 +141,7 @@ graph TD
     Registration --> Trie[segment-trie]
     Matching --> Trie
     Registration --> Registry[route-metadata registry]
-    Trie --> Executor[compileExecutor]
+    Dispatch --> StageExec[compileStageExecutor<br/>@nextrush/types/executor]
 ```
 
 ---
@@ -259,16 +258,16 @@ flowchart TB
     F --> G{"any :param or * ?"}
     G -->|no| H["insert into staticRoutes<br/>(method-nested map)"]
     G -->|yes| I["walk/create TrieNodes<br/>set hasParamRoutes = true"]
-    H --> J["compileExecutor(handler, middleware)<br/>stored in HandlerEntry"]
+    H --> J["store HandlerEntry<br/>bump RouterState.version"]
     I --> J
     J --> K["record RouteDefinition (introspection)"]
 ```
 
-Registration is where the work is front-loaded. `compileExecutor` builds the middleware-chain-plus-handler closure **once**, here, and stashes it on the `HandlerEntry.executor` — so at request time dispatch just invokes it. Duplicate `method + path` registration throws immediately rather than silently overwriting.
+Registration stores a plain `HandlerEntry` (handler + route middleware) and bumps the monotonic `RouterState.version`; it compiles **no** executor closure. Duplicate `method + path` registration throws immediately rather than silently overwriting.
 
-### `compileExecutor` — the zero-per-request-allocation dispatch
+### Standalone dispatch snapshot — the zero-per-request-allocation path
 
-For the common **zero-middleware** route, `compileExecutor` returns a direct handler call with no extra async frame, wrapping the return in `Promise.resolve(...)` so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract). With middleware, it returns a guarded recursive `dispatch` that mirrors core's `compose()`: `ctx.next()` and the `(ctx, next)` argument advance the same chain, calling `next()` twice rejects, and a sync throw propagates as a rejection.
+Standalone `routes()` dispatch lazily builds a version-stamped snapshot on first use (and rebuilds it whenever `version` changes): compiled routes become dense dispatch slots whose executors come from the shared `compileStageExecutor` in `@nextrush/types/executor` — the same executor compiled application dispatch uses. A snapshot hit costs one integer comparison. For the common **zero-middleware** route the executor is a direct handler call with no extra async frame, wrapping the return so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract); with middleware it runs the guarded pipeline where `ctx.next()` and the `(ctx, next)` argument advance the same chain and calling `next()` twice rejects. `Router.match()` compiles its per-route executor lazily through the same executor, cached against the state version (derived HEAD shares the GET executor).
 
 ---
 
@@ -291,11 +290,12 @@ interface TrieNode {
 // normalized path — so no `${method} ${path}` key string is allocated per request.
 type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
 
-// The handler bundle — note the PRE-COMPILED executor built at registration.
+// The handler bundle — plain registration data; executors are compiled
+// lazily into the version-stamped dispatch snapshot / match cache.
 interface HandlerEntry {
   handler: RouteHandler;
   middleware: Middleware[];
-  executor?: (ctx: Context) => Promise<void>; // compiled once, invoked per request
+  autoHeadSource?: HandlerEntry; // derived HEAD points back at its GET entry
 }
 ```
 
@@ -309,11 +309,11 @@ The shape choices are deliberate: `children` is a `Map` keyed by the segment str
 | ---- | ---------- | ----------- | ----- |
 | Static route match | O(1) | none per request | Method-nested map probe; no key string built |
 | Dynamic (param/wildcard) match | O(k), k = segments | params object only | Trie descent, one level per segment |
-| Registration | O(k) per route | node creation (one-time) | Executor compiled here, not per request |
-| Dispatch (matched) | — | none beyond the handler's own | Pre-compiled executor invoked directly |
+| Registration | O(k) per route | node creation (one-time) | No executor compiled here; snapshot rebuilt lazily on version change |
+| Dispatch (matched) | — | none beyond the handler's own | Pre-compiled slot executor invoked directly |
 
 **Memory model:**
-- **Shared (one copy, app-scoped):** the trie, the static map, `routeDefinitions`, the compiled executors.
+- **Shared (one copy, app-scoped):** the trie, the static map, `routeDefinitions`, the version-stamped compiled dispatch snapshot.
 - **Per request:** the captured-params object and whatever the handler itself allocates — nothing else.
 
 The load-bearing property: **route count does not appear in match complexity.** A static-only router skips the trie entirely; a parameterized route costs the depth of its URL.
@@ -374,11 +374,11 @@ The router treats the incoming `method` and `path` as untrusted and decodes them
 These are part of the router's architecture. They do not change without an RFC:
 
 - **`match()` is pure** — it returns `RouteMatch | null` and never sends a response.
-- **Executors are compiled once, at registration** — dispatch allocates no middleware-chain closures on the hot path.
+- **Executors compile lazily into a version-stamped snapshot** — registration compiles nothing; dispatch allocates no middleware-chain closures on the hot path.
 - **Introspection never touches dispatch** — `routeDefinitions` is read only by `getRoutes()`, never during `match()`.
 - **The static map is method-nested** — no `` `${method} ${path}` `` composite key is built per request.
 - **Duplicate `method + path` throws at registration** — no silent last-wins shadowing.
-- **The route table is immutable while serving** — after `routes()` seals middleware into executors; re-registration requires `reset()`.
+- **Mutations invalidate the dispatch snapshot** — every registration funnel bumps `RouterState.version`; `seal()` freezes the router, `reset()` drops all cached dispatch state.
 - **The trie branches on whole segments, not characters** — this is what makes it a segment trie, not a radix tree.
 - **Matching decisions use the folded path; bound values use the case-preserved one** — both come from one `canonicalizePath()` pass, so a value can never describe a different request than the route it matched, and a consumer that wants a folded identifier folds it itself.
 - **The package imports no runtime API** — Web-standard JavaScript only, so every adapter behaves identically.
@@ -390,7 +390,7 @@ These are part of the router's architecture. They do not change without an RFC:
 | Match structure | Segment trie (branch on whole segments) | Slightly more memory than a char-compressed radix tree for huge static tables | [RFC-015](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) |
 | Static routes | Separate O(1) method-nested map | A second structure to keep in sync with the trie | HP-9 (source) |
 | Request-path normalization | One owner returning both a folded path and a case-preserved value path | A second string to carry (and one extra structural pass) whenever a fold actually applies | [RFC-029](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/029-canonical-request-path.md) |
-| Executor | Compiled once at registration | Registration does more work up front | `segment-trie.ts` `compileExecutor` |
+| Executor | Shared `compileStageExecutor` compiled into a version-stamped snapshot | First request after a mutation pays the rebuild | `dispatch.ts`, `@nextrush/types/executor` |
 | `Router` class | Thin facade delegating to modules | More files to navigate | project-rules §1 |
 | Introspection | Separate `routeDefinitions` registry | Metadata stored twice (trie + registry) | `router.ts` |
 
@@ -403,7 +403,7 @@ Rejected as the default: prefix-compression on characters complicates param/wild
 Rejected: most routes are static and shouldn't pay for a tree walk. A dedicated O(1) map for static routes is the common-case fast path.
 
 ### `compose()` per request
-Rejected: rebuilding the middleware chain on every request allocates closures on the hot path. Compiling the executor once at registration removes that cost entirely.
+Rejected: rebuilding the middleware chain on every request allocates closures on the hot path. Compiling slots into the version-stamped snapshot removes that cost entirely.
 
 ---
 

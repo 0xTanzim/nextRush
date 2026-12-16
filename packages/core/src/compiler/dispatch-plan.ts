@@ -1,6 +1,7 @@
 import {
   DISPATCH_SETTLED_SYNC,
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  isBodylessMethod,
   RESOLVED_PROMISE,
   StageKind,
   UNMATCHED_ROUTE_ID,
@@ -110,9 +111,7 @@ export function guardOwnsRoute(
   return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
 }
 
-export function isBodylessMethod(method: string): boolean {
-  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
-}
+export { isBodylessMethod };
 
 function filterBodylessStages(stages: readonly StageIR[]): StageIR[] {
   return stages.filter((s) => s.skipOnBodyless !== true);

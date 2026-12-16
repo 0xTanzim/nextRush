@@ -103,7 +103,16 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
       expect(match).not.toBeNull();
 
       if (match) {
-        const dummyCtx = {} as any;
+        const dummyCtx = {
+          method: 'GET',
+          path: '/top2/p1/c2/action',
+          status: 200,
+          responded: false,
+          params: {},
+          state: {},
+          setNext: () => undefined,
+          json: vi.fn(),
+        } as any;
         await match.executor(dummyCtx);
         expect(sequence).toEqual([
           'top:enter',

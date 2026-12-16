@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
-describe('Wave 4 CI Gate — V8 TurboFan inlining bytecode budget (<= 100 B)', () => {
+describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)', () => {
   it('keeps hot-path functions within V8 small-function inlining threshold', () => {
     const script = `
       import { createRouter } from ${JSON.stringify(resolve(repoRoot, 'packages/router/dist/index.js'))};
@@ -42,7 +42,7 @@ describe('Wave 4 CI Gate — V8 TurboFan inlining bytecode budget (<= 100 B)', (
     const targets = [
       'createNodeContext',
       'flushResponse',
-      'createRoutesMiddleware',
+      'createDispatchMiddleware',
       'dispatchRaw',
       'dispatchTerminal',
       'resolveSlotAny',

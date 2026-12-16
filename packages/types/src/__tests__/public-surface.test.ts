@@ -37,8 +37,10 @@ import {
   methodToId,
   hdrBit,
   describeThrown,
+  isBodylessMethod,
   isThenable,
   toError,
+  SKIP_ON_BODYLESS,
 } from '../index';
 
 import type {
@@ -255,9 +257,11 @@ describe('Public API surface (runtime exports)', () => {
       'settleHandlerReturn',
       'CAUGHT_ERROR_KEY',
       'ROUTER_DIRECT_DISPATCH',
+      'SKIP_ON_BODYLESS',
       'TIMED_OUT_KEY',
       'TRY_SKIP_UNCOMPRESSED',
       'describeThrown',
+      'isBodylessMethod',
       'isThenable',
       'toError',
     ].sort();
@@ -281,6 +285,10 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof describeThrown).toBe('function');
     expect(typeof isThenable).toBe('function');
     expect(typeof toError).toBe('function');
+    expect(typeof isBodylessMethod).toBe('function');
+    expect(isBodylessMethod('GET')).toBe(true);
+    expect(isBodylessMethod('POST')).toBe(false);
+    expect(SKIP_ON_BODYLESS).toBe(Symbol.for('nextrush.skipOnBodyless'));
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
     expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));

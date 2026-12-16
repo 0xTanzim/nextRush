@@ -2,6 +2,7 @@ export {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
+  isBodylessMethod,
   methodToId,
   type CommonHttpMethod,
   type ContentTypeValue,
@@ -178,6 +179,7 @@ export {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE,
   ROUTER_DIRECT_DISPATCH,
+  SKIP_ON_BODYLESS,
   TRY_SKIP_UNCOMPRESSED,
   type DispatchMarkerCarrier,
 } from './dispatch-marker';

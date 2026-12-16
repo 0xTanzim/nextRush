@@ -1,54 +1,51 @@
-import type { Middleware, RouteHandler } from '@nextrush/types';
-import { describe, expect, it } from 'vitest';
-import { matchRoute } from '../match-route';
-import { compileExecutor, createNode, NodeType, type HandlerEntry, type StaticRouteMap } from '../segment-trie';
+import { describe, expect, it, vi } from 'vitest';
+import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { createRouter } from '../router';
 
 const noop: RouteHandler = async () => {};
 
-describe('HP-10 — single RouteMatch allocation', () => {
-  it('matchRoute attaches routerMiddleware to its own returned object (param walk)', () => {
-    const root = createNode('');
-    const users = createNode('users');
-    root.children.set('users', users);
-    const idNode = createNode(':id', NodeType.PARAM);
-    idNode.paramName = 'id';
-    users.paramChild = idNode;
-    const executor = compileExecutor(noop, []);
-    idNode.handlers.set('GET', { handler: noop, middleware: [], executor });
+function executorCtx(path: string): Context {
+  return {
+    method: 'GET',
+    path,
+    params: {},
+    status: 200,
+    responded: false,
+    state: {},
+    setNext: () => undefined,
+    json: vi.fn(),
+  } as unknown as Context;
+}
 
-    const routerMiddleware: Middleware[] = [async (_ctx, next) => next?.()];
-    const match = matchRoute(
-      'GET',
-      '/users/42',
-      root,
-      new Map() as StaticRouteMap,
-      true,
-      false,
-      false,
-      true,
-      routerMiddleware
-    );
+describe('Router.match attaches router middleware and a working lazy executor', () => {
+  it('attaches routerMiddleware and compiles the executor on the param walk', async () => {
+    const router = createRouter();
+    const routerMiddleware: Middleware = async (_ctx, next) => next?.();
+    router.use(routerMiddleware);
+    router.get('/users/:id', noop);
+
+    const match = router.match('GET', '/users/42');
 
     expect(match).not.toBeNull();
     expect(match?.handler).toBe(noop);
-    expect(match?.executor).toBe(executor);
+    expect(match?.executor).toBeDefined();
     expect(match?.params).toEqual({ id: '42' });
-    expect(match?.middleware).toBe(routerMiddleware);
+    expect(match?.middleware).toContain(routerMiddleware);
+    await expect(match!.executor!(executorCtx('/users/42'))).resolves.toBeUndefined();
   });
 
-  it('matchRoute attaches routerMiddleware on the static fast path too', () => {
-    const root = createNode('');
-    const executor = compileExecutor(noop, []);
-    const staticRoutes: StaticRouteMap = new Map([
-      ['GET', new Map<string, HandlerEntry>([['/s', { handler: noop, middleware: [], executor }]])],
-    ]);
-    const routerMiddleware: Middleware[] = [async (_ctx, next) => next?.()];
+  it('attaches routerMiddleware on the static fast path too', async () => {
+    const router = createRouter();
+    const routerMiddleware: Middleware = async (_ctx, next) => next?.();
+    router.use(routerMiddleware);
+    router.get('/s', noop);
 
-    const match = matchRoute('GET', '/s', root, staticRoutes, false, false, false, true, routerMiddleware);
+    const match = router.match('GET', '/s');
 
     expect(match?.handler).toBe(noop);
-    expect(match?.middleware).toBe(routerMiddleware);
+    expect(match?.middleware).toContain(routerMiddleware);
+    expect(match?.executor).toBeDefined();
+    await expect(match!.executor!(executorCtx('/s'))).resolves.toBeUndefined();
   });
 
   it('Router.match attaches the SAME routerMiddleware array on every match (attached once, not rebuilt)', () => {

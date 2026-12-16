@@ -1,4 +1,6 @@
-import type { Middleware } from '@nextrush/types';
+import { isBodylessMethod, SKIP_ON_BODYLESS, type Middleware } from '@nextrush/types';
+
+export { isBodylessMethod, SKIP_ON_BODYLESS };
 
 export const DEFAULT_LIMITS = {
   JSON: 1024 * 1024,
@@ -21,12 +23,7 @@ export const DEFAULT_CONTENT_TYPES = {
   RAW: ['application/octet-stream'] as readonly string[],
 } as const;
 
-// DELETE is excluded (permits a body); duplicated from @nextrush/runtime to avoid a runtime dependency.
 export const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
-
-export function isBodylessMethod(method: string): boolean {
-  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
-}
 
 export const SIZE_UNITS: Readonly<Record<string, number>> = {
   b: 1,
@@ -57,8 +54,6 @@ export const PATTERNS = {
   ARRAY_NOTATION: /\[\]$/,
   NESTED_NOTATION: /\[|\]/,
 } as const;
-
-export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
 export function markSkipOnBodyless(mw: Middleware): Middleware {
   (mw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;

@@ -1,22 +1,22 @@
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
+  ROUTER_DIRECT_DISPATCH,
+  isBodylessMethod,
+  type CompiledMatcher,
+  type CompiledRouteIR,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
 } from '@nextrush/types';
-import { EMPTY_PARAMS } from './constants';
-import {
-  rejectMultipleNext,
-  type StaticRouteMap,
-  type TrieNode,
-} from './segment-trie';
-import { dispatchParamRoute, lookupStaticEntry, type MatchState } from './match-route';
+import { compileStageExecutor, rejectMultipleNext, resetRouteMiss404 } from '@nextrush/types/executor';
+import { hasDotSegment } from './canonicalize';
+import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { findAllowedRouteInfo } from './find-node';
-import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
-import { dispatchMatchedRoute } from './route-id';
-
-const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
+import { mayHaveDotSegment } from './matching';
+import { notifyRouteMatched } from './route-id';
+import type { CompiledRoutesCache, CompiledSlot, MatchState } from './match-route';
+import type { TrieNode } from './segment-trie';
 
 function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
   ctx.status = 400;
@@ -42,132 +42,105 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
   return (res === undefined ? RESOLVED : res) as Promise<void>;
 }
 
-function dispatchSlowCanonical(
-  ctx: Context,
-  next: (() => Promise<void>) | undefined,
-  originalPath: string,
-  caseSensitive: boolean,
-  strict: boolean,
-  matchState: MatchState
-): Promise<void> {
-  const canonical = canonicalizePath(originalPath, caseSensitive, strict);
-  if (canonical.rejected) {
-    return rejectDotSegment(ctx, originalPath);
-  }
-  const cPath = canonical.path;
-  const valuePath = canonical.valuePath;
-  (ctx as { path: string }).path = cPath;
-  (ctx as { originalPath: string }).originalPath = originalPath;
-
-  const method = ctx.method;
-  const staticKey =
-    !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
-      ? cPath.slice(0, -1)
-      : cPath;
-  const staticEntry = lookupStaticEntry(matchState, method, staticKey);
-  if (staticEntry !== undefined) {
-    ctx.params = EMPTY_PARAMS;
-    return dispatchMatchedRoute(ctx, staticEntry, method, next !== undefined);
-  }
-  if (matchState.hasParamRoutes) {
-    const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;
-    const flags =
-      (valuePath !== cPath ? 1 : 0) |
-      (valuePath.includes('%') ? 2 : 0) |
-      (next !== undefined ? 4 : 0);
-    const dispatched = dispatchParamRoute(
-      matchState,
-      method,
-      cPath,
-      valuePath,
-      segCount,
-      flags,
-      ctx
-    );
-    if (dispatched !== null) return dispatched;
-  }
-  return finishRouteMiss(ctx, next);
-}
-
-function dispatchNonStatic(
-  ctx: Context,
-  next: (() => Promise<void>) | undefined,
-  originalPath: string,
-  matchState: MatchState
-): Promise<void> {
-  const packed = classifyAndSplit(originalPath, matchState.caseSensitive);
-  const cls = packed & 3;
-  if (cls === 0) {
-    return dispatchSlowCanonical(
-      ctx,
-      next,
-      originalPath,
-      matchState.caseSensitive,
-      matchState.strict,
-      matchState
-    );
-  }
-
-  const segCount = packed >>> 2;
-  const canonicalPath = cls === 2 ? originalPath.toLowerCase() : originalPath;
-  if (cls === 2) {
-    (ctx as { path: string }).path = canonicalPath;
-  }
-  if (ctx.originalPath !== originalPath) {
-    (ctx as { originalPath: string }).originalPath = originalPath;
-  }
-
-  const method = ctx.method;
-  if (matchState.hasUnsafeStaticKey || cls !== 1) {
-    const entry = lookupStaticEntry(matchState, method, canonicalPath);
-    if (entry !== undefined) {
-      ctx.params = EMPTY_PARAMS;
-      return dispatchMatchedRoute(ctx, entry, method, next !== undefined);
+function buildSlots(routes: readonly CompiledRouteIR[]): {
+  slotsById: (CompiledSlot | undefined)[];
+  overflowByKey?: Map<string, CompiledSlot>;
+} {
+  const slotsById: (CompiledSlot | undefined)[] = [];
+  let overflowByKey: Map<string, CompiledSlot> | undefined;
+  for (const route of routes) {
+    const exec = compileStageExecutor(route.stages, {
+      warnDoubleResponse: false,
+      isBodyless: isBodylessMethod(route.method),
+      mountPrefix: route.mountPrefix,
+    });
+    const slot: CompiledSlot = { route, exec };
+    if (route.id >= 2) {
+      slotsById[route.id] = slot;
+    } else {
+      (overflowByKey ??= new Map()).set(`${route.method}\0${route.pattern}`, slot);
     }
   }
-  if (matchState.hasParamRoutes) {
-    const flags = (cls === 2 ? 1 : 0) | (next !== undefined ? 4 : 0);
-    const dispatched = dispatchParamRoute(
-      matchState,
-      method,
-      canonicalPath,
-      originalPath,
-      segCount,
-      flags,
-      ctx
-    );
-    if (dispatched !== null) return dispatched;
-  }
-  return finishRouteMiss(ctx, next);
+  return { slotsById, overflowByKey };
 }
 
-export function createRoutesMiddleware(
-  _caseSensitive: boolean,
-  _strict: boolean,
-  _staticRoutes: StaticRouteMap,
-  matchState: MatchState
-): Middleware {
-  const routesMiddleware: Middleware = (
-    ctx: Context,
-    next?: () => Promise<void>
-  ): Promise<void> => {
+function ensureCompiledCache(state: MatchState, matcherOverride?: CompiledMatcher): CompiledRoutesCache {
+  if (matcherOverride === undefined) {
+    const cached = state.compiledRoutesCache;
+    if (cached !== undefined && cached.version === state.version) return cached;
+  }
+  const routes = buildCompiledRoutes(state.root, state.routerMiddleware);
+  const { slotsById, overflowByKey } = buildSlots(routes);
+  const cache: CompiledRoutesCache = {
+    version: state.version,
+    matcher: matcherOverride ?? createCompiledMatcher(state, routes),
+    slotsById,
+    ...(overflowByKey !== undefined ? { overflowByKey } : {}),
+  };
+  if (matcherOverride === undefined) state.compiledRoutesCache = cache;
+  return cache;
+}
+
+function slotForRoute(cache: CompiledRoutesCache, method: string, route: CompiledRouteIR): CompiledSlot | undefined {
+  if (route.id >= 2) return cache.slotsById[route.id];
+  const overflow = cache.overflowByKey;
+  if (overflow === undefined) return undefined;
+  const pattern = route.pattern;
+  return (
+    overflow.get(`${method}\0${pattern}`) ??
+    (method === 'HEAD' ? overflow.get(`GET\0${pattern}`) : undefined) ??
+    overflow.get(`ALL\0${pattern}`)
+  );
+}
+
+function dispatchSlot(ctx: Context, slot: CompiledSlot, method: string): Promise<void> {
+  resetRouteMiss404(ctx);
+  notifyRouteMatched(ctx, { routeId: slot.route.id, routePattern: slot.route.pattern }, method as never);
+  return slot.exec(ctx);
+}
+
+function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledMatcher): Middleware {
+  const routesMiddleware: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
+    const cache = ensureCompiledCache(state, matcherOverride);
+    const matcher = cache.matcher;
+    const method = ctx.method;
     const originalPath = ctx.path;
-    if (!matchState.hasUnsafeStaticKey) {
-      const m = ctx.method;
-      const entry = lookupStaticEntry(matchState, m, originalPath);
-      if (entry !== undefined) {
-        if (ctx.originalPath !== originalPath) {
-          (ctx as { originalPath: string }).originalPath = originalPath;
-        }
-        ctx.params = EMPTY_PARAMS;
-        return dispatchMatchedRoute(ctx, entry, m, next !== undefined);
+
+    if (matcher.matchRouteId !== undefined) {
+      const id = matcher.matchRouteId(method, originalPath, ctx, false);
+      if (id === -2) return rejectDotSegment(ctx, originalPath);
+      if (id === -1) return finishRouteMiss(ctx, next);
+      if (id >= 2) {
+        const slot = cache.slotsById[id];
+        return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
       }
     }
-    return dispatchNonStatic(ctx, next, originalPath, matchState);
+
+    const hit = matcher.match(method, originalPath);
+    if (hit === null) {
+      if (matcher.matchRouteId === undefined && mayHaveDotSegment(originalPath) && hasDotSegment(originalPath)) {
+        return rejectDotSegment(ctx, originalPath);
+      }
+      return finishRouteMiss(ctx, next);
+    }
+    ctx.params = hit.params;
+    const slot = slotForRoute(cache, method, hit.route);
+    return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
   };
 
   (routesMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
   return routesMiddleware;
+}
+
+export function createCompiledRoutesMiddleware(state: MatchState): Middleware {
+  return createDispatchMiddleware(state);
+}
+
+export function createCompiledRoutesMiddlewareForMatcher(
+  state: MatchState,
+  matcher: CompiledMatcher
+): Middleware {
+  return createDispatchMiddleware(state, matcher);
 }
 
 export function createAllowedMethodsMiddleware(

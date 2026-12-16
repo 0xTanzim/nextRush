@@ -1,6 +1,6 @@
 import type { Context, RouteHandler } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { compileExecutor } from '../segment-trie';
+import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 
 function createCtx(): Context {
   return {

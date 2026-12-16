@@ -26,7 +26,6 @@ import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
 import { resolveMatch, type MatchState } from './match-route';
 import { createWalkPool } from './walk-pool';
 import { composeMountPrefix, copyRoutes } from './composition';
-import { sealRouterMiddleware as sealRouterMiddlewareImpl } from './middleware-adapter';
 import {
   addRoute as addRouteImpl,
   normalizeRegistrationPath,
@@ -34,7 +33,7 @@ import {
   registerRedirect,
   type RegistrationState,
 } from './registration';
-import { createAllowedMethodsMiddleware, createRoutesMiddleware } from './dispatch';
+import { createAllowedMethodsMiddleware, createCompiledRoutesMiddleware } from './dispatch';
 import { createRouterState, resolveRouterOptions } from './state';
 import {
   createPrefixMountMemo,
@@ -70,7 +69,7 @@ export class Router extends RoutableBase {
 
   private hasParamRoutes = false;
 
-  private _sealed = false;
+
 
   private _frozen = false;
 
@@ -200,6 +199,7 @@ export class Router extends RoutableBase {
     this.assertMutable('router.use()');
     if (typeof pathOrMiddleware === 'function') {
       this.routerMiddleware.push(pathOrMiddleware);
+      this.state.version++;
     } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
       if (!(routerOrUndefined instanceof Router)) {
         throw new RouterError(
@@ -294,6 +294,7 @@ export class Router extends RoutableBase {
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
         this.addRoute(m, p, e, mw, true, innerMountPrefix);
       });
+      this.state.version++;
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;
@@ -315,16 +316,7 @@ export class Router extends RoutableBase {
   }
 
   routes(): Middleware {
-    if (this.routerMiddleware.length > 0 && !this._sealed) {
-      this._sealed = true;
-      sealRouterMiddlewareImpl(this.root, this.staticRoutes, this.routerMiddleware);
-    }
-    return createRoutesMiddleware(
-      this.opts.caseSensitive,
-      this.opts.strict,
-      this.staticRoutes,
-      this.state
-    );
+    return createCompiledRoutesMiddleware(this.state);
   }
 
   allowedMethods(): Middleware {
@@ -390,8 +382,10 @@ export class Router extends RoutableBase {
     this.state.maxDepth = 0;
     this.state.walkPool = undefined;
     this.state.dodTable = undefined;
+    this.state.version++;
+    this.state.compiledRoutesCache = undefined;
+    this.state.matchExecutorCache = undefined;
     resetRouteIdTable(this.state.routeIds);
-    this._sealed = false;
     this._frozen = false;
   }
 

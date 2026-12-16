@@ -33,6 +33,7 @@ export function createRouterState(
     decode: opts.decode,
     routerMiddleware,
     maxDepth: 0,
+    version: 0,
     routeIds: createRouteIdTable(),
   };
 }
