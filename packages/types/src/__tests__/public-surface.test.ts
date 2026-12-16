@@ -19,7 +19,6 @@ import {
   RESOLVED_PROMISE,
   ROUTE_METADATA,
   ROUTE_PATH_RESTORE_KEY,
-  ROUTER_DIRECT_DISPATCH,
   SECURITY_AUDIT,
   SET_TRUSTED_HEADERS,
   STAGE_KIND,
@@ -256,7 +255,6 @@ describe('Public API surface (runtime exports)', () => {
       'StageKind',
       'settleHandlerReturn',
       'CAUGHT_ERROR_KEY',
-      'ROUTER_DIRECT_DISPATCH',
       'SKIP_ON_BODYLESS',
       'TIMED_OUT_KEY',
       'TRY_SKIP_UNCOMPRESSED',
@@ -302,7 +300,9 @@ describe('Public API surface (runtime exports)', () => {
     expect(CAUGHT_ERROR_KEY).toBe(Symbol.for('nr.caughtError'));
     expect(TIMED_OUT_KEY).toBe(Symbol.for('nr.timedOut'));
     expect(TRY_SKIP_UNCOMPRESSED).toBe(Symbol.for('nr.skipZ'));
-    expect(ROUTER_DIRECT_DISPATCH).toBe(Symbol.for('nextrush.directRouterDispatch'));
+    expect('ROUTER_DIRECT_DISPATCH' in typesApi).toBe(false);
+    expectTypeOf<typesApi.Router['compileRoutes']>().toBeFunction();
+    expectTypeOf<typesApi.Router['compileMatcher']>().toBeFunction();
     expect(UNTRACEABLE_TRACE_ID).toBe('00000000000000000000000000000000');
     expect(methodToId('GET')).toBe(0);
     expect(methodToId('HEAD')).toBe(5);

@@ -17,6 +17,8 @@ export interface BootableApp<THandler> {
 
   compileRunnerCallback?(): THandler;
 
+  compile?(): { readonly syncDispatchSafe: boolean };
+
   start(): void;
 
   readonly isProduction: boolean;

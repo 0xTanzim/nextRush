@@ -27,6 +27,7 @@ import { compose, composePipeline } from '@nextrush/types/executor';
 import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
 import { compileSlotWithPrefix } from '@nextrush/types/executor';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 interface TestRouteSpec {
   id: number;
@@ -298,7 +299,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(zeroPingCtx.body).toBe('pong');
 
     const app = createApp({ env: 'production' });
-    app.route('/', router);
+    (app as unknown as { _segments: unknown[] })._segments.push({ kind: 'root', seq: 1 });
     let postMwRuns = 0;
     const allowHeaders: Record<string, string> = {};
     app.use(async (ctx, next) => {
@@ -844,12 +845,12 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       mwSeen++;
       await next();
     });
-    const standalone = {
+    const standalone = withCompileContract({
       routes: () => async (ctx: Context) => {
         ctx.status = 200;
         ctx.body = { ok: true };
       },
-    };
+    });
     noRouterApp.route('/', standalone);
     await noRouterApp.ready();
     const fallbackHit = makeTrackableCtx('GET', '/standalone');
@@ -971,22 +972,14 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
   it('covers CodeRabbit Phase 0 edge regressions (compileMatcher omission, missing forEachStaticKey, empty bodyless filter, guard+AFTER, outer next sync throw)', async () => {
     const noCompileMatcherRouter: Router = {
-      routes: () => async (ctx: Context, next: () => Promise<void>) => {
-        if (ctx.method === 'GET' && ctx.path === '/no-matcher') {
-          ctx.status = 200;
-          ctx.body = 'routed-without-matcher';
-          return;
-        }
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => {
         await next();
       },
       compileRoutes: () => [],
     } as unknown as Router;
-    const appNoMatcher = createApp({ env: 'production', router: noCompileMatcherRouter });
-    await appNoMatcher.ready();
-    const noMatcherHit = makeTrackableCtx('GET', '/no-matcher');
-    await appNoMatcher.compile().dispatch!(noMatcherHit);
-    expect(noMatcherHit.status).toBe(200);
-    expect(noMatcherHit.body).toBe('routed-without-matcher');
+    expect(() => createApp({ env: 'production', router: noCompileMatcherRouter })).toThrowError(
+      expect.objectContaining({ code: 'NR_CORE_UNCOMPILABLE_ROUTER' })
+    );
 
     const partialIdRouter = createDispatchRouterDouble([
       {
@@ -1228,6 +1221,14 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           handler: r.handler,
           autoHead: false,
         })),
+      compileMatcher: (compiled: readonly CompiledRouteIR[] = []): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        match(method: HttpMethod, path: string) {
+          const hit = compiled.find((r) => r.method === method && r.pattern === path);
+          return hit !== undefined ? { route: hit, params: {} } : null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
     } as unknown as Router;
     const structuralSub = {
       compileRoutes: (): CompiledRouteIR[] => [
@@ -1260,6 +1261,11 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           autoHead: false,
         },
       ],
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     } as unknown as Router;
     const structuralApp = createApp({ env: 'production', router: structuralMain });
@@ -1426,7 +1432,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     } as unknown as Router;
     const matchOnlyApp = createApp({ env: 'production', router: matchOnlyRouter });
-    matchOnlyApp.route('/api', { compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() } as unknown as Router);
+    matchOnlyApp.route('/api', withCompileContract({ routes: () => async (_c: Context, n: () => Promise<void>) => n() }) as unknown as Router);
     await matchOnlyApp.ready();
     const matchOnlyCompiled = matchOnlyApp.compile();
 
@@ -1441,15 +1447,31 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     await matchOnlyCompiled.dispatch!(dotCtx);
     expect(dotCtx.status).toBe(400);
 
+    const throwHandler: Middleware = () => {
+      throw new Error('sync-root-boom');
+    };
+    const throwRoute: CompiledRouteIR = {
+      id: 2,
+      method: 'GET',
+      pattern: '/',
+      staticSegments: [],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [{ kind: StageKind.HANDLER, name: 'throwHandler', fn: throwHandler }],
+      handler: throwHandler,
+      autoHead: false,
+    };
     const syncThrowRouter = {
-      compileRoutes: () => [],
-      routes: () => {
-        const mw: Middleware = () => {
-          throw new Error('sync-root-boom');
-        };
-        (mw as unknown as Record<symbol, boolean>)[Symbol.for('nextrush.directRouterDispatch')] = true;
-        return mw;
-      },
+      compileRoutes: () => [throwRoute],
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        match: (m, p) => (m === 'GET' && p === '/' ? { route: throwRoute, params: {} } : null),
+        findAllowed: () => ({ allowed: ['GET'], allowHeader: 'GET' }),
+      }),
+      routes: () => throwHandler,
     } as unknown as Router;
     const runnerErrApp = createApp({ env: 'production', router: syncThrowRouter });
     let appErrHandlerRan = 0;
@@ -1814,6 +1836,11 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     const subWith = (routesSlice: readonly CompiledRouteIR[]) =>
       ({
         compileRoutes: () => routesSlice,
+        compileMatcher: (): CompiledMatcher => ({
+          hasUnsafeStaticKey: false,
+          match: () => null,
+          findAllowed: () => ({ allowed: [], allowHeader: '' }),
+        }),
         routes: () => async (_ctx: Context, n: () => Promise<void>) => n(),
       }) as unknown as Router;
 

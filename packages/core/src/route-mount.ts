@@ -2,6 +2,7 @@ import { NextRushError } from '@nextrush/errors';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
 import { recordAppMount, type ApplicationMountRecord } from './ax-ledger';
+import { hasUnsafeDotSeg } from './compiler/router-options';
 import { rejectSyncError } from '@nextrush/types/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -9,30 +10,54 @@ const SLASH_CHAR_CODE = 0x2f;
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
-function restoreMountedPath(
+function restoreMountedContext(
   ctx: Context,
   currentPath: string,
+  outerCtxOriginalPath: string | undefined,
+  outerParams: Record<string, string>,
   state: Record<symbol, unknown>,
   outerOriginal: unknown,
   outerPrefix: unknown
 ): void {
   (ctx as { path: string }).path = currentPath;
+  (ctx as { originalPath?: string }).originalPath = outerCtxOriginalPath;
+  (ctx as { params: Record<string, string> }).params = outerParams;
+  state[ORIGINAL_PATH] = outerOriginal;
+  state[ROUTE_PREFIX] = outerPrefix;
+}
+
+function restoreMountedHitContext(
+  ctx: Context,
+  currentPath: string,
+  outerCtxOriginalPath: string | undefined,
+  state: Record<symbol, unknown>,
+  outerOriginal: unknown,
+  outerPrefix: unknown
+): void {
+  (ctx as { path: string }).path = currentPath;
+  if (outerCtxOriginalPath !== undefined) {
+    (ctx as { originalPath?: string }).originalPath = outerCtxOriginalPath;
+  }
   state[ORIGINAL_PATH] = outerOriginal;
   state[ROUTE_PREFIX] = outerPrefix;
 }
 
 async function awaitMountedRouter(
   pending: PromiseLike<void>,
-  ctx: Context,
-  currentPath: string,
-  state: Record<symbol, unknown>,
-  outerOriginal: unknown,
-  outerPrefix: unknown
+  outcome: { missed: boolean },
+  restoreFull: () => void,
+  restoreHit: () => void
 ): Promise<void> {
   try {
     await pending;
-  } finally {
-    restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+  } catch (err: unknown) {
+    restoreFull();
+    throw err;
+  }
+  if (outcome.missed) {
+    restoreFull();
+  } else {
+    restoreHit();
   }
 }
 
@@ -41,11 +66,22 @@ function reenterMount(
   adjustedPath: string,
   currentPath: string,
   normalizedPrefix: string,
-  state: Record<symbol, unknown>
+  isRoot: boolean,
+  state: Record<symbol, unknown>,
+  childParams?: Record<string, string>,
+  childOriginalPath?: string
 ): void {
-  (ctx as { path: string }).path = adjustedPath;
-  state[ORIGINAL_PATH] = currentPath;
-  state[ROUTE_PREFIX] = normalizedPrefix;
+  if (!isRoot) {
+    (ctx as { path: string }).path = adjustedPath;
+    state[ORIGINAL_PATH] = currentPath;
+    state[ROUTE_PREFIX] = normalizedPrefix;
+  }
+  if (childParams !== undefined) {
+    (ctx as { params: Record<string, string> }).params = childParams;
+  }
+  if (childOriginalPath !== undefined) {
+    (ctx as { originalPath?: string }).originalPath = childOriginalPath;
+  }
 }
 
 async function awaitAndReenter(
@@ -54,10 +90,13 @@ async function awaitAndReenter(
   adjustedPath: string,
   currentPath: string,
   normalizedPrefix: string,
-  state: Record<symbol, unknown>
+  isRoot: boolean,
+  state: Record<symbol, unknown>,
+  childParams?: Record<string, string>,
+  childOriginalPath?: string
 ): Promise<void> {
   await pending;
-  reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
+  reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, isRoot, state, childParams, childOriginalPath);
 }
 
 function resolveMountedPath(
@@ -71,14 +110,20 @@ function resolveMountedPath(
   if (routableOrMatcher?.matchesMountPrefix !== undefined) {
     return routableOrMatcher.matchesMountPrefix(currentPath, normalizedPrefix);
   }
+  if (hasUnsafeDotSeg(currentPath)) return undefined;
 
+  const canonicalPath = currentPath.includes('//')
+    ? currentPath.replace(/\/{2,}/g, '/')
+    : currentPath;
   const prefixLen = normalizedPrefix.length;
-  if (!currentPath.startsWith(normalizedPrefix)) return undefined;
+  if (!canonicalPath.startsWith(normalizedPrefix)) return undefined;
 
-  const hasCharAfterPrefix = prefixLen < currentPath.length;
-  if (hasCharAfterPrefix && currentPath.charCodeAt(prefixLen) !== SLASH_CHAR_CODE) return undefined;
+  const hasCharAfterPrefix = prefixLen < canonicalPath.length;
+  if (hasCharAfterPrefix && canonicalPath.charCodeAt(prefixLen) !== SLASH_CHAR_CODE) {
+    return undefined;
+  }
 
-  return currentPath.slice(prefixLen) || '/';
+  return canonicalPath.slice(prefixLen) || '/';
 }
 
 export function normalizeMountPrefix(path: string): string {
@@ -94,25 +139,61 @@ export function createPrefixMount(
   routerMiddleware: Middleware,
   routableOrMatcher?: Routable | ((path: string, prefix: string) => string | undefined)
 ): Middleware {
+  const isRoot = normalizedPrefix === '/';
   return (ctx: Context, next): Promise<void> => {
     const currentPath = ctx.path;
-    const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
+    if (
+      isRoot &&
+      typeof routableOrMatcher !== 'function' &&
+      routableOrMatcher?.matchesMountPrefix === undefined &&
+      hasUnsafeDotSeg(currentPath)
+    ) {
+      ctx.status = 400;
+      return RESOLVED_PROMISE;
+    }
+    const adjustedPath = isRoot
+      ? currentPath
+      : resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
     if (adjustedPath === undefined) return next();
 
-    (ctx as { path: string }).path = adjustedPath;
+    const outerCtxOriginalPath = ctx.originalPath;
+    const outerParams = ctx.params;
+    const outerParamsSnapshot = { ...outerParams };
     const state = ctx.state as Record<symbol, unknown>;
     const outerOriginal = state[ORIGINAL_PATH];
     const outerPrefix = state[ROUTE_PREFIX];
-    state[ORIGINAL_PATH] = currentPath;
-    state[ROUTE_PREFIX] = normalizedPrefix;
+    if (!isRoot) {
+      (ctx as { path: string }).path = adjustedPath;
+      state[ORIGINAL_PATH] = currentPath;
+      state[ROUTE_PREFIX] = normalizedPrefix;
+    }
+
+    const outcome = { missed: false };
+    let childParams: Record<string, string> | undefined;
+    let childOriginalPath: string | undefined;
+    const fullRestore = (): void => {
+      restoreMountedContext(
+        ctx,
+        currentPath,
+        outerCtxOriginalPath,
+        outerParamsSnapshot,
+        state,
+        outerOriginal,
+        outerPrefix
+      );
+    };
+    const hitRestore = (): void => {
+      restoreMountedHitContext(ctx, currentPath, outerCtxOriginalPath, state, outerOriginal, outerPrefix);
+    };
 
     const restoreNext = (): Promise<void> => {
-      (ctx as { path: string }).path = currentPath;
-      state[ORIGINAL_PATH] = outerOriginal;
-      state[ROUTE_PREFIX] = outerPrefix;
+      outcome.missed = true;
+      childParams = ctx.params;
+      childOriginalPath = ctx.originalPath;
+      fullRestore();
       const nextRes = next() as unknown;
       if (nextRes === RESOLVED_PROMISE || nextRes === undefined) {
-        reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
+        reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, isRoot, state, childParams, childOriginalPath);
         return RESOLVED_PROMISE;
       }
       return awaitAndReenter(
@@ -121,26 +202,26 @@ export function createPrefixMount(
         adjustedPath,
         currentPath,
         normalizedPrefix,
-        state
+        isRoot,
+        state,
+        childParams,
+        childOriginalPath
       );
     };
 
     try {
       const res = routerMiddleware(ctx, restoreNext) as unknown;
       if (res === RESOLVED_PROMISE || res === undefined) {
-        restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+        if (outcome.missed) {
+          fullRestore();
+        } else {
+          hitRestore();
+        }
         return RESOLVED_PROMISE;
       }
-      return awaitMountedRouter(
-        res as PromiseLike<void>,
-        ctx,
-        currentPath,
-        state,
-        outerOriginal,
-        outerPrefix
-      );
+      return awaitMountedRouter(res as PromiseLike<void>, outcome, fullRestore, hitRestore);
     } catch (err: unknown) {
-      restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+      fullRestore();
       return rejectSyncError(err);
     }
   };
@@ -158,18 +239,24 @@ function assertValidPrefix(p: unknown, nonStringMsg: string): string {
   return p;
 }
 
-export function mountRouterToStack(
-  middlewareStack: Middleware[],
+export interface MountedRouterEntry {
+  readonly prefix: string;
+  readonly middleware: Middleware;
+  readonly seq: number;
+}
+
+export function mountRouterToEntries(
   path: string | readonly string[],
   router: Routable,
-  mountLedger?: ApplicationMountRecord[]
-): Middleware | undefined {
+  mountLedger?: ApplicationMountRecord[],
+  nextSeq?: () => number
+): MountedRouterEntry[] {
   if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
     // ax-allow: web-spec
     throw new TypeError('app.route() requires a router with a routes() method');
   }
 
-  let rootMount: Middleware | undefined;
+  const entries: MountedRouterEntry[] = [];
 
   if (Array.isArray(path)) {
     if (path.length === 0) {
@@ -183,30 +270,40 @@ export function mountRouterToStack(
       prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
     }
     for (const normalized of prefixes) {
-      rootMount = mountSinglePrefix(middlewareStack, normalized, router, mountLedger) ?? rootMount;
+      entries.push(buildMountEntry(normalized, router, mountLedger, nextSeq));
     }
-    return rootMount;
+    return entries;
   }
 
-  return mountSinglePrefix(
-    middlewareStack,
-    normalizeMountPrefix(assertValidPrefix(path, 'Route path prefix must be a string or array of strings')),
-    router,
-    mountLedger
+  entries.push(
+    buildMountEntry(
+      normalizeMountPrefix(
+        assertValidPrefix(path, 'Route path prefix must be a string or array of strings')
+      ),
+      router,
+      mountLedger,
+      nextSeq
+    )
   );
+  return entries;
 }
 
-function mountSinglePrefix(
-  middlewareStack: Middleware[],
+function buildMountEntry(
   normalizedPrefix: string,
   router: Routable,
-  mountLedger?: ApplicationMountRecord[]
-): Middleware | undefined {
+  mountLedger: ApplicationMountRecord[] | undefined,
+  nextSeq: (() => number) | undefined
+): MountedRouterEntry {
   const rm = router.routes();
-  const isRoot = normalizedPrefix === '/';
-  const fn = isRoot ? rm : createPrefixMount(normalizedPrefix, rm, router);
-  (fn as unknown as { _rm?: 1 })._rm = 1;
-  middlewareStack.push(fn);
-  if (mountLedger !== undefined) recordAppMount(mountLedger, normalizedPrefix, router);
-  return isRoot ? fn : undefined;
+  const middleware = createPrefixMount(normalizedPrefix, rm, router);
+  const seq = nextSeq !== undefined ? nextSeq() : 0;
+  if (mountLedger !== undefined) {
+    recordAppMount(
+      mountLedger,
+      normalizedPrefix,
+      router,
+      nextSeq !== undefined ? { seq } : undefined
+    );
+  }
+  return { prefix: normalizedPrefix, middleware, seq };
 }

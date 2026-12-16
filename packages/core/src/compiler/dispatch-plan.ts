@@ -15,7 +15,7 @@ import {
   type Middleware,
   type StageIR,
 } from '@nextrush/types';
-import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from '../application-boot';
+import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from './mount-ownership';
 import {
   appendStagesWithAfter,
   compileSlotWithPrefix,
@@ -24,7 +24,7 @@ import {
   rejectSyncError,
   resetRouteMiss404,
 } from '@nextrush/types/executor';
-import { hasUnsafeDotSeg } from './structural-matcher';
+import { hasUnsafeDotSeg } from './router-options';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(
   Object.create(null) as Record<string, string>
@@ -68,6 +68,7 @@ export interface GlobalStackModel {
   readonly postStages: readonly StageIR[];
   readonly fallbackStages: readonly StageIR[];
   readonly hasGlobalFallback: boolean;
+  readonly hasUnbakedMounts?: boolean;
 }
 
 export interface CompiledRouteBuildEntry {
@@ -351,7 +352,7 @@ export function buildCompiledDispatchPlan(
       return dispatchMiss(ctx);
     };
 
-    if (guardSegments.length === 0 && rootPreStages.length === 0) {
+    if (rootPreStages.length === 0 && guardSegments.every((seg) => seg.preStages.length === 0)) {
       return dispatchTerminal;
     }
 

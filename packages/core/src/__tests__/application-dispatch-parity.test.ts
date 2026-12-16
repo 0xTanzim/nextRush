@@ -386,14 +386,29 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       await app.close();
     });
 
-    it('unbaked custom router without compiled matcher preserves callback() error formatting vs compileRunnerCallback() rejection in both call orders', async () => {
+    it('option-differing unbaked mounted sub-router preserves callback() error formatting vs compileRunnerCallback() rejection in both call orders', async () => {
+      const { INSPECT_PROVIDER } = await import('@nextrush/types');
       for (const runnerFirst of [false, true]) {
-        const app = createApp({
-          router: createUnbakedCustomRouter(async () => {
+        const emptyMatcher = () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) });
+        const parentRouter = {
+          compileRoutes: () => [],
+          compileMatcher: emptyMatcher,
+          routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+          [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false } }),
+        } as unknown as Router;
+        const app = createApp({ router: parentRouter });
+        const unbakedChild = Object.assign(
+          createUnbakedCustomRouter(async () => {
             await Promise.resolve();
             throw new Error('unbaked-boom');
           }),
-        });
+          {
+            compileRoutes: () => [],
+            compileMatcher: emptyMatcher,
+            [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true } }),
+          }
+        ) as unknown as Router;
+        app.route('/unbaked', unbakedChild);
         app.setErrorHandler((err, ctx) => {
           ctx.status = 418;
           ctx.json({ custom: err.message });
@@ -405,18 +420,18 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         const lateRunnerCb = runnerFirst ? runnerCb! : app.compileRunnerCallback();
         const compiled = app.compile();
 
-        const stdCtx = makeStatefulMockCtx({ path: '/anything' });
+        const stdCtx = makeStatefulMockCtx({ path: '/unbaked/anything' });
         await expect(stdCb(stdCtx)).resolves.toBeUndefined();
         expect(stdCtx.status).toBe(418);
 
-        await expect(lateRunnerCb(makeStatefulMockCtx({ path: '/anything' }))).rejects.toThrow(
+        await expect(lateRunnerCb(makeStatefulMockCtx({ path: '/unbaked/anything' }))).rejects.toThrow(
           'unbaked-boom'
         );
-        await expect(compiled.execute(makeStatefulMockCtx({ path: '/anything' }))).rejects.toThrow(
+        await expect(compiled.execute(makeStatefulMockCtx({ path: '/unbaked/anything' }))).rejects.toThrow(
           'unbaked-boom'
         );
 
-        const fetchRes = await app.fetch(new Request('http://localhost/anything'));
+        const fetchRes = await app.fetch(new Request('http://localhost/unbaked/anything'));
         expect(fetchRes.status).toBe(418);
         expect(await fetchRes.json()).toEqual({ custom: 'unbaked-boom' });
 
@@ -493,22 +508,22 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
         const app = createApp({ router });
         app.use(unbakedChildMissMiddleware('/'));
         app.use(async (_ctx, next) => next());
-        Object.assign(app as unknown as { _mountGuardSpecs: unknown[] }, {
-          _mountGuardSpecs: [
-            {
-              index: 1,
-              prefixes: ['/guarded'],
-              patterns: ['GET /guarded/static', 'GET /guarded/:id'],
-              ordinals: [0],
-            },
-            {
-              index: 1,
-              prefixes: ['/overflow'],
-              patterns: ['GET /overflow/:id'],
-              ordinals: [1],
-            },
-          ],
-        });
+        (app as unknown as { _segments: unknown[] })._segments.push(
+          {
+            kind: 'baked-mount',
+            prefixes: ['/guarded'],
+            patterns: ['GET /guarded/static', 'GET /guarded/:id'],
+            ordinals: [0],
+            seq: 3,
+          },
+          {
+            kind: 'baked-mount',
+            prefixes: ['/overflow'],
+            patterns: ['GET /overflow/:id'],
+            ordinals: [1],
+            seq: 4,
+          }
+        );
         return app;
       };
 
@@ -648,7 +663,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       ]);
       const app = createApp({ router });
       await app.ready();
-      expect(app.syncDispatchSafe).toBe(true);
+      expect(app.compile().syncDispatchSafe).toBe(true);
 
       const warmRes = await app.fetch(new Request('http://localhost/onion-async'));
       expect(warmRes.status).toBe(200);

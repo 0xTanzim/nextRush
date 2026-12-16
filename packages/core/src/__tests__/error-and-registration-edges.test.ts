@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import { toError } from '../error-handler';
 import { createMockContext } from './_shared/create-mock-context';
+import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 
 function loggerSpy() {
   return { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -150,28 +151,23 @@ describe('use() is atomic', () => {
   });
 });
 
-describe('explicit root mount survives close() and failed boot', () => {
+describe('compiled syncDispatchSafe survives close() and failed boot', () => {
   function routerWith(routes: Middleware): Router {
-    return { routes: () => routes } as unknown as Router;
+    return withCompileContract({ routes: () => routes }) as unknown as Router;
   }
 
-  it('keeps direct-router detection for route("/", router) across reboot', async () => {
-    const root: Middleware = Object.assign(() => RESOLVED_PROMISE, {
-      [Symbol.for('nextrush.directRouterDispatch')]: true,
-    });
-    const app = createApp();
-    app.route('/', routerWith(root));
+  it('keeps compiled syncDispatchSafe true for a pure root router across reboot', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.get('/ping', (ctx) => ctx.json({ ok: true }));
     await app.ready();
-    expect(app.syncDispatchSafe).toBe(true);
+    expect(app.compile().syncDispatchSafe).toBe(true);
     await app.close();
     await app.ready();
-    expect(app.syncDispatchSafe).toBe(true);
+    expect(app.compile().syncDispatchSafe).toBe(true);
   });
 
-  it('keeps it after a failed boot', async () => {
-    const root: Middleware = Object.assign(() => RESOLVED_PROMISE, {
-      [Symbol.for('nextrush.directRouterDispatch')]: true,
-    });
+  it('keeps unbaked mount segments intact after a failed boot without inflating middlewareCount', async () => {
+    const root: Middleware = () => RESOLVED_PROMISE;
     const app = createApp();
     app.route('/', routerWith(root));
     app.extend({
@@ -181,13 +177,14 @@ describe('explicit root mount survives close() and failed boot', () => {
       },
     });
     await expect(app.ready()).rejects.toThrow('nope');
-    expect(app.middlewareCount).toBe(1);
+    expect(app.middlewareCount).toBe(0);
+    expect((app as unknown as { _segments: unknown[] })._segments).toHaveLength(1);
   });
 });
 
-describe('Application.syncDispatchSafe', () => {
+describe('CompiledApp.syncDispatchSafe', () => {
   it('is false when any application middleware is registered', async () => {
-    const app = createApp({ router: { routes: () => (() => RESOLVED_PROMISE) as Middleware, get: () => undefined } as never });
+    const app = createApp({ router: createCompilableTestRouter() });
     app.use(async (_ctx, next) => {
       await next();
     });
@@ -195,7 +192,7 @@ describe('Application.syncDispatchSafe', () => {
 
     await app.ready();
 
-    expect(app.syncDispatchSafe).toBe(false);
+    expect(app.compile().syncDispatchSafe).toBe(false);
   });
 
   it('is false for an application with no router', async () => {
@@ -206,7 +203,7 @@ describe('Application.syncDispatchSafe', () => {
 
     await app.ready();
 
-    expect(app.syncDispatchSafe).toBe(false);
+    expect(app.compile().syncDispatchSafe).toBe(false);
   });
 });
 

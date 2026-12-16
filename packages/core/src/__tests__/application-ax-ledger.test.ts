@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, type Middleware } from '@nextrush/types';
 import { createApp } from '../application';
+import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 
 describe('Application cold AX ledger and app.request()', () => {
   it('records tagged and untagged middleware and declared vs opaque route mounts', () => {
@@ -13,13 +14,13 @@ describe('Application cold AX ledger and app.request()', () => {
     };
     const untagged: Middleware = (_ctx, next) => next();
 
-    const inspectableRouter = {
+    const inspectableRouter = withCompileContract({
       routes: (): Middleware => (_ctx, next) => next(),
       [INSPECT_PROVIDER]: () => ({ routes: [] }),
-    };
-    const opaqueRouter = {
+    });
+    const opaqueRouter = withCompileContract({
       routes: (): Middleware => (_ctx, next) => next(),
-    };
+    });
 
     app.use(tagged, untagged);
     app.route('/api/v1/', inspectableRouter);
@@ -101,5 +102,20 @@ describe('Application cold AX ledger and app.request()', () => {
     });
     expect(r4.status).toBe(200);
     expect(await r4.text()).toBe('echo:streamed-chunk');
+  });
+
+  it('excludes baked mounts, unbaked mounts, and boot root segments from middlewareCount', async () => {
+    const rootRouter = createCompilableTestRouter();
+    const bakedChild = createCompilableTestRouter();
+    const unbakedChild = createCompilableTestRouter({ caseSensitive: true });
+
+    const app = createApp({ router: rootRouter });
+    app.use((_ctx, next) => next());
+    app.route('/baked', bakedChild);
+    app.route('/unbaked', unbakedChild);
+
+    expect(app.middlewareCount).toBe(1);
+    await app.ready();
+    expect(app.middlewareCount).toBe(1);
   });
 });

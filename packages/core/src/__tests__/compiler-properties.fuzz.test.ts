@@ -298,7 +298,7 @@ function bakingRouterMain(
       return main;
     },
     compileRoutes: () => routes,
-    ...(options.withMatcher !== false ? { compileMatcher: () => segmentMatcher(routes) } : {}),
+    compileMatcher: () => segmentMatcher(routes),
     routes: () => dispatchMw,
     seal: () => main,
   };
@@ -313,6 +313,7 @@ function guardStubPair(): { main: unknown; sub: unknown } {
         ctx.json({ from: 'mount', id: ctx.params['id'] });
       }) as Middleware),
     ],
+    compileMatcher: () => segmentMatcher([]),
     routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
   };
   return { main, sub };
@@ -380,6 +381,7 @@ describe('doctor ERROR_HANDLER_AFTER_ROUTES — property oracle (ledger sequence
           ops.splice(Math.min(errorHandlerIndex, ops.length), 0, 'errorHandler');
           const sub = {
             compileRoutes: () => [],
+            compileMatcher: () => segmentMatcher([]),
             routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
           };
           const app = createApp({ router: ledgerStubMain() as never });
@@ -427,6 +429,7 @@ describe('AX model mount dedupe — property oracle (baked-mount duplication reg
           }));
           const childRouter = {
             compileRoutes: () => [],
+            compileMatcher: () => segmentMatcher([]),
             routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
             [INSPECT_PROVIDER]: () => ({ routes: childRoutes }),
           };
@@ -628,6 +631,7 @@ describe('per-mount guard ordering — real-world case (auth between mounts)', (
         ctx.json({ from: label, auth: (ctx.state as { auth?: boolean }).auth === true });
       }) as Middleware),
     ],
+    compileMatcher: () => segmentMatcher([]),
     routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
   });
   const authMw: Middleware = (ctx, next) => {
@@ -664,6 +668,7 @@ describe('per-mount guard ordering — real-world case (auth between mounts)', (
           ctx.json({ from: 'mount', auth: (ctx.state as { auth?: boolean }).auth === true });
         }) as Middleware),
       ],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
@@ -805,6 +810,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
     let childSealed = false;
     const child = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       seal: () => {
         childSealed = true;
@@ -813,6 +819,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
     const main: Record<string, unknown> = {
       mount: () => main,
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       seal: () => main,
     };
@@ -828,6 +835,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
     const main: Record<string, unknown> = {
       mount: () => main,
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       seal: () => {
         sealed = true;
@@ -853,14 +861,20 @@ describe('boot sealing and compile cache — real-world cases', () => {
     await app.close();
   });
 
-  it('matcherless guard falls back to prefix engagement', async () => {
-    const { router: main } = bakingRouterMain([], { withMatcher: false });
+  it('prefix-guarded mount engages when router provides compiled matcher and fails closed without compileMatcher', async () => {
+    const matcherless = { compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() };
+    expect(() => createApp({ router: matcherless as never })).toThrowError(
+      expect.objectContaining({ code: 'NR_CORE_UNCOMPILABLE_ROUTER' })
+    );
+
+    const { router: main } = bakingRouterMain();
     const sub = {
       compileRoutes: () => [
         routeIR(1, 'GET', '/things/:id', ((ctx: Context) => {
           ctx.json({ from: 'mount' });
         }) as Middleware),
       ],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
@@ -877,31 +891,35 @@ describe('boot sealing and compile cache — real-world cases', () => {
 });
 
 describe('doctor mixed mount ledgers — real-world case', () => {
-  it('flags errorHandler after a legacy mount even when a later baked mount carries the only sequence', () => {
-    const legacyChild = {
+  it('flags errorHandler after a custom getRoutes mount even when a later baked mount carries the only sequence', () => {
+    const customChild = {
+      compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const bakedChild = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: ledgerStubMain() as never });
-    app.route('/legacy', legacyChild as never);
+    app.route('/legacy', customChild as never);
     app.use(errorHandler());
     app.route('/api', bakedChild as never);
     expect(doctor(app).checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
   });
 });
 
-describe('matcherless root mount and legacy dedupe — real-world cases', () => {
-  it('root mount guard engages for every path without a matcher', async () => {
-    const { router: main } = bakingRouterMain([], { withMatcher: false });
+describe('compiled root mount and child route dedupe — real-world cases', () => {
+  it('root mount engages for mounted path and fails closed when router lacks compileRoutes', async () => {
+    const { router: main } = bakingRouterMain();
     const sub = {
       compileRoutes: () => [
         routeIR(1, 'GET', '/thing', ((ctx: Context) => {
           ctx.json({ from: 'root-mount' });
         }) as Middleware),
       ],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
@@ -916,11 +934,15 @@ describe('matcherless root mount and legacy dedupe — real-world cases', () => 
     await app.close();
   });
 
-  it('legacy child route duplicating a root route is kept and flagged, not deduped', () => {
-    const legacyChild = {
+  it('compilable unbaked child route duplicating a root inspect route is kept and flagged, not deduped', () => {
+    const child = {
+      compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       getRoutes: () => [{ method: 'GET', path: '/x' }],
-      [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/x', state: 'declared' }] }),
+      [INSPECT_PROVIDER]: () => ({
+        data: { caseSensitive: true, routes: [{ method: 'GET', path: '/x', state: 'declared' }] },
+      }),
     };
     const main: Record<string, unknown> = {
       mount: () => main,
@@ -931,11 +953,11 @@ describe('matcherless root mount and legacy dedupe — real-world cases', () => 
       }),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       [INSPECT_PROVIDER]: () => ({
-        routes: [{ method: 'GET', path: '/api/x', state: 'declared' }],
+        data: { caseSensitive: false, routes: [{ method: 'GET', path: '/api/x', state: 'declared' }] },
       }),
     };
     const app = createApp({ router: main as never });
-    app.route('/api', legacyChild as never);
+    app.route('/api', child as never);
     const model = buildApplicationModel(app);
     expect(model.routes.filter((r) => r.method === 'GET' && r.path === '/api/x')).toHaveLength(2);
     expect(doctor(app).checks.some((c) => c.code === 'NR_RTR_DUPLICATE_ROUTE')).toBe(true);
@@ -954,6 +976,7 @@ describe('matching-options mismatch mount — real-world case', () => {
     };
     const child = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => childMw,
       [INSPECT_PROVIDER]: () => ({
         data: { caseSensitive: true, strict: false, decode: true },
@@ -1060,7 +1083,11 @@ describe('application branches — real-world cases', () => {
       }
       return next !== undefined ? next() : Promise.resolve();
     };
-    const child = { routes: () => childMw };
+    const child = {
+      compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
+      routes: () => childMw,
+    };
     const app = createApp();
     app.route('/api', child as never);
     app.use((ctx) => {
@@ -1076,6 +1103,7 @@ describe('application branches — real-world cases', () => {
     let mountCalls = 0;
     const child = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false, strict: true, decode: true } }),
     };
@@ -1085,6 +1113,7 @@ describe('application branches — real-world cases', () => {
         return main;
       },
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       seal: () => main,
       [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false, strict: false, decode: true } }),
@@ -1103,11 +1132,13 @@ describe('application branches — real-world cases', () => {
         return main;
       },
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       seal: () => main,
     };
     const sub = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
@@ -1156,6 +1187,7 @@ describe('AX model exotic route metadata — real-world case', () => {
 
     const child = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       [INSPECT_PROVIDER]: () => ({
         registrations: [
@@ -1229,6 +1261,7 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
   function childWith(suffix: string, dispatchMw: Middleware): unknown {
     return {
       compileRoutes: () => [routeIR(1, 'GET', suffix, dispatchMw)],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => dispatchMw,
     };
   }
@@ -1323,6 +1356,7 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
   it('falls back to getRoutes() when no INSPECT provider exists', async () => {
     const child = {
       compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
       getRoutes: () => [{ method: 'GET', path: '/legacy-routes', middleware: [] }],
     };

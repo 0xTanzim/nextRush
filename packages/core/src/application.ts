@@ -13,11 +13,13 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
-import { compileApp, type CompilableApplication } from './compiler/compile-app';
-import { matchingOptionsOf } from './compiler/structural-matcher';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/types';
+import { compileApp } from './compiler/compile-app';
+import type { PipelineSegment } from './compiler/pipeline-segments';
+import { assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
+  bootResidueError,
   getOrCreateFetchRunner,
   runApplicationBoot,
   runApplicationShutdown,
@@ -49,7 +51,7 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToStack, normalizeMountPrefix } from './route-mount';
+import { mountRouterToEntries, normalizeMountPrefix } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -66,10 +68,12 @@ const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 export class Application {
-  private readonly middlewareStack: Middleware[] = [];
+  /** @internal */
+  readonly _segments: PipelineSegment[] = [];
   private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
   private readonly _mountLedger: ApplicationMountRecord[] = [];
-  private _ledgerSeq = 0;
+  /** @internal */
+  _ledgerSeq = 0;
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
@@ -92,17 +96,11 @@ export class Application {
   /** @internal */
   _bootBaselines?: number[];
   /** @internal */
+  _bootResiduePoisoned = false;
+  /** @internal */
+  _bootInProgress = false;
+  /** @internal */
   _lifecycleEpoch = 0;
-  private _rootRoutesMiddleware: Middleware | undefined;
-  /** @internal */
-  _mountGuardSpecs: {
-    readonly index: number;
-    readonly prefixes: readonly string[];
-    readonly patterns?: readonly string[];
-    readonly ordinals?: readonly number[];
-  }[] = [];
-  /** @internal */
-  _mountGuardMiddlewareS: Middleware[] = [];
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
@@ -120,6 +118,9 @@ export class Application {
       fetch: options.fetch,
     };
     this.logger = options.logger ?? NOOP_LOGGER;
+    if (options.router !== undefined) {
+      assertCompilableRouter(options.router, 'createApp({ router })');
+    }
     this.router = options.router;
     this.container = options.container;
     if (options.telemetry !== undefined) {
@@ -144,15 +145,11 @@ export class Application {
   }
 
   get middlewareCount(): number {
-    return this.middlewareStack.length;
-  }
-
-  get syncDispatchSafe(): boolean {
-    return (
-      this._telemetryObserver === undefined &&
-      this.middlewareStack.length === 1 &&
-      this.middlewareStack[0] === this._rootRoutesMiddleware
-    );
+    let count = 0;
+    for (const seg of this._segments) {
+      if (seg.kind === 'stage') count++;
+    }
+    return count;
   }
 
   get telemetryObserver(): TelemetryObserver | undefined {
@@ -224,9 +221,16 @@ export class Application {
       }
     }
     for (const mw of middleware) {
-      this.middlewareStack.push(mw);
-      recordAppMiddleware(this._mwLedger, mw, ++this._ledgerSeq);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
+      const meta = mwSym[MIDDLEWARE_META] as { readonly category?: string } | undefined;
+      const seq = ++this._ledgerSeq;
+      this._segments.push({
+        kind: 'stage',
+        middleware: mw,
+        seq,
+        ...(meta?.category !== undefined ? { category: meta.category } : {}),
+      });
+      recordAppMiddleware(this._mwLedger, mw, seq);
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
         this.setTelemetryObserver(detectedObserver);
@@ -245,6 +249,11 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
+    if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
+      // ax-allow: web-spec
+      throw new TypeError('app.route() requires a router with a routes() method');
+    }
+    assertCompilableRouter(router, 'app.route()');
     const childOptions = matchingOptionsOf(router);
     const parentOptions = this.router !== undefined ? matchingOptionsOf(this.router) : undefined;
     const optionsDiffer =
@@ -260,29 +269,34 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const beforeRouteByKey =
-        typeof this.router.compileRoutes === 'function'
-          ? new Map(
-              this.router.compileRoutes().map((r) => [
-                `${r.method} ${r.pattern}`,
-                {
-                  mountOrdinal: r.mountOrdinal,
-                  mountPrefix: r.mountPrefix,
-                  autoHead: r.autoHead,
-                  handler: r.handler,
-                },
-              ])
-            )
-          : undefined;
-      const specIndex = this.middlewareStack.length;
       const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
         normalizeMountPrefix(p as string)
       );
-      this.router.mount(path, router as unknown as Router);
-      if (beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
+      const seq = ++this._ledgerSeq;
+      if (this._bootInProgress) {
+        this._segments.push({
+          kind: 'baked-mount',
+          prefixes: specPrefixes,
+          mountPath: path,
+          router,
+          seq,
+        });
+      } else {
+        const beforeRouteByKey = new Map(
+          assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
+            `${r.method} ${r.pattern}`,
+            {
+              mountOrdinal: r.mountOrdinal,
+              mountPrefix: r.mountPrefix,
+              autoHead: r.autoHead,
+              handler: r.handler,
+            },
+          ])
+        );
+        this.router.mount(path, router);
         const patterns: string[] = [];
         const ordinalSet = new Set<number>();
-        for (const r of this.router.compileRoutes()) {
+        for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
           const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
           if (
             prev !== undefined &&
@@ -296,28 +310,36 @@ export class Application {
           patterns.push(`${r.method} ${r.pattern}`);
           if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
         }
-        this._mountGuardSpecs.push({
-          index: specIndex,
+        this._segments.push({
+          kind: 'baked-mount',
           prefixes: specPrefixes,
+          mountPath: path,
+          router,
           patterns,
           ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+          applied: true,
+          seq,
         });
-      } else {
-        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes });
       }
       for (const prefix of specPrefixes) {
-        recordAppMount(this._mountLedger, prefix, router, { seq: ++this._ledgerSeq, baked: true });
+        recordAppMount(this._mountLedger, prefix, router, { seq, baked: true });
       }
       return this;
     }
-    const rootMiddleware = mountRouterToStack(
-      this.middlewareStack,
+    const mountedEntries = mountRouterToEntries(
       path,
       router,
-      this._mountLedger
+      this._mountLedger,
+      () => ++this._ledgerSeq
     );
-    if (rootMiddleware !== undefined) {
-      this._rootRoutesMiddleware = rootMiddleware;
+    for (const entry of mountedEntries) {
+      this._segments.push({
+        kind: 'unbaked-mount',
+        prefixes: [entry.prefix],
+        middleware: entry.middleware,
+        router,
+        seq: entry.seq,
+      });
     }
     return this;
   }
@@ -400,6 +422,7 @@ export class Application {
   setErrorHandler(handler: ErrorHandler): this {
     this.assertConfigurable('setErrorHandler');
     this._errorHandler = handler;
+    this._segments.push({ kind: 'error-marker', seq: ++this._ledgerSeq });
     return this;
   }
 
@@ -438,6 +461,7 @@ export class Application {
    */
   async ready(): Promise<this> {
     if ((this._flags & FLAG_READY) !== 0) return this;
+    if (this._bootResiduePoisoned) throw bootResidueError();
     return (this._readyPromise ??= (
       runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>
     ).catch((err: unknown) => {
@@ -494,6 +518,7 @@ export class Application {
    * router are included.
    */
   compile(): CompiledApp {
+    if (this._bootResiduePoisoned) throw bootResidueError();
     if ((this._flags & FLAG_READY) === 0 && this.router) {
       throw new NextRushError(
         'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
@@ -502,7 +527,7 @@ export class Application {
         }
       );
     }
-    return (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
+    return (this._compiledApp ??= compileApp(this));
   }
 
   callback(): (ctx: Context) => Promise<void> {
@@ -547,7 +572,7 @@ export class Application {
       }
     }
 
-    const compiled = (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
+    const compiled = (this._compiledApp ??= compileApp(this));
     // eslint-disable-next-line @typescript-eslint/unbound-method -- compiled.execute is a standalone dispatch closure
     return this._runnerManagedErrors ? compiled.execute : (compiled.dispatch ?? compiled.execute);
   }

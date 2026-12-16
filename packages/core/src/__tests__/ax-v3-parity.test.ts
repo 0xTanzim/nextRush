@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { context, snapshot, trace, withOverrides } from '../ax';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createSchemaRouter(
   routes: ReadonlyArray<{
@@ -16,7 +17,7 @@ function createSchemaRouter(
     origin?: { file: string; line: number };
   }>,
 ): Router {
-  const router = {
+  const router: Record<string, unknown> = {
     routes: (): Middleware => async (_ctx, next) => {
       await next();
     },
@@ -37,6 +38,7 @@ function createSchemaRouter(
       data: { routes },
     }),
   };
+  return withCompileContract(router) as unknown as Router;
   return router as unknown as Router;
 }
 

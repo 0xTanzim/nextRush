@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { INSPECT_PROVIDER, type Context, type Middleware } from '@nextrush/types';
 import { createApp } from '../application';
 import { CAPABILITIES, buildApplicationModel } from '../ax';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(routes: { method: string; path: string; handler: (ctx: Context) => unknown }[]) {
   const mw: Middleware = async (ctx, next) => {
@@ -12,12 +13,12 @@ function createMockRouter(routes: { method: string; path: string; handler: (ctx:
     }
     await next();
   };
-  return {
+  return withCompileContract({
     routes: () => mw,
     [INSPECT_PROVIDER]: () => ({
       routes: routes.map((r) => ({ method: r.method, path: r.path, state: 'declared' as const, middleware: [] })),
     }),
-  };
+  });
 }
 
 describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
@@ -98,6 +99,17 @@ describe('router INSPECT_PROVIDER receiver binding', () => {
   it('reads routes from a class-based router whose provider depends on this', () => {
     class ClassRouter {
       private readonly opts = { prefix: '' };
+
+      compileRoutes() {
+        return [];
+      }
+
+      compileMatcher() {
+        return {
+          match: () => null,
+          findAllowed: () => ({ allowed: [], allowHeader: '' }),
+        };
+      }
 
       [INSPECT_PROVIDER](): {
         providerId: string;

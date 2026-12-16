@@ -34,12 +34,12 @@ const logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi
 function makeApp(
   dispatch: (ctx: TestCtx) => Promise<void>,
   syncDispatchSafe: boolean
-): WebRunnerApp<(ctx: TestCtx) => Promise<void>> & { syncDispatchSafe: boolean } {
+): WebRunnerApp<(ctx: TestCtx) => Promise<void>> {
   return {
     isReady: true,
     isProduction: true,
     logger,
-    syncDispatchSafe,
+    compile: () => ({ syncDispatchSafe }),
     ready: () => Promise.resolve(),
     start: () => undefined,
     callback: () => async (ctx: TestCtx) => {
@@ -123,11 +123,11 @@ describe('Web runner — synchronous answer path', () => {
   });
 
   it('returns bare Response on strict RESOLVED_PROMISE identity even with timeout > 0 and settles 50 uneven async calls without leaks', async () => {
-    const appSync: WebRunnerApp<(ctx: TestCtx) => Promise<void>> & { syncDispatchSafe: boolean } = {
+    const appSync: WebRunnerApp<(ctx: TestCtx) => Promise<void>> = {
       isReady: true,
       isProduction: true,
       logger,
-      syncDispatchSafe: false,
+      compile: () => ({ syncDispatchSafe: false }),
       ready: () => Promise.resolve(),
       start: () => undefined,
       callback: () => (ctx: TestCtx) => {

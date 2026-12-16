@@ -155,7 +155,7 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
 
     await app.ready();
     expect(mainRouter.sealed).toBe(true);
-    expect(app.middlewareCount).toBe(1);
+    expect(app.middlewareCount).toBe(0);
   });
 
   it('expands inline route contracts into ROUTE_METADATA + direct-mode VALIDATE stage', async () => {

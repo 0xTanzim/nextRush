@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Application, Routable } from '../application';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
@@ -16,7 +17,7 @@ interface RouterDouble extends Routable {
 function createTestRouter(customMatcher?: (path: string, prefix: string) => string | undefined): RouterDouble {
   const handlers = new Map<string, Middleware>();
 
-  return {
+  return withCompileContract({
     handlers,
     addRoute(path: string, handler: Middleware) {
       handlers.set(path, handler);
@@ -32,7 +33,7 @@ function createTestRouter(customMatcher?: (path: string, prefix: string) => stri
       };
     },
     matchesMountPrefix: customMatcher,
-  };
+  });
 }
 
 describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () => {
@@ -215,7 +216,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     it('sub-router middleware calling await next() sees stripped path while downstream sees unstripped path', async () => {
       const log: string[] = [];
 
-      const router: Routable = {
+      const router: Routable = withCompileContract({
         routes(): Middleware {
           return async (ctx, next) => {
             log.push(`sub-before:${ctx.path}`);
@@ -223,7 +224,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
             log.push(`sub-after:${ctx.path}`);
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1'], router);
 
@@ -284,7 +285,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
         if (next) await next();
       });
 
-      const outerRouter: Routable = {
+      const outerRouter: Routable = withCompileContract({
         routes(): Middleware {
           return async (ctx, next) => {
             trace.push(`outer-before:${ctx.path}`);
@@ -303,7 +304,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
             trace.push(`outer-after:${ctx.path}`);
           };
         },
-      };
+      });
 
       app.route(['/api', '/v1'], outerRouter);
 
@@ -408,7 +409,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
         }
       });
 
-      const router: Routable = {
+      const router: Routable = withCompileContract({
         routes(): Middleware {
           return async (ctx, next) => {
             try {
@@ -419,7 +420,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
             }
           };
         },
-      };
+      });
 
       app.route(['/api'], router);
 

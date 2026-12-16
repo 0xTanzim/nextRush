@@ -17,6 +17,7 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
       const r = createRouter();
       r.get('/users/:id', (ctx) => ctx.json({ id: ctx.params.id }));
       r.get('/hello', (ctx) => ctx.json({ ok: true }));
+      r.routes();
       const app = createApp({ router: r });
       const h = createHandler(app, { timeout: 0 });
       for (let i = 0; i < 10; i++) {

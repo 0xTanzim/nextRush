@@ -283,14 +283,14 @@ function createNodeHandler(
   );
 
   let handler = boot.handler;
-  let syncDispatchSafe = app.syncDispatchSafe;
+  let syncDispatchSafe = handler !== undefined && app.compile().syncDispatchSafe;
   let hasTelemetry = app.telemetryObserver !== undefined;
 
   const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
     boot.ensure().then(
       (booted) => {
         handler = booted;
-        syncDispatchSafe = app.syncDispatchSafe;
+        syncDispatchSafe = app.compile().syncDispatchSafe;
         hasTelemetry = app.telemetryObserver !== undefined;
         listener(req, res);
       },

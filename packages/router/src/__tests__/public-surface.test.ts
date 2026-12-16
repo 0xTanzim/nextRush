@@ -70,5 +70,7 @@ describe('Public API surface (type-only exports)', () => {
       RouterOptions,
     ];
     expectTypeOf<Surface>().not.toBeNever();
+    expectTypeOf<RouterInterface['compileRoutes']>().toBeFunction();
+    expectTypeOf<RouterInterface['compileMatcher']>().toBeFunction();
   });
 });

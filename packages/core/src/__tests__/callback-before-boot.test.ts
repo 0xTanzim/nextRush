@@ -1,6 +1,7 @@
 import type { Context, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { createMockContext } from './_shared/create-mock-context';
 
 const routeHandler = (ctx: Context): void => {
@@ -8,7 +9,10 @@ const routeHandler = (ctx: Context): void => {
 };
 
 function fakeRouter(): Router {
-  return { routes: () => routeHandler } as unknown as Router;
+  const r = createCompilableTestRouter();
+  r.get('/*', routeHandler);
+  r.routes = () => routeHandler;
+  return r;
 }
 
 describe('callback() before boot — an owned router', () => {

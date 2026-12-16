@@ -1,5 +1,7 @@
 import type { UniversalFetchOptions } from '@nextrush/runtime';
 import type {
+  CompiledMatcher,
+  CompiledRouteIR,
   Container,
   Context,
   Logger,
@@ -74,19 +76,21 @@ export interface ApplicationOptions {
 export type ListenCallback = () => void;
 
 /**
- * Routable interface - any object with routes() method.
- * Allows mounting Router instances without a circular dependency.
+ * Routable interface - a router that can dispatch standalone and compile
+ * into the application IR. The compile methods are required: objects
+ * lacking either are rejected fail-closed (NR_CORE_UNCOMPILABLE_ROUTER).
  */
 export interface Routable {
   routes(): Middleware;
+  compileRoutes(): readonly CompiledRouteIR[];
+  compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher;
   /**
    * Test whether `path` falls under this router's mount prefix, using the
    * SAME normalization the router itself matches with (case folding per its
    * `caseSensitive` option, structural normalization) — never a raw
    * `startsWith` comparison, which would apply a different rule than the
-   * router's own dispatch (RFC-029, SEC-02/SEC-15). Optional so a minimal
-   * `Routable` (e.g. a test double) still mounts; `createPrefixMount`
-   * falls back to a literal prefix test when this is absent.
+   * router's own dispatch (RFC-029, SEC-02/SEC-15). Optional;
+   * `createPrefixMount` falls back to a literal prefix test when absent.
    */
   matchesMountPrefix?(path: string, prefix: string): string | undefined;
   getRoutes?(): readonly { readonly path?: string; readonly pattern?: string }[];

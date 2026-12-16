@@ -1,25 +1,11 @@
-import type { Context, Extension, Middleware, Router } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/types';
+import { SECURITY_AUDIT, type Extension, type Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { createApp, type Application } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { createMockContext } from './_shared/create-mock-context';
 
 function fakeRouter(): Router {
-  const handlers = new Map<string, (ctx: Context) => unknown>();
-  const router = {
-    get(path: string, handler: (ctx: Context) => unknown) {
-      handlers.set(path, handler);
-      return router;
-    },
-    routes(): Middleware {
-      return (ctx, next) => {
-        const handler = handlers.get(ctx.path);
-        if (handler === undefined) return next === undefined ? RESOLVED_PROMISE : next();
-        return Promise.resolve(handler(ctx)).then(() => undefined);
-      };
-    },
-  };
-  return router as unknown as Router;
+  return createCompilableTestRouter();
 }
 
 function countingExtension(name: string, counter: { runs: number }): Extension {
@@ -42,7 +28,7 @@ describe('reboot: close() then ready() must not accumulate middleware', () => {
       const counter = { runs: 0 };
       app.extend(countingExtension('counter', counter));
       await app.ready();
-      expect(app.middlewareCount).toBe(baseline + 2);
+      expect(app.middlewareCount).toBe(baseline + 1);
       await app.callback()(createMockContext());
       expect(counter.runs).toBe(1);
       await app.close();
@@ -80,7 +66,7 @@ describe('reboot: close() then ready() must not accumulate middleware', () => {
     await app.ready();
     await app.callback()(createMockContext());
     expect(order).toEqual(['user-a', 'user-b']);
-    expect(app.middlewareCount).toBe(3);
+    expect(app.middlewareCount).toBe(2);
   });
 
   it('handles a router-less app whose extension adds middleware (no router pop to hide the leak)', async () => {
@@ -137,9 +123,292 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     expect(app.isReady).toBe(false);
 
     await app.ready();
-    expect(app.middlewareCount).toBe(baseline + 2);
+    expect(app.middlewareCount).toBe(baseline + 1);
     await app.callback()(createMockContext());
     expect(counter.runs).toBe(1);
+  });
+
+  it('truncates pipeline segments cleanly on failed boot so retry adds zero residual entries', async () => {
+    const app = createApp({ router: fakeRouter() });
+    app.use(async (_ctx, next) => next());
+    let fail = true;
+    app.extend({
+      name: 'transient-stage-and-mount',
+      setup: ({ app: host }) => {
+        host.use(async (_ctx, next) => next());
+        const child = createCompilableTestRouter({ strict: true });
+        (host as unknown as Application).route('/ext', child);
+        if (fail) {
+          fail = false;
+          throw new Error('rollback-check');
+        }
+      },
+    });
+
+    const segmentsBefore = (app as unknown as { _segments?: unknown[] })._segments;
+    expect(Array.isArray(segmentsBefore)).toBe(true);
+    const baselineLen = segmentsBefore!.length;
+
+    await expect(app.ready()).rejects.toThrow('rollback-check');
+    expect((app as unknown as { _segments: unknown[] })._segments.length).toBe(baselineLen);
+    expect(app.middlewareCount).toBe(1);
+
+    await app.ready();
+    const afterRetry = (app as unknown as { _segments: Array<{ kind: string }> })._segments;
+    expect(afterRetry.filter((s) => s.kind === 'root')).toHaveLength(1);
+    expect(app.middlewareCount).toBe(2);
+  });
+
+  it('rolls back baked extension mounts so a re-registering retry stays behind auth without route conflicts', async () => {
+    const child = createCompilableTestRouter();
+    child.get('/secret', (ctx) => ctx.json({ secret: true }));
+    const app = createApp({ router: createCompilableTestRouter() });
+    let fail = true;
+    app.extend({
+      name: 'auth-and-baked-mount',
+      setup: ({ app: host }) => {
+        host.use(async (ctx, next) => {
+          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+            await next();
+            return;
+          }
+          ctx.status = 401;
+          ctx.json({ error: 'unauthorized' });
+        });
+        (host as unknown as Application).route('/admin', child as never);
+        if (fail) {
+          fail = false;
+          throw new Error('boot-boom');
+        }
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot-boom');
+    await app.ready();
+
+    const unauth = await app.fetch(new Request('http://localhost/admin/secret'));
+    expect(unauth.status).toBe(401);
+    const authed = await app.fetch(
+      new Request('http://localhost/admin/secret', { headers: { authorization: 'Bearer ok' } })
+    );
+    expect(authed.status).toBe(200);
+    await expect(authed.json()).resolves.toEqual({ secret: true });
+    await app.close();
+  });
+
+  it('never serves extension baked mounts after a flag-guarded retry that skips re-registration', async () => {
+    const child = createCompilableTestRouter();
+    child.get('/secret', (ctx) => ctx.json({ secret: true }));
+    const app = createApp({ router: createCompilableTestRouter() });
+    let registered = false;
+    let fail = true;
+    app.extend({
+      name: 'auth-and-baked-mount-once',
+      setup: ({ app: host }) => {
+        if (!registered) {
+          registered = true;
+          host.use(async (ctx, next) => {
+            if (ctx.headers?.['authorization'] === 'Bearer ok') {
+              await next();
+              return;
+            }
+            ctx.status = 401;
+            ctx.json({ error: 'unauthorized' });
+          });
+          (host as unknown as Application).route('/admin', child as never);
+        }
+        if (fail) {
+          fail = false;
+          throw new Error('boot-boom');
+        }
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot-boom');
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/admin/secret'));
+    expect(res.status).toBe(404);
+    await app.close();
+  });
+
+  it('poisons retry when a boot-applied baked mount must be rolled back after finalization', async () => {
+    const child = createCompilableTestRouter();
+    child.get('/secret', (ctx) => ctx.json({ secret: true }));
+    const app = createApp({ router: createCompilableTestRouter(), env: 'production' });
+    const auditMw = Object.assign(
+      async (_ctx: unknown, next: () => Promise<void>) => next(),
+      {
+        [SECURITY_AUDIT]: () => ({ level: 'throw', message: 'audit-stop' }),
+      }
+    );
+    app.extend({
+      name: 'audit-and-baked-mount',
+      setup: ({ app: host }) => {
+        host.use(auditMw as never);
+        (host as unknown as Application).route('/admin', child as never);
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow(
+      expect.objectContaining({ code: 'SECURITY_BOUNDARY_VIOLATION' })
+    );
+
+    let caught: unknown;
+    try {
+      await app.ready();
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as { code?: string } | undefined)?.code).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
+  });
+
+  it('poisons retry when an extension registers verb routes directly during a failing boot', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    let fail = true;
+    app.extend({
+      name: 'auth-and-verb',
+      setup: ({ app: host }) => {
+        host.use(async (ctx, next) => {
+          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+            await next();
+            return;
+          }
+          ctx.status = 401;
+          ctx.json({ error: 'unauthorized' });
+        });
+        const verbHost = host as unknown as Application;
+        verbHost.get('/secret', (ctx) => ctx.json({ secret: true }));
+        if (fail) {
+          fail = false;
+          throw new Error('boot-boom');
+        }
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot-boom');
+
+    let caught: unknown;
+    try {
+      await app.ready();
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as { code?: string } | undefined)?.code).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
+  });
+
+  it('poisons a flag-guarded retry after a same-boot deferred mount conflicts with a direct route', async () => {
+    const child = createCompilableTestRouter();
+    child.get('/secret', (ctx) => ctx.json({ secret: 'child' }));
+    const rootRouter = createCompilableTestRouter();
+    const origMount = rootRouter.mount.bind(rootRouter);
+    rootRouter.mount = (mountPath, subRouter) => {
+      const existing = new Set(rootRouter.compileRoutes().map((r) => `${r.method} ${r.pattern}`));
+      const prefixes = Array.isArray(mountPath) ? mountPath : [mountPath];
+      for (const p of prefixes) {
+        const normP = p === '/' ? '' : p;
+        for (const r of subRouter.compileRoutes()) {
+          const fullPattern = `${normP}${r.pattern === '/' && normP ? '' : r.pattern}` || '/';
+          if (existing.has(`${r.method} ${fullPattern}`)) {
+            const err = new Error(`Route conflict: ${r.method} ${fullPattern}`);
+            (err as { code?: string }).code = 'NR_RTR_ROUTE_CONFLICT';
+            throw err;
+          }
+        }
+      }
+      return origMount(mountPath, subRouter);
+    };
+    const app = createApp({ router: rootRouter });
+    let registered = false;
+    app.extend({
+      name: 'mount-and-direct',
+      setup: ({ app: host }) => {
+        if (registered) return;
+        registered = true;
+        (host as unknown as Application).route('/admin', child as never);
+        (host as unknown as Application).get('/admin/secret', (ctx) => ctx.json({ secret: 'direct' }));
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow(
+      expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' })
+    );
+
+    let caught: unknown;
+    try {
+      await app.ready();
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as { code?: string } | undefined)?.code).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
+  });
+
+  it('poisons reboot after close() when the previous boot registered extension routes', async () => {
+    const child = createCompilableTestRouter();
+    child.get('/secret', (ctx) => ctx.json({ secret: true }));
+    const app = createApp({ router: createCompilableTestRouter() });
+    let registered = false;
+    app.extend({
+      name: 'auth-and-baked-mount-reboot',
+      setup: ({ app: host }) => {
+        if (registered) return;
+        registered = true;
+        host.use(async (ctx, next) => {
+          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+            await next();
+            return;
+          }
+          ctx.status = 401;
+          ctx.json({ error: 'unauthorized' });
+        });
+        (host as unknown as Application).route('/admin', child as never);
+      },
+    });
+
+    await app.ready();
+    const before = await app.fetch(new Request('http://localhost/admin/secret'));
+    expect(before.status).toBe(401);
+
+    await app.close();
+
+    let caught: unknown;
+    try {
+      await app.ready();
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as { code?: string } | undefined)?.code).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
+  });
+
+  it('poisons reboot when close() races an in-flight setup() that registers routes after close()', async () => {
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.extend({
+      name: 'late-route-after-close',
+      setup: async ({ app: host }) => {
+        await gate;
+        (host as unknown as Application).get('/secret', (ctx) => ctx.json({ secret: true }));
+      },
+    });
+
+    const boot = app.ready();
+    await new Promise((r) => setImmediate(r));
+    const closing = app.close();
+    releaseGate();
+
+    await closing;
+    await expect(boot).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    let caught: unknown;
+    try {
+      await app.ready();
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as { code?: string } | undefined)?.code).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
   });
 
   it('rolls back decorations and middleware when the failing setup is async', async () => {

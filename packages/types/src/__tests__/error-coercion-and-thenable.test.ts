@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   CAUGHT_ERROR_KEY,
   isThenable,
-  ROUTER_DIRECT_DISPATCH,
   TELEMETRY_CARRIER_KEY,
   TIMED_OUT_KEY,
   toError,
@@ -126,11 +125,10 @@ describe('canonical error coercion preserves structured metadata and survives ho
 });
 
 describe('shared protocol symbols resolve to one global identity across packages', () => {
-  it('exposes stable Symbol.for identities for timeout, caught-error, compression-skip, direct-dispatch, and telemetry carrier keys', () => {
+  it('exposes stable Symbol.for identities for timeout, caught-error, compression-skip, and telemetry carrier keys', () => {
     expect(TIMED_OUT_KEY).toBe(Symbol.for('nr.timedOut'));
     expect(CAUGHT_ERROR_KEY).toBe(Symbol.for('nr.caughtError'));
     expect(TRY_SKIP_UNCOMPRESSED).toBe(Symbol.for('nr.skipZ'));
-    expect(ROUTER_DIRECT_DISPATCH).toBe(Symbol.for('nextrush.directRouterDispatch'));
     expect(TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
   });
 });

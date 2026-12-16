@@ -2,7 +2,6 @@ import { createApp } from '@nextrush/core';
 import { HTTP_METHODS, type Context, type RouteHandler } from '@nextrush/types';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createStructuralMatcher } from '../../../core/src/compiler/structural-matcher';
 import { createRouter, type Router } from '../router';
 import { ReferenceRouterOracle } from './reference-oracle';
 
@@ -79,8 +78,8 @@ function addSpec(router: Router, oracle: ReferenceRouterOracle, prefix: string, 
   }
 }
 
-describe('matrix differential — router surfaces vs ReferenceRouterOracle vs core structural matcher', () => {
-  it('legacy match, compiled matcher, and core structural matcher agree with the oracle across the option matrix', () => {
+describe('matrix differential — router surfaces vs ReferenceRouterOracle', () => {
+  it('legacy match and compiled matcher agree with the oracle across the option matrix', () => {
     fc.assert(
       fc.property(
         fc.record({
@@ -121,7 +120,6 @@ describe('matrix differential — router surfaces vs ReferenceRouterOracle vs co
 
           router.seal();
           const compiled = router.compileMatcher();
-          const core = createStructuralMatcher(router.compileRoutes(), opts);
 
           const joiner = probe.doubles ? '//' : '/';
           let path = '/' + probe.segs.join(joiner);
@@ -132,27 +130,19 @@ describe('matrix differential — router surfaces vs ReferenceRouterOracle vs co
           const expected = oracle.match(method, path);
           const legacy = router.match(method, path);
           const compiledHit = compiled.match(method, path);
-          const coreHit = core.match(method, path);
 
           if (expected === null) {
             expect(legacy, `${method} ${path} opts=${JSON.stringify(opts)}`).toBeNull();
             expect(compiledHit, `${method} ${path} opts=${JSON.stringify(opts)}`).toBeNull();
-            expect(coreHit, `${method} ${path} opts=${JSON.stringify(opts)}`).toBeNull();
           } else {
             expect(legacy?.routePattern, `${method} ${path}`).toBe(expected.pattern);
             expect(legacy?.params, `${method} ${path}`).toEqual(expected.params);
             expect(compiledHit?.route.pattern, `${method} ${path}`).toBe(expected.pattern);
             expect(compiledHit?.params, `${method} ${path}`).toEqual(expected.params);
-            expect(coreHit?.route.pattern, `${method} ${path}`).toBe(expected.pattern);
-            const strictWildcardTrail = opts.strict && probe.trail && expected.pattern.endsWith('/*');
-            if (!strictWildcardTrail) {
-              expect(coreHit?.params, `${method} ${path}`).toEqual(expected.params);
-            }
           }
 
           const oracleAllowed = ALL_METHODS.filter((m) => oracle.match(m, path) !== null).sort();
           expect([...compiled.findAllowed(path).allowed].sort(), `allowed ${path}`).toEqual(oracleAllowed);
-          expect([...core.findAllowed(path).allowed].sort(), `core allowed ${path}`).toEqual(oracleAllowed);
         }
       ),
       { numRuns: 250, seed: 987654321 }
@@ -166,11 +156,9 @@ describe('strict trailing slash significance (all router surfaces)', () => {
     router.get('/users', noop);
     router.get('/users/:id', noop);
     const compiled = router.compileMatcher();
-    const core = createStructuralMatcher(router.compileRoutes(), { strict: true });
     for (const p of ['/users/', '/users/42/']) {
       expect(router.match('GET', p), p).toBeNull();
       expect(compiled.match('GET', p), p).toBeNull();
-      expect(core.match('GET', p), p).toBeNull();
     }
     expect(router.match('GET', '/users')?.routePattern).toBe('/users');
     expect(router.match('GET', '/users/42')?.params).toEqual({ id: '42' });
@@ -180,13 +168,10 @@ describe('strict trailing slash significance (all router surfaces)', () => {
     const router = createRouter({ strict: true });
     router.get('/strict/', noop);
     const compiled = router.compileMatcher();
-    const core = createStructuralMatcher(router.compileRoutes(), { strict: true });
     expect(router.match('GET', '/strict/')?.routePattern).toBe('/strict/');
     expect(compiled.match('GET', '/strict/')?.route.pattern).toBe('/strict/');
-    expect(core.match('GET', '/strict/')?.route.pattern).toBe('/strict/');
     expect(router.match('GET', '/strict')).toBeNull();
     expect(compiled.match('GET', '/strict')).toBeNull();
-    expect(core.match('GET', '/strict')).toBeNull();
   });
 
   it('app dispatch honours strict trailing slash', async () => {
@@ -214,11 +199,9 @@ describe('dot-segment and encoded-traversal rejection (all router surfaces)', ()
   it('legacy match() rejects dot spellings instead of binding them as params', () => {
     const router = routes();
     const compiled = router.compileMatcher();
-    const core = createStructuralMatcher(router.compileRoutes(), {});
     for (const p of ['/files/../secret', '/files/%2e%2e/secret', '/files/./a', '/files/%2E/x', '/files/a\\b', '/files/%00', '/files/%5c', '/files/a%5cb', '/files/%5C']) {
       expect(router.match('GET', p), p).toBeNull();
       expect(compiled.match('GET', p), p).toBeNull();
-      expect(core.match('GET', p), p).toBeNull();
     }
   });
 
@@ -272,11 +255,9 @@ describe('registration validation symmetry', () => {
         router.get('/x/:id', getHandler);
       }
       const compiled = router.compileMatcher();
-      const core = createStructuralMatcher(router.compileRoutes(), {});
       expect(router.match('HEAD', '/x/7')?.handler, order).toBe(headHandler);
       expect(router.match('GET', '/x/7')?.handler, order).toBe(getHandler);
       expect(compiled.match('HEAD', '/x/7')?.route.handler, order).toBe(headHandler);
-      expect(core.match('HEAD', '/x/7')?.route.handler, order).toBe(headHandler);
       expect(router.match('HEAD', '/x/7')?.params).toEqual({ id: '7' });
     }
   });

@@ -179,21 +179,32 @@ describe('core telemetry dispatch envelope', () => {
     await app.close();
   });
 
-  it('wraps unbaked custom routers with the same request envelope', async () => {
+  it('wraps option-differing unbaked mounted sub-routers with the same request envelope', async () => {
     const observer = createCountingObserver();
-    const unbaked: Router = {
-      stack: [],
+    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const emptyMatcher = () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) });
+    const parent: Router = {
+      compileRoutes: () => [],
+      compileMatcher: emptyMatcher,
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false } }),
+    } as unknown as Router;
+    const unbakedChild: Router = {
+      compileRoutes: () => [],
+      compileMatcher: emptyMatcher,
       routes: () => (ctx: Context) => {
         ctx.status = 200;
-        ctx.body = 'legacy';
+        ctx.body = 'unbaked-child';
         return RESOLVED_PROMISE;
       },
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true } }),
     } as unknown as Router;
 
-    const app = createApp({ router: unbaked });
+    const app = createApp({ router: parent });
+    app.route('/Custom', unbakedChild);
     app.setTelemetryObserver(observer);
     await app.ready();
-    const res = await app.fetch(new Request('http://localhost/legacy'));
+    const res = await app.fetch(new Request('http://localhost/Custom/ping'));
     expect(res.status).toBe(200);
     expect(observer.starts).toBe(1);
     expect(observer.ends).toBe(1);

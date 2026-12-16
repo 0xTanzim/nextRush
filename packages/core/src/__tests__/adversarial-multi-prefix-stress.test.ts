@@ -1,8 +1,9 @@
-import type { Middleware } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Application, Routable } from '../application';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(hasMatchesMountPrefix = false): Routable & {
   handlers: Map<string, Middleware>;
@@ -11,9 +12,10 @@ function createMockRouter(hasMatchesMountPrefix = false): Routable & {
 } {
   const handlers = new Map<string, Middleware>();
 
-  const router: Routable & {
+  const router: {
     handlers: Map<string, Middleware>;
     addRoute: (path: string, handler: Middleware) => void;
+    routes(): Middleware;
     matchesMountPrefix?: (path: string, prefix: string) => string | undefined;
   } = {
     handlers,
@@ -21,7 +23,7 @@ function createMockRouter(hasMatchesMountPrefix = false): Routable & {
       handlers.set(path, handler);
     },
     routes(): Middleware {
-      return async (ctx, next) => {
+      return async (ctx: Context, next: Next) => {
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
@@ -44,7 +46,7 @@ function createMockRouter(hasMatchesMountPrefix = false): Routable & {
     };
   }
 
-  return router;
+  return withCompileContract(router);
 }
 
 describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', () => {
@@ -387,11 +389,11 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
           ctx.json({ ok: true });
         });
 
-        const initialCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const initialCount = (app as unknown as { _segments: unknown[] })._segments.length;
 
         app.route(['/api', '/api', 'api', '//api/'], router);
 
-        const newCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const newCount = (app as unknown as { _segments: unknown[] })._segments.length;
         expect(newCount - initialCount).toBe(1);
 
         const handler = app.callback();
@@ -406,9 +408,9 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         const router = createMockRouter(false);
         router.addRoute('/test', async (ctx) => ctx.json({ ok: true }));
 
-        const initialCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const initialCount = (app as unknown as { _segments: unknown[] })._segments.length;
         app.route(['/api/v1', '/api/v1/', '//api//v1', 'api/v1//'], router);
-        const newCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const newCount = (app as unknown as { _segments: unknown[] })._segments.length;
 
         expect(newCount - initialCount).toBe(1);
 
@@ -422,9 +424,9 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         const router = createMockRouter(false);
         router.addRoute('/health', async (ctx) => ctx.json({ status: 'pass' }));
 
-        const initialCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const initialCount = (app as unknown as { _segments: unknown[] })._segments.length;
         app.route(['///', '/', '//'], router);
-        const newCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
+        const newCount = (app as unknown as { _segments: unknown[] })._segments.length;
 
         expect(newCount - initialCount).toBe(1);
 
@@ -438,9 +440,9 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
     describe('6.4 Mixed Routable Types', () => {
       it('mounts custom fallback Routable lacking matchesMountPrefix across multi-prefix', async () => {
         let seenPathInHandler = '';
-        const fallbackRoutable: Routable = {
+        const fallbackRoutable = withCompileContract({
           routes() {
-            return async (ctx, next) => {
+            return async (ctx: Context, next: Next) => {
               if (ctx.path === '/action') {
                 seenPathInHandler = ctx.path;
                 ctx.json({ handled: true });
@@ -449,7 +451,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
               }
             };
           },
-        };
+        });
 
         app.route(['/svc-1', '/svc-2', '///svc-3///'], fallbackRoutable);
         const handler = app.callback();
@@ -476,10 +478,10 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
           return undefined;
         });
 
-        const customRoutable: Routable = {
+        const customRoutable = withCompileContract({
           matchesMountPrefix: customPrefixSpy,
           routes() {
-            return async (ctx, next) => {
+            return async (ctx: Context, next: Next) => {
               if (ctx.path === '/inspect') {
                 ctx.json({ custom: true });
               } else if (next) {
@@ -487,7 +489,7 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
               }
             };
           },
-        };
+        });
 
         app.route(['/custom-a', '/custom-b'], customRoutable);
         const handler = app.callback();

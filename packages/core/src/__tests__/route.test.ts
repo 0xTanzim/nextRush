@@ -1,8 +1,9 @@
-import type { Middleware } from '@nextrush/types';
+import type { Context, Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application, Routable } from '../application';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(): Routable & {
   handlers: Map<string, Middleware>;
@@ -10,7 +11,7 @@ function createMockRouter(): Routable & {
 } {
   const handlers = new Map<string, Middleware>();
 
-  return {
+  return withCompileContract({
     handlers,
     addRoute(path: string, handler: Middleware) {
       handlers.set(path, handler);
@@ -25,7 +26,7 @@ function createMockRouter(): Routable & {
         }
       };
     },
-  };
+  });
 }
 
 describe('app.route()', () => {
@@ -134,14 +135,14 @@ describe('app.route()', () => {
     it('should handle nested paths correctly', async () => {
       let receivedPath: string | undefined;
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx) => {
+          return async (ctx: Context) => {
             receivedPath = ctx.path;
             ctx.json({ path: ctx.path });
           };
         },
-      };
+      });
 
       app.route('/api', router);
 
@@ -237,15 +238,15 @@ describe('app.route()', () => {
       let capturedOriginalPath: unknown;
       let capturedRoutePrefix: unknown;
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx) => {
+          return async (ctx: Context) => {
             capturedOriginalPath = (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH];
             capturedRoutePrefix = (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX];
             ctx.json({ done: true });
           };
         },
-      };
+      });
 
       app.route('/api/v1', router);
 
@@ -262,13 +263,13 @@ describe('app.route()', () => {
       const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
       const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
-      const router: Routable = {
+      const router = withCompileContract({
         routes() {
-          return async (ctx) => {
+          return async (ctx: Context) => {
             ctx.json({ done: true });
           };
         },
-      };
+      });
 
       app.route('/api/v1', router);
 

@@ -1,9 +1,7 @@
 import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import {
-  DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  type Context,
   type Middleware,
 } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1018,67 +1016,6 @@ describe('environment and console sink', () => {
   });
 });
 
-function createParamRouter() {
-  const routes: Array<{
-    method: string;
-    re: RegExp;
-    keys: string[];
-    handler: (ctx: Context) => unknown;
-  }> = [];
-  const add = (method: string, path: string, entries: unknown[]) => {
-    const keys: string[] = [];
-    const re = new RegExp(
-      '^' +
-        path.replace(/:[^/]+/g, (s) => {
-          keys.push(s.slice(1));
-          return '([^/]+)';
-        }) +
-        '$'
-    );
-    routes.push({
-      method,
-      re,
-      keys,
-      handler: entries[entries.length - 1] as (ctx: Context) => unknown,
-    });
-  };
-  const router = {
-    get(path: string, ...entries: unknown[]) {
-      add('GET', path, entries);
-      return router;
-    },
-    post(path: string, ...entries: unknown[]) {
-      add('POST', path, entries);
-      return router;
-    },
-    routes(): Middleware {
-      return (ctx, next) => {
-        for (const route of routes) {
-          if (route.method !== ctx.method) continue;
-          const match = route.re.exec(ctx.path);
-          if (match) {
-            (ctx as { params: Record<string, string> }).params = Object.fromEntries(
-              route.keys.map((k, i) => [k, match[i + 1]!])
-            );
-            const res = route.handler(ctx);
-            if (res instanceof Promise || typeof (res as { then?: unknown })?.then === 'function') {
-              return (res as Promise<unknown>).then(() => {
-                (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
-              });
-            }
-            (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
-            return RESOLVED_PROMISE;
-          }
-        }
-        if (next !== undefined) return next();
-        ctx.status = 404;
-        return RESOLVED_PROMISE;
-      };
-    },
-  };
-  return router;
-}
-
 describe('real app.fetch concurrency scenario', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1095,7 +1032,7 @@ describe('real app.fetch concurrency scenario', () => {
       },
       { batchSize: 1000, flushInterval: 60000 }
     );
-    const app = createApp({ router: createParamRouter() as never });
+    const app = createApp({ router: createRouter() });
     app.use(logger({ silent: true, transports: [batch.transport], logRequestStart: false }));
     app.get('/ok/:id', (ctx) => {
       (ctx as LoggerContext).log.info('inside ok', { id: ctx.params['id'] });

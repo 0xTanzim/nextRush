@@ -99,8 +99,6 @@ export function splitCanonicalSegments(path: string): number {
   return -1;
 }
 
-const MAX_DOT_SEGMENT_LENGTH = 6;
-
 function isDotComponent(path: string, start: number, end: number): boolean {
   let dots = 0;
   let i = start;
@@ -112,15 +110,17 @@ function isDotComponent(path: string, start: number, end: number): boolean {
       i++;
       continue;
     }
-    if (
-      code === PERCENT &&
-      i + 3 <= end &&
-      path.charCodeAt(i + 1) === HEX_TWO &&
-      (path.charCodeAt(i + 2) === LOWER_E || path.charCodeAt(i + 2) === UPPER_E)
-    ) {
-      dots++;
-      i += 3;
-      continue;
+    if (code === PERCENT && i + 3 <= end) {
+      const h1 = path.charCodeAt(i + 1) | 0x20;
+      const h2 = path.charCodeAt(i + 2) | 0x20;
+      if (h1 === HEX_TWO && (h2 === LOWER_E || h2 === UPPER_E)) {
+        dots++;
+        i += 3;
+        continue;
+      }
+      if ((h1 === HEX_TWO && h2 === 0x66) || (h1 === 0x35 && h2 === 0x63)) {
+        return dots === 1 || dots === 2;
+      }
     }
     return false;
   }
@@ -148,7 +148,7 @@ export function hasDotSegment(path: string): boolean {
     if (code !== SLASH) continue;
 
     const segLen = i - segStart;
-    if (segLen !== 0 && segLen <= MAX_DOT_SEGMENT_LENGTH) {
+    if (segLen !== 0) {
       const first = path.charCodeAt(segStart);
       if ((first === DOT || first === PERCENT) && isDotComponent(path, segStart, i)) return true;
     }

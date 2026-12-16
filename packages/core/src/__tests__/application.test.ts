@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
 import { NOOP_LOGGER } from '../lifecycle';
 import { createMockContext } from './_shared/create-mock-context';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function makeExtension(name: string, over: Partial<Extension> = {}): Extension {
   return { name, setup: vi.fn(), ...over };
@@ -359,7 +360,7 @@ describe('Application', () => {
 
     it('should prevent route() after start()', () => {
       app.start();
-      expect(() => app.route('/', { routes: () => vi.fn() as Middleware })).toThrow(
+      expect(() => app.route('/', { routes: () => vi.fn() as Middleware } as never)).toThrow(
         'configuration is frozen'
       );
     });
@@ -888,7 +889,7 @@ describe('Application', () => {
   describe('app-owned router', () => {
     function makeFakeRouter() {
       const routesMw: Middleware = vi.fn(async (_ctx, next) => next());
-      return {
+      return withCompileContract({
         get: vi.fn().mockReturnThis(),
         post: vi.fn().mockReturnThis(),
         put: vi.fn().mockReturnThis(),
@@ -898,7 +899,7 @@ describe('Application', () => {
         all: vi.fn().mockReturnThis(),
         routes: vi.fn(() => routesMw),
         getRoutes: vi.fn(() => []),
-      };
+      });
     }
 
     it('should delegate app.get() to the router and return this', () => {
@@ -916,15 +917,18 @@ describe('Application', () => {
       expect(() => app.get('/x', vi.fn() as Middleware)).toThrow('No router configured');
     });
 
-    it('should mount router.routes() last, at ready()', async () => {
+    it('should record the root pipeline segment last, at ready(), without inflating middlewareCount', async () => {
       const router = makeFakeRouter();
       const a = createApp({ router: router as unknown as Router });
-      expect(a.middlewareCount).toBe(0);
+      a.use(async (_ctx, next) => next());
+      expect(a.middlewareCount).toBe(1);
 
       await a.ready();
+      a.compile();
 
-      expect(router.routes).toHaveBeenCalled();
       expect(a.middlewareCount).toBe(1);
+      const segments = (a as unknown as { _segments: Array<{ kind: string }> })._segments;
+      expect(segments.map((s) => s.kind)).toEqual(['stage', 'root']);
     });
 
     it('should delegate every verb', () => {

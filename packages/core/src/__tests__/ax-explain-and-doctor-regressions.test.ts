@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { errorHandler } from '@nextrush/errors';
-import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, type Context, type Next } from '@nextrush/types';
 import type { Routable } from '../application-types';
 import { createApp } from '../index';
 import { batch, doctor, explain, inspect, trace } from '../ax';
+import { withCompileContract } from './_shared/compilable-test-router';
 
 function createInspectableRouter(routes: readonly { method: string; path: string }[]): Routable {
-  return {
-    routes: () => async (_ctx, next) => {
+  return withCompileContract({
+    routes: () => async (_ctx: Context, next: Next) => {
       await next();
     },
     [INSPECT_PROVIDER]: () => ({
       routes: routes.map((r) => ({ method: r.method, path: r.path, state: 'declared' as const })),
     }),
-  } as Routable;
+  }) as unknown as Routable;
 }
 
 describe('core/ax explain() and doctor() regressions', () => {
@@ -59,7 +60,7 @@ describe('core/ax explain() and doctor() regressions', () => {
   });
 
   it('delegates explain() to live router.match() for case-insensitive, non-strict, and static-before-param parity', () => {
-    const matchableRouter = {
+    const matchableRouter = withCompileContract({
       routes: () => async (_ctx: unknown, next: () => Promise<void>) => {
         await next();
       },
@@ -83,7 +84,7 @@ describe('core/ax explain() and doctor() regressions', () => {
           { method: 'GET', path: '/users/me', state: 'declared' as const },
         ],
       }),
-    };
+    });
 
     const app = createApp({ router: matchableRouter as never });
 

@@ -1,46 +1,9 @@
-import type { Context, Middleware, RouteEntry } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 function createMethodRouter() {
-  const routes: { method: string; path: string; handler: (ctx: Context) => unknown }[] = [];
-  const add = (method: string, path: string, entries: RouteEntry[]): void => {
-    routes.push({
-      method,
-      path,
-      handler: entries[entries.length - 1] as unknown as (ctx: Context) => unknown,
-    });
-  };
-  const router = {
-    get(path: string, ...entries: RouteEntry[]) {
-      add('GET', path, entries);
-      return router;
-    },
-    head(path: string, ...entries: RouteEntry[]) {
-      add('HEAD', path, entries);
-      return router;
-    },
-    routes(): Middleware {
-      return (ctx, _next) => {
-        const exact = routes.find((route) => route.path === ctx.path && route.method === ctx.method);
-        const fallback =
-          ctx.method === 'HEAD'
-            ? routes.find((route) => route.path === ctx.path && route.method === 'GET')
-            : undefined;
-        const match = exact ?? fallback;
-        if (!match) {
-          ctx.status = 404;
-          return RESOLVED_PROMISE;
-        }
-        const result = match.handler(ctx);
-        if (result instanceof Promise) return result as Promise<void>;
-        (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED_PROMISE;
-      };
-    },
-  };
-  return router;
+  return createCompilableTestRouter();
 }
 
 function req(urlOrPath: string, init?: RequestInit): Request {

@@ -59,6 +59,9 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
+    expect('PipelineSegment' in coreApi).toBe(false);
+    expect('syncDispatchSafe' in coreApi.createApp()).toBe(false);
+    expectTypeOf<coreApi.Application>().not.toHaveProperty('syncDispatchSafe');
     expect(typeof ContentType).toBe('object');
     expect(typeof HttpStatus).toBe('object');
     expect(typeof DEFAULT_UNIVERSAL_TIMEOUT_MS).toBe('number');

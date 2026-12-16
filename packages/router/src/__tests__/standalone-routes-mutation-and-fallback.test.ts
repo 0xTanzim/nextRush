@@ -245,4 +245,26 @@ describe('standalone routes mutation invalidation after capture', () => {
     expect((ctx as { originalPath?: string }).originalPath).toBe('/R-OVERFLOW?q=1');
     expect(ctx.json).toHaveBeenCalledWith({ overflow: true });
   });
+
+  it('rejects encoded-slash-completed dot segments before the wildcard handler and allows benign encoded slashes', async () => {
+    const router = createRouter();
+    let handlerCalls = 0;
+    router.get('/files/*', (ctx) => {
+      handlerCalls++;
+      return ctx.json({ star: ctx.params['*'] });
+    });
+    const mw = router.routes();
+
+    for (const path of ['/files/..%2fadmin/secret', '/files/%2e%2e%2fadmin', '/files/.%2e%2fadmin']) {
+      const ctx = createCtx({ method: 'GET', path });
+      await mw(ctx, async () => undefined);
+      expect(ctx.status, path).toBe(400);
+    }
+    expect(handlerCalls).toBe(0);
+
+    const benign = createCtx({ method: 'GET', path: '/files/v1..2/report%2F2026.pdf' });
+    await mw(benign, async () => undefined);
+    expect(handlerCalls).toBe(1);
+    expect(benign.status).toBe(200);
+  });
 });

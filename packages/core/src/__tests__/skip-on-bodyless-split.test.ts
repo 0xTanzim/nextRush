@@ -1,24 +1,10 @@
-import { RESOLVED_PROMISE, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type HttpMethod } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
+import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { createMockContext } from './_shared/create-mock-context';
 
 const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
-const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
-
-function makeRouterPlugin(onHit: (ctx: Context) => void) {
-  const routesFn = Object.assign(
-    (ctx: Context): Promise<void> => {
-      onHit(ctx);
-      return RESOLVED_PROMISE;
-    },
-    { [ROUTER_DIRECT_DISPATCH]: true }
-  );
-  return {
-    install() {},
-    routes: (): Middleware => routesFn as unknown as Middleware,
-  };
-}
 
 describe('bodyless pipeline split skips tagged middleware on bodyless methods', () => {
   it('skips tagged body-parser middleware on GET/HEAD/OPTIONS/TRACE while preserving execution on POST/DELETE', async () => {
@@ -32,17 +18,23 @@ describe('bodyless pipeline split skips tagged middleware on bodyless methods', 
     );
 
     const loggerCalls: HttpMethod[] = [];
-    const router = makeRouterPlugin((ctx) => {
+    const router = createCompilableTestRouter();
+    router.all('/hello', (ctx) => {
+      ctx.json({ method: ctx.method, path: ctx.path });
+    });
+    router.all('/items', (ctx) => {
+      ctx.json({ method: ctx.method, path: ctx.path });
+    });
+    router.all('/items/1', (ctx) => {
       ctx.json({ method: ctx.method, path: ctx.path });
     });
 
-    const app = createApp();
+    const app = createApp({ router });
     app.use(async (ctx, next) => {
       loggerCalls.push(ctx.method);
       await next();
     });
     app.use(fakeParser);
-    app.route('/', router);
     await app.ready();
 
     const handle = app.callback();
@@ -63,17 +55,20 @@ describe('bodyless pipeline split skips tagged middleware on bodyless methods', 
     expect(loggerCalls).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE', 'POST', 'DELETE']);
   });
 
-  it('activates ROUTER_DIRECT_DISPATCH synchronously on GET/HEAD when only SKIP_ON_BODYLESS middleware sits in front of the root router', async () => {
+  it('completes GET/HEAD synchronously when only SKIP_ON_BODYLESS middleware sits in front of compiled routes', async () => {
     const parserSpy = vi.fn(async (_ctx: Context, next: () => Promise<void>) => next());
     const taggedParser = Object.assign(parserSpy, { [SKIP_ON_BODYLESS]: true });
 
-    const router = makeRouterPlugin((ctx) => {
+    const router = createCompilableTestRouter();
+    router.get('/fast', (ctx) => {
+      ctx.json({ fast: ctx.method });
+    });
+    router.post('/fast', (ctx) => {
       ctx.json({ fast: ctx.method });
     });
 
-    const app = createApp();
+    const app = createApp({ router });
     app.use(taggedParser);
-    app.route('/', router);
     await app.ready();
 
     const handle = app.callback();
