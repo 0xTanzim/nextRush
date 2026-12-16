@@ -512,26 +512,28 @@ describe('Extreme Adversarial & Property Suite — @nextrush/core/ax', () => {
 
     it('EXT-14: explain() does not pollute prototype when matching :__proto__ param names', () => {
       const app = createApp();
+      const fakeRouter = {
+        compileRoutes: () => [
+          {
+            id: 2,
+            method: 'GET',
+            pattern: '/items/:__proto__',
+            staticSegments: ['items', null],
+            params: [{ name: '__proto__', segmentIndex: 1 }],
+            isWildcard: false,
+            allowHeader: 'GET',
+            caps: 0,
+            executionTier: 'route-first-lean',
+            stages: [],
+            handler: () => undefined,
+            autoHead: false,
+          },
+        ],
+      };
       const fakeApp = {
         ...app,
-        router: {
-          compileRoutes: () => [
-            {
-              id: 2,
-              method: 'GET',
-              pattern: '/items/:__proto__',
-              staticSegments: ['items', null],
-              params: [{ name: '__proto__', segmentIndex: 1 }],
-              isWildcard: false,
-              allowHeader: 'GET',
-              caps: 0,
-              executionTier: 'route-first-lean',
-              stages: [],
-              handler: () => undefined,
-              autoHead: false,
-            },
-          ],
-        },
+        router: fakeRouter,
+        introspect: () => ({ ...app.introspect(), router: fakeRouter }),
       };
       const exp = explain(fakeApp as unknown as ReturnType<typeof createApp>, 'GET', '/items/polluted');
       expect(exp.matched).toBe(true);

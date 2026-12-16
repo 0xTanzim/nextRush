@@ -102,7 +102,6 @@ function createConformantRouter(
       throw new Error('not needed');
     },
     routes: () => mw,
-    getRoutes: () => [],
     match: () => null,
     compileRoutes: () => routes,
     compileMatcher,

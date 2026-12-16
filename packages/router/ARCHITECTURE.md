@@ -25,7 +25,7 @@
 - ✓ **Parameter and wildcard extraction** — decoding `:param` / `*` into `ctx.params`
 - ✓ **Grouping and composition** — prefixes, group middleware, sub-router mounting
 - ✓ **Redirects** and **`allowedMethods()`** (`405`/`Allow`) handling
-- ✓ The **introspection registry** (`getRoutes()`) that renderers read off the hot path
+- ✓ The **compiled route IR** (`compileRoutes()`) that renderers read off the hot path
 
 **This package does NOT own:**
 
@@ -86,7 +86,7 @@ The public `Router` class is a deliberately thin facade. It holds the trie root,
 
 1. **Match cost tracks URL depth, not route count.** Enforced by the segment trie (`segment-trie.ts`) plus the O(1) static map — and guarded by `__tests__/match-hotpath-guard.test.ts` and `match-single-alloc.test.ts`.
 2. **The hot path allocates nothing it doesn't have to.** Dispatch slots are pre-compiled into the version-stamped snapshot (`compileStageExecutor`); the static map is method-nested so no `` `${method} ${path}` `` key string is built per request (HP-9); a resolved promise is cached (`RESOLVED_PROMISE`).
-3. **Introspection never touches dispatch.** Route metadata lives in a separate `routeDefinitions` registry read only by `getRoutes()` — never during `match()`. The merged metadata is *additionally* retained on the trie's `HandlerEntry` (registration-time state, write-only at registration) so `copyRoutes()` can re-emit it when the route is mounted into a parent router — dispatch still never reads it.
+3. **Introspection never touches dispatch.** Route metadata, `origin`, `groupPrefix`, and `isAnyMethod` are stored on the trie's `HandlerEntry` (registration-time state, write-only at registration) and projected into `CompiledRouteIR[]` by `compileRoutes()` — never read during `match()`.
 4. **The facade stays thin; modules stay small.** `Router` delegates to `registration`/`matching`/`dispatch`/`composition`/`group-router`; the 300-LOC cap is a structural forcing function.
 5. **Untrusted input is handled defensively.** Parameter decoding and normalization are ReDoS- and prototype-pollution-aware (`matching.ts`, proven by `__tests__/match-safety.test.ts`).
 
@@ -109,7 +109,7 @@ src/
 ├── dispatch.ts          # createCompiledRoutesMiddleware (standalone dispatch over CompiledMatcher + types executor), createAllowedMethodsMiddleware
 ├── composition.ts       # copyRoutes — sub-router mounting
 ├── redirect.ts          # compileRedirectTarget, createRedirectHandler, RedirectStatus
-├── route-metadata.ts    # endpoint() inline metadata + RouteDefinition
+├── route-metadata.ts    # endpoint() inline metadata helper
 ├── state.ts             # createRouterState, resolveRouterOptions (shared registration/match state, incl. mutation version)
 └── constants.ts         # shared constants
 ```
@@ -260,7 +260,7 @@ flowchart TB
     G -->|yes| I["walk/create TrieNodes<br/>set hasParamRoutes = true"]
     H --> J["store HandlerEntry<br/>bump RouterState.version"]
     I --> J
-    J --> K["record RouteDefinition (introspection)"]
+    J --> K["attach metadata/origin to HandlerEntry"]
 ```
 
 Registration stores a plain `HandlerEntry` (handler + route middleware) and bumps the monotonic `RouterState.version`; it compiles **no** executor closure. Duplicate `method + path` registration throws immediately rather than silently overwriting.
@@ -361,7 +361,7 @@ The router treats the incoming `method` and `path` as untrusted and decodes them
 **Supported extension points:**
 
 - **Sub-router composition** (`composition.ts`, `mount`/`use`) — routers are meant to be built independently and mounted, carrying their own router-level middleware onto copied routes. Copies are metadata-lossless: each copied route re-enters registration with its merged metadata re-emitted as a pure marker entry, so mounted routes document identically to directly registered ones.
-- **Route metadata** (`endpoint()` / `getRoutes()`) — the introspection registry is the sanctioned seam for renderers like `@nextrush/openapi` and SDK/RPC generators.
+- **Route metadata** (`endpoint()` / `compileRoutes()`) — the compiled route IR is the sanctioned seam for renderers like `@nextrush/openapi` and SDK/RPC generators.
 - **A pluggable router contract** — [RFC-015](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) defines the shared `Router` contract a future opt-in `@nextrush/router-radix` would implement, with a conformance parity harness.
 
 **Forbidden (sealed):**
@@ -377,7 +377,7 @@ These are part of the router's architecture. They do not change without an RFC:
 
 - **`match()` is pure** — it returns `RouteMatch | null` and never sends a response.
 - **Executors compile lazily into a version-stamped snapshot** — registration compiles nothing; dispatch allocates no middleware-chain closures on the hot path.
-- **Introspection never touches dispatch** — `routeDefinitions` is read only by `getRoutes()`, never during `match()`.
+- **Introspection never touches dispatch** — `compileRoutes()` reads registration-time metadata off the hot path, never during `match()`.
 - **The static map is method-nested** — no `` `${method} ${path}` `` composite key is built per request.
 - **Duplicate `method + path` throws at registration** — no silent last-wins shadowing.
 - **Mutations invalidate the dispatch snapshot** — every registration funnel bumps `RouterState.version`; `seal()` freezes the router, `reset()` drops all cached dispatch state.
@@ -424,7 +424,7 @@ Rejected: rebuilding the middleware chain on every request allocates closures on
 - **May change without notice:** internal module layout, the trie node shape, the static-map representation.
 - **Changes only via RFC:** the match structure, the architectural invariants above, and any pluggable-router contract.
 
-**Timeline:** `3.0` — hybrid segment trie + static-map matcher → `3.1` — `endpoint()` / `getRoutes()` introspection for OpenAPI → *future* — opt-in `@nextrush/router-radix` behind the RFC-015 contract.
+**Timeline:** `3.0` — hybrid segment trie + static-map matcher → `3.1` — `endpoint()` introspection for OpenAPI → `5.0` — unified `CompiledRouteIR[]` via `compileRoutes()` → *future* — opt-in `@nextrush/router-radix` behind the RFC-015 contract.
 
 ## Contributor notes
 

@@ -115,7 +115,7 @@ A `Router` is a self-contained bundle of routes you register in one place and mo
 - **Compiled executors** — the middleware+handler chain is built once at registration, not per request
 
 **Developer experience**
-- **Introspection** — `getRoutes()` feeds `@nextrush/openapi` without touching the hot path
+- **Introspection** — `compileRoutes()` feeds `@nextrush/openapi` without touching the hot path
 - **Fully typed** — strict TypeScript, zero `any`; contracts shared via `@nextrush/types`
 
 ## Mental model
@@ -206,7 +206,7 @@ app.route('/api', api); // → /api/users, /api/users/:id
 
 Mounted routes keep their route metadata: request schemas contributed by
 `validate()` and inline docs from `endpoint()` on a sub-router route are
-preserved in the parent's `getRoutes()`, so `@nextrush/openapi` documents
+preserved in the parent's `compileRoutes()`, so `@nextrush/openapi` documents
 mounted routes exactly like directly registered ones. Mounting is an eager
 copy: routes registered on the sub-router **after** `mount()` are not picked
 up — finish building a sub-router before mounting it.
@@ -263,7 +263,7 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 | ------ | --------- | ----- | --------- | ----------- |
 | `createRouter` | `(options?: RouterOptions) => Router` | `3.0.0` | Stable ✅ | Create a router instance. |
 | `Router` | `class` | `3.0.0` | Stable ✅ | The router class (see methods below). |
-| `endpoint` | `(metadata) => RouteEntry` | `3.1.0` | Stable ✅ | Attach inline route metadata (consumed by `getRoutes()` / OpenAPI). |
+| `endpoint` | `(metadata) => RouteEntry` | `3.1.0` | Stable ✅ | Attach inline route metadata (consumed by `compileRoutes()` / OpenAPI). |
 | `acceptQuery` | `(mediaTypes: readonly string[], options?: AcceptQueryOptions) => Middleware` | `4.2.0` | Stable ✅ | Declare accepted `QUERY` media types (`Accept-Query` metadata/header), optionally allow empty bodiless requests via `{ allowEmptyBody: true }`, and reject mismatched `Content-Type` with `415`. |
 | `canonicalizePath` | `(rawTarget, caseSensitive, strict) => CanonicalPathResult` | `4.1.0` | Stable ✅ | The single owner of request-path normalization. Returns the folded `path` (matching, policy decisions — what `ctx.path` becomes) and the case-preserved `valuePath` (where parameter and wildcard values come from), both `query`-stripped and structurally identical. Rejects `.`/`..` segments via `rejected`. |
 | `createNode` | `(segment, type?) => TrieNode` | `3.0.0` | Advanced 🔧 | Build a trie node (tooling). |
@@ -287,7 +287,7 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 | `match` | `(method, path) => RouteMatch \| null` | Resolve a request to its handler + params (used internally by `routes()`). |
 | `routes` | `() => Middleware` | The dispatch middleware to mount on the app (`app.use(router.routes())`). |
 | `allowedMethods` | `() => Middleware` | Middleware that answers `OPTIONS` and returns `405` for a known path + unknown method (including `Accept-Query` when declared on `QUERY` routes). |
-| `getRoutes` | `() => readonly RouteDefinition[]` | Introspection registry (doc/OpenAPI generation) — never read on the request path. |
+| `compileRoutes` | `() => readonly CompiledRouteIR[]` | Compiled route IR & introspection (doc/OpenAPI/AX generation) — never read on the request path. |
 | `reset` | `() => void` | Clear all routes, middleware, and caches; makes the router reusable (tests, hot reload). |
 
 ### `@nextrush/router/ax` (Tree-Shakeable Introspection Subpath)
@@ -345,7 +345,7 @@ Per-route **executors are compiled once at registration**, not rebuilt per reque
 
 **Integration**
 - **Peer dependencies:** `@nextrush/core` (optional) — only needed when you mount via `app.route()` / `app.use()`; the `Router` itself works standalone.
-- **Works with:** `@nextrush/core` (mounting), `@nextrush/openapi` (reads `getRoutes()`), any `@nextrush/*` middleware.
+- **Works with:** `@nextrush/core` (mounting), `@nextrush/openapi` (reads `compileRoutes()`), any `@nextrush/*` middleware.
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
@@ -426,12 +426,12 @@ Yes. The matching logic uses only standard JavaScript — no `node:*` APIs — s
                  depends on          @nextrush/types  (Context / Middleware / RouteMatch contracts)
 @nextrush/router ─────────────▶
                  often used with     @nextrush/core   (mounts routers via app.route())
-                 usually used next   @nextrush/openapi (generates a spec from getRoutes())
+                 usually used next   @nextrush/openapi (generates a spec from compileRoutes())
 ```
 
 - **Depends on:** [`@nextrush/types`](../types) — the shared `Context` / `Middleware` / `RouteMatch` contracts (types only, erased at build).
 - **Often used with:** [`@nextrush/core`](../core) — the `Application` that mounts routers via `app.route()`.
-- **Usually used next:** [`@nextrush/openapi`](../middleware/openapi) — turns `getRoutes()` into an OpenAPI document · [`@nextrush/validation`](../middleware/validation) · [`@nextrush/class`](../class) (decorator-based routing).
+- **Usually used next:** [`@nextrush/openapi`](../middleware/openapi) — turns `compileRoutes()` into an OpenAPI document · [`@nextrush/validation`](../middleware/validation) · [`@nextrush/class`](../class) (decorator-based routing).
 - **Alternative:** an opt-in `@nextrush/router-radix` is explored in [RFC-015](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) for very large static route tables; the segment trie is the default.
 
 ## Architecture

@@ -17,8 +17,6 @@ import { Application, createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 import { createMockContext } from './_shared/create-mock-context';
 
-const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
-
 interface DoubleRouteSpec {
   id: number;
   method: HttpMethod;
@@ -636,7 +634,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       ]);
       const observerOnlyApp = createApp({ router: router2 });
       observerOnlyApp.setTelemetryObserver({
-        [TELEMETRY_RUN_IN_CONTEXT_KEY]: (_ctx: Context, fn: () => Promise<void>) => fn(),
+        runInContext: <T>(_token: unknown, fn: () => T) => fn(),
       } as unknown as TelemetryObserver);
       await observerOnlyApp.ready();
       const obsRes = await observerOnlyApp.fetch(new Request('http://localhost/ping'));

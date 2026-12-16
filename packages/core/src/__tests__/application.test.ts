@@ -898,7 +898,6 @@ describe('Application', () => {
         head: vi.fn().mockReturnThis(),
         all: vi.fn().mockReturnThis(),
         routes: vi.fn(() => routesMw),
-        getRoutes: vi.fn(() => []),
       });
     }
 

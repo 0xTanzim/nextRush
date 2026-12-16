@@ -891,7 +891,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
 });
 
 describe('doctor mixed mount ledgers — real-world case', () => {
-  it('flags errorHandler after a custom getRoutes mount even when a later baked mount carries the only sequence', () => {
+  it('flags errorHandler after an unbaked mount even when a later baked mount carries the only sequence', () => {
     const customChild = {
       compileRoutes: () => [],
       compileMatcher: () => segmentMatcher([]),
@@ -939,7 +939,6 @@ describe('compiled root mount and child route dedupe — real-world cases', () =
       compileRoutes: () => [],
       compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      getRoutes: () => [{ method: 'GET', path: '/x' }],
       [INSPECT_PROVIDER]: () => ({
         data: { caseSensitive: true, routes: [{ method: 'GET', path: '/x', state: 'declared' }] },
       }),

@@ -415,29 +415,20 @@ function extractDiInspection(appAny: Record<string | symbol, unknown>): DiInspec
 }
 
 export function buildApplicationModel(app: Application): ApplicationModel {
-  const intro = typeof app.introspect === 'function' ? app.introspect() : undefined;
-  const appAny = app as unknown as {
-    router?: unknown;
+  const intro = app.introspect();
+  const appRec = app as unknown as Record<string | symbol, unknown> & {
     container?: unknown;
-    isProduction?: boolean;
-    extensionNames?: ReadonlySet<string>;
-    _flags?: number;
     [INSPECT_PROVIDER]?: () => AppLedgerSnapshot;
-    [key: symbol]: unknown;
   };
 
-  const environment = (intro?.isProduction ?? appAny.isProduction) ? 'production' : 'development';
-  const ready = intro?.ready ?? (typeof appAny._flags === 'number' ? (appAny._flags & 1) !== 0 : false);
-  const extensions = intro?.extensionNames
-    ? [...intro.extensionNames]
-    : appAny.extensionNames
-      ? Array.from(appAny.extensionNames)
-      : [];
-  const router = intro?.router ?? appAny.router;
+  const environment = intro.isProduction ? 'production' : 'development';
+  const ready = intro.ready;
+  const extensions = [...intro.extensionNames];
+  const router = intro.router;
 
   const ledger: AppLedgerSnapshot =
-    typeof appAny[INSPECT_PROVIDER] === 'function'
-      ? appAny[INSPECT_PROVIDER]()
+    typeof appRec[INSPECT_PROVIDER] === 'function'
+      ? appRec[INSPECT_PROVIDER]()
       : { middleware: [], mounts: [] };
 
   const missingProviders: string[] = [];
@@ -556,7 +547,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     }
   }
 
-  const di = extractDiInspection(appAny);
+  const di = extractDiInspection(appRec);
   const bubbledTargets = new Set<string>();
   if (di !== undefined && Array.isArray(di.providers)) {
     const providers: readonly DiProviderLike[] = di.providers;
@@ -607,10 +598,10 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     }
   }
 
-  collectDoctorProviderChecks(appAny, 'Application', checks);
-  if (appAny.router !== undefined) collectDoctorProviderChecks(appAny.router, 'Router', checks);
+  collectDoctorProviderChecks(appRec, 'Application', checks);
+  if (router !== undefined) collectDoctorProviderChecks(router, 'Router', checks);
   for (const m of ledger.mounts) collectDoctorProviderChecks(m.router, `mount:${m.prefix}`, checks);
-  const container = appAny.container ?? appAny[CLASS_CONTAINER_KEY];
+  const container = appRec.container ?? appRec[CLASS_CONTAINER_KEY];
   if (container !== undefined) collectDoctorProviderChecks(container, 'Container', checks);
 
   const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment, routeSecurityEntries);

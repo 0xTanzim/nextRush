@@ -53,7 +53,7 @@ router.post('/users', async (ctx) => {
 // goes stale -- nothing fails a build, nothing warns a reviewer.
 ```
 
-NextRush's router already collects a `RouteDefinition` for every registered route -- the request/response schemas passed to `validate()`, the summary/description/tags passed to `endpoint()`. `@nextrush/openapi` reads that existing metadata instead of asking you to restate it.
+NextRush's router already collects a `CompiledRouteIR` for every registered route -- the request/response schemas passed to `validate()`, the summary/description/tags passed to `endpoint()`. `@nextrush/openapi` reads that existing metadata instead of asking you to restate it.
 
 ## When to use
 
@@ -137,9 +137,9 @@ class UsersController {
 ## Capabilities
 
 **Document generation**
-- Reads `router.getRoutes()` -- the router's own projection of every registered route's `RouteDefinition` -- and builds one OpenAPI path item per route, one operation per HTTP method
+- Reads `router.compileRoutes()` -- the router's own projection of every registered route's `CompiledRouteIR` -- and builds one OpenAPI path item per route, one operation per HTTP method
 - A route with no `validate()`/`endpoint()` metadata still appears in the spec as an untyped operation with a default `{ description: 'Response' }` -- nothing silently vanishes for lack of annotation
-- A route registered with `router.all()` / `@All()` (an "any-method" row, flagged `isAnyMethod: true` on its `RouteDefinition`) is expanded into one operation for each of `get, post, put, delete, patch, head, options` (plus `query` when the document is generated as OpenAPI `3.2.0`, for example with `openapiVersion: '3.2.0'`), rather than emitting only the single method its `RouteDefinition.method` field happens to carry
+- A route registered with `router.all()` / `@All()` (an "any-method" row, flagged `isAnyMethod: true` on its `CompiledRouteIR`) is expanded into one operation for each of `get, post, put, delete, patch, head, options` (plus `query` when the document is generated as OpenAPI `3.2.0`, for example with `openapiVersion: '3.2.0'`), rather than emitting only the single method its `CompiledRouteIR.method` field happens to carry
 - `:param` path segments become OpenAPI `{param}` segments (`/users/:id` -> `/users/{id}`), and are emitted as required `in: 'path'` parameters
 - A `validate()` query schema is decomposed into individual `in: 'query'` parameters, one per top-level object property, with `required` following the schema's own `required` array
 - A route with `endpoint({ visibility: 'internal' })` is omitted from the document entirely; so is any route whose path starts with a configured `exclude` prefix
@@ -157,7 +157,7 @@ class UsersController {
 
 ```text
 GET /openapi.json  --> middleware --> cached? --> yes: return cached document
-                                            \--> no: generateDocument(router.getRoutes()) --> cache --> return
+                                            \--> no: generateDocument(router.compileRoutes()) --> cache --> return
 
 GET /docs          --> middleware --> Swagger UI HTML page (pointed at the spec path)
 
@@ -241,7 +241,7 @@ The sealed public surface (ADR-0005).
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
 | `openapi` | `(options: OpenApiOptions) => Middleware` | 1.0.0 | Stable | Creates the middleware. Serves the spec path and docs path, lazily generating and caching the document on first request. |
-| `generateDocument` | `(routes: readonly RouteDefinition[], options: Pick<OpenApiOptions, 'info' \| 'exclude' \| 'toJsonSchema' \| 'openapiVersion'>) => Promise<OpenApiDocument>` | 1.0.0 | Stable | The pure generator. Takes a route list directly -- no router coupling, no I/O. |
+| `generateDocument` | `(routes: readonly CompiledRouteIR[], options: Pick<OpenApiOptions, 'info' \| 'exclude' \| 'toJsonSchema' \| 'openapiVersion'>) => Promise<OpenApiDocument>` | 1.0.0 | Stable | The pure generator. Takes a route list directly -- no router coupling, no I/O. |
 | `toOpenApiPath` | `(path: string) => string` | 1.0.0 | Stable | Converts a `:param` path pattern to OpenAPI's `{param}` form. |
 | `extractPathParams` | `(path: string) => string[]` | 1.0.0 | Stable | Extracts path parameter names from a `:param` pattern. |
 | `type OpenApiOptions` | `{ router, info?, path?, docs?, exclude?, enabled?, toJsonSchema?, openapiVersion? }` | 1.0.0 | Stable | Options for `openapi()`. Auto-upgrades `openapi` to `'3.2.0'` when active `QUERY` routes exist (otherwise `'3.1.0'`). |
@@ -255,7 +255,7 @@ Every default below is read directly from `src/middleware.ts` and `src/types.ts`
 
 | Option | Type | Required | Default | Security-sensitive | Description |
 | ------ | ---- | -------- | ------- | ------------------- | ----------- |
-| `router` | `Pick<Router, 'getRoutes'>` | Yes | -- | No | The router whose routes to document -- the same router passed to `registerControllers`/`app.route()`. Only `getRoutes()` is read, and only lazily on the first spec request, never per request. |
+| `router` | `Pick<Router, 'compileRoutes'>` | Yes | -- | No | The router whose routes to document -- the same router passed to `registerControllers`/`app.route()`. Only `compileRoutes()` is read, and only lazily on the first spec request, never per request. |
 | `info` | `OpenApiInfo` | No | `{ title: 'API', version: '1.0.0' }` | No | The document's `info` block. `description` is only included if provided. |
 | `path` | `string` | No | `'/openapi.json'` | No | The exact-match path serving the generated JSON document. |
 | `docs` | `string \| false` | No | `'/docs'` | No | The exact-match path serving the Swagger UI page, or `false` to disable it entirely. |
@@ -279,11 +279,11 @@ Every default below is read directly from `src/middleware.ts` and `src/types.ts`
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
 | Node.js >=22 | Yes | ESM-only |
-| Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports -- the middleware only reads `router.getRoutes()` and serializes JSON/HTML; a dynamic `import()` of an optional schema-converter package (see below) is the only runtime-conditional code path, and it degrades safely everywhere it isn't resolvable |
+| Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports -- the middleware only reads `router.compileRoutes()` and serializes JSON/HTML; a dynamic `import()` of an optional schema-converter package (see below) is the only runtime-conditional code path, and it degrades safely everywhere it isn't resolvable |
 
 **Integration**
 - **Peer dependencies:** none required. Optional, dynamically imported at generation time if present: `zod` (`z.toJSONSchema`) and `@valibot/to-json-schema` -- neither is bundled or statically imported, so their absence never breaks generation.
-- **Works with:** [`@nextrush/validation`](../validation)'s `validate()` (contributes `request` schemas) and `endpoint()` from `@nextrush/router`/`nextrush` (contributes `responses`/docs metadata) -- both write to the same `RouteDefinition` this package reads.
+- **Works with:** [`@nextrush/validation`](../validation)'s `validate()` (contributes `request` schemas) and `endpoint()` from `@nextrush/router`/`nextrush` (contributes `responses`/docs metadata) -- both write to the same `CompiledRouteIR` this package reads.
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
@@ -341,7 +341,7 @@ Both `zod` and `@valibot/to-json-schema` are loaded via a *variable* dynamic-imp
 <details>
 <summary><strong>An any-method route (`router.all()` / `@All()`) shows up with 7 (or 8) operations I didn't explicitly define</strong></summary>
 
-**Cause:** this is intended -- a `RouteDefinition` with `isAnyMethod: true` represents one handler answering every standard HTTP method, so `generateDocument()` expands it into an operation for each of `get, post, put, delete, patch, head, options` (and `query` under OpenAPI `3.2.0`) rather than emitting only the single placeholder method the row's `.method` field carries. **Fix:** nothing to fix; if you want fewer methods documented, register the route with explicit per-method calls instead of `.all()`.
+**Cause:** this is intended -- a `CompiledRouteIR` with `isAnyMethod: true` represents one handler answering every standard HTTP method, so `generateDocument()` expands it into an operation for each of `get, post, put, delete, patch, head, options` (and `query` under OpenAPI `3.2.0`) rather than emitting only the single placeholder method the row's `.method` field carries. **Fix:** nothing to fix; if you want fewer methods documented, register the route with explicit per-method calls instead of `.all()`.
 
 </details>
 
@@ -357,21 +357,21 @@ Yes -- `endpoint({ responses, summary, ... })` alone (from `@nextrush/router`/`n
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 **Does it work on Bun / Deno / Edge?**
-Yes -- the package has zero `node:` imports; it only reads `router.getRoutes()` and serializes the result. The optional `zod`/`@valibot/to-json-schema` dynamic imports work the same way everywhere `import()` is supported.
+Yes -- the package has zero `node:` imports; it only reads `router.compileRoutes()` and serializes the result. The optional `zod`/`@valibot/to-json-schema` dynamic imports work the same way everywhere `import()` is supported.
 
 ---
 
 ## Package relationships
 
 ```text
-                   depends on            @nextrush/types  (Router / RouteDefinition / StandardSchemaV1 contracts, types only)
+                   depends on            @nextrush/types  (Router / CompiledRouteIR / StandardSchemaV1 contracts, types only)
 @nextrush/openapi -------------------->
-                   reads metadata from   @nextrush/router  (RouteDefinition, via router.getRoutes())
+                   reads metadata from   @nextrush/router  (CompiledRouteIR, via router.compileRoutes())
                    often used with       @nextrush/validation  (validate() contributes the request schemas this package reads)
 ```
 
-- **Depends on:** [`@nextrush/types`](../../types) -- `Router`/`RouteDefinition`/`StandardSchemaV1` contracts, types only, erased at build.
-- **Reads metadata from:** [`@nextrush/router`](../../router) -- `router.getRoutes()` is this package's only I/O with the rest of the framework; `endpoint()` (re-exported from `nextrush`) also lives in `@nextrush/router`.
+- **Depends on:** [`@nextrush/types`](../../types) -- `Router`/`CompiledRouteIR`/`StandardSchemaV1` contracts, types only, erased at build.
+- **Reads metadata from:** [`@nextrush/router`](../../router) -- `router.compileRoutes()` is this package's only I/O with the rest of the framework; `endpoint()` (re-exported from `nextrush`) also lives in `@nextrush/router`.
 - **Often used with:** [`@nextrush/validation`](../validation) -- `validate()` is what actually populates the `request`/`responses` schemas this package renders.
 - **Alternative:** none within NextRush for OpenAPI generation.
 

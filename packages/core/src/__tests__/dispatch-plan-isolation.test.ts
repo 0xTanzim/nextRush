@@ -207,7 +207,6 @@ function createDispatchRouterDouble(
         ctx.status = 405;
       }
     },
-    getRoutes: () => [],
     clear: () => {},
     compileRoutes: () => routes,
     compileMatcher: (compiledRoutes?: readonly CompiledRouteIR[]) =>

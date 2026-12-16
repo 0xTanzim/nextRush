@@ -100,7 +100,6 @@ function createTraversalTestRouter(): Router {
       throw new Error('not needed');
     },
     routes: () => noopMw,
-    getRoutes: () => [],
     match: () => null,
     compileRoutes: () => routes,
     compileMatcher: (compiled = routes): CompiledMatcher => ({

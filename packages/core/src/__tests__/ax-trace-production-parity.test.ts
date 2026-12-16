@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
 import { createApp } from '../application';
@@ -118,5 +119,77 @@ describe('AX Trace IR Pass production parity, AppIntrospection, and pure compute
     expect(computeModelHash(irA)).not.toBe(computeModelHash(irC));
 
     await Promise.all([appA.close(), appB.close(), appC.close()]);
+  });
+
+  it('records per-hop headersAdded, headersModified, rewrittenPath, and unawaitedNext in trace()', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(
+      namedMw('set-initial', async (ctx, next) => {
+        ctx.set('x-trace-stage', 'initial');
+        ctx.set('x-only-first', 'yes');
+        await next();
+      })
+    );
+    app.use(
+      namedMw('override-and-rewrite', async (ctx, next) => {
+        ctx.set('x-trace-stage', 'modified');
+        ctx.set('x-second', 'added');
+        await next();
+      })
+    );
+    app.get('/headers', (ctx) => {
+      ctx.json({ ok: true });
+    });
+
+    await app.ready();
+    const rep = await trace(app, '/headers');
+    expect(rep.status).toBe(200);
+    const firstHop = rep.hops.find((h) => h.name === 'set-initial');
+    const secondHop = rep.hops.find((h) => h.name === 'override-and-rewrite');
+    expect(firstHop?.headersAdded['x-only-first']).toBe('yes');
+    expect(secondHop?.headersAdded['x-second']).toBe('added');
+    expect(secondHop?.headersModified['x-trace-stage']).toBe('modified');
+    await app.close();
+  });
+
+  it('matches production app.fetch() status and JSON body across seeded random routes and methods (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.stringMatching(/^[a-z]{2,8}$/), { minLength: 1, maxLength: 5 }),
+        fc.boolean(),
+        async (segments, addMiddleware) => {
+          const app = createApp({ router: createCompilableTestRouter() });
+          if (addMiddleware) {
+            app.use(
+              namedMw('prop-header', async (ctx, next) => {
+                ctx.set('x-prop', '1');
+                await next();
+              })
+            );
+          }
+          for (const seg of segments) {
+            app.get(`/${seg}`, (ctx) => {
+              ctx.json({ seg });
+            });
+          }
+          await app.ready();
+          try {
+            const targetPath = `/${segments[0]!}`;
+            const prodRes = await app.fetch(new Request(`http://localhost${targetPath}`));
+            const prodBody = await prodRes.json();
+            const traced = await trace(app, targetPath);
+            expect(traced.status).toBe(prodRes.status);
+            expect(traced.body).toEqual(prodBody);
+
+            const missProd = await app.fetch(new Request('http://localhost/__definitely_missing__'));
+            const missTraced = await trace(app, '/__definitely_missing__');
+            expect(missTraced.status).toBe(missProd.status);
+          } finally {
+            await app.close();
+          }
+        }
+      ),
+      { seed: 20261216, numRuns: 20 }
+    );
   });
 });

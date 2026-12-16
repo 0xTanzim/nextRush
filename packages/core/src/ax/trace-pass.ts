@@ -26,6 +26,64 @@ function nowMs(): number {
     : Date.now();
 }
 
+function snapshotResponseHeaders(ctx: Context): Record<string, string> {
+  const out: Record<string, string> = {};
+  const rawRes = (ctx as unknown as { res?: { getHeaders?: () => Record<string, unknown> } }).res;
+  if (rawRes !== undefined && typeof rawRes.getHeaders === 'function') {
+    for (const [k, v] of Object.entries(rawRes.getHeaders())) {
+      if (v !== undefined) {
+        out[k.toLowerCase()] = Array.isArray(v)
+          ? v.map((item) => (typeof item === 'string' || typeof item === 'number' ? String(item) : '')).join(', ')
+          : typeof v === 'string' || typeof v === 'number'
+            ? String(v)
+            : '';
+      }
+    }
+    return out;
+  }
+  const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
+  if (Array.isArray(cold)) {
+    const rec = cold[5] as { extraHeaders?: () => readonly (readonly [string, string | readonly string[]])[] } | undefined;
+    if (rec !== undefined && typeof rec.extraHeaders === 'function') {
+      for (const [k, v] of rec.extraHeaders()) {
+        out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
+      }
+      return out;
+    }
+    const fastHeaders = cold[13];
+    if (fastHeaders instanceof Headers) {
+      fastHeaders.forEach((v, k) => {
+        out[k.toLowerCase()] = v;
+      });
+      return out;
+    }
+  }
+  const webHeaders = (ctx as unknown as { _responseHeaders?: Headers })._responseHeaders;
+  if (webHeaders instanceof Headers) {
+    webHeaders.forEach((v, k) => {
+      out[k.toLowerCase()] = v;
+    });
+  }
+  return out;
+}
+
+function diffResponseHeaders(
+  before: Readonly<Record<string, string>>,
+  after: Readonly<Record<string, string>>
+): { headersAdded: Record<string, string>; headersModified: Record<string, string> } {
+  const headersAdded: Record<string, string> = {};
+  const headersModified: Record<string, string> = {};
+  for (const [k, v] of Object.entries(after)) {
+    const prev = before[k];
+    if (prev === undefined) {
+      headersAdded[k] = v;
+    } else if (prev !== v) {
+      headersModified[k] = v;
+    }
+  }
+  return { headersAdded, headersModified };
+}
+
 function resolveStageLabel(
   stage: StageIR,
   route?: CompiledRouteIR
@@ -101,6 +159,7 @@ export function createAxTracePass(sink: TraceHopSink): IrPass {
       const enteredPath = ctx.path;
       const statusBefore = ctx.status;
       const respondedBefore = ctx.responded;
+      const headersBefore = snapshotResponseHeaders(ctx);
       let calledNext = false;
       let nextSettled = false;
 
@@ -121,6 +180,10 @@ export function createAxTracePass(sink: TraceHopSink): IrPass {
 
       const finish = (err?: unknown): void => {
         const respondedAfter = ctx.responded;
+        const { headersAdded, headersModified } = diffResponseHeaders(
+          headersBefore,
+          snapshotResponseHeaders(ctx)
+        );
         const hop: TraceHop = {
           index,
           name: label.name,
@@ -134,8 +197,8 @@ export function createAxTracePass(sink: TraceHopSink): IrPass {
           threw: err !== undefined,
           statusBefore,
           statusAfter: ctx.status,
-          headersAdded: {},
-          headersModified: {},
+          headersAdded,
+          headersModified,
           ...(label.origin !== undefined ? { origin: label.origin } : {}),
           ...(calledNext && !nextSettled ? { unawaitedNext: true } : {}),
         };

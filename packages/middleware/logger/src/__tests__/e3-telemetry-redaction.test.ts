@@ -165,7 +165,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     expect(completion.error?.message).toBe('Non-Error value thrown (not convertible to string)');
   });
 
-  it('forwards logs to optional nr.telemetryObserver emitLog hook without crashing on hook error', async () => {
+  it('forwards logs to optional TelemetryObserver emitLog hook without crashing on hook error', async () => {
     const emitLog = vi.fn(() => {
       throw new Error('sink failure');
     });
