@@ -10,7 +10,7 @@ import { ChevronDown, GitFork, Menu, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 function subscribeNoop() {
   return () => {};
@@ -115,7 +115,31 @@ function MobileNavMenu({ pathname, version }: { pathname: string; version: strin
 
 export function SiteHeader({ version }: { version: string }) {
   const pathname = usePathname();
-  const { setOpenSearch } = useSearchContext();
+  const { open: searchOpen, setOpenSearch } = useSearchContext();
+  const [askOpen, setAskOpen] = useState(false);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const askOpenRef = useRef(askOpen);
+
+  useEffect(() => {
+    askOpenRef.current = askOpen;
+  }, [askOpen]);
+  const prevSearchOpen = useRef(searchOpen);
+
+  useEffect(() => {
+    const wasOpen = prevSearchOpen.current;
+    prevSearchOpen.current = searchOpen;
+    if (!wasOpen || searchOpen) return;
+    for (const delay of [0, 100, 300, 600, 1000]) {
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (askOpenRef.current) return;
+        const inClosingDialog = active instanceof HTMLElement && !!active.closest('[role="dialog"]');
+        if (active === document.body || inClosingDialog || (active instanceof HTMLElement && !active.isConnected)) {
+          searchButtonRef.current?.focus();
+        }
+      }, delay);
+    }
+  }, [searchOpen]);
   const isDocsRoute = pathname.startsWith('/docs');
 
   return (
@@ -190,8 +214,12 @@ export function SiteHeader({ version }: { version: string }) {
 
       <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-1.5">
         <button
+          ref={searchButtonRef}
           type="button"
-          onClick={() => setOpenSearch(true)}
+          onClick={() => {
+            setAskOpen(false);
+            setOpenSearch(true);
+          }}
           aria-label="Search"
           className={cn(
             'inline-flex h-9 items-center gap-1.5 rounded-lg border border-fd-border bg-fd-card',
@@ -218,13 +246,13 @@ export function SiteHeader({ version }: { version: string }) {
         </Link>
 
         <ThemeToggle />
-        <AskAiTrigger />
+        <AskAiTrigger open={askOpen} onOpenChange={setAskOpen} />
 
-        <span className="hidden h-9 shrink-0 items-center rounded-lg border border-fd-border px-2 font-mono text-xs font-medium text-fd-muted-foreground xl:inline-flex">
+        <span className="hidden h-9 shrink-0 items-center rounded-lg border border-fd-border px-2 font-mono text-xs font-medium text-fd-muted-foreground min-[1440px]:inline-flex">
           v{version}
         </span>
 
-        <MobileNavMenu pathname={pathname} version={version} />
+        {!isDocsRoute ? <MobileNavMenu pathname={pathname} version={version} /> : null}
       </div>
     </header>
   );

@@ -154,7 +154,7 @@ The `harden-security-boundaries` change closed eleven security findings across t
 proxy trust, CSRF, cookies, and response/CORS boundaries. Six of its fixes are breaking API
 changes — each is verified against the current source in `packages/*/src`, not inferred:
 
-### `ctx.path` is now the canonical, case-folded path; `ctx.originalPath` is new
+### `ctx.path` is canonical; `ctx.originalPath` is new
 
 `ctx.path` previously published the raw request target. It now publishes the router's
 canonical path (case-folded, slash-collapsed, dot-segments rejected before your middleware
@@ -177,7 +177,7 @@ available separately as `ctx.originalPath`.
 A request whose target contains a dot segment (`/api/../admin`) now receives `400` before any
 middleware runs, rather than being resolved and dispatched.
 
-### `proxy: true` no longer exists — `proxy` is `false | number | string[]`
+### `proxy` can no longer be `true`
 
 `createApp({ proxy: true })` trusted every `X-Forwarded-For` entry unconditionally — the SEC-01
 finding that let a client forge its own IP address for rate-limit and allow/deny-list purposes.
@@ -214,7 +214,7 @@ it ships and is intended to be temporary, not a permanent option.
 Remove `acceptLegacySignatures` once every previously-issued signed cookie has expired or been
 reissued.
 
-### `csrf()` now requires an explicit session-binding decision and an origin allowlist
+### `csrf()` requires session binding + origin allowlist
 
 Two omissions that previously fell back to a weaker default now throw at construction instead:
 
@@ -241,7 +241,7 @@ The default token extractor also no longer reads `?_csrf=` from the query string
 longer reach access logs or `Referer` headers by default); supply a custom
 `getTokenFromRequest` if you relied on the query-string fallback.
 
-### CORS no longer echoes `Access-Control-Request-Headers` — it intersects a fixed allowlist
+### CORS intersects a fixed allowlist
 
 A preflight requesting any header previously received that exact header back in
 `Access-Control-Allow-Headers` (SEC-10) — an attacker-controlled request header choosing what

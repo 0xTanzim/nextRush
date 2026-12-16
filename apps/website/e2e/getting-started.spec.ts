@@ -10,10 +10,17 @@ test.describe('Docs site smoke', () => {
 });
 
 test.describe('Getting started — layout and UX', () => {
-  test('introduction: hero, comparison grid, and steps', async ({ page }) => {
+  test('introduction: hero, comparison pointer, and steps', async ({ page }) => {
     await page.goto('/docs/getting-started');
     await expect(page.getByRole('heading', { level: 1, name: 'Introduction' })).toBeVisible();
     await expect(page.getByText('Start here')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Core mental model' })).toBeVisible();
+    await expect(page.locator('#nd-page').getByRole('link', { name: 'How NextRush compares' })).toBeVisible();
+  });
+
+  test('comparison page: framework trade-off sections', async ({ page }) => {
+    await page.goto('/docs/getting-started/comparison');
+    await expect(page.getByRole('heading', { level: 1, name: 'How NextRush compares' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Where other frameworks trade off' })).toBeVisible();
     await expect(page.getByText('Express', { exact: true })).toBeVisible();
   });

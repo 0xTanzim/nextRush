@@ -4,45 +4,92 @@ description: Follow one request through NextRush — adapter, context, the middl
 keywords: [concepts, lifecycle, nextrush, request, runtime, streaming]
 ---
 
+<DocHero eyebrow="Bytes in, bytes out">
+
 A request arrives as bytes on a socket and leaves as bytes on a socket. Everything your application does happens in the space between those two moments. When that space is a mystery — why is `ctx.body` empty, why did auth not run, why does a header set after `ctx.next()` behave differently — every bug turns into a hunt through unfamiliar territory. Learn the path once and you always know where to look.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** the ordered stages a request passes through, from the adapter to your handler and back
-- **Recognize** that the router is itself a middleware, not a separate phase bolted onto the pipeline
-- **Explain** why work registered after the router never runs, and why a body parser must run before the handler
-- **Choose** which stage a concern belongs in — middleware, handler, or the error boundary
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** the ordered stages a request passes through, from the adapter to your handler and back</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** that the router is itself a middleware, not a separate phase bolted onto the pipeline</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Explain** why work registered after the router never runs, and why a body parser must run before the handler</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** which stage a concern belongs in — middleware, handler, or the error boundary</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
 The tempting mental model is that a request "hits my handler." That picture is missing most of the story:
 
-```text
-Reality, when the simple picture breaks down:
+<div className="not-prose my-5 rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-4 py-4">
+  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Reality, when the simple picture breaks down</p>
+  <p className="mt-3 text-left font-mono text-sm text-[var(--text-primary)]"> request → <span className="inline-flex rounded-md bg-[color-mix(in_srgb,var(--status-danger)_14%,transparent)] px-2 py-0.5 font-bold text-[var(--status-danger-text)]">???</span> → handler → <span className="inline-flex rounded-md bg-[color-mix(in_srgb,var(--status-danger)_14%,transparent)] px-2 py-0.5 font-bold text-[var(--status-danger-text)]">???</span> → response</p>
+  <p className="mt-3 text-sm text-[var(--text-secondary)]">└─ where did `ctx.body` get parsed? did auth run? in what order?</p>
+  <p className="text-sm text-[var(--text-secondary)]">└─ who set `Content-Length`? who serialized my object?</p>
+</div>
 
-  request → ??? → handler → ??? → response
-             │                │
-             │                └─ who set Content-Length? who serialized my object?
-             └─ where did ctx.body get parsed? did auth run? in what order?
-```
+<Callout type="warn">
 
 Everything in those `???` gaps — parsing, authentication, logging, route matching, response serialization — happens around your handler, and it is invisible if you only think in terms of the handler. So when the body is empty, or a guard never fired, or two responses collided, you have no map that tells you which stage to inspect. Guessing scales badly: the more middleware and routes you add, the more places a problem could be hiding.
 
+</Callout>
+
 ## Why this matters
+
+<Callout type="info">
 
 This path runs on every single request your server ever handles — it is the hottest code in your application. A concern placed in the wrong stage doesn't merely read awkwardly; it can silently fail. Auth registered after the router protects nothing. A response method called after the pipeline already responded throws. Because the cost of a misplaced stage is a security hole or a production error rather than a compile error, holding an accurate model of the lifecycle is what keeps those mistakes from ever reaching a review.
 
+</Callout>
+
 ## The solution
 
-NextRush runs every request through **one composed pipeline of async middleware**, and the router is the last middleware in it. There is no separate lifecycle-hook system, no per-plugin phase collection — a single onion of middleware wraps your handler, and an error boundary wraps the whole onion. The adapter builds a [Context](/docs/concepts/context) at the front, the composed pipeline runs, and the adapter serializes the response at the back. That is the entire journey.
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">One composed pipeline</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">NextRush runs every request through **one composed pipeline of async middleware**, and the router is the last middleware in it.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Error boundary wraps the whole onion</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">There is no separate lifecycle-hook system, no per-plugin phase collection — a single onion of middleware wraps your handler, and an error boundary wraps the whole onion.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">The entire journey</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">The adapter builds a [Context](/docs/concepts/context) at the front, the composed pipeline runs, and the adapter serializes the response at the back. That is the entire journey.</p>
+  </div>
+</div>
 
 ## Core idea
 
-Think of the lifecycle as **one request travelling inward through a stack of layers to reach your handler, then travelling back out through the same layers in reverse**. The adapter is the doorway on both sides: it translates the platform's native request into `ctx` on the way in, and `ctx` back into a native response on the way out. Between those doorways sits the [middleware onion](/docs/concepts/middleware) — and the [router](/docs/concepts/routing) is its innermost layer, the one that finally chooses and runs your handler.
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">Think of the lifecycle as **one request travelling inward through a stack of layers to reach your handler, then travelling back out through the same layers in reverse**.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">The adapter is the doorway on both sides: it translates the platform's native request into `ctx` on the way in, and `ctx` back into a native response on the way out. Between those doorways sits the [middleware onion](/docs/concepts/middleware) — and the [router](/docs/concepts/routing) is its innermost layer, the one that finally chooses and runs your handler.</p>
+</div>
 
 ## Mental model
 
-<Mermaid chart="
+<RequestJourneyExplorer label="Walk one request" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: adapter builds ctx, middleware onion runs before code in registration order, router matches as innermost middleware, handler responds, adapter writes the response back." chart="
 sequenceDiagram
     actor Client
     participant Adapter
@@ -72,9 +119,11 @@ sequenceDiagram
     ctx-->>Adapter: status + headers + body
     Adapter-->>Client: HTTP response (bytes)
     deactivate ctx
-" />
+"/>
 
-Don't count the arrows — notice the stacked activation bars. The middleware layer stays alive across the entire request because it is the outermost thing running, the router lives inside it, and the handler is deepest. The router isn't a stage after the middleware; it *is* the innermost middleware, which is why anything registered after it never gets a turn.
+<Callout type="info">
+  Don't count the arrows — notice the stacked activation bars. The middleware layer stays alive across the entire request because it is the outermost thing running, the router lives inside it, and the handler is deepest. The router isn't a stage after the middleware; it *is* the innermost middleware, which is why anything registered after it never gets a turn.
+</Callout>
 
 ## Quick example
 
@@ -126,15 +175,32 @@ listen(app, 8080);
 // GET /hello logs:  → GET /hello   then   ← 200
 ```
 
-**Observation** — the `→` line runs before the handler and the `←` line runs after, from the *same* function. Nothing about the handler had to change for the middleware to bracket it.
+<Callout type="info">
+  **Observation** — the `→` line runs before the handler and the `←` line runs after, from the *same* function. Nothing about the handler had to change for the middleware to bracket it.
+</Callout>
 
 **Explanation** — five things happen in order, and each maps to a participant in the diagram:
 
-1. **The adapter builds the context.** The platform hands the adapter a native request; the adapter constructs one `ctx`, parsing method, path, query, headers, and client IP up front. How that construction differs per runtime is the [adapter's job](/docs/architecture/adapters) — your code sees the same `ctx` everywhere.
-2. **The composed pipeline runs.** `createApp` folds every registered middleware into a single function with `compose()`. Each layer runs its "before" code, calls `ctx.next()`, and — after everything downstream settles — runs its "after" code. That inversion is the [onion model](/docs/concepts/middleware).
-3. **The router matches, as the innermost middleware.** When you register routes with `app.get()` / `app.post()`, the app-owned router is mounted *last*, so it sees a fully assembled `ctx`. On a match it sets `ctx.params` and runs your handler; on a miss it sets `ctx.status = 404` and calls `next()`. The matching strategy — static lookup then segment-trie traversal — lives in the [routing concept](/docs/concepts/routing).
-4. **The handler produces the response.** It reads `ctx.params` / `ctx.body` and sends through `ctx.json()`, `ctx.send()`, or `ctx.html()`. The full `ctx` surface is the [Context concept](/docs/concepts/context) — a lifecycle page teaches *when* each part is ready, not every member.
-5. **The adapter writes the response.** After the onion unwinds, the adapter serializes `ctx` back into a native response. If nothing in the pipeline responded, it sends a fallback: `{ "error": "Not Found" }` for a 404, otherwise an empty body with the current `ctx.status`.
+<GuideAccordion icon="terminal" iconColor="blue" title="1 · The adapter builds the context" defaultOpen>
+  The platform hands the adapter a native request; the adapter constructs one `ctx`, parsing method, path, query, headers, and client IP up front. How that construction differs per runtime is the [adapter's job](/docs/architecture/adapters) — your code sees the same `ctx` everywhere.
+</GuideAccordion>
+
+<GuideAccordion icon="list" iconColor="purple" title="2 · The composed pipeline runs">
+  `createApp` folds every registered middleware into a single function with `compose()`. Each layer runs its "before" code, calls `ctx.next()`, and — after everything downstream settles — runs its "after" code. That inversion is the [onion model](/docs/concepts/middleware).
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="amber" title="3 · The router matches, as the innermost middleware">
+  When you register routes with `app.get()` / `app.post()`, the app-owned router is mounted *last*, so it sees a fully assembled `ctx`. On a match it sets `ctx.params` and runs your handler; on a miss it sets `ctx.status = 404` and calls `next()`. The matching strategy — static lookup then segment-trie traversal — lives in the [routing concept](/docs/concepts/routing).
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="green" title="4 · The handler produces the response">
+  It reads `ctx.params` / `ctx.body` and sends through `ctx.json()`, `ctx.send()`, or `ctx.html()`. The full `ctx` surface is the [Context concept](/docs/concepts/context) — a lifecycle page teaches *when* each part is ready, not every member.
+</GuideAccordion>
+
+<GuideAccordion icon="refresh-cw" iconColor="blue" title="5 · The adapter writes the response">
+  After the onion unwinds, the adapter serializes `ctx` back into a native response. If nothing in the pipeline responded, it sends a fallback: `{ "error": "Not Found" }` for a 404, otherwise an empty body with the current `ctx.status`.
+</GuideAccordion>
+
 
 Any error thrown at any stage skips the rest and lands in one place — the boundary `callback()` wraps around the whole pipeline:
 
@@ -159,24 +225,75 @@ There is a single error path: your custom handler if you set one, otherwise the 
 
 Knowing the stages is mostly useful for putting a concern in the right one — and for narrowing down where a bug lives:
 
-- **Empty `ctx.body`?** The body is parsed by a body-parser middleware, which must run *before* the handler. No parser registered means `ctx.body` is `undefined` when the handler reads it.
-- **A guard that never fires?** A security layer only guards what runs inside it. Registered after the router, it sits outside the handler entirely.
-- **A header that "won't set"?** Setting a header after the response has already been sent is too late — check whether an earlier stage responded first.
-- **A generic 500 in production?** The error boundary caught a throw and returned a safe response. Look at the stage that threw, not the response.
+<GuideAccordion icon="list" iconColor="amber" title="Empty ctx.body?" defaultOpen>
+  The body is parsed by a body-parser middleware, which must run *before* the handler. No parser registered means `ctx.body` is `undefined` when the handler reads it.
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="A guard that never fires?">
+  A security layer only guards what runs inside it. Registered after the router, it sits outside the handler entirely.
+</GuideAccordion>
+
+<GuideAccordion icon="alert-triangle" iconColor="purple" title="A header that won't set?">
+  Setting a header after the response has already been sent is too late — check whether an earlier stage responded first.
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="green" title="A generic 500 in production?">
+  The error boundary caught a throw and returned a safe response. Look at the stage that threw, not the response.
+</GuideAccordion>
+
 
 ## Performance
 
-- **Complexity** — context creation is O(1) (one allocation plus URL parsing); the pipeline is O(n) in the number of middleware it passes through; static route matches are O(1) and dynamic ones O(k) in the number of path segments. Route count does not enter the cost.
-- **Memory** — one `ctx` is allocated per request and passed by reference through every layer; it is never deep-cloned. The composed pipeline function is built once at startup and shared across all requests.
-- **Scaling** — the per-request cost grows with the *length* of the middleware chain, so keep hot-path layers lean and capture configuration at startup rather than per request. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before optimizing.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="w-full min-w-0">context creation is O(1) (one allocation plus URL parsing); the pipeline is O(n) in the number of middleware it passes through; static route matches are O(1) and dynamic ones O(k) in the number of path segments. Route count does not enter the cost.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="w-full min-w-0">one `ctx` is allocated per request and passed by reference through every layer; it is never deep-cloned. The composed pipeline function is built once at startup and shared across all requests.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="w-full min-w-0">the per-request cost grows with the *length* of the middleware chain, so keep hot-path layers lean and capture configuration at startup rather than per request. Measure with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before optimizing.</span>
+</p>
+</div>
+
 
 ## Security
 
 The lifecycle's ordering is a security boundary, and its edges are where untrusted data enters and where internal detail can leak out.
 
-- **Middleware order.** *Threat:* authentication, CORS, or rate-limiting registered after the router never runs before a handler. *Why:* the router is the innermost middleware, so anything after it is outside the layers that reach your code. *Safe default:* register security middleware before your routes and the app-owned router. *Avoid:* adding a guard after the route it is meant to protect.
-- **Untrusted input at construction.** *Threat:* `ctx.body`, `ctx.query`, `ctx.params`, and `ctx.headers` arrive attacker-controlled. *Why:* the adapter transports request data into `ctx` but never validates it. *Safe default:* validate type, range, length, and format before use. *Avoid:* passing raw request data into a query, file path, or redirect.
-- **Error leakage at the boundary.** *Threat:* a custom error handler echoes `err.message` or `err.stack` to the client. *Why:* raw error objects expose internal paths and structure. *Safe default:* the built-in handler returns a generic message in production; keep that behavior in any custom handler. *Avoid:* returning internal error detail from the error stage in production.
+<GuideAccordion icon="shield" iconColor="red" title="Middleware order" defaultOpen>
+  <p><strong>Threat:</strong> authentication, CORS, or rate-limiting registered after the router never runs before a handler.</p>
+
+  <p><strong>Why:</strong> the router is the innermost middleware, so anything after it is outside the layers that reach your code.</p>
+
+  <p><strong>Safe default:</strong> register security middleware before your routes and the app-owned router.</p>
+
+  <p><strong>Avoid:</strong> adding a guard after the route it is meant to protect.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Untrusted input at construction">
+  <p><strong>Threat:</strong> `ctx.body`, `ctx.query`, `ctx.params`, and `ctx.headers` arrive attacker-controlled.</p>
+
+  <p><strong>Why:</strong> the adapter transports request data into `ctx` but never validates it.</p>
+
+  <p><strong>Safe default:</strong> validate type, range, length, and format before use.</p>
+
+  <p><strong>Avoid:</strong> passing raw request data into a query, file path, or redirect.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Error leakage at the boundary">
+  <p><strong>Threat:</strong> a custom error handler echoes `err.message` or `err.stack` to the client.</p>
+
+  <p><strong>Why:</strong> raw error objects expose internal paths and structure.</p>
+
+  <p><strong>Safe default:</strong> the built-in handler returns a generic message in production; keep that behavior in any custom handler.</p>
+
+  <p><strong>Avoid:</strong> returning internal error detail from the error stage in production.</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
 In production the built-in error handler returns a generic response on purpose, so internal paths and stack traces never reach the client. If you replace it with a custom error handler, preserve that — do not send `err.message` or `err.stack` to clients.
@@ -186,38 +303,154 @@ In production the built-in error handler returns a generic response on purpose, 
 
 **Why one pipeline with the router as its last layer** — it optimizes for a single model to learn: everything that touches a request is middleware, and one error boundary wraps them all.
 
-- **Benefits** — one mental model instead of a catalogue of lifecycle hooks; a single place to catch every error; predictable, order-driven behavior; the same journey on every runtime because only the adapter edges differ.
-- **Costs** — registration order becomes load-bearing, since "the router runs last" means a concern placed after it is dead code; the inward-then-outward onion takes a moment to internalize.
-- **Alternatives** — a framework with named per-phase hooks (before-route, after-handler, and so on) makes each phase explicit but multiplies the concepts you must learn and the places behavior can hide.
-- **Why NextRush chose this** — fewer moving parts. Composing one middleware stack and mounting the router within it means there is exactly one ordering rule to understand, and it composes cleanly across Node, Bun, Deno, and edge runtimes.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>One mental model instead of a catalogue of lifecycle hooks.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A single place to catch every error.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Predictable, order-driven behavior.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The same journey on every runtime because only the adapter edges differ.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>Registration order becomes load-bearing, since "the router runs last" means a concern placed after it is dead code.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span>The inward-then-outward onion takes a moment to internalize.</span>
+    </li>
+  </ul>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">A framework with named per-phase hooks (before-route, after-handler, and so on) makes each phase explicit but multiplies the concepts you must learn and the places behavior can hide.</p>
+</div>
+<div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+  <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Fewer moving parts. Composing one middleware stack and mounting the router within it means there is exactly one ordering rule to understand, and it composes cleanly across Node, Bun, Deno, and edge runtimes.</p>
+</div>
+</div>
+
 
 ## Decision guide
 
-**Put a concern in middleware when:**
-- ✓ It spans many routes — auth, logging, timing, CORS, body parsing
-- ✓ It needs to act both before the handler and after the response is produced
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Put a concern in middleware when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>It spans many routes — auth, logging, timing, CORS, body parsing</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>It needs to act both before the handler and after the response is produced</span>
+      </li>
+  </ul>
+</div>
 
-**Put it in the handler when:**
-- ✓ It is specific to one route and produces that route's response
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Put it in the handler when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>It is specific to one route and produces that route's response</span>
+      </li>
+  </ul>
+</div>
 
-**Put it in the error boundary when:**
-- ✓ It shapes how failures become responses across the whole app — set it once with `setErrorHandler`, don't repeat error formatting in every handler
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Put it in the error boundary when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>It shapes how failures become responses across the whole app — set it once with `setErrorHandler`, don't repeat error formatting in every handler</span>
+      </li>
+  </ul>
+</div>
+
 
 ## Common mistakes
 
-- **Registering auth or a guard after the routes.** *Why it happens:* middleware is added in the order features are built, not the order they must run. *Correct approach:* register outer concerns before your routes so they wrap the handler. *If ignored:* the guard sits outside the router and never runs for the routes it was meant to protect — a silent security hole.
-- **Reading `ctx.body` with no body parser.** *Why it happens:* `ctx.body` looks like it is always populated. *Correct approach:* add a body-parser middleware before the handler. *If ignored:* `ctx.body` is `undefined` and the handler treats a real payload as empty.
-- **Forgetting `await` on `ctx.next()`.** *Why it happens:* `next()` returns a promise that is quick to overlook. *Correct approach:* always `await ctx.next()` when code must run after downstream finishes. *If ignored:* the "after" half runs before the response is ready, and the request can settle out from under you.
-- **Sending two responses.** *Why it happens:* two stages each call a send method on the same `ctx`. *Correct approach:* respond exactly once per request. *If ignored:* the second call errors or is discarded depending on where it runs.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Registering auth or a guard after the routes"
+    symptom="The guard sits outside the router and never runs for the routes it was meant to protect — a silent security hole."
+    cause="Middleware is added in the order features are built, not the order they must run."
+    fix="Register outer concerns before your routes so they wrap the handler."
+  />
+  <Mistake
+    severity="warn"
+    title="Reading ctx.body with no body parser"
+    symptom="ctx.body is undefined and the handler treats a real payload as empty."
+    cause="ctx.body looks like it is always populated."
+    fix="Add a body-parser middleware before the handler."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting await on ctx.next()"
+    symptom="The after half runs before the response is ready, and the request can settle out from under you."
+    cause="next() returns a promise that is quick to overlook."
+    fix="Always await ctx.next() when code must run after downstream finishes."
+  />
+  <Mistake
+    severity="warn"
+    title="Sending two responses"
+    symptom="The second call errors or is discarded depending on where it runs."
+    cause="Two stages each call a send method on the same ctx."
+    fix="Respond exactly once per request."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- Every request follows one path: adapter builds `ctx` → middleware onion runs → router matches → handler responds → adapter writes the response.
-- The router is the innermost middleware, mounted last — anything registered after it never runs.
-- Middleware brackets the handler: "before" code runs in registration order, "after" code runs in reverse.
-- `ctx.body` is populated by a body-parser middleware that must run before the handler; it is `undefined` otherwise.
-- Errors thrown at any stage land in a single boundary, which returns a safe, generic response in production.
-- Where a concern belongs — middleware, handler, or error boundary — follows directly from where it needs to run in this path.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Every request follows one path: adapter builds `ctx` → middleware onion runs → router matches → handler responds → adapter writes the response.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The router is the innermost middleware, mounted last — anything registered after it never runs.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Middleware brackets the handler: "before" code runs in registration order, "after" code runs in reverse.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`ctx.body` is populated by a body-parser middleware that must run before the handler; it is `undefined` otherwise.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Errors thrown at any stage land in a single boundary, which returns a safe, generic response in production.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Where a concern belongs — middleware, handler, or error boundary — follows directly from where it needs to run in this path.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

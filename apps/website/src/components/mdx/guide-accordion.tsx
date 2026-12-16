@@ -3,13 +3,22 @@
 import {
   AlertTriangle,
   BookOpen,
+  Camera,
   ChevronDown,
   FolderTree,
+  Gauge,
+  GitBranch,
+  Globe2,
+  List,
+  ListChecks,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
+  Terminal,
+  Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 type IconColor = 'blue' | 'purple' | 'amber' | 'red' | 'green';
 
@@ -19,7 +28,16 @@ type IconName =
   | 'folder-tree'
   | 'alert-triangle'
   | 'refresh-cw'
-  | 'sparkles';
+  | 'sparkles'
+  | 'shield'
+  | 'globe'
+  | 'gauge'
+  | 'list-checks'
+  | 'terminal'
+  | 'list'
+  | 'zap'
+  | 'camera'
+  | 'branch';
 
 const ICONS: Record<
   IconName,
@@ -31,6 +49,15 @@ const ICONS: Record<
   'alert-triangle': AlertTriangle,
   'refresh-cw': RefreshCw,
   sparkles: Sparkles,
+  shield: ShieldCheck,
+  globe: Globe2,
+  gauge: Gauge,
+  'list-checks': ListChecks,
+  terminal: Terminal,
+  list: List,
+  zap: Zap,
+  camera: Camera,
+  branch: GitBranch,
 };
 
 const ICON_BADGE: Record<IconColor, { bg: string; fg: string }> = {
@@ -84,7 +111,7 @@ export function GuideAccordion({
 }: GuideAccordionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const [height, setHeight] = useState<number | 'auto'>(defaultOpen ? 'auto' : 0);
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const isInitial = useRef(true);
 
   useEffect(() => {
@@ -109,6 +136,7 @@ export function GuideAccordion({
 
   const badge = ICON_BADGE[iconColor];
   const Icon = ICONS[icon];
+  const panelId = useId();
 
   return (
     <div
@@ -119,6 +147,7 @@ export function GuideAccordion({
         type="button"
         className="guide-accordion__trigger"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="guide-accordion__badge" style={{ background: badge.bg, color: badge.fg }}>
@@ -140,13 +169,16 @@ export function GuideAccordion({
           />
         </span>
       </button>
-      <div
+      <section
+        id={panelId}
         ref={ref}
         className="guide-accordion__panel"
         style={{ height: height === 'auto' ? 'auto' : `${height}px` }}
+        inert={!open}
+        aria-hidden={!open || undefined}
       >
         <div className="guide-accordion__content">{children}</div>
-      </div>
+      </section>
     </div>
   );
 }

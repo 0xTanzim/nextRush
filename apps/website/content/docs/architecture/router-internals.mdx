@@ -4,15 +4,41 @@ description: How @nextrush/router's segment trie actually matches routes — nod
 keywords: [architecture, internals, nextrush, router]
 ---
 
+<DocHero eyebrow="A segment trie, not a radix tree">
+
 This page explains **how** `@nextrush/router` works internally. For routing concepts and usage
-patterns, see [Routing](/docs/concepts/routing). Every claim below is verified against
-`packages/router/src/segment-trie.ts` (node structure, executor compilation) and the sibling
-modules `Router` (`router.ts`) delegates to — `registration.ts` (route insertion, conflict
-detection), `match-route.ts`/`matching.ts` (lookup, decoding), `state.ts`, `group-router.ts`,
-`composition.ts` — plus the package's own
-[`ROUTER_AUDIT.md`](https://github.com/0xTanzim/nextRush/blob/main/packages/router/ROUTER_AUDIT.md),
-a correctness audit backed by a 200-test suite. `Router` itself is a thin, chainable facade over
-these focused modules, not a single file containing all matching logic.
+patterns, see [Routing](/docs/concepts/routing).
+
+<div className="not-prose mt-3 text-sm leading-relaxed text-[var(--ds-text-secondary)]">
+
+Every claim below is verified against the
+router's source in `packages/router/src/` — the trie and executor compilation in
+**segment-trie.ts**, and the focused modules the `Router` class delegates to: **registration.ts**
+(route insertion, conflict detection), **match-route.ts** and **matching.ts** (lookup, decoding),
+plus state, groups, and composition. The package's own
+[ROUTER_AUDIT.md](https://github.com/0xTanzim/nextRush/blob/main/packages/router/ROUTER_AUDIT.md)
+records the original correctness audit; its suite has since grown well past the 200 tests it
+started with. `Router` itself is a thin, chainable facade over these modules, not a single file
+containing all matching logic.
+
+</div>
+
+<div className="not-prose mt-5 grid gap-2.5 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--brand-link)]">Segment trie</p>
+    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">One node per path segment, keyed by the full segment string.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Static fast path</p>
+    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Purely static routes resolve with one method-nested hash probe.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Fail-fast registration</p>
+    <p className="mt-1.5 text-sm leading-snug text-[var(--ds-text-secondary)]">Duplicates, param conflicts, and bad syntax throw before any request arrives.</p>
+  </div>
+</div>
+
+</DocHero>
 
 <Callout type="info" title="Source & internals">
   [README](https://github.com/0xTanzim/nextRush/blob/main/packages/router/README.md) ·
@@ -20,127 +46,210 @@ these focused modules, not a single file containing all matching logic.
 </Callout>
 
 <Callout type="info" title="It's a segment trie — the filename now says so too">
-  The router's doc comments are explicit: "Routes are keyed by full path segments … this is a
-  segment-based trie, not a compressed radix tree." The implementation file was previously named
-  `radix-tree.ts` with an exported `RadixNode` type — a naming holdover from before the
-  terminology was corrected. Both have since been renamed: the file is `segment-trie.ts` and the
-  type is `TrieNode`, closing the gap between the doc comments and the source's own naming.
+  The implementation file was previously named `radix-tree.ts` with an exported `RadixNode`
+  type — a naming holdover from before the terminology was corrected. Both have since been
+  renamed: the file is `segment-trie.ts` and the type is `TrieNode`, closing the gap between
+  the terminology and the source's own naming. The package's `ARCHITECTURE.md` still uses the
+  older name when contrasting this structure with a character-compressed radix tree.
 </Callout>
 
 ## Node structure
 
-Each node in the trie (`packages/router/src/segment-trie.ts`) holds:
+Each node in the trie lives in `packages/router/src/segment-trie.ts`:
 
 ```ts
+// @ts-nocheck — excerpt
 // packages/router/src/segment-trie.ts
-const enum NodeType {
-  STATIC = 0,
-  PARAM = 1,
-  WILDCARD = 2,
-}
+export const NodeType = {
+  STATIC: 0,
+  PARAM: 1,
+  WILDCARD: 2,
+} as const;
 
-interface HandlerEntry {
-  handler: (ctx: unknown, next: () => Promise<void>) => unknown;
-  middleware?: unknown[];
-}
+export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
 interface TrieNode {
   segment: string;
   type: NodeType; // STATIC | PARAM | WILDCARD
   children: Map<string, TrieNode>; // static children, keyed by segment string
   paramName?: string;
-  handlers: Map<string, HandlerEntry>; // keyed by HttpMethod
+  constraint?: ParamConstraintIR; // set on constrained param nodes
+  constraintKey?: string;
+  constraintValidator?: ParamConstraintValidator;
+  handlers: Map<HttpMethod, HandlerEntry>; // keyed by HttpMethod
   wildcardChild?: TrieNode;
-  paramChild?: TrieNode;
+  paramChild?: TrieNode; // the one unconstrained param child at this position
+  constrainedParamChildren?: TrieNode[]; // one per distinct constraint, e.g. <int>, <uuid>
+  // …
 }
 ```
 
-Static children are keyed by their **full segment string** (`"users"`, `"posts"`), not by
-individual characters — this is what makes it a segment trie rather than a character-level radix
-tree. Each node has at most one `paramChild` and one `wildcardChild`, since a position in a path
-can only bind to one parameter name or one wildcard across all routes registered at that
-position.
+Each registered handler is stored as a `HandlerEntry` on the leaf node. Alongside the handler
+itself it carries the precompiled executor, the merged middleware array, an `autoHead` flag for
+GET routes that also answer HEAD, the numeric `routeId`, the normalized `routePattern`, and —
+for mounted routes — the `mountPrefix` it was copied under.
+
+Static children are keyed by their **full segment string** ("users", "posts"), not by
+individual characters — this is what makes it a segment trie rather than a character-level
+radix tree. Each node has at most one `paramChild` and one `wildcardChild`, since an
+unconstrained position in a path can only bind to one parameter name across all routes
+registered at that position. Constrained parameters are the exception: each distinct
+constraint at the same position gets its own node in `constrainedParamChildren`, so
+`/a/:id<int>` and `/a/:name` can coexist.
 
 ## Route registration walks segments, one node per path part
 
-`Router.addRoute()` (in `router.ts`) validates the path is a string, normalizes it (prefix
-handling, collapsing repeated slashes, trailing-slash stripping when not in strict mode), then
-delegates trie insertion to `addRoute()` in `registration.ts`, which calls `parseSegments()` to
-split the path into typed segments and walks the trie one segment at a time, creating nodes as
-needed:
+`Router.addRoute()` (in router.ts) first validates that the path is a string, then normalizes
+it — joining the router `prefix` option, collapsing repeated slashes, and stripping a trailing
+slash when not in strict mode — and delegates insertion to `addRoute()` in registration.ts.
+Registration does not call a shared splitter: it slices the normalized path inline, segment by
+segment, creates trie nodes as needed, and parses each `:param` segment through
+`parseParamSegment()` in param-constraints.ts. The exported `parseSegments()` helper in
+segment-trie.ts shows the same segment typing in one place:
 
 ```ts
+// @ts-nocheck — excerpt
 // packages/router/src/segment-trie.ts — parseSegments()
-const enum NodeType {
-  STATIC = 0,
-  PARAM = 1,
-  WILDCARD = 2,
-}
+export function parseSegments(path: string, caseSensitive = true): ParsedSegment[] {
+  const normalized = path.startsWith('/') ? path.slice(1) : path;
+  if (normalized === '') return [];
 
-interface ParsedSegment {
-  segment: string;
-  type: NodeType;
-  paramName?: string;
-}
-
-function parseSegments(path: string, caseSensitive = true): ParsedSegment[] {
-  const parts = path.startsWith('/') ? path.slice(1).split('/') : path.split('/');
+  const parts = normalized.split('/');
   const segments: ParsedSegment[] = [];
+
   for (const part of parts) {
     if (part.startsWith(':')) {
-      segments.push({ segment: part, type: NodeType.PARAM, paramName: part.slice(1) });
+      const paramName = part.slice(1);
+      segments.push({ segment: part, type: NodeType.PARAM, paramName });
     } else if (part === '*') {
       segments.push({ segment: '*', type: NodeType.WILDCARD });
       break; // wildcard must be last
     } else {
-      segments.push({ segment: caseSensitive ? part : part.toLowerCase(), type: NodeType.STATIC });
+      segments.push({
+        segment: caseSensitive ? part : part.toLowerCase(),
+        type: NodeType.STATIC,
+      });
     }
   }
+
   return segments;
 }
 ```
 
-**Exactly one dynamic syntax is supported**: `:name` for a named parameter and `*` for a
-catch-all wildcard that must be the final segment. There is no brace syntax (`{id}`), no regex
-constraint (`:id(\d+)`), and no optional-segment syntax (`:id?`) — `ROUTER_AUDIT.md` §1
-characterizes this explicitly: `/n/:id(\d+)` registers a param **literally named** `id(\d+)`,
-with no regex enforcement, and `/users/{id}` registers a literal static route matching only the
-string `/users/{id}`.
+Three dynamic forms exist, each with its own rung on the match ladder:
+
+<div className="not-prose my-4 grid gap-2.5 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="text-sm font-semibold text-[var(--ds-text-primary)]">:name</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">A named parameter. Binds any single segment under that name.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="text-sm font-semibold text-[var(--ds-text-primary)]">:name{'<'}constraint{'>'}</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">A vetted constraint — {'<int>'}, {'<uuid>'}, {'<slug>'}, {'<alpha>'}, {'<alnum>'}, or a literal enum like {'<prod|dev>'} — checked by a hand-written zero-ReDoS validator.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="text-sm font-semibold text-[var(--ds-text-primary)]">{'*'}</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">A catch-all that must be the final segment. Captures the remainder as the wildcard param.</p>
+  </div>
+</div>
+
+What about the syntaxes mainstream routers also offer? There is no brace syntax (`{id}`) and no
+optional-segment syntax (`:id?`) — **/users/{'{id}'}** registers a literal static route matching only
+the string /users/{'{id}'}, and :id? binds a parameter literally named id?. Arbitrary regex
+constraints are rejected outright: `:id(\d+)` throws at registration with code
+`NR_RTR_INVALID_CONSTRAINT`, pointing at the vetted `<...>` forms instead. (The audit's older
+characterization — a param literally named `id(\d+)` with no enforcement — predates constraint
+support and no longer describes the code.)
+
+## Mounting bakes the prefix in at copy time
+
+Mounting a sub-router does not keep a live child or strip a prefix per request. `mount()` and
+`use(path, subRouter)` walk the child trie once, at mount time, and re-register every route
+under the prefix — static, constrained-param, plain-param, and wildcard children alike. The
+child router's own middleware is prepended ahead of each route's middleware during the copy.
+
+Two guards keep the copy honest. A child whose matching options differ from the parent's —
+`caseSensitive`, `strict`, or `decode` — is refused with `NR_RTR_MOUNT_OPTIONS_MISMATCH`,
+because its routes are about to be baked into the parent's trie. And every copied entry records
+the `mountPrefix` (composed outward through nested mounts) and a mount ordinal, so the baked
+routes stay traceable to where they came from.
+
+Groups are the lighter-weight cousin: `router.group(prefix, ...)` registers routes under a
+prefix with shared group middleware, through the same registration path. Separately, a
+memoized prefix resolver (`matchesMountPrefix`, backed by mount-prefix.ts) strips a
+segment-boundary prefix at request time when a caller needs the remainder path — canonicalizing
+first and reusing the canonical prefix across calls.
 
 ## Two lookup paths: a hash map fast path, and trie traversal
 
-`Router` keeps a second structure alongside the trie purely for speed — a method-nested map, not
-a single flat map keyed by a concatenated string:
+`Router` keeps a second structure alongside the trie purely for speed — a method-nested map,
+not a single flat map keyed by a concatenated string:
 
 ```ts
-// packages/router/src/router.ts
-type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD' | 'OPTIONS';
-interface HandlerEntry {
-  handler: (ctx: unknown, next: () => Promise<void>) => unknown;
-}
-type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
-
-class Router {
-  private readonly staticRoutes: StaticRouteMap = new Map();
-}
+// @ts-nocheck — excerpt
+// packages/router/src/segment-trie.ts
+export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
 ```
 
-Any route with no `:param` or `*` segments is additionally stored here: the outer map selects an
-inner map by HTTP method, and the inner map probes by the raw normalized path. This replaced an
-earlier design keyed by a per-request `` `${method} ${path}` `` string — the method-nested shape
-gives the same **O(1)** lookup for a purely static route without building that key string on
-every request. Routes with dynamic segments only exist in the trie, which resolves in **O(d)**
-where `d` is the number of path segments — not proportional to the total number of registered
-routes.
+Any route with no `:param` or `*` segments is additionally stored here: the outer map selects
+an inner map by HTTP method, and the inner map probes by the raw normalized path. This replaced
+an earlier design keyed by a per-request `` `${method} ${path}` `` string — the method-nested
+shape resolves a purely static route with one hash probe and no key string built per request.
+Dynamic routes exist only in the trie, where the walk descends one pooled frame per path
+segment, so its cost tracks path depth (`d`) rather than the total number of registered routes.
+
+Three details keep that walk honest at scale:
+
+- **Depth masks prune dead branches.** Every node records which remaining-depths its subtree
+  can complete (`depthMask`, set during registration). The walker only descends into a child
+  whose mask covers the segments still left, so backtracking never explores a branch that
+  cannot finish the path.
+- **GET and POST get single-level dispatch maps.** The `routes()` middleware probes
+  `staticGet` / `staticPost` directly by path when no registered static key is "unsafe"
+  (contains `%`, `//`, or a dot segment) — falling back to the method-nested map and the trie
+  otherwise.
+- **Dispatch can probe a depth-indexed table first.** A lazily built table (dod-table.ts),
+  keyed by method and segment count, is probed before the trie walk and invalidated on every
+  new registration; on any doubt it falls back to the trie.
+
+Method handling is deliberately plain. `HttpMethod` has ten members (**GET** through **QUERY**,
+plus **HEAD**, **OPTIONS**, **TRACE**, and **CONNECT**); the eight-method `HTTP_METHODS` set excludes
+TRACE and CONNECT and is what `all()` registers and the verb helpers expose. A GET route
+also derives an `autoHead` HEAD entry until an explicit HEAD registration replaces it.
 
 ## Match priority: static beats param beats wildcard, with backtracking
 
-`matchNodeIndexed` (in `matching.ts`, called from `match-route.ts`) tries children in this fixed
-order at every level: **static child (exact segment match) → param child → wildcard child**,
-backtracking to try the next option if a deeper match fails. `ROUTER_AUDIT.md` §3 verifies this
-is deterministic regardless of registration order:
+`matchNodeIndexed` (in matching.ts, delegating to the pooled walker in walk-pool.ts) tries
+children in a fixed four-rung order at every level, backtracking to the next rung if a deeper
+match fails:
+
+<div className="not-prose my-4 grid gap-2.5 sm:grid-cols-4">
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--brand-solid)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--brand-link)]">Rank 0 · Static</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">The exact segment key in the node's children.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-info)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-info)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-info-text)]">Rank 1 · Constrained</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">A :name{'<'}constraint{'>'} child whose validator accepts the segment.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-success)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-success)_35%,transparent)] dark:bg-[color-mix(in_srgb,var(--status-success)_16%,var(--color-fd-card))] dark:ring-[color-mix(in_srgb,var(--status-success)_50%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-success-text)]">Rank 2 · Param</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">The plain :name child, binding any single segment.</p>
+  </div>
+  <div className="pipeline-stage rounded-lg bg-[color-mix(in_srgb,var(--status-warning)_8%,var(--color-fd-card))] px-3.5 py-3 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_35%,transparent)]" style={{ animationDelay: '360ms' }}>
+    <p className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-[var(--status-warning-text)]">Rank 3 · Wildcard</p>
+    <p className="mt-1 text-sm leading-snug text-[var(--ds-text-secondary)]">The wildcard child, capturing whatever remains of the path.</p>
+  </div>
+</div>
+
+`ROUTER_AUDIT.md` §3 verifies the original three rungs are deterministic regardless of
+registration order, and the rank ladder preserves that: rank decides first, and only an exact
+rank tie falls back to registration order. When several constrained children at one position
+all accept a segment, the walker collects the candidates and keeps the best-ranked one.
 
 - `/users/me` (static) wins over `/users/:id` (param) for the literal path `/users/me`.
+- `/a/:id<int>` wins over `/a/:name` for `/a/42`; for `/a/abc` the constraint fails and the
+  plain param takes it.
 - `/a/:id` (param) wins over `/a/*` (wildcard).
 - If `/users/me/profile` is the only route under the static `me` branch, a request for
   `/users/me/posts` correctly backtracks off the static branch and falls through to
@@ -150,8 +259,9 @@ is deterministic regardless of registration order:
 
 Param and wildcard capture values are percent-decoded (`decodeURIComponent`) by default —
 `/u/hello%20world` yields `params.name === 'hello world'`, matching Express/Koa/Hono/find-my-way
-behavior. Malformed encoding never throws; it falls back to the raw value. This is an explicit
-`RouterOptions`, not a hidden default you can't see:
+behavior. Malformed encoding never throws; the decoder (`decodeParam` in matching.ts) falls
+back to the raw value. This is an explicit `RouterOptions` field, not a hidden default you
+can't see:
 
 ```ts
 import { createRouter } from '@nextrush/router';
@@ -164,74 +274,88 @@ mainstream router behavior before decoding was added.
 
 ## Query strings are stripped before matching
 
-`Router.match()` slices the path at the first `?` before walking the trie. `ROUTER_AUDIT.md`
-§11.1 documents this as a fixed bug: before the fix, `router.match('GET', '/users?page=5')`
-returned `null` because the raw query string leaked into the static-route hash key. In-framework
-requests were never affected (the Node adapter passes a query-free `ctx.path`) — only the
-standalone `match()` API used for testing/introspection was wrong.
+`Router.match()` slices the path at the first `?` before walking the trie — inside `matchRoute`
+(match-route.ts), which `resolveMatch` delegates to. `ROUTER_AUDIT.md` §11.1 documents this as
+a fixed bug: before the fix, `router.match('GET', '/users?page=5')` returned `null` because the
+raw query string leaked into the static-route hash key. In-framework requests were never
+affected (the Node adapter passes a query-free `ctx.path`) — only the standalone `match()` API
+used for testing/introspection was wrong.
 
 ## Per-route middleware compiles to a dispatcher at registration time, not per request
 
-`compileExecutor()` (in `segment-trie.ts`) builds the middleware-plus-handler dispatch function
+`compileExecutor()` (in segment-trie.ts) builds the middleware-plus-handler dispatch function
 **once**, when the route is registered, not on every incoming request:
 
 ```ts
+// @ts-nocheck — excerpt
 // packages/router/src/segment-trie.ts
-import type { Context } from '@nextrush/types';
+export function compileExecutor(
+  handler: RouteHandler,
+  middleware: Middleware[]
+): (ctx: Context) => Promise<void> {
+  const len = middleware.length;
 
-const NOOP_NEXT = (): Promise<void> => Promise.resolve();
-
-function compileExecutor(len: number, handler: (ctx: Context, next: () => Promise<void>) => unknown) {
-  // Fast path: no per-route middleware — skip the dispatcher entirely
   if (len === 0) {
-    return async (ctx: Context) => {
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-      await handler(ctx, NOOP_NEXT);
-    };
+    return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
-  // ...compiled dispatcher for the middleware+handler chain, when len > 0
+  // len 1 and len 2 get unrolled dispatchers; longer chains use the generic indexed loop
+  // …
 }
 ```
 
-When middleware is present, the compiled dispatcher mirrors `@nextrush/core`'s `compose()`
-exactly (see [Middleware Flow](/docs/architecture/middleware-internals)): `ctx.next()` and the
-`(ctx, next)` argument both advance the same index-based chain, calling `next()` twice rejects
-with an explicit error, and a synchronous throw inside a middleware is converted into a rejected
-promise rather than crashing the dispatch loop. `ROUTER_AUDIT.md` §11.3 documents this as a fixed
-bug — `ctx.next()` used to no-op in per-route middleware before `ctx.setNext` was wired into
-`compileExecutor`.
+The zero-middleware path delegates to `invokeRouteHandler`, which wires `ctx.setNext`,
+invokes the handler, and converts a synchronous throw into a rejected promise. When middleware
+is present, the compiled dispatcher mirrors `@nextrush/core`'s `compose()` exactly (see
+[Middleware Flow](/docs/architecture/middleware-internals)): ctx.next() and the (ctx, next)
+argument both advance the same index-based chain, calling next() twice rejects with
+`next() called multiple times`, and a synchronous throw inside a middleware is converted into
+a rejected promise rather than crashing the dispatch loop. `ROUTER_AUDIT.md` §11.3 documents
+this as a fixed bug — ctx.next() used to no-op in per-route middleware before ctx.setNext
+was wired into compileExecutor.
 
 ## Conflict detection at registration, not at request time
 
-Two registration-time guards fail fast rather than silently misbehaving at runtime:
+Registration-time guards fail fast rather than silently misbehaving at runtime:
 
-- **Duplicate route**: registering the same `METHOD path` twice throws `Route conflict: … is
-  already registered.`
-- **Conflicting param name at the same trie position**: registering `/a/:id` and later `/a/:userId`
-  throws, rather than silently losing one of the parameter names at request time.
-- **Non-string path**: `router.get(null, handler)` throws a `TypeError` rather than being
-  coerced into the literal route `/null` (`'' + null === 'null'` was the original bug,
-  `ROUTER_AUDIT.md` §11.2).
+- **Duplicate route**: registering the same `METHOD path` twice throws
+  `Route conflict: … is already registered.` (code `NR_RTR_ROUTE_CONFLICT`). One deliberate
+  exception: an explicit HEAD registration replaces the auto-derived HEAD entry of a GET route
+  instead of conflicting with it.
+- **Conflicting param name at the same trie position**: registering `/a/:id` and later
+  `/a/:userId` throws `NR_RTR_PARAM_CONFLICT`, rather than silently losing one of the parameter
+  names at request time. The same guard applies within one constraint — `/a/:id<int>` then
+  `/a/:userId<int>` — while different constraints at one position coexist as separate rungs.
+- **Duplicate param name in one path**: `/a/:id/b/:id` throws `NR_RTR_DUPLICATE_PARAM`.
+- **Non-string path**: `router.get(null, handler)` throws a `TypeError`
+  (`NR_RTR_INVALID_PATH`) rather than being coerced into the literal route `/null`
+  (`'' + null === 'null'` was the original bug, `ROUTER_AUDIT.md` §11.2).
 
 ## Introspection is a side structure, never read during dispatch
 
-Every registered route is also recorded in `routeDefinitions: RouteDefinition[]`, used by
-`getRoutes()` for documentation/introspection tooling (e.g. OpenAPI generation). The router's own
-comment is explicit about why this is a separate structure: "Introspection registry, kept
-SEPARATE from the hot-path trie/staticRoutes" so request dispatch never reads metadata.
-Introspection has zero cost on the request path.
+Every registered route is also recorded in `routeDefinitions: RouteDefinition[]`, pushed during
+registration and returned by `getRoutes()`, for documentation/introspection tooling (e.g.
+OpenAPI generation). It is kept as a separate structure from the trie and the static maps:
+request dispatch reads only the trie, the static maps, and the depth-indexed table, never this
+metadata list — so introspection adds no request-path read.
 
 ## What the audit calls out as a documented gap, not a bug
 
 `ROUTER_AUDIT.md`'s final verdict is **production ready** for the supported feature set (static,
-`:param`, `*` wildcard, priority with backtracking, deep nesting, all HTTP methods, conflict
-detection — backed by 200 tests). Two items are named as feature gaps rather than correctness
-bugs, and would require an RFC to add:
+`:param`, constrained `:name<constraint>`, `*` wildcard, priority with backtracking, deep
+nesting, all HTTP methods, conflict detection). Two items are named as feature gaps rather than
+correctness bugs, and would require an RFC to add:
 
-- No regex constraints, brace syntax, or optional-segment syntax — unsupported syntax silently
-  mis-parses instead of erroring at registration (a possible future fail-fast improvement).
+- No brace syntax or optional-segment syntax — `/users/{id}` and `:id?` still parse literally
+  instead of erroring at registration. Arbitrary regex, by contrast, now fails fast:
+  `:id(\d+)` throws `NR_RTR_INVALID_CONSTRAINT` rather than silently mis-parsing.
 - Strict-trailing-slash mode doesn't fully differentiate `/path` from `/path/` — both currently
-  match even when `strict: true` is set.
+  match even when `strict: true` is set (locked in by the test
+  "should respect trailing slash when strict").
+
+<div className="not-prose my-6 rounded-xl px-5 py-4 ring-1 bg-[color-mix(in_srgb,var(--brand-solid)_7%,var(--color-fd-card))] ring-[color-mix(in_srgb,var(--brand-solid)_28%,transparent)]">
+  <p className="font-semibold text-[var(--ds-text-primary)]">One trie, two speeds, fail-fast registration.</p>
+  <p className="mt-1.5 text-sm leading-relaxed text-[var(--ds-text-secondary)]">Static routes never touch the trie — a method-nested hash probe answers them. Dynamic routes walk one pooled frame per segment down a four-rung ladder (static, constrained, param, wildcard) with depth-mask pruning and backtracking. Everything ambiguous — duplicates, param conflicts, regex syntax — is rejected when the route is registered, never discovered mid-request.</p>
+</div>
 
 ## Next steps
 
