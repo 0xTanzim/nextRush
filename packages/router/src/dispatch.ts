@@ -105,36 +105,32 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
     const matcher = cache.matcher;
     const method = ctx.method;
     const originalPath = ctx.path;
-    const queryIdx = originalPath.indexOf('?');
-    const cleanPath = queryIdx === -1 ? originalPath : originalPath.slice(0, queryIdx);
 
     if (matcher.matchRouteId !== undefined) {
-      const id = matcher.matchRouteId(method, cleanPath, ctx, false);
+      const id = matcher.matchRouteId(method, originalPath, ctx, false);
       if (id === -2) return rejectDotSegment(ctx, originalPath);
-      if (id === -1) {
-        if (ctx.path !== originalPath) (ctx as { path: string }).path = originalPath;
-        return finishRouteMiss(ctx, next);
-      }
+      if (id === -1) return finishRouteMiss(ctx, next);
       if (id >= 2) {
         const slot = cache.slotsById[id];
-        if (slot !== undefined) return dispatchSlot(ctx, slot, method);
-        if (ctx.path !== originalPath) (ctx as { path: string }).path = originalPath;
-        return finishRouteMiss(ctx, next);
+        return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
       }
     }
 
-    const hit = matcher.match(method, cleanPath);
+    const hit = matcher.match(method, originalPath);
     if (hit === null) {
-      if (matcher.matchRouteId === undefined && mayHaveDotSegment(cleanPath) && hasDotSegment(cleanPath)) {
-        return rejectDotSegment(ctx, originalPath);
+      if (matcher.matchRouteId === undefined) {
+        const queryIdx = originalPath.indexOf('?');
+        const scanPath = queryIdx === -1 ? originalPath : originalPath.slice(0, queryIdx);
+        if (mayHaveDotSegment(scanPath) && hasDotSegment(scanPath)) {
+          return rejectDotSegment(ctx, originalPath);
+        }
       }
-      if (ctx.path !== originalPath) (ctx as { path: string }).path = originalPath;
       return finishRouteMiss(ctx, next);
     }
     ctx.params = hit.params;
     const origRec = ctx as { originalPath?: string };
-    if (origRec.originalPath === undefined || origRec.originalPath === originalPath) {
-      origRec.originalPath = cleanPath;
+    if (origRec.originalPath === undefined) {
+      origRec.originalPath = originalPath;
     }
     const slot = slotForRoute(cache, method, hit.route);
     return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
