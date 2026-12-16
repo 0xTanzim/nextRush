@@ -43,3 +43,28 @@ Centralizing thenable detection and canonical error coercion in the shared types
 - **GIVEN** non-Error throws occurring inside (a) telemetry span error recording (`{ name: 'CustomFault', message: 'span fail', statusCode: 503, cause: inner }`), (b) Node adapter request-body reading (`{ secret: 'raw' }`), (c) stream controller write failure (`{ raw: 1 }`), and (d) DI teardown hooks
 - **WHEN** each subsystem converts the thrown value through its error boundary
 - **THEN** telemetry preserves `wrapped.name === 'CustomFault'`, `status === 503`, and nested `cause === inner`; Node request-body reading emits the sanitized `'Request body read failed'` message; stream write failure emits the sanitized `'Stream write failed'` message; and DI teardown preserves its existing error wrapping and `di-leaf` bundle isolation
+
+## MODIFIED Requirements
+
+### Requirement: Integration through the real adapter and router stack is unregressed
+
+With the fast path active, an application whose stack is a single mounted router SHALL serve all
+route outcomes correctly through the real Node adapter, and the router's own per-route
+multiple-`next()` detection SHALL remain independent and intact. Behavior SHALL be identical across
+all adapters, since `compose()` is runtime-agnostic core.
+
+#### Scenario: The single-middleware app serves all route outcomes
+- **WHEN** an app mounted as `app.route('/', router)` (single-middleware stack) receives requests for a static route, a param route, a POST route, and an unmatched path
+- **THEN** it returns the correct 200 responses (with correct body/params) and a correct 404 for the unmatched path
+
+#### Scenario: 404 fall-through works through the fast path
+- **WHEN** the mounted router does not match and calls its tail `next()` once, setting status 404
+- **THEN** the single `next()` call resolves (no tail present at the app root) and the adapter finalizes a 404 response
+
+#### Scenario: The router's own multiple-next detection is unaffected
+- **WHEN** a route registered with per-route middleware has a layer that calls `next()` twice
+- **THEN** the router's shared stage executor (`@nextrush/types/executor`) rejects that double-call independently of the app-level fast path
+
+#### Scenario: Behavior is identical across adapters
+- **WHEN** the same single-middleware app behavior is exercised on each supported adapter (Node/Bun/Deno/Edge)
+- **THEN** the observable middleware behavior is identical, since `compose()` is shared core

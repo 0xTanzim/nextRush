@@ -53,3 +53,133 @@ Route registration SHALL NOT eagerly compile a route executor closure during rou
 - **GIVEN** a router where `const before = router.match('GET', '/ping')` has already been called and executed
 - **WHEN** the caller registers `router.use(authGuard)` and calls `router.match('GET', '/ping')` again, and later calls `router.reset()`
 - **THEN** the post-`use()` `match.executor` executes `authGuard` before the handler (never reusing the pre-guard executor), and after `reset()` `router.match('GET', '/ping')` returns `null`
+
+## MODIFIED Requirements
+
+### Requirement: A single canonicalization function owns request-path normalization
+
+`@nextrush/router` SHALL export one `canonicalizePath()` function that is the only place request-path
+normalization is defined: case handling, repeated-slash collapsing, trailing-slash policy, and
+dot-segment handling. Every consumer that makes a decision from a request path — route matching,
+mounted-router prefix matching, `app.use(prefix, …)` matching, and security middleware path
+exemptions — SHALL derive that decision from this function's output. No consumer SHALL re-implement
+any part of the normalization.
+
+Its result SHALL additionally carry a `valuePath`: the same query-stripped, slash-collapsed,
+trailing-slash-stripped path with the request's original casing preserved. `path` remains the
+case-folded string used for matching, and `valuePath` is the string parameter and wildcard values
+are extracted from. When no case folding occurred, the two SHALL be the same string value. Route
+dispatch SHALL pass both to the matcher rather than re-deriving either, and SHALL NOT fold the
+extraction string.
+
+#### Scenario: Matching and policy agree on one value
+
+- **WHEN** a request path is normalized for route matching and the same path is tested by a
+  path-prefix middleware
+- **THEN** both operate on the identical canonical string, so a path that reaches a handler cannot
+  bypass a guard registered for that prefix
+
+#### Scenario: The function is deterministic and idempotent
+
+- **WHEN** `canonicalizePath()` is applied twice to the same input
+- **THEN** the second application returns its input unchanged
+
+#### Scenario: A canonical path is produced once per request
+
+- **WHEN** a request is dispatched
+- **THEN** canonicalization runs once and its result is reused by every consumer, not recomputed per
+  middleware
+
+#### Scenario: Repeated slashes and trailing slashes normalize as before
+
+- **WHEN** `//a//b`, `/a/b/`, or `///` is canonicalized under non-strict options
+- **THEN** the result is identical to today's `collapseAndStrip` output for the same options
+
+#### Scenario: The real dispatch path does not re-normalize an already-canonical string
+
+- **WHEN** a request is dispatched through `createCompiledRoutesMiddleware` (the real standalone
+  dispatch path, which already calls `canonicalizePath()` before matching)
+- **THEN** the router's internal match step does not independently re-run its own fold/collapse
+  normalization on the already-canonical path — the "produced once per request" guarantee holds
+  for the actual dispatch path, not only in principle for a caller that chooses to honor it
+
+#### Scenario: Standalone matching still normalizes its own input
+
+- **WHEN** `Router.match(method, path)` is called directly (not through
+  `createCompiledRoutesMiddleware`) with a raw, non-canonical path — as a direct API caller or a
+  test would
+- **THEN** the match step still normalizes the input itself, exactly as it does today, since this
+  caller never ran `canonicalizePath()` first
+
+#### Scenario: The canonical result carries a structure-identical, case-preserved value path
+
+- **WHEN** a request path containing uppercase is canonicalized for a case-insensitive router
+- **THEN** `path` is the case-folded string used for matching, `valuePath` has the identical segment
+  and separator structure with the original casing preserved, and neither is recomputed during
+  dispatch
+
+#### Scenario: The public match signature is unchanged
+
+- **WHEN** `Router.match(method, path)` is called directly with the documented two arguments
+- **THEN** it behaves exactly as before; the case-preserved value path is supplied only by the
+  dispatch path, and a caller that does not supply one gets today's behaviour
+
+### Requirement: A miss returns null cleanly and preserves the 404/405 dispatch flow
+
+On no match the match path SHALL return `null` (never a partial or throwing result), so
+`createCompiledRoutesMiddleware` sets `ctx.status = 404` and calls `next()`, and `allowedMethods()`
+can respond 405. A matched route's slot executor SHALL be compiled lazily through the shared stage
+executor and invoked (never re-composed per request).
+
+#### Scenario: An unmatched path yields a clean 404 flow
+- **WHEN** no route matches a request
+- **THEN** the match returns `null`, the router middleware sets 404 and calls `next()`, and nothing throws out of the match path
+
+#### Scenario: A known path with an unregistered method reaches allowedMethods
+- **WHEN** a path is registered for some methods and requested with a different one
+- **THEN** the match returns `null` so the 404 is set and `allowedMethods()` can turn it into a 405 with an `Allow` header
+
+#### Scenario: A matched route runs its compiled executor
+- **WHEN** a route with a lazily compiled slot executor matches
+- **THEN** that executor is invoked from the version-stamped snapshot (the middleware chain is not re-composed per request), identical to today
+
+### Requirement: Route dispatch forwards route execution without adding an async frame
+
+`createCompiledRoutesMiddleware` (the router's primary standalone dispatch middleware) SHALL forward
+the route executor's promise directly rather than wrapping it in an additional `async` frame, while
+preserving every observable dispatch semantic. The unified stage executor
+(`@nextrush/types/executor`) SHALL return `RESOLVED_PROMISE` identity for a synchronous
+single-handler route and wrap synchronous handler throws into rejected promises. All dispatch
+functions SHALL remain valid `Middleware`/executor functions returning `Promise<void>`.
+
+#### Scenario: A matched route runs the compiled executor without an extra async frame
+- **WHEN** a request matches a route with a lazily compiled slot executor
+- **THEN** `createCompiledRoutesMiddleware` returns the executor's promise directly (no wrapping `async` frame), the executor runs, and the response is produced identically to today
+
+#### Scenario: A synchronous handler is settled without an extra await hop
+- **WHEN** a matched no-middleware route's handler is synchronous (e.g. `ctx => ctx.json(...)` returning `undefined`)
+- **THEN** the single-handler fast path returns `RESOLVED_PROMISE` identity without the async form's internal `await` microtask hop, and the response is byte-identical to today
+
+#### Scenario: A synchronous throw from a handler becomes a rejected promise
+- **WHEN** a matched route's handler throws synchronously (e.g. the `/error` route)
+- **THEN** the executor returns a rejected promise (it never throws synchronously out of dispatch), the rejection propagates through `createCompiledRoutesMiddleware` and the composer, and the application error handler produces its response (e.g. 500) — identical to today
+
+#### Scenario: An async handler rejection or returned rejected promise propagates
+- **WHEN** a matched route's handler is `async` and rejects, or returns a rejected promise
+- **THEN** that rejection propagates unchanged out of the executor and `createCompiledRoutesMiddleware` to the error handler
+
+#### Scenario: A thenable handler return is adopted, not dropped
+- **WHEN** a handler returns a non-`Promise` thenable
+- **THEN** the executor adopts it (the returned promise settles with the thenable), matching the previous `await handler(...)` behavior — the async work is not dropped
+
+#### Scenario: A non-Error throw is wrapped as an Error
+- **WHEN** a handler throws a non-`Error` value (string, number, null, undefined, object)
+- **THEN** the rejection is an `Error` whose message equals `String(thrownValue)`, matching today
+
+#### Scenario: A miss sets 404 and forwards next() for the allowedMethods fall-through
+- **WHEN** no route matches
+- **THEN** `createCompiledRoutesMiddleware` sets `ctx.status = 404` and returns `next()` (or a resolved promise if there is no `next`), so `allowedMethods()`/a 404 handler still runs and can turn a known-path/unregistered-method miss into a 405
+
+#### Scenario: The load-bearing setNext(NOOP_NEXT) still terminates the chain at the handler
+- **WHEN** a route handler on a no-middleware route calls `ctx.next()`, in an app whose stack has middleware mounted AFTER the router
+- **THEN** `ctx.next()` during handler execution is a safe no-op (the executor's `ctx.setNext(NOOP_NEXT)` is preserved) and does NOT advance into the app-level middleware after the router; once the handler settles the slot is sealed and a later `ctx.next()` rejects with the multiple-`next()` error — identical to today

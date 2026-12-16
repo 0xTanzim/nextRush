@@ -15,7 +15,7 @@ import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { findAllowedRouteInfo } from './find-node';
 import { mayHaveDotSegment } from './matching';
 import { notifyRouteMatched } from './route-id';
-import type { CompiledRoutesCache, CompiledSlot, MatchState } from './match-route';
+import type { CompiledRoutesCache, MatchState, RouterCompiledSlot } from './match-route';
 import type { TrieNode } from './segment-trie';
 
 function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
@@ -43,13 +43,13 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
 }
 
 function buildSlots(routes: readonly CompiledRouteIR[]): {
-  slotsById: (CompiledSlot | undefined)[];
-  overflowByKey?: Map<string, CompiledSlot>;
+  slotsById: (RouterCompiledSlot | undefined)[];
+  overflowByKey?: Map<string, RouterCompiledSlot>;
 } {
-  const slotsById: (CompiledSlot | undefined)[] = [];
-  let overflowByKey: Map<string, CompiledSlot> | undefined;
+  const slotsById: (RouterCompiledSlot | undefined)[] = [];
+  let overflowByKey: Map<string, RouterCompiledSlot> | undefined;
   for (const route of routes) {
-    const slot: CompiledSlot = { route };
+    const slot: RouterCompiledSlot = { route };
     if (route.id >= 2) {
       slotsById[route.id] = slot;
     } else {
@@ -76,7 +76,11 @@ function ensureCompiledCache(state: MatchState, matcherOverride?: CompiledMatche
   return cache;
 }
 
-function slotForRoute(cache: CompiledRoutesCache, method: string, route: CompiledRouteIR): CompiledSlot | undefined {
+function slotForRoute(
+  cache: CompiledRoutesCache,
+  method: string,
+  route: CompiledRouteIR
+): RouterCompiledSlot | undefined {
   if (route.id >= 2) return cache.slotsById[route.id];
   const overflow = cache.overflowByKey;
   if (overflow === undefined) return undefined;
@@ -88,7 +92,7 @@ function slotForRoute(cache: CompiledRoutesCache, method: string, route: Compile
   );
 }
 
-function dispatchSlot(ctx: Context, slot: CompiledSlot, method: string): Promise<void> {
+function dispatchSlot(ctx: Context, slot: RouterCompiledSlot, method: string): Promise<void> {
   resetRouteMiss404(ctx);
   notifyRouteMatched(ctx, { routeId: slot.route.id, routePattern: slot.route.pattern }, method as never);
   const exec = (slot.exec ??= compileStageExecutor(slot.route.stages, {
@@ -100,8 +104,14 @@ function dispatchSlot(ctx: Context, slot: CompiledSlot, method: string): Promise
 }
 
 function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledMatcher): Middleware {
+  let overrideCache: CompiledRoutesCache | undefined;
   const routesMiddleware: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
-    const cache = ensureCompiledCache(state, matcherOverride);
+    const cache =
+      matcherOverride === undefined
+        ? ensureCompiledCache(state)
+        : overrideCache !== undefined && overrideCache.version === state.version
+          ? overrideCache
+          : (overrideCache = ensureCompiledCache(state, matcherOverride));
     const matcher = cache.matcher;
     const method = ctx.method;
     const originalPath = ctx.path;

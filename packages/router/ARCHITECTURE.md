@@ -200,7 +200,7 @@ stateDiagram-v2
 
 | Owner | State it owns | Scope |
 | ----- | ------------- | ----- |
-| `Router` | trie root, method-nested static map, `routeDefinitions`, options, `_sealed` flag | app — mutated at registration, read-only during dispatch |
+| `Router` | trie root, method-nested static map, `routeDefinitions`, options, `_frozen` flag, version-stamped compiled snapshot (`state.version`, `compiledRoutesCache`, `matchExecutorCache`) | app — mutated at registration, read-only during dispatch |
 | `resolveMatch` / `matching` | the captured-params object | per request — a fresh object per match |
 | `Context` (owned by `core`) | request/response, `ctx.params` (populated from the match) | per request |
 
@@ -331,11 +331,13 @@ The load-bearing property: **route count does not appear in match complexity.** 
 - **Untrusted input:** `matching.ts` decodes parameters and normalizes paths without ReDoS-prone patterns, verified by `__tests__/match-safety.test.ts`.
 
 > [!WARNING]
-> Do not mutate the route table after the router is serving (after `routes()` has sealed
-> router-level middleware into executors). `routes()` guards re-sealing with a `_sealed` flag;
-> registering new routes on a live router is not a supported concurrency pattern. Use `reset()`
-> (which clears the trie, static map, middleware, introspection registry, and `_sealed`) for test
-> isolation or hot-reload re-registration.
+> Do not mutate the route table after the router is serving (after `seal()` sets `_frozen`, or
+> after the first request has been handled). `routes()` captures a version-stamped compiled
+> snapshot that is rebuilt whenever a mutation funnel bumps `state.version`; mutating before
+> `seal()` is supported and invalidates the snapshot, but registering new routes on a live router
+> is not a supported concurrency pattern. Use `reset()` (which clears the trie, static map,
+> middleware, introspection registry, caches, and `_frozen`) for test isolation or hot-reload
+> re-registration.
 
 ## Trust boundaries
 

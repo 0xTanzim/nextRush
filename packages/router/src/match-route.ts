@@ -1,5 +1,4 @@
 import {
-  SKIP_ON_BODYLESS,
   StageKind,
   isBodylessMethod,
   type CompiledMatcher,
@@ -10,7 +9,7 @@ import {
   type RouteMatch,
   type StageIR,
 } from '@nextrush/types';
-import { classifyStageKind, compileStageExecutor } from '@nextrush/types/executor';
+import { compileStageExecutor, toStageIR } from '@nextrush/types/executor';
 import { EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';
 import { hasDotSegment } from './canonicalize';
@@ -274,7 +273,7 @@ export function matchDynamicEntry(
   return resolved.entry;
 }
 
-export interface CompiledSlot {
+export interface RouterCompiledSlot {
   readonly route: CompiledRouteIR;
   exec?: (ctx: Context) => Promise<void>;
 }
@@ -282,16 +281,8 @@ export interface CompiledSlot {
 export interface CompiledRoutesCache {
   readonly version: number;
   readonly matcher: CompiledMatcher;
-  readonly slotsById: readonly (CompiledSlot | undefined)[];
-  readonly overflowByKey?: ReadonlyMap<string, CompiledSlot>;
-}
-
-export function toStageIR(fn: Middleware): StageIR {
-  const stage: StageIR = { kind: classifyStageKind(fn), name: fn.name || 'middleware', fn };
-  if ((fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true) {
-    return { ...stage, skipOnBodyless: true };
-  }
-  return stage;
+  readonly slotsById: readonly (RouterCompiledSlot | undefined)[];
+  readonly overflowByKey?: ReadonlyMap<string, RouterCompiledSlot>;
 }
 
 function getOrCompileMatchExecutor(
@@ -304,8 +295,9 @@ function getOrCompileMatchExecutor(
   const hit = cache.get(cacheEntry);
   if (hit !== undefined && hit.version === state.version) return hit.exec;
   const stages: StageIR[] = [];
-  for (const fn of state.routerMiddleware) stages.push(toStageIR(fn));
-  for (const fn of entry.middleware) stages.push(toStageIR(fn));
+  let stageIdx = 0;
+  for (const fn of state.routerMiddleware) stages.push(toStageIR(fn, stageIdx++));
+  for (const fn of entry.middleware) stages.push(toStageIR(fn, stageIdx++));
   stages.push({ kind: StageKind.HANDLER, name: entry.handler.name || 'handler', fn: entry.handler });
   const exec = compileStageExecutor(stages, {
     warnDoubleResponse: false,

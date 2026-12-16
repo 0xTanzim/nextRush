@@ -107,6 +107,9 @@ method; unmatched method → `null`; `findAllowedMethods()` reports the correct 
 Root-caused to `compileExecutor` not wiring `ctx.setNext`; also added double-`next()` rejection
 and sync-throw propagation to match core `compose()`. See the middleware changeset + suites.
 
+> Superseded: `compileExecutor` was deleted in the IR single-engine consolidation; per-route
+> middleware now runs through the shared stage executor in `@nextrush/types/executor`.
+
 ## 12. Root cause analysis
 See per-bug root causes in §11. Common theme: the *public* `match()`/registration surface was
 less defensive than the internal in-framework path (which is fed pre-sanitized input by the adapter).

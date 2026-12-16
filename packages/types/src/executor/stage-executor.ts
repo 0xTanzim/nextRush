@@ -1,6 +1,8 @@
 import {
   DISPATCH_SETTLED_SYNC,
+  MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
+  SKIP_ON_BODYLESS,
   STAGE_KIND,
   StageKind,
   isThenable,
@@ -32,6 +34,21 @@ export function classifyStageKind(fn: Middleware  ): StageKindValue {
     return tagged as StageKindValue;
   }
   return StageKind.ONION;
+}
+
+export function toStageIR(fn: Middleware, index = 0): StageIR {
+  const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
+  if ((fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true) {
+    return { ...stage, skipOnBodyless: true };
+  }
+  return stage;
+}
+
+function middlewareName(fn: Middleware, index: number): string {
+  const customName = (fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY];
+  if (typeof customName === 'string' && customName.length > 0) return customName;
+  if (typeof fn.name === 'string' && fn.name.length > 0) return fn.name;
+  return `middleware#${String(index)}`;
 }
 
 function markSync(ctx: Context): Promise<void> {

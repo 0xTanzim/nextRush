@@ -14,6 +14,7 @@ import {
   type StageIR,
 } from '@nextrush/types';
 import type { RouteRegistrationRecord } from './ax-ledger';
+import { toStageIR } from '@nextrush/types/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
   canonicalizePath,
@@ -21,7 +22,7 @@ import {
   splitCanonicalSegments,
 } from './canonicalize';
 import { findAllowedRouteInfo } from './find-node';
-import { lookupStaticEntry, matchDynamicEntry, toStageIR, type MatchState } from './match-route';
+import { lookupStaticEntry, matchDynamicEntry, type MatchState } from './match-route';
 import type { HandlerEntry, TrieNode } from './segment-trie';
 
 const EMPTY_ALLOWED: AllowedMethodsResult = {
@@ -42,8 +43,9 @@ function buildMiddlewareStages(
   initialHasOnion: boolean
 ): boolean {
   let hasOnion = initialHasOnion;
+  let index = target.length;
   for (const fn of middleware) {
-    const stage = toStageIR(fn);
+    const stage = toStageIR(fn, index++);
     if (stage.kind === StageKind.ONION) hasOnion = true;
     target.push(stage);
   }
