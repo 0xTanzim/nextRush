@@ -103,18 +103,22 @@ describe('Next.js mount-mismatch diagnostics stay read-only under telemetry', ()
 
   it('matches oracle warning and telemetry counts across seeded mount prefixes and matcher states', async () => {
     const { handle } = await import('../index');
-    let seed = 20261216;
-    const nextBit = (): boolean => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return (seed & 1) === 1;
+    let state = 20261216;
+    const nextFloat = (): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
     const prefixes = ['api', 'v1', 'edge'] as const;
     const segs = ['items', 'users', 'orders'] as const;
-    for (let i = 0; i < 8; i++) {
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
       const prefix = prefixes[i % prefixes.length]!;
       const seg = segs[i % segs.length]!;
-      const hasMatcher = nextBit();
-      const isReady = nextBit();
+      const hasMatcher = nextFloat() < 0.5;
+      const isReady = nextFloat() < 0.5;
+      seen.add(`${hasMatcher}/${isReady}`);
       const router = createRouter();
       let hits = 0;
       router.get(`/${seg}`, (ctx) => {
@@ -160,10 +164,21 @@ describe('Next.js mount-mismatch diagnostics stay read-only under telemetry', ()
         expect(starts).toBe(1);
         expect(ends).toBe(1);
         expect(warn).toHaveBeenCalledTimes(hasMatcher ? 1 : 0);
+        const warm = await GET(new Request(`http://localhost/${prefix}/${seg}`), {
+          params: Promise.resolve({ route: [seg] }),
+        });
+        expect(warm.status).toBe(404);
+        expect(hits).toBe(0);
+        expect(starts).toBe(2);
+        expect(ends).toBe(2);
+        expect(warn).toHaveBeenCalledTimes(hasMatcher ? 2 : 0);
         await app.close();
       } else {
         expect(warn).not.toHaveBeenCalled();
       }
     }
+    expect(seen.has('true/true')).toBe(true);
+    expect(seen.has('false/true')).toBe(true);
+    expect(seen.has('true/false')).toBe(true);
   });
 });
