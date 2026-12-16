@@ -84,6 +84,13 @@ export function compileRoutePlanForGraph(
   } = pctx;
   const { records, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
 
+  const getNoneResolver = <T>(tok: Token<T>): RouteScopedResolver<T> => {
+    const r = rawResolvers.get(tok);
+    if (!r) throw new DependencyResolutionError(tok);
+    return ((slots, ctxValue) =>
+      resolutionChains.runInScope(() => r(slots, ctxValue))) as RouteScopedResolver<T>;
+  };
+
   // O(roots) zero-allocation early exit: skip full subgraph walk when no root uses request scope
   // AND no disposable transient exists anywhere in the graph.
   let rootNeedsRequest = hasGraphTransientDisposers;
@@ -103,11 +110,7 @@ export function compileRoutePlanForGraph(
       usesContextToken: false,
       contextSlotId: undefined,
       createSlots: emptySlotsFactory,
-      getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
-        const r = rawResolvers.get(tok);
-        if (!r) throw new DependencyResolutionError(tok);
-        return r as RouteScopedResolver<T>;
-      },
+      getResolver: getNoneResolver,
       disposeSlots: noopDispose,
     });
   }
@@ -206,11 +209,7 @@ export function compileRoutePlanForGraph(
       usesContextToken: false,
       contextSlotId: undefined,
       createSlots: emptySlotsFactory,
-      getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
-        const r = rawResolvers.get(tok);
-        if (!r) throw new DependencyResolutionError(tok);
-        return r as RouteScopedResolver<T>;
-      },
+      getResolver: getNoneResolver,
       disposeSlots: noopDispose,
     });
   }

@@ -44,6 +44,7 @@ const ACTIVE_SCOPED_VIEWS = new WeakMap<unknown[], ScopedContainerView>();
 
 export class ResolutionChains {
   private readonly _fallback: Token[] = [];
+  private readonly _scopedFallbacks: Token[][] = [];
   private readonly _bySlots = new WeakMap<unknown[], Token[]>();
   private readonly _standaloneSlots = new WeakSet<unknown[]>();
 
@@ -51,8 +52,19 @@ export class ResolutionChains {
     this._standaloneSlots.add(slots);
   }
 
+  runInScope<T>(fn: () => T): T {
+    this._scopedFallbacks.push([]);
+    try {
+      return fn();
+    } finally {
+      this._scopedFallbacks.pop();
+    }
+  }
+
   chainFor(slots: unknown): Token[] {
-    if (!Array.isArray(slots) || this._standaloneSlots.has(slots)) return this._fallback;
+    if (!Array.isArray(slots) || this._standaloneSlots.has(slots)) {
+      return this._scopedFallbacks[this._scopedFallbacks.length - 1] ?? this._fallback;
+    }
     let chain = this._bySlots.get(slots);
     if (!chain) {
       chain = [];

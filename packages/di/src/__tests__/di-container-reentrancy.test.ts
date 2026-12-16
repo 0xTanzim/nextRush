@@ -452,6 +452,41 @@ describe('@nextrush/di — resolution chain isolation and lazy tracking', () => 
     }
   });
 
+  it('isolates independent mode-none route plan invocations when CONTAINER is enabled on an unrelated provider', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 4 }), (depth) => {
+        const c = createContainer();
+        let remaining = depth;
+        let calls = 0;
+        let nested: unknown;
+        let plan!: CompiledRoutePlan;
+        class UnrelatedContainerConsumer {
+          static readonly inject = [CONTAINER] as const;
+          constructor(readonly ctr: Container) {}
+        }
+        class TransientController {
+          constructor() {
+            calls++;
+            if (remaining > 0) {
+              remaining--;
+              nested = plan.getResolver(TransientController)();
+            }
+          }
+        }
+        c.register(UnrelatedContainerConsumer, { useClass: UnrelatedContainerConsumer });
+        c.register(TransientController, { useClass: TransientController }, { scope: 'transient' });
+        const compiled = c.compile();
+        plan = compiled.compileRoutePlan([TransientController]);
+        assert.equal(plan.mode, 'none');
+        const outer = plan.getResolver(TransientController)();
+        assert.ok(outer);
+        assert.ok(nested);
+        assert.equal(calls, depth + 1);
+      }),
+      { numRuns: 20 }
+    );
+  });
+
   it('allows independent nested zero-slot tree route resolutions without a false cycle', () => {
     const c = createContainer();
     let nested: unknown;
