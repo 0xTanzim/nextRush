@@ -39,6 +39,7 @@ export interface RoutePlannerContext {
   readonly createRawSlots: () => unknown[];
   readonly disposeFullSlots: SlotDisposerFn;
   readonly containerView: Container;
+  readonly resolvingChain: Token[];
   readonly uninitialized: symbol;
   readonly resolving: symbol;
   readonly emptySlotsFactory: () => unknown[];
@@ -70,6 +71,7 @@ export function compileRoutePlanForGraph(
     createRawSlots,
     disposeFullSlots,
     containerView,
+    resolvingChain,
     uninitialized,
     resolving,
     emptySlotsFactory,
@@ -280,7 +282,13 @@ export function compileRoutePlanForGraph(
       const reg1Tok = token === hoisted0 || token === hoisted1 ? undefined : hoisted1;
       const containerResolver =
         'useClass' in record.provider && deps.some((d) => d.token === CONTAINER)
-          ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+          ? makeContainerArgResolver(
+              containerView,
+              singletons,
+              localResolvers,
+              true,
+              resolvingChain,
+            )
           : undefined;
       const bindings = buildArgBindings(
         deps,
@@ -315,6 +323,7 @@ export function compileRoutePlanForGraph(
           localResolvers,
           true,
           true,
+          resolvingChain,
         );
       }
       if (instanceVisitor !== undefined) {
@@ -425,7 +434,13 @@ export function compileRoutePlanForGraph(
       rawFactory = () => val;
     } else if ('useClass' in record.provider) {
       const containerResolver = deps.some((d) => d.token === CONTAINER)
-        ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+        ? makeContainerArgResolver(
+            containerView,
+            singletons,
+            localResolvers,
+            true,
+            resolvingChain,
+          )
         : undefined;
       const bindings = buildArgBindings(
         deps,
@@ -458,6 +473,7 @@ export function compileRoutePlanForGraph(
         localResolvers,
         true,
         true,
+        resolvingChain,
       );
     }
 

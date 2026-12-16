@@ -165,4 +165,92 @@ describe('@nextrush/di — re-entrant CONTAINER resolution cycle detection', () 
       { numRuns: 50 }
     );
   });
+
+  it('throws CircularDependencyError when a compiled transient class resolves its own token through CONTAINER', () => {
+    let calls = 0;
+    class Service {
+      static readonly inject = [CONTAINER] as const;
+      constructor(readonly ctr: Container) {
+        calls++;
+        ctr.resolve(Service);
+      }
+    }
+    const c = createContainer();
+    c.register(Service, { useClass: Service }, { scope: 'transient' });
+    const compiled = c.compile();
+    const resolveService = compiled.getResolver(Service);
+
+    const err = captureCycleError(() => resolveService());
+    assert.equal(err.code, 'DI_CIRCULAR_DEPENDENCY');
+    assert.deepEqual(err.cycle, ['Service', 'Service']);
+    assert.ok(calls <= 3, `constructor calls must be bounded, got ${calls}`);
+  });
+
+  it('allows a multi-provider factory to resolve its own token when a later value provider wins', () => {
+    const c = createContainer();
+    c.register(
+      'plugin',
+      {
+        useFactory: (dep: unknown) => ({ source: 'factory', dep }),
+        inject: ['plugin'],
+      },
+      { multi: true }
+    );
+    c.register('plugin', { useValue: { source: 'value' } }, { multi: true });
+
+    assert.deepEqual(c.resolveAll('plugin'), [
+      { source: 'factory', dep: { source: 'value' } },
+      { source: 'value' },
+    ]);
+  });
+
+  it('allows an independent resolveAsync while bootstrap awaits an async singleton', async () => {
+    const c = createContainer();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    c.register('db', {
+      useFactory: async () => {
+        await gate;
+        return { ready: true };
+      },
+    });
+
+    const bootPromise = c.bootstrap();
+    const concurrentPromise = c.resolveAsync('db');
+    release();
+    const [, db] = await Promise.all([bootPromise, concurrentPromise]);
+    assert.deepEqual(db, { ready: true });
+  });
+
+  it('rejects every compiled transient class cycle length with bounded constructor calls', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 4 }), (length) => {
+        const classes = Array.from({ length }, (_, i) => {
+          const next = i + 1;
+          return class Node {
+            static readonly inject = [CONTAINER] as const;
+            constructor(readonly ctr: Container) {
+              if (next < length) {
+                ctr.resolve(classes[next]!);
+              } else {
+                ctr.resolve(classes[0]!);
+              }
+            }
+          };
+        });
+        const c = createContainer();
+        for (const cls of classes) {
+          c.register(cls, { useClass: cls }, { scope: 'transient' });
+        }
+        const compiled = c.compile();
+        const resolveStart = compiled.getResolver(classes[0]!);
+        const err = captureCycleError(() => resolveStart());
+        assert.equal(err.code, 'DI_CIRCULAR_DEPENDENCY');
+        assert.equal(err.cycle.length, length + 1);
+      }),
+      { numRuns: 10 }
+    );
+  });
 });

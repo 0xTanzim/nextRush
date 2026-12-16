@@ -34,7 +34,7 @@ class NextRushContainer implements Container {
   private readonly singletons = new Map<Token, unknown>();
   private readonly bootstrappedValues = new Map<Token, unknown>();
   private readonly parent: NextRushContainer | undefined;
-  private readonly resolvingChain: Token[] = [];
+  private readonly resolvingRecords: ProviderRecord[] = [];
 
   constructor(parent?: NextRushContainer) {
     this.parent = parent;
@@ -92,11 +92,15 @@ class NextRushContainer implements Container {
       throw new DependencyResolutionError(token);
     }
     return collected.map((rec) => {
-      this.resolvingChain.push(rec.token);
+      const active = this.resolvingRecords.indexOf(rec);
+      if (active !== -1) {
+        throw this.circularDependencyError(rec, active);
+      }
+      this.resolvingRecords.push(rec);
       try {
         return this.instantiateRecord(rec, []);
       } finally {
-        this.resolvingChain.pop();
+        this.resolvingRecords.pop();
       }
     }) as T[];
   }
@@ -156,14 +160,16 @@ class NextRushContainer implements Container {
         if (this.bootstrappedValues.has(token)) continue;
         const deps = getProviderDependencies(record);
         const args = deps.map((dep) => this.resolveDepForDynamic(dep.token, Boolean(dep.optional), [token]));
-        this.resolvingChain.push(token);
+        let pending: Promise<unknown>;
+        this.resolvingRecords.push(record);
         try {
-          const result = await record.provider.useFactory(...args);
-          this.bootstrappedValues.set(token, result);
-          this.singletons.set(token, result);
+          pending = Promise.resolve(record.provider.useFactory(...args));
         } finally {
-          this.resolvingChain.pop();
+          this.resolvingRecords.pop();
         }
+        const result = await pending;
+        this.bootstrappedValues.set(token, result);
+        this.singletons.set(token, result);
       }
     }
   }
@@ -249,14 +255,13 @@ class NextRushContainer implements Container {
       const start = chain.indexOf(token);
       throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
     }
-    if (this.resolvingChain.includes(token)) {
-      const start = this.resolvingChain.indexOf(token);
-      throw new CircularDependencyError([...this.resolvingChain.slice(start), token].map(formatToken));
-    }
-
     const record = this.lookupRecord(token);
     if (!record) {
       throw new DependencyResolutionError(token, chain.map(formatToken));
+    }
+    const active = this.resolvingRecords.indexOf(record);
+    if (active !== -1) {
+      throw this.circularDependencyError(record, active);
     }
 
     if (record.declaredScope === 'singleton') {
@@ -270,22 +275,28 @@ class NextRushContainer implements Container {
       if (!this.records.has(token) && this.parent) {
         return this.parent.resolveInternal(token, chain);
       }
-      this.resolvingChain.push(token);
+      this.resolvingRecords.push(record);
       try {
         const created = this.instantiateRecord(record, [...chain, token]);
         this.singletons.set(token, created);
         return created;
       } finally {
-        this.resolvingChain.pop();
+        this.resolvingRecords.pop();
       }
     }
 
-    this.resolvingChain.push(token);
+    this.resolvingRecords.push(record);
     try {
       return this.instantiateRecord(record, [...chain, token]);
     } finally {
-      this.resolvingChain.pop();
+      this.resolvingRecords.pop();
     }
+  }
+
+  private circularDependencyError(record: ProviderRecord, start: number): CircularDependencyError {
+    return new CircularDependencyError(
+      [...this.resolvingRecords.slice(start), record].map((entry) => formatToken(entry.token)),
+    );
   }
 
   private resolveDepForDynamic(

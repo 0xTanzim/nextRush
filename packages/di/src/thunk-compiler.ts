@@ -58,18 +58,20 @@ export class ScopedContainerView implements Container {
   private readonly _rawResolvers: ReadonlyMap<Token, RawResolverFn>;
   private _slots: unknown[];
   private _disposed = false;
-  private readonly _resolvingChain: Token[] = [];
+  private readonly _resolvingChain: Token[];
 
   constructor(
     base: Container,
     compiledSingletons: ReadonlyMap<Token, unknown>,
     rawResolvers: ReadonlyMap<Token, RawResolverFn>,
     slots: unknown[],
+    resolvingChain: Token[] = [],
   ) {
     this._base = base;
     this._compiledSingletons = compiledSingletons;
     this._rawResolvers = rawResolvers;
     this._slots = slots;
+    this._resolvingChain = resolvingChain;
   }
 
   private assertActive(): void {
@@ -159,10 +161,11 @@ function getOrCreateScopedView(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   slots: unknown[],
+  resolvingChain: Token[],
 ): ScopedContainerView {
   let view = ACTIVE_SCOPED_VIEWS.get(slots);
   if (!view) {
-    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots);
+    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots, resolvingChain);
     ACTIVE_SCOPED_VIEWS.set(slots, view);
   }
   return view;
@@ -573,11 +576,24 @@ function resolveContainerArg(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
+  resolvingChain: Token[],
 ): Container {
   if (usesRequest && Array.isArray(slots)) {
-    return getOrCreateScopedView(baseContainer, compiledSingletons, rawResolvers, slots);
+    return getOrCreateScopedView(
+      baseContainer,
+      compiledSingletons,
+      rawResolvers,
+      slots,
+      resolvingChain,
+    );
   }
-  return new ScopedContainerView(baseContainer, compiledSingletons, rawResolvers, []);
+  return new ScopedContainerView(
+    baseContainer,
+    compiledSingletons,
+    rawResolvers,
+    [],
+    resolvingChain,
+  );
 }
 
 export function makeContainerArgResolver(
@@ -585,9 +601,17 @@ export function makeContainerArgResolver(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
+  resolvingChain: Token[] = [],
 ): RawResolverFn {
   return (s) =>
-    resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+    resolveContainerArg(
+      s,
+      baseContainer,
+      compiledSingletons,
+      rawResolvers,
+      usesRequest,
+      resolvingChain,
+    );
 }
 
 function rejectAsyncNonSingletonResult(token: Token, value: unknown): unknown {
@@ -613,11 +637,19 @@ export function buildFactoryThunk(
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
   enforceSyncResult: boolean,
+  resolvingChain: Token[] = [],
 ): RawResolverFn {
   const resolveBindingFn = (b: ArgBinding): RawResolverFn | undefined => {
     if (b.kind === 'container') {
       return (s) =>
-        resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+        resolveContainerArg(
+          s,
+          baseContainer,
+          compiledSingletons,
+          rawResolvers,
+          usesRequest,
+          resolvingChain,
+        );
     }
     return bindingToFn(b);
   };

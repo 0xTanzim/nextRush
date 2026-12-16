@@ -248,6 +248,7 @@ export function compileContainerGraph(
   const orderedSingletonInstances: unknown[] = [];
   const rawResolvers = new Map<Token, RawResolverFn>();
   const resolvingSingletonChain: Token[] = [];
+  const resolvingChain: Token[] = [];
 
   for (const token of topoOrder) {
     const record = records.get(token)!;
@@ -270,6 +271,7 @@ export function compileContainerGraph(
             singletons,
             rawResolvers,
             scopeKind !== 'singleton' && (reqDep || hasGraphTransientDisposers),
+            resolvingChain,
           )
         : undefined;
       const bindings = buildArgBindings(
@@ -316,6 +318,7 @@ export function compileContainerGraph(
         rawResolvers,
         reqDep || hasGraphTransientDisposers,
         scopeKind !== 'singleton',
+        resolvingChain,
       );
     }
 
@@ -394,6 +397,7 @@ export function compileContainerGraph(
     disposeFullSlots: (slots: unknown[]): void | Promise<void> =>
       runDisposeAndClear(slots, disposeFullSlots, trackFullWeakDisposal, hasGraphContainerToken),
     containerView,
+    resolvingChain,
     uninitialized: UNINITIALIZED,
     resolving: RESOLVING,
     emptySlotsFactory: EMPTY_SLOTS_FACTORY,
