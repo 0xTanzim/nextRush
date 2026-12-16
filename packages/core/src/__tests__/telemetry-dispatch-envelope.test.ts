@@ -756,4 +756,73 @@ describe('telemetry envelope carrier lifecycle', () => {
     expect(res.status).toBe(204);
     await app.close();
   });
+
+  it('defers fetch.onError settlement on compiled.dispatch when runnerManagedErrors is active', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/runner-callback',
+        staticKey: '/runner-callback',
+        handler: async () => {
+          throw new Error('runner-boom');
+        },
+      },
+    ]);
+    const app = createApp({
+      router,
+      fetch: { onError: () => new Response('teapot', { status: 418 }) },
+    });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const dispatch = app.compile().dispatch!;
+    (app as unknown as { _runnerManagedErrors: boolean })._runnerManagedErrors = true;
+    const ctx = createMockContext({ method: 'GET', path: '/runner-callback', url: '/runner-callback' });
+    await expect(dispatch(ctx)).rejects.toThrow('runner-boom');
+    expect(ends).toEqual([]);
+    app.finalizeTelemetry(ctx, 418);
+    expect(ends).toEqual([418]);
+    await app.close();
+  });
+
+  it('allows runner finalization after claimOwnership is followed by releaseOwnership', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/abandon-stream',
+        staticKey: '/abandon-stream',
+        handler: async (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership?: () => void; releaseOwnership?: () => void }
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          carrier?.claimOwnership?.();
+          carrier?.releaseOwnership?.();
+          throw new Error('pre-write stream fail');
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/abandon-stream'));
+    expect(res.status).toBe(500);
+    expect(ends).toEqual([500]);
+    await app.close();
+  });
 });

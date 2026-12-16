@@ -96,4 +96,85 @@ describe('Node adapter telemetry settlement', () => {
     expect(typeof (app as { finalizeTelemetry?: unknown }).finalizeTelemetry).toBe('function');
     await app.close();
   });
+
+  it('records the committed 201 status on timeout when the handler already committed a response', async () => {
+    const ends: number[] = [];
+    const app = createApp({ router: createRouter() });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: false } }),
+      onRequestEnd: (_tok, status) => {
+        ends.push(status);
+      },
+    });
+    app.get('/committed-hang', async (ctx) => {
+      ctx.json({ ok: true }, 201);
+      await new Promise<void>((resolve) => setTimeout(resolve, 120));
+    });
+
+    instance = await serve(app, { port: 0, timeout: 25 });
+    const res = await fetch(`http://127.0.0.1:${String(instance.port)}/committed-hang`);
+    expect(res.status).toBe(201);
+    expect(ends).toEqual([201]);
+  });
+
+  it('records the committed 201 status when error formatting fails after response commit', async () => {
+    const ends: number[] = [];
+    const app = createApp({
+      router: createRouter(),
+      fetch: {
+        onError: () => new Response('ignored', { status: 500 }),
+      },
+    });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: (_tok, status) => {
+        ends.push(status);
+      },
+    });
+    app.get('/committed-throw', async (ctx) => {
+      ctx.json({ ok: true }, 201);
+      throw new Error('post-commit boom');
+    });
+
+    instance = await serve(app, { port: 0 });
+    const res = await fetch(`http://127.0.0.1:${String(instance.port)}/committed-throw`);
+    expect(res.status).toBe(201);
+    expect(ends).toEqual([201]);
+  });
+
+  it('settles Node responses and telemetry across seeded sampling, committed status, and observer throws', async () => {
+    let seed = 20261216;
+    const nextBit = (): boolean => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed & 1) === 1;
+    };
+    for (let i = 0; i < 6; i++) {
+      const sampled = nextBit();
+      const commitBeforeHang = nextBit();
+      const throwOnEnd = nextBit();
+      const ends: number[] = [];
+      const app = createApp({ router: createRouter() });
+      app.setTelemetryObserver({
+        onRequestStart: () => ({ traceCtx: { sampled } }),
+        onRequestEnd: (_tok, status) => {
+          ends.push(status);
+          if (throwOnEnd) throw new Error('end-boom');
+        },
+      });
+      app.get('/prop', async (ctx) => {
+        if (commitBeforeHang) ctx.json({ ok: true }, 201);
+        await new Promise<void>((resolve) => setTimeout(resolve, 60));
+      });
+
+      const srv = await serve(app, { port: 0, timeout: 15 });
+      try {
+        const res = await fetch(`http://127.0.0.1:${String(srv.port)}/prop`);
+        const expectedStatus = commitBeforeHang ? 201 : 504;
+        expect(res.status).toBe(expectedStatus);
+        expect(ends).toEqual([expectedStatus]);
+      } finally {
+        await srv.close();
+      }
+    }
+  });
 });

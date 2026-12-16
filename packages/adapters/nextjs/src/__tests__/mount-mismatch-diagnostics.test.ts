@@ -76,4 +76,94 @@ describe('Next.js mount-mismatch diagnostics stay read-only under telemetry', ()
     expect(warn).not.toHaveBeenCalled();
     await app.close();
   });
+
+  it('skips matcher diagnostics without throwing APP_NOT_READY when the app is not ready', async () => {
+    const router = createRouter();
+    router.get('/items', (ctx) => {
+      ctx.json({ items: [] });
+    });
+    const app = createApp({ router, env: 'development' });
+    const warn = vi.fn();
+    (app as unknown as { logger: { warn: typeof warn } }).logger = {
+      ...(app as unknown as { logger: Record<string, unknown> }).logger,
+      warn,
+    };
+    const { handle } = await import('../index');
+    const { GET } = handle(() => app, {
+      onError: () => new Response('boot failed', { status: 404 }),
+    });
+    vi.spyOn(app, 'ready').mockRejectedValueOnce(new Error('boot boom'));
+
+    const response = await GET(new Request('http://localhost/api/items'), {
+      params: Promise.resolve({ route: ['items'] }),
+    });
+    expect(response.status).toBe(404);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('matches oracle warning and telemetry counts across seeded mount prefixes and matcher states', async () => {
+    const { handle } = await import('../index');
+    let seed = 20261216;
+    const nextBit = (): boolean => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed & 1) === 1;
+    };
+    const prefixes = ['api', 'v1', 'edge'] as const;
+    const segs = ['items', 'users', 'orders'] as const;
+    for (let i = 0; i < 8; i++) {
+      const prefix = prefixes[i % prefixes.length]!;
+      const seg = segs[i % segs.length]!;
+      const hasMatcher = nextBit();
+      const isReady = nextBit();
+      const router = createRouter();
+      let hits = 0;
+      router.get(`/${seg}`, (ctx) => {
+        hits++;
+        ctx.json({ ok: true });
+      });
+      let starts = 0;
+      let ends = 0;
+      const app = createApp({ router, env: 'development' });
+      app.setTelemetryObserver({
+        onRequestStart: () => {
+          starts++;
+          return { traceCtx: { sampled: true } };
+        },
+        onRequestEnd: () => {
+          ends++;
+        },
+      });
+      const warn = vi.fn();
+      (app as unknown as { logger: { warn: typeof warn } }).logger = {
+        ...(app as unknown as { logger: Record<string, unknown> }).logger,
+        warn,
+      };
+      if (isReady) {
+        await app.ready();
+        if (!hasMatcher) {
+          (app.compile() as unknown as { matcher: unknown }).matcher = null;
+        }
+      } else {
+        vi.spyOn(app, 'ready').mockRejectedValueOnce(new Error('boot fail'));
+      }
+
+      const { GET } = handle(() => app, {
+        onError: () => new Response('boot failed', { status: 404 }),
+      });
+      const response = await GET(new Request(`http://localhost/${prefix}/${seg}`), {
+        params: Promise.resolve({ route: [seg] }),
+      });
+
+      expect(response.status).toBe(404);
+      expect(hits).toBe(0);
+      if (isReady) {
+        expect(starts).toBe(1);
+        expect(ends).toBe(1);
+        expect(warn).toHaveBeenCalledTimes(hasMatcher ? 1 : 0);
+        await app.close();
+      } else {
+        expect(warn).not.toHaveBeenCalled();
+      }
+    }
+  });
 });

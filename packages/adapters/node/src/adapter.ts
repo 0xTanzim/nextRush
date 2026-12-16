@@ -165,7 +165,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     }
     if (!claimSettle(ctx)) return;
     ctx.triggerTimeout();
-    finalizeTelemetry(ctx, 504);
+    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
     answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
   };
 
@@ -238,7 +238,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
             targetRes.end();
             return;
           }
-          finalizeTelemetry(ctx, 500, fmtErr);
+          finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
           answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
         };
         try {

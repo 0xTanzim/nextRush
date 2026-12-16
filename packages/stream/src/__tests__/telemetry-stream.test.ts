@@ -288,4 +288,74 @@ describe('Phase 2: @nextrush/stream 5 Telemetry Traps', () => {
       { flushHeaders: true },
     );
   });
+
+  it('releases ownership on discard before first write when producer throws', async () => {
+    const releaseOwnership = vi.fn();
+    const { bridge } = makeBridge();
+    (bridge as unknown as { releaseOwnership: () => void }).releaseOwnership = releaseOwnership;
+    const { ctx } = makeStreamCtx(bridge);
+
+    await expect(
+      runSSEStream(
+        ctx,
+        async () => {
+          throw new Error('pre-write boom');
+        },
+      ),
+    ).rejects.toThrow('pre-write boom');
+
+    expect(releaseOwnership).toHaveBeenCalledTimes(1);
+  });
+
+  it('completes stream close and abort cleanup even when obs.finalize throws', async () => {
+    const { bridge } = makeBridge();
+    bridge.finalize = () => {
+      throw new Error('finalize boom');
+    };
+    const { ctx, getStream } = makeStreamCtx(bridge);
+
+    await runSSEStream(
+      ctx,
+      async (sse) => {
+        await sse.write({ data: 'hello' });
+      },
+      { flushHeaders: true },
+    );
+
+    const rs = getStream();
+    expect(rs).toBeDefined();
+    const reader = rs!.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    const second = await reader.read();
+    expect(second.done).toBe(true);
+  });
+
+  it('does not override non-200 stream status with 200 on normal close', async () => {
+    const { bridge, onRequestEnd } = makeBridge();
+    const finalize = vi.fn((aborted: boolean, err?: unknown, statusOverride?: number, resBytes?: number) => {
+      onRequestEnd('tok', statusOverride ?? 201, 0, resBytes ?? 0, aborted, err);
+    });
+    bridge.finalize = finalize;
+    const { ctx, getStream } = makeStreamCtx(bridge);
+    ctx.status = 201;
+
+    await runSSEStream(
+      ctx,
+      async (sse) => {
+        await sse.write({ data: 'created' });
+      },
+      { flushHeaders: true },
+    );
+
+    const reader = getStream()!.getReader();
+    let done = false;
+    while (!done) {
+      ({ done } = await reader.read());
+    }
+
+    expect(finalize).toHaveBeenCalledTimes(1);
+    expect(finalize.mock.calls[0]?.[2]).toBeUndefined();
+    expect(onRequestEnd).toHaveBeenCalledWith('tok', 201, 0, expect.any(Number), false, undefined);
+  });
 });

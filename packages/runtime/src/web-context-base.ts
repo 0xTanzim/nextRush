@@ -80,6 +80,8 @@ const RES_META_SHIFT = 11;
 const RES_META_MASK = 7 << RES_META_SHIFT;
 const RES_HAS_TELEMETRY = 1 << 14;
 const RES_SKIP_RESPONSE_CACHE = 1 << 15;
+const RES_TIMED_OUT = 1 << 16;
+const TIMED_OUT_KEY = Symbol.for('nr.timedOut');
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
@@ -344,6 +346,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   /** @internal */
   get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
     return this._cold?.[9]?.signal ?? this._req.signal;
+  }
+
+  /** @internal */
+  get [TIMED_OUT_KEY](): boolean {
+    return (this._resFlags & RES_TIMED_OUT) !== 0;
   }
 
   _peekState(): ContextState | undefined {
@@ -686,6 +693,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
    * @internal
    */
   triggerTimeout(reason?: unknown): void {
+    this._resFlags |= RES_TIMED_OUT;
     this._ensureAbort().abort(reason ?? new Error('Request timeout'));
   }
 

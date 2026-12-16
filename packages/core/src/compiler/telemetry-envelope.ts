@@ -14,6 +14,7 @@ import {
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
+const TIMED_OUT_KEY = Symbol.for('nr.timedOut');
 
 interface CloseTarget {
   once(event: 'close', fn: () => void): void;
@@ -46,6 +47,11 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
     this.detachDisconnect();
   }
 
+  releaseOwnership(): void {
+    if (this.finalized) return;
+    this.owned = false;
+  }
+
   bindContext(ctx: Context): void {
     this.ctx = ctx;
   }
@@ -71,6 +77,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       this.abortSignal = signal;
       this.onAbort = (): void => {
         if (this.owned || this.finalized) return;
+        if (rec[TIMED_OUT_KEY] === true) return;
         this.finalize(true, undefined, 499);
       };
       signal.addEventListener('abort', this.onAbort, { once: true });

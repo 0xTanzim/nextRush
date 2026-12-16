@@ -360,7 +360,9 @@ export function compileApp(
     if (pending === RESOLVED_PROMISE) return pending;
     if (app.options.fetch?.onError && app._errorHandler === null) {
       return pending.then(undefined, (err: unknown) => {
-        finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
+        if (!app._runnerManagedErrors) {
+          finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
+        }
         throw err;
       });
     }

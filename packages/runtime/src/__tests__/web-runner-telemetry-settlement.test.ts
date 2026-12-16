@@ -119,4 +119,75 @@ describe('web runner telemetry settlement', () => {
     expect((raced as Response).status).toBe(504);
     await app.close();
   });
+
+  it('records 504 instead of 499 on timeout when onRequestStart reads ctx.signal', async () => {
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const app = createApp({
+      router: createRouter(),
+      fetch: { timeout: 20 },
+    });
+    app.setTelemetryObserver({
+      onRequestStart: (ctx) => {
+        void (ctx as { signal?: AbortSignal }).signal;
+        return { traceCtx: { sampled: true } };
+      },
+      onRequestEnd: (_tok, status, _reqBytes, _resBytes, aborted) => {
+        ends.push({ status, aborted });
+      },
+    });
+    app.get('/hang-signal', async (ctx) => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 80));
+      ctx.status = 200;
+      ctx.body = 'late';
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/hang-signal'));
+    expect(res.status).toBe(504);
+    expect(ends).toEqual([{ status: 504, aborted: false }]);
+    await app.close();
+  });
+
+  it('preserves ingress bounds and exact settlement across seeded signal, timeout, and observer-throw cases', async () => {
+    let seed = 20261216;
+    const nextBit = (): boolean => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed & 1) === 1;
+    };
+    for (let i = 0; i < 8; i++) {
+      const readSignal = nextBit();
+      const timedOut = nextBit();
+      const throwOnEnd = nextBit();
+      const ends: number[] = [];
+      const startNsSeen: number[] = [];
+      const app = createApp({
+        router: createRouter(),
+        fetch: { timeout: 15 },
+      });
+      app.setTelemetryObserver({
+        onRequestStart: (ctx, startNs) => {
+          startNsSeen.push(startNs);
+          if (readSignal) void (ctx as { signal?: AbortSignal }).signal;
+          return { traceCtx: { sampled: true } };
+        },
+        onRequestEnd: (_tok, status) => {
+          ends.push(status);
+          if (throwOnEnd) throw new Error('observer-boom');
+        },
+      });
+      app.get('/prop', async (ctx) => {
+        if (timedOut) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 60));
+        }
+        ctx.status = 200;
+        ctx.body = 'ok';
+      });
+      await app.ready();
+      const res = await app.fetch(new Request('http://localhost/prop'));
+      const expectedStatus = timedOut ? 504 : throwOnEnd ? 500 : 200;
+      expect(res.status).toBe(expectedStatus);
+      expect(ends).toEqual([200 === expectedStatus ? 200 : timedOut ? 504 : 200]);
+      expect(startNsSeen[0]).toBeGreaterThan(0);
+      await app.close();
+    }
+  });
 });

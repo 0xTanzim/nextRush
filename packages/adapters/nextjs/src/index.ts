@@ -99,7 +99,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     pathname: string,
     context: NextRouteContext | undefined
   ): Promise<void> => {
-    if (resolvedApp.isProduction) return;
+    if (resolvedApp.isProduction || !resolvedApp.isReady) return;
 
     const params = (await context?.params) ?? {};
     const split = resolveMountSplit(pathname, params);
