@@ -34,6 +34,7 @@ class NextRushContainer implements Container {
   private readonly singletons = new Map<Token, unknown>();
   private readonly bootstrappedValues = new Map<Token, unknown>();
   private readonly parent: NextRushContainer | undefined;
+  private readonly resolvingChain: Token[] = [];
 
   constructor(parent?: NextRushContainer) {
     this.parent = parent;
@@ -90,7 +91,14 @@ class NextRushContainer implements Container {
     if (collected.length === 0) {
       throw new DependencyResolutionError(token);
     }
-    return collected.map((rec) => this.instantiateRecord(rec, [])) as T[];
+    return collected.map((rec) => {
+      this.resolvingChain.push(rec.token);
+      try {
+        return this.instantiateRecord(rec, []);
+      } finally {
+        this.resolvingChain.pop();
+      }
+    }) as T[];
   }
 
   clearInstances(): void {
@@ -148,9 +156,14 @@ class NextRushContainer implements Container {
         if (this.bootstrappedValues.has(token)) continue;
         const deps = getProviderDependencies(record);
         const args = deps.map((dep) => this.resolveDepForDynamic(dep.token, Boolean(dep.optional), [token]));
-        const result = await record.provider.useFactory(...args);
-        this.bootstrappedValues.set(token, result);
-        this.singletons.set(token, result);
+        this.resolvingChain.push(token);
+        try {
+          const result = await record.provider.useFactory(...args);
+          this.bootstrappedValues.set(token, result);
+          this.singletons.set(token, result);
+        } finally {
+          this.resolvingChain.pop();
+        }
       }
     }
   }
@@ -236,6 +249,10 @@ class NextRushContainer implements Container {
       const start = chain.indexOf(token);
       throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
     }
+    if (this.resolvingChain.includes(token)) {
+      const start = this.resolvingChain.indexOf(token);
+      throw new CircularDependencyError([...this.resolvingChain.slice(start), token].map(formatToken));
+    }
 
     const record = this.lookupRecord(token);
     if (!record) {
@@ -253,12 +270,22 @@ class NextRushContainer implements Container {
       if (!this.records.has(token) && this.parent) {
         return this.parent.resolveInternal(token, chain);
       }
-      const created = this.instantiateRecord(record, [...chain, token]);
-      this.singletons.set(token, created);
-      return created;
+      this.resolvingChain.push(token);
+      try {
+        const created = this.instantiateRecord(record, [...chain, token]);
+        this.singletons.set(token, created);
+        return created;
+      } finally {
+        this.resolvingChain.pop();
+      }
     }
 
-    return this.instantiateRecord(record, [...chain, token]);
+    this.resolvingChain.push(token);
+    try {
+      return this.instantiateRecord(record, [...chain, token]);
+    } finally {
+      this.resolvingChain.pop();
+    }
   }
 
   private resolveDepForDynamic(

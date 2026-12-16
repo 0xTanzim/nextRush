@@ -58,6 +58,7 @@ export class ScopedContainerView implements Container {
   private readonly _rawResolvers: ReadonlyMap<Token, RawResolverFn>;
   private _slots: unknown[];
   private _disposed = false;
+  private readonly _resolvingChain: Token[] = [];
 
   constructor(
     base: Container,
@@ -101,11 +102,25 @@ export class ScopedContainerView implements Container {
   resolve<T>(token: Token<T>): T {
     this.assertActive();
     if (token === CONTAINER) return this as unknown as T;
+    if (this._resolvingChain.includes(token)) {
+      const start = this._resolvingChain.indexOf(token);
+      throw new CircularDependencyError([
+        ...this._resolvingChain.slice(start),
+        token,
+      ].map(formatToken));
+    }
     if (this._compiledSingletons.has(token)) {
       return this._compiledSingletons.get(token) as T;
     }
     const compiledFn = this._rawResolvers.get(token);
-    if (compiledFn) return compiledFn(this._slots) as T;
+    if (compiledFn) {
+      this._resolvingChain.push(token);
+      try {
+        return compiledFn(this._slots) as T;
+      } finally {
+        this._resolvingChain.pop();
+      }
+    }
     return this._base.resolve(token);
   }
 
