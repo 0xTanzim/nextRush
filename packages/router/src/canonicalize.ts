@@ -162,26 +162,19 @@ export function forEachUriAlias(
   caseSensitive: boolean,
   onAlias: (alias: string) => void
 ): void {
-  const seen = new Set<string>();
-  const emit = (alias: string | undefined): void => {
-    if (alias === undefined || alias === value || seen.has(alias)) return;
-    seen.add(alias);
-    onAlias(alias);
-  };
-
+  let encoded: string | undefined;
   if (needsLiteralUriEncode(value)) {
-    const encoded = encodeLiteralUriSpecials(value);
-    emit(caseSensitive ? encoded : encoded.toLowerCase());
+    const raw = encodeLiteralUriSpecials(value);
+    const next = caseSensitive ? raw : raw.toLowerCase();
+    if (next !== value) {
+      encoded = next;
+      onAlias(next);
+    }
   }
-  emit(uriDecodeAlias(value, caseSensitive));
-}
-
-export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
-  let first: string | undefined;
-  forEachUriAlias(value, caseSensitive, (alias) => {
-    first ??= alias;
-  });
-  return first;
+  const decoded = uriDecodeAlias(value, caseSensitive);
+  if (decoded !== undefined && decoded !== value && decoded !== encoded) {
+    onAlias(decoded);
+  }
 }
 
 export function canonicalizePath(
