@@ -277,19 +277,19 @@ const DEPRECATION_MIGRATIONS: readonly DeprecationMigration[] = [
     note: 'Use createFetchHandler directly.',
   },
   {
-    package: '@nextrush/middleware-helmet',
+    package: '@nextrush/helmet',
     symbol: 'HelmetMiddleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',
   },
   {
-    package: '@nextrush/middleware-helmet',
+    package: '@nextrush/helmet',
     symbol: 'Middleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',
   },
   {
-    package: '@nextrush/middleware-request-id',
+    package: '@nextrush/request-id',
     symbol: 'Middleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',

@@ -10,6 +10,7 @@
   "dependencies": {
     "@nextrush/adapter-edge": "workspace:^",
     "@nextrush/core": "workspace:^",
+    "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {

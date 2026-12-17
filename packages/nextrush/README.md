@@ -362,7 +362,7 @@ claims an export that test doesn't list, that's a documentation bug - please fil
 | `isOnInit`, `isOnRequestEnd`, `isOnShutdown`, `hasPrototypeOnRequestEnd` | `@nextrush/di` | `4.2.0` | Stable [x] | Lifecycle-hook type guards. |
 | `Module`, `getModuleMetadata`, `registerModule`, `defineController` | `@nextrush/class` | `4.2.0` | Stable [x] | Module composition, registration, and zero-decorator controller builder. |
 | `registerControllers` | `@nextrush/class` | `4.2.0` | Stable [x] | Synchronous registrar — mounts compiled controller routes into an `Application`. |
-| `CONTAINER`, `Config`, `container`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `4.2.0` | Stable [x] | Zero-dependency boot-compiled DI container surface. |
+| `CONTAINER`, `Config`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `4.2.0` | Stable [x] | Zero-dependency boot-compiled DI container surface. |
 | `type ClassProvider`, `CompileOptions`, `CompiledContainer`, `CompiledRoutePlan`, `ConfigOptions`, `Container`, `FactoryProvider`, `Provider`, `RequestScope`, `Scope`, `Token`, `ValueProvider` | `@nextrush/di` | `4.2.0` | Stable [x] | DI contracts. |
 | `type AppLike`, `ApplicationGraph`, `CanActivate`, `ControllerMetadata`, `ControllerOptions`, `CustomParamExtractor`, `ExceptionFilter`, `GuardContext`, `GuardFn`, `Interceptor`, `ModuleMetadata`, `ModuleOptions`, `ModuleProvider`, `ParamMetadata`, `RegisterOptions`, `RouteMetadata`, `RouteOptions`, `OnInit`, `OnRequestEnd`, `OnShutdown` | `@nextrush/class` | `4.2.0` | Stable [x] | Class-runtime contracts. |
 

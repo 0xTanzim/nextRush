@@ -43,6 +43,29 @@ describe('validate-v5-invariants', () => {
     expect(violations[0]?.rule).toBe('l1-node-import');
   });
 
+  it('rejects bare Node built-in imports and unguarded process/Buffer globals in portable packages', () => {
+    const bareImport = checkV5InvariantsInSource(
+      'packages/router/src/bad-bare.ts',
+      "import fs from 'fs';",
+      { checkPortableNodeImport: true }
+    );
+    expect(bareImport.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const unguardedGlobal = checkV5InvariantsInSource(
+      'packages/router/src/bad-global.ts',
+      'export const env = process.env.NODE_ENV;',
+      { checkPortableNodeImport: true }
+    );
+    expect(unguardedGlobal.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const guardedGlobal = checkV5InvariantsInSource(
+      'packages/router/src/good-guarded.ts',
+      "export const env = typeof process !== 'undefined' ? process.env.NODE_ENV : undefined;",
+      { checkPortableNodeImport: true }
+    );
+    expect(guardedGlobal).toEqual([]);
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

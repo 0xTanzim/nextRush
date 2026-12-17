@@ -411,7 +411,9 @@
       "responsibility": "Shared TypeScript types for NextRush framework",
       "entrypoints": [
         ".",
-        "./executor"
+        "./executor",
+        "./symbols",
+        "./utils"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/types",
       "public_api": [

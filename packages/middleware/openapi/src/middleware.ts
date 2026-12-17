@@ -113,6 +113,17 @@ function createOpenApiHandlers(
       });
     }
     if (html !== undefined) {
+      if (nonce !== undefined) {
+        const cdnOrigin = options.assetsBaseUrl
+          ? ''
+          : options.ui === 'scalar'
+            ? ' https://cdn.jsdelivr.net'
+            : ' https://unpkg.com';
+        ctx.set(
+          'Content-Security-Policy',
+          `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'${cdnOrigin}; script-src 'self' 'nonce-${nonce}'${cdnOrigin}`
+        );
+      }
       ctx.html(html);
     }
     return html;

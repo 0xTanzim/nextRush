@@ -28,16 +28,17 @@ interface BunCompressionApi {
 interface CachedNodeZlib {
   gzipSync: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
   deflateSync: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
-  brotliCompressSync: (data: Uint8Array, options?: { params?: Record<number, number> }) => Uint8Array;
+  brotliCompressSync?: (data: Uint8Array, options?: { params?: Record<number, number> }) => Uint8Array;
   gzipAsync: (data: Uint8Array, options?: { level?: number }) => Promise<Uint8Array>;
   deflateAsync: (data: Uint8Array, options?: { level?: number }) => Promise<Uint8Array>;
-  brotliAsync: (data: Uint8Array, options?: { params?: Record<number, number> }) => Promise<Uint8Array>;
+  brotliAsync?: (data: Uint8Array, options?: { params?: Record<number, number> }) => Promise<Uint8Array>;
   brotliQualityParam: number;
 }
 
 let cachedZlib: CachedNodeZlib | undefined;
 let zlibPromise: Promise<CachedNodeZlib> | undefined;
 let cachedDefaultBrotliOpts: { params: Record<number, number> } | undefined;
+let resolvedHasBrotli: boolean | undefined;
 
 function getBunCompression(): BunCompressionApi | undefined {
   const b = (globalThis as { Bun?: BunCompressionApi }).Bun;
@@ -51,10 +52,12 @@ function loadNodeZlib(): Promise<CachedNodeZlib> {
     const zlib = await import('node:zlib');
     const { promisify } = await import('node:util');
     const qParam = zlib.constants.BROTLI_PARAM_QUALITY;
+    const hasBrotli = typeof zlib.brotliCompressSync === 'function';
+    resolvedHasBrotli = hasBrotli;
     if (cachedCapabilities !== null) {
       cachedCapabilities = {
         ...cachedCapabilities,
-        hasBrotli: typeof zlib.brotliCompressSync === 'function',
+        hasBrotli,
       };
     }
     cachedDefaultBrotliOpts = {
@@ -63,10 +66,11 @@ function loadNodeZlib(): Promise<CachedNodeZlib> {
     cachedZlib = {
       gzipSync: zlib.gzipSync,
       deflateSync: zlib.deflateSync,
-      brotliCompressSync: zlib.brotliCompressSync,
+      brotliCompressSync: hasBrotli ? zlib.brotliCompressSync : undefined,
       gzipAsync: promisify(zlib.gzip),
       deflateAsync: promisify(zlib.deflate),
-      brotliAsync: promisify(zlib.brotliCompress),
+      brotliAsync:
+        typeof zlib.brotliCompress === 'function' ? promisify(zlib.brotliCompress) : undefined,
       brotliQualityParam: qParam,
     };
     return cachedZlib;
@@ -104,11 +108,11 @@ export function detectCapabilities(): RuntimeCapabilities {
   if (proc?.versions.bun) {
     runtime = 'bun';
     hasNodeZlib = true;
-    hasBrotli = true;
+    hasBrotli = resolvedHasBrotli ?? true;
   } else if (proc?.versions.node) {
     runtime = 'node';
     hasNodeZlib = true;
-    hasBrotli = true;
+    hasBrotli = resolvedHasBrotli ?? true;
   } else if (typeof Deno !== 'undefined' && Deno.version?.deno) {
     runtime = 'deno';
     hasBrotli = false;
@@ -210,13 +214,15 @@ export function compressBufferSyncIfFast(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-    } else {
+    } else if (typeof cachedZlib.brotliCompressSync === 'function') {
       const bLevel = Math.min(level, MAX_BROTLI_LEVEL);
       const opts =
         bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
           ? cachedDefaultBrotliOpts
           : { params: { [cachedZlib.brotliQualityParam]: bLevel } };
       compressed = cachedZlib.brotliCompressSync(data, opts);
+    } else {
+      return undefined;
     }
   }
 
@@ -266,12 +272,19 @@ async function compressWithNodeZlib(
   if (data.length <= ASYNC_ZLIB_THRESHOLD) {
     switch (encoding) {
       case 'br': {
-        const bLevel = Math.min(level, MAX_BROTLI_LEVEL);
-        const opts =
-          bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
-            ? cachedDefaultBrotliOpts
-            : { params: { [zlib.brotliQualityParam]: bLevel } };
-        return zlib.brotliCompressSync(data, opts);
+        if (typeof zlib.brotliCompressSync === 'function') {
+          const bLevel = Math.min(level, MAX_BROTLI_LEVEL);
+          const opts =
+            bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
+              ? cachedDefaultBrotliOpts
+              : { params: { [zlib.brotliQualityParam]: bLevel } };
+          return zlib.brotliCompressSync(data, opts);
+        }
+        const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
+        return zlib.gzipSync(
+          data,
+          zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+        );
       }
       case 'gzip': {
         const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
@@ -292,12 +305,20 @@ async function compressWithNodeZlib(
 
   switch (encoding) {
     case 'br': {
-      const bLevel = Math.min(level, MAX_BROTLI_LEVEL);
-      const opts =
-        bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
-          ? cachedDefaultBrotliOpts
-          : { params: { [zlib.brotliQualityParam]: bLevel } };
-      const out = await zlib.brotliAsync(data, opts);
+      if (typeof zlib.brotliAsync === 'function') {
+        const bLevel = Math.min(level, MAX_BROTLI_LEVEL);
+        const opts =
+          bLevel === DEFAULT_COMPRESSION_LEVEL && cachedDefaultBrotliOpts !== undefined
+            ? cachedDefaultBrotliOpts
+            : { params: { [zlib.brotliQualityParam]: bLevel } };
+        const out = await zlib.brotliAsync(data, opts);
+        return out instanceof Uint8Array ? out : new Uint8Array(out);
+      }
+      const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
+      const out = await zlib.gzipAsync(
+        data,
+        zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+      );
       return out instanceof Uint8Array ? out : new Uint8Array(out);
     }
 

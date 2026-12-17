@@ -991,16 +991,15 @@ Standalone `Router.routes()` MUST preserve miss-chaining, sticky route-miss `404
 - **WHEN** requests arrive for `/files/../admin/secret`, `/files/%2e%2e/admin/secret`, `GET /users/not-an-int`, `GET /docs/a%2Fb`, `HEAD /users/42`, two overflow routes beyond the dense route-ID ceiling, and concurrent requests where only one triggers double-`next()`
 - **THEN** dot-segment requests terminate immediately with `400` without invoking `/admin/secret`; `/users/not-an-int` misses with `404`; `ctx.params.name` decodes to `'a/b'` without re-segmentation; `HEAD /users/42` dispatches via `GET`'s route; both overflow routes reach their distinct handlers without slot collision; only the double-`next()` request rejects with the multiple-`next()` error while its concurrent sibling succeeds with `200`; and matched routes emit `onRouteMatched` to the telemetry carrier without requiring `Application`
 
-### Requirement: Route registration avoids eager executor compilation while `Router.match()` preserves lazy executor availability
+### Requirement: Route registration and `Router.match()` avoid eager executor closures
+Route registration SHALL NOT eagerly compile a route executor closure during route insertion, and `Router.match()` SHALL return a lightweight `RouteMatch` (`handler`, `params`, `middleware`, `routeId`, `routePattern`) while `router.routes()` and `router.compileMatcher()` share the unified stage executor.
 
-Route registration SHALL NOT eagerly compile a route executor closure during route insertion, while `Router.match()` MUST continue returning a working `RouteMatch.executor` compiled lazily through the unified stage executor and invalidated whenever router middleware or `Router.reset()` mutates the router.
-
-#### Scenario: `Router.match()` returns a lazily compiled executor matching `Router.routes()` behavior and sharing auto-`HEAD` executors
+#### Scenario: `Router.match()` and `router.compileMatcher()` agree on matched routes and params
 - **GIVEN** a router with `autoHead: true`, router middleware `mw`, and `GET /items` registered
-- **WHEN** a consumer calls `router.match('GET', '/items')` and `router.match('HEAD', '/items')` and invokes `match.executor(ctx)`
-- **THEN** both matches expose callable `executor` functions backed by the unified stage executor, `HEAD` reuses `GET`'s compiled executor identity, and invoking `executor(ctx)` runs `mw`, executes the handler, and settles returned values identically to `router.routes()`
+- **WHEN** a consumer calls `router.match('GET', '/items')`, `router.match('HEAD', '/items')`, and `router.compileMatcher().match('GET', '/items')`
+- **THEN** both surfaces return matching route patterns and params, and `router.routes()` runs `mw`, executes the handler, and settles returned values identically
 
-#### Scenario: Adding router middleware or resetting after `Router.match()` invalidates any cached match executor
-- **GIVEN** a router where `const before = router.match('GET', '/ping')` has already been called and executed
-- **WHEN** the caller registers `router.use(authGuard)` and calls `router.match('GET', '/ping')` again, and later calls `router.reset()`
-- **THEN** the post-`use()` `match.executor` executes `authGuard` before the handler (never reusing the pre-guard executor), and after `reset()` `router.match('GET', '/ping')` returns `null`
+#### Scenario: Adding router middleware or resetting invalidates compiled matchers
+- **GIVEN** a router where `router.compileMatcher()` and `router.match('GET', '/ping')` have been called
+- **WHEN** the caller registers `router.use(authGuard)` and later calls `router.reset()`
+- **THEN** `router.routes()` executes `authGuard` before the handler, and after `reset()` `router.match('GET', '/ping')` returns `null`

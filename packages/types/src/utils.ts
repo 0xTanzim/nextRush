@@ -258,6 +258,10 @@ const HEX4_RE = /^[\da-fA-F]{1,4}$/;
 export function parseIpv4Int(value: string): number | undefined {
   const m = IPV4_RE.exec(value);
   if (!m) return undefined;
+  for (let i = 1; i <= 4; i++) {
+    const part = m[i]!;
+    if (part.length > 1 && part.charCodeAt(0) === 48) return undefined;
+  }
   const a = Number(m[1]),
     b = Number(m[2]),
     c = Number(m[3]),
@@ -266,14 +270,7 @@ export function parseIpv4Int(value: string): number | undefined {
 }
 
 export function isValidIpv4(ip: string): boolean {
-  const m = IPV4_RE.exec(ip);
-  if (!m) return false;
-  for (let i = 1; i <= 4; i++) {
-    const part = m[i]!;
-    const n = Number(part);
-    if (n > 255 || (part.length > 1 && part.charCodeAt(0) === 48)) return false;
-  }
-  return true;
+  return parseIpv4Int(ip) !== undefined;
 }
 
 export function parseIpv6Groups(ip: string): number[] | undefined {
@@ -318,17 +315,37 @@ export function isValidIpv6(ip: string): boolean {
   return parseIpv6Groups(ip) !== undefined;
 }
 
+function extractMappedIpv4Int(groups: readonly number[]): number | undefined {
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff
+  ) {
+    return ((groups[6]! << 16) | groups[7]!) >>> 0;
+  }
+  return undefined;
+}
+
 export function isIpInCidr(ip: string, cidr: string): boolean {
   const slash = cidr.indexOf('/');
   if (slash === -1) return ip === cidr;
   const netStr = cidr.slice(0, slash);
   const prefixStr = cidr.slice(slash + 1);
   if (!/^\d{1,3}$/.test(prefixStr)) return false;
+  if (prefixStr.length > 1 && prefixStr.charCodeAt(0) === 48) return false;
   const prefix = Number(prefixStr);
   if (!Number.isInteger(prefix) || prefix < 0) return false;
-  const ip4 = parseIpv4Int(ip);
   const net4 = parseIpv4Int(netStr);
-  if (ip4 !== undefined && net4 !== undefined && prefix <= 32) {
+  if (net4 !== undefined && prefix <= 32) {
+    let ip4 = parseIpv4Int(ip);
+    if (ip4 === undefined) {
+      const ip6 = parseIpv6Groups(ip);
+      if (ip6 !== undefined) ip4 = extractMappedIpv4Int(ip6);
+    }
+    if (ip4 === undefined) return false;
     const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
     return ((ip4 & mask) >>> 0) === ((net4 & mask) >>> 0);
   }

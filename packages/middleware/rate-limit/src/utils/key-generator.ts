@@ -68,6 +68,20 @@ export function normalizeIp(ip: string): string {
   const ipv4Mapped = normalized.match(IPV4_MAPPED_REGEX);
   if (ipv4Mapped?.[1]) {
     normalized = ipv4Mapped[1];
+  } else if (normalized.includes(':')) {
+    const groups = parseIpv6Groups(normalized);
+    if (
+      groups?.[0] === 0 &&
+      groups[1] === 0 &&
+      groups[2] === 0 &&
+      groups[3] === 0 &&
+      groups[4] === 0 &&
+      groups[5] === 0xffff
+    ) {
+      const hi = groups[6] ?? 0;
+      const lo = groups[7] ?? 0;
+      return `${String((hi >>> 8) & 0xff)}.${String(hi & 0xff)}.${String((lo >>> 8) & 0xff)}.${String(lo & 0xff)}`;
+    }
   }
 
   return normalized.toLowerCase();

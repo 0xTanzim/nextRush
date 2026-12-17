@@ -72,17 +72,10 @@ function resolveSignalUrl(options: OtlpHttpTransportOptions, signal: TelemetrySi
   return `${base}/v1/${signal}`;
 }
 
+import { parseIpv4Int } from '@nextrush/types/utils';
+
 function parseIpv4(host: string): number | null {
-  const parts = host.split('.');
-  if (parts.length !== 4) return null;
-  let value = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (n < 0 || n > 255) return null;
-    value = (value << 8) | n;
-  }
-  return value >>> 0;
+  return parseIpv4Int(host) ?? null;
 }
 
 function isLoopbackIpv4(ip: number): boolean {

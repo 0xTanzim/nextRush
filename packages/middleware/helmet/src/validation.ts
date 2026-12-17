@@ -1,3 +1,4 @@
+import { hasControlChar } from '@nextrush/types/utils';
 import {
   BOOLEAN_CSP_DIRECTIVES,
   CSP_FORBIDDEN_CHARS,
@@ -10,18 +11,8 @@ import {
 import { HelmetError } from './errors.js';
 import type { CspDirectiveName, StrictTransportSecurityOptions } from './types.js';
 
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function sanitizeHeaderValue(value: string): string {
-  if (hasControlChars(value)) {
+  if (hasControlChar(value)) {
     throw new HelmetError(
       'HELMET_INVALID_HEADER_VALUE',
       `[@nextrush/helmet] Security Error: Header value contains control characters. ` +

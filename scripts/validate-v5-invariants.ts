@@ -15,7 +15,6 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/di/src/metadata.ts',
   'packages/di/src/types.ts',
   'packages/class/src/types.ts',
-  'packages/class/src/telemetry-decorators.ts',
   'packages/core/src/ax/runtime.ts',
   'packages/adapters/node/src/context.ts',
   'packages/middleware/form-data/src/storage/memory.ts',
@@ -59,8 +58,13 @@ const NODE_IMPORT_EXCEPTIONS = new Set<string>([
   'packages/middleware/form-data/src/storage/disk.ts',
 ]);
 
-const NODE_IMPORT_RE =
-  /(?:from\s+['"]node:[^'"]+['"]|import\s*\(\s*['"]node:[^'"]+['"]\s*\))/;
+const NODE_BUILTINS =
+  'assert|async_hooks|buffer|child_process|cluster|crypto|dgram|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib';
+const NODE_IMPORT_RE = new RegExp(
+  `(?:from\\s+['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]|import\\s*\\(\\s*['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]\\s*\\))`
+);
+const UNGUARDED_PROCESS_RE = /(?<![.\w$])process\.(?:env|versions|argv|cwd|exit|nextTick|platform|arch|pid|stdout|stderr)\b/;
+const COMMENT_OR_STRING_RE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 const DEPRECATED_TAG_RE = /@deprecated\b/;
 const DEPRECATED_DISABLE_RE = /(?:eslint|oxlint)-disable[^\n]*no-deprecated/;
 const SYMBOL_FOR_RE = /Symbol\.for\(\s*['"][^'"]+['"]\s*\)/g;
@@ -114,6 +118,15 @@ export function checkV5InvariantsInSource(
         rule: 'l1-node-import',
         file: normalized,
         detail: `Portable package must not import Node built-ins: ${nodeMatch[0]}`,
+      });
+    } else if (
+      !/typeof\s+process\s*[!=]==?\s*['"]undefined['"]/.test(source) &&
+      UNGUARDED_PROCESS_RE.test(source.replace(COMMENT_OR_STRING_RE, ' '))
+    ) {
+      violations.push({
+        rule: 'l1-node-import',
+        file: normalized,
+        detail: 'Portable package accesses process.* without a typeof process !== "undefined" guard',
       });
     }
   }
