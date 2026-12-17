@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import fc from 'fast-check';
 import type { Context, RouteHandler } from '@nextrush/types';
 import { createRouter } from '../router';
 
@@ -48,6 +49,94 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(hits).toBe(23);
     expect(router.match('GET', '/caf%C3%A9')).not.toBeNull();
     expect(router.match('HEAD', '/caf%C3%A9')).not.toBeNull();
+  });
+
+  it('matches static segments that contain spaces for both raw and percent-encoded request paths', async () => {
+    const router = createRouter();
+    let hits = 0;
+    router.get('/a b', (() => {
+      hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b')).not.toBeNull();
+    expect(router.match('GET', '/a b')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b'));
+    await mw(makeCtx('/a b'));
+    expect(hits).toBe(2);
+  });
+
+  it('matches mixed literal-space and percent-escape static routes on encode and decode request forms', async () => {
+    const router = createRouter();
+    let hits = 0;
+    router.get('/a%20b c', (() => {
+      hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b c')).not.toBeNull();
+    expect(router.match('GET', '/a%20b%20c')).not.toBeNull();
+    expect(router.match('GET', '/a b c')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b c'));
+    await mw(makeCtx('/a%20b%20c'));
+    await mw(makeCtx('/a b c'));
+    expect(hits).toBe(3);
+
+    expect(router.matchesMountPrefix('/a%20b%20c/orders', '/a%20b c')).toBe('/orders');
+    expect(router.matchesMountPrefix('/a b c/orders', '/a%20b c')).toBe('/orders');
+  });
+
+  it('property: mixed space and percent-escape static keys always alias encode and decode forms', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z]{1,6}$/), (seg) => {
+        const router = createRouter();
+        const pattern = `/${seg}%20x y`;
+        router.get(pattern, (() => {}) as RouteHandler);
+        expect(router.match('GET', pattern)).not.toBeNull();
+        expect(router.match('GET', `/${seg}%20x%20y`)).not.toBeNull();
+        expect(router.match('GET', `/${seg} x y`)).not.toBeNull();
+      }),
+      { numRuns: 40 }
+    );
+  });
+
+  it('matches encodeURI punctuation when a static path also has spaces or non-ASCII', async () => {
+    const router = createRouter();
+    let spaceHits = 0;
+    let utf8Hits = 0;
+    router.get('/a b{x}', (() => {
+      spaceHits += 1;
+    }) as RouteHandler);
+    router.get('/café^y', (() => {
+      utf8Hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b%7Bx%7D')).not.toBeNull();
+    expect(router.match('GET', '/caf%C3%A9%5Ey')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b%7Bx%7D'));
+    await mw(makeCtx('/caf%C3%A9%5Ey'));
+    expect(spaceHits).toBe(1);
+    expect(utf8Hits).toBe(1);
+
+    expect(router.matchesMountPrefix('/a%20b%7Bx%7D/orders', '/a b{x}')).toBe('/orders');
+  });
+
+  it('property: space-plus-encodeURI-punctuation static keys match fully encodeURI request forms', () => {
+    const punct = fc.constantFrom('{', '}', '`', '^', '"', '<', '>');
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z]{1,4}$/), punct, (seg, mark) => {
+        const router = createRouter();
+        const pattern = `/${seg} ${mark}z`;
+        router.get(pattern, (() => {}) as RouteHandler);
+        expect(router.match('GET', pattern)).not.toBeNull();
+        expect(router.match('GET', encodeURI(pattern))).not.toBeNull();
+      }),
+      { numRuns: 40 }
+    );
   });
 
   it('respects caseSensitive: true on non-ASCII static aliases without ASCII case folding', async () => {

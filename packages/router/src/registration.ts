@@ -26,7 +26,7 @@ import {
 } from './accept-query';
 import { mergeContributions, readContribution } from './route-metadata';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
-import { hasDotSegment, uriAliasFor } from './canonicalize';
+import { forEachUriAlias, hasDotSegment } from './canonicalize';
 import { allocRouteId, type RouteIdTable } from './route-id';
 
 export interface RegistrationState {
@@ -93,13 +93,19 @@ function collectUriAliases(
   caseSensitive: boolean,
   onAlias: (alias: string) => void
 ): void {
-  const alias = uriAliasFor(value, caseSensitive);
-  if (alias === undefined || alias === value) return;
-  onAlias(alias);
-  if (caseSensitive && alias.includes('%')) {
-    const lowerHex = alias.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
-    if (lowerHex !== alias && lowerHex !== value) onAlias(lowerHex);
-  }
+  const seen = new Set<string>();
+  forEachUriAlias(value, caseSensitive, (alias) => {
+    if (seen.has(alias)) return;
+    seen.add(alias);
+    onAlias(alias);
+    if (caseSensitive && alias.includes('%')) {
+      const lowerHex = alias.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+      if (lowerHex !== alias && lowerHex !== value && !seen.has(lowerHex)) {
+        seen.add(lowerHex);
+        onAlias(lowerHex);
+      }
+    }
+  });
 }
 
 const EMPTY_MIDDLEWARE: Middleware[] = [];

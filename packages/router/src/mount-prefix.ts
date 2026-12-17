@@ -1,11 +1,11 @@
-import { canonicalizePath, uriAliasFor } from './canonicalize';
+import { canonicalizePath, forEachUriAlias } from './canonicalize';
 
 const SLASH_CHAR_CODE = 0x2f;
 
 export type PrefixMountMemo = [
   raw: string | undefined,
   canonical: string,
-  alias: string | undefined,
+  aliases: readonly string[] | undefined,
   separators: number,
 ];
 
@@ -48,26 +48,30 @@ export function resolveRouterMountPrefix(
   if (canonical.rejected) return undefined;
 
   let canonicalPrefix: string;
-  let aliasPrefix: string | undefined;
+  let aliasPrefixes: readonly string[] | undefined;
   let prefixSeparators: number;
 
   if (memo[0] === prefix) {
     canonicalPrefix = memo[1];
-    aliasPrefix = memo[2];
+    aliasPrefixes = memo[2];
     prefixSeparators = memo[3];
   } else {
     canonicalPrefix = canonicalizePath(prefix, caseSensitive, strict).path;
-    aliasPrefix = uriAliasFor(canonicalPrefix, caseSensitive);
+    const aliases: string[] = [];
+    forEachUriAlias(canonicalPrefix, caseSensitive, (alias) => {
+      aliases.push(alias);
+    });
+    aliasPrefixes = aliases.length === 0 ? undefined : aliases;
     prefixSeparators = countSeparators(canonicalPrefix);
     memo[0] = prefix;
     memo[1] = canonicalPrefix;
-    memo[2] = aliasPrefix;
+    memo[2] = aliasPrefixes;
     memo[3] = prefixSeparators;
   }
 
   const prefixMatched =
     matchesSegmentPrefix(canonical.path, canonicalPrefix) ||
-    (aliasPrefix !== undefined && matchesSegmentPrefix(canonical.path, aliasPrefix));
+    (aliasPrefixes?.some((alias) => matchesSegmentPrefix(canonical.path, alias)) ?? false);
 
   if (!prefixMatched) return undefined;
 

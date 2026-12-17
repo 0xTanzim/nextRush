@@ -120,13 +120,49 @@ export function safeDecodeSegmentAlias(seg: string): string | undefined {
   }
 }
 
-export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
+function needsLiteralUriEncode(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 0x7f) {
-      const encoded = encodeURI(value);
-      return caseSensitive ? encoded : encoded.toLowerCase();
-    }
+    const code = value.charCodeAt(i);
+    if (code > 0x7f || code === 0x20) return true;
   }
+  return false;
+}
+
+function isHexCharCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
+function encodeLiteralUriSpecials(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i);
+    if (
+      code === 0x25 &&
+      i + 2 < value.length &&
+      isHexCharCode(value.charCodeAt(i + 1)) &&
+      isHexCharCode(value.charCodeAt(i + 2))
+    ) {
+      out += value.slice(i, i + 3);
+      i += 3;
+      continue;
+    }
+    if (code > 0x7f) {
+      const cp = value.codePointAt(i) ?? code;
+      out += encodeURI(String.fromCodePoint(cp));
+      i += cp > 0xffff ? 2 : 1;
+      continue;
+    }
+    out += encodeURI(value.charAt(i));
+    i += 1;
+  }
+  return out;
+}
+
+function uriDecodeAlias(value: string, caseSensitive: boolean): string | undefined {
   if (!value.includes('%')) return undefined;
   const segs = value.split('/');
   let changed = false;
@@ -138,6 +174,26 @@ export function uriAliasFor(value: string, caseSensitive: boolean): string | und
     }
   }
   return changed ? segs.join('/') : undefined;
+}
+
+export function forEachUriAlias(
+  value: string,
+  caseSensitive: boolean,
+  onAlias: (alias: string) => void
+): void {
+  let encoded: string | undefined;
+  if (needsLiteralUriEncode(value)) {
+    const raw = encodeLiteralUriSpecials(value);
+    const next = caseSensitive ? raw : raw.toLowerCase();
+    if (next !== value) {
+      encoded = next;
+      onAlias(next);
+    }
+  }
+  const decoded = uriDecodeAlias(value, caseSensitive);
+  if (decoded !== undefined && decoded !== value && decoded !== encoded) {
+    onAlias(decoded);
+  }
 }
 
 export function canonicalizePath(

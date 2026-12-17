@@ -1,3 +1,4 @@
+import { createServer } from 'node:net';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -8,11 +9,31 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../../../..');
 const DEV_BIN = resolve(REPO_ROOT, 'packages/dev/bin/nextrush.js');
 const FIXTURE_SRC = resolve(REPO_ROOT, 'examples/dev-cli-fixture');
-const PORT = '58092';
 const STARTUP_TIMEOUT_MS = 15_000;
 
 let child: ChildProcess | undefined;
 let workDir: string;
+let port = 0;
+
+async function allocateEphemeralPort(): Promise<number> {
+  return await new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr === null || typeof addr === 'string') {
+        server.close();
+        reject(new Error('failed to allocate ephemeral port'));
+        return;
+      }
+      const allocated = addr.port;
+      server.close((err) => {
+        if (err) reject(err);
+        else resolvePort(allocated);
+      });
+    });
+    server.on('error', reject);
+  });
+}
 
 async function waitForBodyOk(url: string, expected: boolean, deadlineMs: number): Promise<void> {
   const deadline = Date.now() + deadlineMs;
@@ -31,7 +52,8 @@ async function waitForBodyOk(url: string, expected: boolean, deadlineMs: number)
 }
 
 describe('nextrush dev — restart on file change (task 2.2)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    port = await allocateEphemeralPort();
     workDir = mkdtempSync(join(REPO_ROOT, 'examples', '.tmp-dev-restart-'));
     cpSync(FIXTURE_SRC, workDir, {
       recursive: true,
@@ -60,13 +82,14 @@ describe('nextrush dev — restart on file change (task 2.2)', () => {
   it(
     'reflects a source-file edit after --watch restarts the server',
     async () => {
-      child = spawn(process.execPath, [DEV_BIN, 'dev', '--port', PORT], {
+      const portText = String(port);
+      child = spawn(process.execPath, [DEV_BIN, 'dev', '--port', portText], {
         cwd: workDir,
-        env: { ...process.env, PORT, NODE_ENV: 'development' },
+        env: { ...process.env, PORT: portText, NODE_ENV: 'development' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
-      await waitForBodyOk(`http://127.0.0.1:${PORT}/`, true, STARTUP_TIMEOUT_MS);
+      await waitForBodyOk(`http://127.0.0.1:${portText}/`, true, STARTUP_TIMEOUT_MS);
 
       const entryPath = join(workDir, 'src', 'index.ts');
       const original = readFileSync(entryPath, 'utf-8');
@@ -74,7 +97,7 @@ describe('nextrush dev — restart on file change (task 2.2)', () => {
       expect(modified).not.toBe(original);
       writeFileSync(entryPath, modified);
 
-      await waitForBodyOk(`http://127.0.0.1:${PORT}/`, false, STARTUP_TIMEOUT_MS);
+      await waitForBodyOk(`http://127.0.0.1:${portText}/`, false, STARTUP_TIMEOUT_MS);
     },
     (STARTUP_TIMEOUT_MS + STARTUP_TIMEOUT_MS) + 5_000
   );
