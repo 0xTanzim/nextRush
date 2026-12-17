@@ -1,11 +1,12 @@
 import { ArrowRight } from 'lucide-react';
 
-const stages = ['Request', 'Router', 'Middleware', 'Context', 'Response'] as const;
+const stages = ['Request', 'Context', 'Middleware', 'Router', 'Handler', 'Response'] as const;
 
 export function RequestLifecycle() {
   return (
     <div
-      aria-label="Request lifecycle: Request, Router, Middleware, Context, Response"
+      role="group"
+      aria-label="Request lifecycle: Request, Context, Middleware, Router, Handler, Response"
       className="group mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 sm:gap-3"
     >
       {stages.map((stage, index) => (

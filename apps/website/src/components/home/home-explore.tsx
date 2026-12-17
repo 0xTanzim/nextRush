@@ -172,7 +172,7 @@ export function HomeExplore() {
                           rel="noopener noreferrer"
                           className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
                         >
-                          <span className="block font-mono text-sm font-semibold text-[#057088] dark:text-[var(--learning-context)] group-hover:underline">
+                          <span className="block font-mono text-sm font-semibold text-[var(--code-property)] group-hover:underline">
                             {name}
                           </span>
                           <span className="mt-1 block text-sm leading-relaxed text-fd-muted-foreground">

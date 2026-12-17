@@ -14,12 +14,22 @@ const packageManagers = [
 export function QuickInstall() {
   const [activeTab, setActiveTab] = useState<(typeof packageManagers)[number]['name']>('pnpm');
   const [copiedStep, setCopiedStep] = useState<number | null>(null);
+  const [copyStatus, setCopyStatus] = useState('');
   const active = packageManagers.find((pm) => pm.name === activeTab) ?? packageManagers[0];
 
-  const copy = async (text: string, step: number) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedStep(step);
-    setTimeout(() => setCopiedStep(null), 2000);
+  const copy = async (text: string, step: number, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedStep(step);
+      setCopyStatus(`${label} command copied to clipboard`);
+      setTimeout(() => {
+        setCopiedStep(null);
+        setCopyStatus('');
+      }, 2000);
+    } catch {
+      setCopyStatus('Copy failed — select the command and copy manually');
+      setTimeout(() => setCopyStatus(''), 3000);
+    }
   };
 
   const steps = [
@@ -82,14 +92,14 @@ export function QuickInstall() {
                     <p className="mb-0.5 text-xs font-medium uppercase tracking-wide text-fd-muted-foreground">
                       {step.label}
                     </p>
-                    <code className="block overflow-x-auto font-mono text-sm text-[#057088] dark:text-[var(--learning-context)]">
+                    <code className="block overflow-x-auto font-mono text-sm text-[var(--code-property)]">
                       <span className="text-fd-muted-foreground">$ </span>
                       {step.command}
                     </code>
                   </div>
                   <button
                     type="button"
-                    onClick={() => copy(step.command, step.number)}
+                    onClick={() => copy(step.command, step.number, step.label)}
                     className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-fd-muted-foreground transition-colors hover:bg-fd-border hover:text-fd-foreground"
                     aria-label={`Copy ${step.label} command`}
                   >
@@ -107,13 +117,16 @@ export function QuickInstall() {
                   3
                 </span>
                 <span className="text-xs font-medium uppercase tracking-wide text-fd-muted-foreground">Visit</span>
-                <span className="text-[#057088] dark:text-[var(--learning-context)]">http://localhost:3000</span>
+                <span className="text-[var(--code-property)]">http://localhost:8080</span>
                 <span className="text-[var(--code-punctuation)]" aria-hidden="true">
                   &rarr;
                 </span>
                 <span className="font-semibold text-[var(--success)]">✓ Hello NextRush!</span>
               </div>
             </div>
+            <span role="status" aria-live="polite" className="sr-only">
+              {copyStatus}
+            </span>
           </div>
         </div>
       </div>
