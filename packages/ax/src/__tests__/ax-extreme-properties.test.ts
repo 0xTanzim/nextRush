@@ -1,6 +1,6 @@
 import { StageKind, type BenchmarkReport, type Context, type Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createTestApp(routes: Record<string, (ctx: Context) => unknown>) {
@@ -46,7 +46,7 @@ import {
   snapshot,
   trace,
   validateBenchmarkReport,
-} from '../ax';
+} from '../index';
 import {
   computeLatencyPercentiles,
   cvPct,
@@ -56,8 +56,8 @@ import {
   percentileR7,
   studentTCdf,
   welchTTest,
-} from '../ax/benchmark-stats';
-import { CookieJar } from '../ax/cookie-jar';
+} from '../benchmark-stats';
+import { CookieJar } from '../cookie-jar';
 
 function createRng(seed: number): () => number {
   let s = seed | 0;

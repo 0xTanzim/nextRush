@@ -1,9 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
-import { buildApplicationModel, computeModelHash, doctor, trace } from '../ax';
+import { buildApplicationModel, computeModelHash, doctor, trace } from '../index';
 
 function namedMw(name: string, fn: Middleware, category?: string): Middleware {
   return Object.assign(fn, {

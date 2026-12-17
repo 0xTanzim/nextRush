@@ -15,6 +15,7 @@
     "@nextrush/shared/schema": "../../../shared/dist/schema.js",
     "@nextrush/errors": "../../../errors/dist/index.js",
     "@nextrush/core": "../../../core/dist/index.js",
+    "@nextrush/ax": "../../../ax/dist/index.js",
     "@nextrush/router": "../../../router/dist/index.js",
     "@nextrush/runtime": "../../../runtime/dist/index.js",
     "@nextrush/stream": "../../../stream/dist/index.js",

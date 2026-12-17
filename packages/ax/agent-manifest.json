@@ -1,0 +1,26 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/ax",
+  "version": "0.0.0",
+  "description": "Agent Experience engine for NextRush",
+  "source": "packages/ax",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/core": "workspace:*",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "@nextrush/shared": "workspace:*",
+    "@nextrush/types": "workspace:*",
+    "@nextrush/stream": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

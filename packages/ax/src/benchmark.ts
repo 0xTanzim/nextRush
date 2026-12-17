@@ -17,7 +17,7 @@ import type {
   ModelHashes,
   ProcessRunRecord,
 } from '@nextrush/types';
-import type { Application } from '../application';
+import type { Application } from '@nextrush/core';
 import { buildApplicationModel } from './model';
 import {
   computeLatencyPercentiles,

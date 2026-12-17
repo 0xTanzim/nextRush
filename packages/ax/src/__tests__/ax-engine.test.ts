@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INSPECT_PROVIDER, StageKind, type CompiledRouteIR, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';
 import {
   batch,
@@ -14,7 +14,7 @@ import {
   trace,
   tree,
   withOverrides,
-} from '../ax';
+} from '../index';
 
 function matchSimple(pattern: string, path: string): Record<string, string> | null {
   const p = pattern.split('/').filter(Boolean);

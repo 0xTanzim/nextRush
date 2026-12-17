@@ -11,8 +11,8 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { doctor } from '../ax';
-import { buildApplicationModel } from '../ax/model';
+import { doctor } from '../../../ax/src/index';
+import { buildApplicationModel } from '../../../ax/src/model';
 import {
   expandInlineContractEntries,
   isInlineRouteContract,
@@ -1363,7 +1363,7 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
     };
     const app = createApp({ router: main as never });
     app.route('/api', child as never);
-    const { buildApplicationModel: build } = await import('../ax/model');
+    const { buildApplicationModel: build } = await import('../../../ax/src/model');
     const model = build(app);
     expect(model.routes.map((r) => r.path)).toContain('/api/legacy-routes');
   });

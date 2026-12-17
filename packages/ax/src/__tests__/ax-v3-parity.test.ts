@@ -5,8 +5,8 @@ import {
   type Router,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
-import { context, snapshot, trace, withOverrides } from '../ax';
+import { createApp } from '@nextrush/core';
+import { context, snapshot, trace, withOverrides } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createSchemaRouter(

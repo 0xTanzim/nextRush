@@ -8,7 +8,7 @@ import {
   type Middleware,
   type Router,
 } from '@nextrush/types';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 import {
   batch,
@@ -19,7 +19,7 @@ import {
   snapshot,
   trace,
   validateBenchmarkReport,
-} from '../ax';
+} from '../index';
 
 function createCustomRoutable(
   routes: readonly {

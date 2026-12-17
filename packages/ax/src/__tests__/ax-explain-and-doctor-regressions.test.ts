@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { errorHandler } from '@nextrush/errors';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, type Context, type Next } from '@nextrush/types';
-import type { Routable } from '../application-types';
-import { createApp } from '../index';
-import { batch, doctor, explain, inspect, trace } from '../ax';
+import type { Routable } from '@nextrush/core';
+import { createApp } from '@nextrush/core';
+import { batch, doctor, explain, inspect, trace } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createInspectableRouter(routes: readonly { method: string; path: string }[]): Routable {

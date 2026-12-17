@@ -183,7 +183,7 @@ async function disposeCaptured(dispose: () => Promise<unknown>): Promise<void> {
   }
 }
 
-const CORE_AX_SPECIFIERS = ['nextrush/ax', '@nextrush/core/ax'] as const;
+const CORE_AX_SPECIFIERS = ['@nextrush/ax', 'nextrush/ax'] as const;
 
 type FirstImport = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown };
 
@@ -204,14 +204,14 @@ export async function loadCoreAx(fromFile: string): Promise<CoreAx | CliErrorEnv
   if (!loaded.ok) {
     return cliError('NR_CORE_AX_UNAVAILABLE', toErrorEnvelope(loaded.error).message, {
       status: 500,
-      fix: 'Install nextrush (or @nextrush/core) in the project that owns the entry file.',
+      fix: 'Install `@nextrush/ax` (or `nextrush` with the optional `@nextrush/ax` peer) in the project that owns the entry file.',
     });
   }
   const ax = loaded.value;
   if (!isCoreAx(ax)) {
-    return cliError('NR_CORE_AX_UNAVAILABLE', '@nextrush/core/ax does not expose the AX contract', {
+    return cliError('NR_CORE_AX_UNAVAILABLE', '@nextrush/ax does not expose the AX contract', {
       status: 500,
-      fix: 'Upgrade @nextrush/core so that @nextrush/core/ax exports the AX query and runtime functions.',
+      fix: 'Upgrade `@nextrush/ax` so it exports the AX query and runtime functions.',
     });
   }
   return ax;

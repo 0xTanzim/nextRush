@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INSPECT_PROVIDER, type Context, type Middleware } from '@nextrush/types';
-import { createApp } from '../application';
-import { CAPABILITIES, buildApplicationModel } from '../ax';
+import { createApp } from '@nextrush/core';
+import { CAPABILITIES, buildApplicationModel } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(routes: { method: string; path: string; handler: (ctx: Context) => unknown }[]) {

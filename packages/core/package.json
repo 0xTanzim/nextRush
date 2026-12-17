@@ -10,10 +10,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./ax": {
-      "types": "./dist/ax.d.ts",
-      "import": "./dist/ax.js"
     }
   },
   "files": [

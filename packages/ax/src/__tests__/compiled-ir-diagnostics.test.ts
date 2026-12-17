@@ -8,8 +8,8 @@ import {
   type Router,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
-import { inspectCompiledIR } from '../ax/compiled-ir';
+import { createApp } from '@nextrush/core';
+import { inspectCompiledIR } from '../compiled-ir';
 
 const passthrough: Middleware = async (_ctx, next) => {
   await next();

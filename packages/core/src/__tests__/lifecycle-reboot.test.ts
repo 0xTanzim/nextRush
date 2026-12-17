@@ -434,7 +434,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
   });
 
   it('rolls back AX middleware/mount ledgers and destroys already-booted extensions on failed boot', async () => {
-    const { buildApplicationModel } = await import('../ax');
+    const { buildApplicationModel } = await import('../../../ax/src/index');
     const app = createApp();
     let destroyed = 0;
     app.extend({

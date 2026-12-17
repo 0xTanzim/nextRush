@@ -1,10 +1,13 @@
 export { Application, createApp } from './application';
 export type {
+  ApplicationMountRecord,
   ApplicationOptions,
   ErrorHandler,
   ListenCallback,
   Routable,
 } from './application';
+
+export type { ApplicationPipelineState } from './application-pipeline';
 
 export { compose, flattenMiddleware, isMiddleware } from '@nextrush/shared/executor';
 export type { ComposeOptions, ComposedMiddleware } from '@nextrush/shared/executor';

@@ -11,9 +11,13 @@ import type {
   TraceHop,
   VerificationReceipt,
 } from '@nextrush/types';
-import type { Application } from '../application';
-import { type ApplicationPipelineState } from '../application-pipeline';
-import { compileApp, type CompilableApplication } from '../compiler/compile-app';
+import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import {
+  compileApp,
+  type Application,
+  type ApplicationPipelineState,
+  type CompilableApplication,
+} from '@nextrush/core';
 import { createAxTracePass } from './trace-pass';
 import { buildApplicationModel } from './model';
 import { CookieJar } from './cookie-jar';
@@ -228,7 +232,9 @@ async function executeTracedRequest(
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  if (!Array.isArray(appInternal._segments)) {
+  const symbolSegments = (appInternal as Partial<Record<symbol, unknown>>)[APP_PIPELINE_SEGMENTS_KEY];
+  const segments = Array.isArray(symbolSegments) ? symbolSegments : appInternal._segments;
+  if (!Array.isArray(segments)) {
     return await app.request(pathOrUrl, init);
   }
 

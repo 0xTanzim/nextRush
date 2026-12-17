@@ -8,7 +8,7 @@ import {
   compareBenchmarks,
   CookieJar,
   validateBenchmarkReport,
-} from '../ax';
+} from '../index';
 import {
   computeLatencyPercentiles,
   computeLatencyQuality,
@@ -22,8 +22,8 @@ import {
   studentTCdf,
   studentTCriticalTwoTailed,
   welchTTest,
-} from '../ax/benchmark-stats';
-import { createApp } from '../index';
+} from '../benchmark-stats';
+import { createApp } from '@nextrush/core';
 
 function makeSyntheticReport(overrides: {
   rpsRuns?: readonly (readonly number[])[];

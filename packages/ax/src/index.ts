@@ -7,16 +7,16 @@ export {
   type BenchmarkCompareOptions,
   type BenchmarkOptions,
   type BenchmarkTarget,
-} from './ax/benchmark';
-export { CAPABILITIES } from './ax/capabilities';
+} from './benchmark';
+export { CAPABILITIES } from './capabilities';
 export {
   inspectCompiledIR,
   type CompiledIRDiagnostic,
   type CompiledRouteDiagnostic,
-} from './ax/compiled-ir';
-export { CookieJar } from './ax/cookie-jar';
-export { buildApplicationModel } from './ax/model';
-export { computeModelHash } from './ax/model-hash';
+} from './compiled-ir';
+export { CookieJar } from './cookie-jar';
+export { buildApplicationModel } from './model';
+export { computeModelHash } from './model-hash';
 export {
   context,
   doctor,
@@ -32,7 +32,7 @@ export {
   type InspectSection,
   type MiddlewareReport,
   type TreeReport,
-} from './ax/queries';
+} from './queries';
 export {
   batch,
   createReceipt,
@@ -45,4 +45,4 @@ export {
   type SnapshotOptions,
   type SnapshotReport,
   type TraceOptions,
-} from './ax/runtime';
+} from './runtime';

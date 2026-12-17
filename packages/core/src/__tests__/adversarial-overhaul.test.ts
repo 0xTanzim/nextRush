@@ -8,7 +8,7 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { buildApplicationModel } from '../ax/model';
+import { buildApplicationModel } from '../../../ax/src/model';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)', () => {

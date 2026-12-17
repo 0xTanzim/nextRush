@@ -415,6 +415,7 @@ ctx.state; // Share data between middleware
 | Package                  | Description                          |
 | ------------------------ | ------------------------------------ |
 | `@nextrush/core`         | Application & middleware composition |
+| `@nextrush/ax`           | Agent Experience: model, doctor, trace, benchmark |
 | `@nextrush/router`       | High-performance segment trie router   |
 | `@nextrush/adapter-node` | Node.js HTTP adapter                 |
 | `@nextrush/types`        | Shared TypeScript types              |

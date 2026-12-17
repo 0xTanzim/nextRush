@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
-import { trace } from '../ax';
-import { assignMountOwnership, matchesFoldedMountPrefix } from '../compiler/mount-ownership';
+import { createApp } from '@nextrush/core';
+import { trace } from '../index';
+import { assignMountOwnership, matchesFoldedMountPrefix } from '../../../core/src/compiler/mount-ownership';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 describe('Mount ownership assignment and prefix matching', () => {

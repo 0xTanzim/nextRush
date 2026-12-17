@@ -5,7 +5,7 @@ import {
   type Router,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 import {
   batch,
   buildApplicationModel,
@@ -19,7 +19,7 @@ import {
   trace,
   tree,
   withOverrides,
-} from '../ax';
+} from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createDeclarativeOnlyRouter(

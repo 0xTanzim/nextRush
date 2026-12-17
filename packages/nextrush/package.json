@@ -96,12 +96,16 @@
   },
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
+    "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
     "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
+      "optional": true
+    },
+    "@nextrush/ax": {
       "optional": true
     },
     "@nextrush/class": {
@@ -116,6 +120,7 @@
   },
   "devDependencies": {
     "@nextrush/adapter-nextjs": "workspace:*",
+    "@nextrush/ax": "workspace:*",
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",

@@ -24,3 +24,6 @@ export const CLASS_METRIC_METADATA_KEY: unique symbol = Symbol.for('nr.classMetr
 export const CLASS_NO_TRACE_METADATA_KEY: unique symbol = Symbol.for('nr.classNoTrace');
 export const PROVIDER_TELEMETRY_STAGE3_KEY: unique symbol = Symbol.for('nr.providerTelemetryStage3');
 export const SNAPSHOT_RESPONSE_HEADERS_KEY: unique symbol = Symbol.for('nextrush.snapshotResponseHeaders');
+export const APP_PIPELINE_SEGMENTS_KEY: unique symbol = Symbol.for('nextrush.app.pipelineSegments');
+export const CONTEXT_COLD_SLOT_KEY: unique symbol = Symbol.for('nextrush.context.cold');
+export const CONTEXT_RESPONSE_HEADERS_KEY: unique symbol = Symbol.for('nextrush.context.responseHeaders');

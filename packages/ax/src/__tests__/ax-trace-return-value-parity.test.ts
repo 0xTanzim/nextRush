@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createApp } from '../application';
-import { trace } from '../ax/runtime';
+import { createApp } from '@nextrush/core';
+import { trace } from '../runtime';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 
 describe('AX trace() parity with app.fetch()', () => {

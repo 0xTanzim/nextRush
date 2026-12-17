@@ -929,6 +929,43 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/ax:
+    dependencies:
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../core
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@nextrush/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@nextrush/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@nextrush/stream':
+        specifier: workspace:*
+        version: link:../stream
+      '@nextrush/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      '@nextrush/router':
+        specifier: workspace:*
+        version: link:../router
+      '@types/node':
+        specifier: catalog:node
+        version: 26.6.11
+      fast-check:
+        specifier: catalog:testing
+        version: 4.11.0
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.7(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.15)(typescript@7.0.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/class:
     dependencies:
       '@nextrush/di':
@@ -1539,6 +1576,9 @@ importers:
       '@nextrush/adapter-nextjs':
         specifier: workspace:*
         version: link:../adapters/nextjs
+      '@nextrush/ax':
+        specifier: workspace:*
+        version: link:../ax
       '@nextrush/body-parser':
         specifier: workspace:*
         version: link:../middleware/body-parser

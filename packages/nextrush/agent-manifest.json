@@ -22,7 +22,8 @@
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^"
+    "@nextrush/di": "workspace:^",
+    "@nextrush/ax": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

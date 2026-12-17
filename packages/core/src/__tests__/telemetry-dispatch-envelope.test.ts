@@ -2,7 +2,7 @@ import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
-import { inspectCompiledIR } from '../ax/compiled-ir';
+import { inspectCompiledIR } from '../../../ax/src/compiled-ir';
 import { createMockContext } from './_shared/create-mock-context';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');

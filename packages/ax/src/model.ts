@@ -14,7 +14,7 @@ import {
   type SourceOrigin,
 } from '@nextrush/types';
 import { CLASS_CONTAINER_KEY, CLASS_INSPECTION_KEY } from '@nextrush/types/symbols';
-import type { Application, ApplicationMountRecord } from '../application';
+import type { Application, ApplicationMountRecord } from '@nextrush/core';
 
 const FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;

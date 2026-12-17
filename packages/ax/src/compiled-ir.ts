@@ -5,7 +5,7 @@ import {
   type HttpMethod,
   type ParamDescriptorIR,
 } from '@nextrush/types';
-import type { Application } from '../application';
+import type { Application } from '@nextrush/core';
 
 export interface CompiledRouteDiagnostic {
   readonly id: number;
