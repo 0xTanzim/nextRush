@@ -2,7 +2,7 @@
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/ax",
   "version": "0.0.0",
-  "description": "Agent Experience engine for NextRush",
+  "description": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
   "source": "packages/ax",
   "entrypoints": [
     "."
@@ -12,8 +12,8 @@
     "@nextrush/errors": "workspace:*",
     "@nextrush/runtime": "workspace:*",
     "@nextrush/shared": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "@nextrush/stream": "workspace:*"
+    "@nextrush/stream": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},
   "engines": {

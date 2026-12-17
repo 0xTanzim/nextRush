@@ -9,7 +9,6 @@
   ],
   "dependencies": {},
   "peerDependencies": {
-    "@nextrush/class": "workspace:*",
     "@nextrush/di": "workspace:*"
   },
   "engines": {

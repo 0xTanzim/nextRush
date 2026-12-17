@@ -35,6 +35,24 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '3.1.0',
   },
   {
+    name: '@nextrush/shared',
+    category: 'Core',
+    type: 'Core',
+    status: 'New',
+    summary:
+      'Portable shared runtime helpers (executor, HTTP, settle, encoding) used by core and leaf packages.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/ax',
+    category: 'Core',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark.',
+    sinceVersion: '1.0.0',
+  },
+  {
     name: '@nextrush/errors',
     category: 'Core',
     type: 'Core',

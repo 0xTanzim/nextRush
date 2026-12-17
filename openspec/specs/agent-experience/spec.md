@@ -7,7 +7,7 @@ Defines NextRush's package-native, CLI-independent Agent Experience (AX) contrac
 ## Requirements
 
 ### Requirement: Package-native standalone AX subpaths without CLI or meta-package
-Packages owning inspectable runtime state (`@nextrush/router`, `@nextrush/di`, `@nextrush/core`, and `nextrush`) SHALL expose optional tree-shakeable `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`, `@nextrush/core/ax`, `nextrush/ax`) with zero third-party runtime dependencies that execute without `@nextrush/dev` or `nextrush` installed, and add zero bytes to default `.` bundles when unimported.
+Packages owning inspectable runtime state (`@nextrush/router`, `@nextrush/di`) SHALL expose optional tree-shakeable `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`), and application-level AX SHALL live in the standalone `@nextrush/ax` package (re-exported as `nextrush/ax`) with zero third-party runtime dependencies that execute without `@nextrush/dev` or `nextrush` installed, and add zero bytes to default `.` bundles when unimported.
 
 #### Scenario: Standalone router inspection in an isolated package install
 - **GIVEN** a project that installs only `@nextrush/router` with neither `nextrush` nor `@nextrush/dev`
@@ -44,7 +44,7 @@ In production (`env === 'production'`), unhandled `5xx` responses (`expose: fals
 - **THEN** the HTTP response SHALL return `500` with `message: 'Internal Server Error'` and zero internal details, while `app.logger.error` receives the redacted `OperatorErrorRecord` with `fingerprint` and `causeChain`
 
 ### Requirement: Canonical Runtime Application Model with split hashes and epistemic states
-`nextrush/ax` (`@nextrush/core/ax`) SHALL build a lazy, Web-portable `nextrush.model.v1` graph without invoking async `app.ready()` resource connections, tagging every node and diagnostic with `state: 'declared' | 'observed' | 'inferred' | 'unknown'` and `evidence[]`, projecting `ROUTE_METADATA` schemas, and computing four independent hashes (`apiHash`, `topologyHash`, `securityHash`, `modelHash`).
+`nextrush/ax` (`@nextrush/ax`) SHALL build a lazy, Web-portable `nextrush.model.v1` graph without invoking async `app.ready()` resource connections, tagging every node and diagnostic with `state: 'declared' | 'observed' | 'inferred' | 'unknown'` and `evidence[]`, projecting `ROUTE_METADATA` schemas, and computing four independent hashes (`apiHash`, `topologyHash`, `securityHash`, `modelHash`).
 
 #### Scenario: Internal DI or middleware refactor preserves apiHash
 - **GIVEN** an application whose internal helper service or logging middleware order changes while public routes, methods, and `ROUTE_METADATA` schemas remain identical
@@ -78,7 +78,7 @@ In production (`env === 'production'`), unhandled `5xx` responses (`expose: fals
 - **THEN** the receipt SHALL record `overridesUsed: true`, mark the executed check `PASS`, and mark Deno conformance `NOT_RUN` rather than `PASS`
 
 ### Requirement: Web-portable statistical benchmark engine with injected memory probe
-`@nextrush/core/ax` and `nextrush/ax` SHALL expose `benchmark()`, `compareBenchmarks()`, and `validateBenchmarkReport()` using Web Platform primitives only, with zero `node:*` imports and zero bytes added to default `.` bundles. Runtime-specific memory metrics MUST enter exclusively through an optional injected `MemoryProbe` capability, and `CAPABILITIES` SHALL register both `benchmark` and `compareBenchmarks`.
+`@nextrush/ax` and `nextrush/ax` SHALL expose `benchmark()`, `compareBenchmarks()`, and `validateBenchmarkReport()` using Web Platform primitives only, with zero `node:*` imports and zero bytes added to default `.` bundles. Runtime-specific memory metrics MUST enter exclusively through an optional injected `MemoryProbe` capability, and `CAPABILITIES` SHALL register both `benchmark` and `compareBenchmarks`.
 
 #### Scenario: Benchmark executes on Web-portable runtimes without MemoryProbe
 - **GIVEN** an application running in an environment where no `MemoryProbe` is provided

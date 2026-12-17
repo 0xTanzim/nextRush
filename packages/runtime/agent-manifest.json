@@ -9,6 +9,7 @@
   ],
   "dependencies": {
     "@nextrush/errors": "workspace:*",
+    "@nextrush/shared": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

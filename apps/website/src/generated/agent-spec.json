@@ -76,6 +76,15 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/serverless"
     },
     {
+      "name": "@nextrush/ax",
+      "version": "0.0.0",
+      "responsibility": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/ax"
+    },
+    {
       "name": "@nextrush/body-parser",
       "version": "4.3.0",
       "responsibility": "Body parsing middleware for NextRush",
@@ -149,8 +158,7 @@
       "version": "4.4.0",
       "responsibility": "Core functionality for NextRush framework - Application, Context, Middleware",
       "entrypoints": [
-        ".",
-        "./ax"
+        "."
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
       "public_api": [
@@ -281,6 +289,20 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/logger"
     },
     {
+      "name": "@nextrush/observe",
+      "version": "0.0.0",
+      "responsibility": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
+      "entrypoints": [
+        ".",
+        "./cls",
+        "./diagnostics",
+        "./otel",
+        "./profiler",
+        "./worker"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/observe"
+    },
+    {
       "name": "@nextrush/openapi",
       "version": "1.2.0",
       "responsibility": "Zero-config OpenAPI 3.1 generation for NextRush — reads route metadata (validate() schemas + endpoint()) and serves /openapi.json + docs. The first renderer of the Route Metadata System.",
@@ -358,6 +380,24 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/security"
     },
     {
+      "name": "@nextrush/shared",
+      "version": "0.0.0",
+      "responsibility": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
+      "entrypoints": [
+        ".",
+        "./encoding",
+        "./error",
+        "./executor",
+        "./http",
+        "./net",
+        "./schema",
+        "./settle",
+        "./text",
+        "./time"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/shared"
+    },
+    {
       "name": "@nextrush/static",
       "version": "1.0.3",
       "responsibility": "High-performance static file serving middleware for NextRush",
@@ -411,9 +451,7 @@
       "responsibility": "Shared TypeScript types for NextRush framework",
       "entrypoints": [
         ".",
-        "./executor",
-        "./symbols",
-        "./utils"
+        "./symbols"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/types",
       "public_api": [
@@ -458,8 +496,7 @@
         "./ax",
         "./class",
         "./cls",
-        "./nextjs",
-        "./observe"
+        "./nextjs"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
     }

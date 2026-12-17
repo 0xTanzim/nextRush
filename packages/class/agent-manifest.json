@@ -11,6 +11,7 @@
     "@nextrush/di": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
+    "@nextrush/shared": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

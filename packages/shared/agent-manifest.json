@@ -2,19 +2,19 @@
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/shared",
   "version": "0.0.0",
-  "description": "Portable shared runtime helpers for NextRush",
+  "description": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
   "source": "packages/shared",
   "entrypoints": [
     ".",
-    "./executor",
-    "./settle",
-    "./error",
-    "./http",
-    "./time",
     "./encoding",
+    "./error",
+    "./executor",
+    "./http",
     "./net",
+    "./schema",
+    "./settle",
     "./text",
-    "./schema"
+    "./time"
   ],
   "dependencies": {
     "@nextrush/types": "workspace:*"

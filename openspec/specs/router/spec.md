@@ -630,7 +630,7 @@ rather than an RPS A/B, and coverage MUST NOT decrease.
 `createCompiledRoutesMiddleware` (the router's primary standalone dispatch middleware) SHALL forward
 the route executor's promise directly rather than wrapping it in an additional `async` frame, while
 preserving every observable dispatch semantic. The unified stage executor
-(`@nextrush/types/executor`) SHALL return `RESOLVED_PROMISE` identity for a synchronous
+(`@nextrush/shared/executor`) SHALL return `RESOLVED_PROMISE` identity for a synchronous
 single-handler route and wrap synchronous handler throws into rejected promises. All dispatch
 functions SHALL remain valid `Middleware`/executor functions returning `Promise<void>`.
 

@@ -69,6 +69,15 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
   {
+    name: '@nextrush/observe',
+    category: 'Observability',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Observability meta-package: observe(), ObserveModule, wrapping telemetry, otel, and profiler.',
+    sinceVersion: '1.0.0',
+  },
+  {
     name: '@nextrush/otel',
     category: 'Observability',
     type: 'Extension',

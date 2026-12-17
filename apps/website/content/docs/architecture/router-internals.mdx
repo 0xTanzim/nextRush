@@ -287,7 +287,7 @@ used for testing/introspection was wrong.
 Registering a route does not compile an executor. Matching runs through a compiled matcher, and the
 standalone `Router.routes()` middleware builds a snapshot of route slots plus the matcher for the
 current `state.version`. Each slot's middleware-plus-handler executor is compiled lazily on its
-first dispatch by the shared stage executor in `@nextrush/types/executor` — the same engine that
+first dispatch by the shared stage executor in `@nextrush/shared/executor` — the same engine that
 runs compiled application dispatch:
 
 ```ts

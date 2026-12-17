@@ -10,6 +10,7 @@
   "dependencies": {
     "@nextrush/errors": "workspace:*",
     "@nextrush/runtime": "workspace:*",
+    "@nextrush/shared": "workspace:*",
     "@nextrush/stream": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

@@ -9,11 +9,10 @@
     "./ax"
   ],
   "dependencies": {
+    "@nextrush/shared": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
+  "peerDependencies": {},
   "engines": {
     "node": ">=24.0.0"
   },
