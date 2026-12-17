@@ -4,14 +4,35 @@ description: Why an LLM token stream or a live progress log needs a different re
 keywords: [concepts, nextrush, runtime, streaming]
 ---
 
+<DocHero eyebrow="Answers in installments">
+
 An LLM does not return an answer — it returns tokens, one at a time, over several seconds. Wait for `ctx.json()` to have the whole thing before sending anything, and a user watches a blank screen for the entire generation instead of watching words arrive as the model produces them.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why a normal request/response cannot represent a value that arrives over time
-- **Recognize** the three protocol-specific writers — `ctx.stream()`, `ctx.sse()`, `ctx.ndjson()` — and when each applies
-- **Understand** how the writer callback keeps the connection open until it resolves, then closes it automatically
-- **Choose** when a route needs streaming instead of a single JSON response
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why a normal request/response cannot represent a value that arrives over time</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the three protocol-specific writers — `ctx.stream()`, `ctx.sse()`, `ctx.ndjson()` — and when each applies</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how the writer callback keeps the connection open until it resolves, then closes it automatically</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** when a route needs streaming instead of a single JSON response</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -30,23 +51,55 @@ router.post('/chat', async (ctx) => {
 });
 ```
 
+<Callout type="warn">
+
 The handler is correct and the response is valid JSON — but the client's connection sits idle for the full generation time, and if the model takes thirty seconds, the user has no signal the request is even progressing.
+
+</Callout>
 
 ## Why this matters
 
+<Callout type="info">
+
 A chat UI, an agent trace viewer, or a CSV export all share the same shape: work that produces output incrementally, where showing each piece as it's ready is the point. Buffer that work into one response and the delay isn't limited to the first byte — the incremental signal is thrown away entirely, so a client that could render partial output instead renders nothing until the very end. The fix is not a bigger buffer; it's a response that can be written to more than once.
+
+</Callout>
 
 ## The solution
 
-`@nextrush/stream` gives every adapter three protocol-specific entry points on `ctx`: `stream()` for raw text or bytes, `sse()` for Server-Sent Events, and `ndjson()` for newline-delimited JSON. Each takes one callback, hands it a writer built for that wire format, and keeps the connection open until the callback resolves — write as many chunks as the work produces, then the response closes on its own.
+`@nextrush/stream` gives every adapter three protocol-specific entry points on `ctx`:
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`stream()`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">for raw text or bytes</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`sse()`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">for Server-Sent Events</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`ndjson()`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">for newline-delimited JSON</p>
+  </div>
+</div>
+
+Each takes one callback, hands it a writer built for that wire format, and keeps the connection open until the callback resolves — write as many chunks as the work produces, then the response closes on its own.
 
 ## Core idea
 
-A normal handler answers a question once. A streaming handler keeps the same connection open and answers it **in installments** — the client sees each chunk as soon as the writer sends it, instead of waiting for one final value. The writer, not the handler, owns how each chunk is framed on the wire; the handler's only job is to call `write()` (or hand off an existing async source with `consume()`) until there's nothing left to send.
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold leading-relaxed text-[var(--text-primary)]">A normal handler answers a question once. A streaming handler keeps the same connection open and answers it **in installments** — the client sees each chunk as soon as the writer sends it, instead of waiting for one final value.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">The writer, not the handler, owns how each chunk is framed on the wire; the handler's only job is to call `write()` (or hand off an existing async source with `consume()`) until there's nothing left to send.</p>
+</div>
 
 ## Mental model
 
-<Mermaid
+<StreamFlowExplorer label="One connection, two endings" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: tokens stream from the LLM through the handler to the client over one open connection; closing the tab early aborts the upstream generation via writer.signal, otherwise generation completes and the connection closes."
   chart="
 sequenceDiagram
     participant Client
@@ -65,10 +118,11 @@ sequenceDiagram
     end
     LLM-->>Handler: generation complete
     Handler->>Client: connection closes
-"
-/>
+"/>
 
-Notice the `loop` sends several messages over one still-open connection, and the `alt` shows the abort path is a real, equally-expected outcome alongside the completion path — a streaming response has two ways to end, not one.
+<Callout type="info">
+  Notice the `loop` sends several messages over one still-open connection, and the `alt` shows the abort path is a real, equally-expected outcome alongside the completion path — a streaming response has two ways to end, not one.
+</Callout>
 
 ## Quick example
 
@@ -133,13 +187,24 @@ app.post('/chat', async (ctx) => {
 listen(app, 8080);
 ```
 
-**Observation** — the client starts receiving `data:` lines as soon as the model produces the first token, not after the full reply is assembled. If the browser tab closes mid-generation, `writer.signal` fires and the `create()` call above receives the abort — the upstream request stops instead of running to completion for tokens nobody will read.
+<Callout type="info">
+  **Observation** — the client starts receiving `data:` lines as soon as the model produces the first token, not after the full reply is assembled. If the browser tab closes mid-generation, `writer.signal` fires and the `create()` call above receives the abort — the upstream request stops instead of running to completion for tokens nobody will read.
+</Callout>
 
 **Explanation** — three things make this work:
 
-- **`ctx.sse(run)`** sets `Content-Type: text/event-stream` and `Cache-Control: no-cache`, builds an `SSEStreamWriter`, and calls `run(writer)`. The connection stays open for as long as `run` is pending.
-- **`writer.write({ data, event?, id?, retry? })`** formats one event to the SSE wire spec — multi-line `data` is split into one `data:` line per line, and `event`/`id` values have carriage returns and newlines stripped so a value can't inject an extra field or event.
-- **`writer.signal`** is an `AbortSignal` that fires the moment the client disconnects. Passing it into the model call's own `signal` option is what turns "the response stopped" into "the upstream generation stopped" — without it, a disconnected client still leaves the completion running server-side.
+<GuideAccordion icon="terminal" iconColor="blue" title="ctx.sse(run) sets up framing" defaultOpen>
+  `ctx.sse(run)` sets `Content-Type: text/event-stream` and `Cache-Control: no-cache`, builds an `SSEStreamWriter`, and calls `run(writer)`. The connection stays open for as long as `run` is pending.
+</GuideAccordion>
+
+<GuideAccordion icon="zap" iconColor="green" title="writer.write() formats safely">
+  `writer.write({ data, event?, id?, retry? })` formats one event to the SSE wire spec — multi-line `data` is split into one `data:` line per line, and `event`/`id` values have carriage returns and newlines stripped so a value can't inject an extra field or event.
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="amber" title="writer.signal turns disconnect into abort">
+  `writer.signal` is an `AbortSignal` that fires the moment the client disconnects. Passing it into the model call's own `signal` option is what turns "the response stopped" into "the upstream generation stopped" — without it, a disconnected client still leaves the completion running server-side.
+</GuideAccordion>
+
 
 Writing after the client has disconnected throws `StreamAbortedError` rather than dropping the chunk silently; `ctx.sse()` catches it at the boundary and closes cleanly, so a handler that ignores cancellation still cannot corrupt a response — see [errors](/docs/concepts/errors) for how NextRush's error hierarchy treats this as a controlled shutdown, not a failure. The full internal design — `StreamController`, backpressure, and how one code path serves Node's eager pump and Bun/Deno/edge's lazy `Response` body identically — lives in `@nextrush/stream`'s architecture documentation.
 
@@ -147,25 +212,82 @@ Writing after the client has disconnected throws `StreamAbortedError` rather tha
 
 Reach for a streaming writer when the response is inherently incremental — not as a general substitute for `ctx.json()`:
 
-- **`ctx.stream()`** — plain progress text, log tails, CSV export rows: any chunked output with no framing requirements of its own.
-- **`ctx.sse()`** — LLM chat completions, live notifications, anything a browser's `EventSource` (or a hand-rolled SSE client) will consume with automatic reconnection semantics.
-- **`ctx.ndjson()`** — structured agent traces, tool-call logs, server-to-server pipelines where each line is its own JSON value and no browser-specific framing is needed.
-- **An existing async source** — an AI SDK's `textStream`, a database cursor, or a Node `Readable` can be handed to `writer.consume(source)` directly; it normalizes `AsyncIterable` and Web `ReadableStream` sources to the same internal iteration path, so the handler never branches on which shape it received.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**`ctx.stream()`** — plain progress text, log tails, CSV export rows: any chunked output with no framing requirements of its own.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**`ctx.sse()`** — LLM chat completions, live notifications, anything a browser's `EventSource` (or a hand-rolled SSE client) will consume with automatic reconnection semantics.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**`ctx.ndjson()`** — structured agent traces, tool-call logs, server-to-server pipelines where each line is its own JSON value and no browser-specific framing is needed.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**An existing async source** — an AI SDK's `textStream`, a database cursor, or a Node `Readable` can be handed to `writer.consume(source)` directly; it normalizes `AsyncIterable` and Web `ReadableStream` sources to the same internal iteration path, so the handler never branches on which shape it received.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Performance
 
-- **Complexity** — each `write()` call does constant-time formatting and one enqueue; total cost scales with the number of chunks written, not with response size held in memory at once.
-- **Memory** — nothing buffers the full response server-side. A ten-thousand-token completion holds, at most, the current chunk in memory — the opposite of `ctx.json()`, which must hold the entire payload before it can send the first byte.
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Complexity</span>
+  <span className="w-full">each `write()` call does constant-time formatting and one enqueue; total cost scales with the number of chunks written, not with response size held in memory at once.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Memory</span>
+  <span className="w-full">nothing buffers the full response server-side. A ten-thousand-token completion holds, at most, the current chunk in memory — the opposite of `ctx.json()`, which must hold the entire payload before it can send the first byte.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Scaling</span>
+  <span className="w-full">a long-lived streaming response holds a connection for its full duration, so a route that streams for minutes at a time consumes a connection slot for minutes, unlike a request/response route that frees its slot in milliseconds. Measure real hold times with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before sizing a connection pool around streaming traffic.</span>
+</p>
+</div>
+
 <Callout type="info">
 Cooperative backpressure means a slow client (or a slow network) pauses `write()` until the consumer is ready for more — the handler never outruns what the connection can actually deliver.
 </Callout>
-- **Scaling** — a long-lived streaming response holds a connection for its full duration, so a route that streams for minutes at a time consumes a connection slot for minutes, unlike a request/response route that frees its slot in milliseconds. Measure real hold times with [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) before sizing a connection pool around streaming traffic.
+
 
 ## Security
 
-- **Abandoned upstream calls.** *Threat:* a client disconnects mid-generation, but the LLM (or any other paid upstream call) keeps running because nothing told it to stop — a direct cost leak. *Why:* without wiring `writer.signal` into the upstream SDK's own abort option, the writer knows the client is gone but the upstream call doesn't. *Safe default:* pass `{ signal: writer.signal }` (or the SDK's equivalent option) into every long-running call made inside a streaming handler. *Avoid:* starting an upstream call with no abort wiring and assuming the connection closing is enough.
-- **SSE field injection.** *Threat:* an `event` or `id` value containing a newline could inject an extra SSE field or a second event into the wire format. *Why:* the SSE spec treats a bare `\n` as a field terminator. *Safe default:* this is handled automatically — `writer.write()` strips carriage returns and newlines from `event`/`id` before framing. *Avoid:* bypassing the writer to hand-format SSE text directly.
-- **Silent data loss after disconnect.** *Threat:* a handler that keeps writing after the client is gone could silently drop chunks with no error surfaced anywhere. *Why:* a network write to a closed connection has no return value that says "nobody received this." *Safe default:* NextRush throws `StreamAbortedError` on write-after-abort instead of no-op'ing, so a handler that ignores cancellation still fails loudly rather than producing a response that quietly stops mid-stream. *Avoid:* catching `StreamAbortedError` broadly and continuing to write — the connection really is gone.
+<GuideAccordion icon="shield" iconColor="red" title="Abandoned upstream calls" defaultOpen>
+  <p><strong>Threat:</strong> a client disconnects mid-generation, but the LLM (or any other paid upstream call) keeps running because nothing told it to stop — a direct cost leak.</p>
+
+  <p><strong>Why:</strong> without wiring `writer.signal` into the upstream SDK's own abort option, the writer knows the client is gone but the upstream call doesn't.</p>
+
+  <p><strong>Safe default:</strong> pass `{ signal: writer.signal }` (or the SDK's equivalent option) into every long-running call made inside a streaming handler.</p>
+
+  <p><strong>Avoid:</strong> starting an upstream call with no abort wiring and assuming the connection closing is enough.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="SSE field injection">
+  <p><strong>Threat:</strong> an `event` or `id` value containing a newline could inject an extra SSE field or a second event into the wire format.</p>
+
+  <p><strong>Why:</strong> the SSE spec treats a bare `\n` as a field terminator.</p>
+
+  <p><strong>Safe default:</strong> this is handled automatically — `writer.write()` strips carriage returns and newlines from `event`/`id` before framing.</p>
+
+  <p><strong>Avoid:</strong> bypassing the writer to hand-format SSE text directly.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Silent data loss after disconnect">
+  <p><strong>Threat:</strong> a handler that keeps writing after the client is gone could silently drop chunks with no error surfaced anywhere.</p>
+
+  <p><strong>Why:</strong> a network write to a closed connection has no return value that says "nobody received this."</p>
+
+  <p><strong>Safe default:</strong> NextRush throws `StreamAbortedError` on write-after-abort instead of no-op'ing, so a handler that ignores cancellation still fails loudly rather than producing a response that quietly stops mid-stream.</p>
+
+  <p><strong>Avoid:</strong> catching `StreamAbortedError` broadly and continuing to write — the connection really is gone.</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
 A streaming handler that starts an upstream LLM or database call without passing `writer.signal` into it leaves that call running, and being billed for, after every client has already left.
@@ -175,41 +297,161 @@ A streaming handler that starts an upstream LLM or database call without passing
 
 **Why three protocol-specific writers instead of one generic streaming API** — each format optimizes for a different consumer, and picking the wrong one costs a rewrite once a real client shows up.
 
-- **Benefits** — `ctx.sse()` gets automatic reconnection semantics for free from any `EventSource`-based client; `ctx.ndjson()` needs no browser-specific framing for server-to-server pipelines; `ctx.stream()` covers raw text with no protocol overhead at all. Choosing the writer up front means the handler never reformats output later to fit a client it didn't anticipate.
-- **Costs** — three writer types to learn instead of one, and a handler written for `ctx.stream()` doesn't carry over to `ctx.sse()` without a rewrite of how each chunk is shaped.
-- **Alternatives** — WebSockets give a bidirectional channel, at the cost of a connection-management model neither `fetch` nor `EventSource` need; polling avoids a long-lived connection entirely, at the cost of latency between polls and repeated request overhead for output that's naturally continuous.
-- **Why NextRush chose this** — response streaming here is strictly server-to-client; a use case needing the client to send messages back over the same connection belongs on [`@nextrush/websocket`](/docs/reference/websocket) instead of stretching one of these three writers to do a job they weren't built for.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>`ctx.sse()` gets automatic reconnection semantics for free from any `EventSource`-based client.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>`ctx.ndjson()` needs no browser-specific framing for server-to-server pipelines.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>`ctx.stream()` covers raw text with no protocol overhead at all.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Choosing the writer up front means the handler never reformats output later to fit a client it didn't anticipate.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Three writer types to learn instead of one, and a handler written for `ctx.stream()` doesn't carry over to `ctx.sse()` without a rewrite of how each chunk is shaped.</p>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>WebSockets give a bidirectional channel, at the cost of a connection-management model neither `fetch` nor `EventSource` need.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>Polling avoids a long-lived connection entirely, at the cost of latency between polls and repeated request overhead for output that's naturally continuous.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Response streaming here is strictly server-to-client; a use case needing the client to send messages back over the same connection belongs on [`@nextrush/websocket`](/docs/reference/websocket) instead of stretching one of these three writers to do a job they weren't built for.</p>
+  </div>
+</div>
+
 
 ## Decision guide
 
-**Choose `ctx.sse()` when:**
-- ✓ The client is (or could be) a browser using `EventSource`, or wants automatic reconnection
-- ✓ The output is a token stream, a notification feed, or anything naturally event-shaped
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose ctx.sse() when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The client is (or could be) a browser using `EventSource`, or wants automatic reconnection</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The output is a token stream, a notification feed, or anything naturally event-shaped</span>
+      </li>
+  </ul>
+</div>
 
-**Choose `ctx.ndjson()` when:**
-- ✓ The consumer is a server, a CLI, or another backend service, not a browser
-- ✓ Each unit of output is a self-contained JSON value with no need for SSE's `event`/`id`/`retry` fields
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Choose ctx.ndjson() when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>The consumer is a server, a CLI, or another backend service, not a browser</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>Each unit of output is a self-contained JSON value with no need for SSE's `event`/`id`/`retry` fields</span>
+      </li>
+  </ul>
+</div>
 
-**Choose `ctx.stream()` when:**
-- ✓ The payload is plain text or raw bytes with no wire-format framing to apply
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Choose ctx.stream() when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>The payload is plain text or raw bytes with no wire-format framing to apply</span>
+      </li>
+  </ul>
+</div>
 
-**Avoid all three when:**
-- ✗ The full response is available immediately and cheaply — `ctx.json()` is the correct tool for a value that already exists in full
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Avoid all three when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The full response is available immediately and cheaply — `ctx.json()` is the correct tool for a value that already exists in full</span>
+      </li>
+  </ul>
+</div>
+
 
 ## Common mistakes
 
-- **Starting an upstream call without `{ signal: writer.signal }`.** *Why it happens:* the streaming response works during testing, when nobody disconnects early, so the missing abort wiring never surfaces. *Correct approach:* pass `writer.signal` (or the SDK's equivalent abort option) into every upstream call made inside the writer callback. *If ignored:* a disconnected client leaves the upstream call running and billing for output nobody will ever read.
-- **Reaching for `ctx.stream()` when the client is a browser expecting `EventSource`.** *Why it happens:* `ctx.stream()` is the simplest of the three and looks interchangeable with `ctx.sse()` for plain text. *Correct approach:* use `ctx.sse()` whenever the consumer relies on SSE framing or reconnection — `ctx.stream()` sends no `event:`/`id:` fields at all. *If ignored:* an `EventSource`-based client never fires its `onmessage` handler, because the bytes arriving aren't valid SSE.
-- **Catching `StreamAbortedError` and continuing to write.** *Why it happens:* it looks like any other recoverable error, so a broad `catch` swallows it and the loop continues. *Correct approach:* let it propagate to the writer boundary (or catch it only to run cleanup, then stop writing) — the client is genuinely gone. *If ignored:* every subsequent `write()` throws the same error again, and any resources allocated for the retried writes are wasted.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Starting an upstream call without { signal: writer.signal }"
+    symptom="A disconnected client leaves the upstream call running and billing for output nobody will ever read."
+    cause="The streaming response works during testing, when nobody disconnects early, so the missing abort wiring never surfaces."
+    fix="Pass writer.signal (or the SDK's equivalent abort option) into every upstream call made inside the writer callback."
+  />
+  <Mistake
+    severity="warn"
+    title="Reaching for ctx.stream() when the client is a browser expecting EventSource"
+    symptom="An EventSource-based client never fires its onmessage handler, because the bytes arriving aren't valid SSE."
+    cause="ctx.stream() is the simplest of the three and looks interchangeable with ctx.sse() for plain text."
+    fix="Use ctx.sse() whenever the consumer relies on SSE framing or reconnection — ctx.stream() sends no event:/id: fields at all."
+  />
+  <Mistake
+    severity="warn"
+    title="Catching StreamAbortedError and continuing to write"
+    symptom="Every subsequent write() throws the same error again, and any resources allocated for the retried writes are wasted."
+    cause="It looks like any other recoverable error, so a broad catch swallows it and the loop continues."
+    fix="Let it propagate to the writer boundary (or catch it only to run cleanup, then stop writing) — the client is genuinely gone."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- `ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` all follow the same shape: pass a callback, receive a protocol-specific writer, write until done — the connection closes automatically when the callback resolves.
-- Response streaming differs from a normal request/response by keeping one connection open across several writes, instead of one value sent once.
-- `writer.signal` is an `AbortSignal` that fires on client disconnect — wire it into any upstream SDK call's own abort option, or a disconnected client leaves that call running server-side.
-- Writing after disconnect throws `StreamAbortedError`, caught and closed cleanly at the `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()` boundary — a handler that ignores cancellation still cannot produce a corrupted response.
-- `writer.consume(source)` adapts an existing `AsyncIterable` or Web `ReadableStream` — an AI SDK's token stream, a database cursor — to the writer's `write()` calls in one call, with no manual loop.
-- The public writer API is identical on Node, Bun, Deno, and edge; only the internal transport (`ctx.sendStream()`) differs per adapter, and application code never touches it directly.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` all follow the same shape: pass a callback, receive a protocol-specific writer, write until done — the connection closes automatically when the callback resolves.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Response streaming differs from a normal request/response by keeping one connection open across several writes, instead of one value sent once.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`writer.signal` is an `AbortSignal` that fires on client disconnect — wire it into any upstream SDK call's own abort option, or a disconnected client leaves that call running server-side.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Writing after disconnect throws `StreamAbortedError`, caught and closed cleanly at the `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()` boundary — a handler that ignores cancellation still cannot produce a corrupted response.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`writer.consume(source)` adapts an existing `AsyncIterable` or Web `ReadableStream` — an AI SDK's token stream, a database cursor — to the writer's `write()` calls in one call, with no manual loop.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>The public writer API is identical on Node, Bun, Deno, and edge; only the internal transport (`ctx.sendStream()`) differs per adapter, and application code never touches it directly.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

@@ -4,12 +4,18 @@ description: Design principles, contracts, router and DI internals, package hier
 keywords: [architecture, index, nextrush]
 ---
 
+<DocHero eyebrow="How NextRush works internally">
+
 This section explains **how NextRush works internally** — the design decisions behind the public
 API, the actual data structures and algorithms inside the router and DI container, the contracts
 Extensions and adapters must satisfy, and the project's honest state on RFCs and versioning. If
 you're looking for how to *use* a feature, see [Concepts](/docs/concepts) or
 [Guides](/docs/guides) instead — this section is for understanding or contributing to the
 framework itself.
+
+</DocHero>
+
+## Principles and contracts
 
 <Cards>
   <Card title="Design Principles" href="/docs/architecture/design-principles">
@@ -18,14 +24,13 @@ framework itself.
   <Card title="Contracts" href="/docs/architecture/contracts">
     The Extension API contract and the Adapter Contract — the two structural interfaces framework authors implement against.
   </Card>
+</Cards>
+
+## Inside the router, DI container, and middleware
+
+<Cards>
   <Card title="Router Internals" href="/docs/architecture/router-internals">
     The segment trie's real node structure, match priority, and audited edge cases.
-  </Card>
-  <Card title="Capability Composition" href="/docs/architecture/capability-composition">
-    How middleware, registrars, Extensions, and adapters compose into one running app.
-  </Card>
-  <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
-    Dependency order and a dependency graph generated from every package.json, not hand-drawn.
   </Card>
   <Card title="Dependency Injection Internals" href="/docs/architecture/di-internals">
     Zero-reflection WeakMap metadata, boot-compiled slot thunks, Plan A–D route allocation, and lifecycle teardown.
@@ -33,8 +38,19 @@ framework itself.
   <Card title="Middleware Internals" href="/docs/architecture/middleware-internals">
     The compose() engine — dispatch mechanics, error propagation, and the callback() pipeline.
   </Card>
+  <Card title="Capability Composition" href="/docs/architecture/capability-composition">
+    How middleware, registrars, Extensions, and adapters compose into one running app.
+  </Card>
   <Card title="Adapter Internals" href="/docs/architecture/adapters">
     What the cross-adapter conformance suite actually enforces across Node, Bun, Deno, Edge, and serverless.
+  </Card>
+</Cards>
+
+## Package structure, decisions, and releases
+
+<Cards>
+  <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
+    Dependency order and a dependency graph generated from every package.json, not hand-drawn.
   </Card>
   <Card title="RFCs & ADRs" href="/docs/architecture/rfcs">
     Design proposals and the durable decisions promoted from them.
@@ -47,6 +63,6 @@ framework itself.
   </Card>
 </Cards>
 
-Looking for the contributor workflow (build, test, PR process)? See
-[Contributing](/docs/community/contributing) — it moved out of this section because it's about
-*working on* the repo, not about *how the framework itself* works.
+<div className="not-prose mt-8 rounded-xl bg-[color-mix(in_srgb,var(--brand-solid)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Looking for the contributor workflow (build, test, PR process)? See <a href="/docs/community/contributing" className="font-medium text-[var(--brand-doc-link)] underline-offset-4 hover:text-[var(--brand-hover)]">Contributing</a> — it moved out of this section because it's about <em>working on</em> the repo, not about <em>how the framework itself</em> works.</p>
+</div>

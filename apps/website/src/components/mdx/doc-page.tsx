@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { AlertTriangle, ArrowRight, CheckCircle2, Gauge, Globe2, Layers, Package, Puzzle, Sparkles, MapPin, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Braces, CheckCircle2, Cloud, Database, Flag, Gauge, Globe2, GraduationCap, Layers, MapPin, Package, Puzzle, Search, ShieldCheck, Sparkles, Timer, Zap } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 
 export type StageStep = { label: string; accent?: boolean };
@@ -96,6 +96,10 @@ const highlightIcons: Record<string, LucideIcon> = {
   gauge: Gauge,
   package: Package,
   puzzle: Puzzle,
+  database: Database,
+  braces: Braces,
+  search: Search,
+  alert: AlertTriangle,
 };
 
 export function DocHero({ eyebrow, children }: { eyebrow?: string; children: ReactNode }) {
@@ -116,6 +120,66 @@ export function DocHero({ eyebrow, children }: { eyebrow?: string; children: Rea
         </div>
       </div>
     </div>
+  );
+}
+
+export type PageMetaIcon =
+  | 'clock'
+  | 'level'
+  | 'zap'
+  | 'shield'
+  | 'globe'
+  | 'cloud'
+  | 'layers'
+  | 'package'
+  | 'flag'
+  | 'sparkles'
+  | 'check'
+  | 'code';
+
+export const pageMetaIcons: Record<PageMetaIcon, LucideIcon> = {
+  clock: Timer,
+  level: GraduationCap,
+  zap: Zap,
+  shield: ShieldCheck,
+  globe: Globe2,
+  cloud: Cloud,
+  layers: Layers,
+  package: Package,
+  flag: Flag,
+  sparkles: Sparkles,
+  check: CheckCircle2,
+  code: Braces,
+};
+
+export type PageMetaItem = {
+  icon: PageMetaIcon;
+  value: string;
+  label: string;
+};
+
+export function PageMeta({ items }: { items: PageMetaItem[] }) {
+  return (
+    <ul
+      className="page-meta not-prose"
+      aria-label="Page summary"
+      style={{ '--page-meta-cols': items.length } as CSSProperties}
+    >
+      {items.map((item) => {
+        const Icon = pageMetaIcons[item.icon];
+        return (
+          <li key={`${item.label}-${item.value}`} className="page-meta__cell">
+            <span className="page-meta__icon" aria-hidden>
+              <Icon className="size-4" strokeWidth={2} />
+            </span>
+            <span className="page-meta__text">
+              <span className="page-meta__value">{item.value}</span>
+              <span className="page-meta__label">{item.label}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -479,7 +543,7 @@ export function BenchmarkCardGrid({ items }: { items: BenchmarkCardItem[] }) {
 export function CompareGrid({ children }: { children: ReactNode }) {
 
   return (
-    <div className="not-prose my-10 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div className="not-prose my-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {children}
     </div>
   );
@@ -489,21 +553,27 @@ export function CompareItem({
   name,
   bestFor,
   tradeoff,
+  migrateHref,
+  migrateLabel,
 }: {
   name: string;
 
   bestFor: string;
 
   tradeoff: string;
+
+  migrateHref?: string;
+
+  migrateLabel?: string;
 }) {
   return (
 
-    <div className="flex flex-col gap-3 rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-5">
+    <div className="flex h-full flex-col gap-3 rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-5">
       <h3 className="text-sm font-semibold text-[var(--text-primary)]">{name}</h3>
       <dl className="flex flex-col gap-3 text-sm leading-snug">
         <div className="flex flex-col gap-1">
-          <dt className="flex items-center gap-1.5 text-[0.7rem] font-bold uppercase tracking-[0.12em] text-[var(--accent-success-fg)]">
-            <CheckCircle2 className="size-3" strokeWidth={2.5} aria-hidden />
+          <dt className="flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-[var(--ds-text-muted)]">
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[var(--status-success-text)]"><CheckCircle2 className="size-3" strokeWidth={2.5} aria-hidden /></span>
             Best for
           </dt>
           <dd className="text-[0.95rem] font-semibold leading-snug text-[var(--text-primary)]">
@@ -511,8 +581,8 @@ export function CompareItem({
           </dd>
         </div>
         <div className="flex flex-col gap-1 border-t border-[var(--color-fd-border)] pt-2.5">
-          <dt className="flex items-center gap-1.5 text-[0.62rem] font-medium uppercase tracking-[0.1em] text-[var(--status-warning-text)]">
-            <AlertTriangle className="size-3" strokeWidth={2.5} aria-hidden />
+          <dt className="flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.12em] text-[var(--ds-text-muted)]">
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[var(--status-warning-text)]"><AlertTriangle className="size-3" strokeWidth={2.5} aria-hidden /></span>
             Tradeoff
           </dt>
           <dd className="text-[0.8125rem] leading-relaxed text-[var(--text-secondary)]">
@@ -520,13 +590,24 @@ export function CompareItem({
           </dd>
         </div>
       </dl>
+      {migrateHref ? (
+        <a
+          href={migrateHref}
+          className="mt-auto inline-flex w-fit items-center gap-1.5 rounded-full border border-[var(--color-fd-border)] px-3 py-1.5 text-sm font-semibold text-[var(--brand-link)] transition-colors hover:border-[var(--brand-link)] hover:bg-[color-mix(in_srgb,var(--brand-link)_8%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2"
+        >
+          {migrateLabel ?? `Migrate from ${name}`}
+          <ArrowRight className="size-3.5" aria-hidden />
+        </a>
+      ) : null}
     </div>
   );
 }
 
-export function HighlightGrid({ children }: { children: ReactNode }) {
+export function HighlightGrid({ children, twoCol }: { children: ReactNode; twoCol?: boolean }) {
   return (
-    <div className="not-prose my-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div
+      className={`not-prose my-8 grid grid-cols-1 gap-4 sm:grid-cols-2 ${twoCol ? '' : 'lg:grid-cols-3'}`}
+    >
       {children}
     </div>
   );
@@ -634,6 +715,37 @@ export function DocPrerequisiteGrid({ items }: { items: DocPrerequisiteItem[] })
           </p>
         </div>
       ))}
+    </div>
+  );
+}
+
+export function Takeaways({ children }: { children: ReactNode }) {
+  return <ol className="takeaway-list">{children}</ol>;
+}
+
+export function Takeaway({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <li className="takeaway-item">
+      <span className="takeaway-item__title">{title}</span>
+      <div className="takeaway-item__body">{children}</div>
+    </li>
+  );
+}
+
+export function PitfallCards({ children }: { children: ReactNode }) {
+  return <div className="pitfall-cards not-prose">{children}</div>;
+}
+
+export function PitfallCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="pitfall-card">
+      <span className="pitfall-card__icon" aria-hidden>
+        <AlertTriangle className="size-4" strokeWidth={2.25} />
+      </span>
+      <div>
+        <h3>{title}</h3>
+        <div className="pitfall-card__body">{children}</div>
+      </div>
     </div>
   );
 }

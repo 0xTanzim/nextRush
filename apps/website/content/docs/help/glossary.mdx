@@ -4,11 +4,24 @@ description: NextRush terminology, defined consistently.
 keywords: [glossary, help, nextrush]
 ---
 
+<DocHero eyebrow="One vocabulary, used consistently">
+
 Definitions for terms used throughout the NextRush documentation. Canonical terms and
 capitalization follow the project's documentation standards — if a page uses different wording
 for the same concept, this page is the tie-breaker.
 
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>17 terms</DocHeroPill>
+  <DocHeroPill>Composition idioms</DocHeroPill>
+  <DocHeroPill>Class runtime</DocHeroPill>
+</div>
+
+</DocHero>
+
 ## Application (app)
+
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Core</span>
 
 The entry point created by `createApp()`. Owns middleware registration, extension/plugin wiring,
 and the request lifecycle. One `Application` instance typically serves one process.
@@ -19,22 +32,30 @@ const app = createApp();
 ```
 
 See [Application](/docs/concepts/application).
+</div>
 
 ## Context (`ctx`)
 
-The per-request object passed through every middleware and handler. Wraps the request and
-response into one object with a DX-first API (`ctx.json()`, `ctx.params`, `ctx.query`,
-`ctx.status`, `ctx.next()`). Always referred to as **Context** in prose, `ctx` in code — never
-raw `req`/`res`.
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Core</span>
+
+The per-request object passed through every middleware and handler. It folds the request and the
+response into one object with a DX-first API — read input from it, write output through it, and
+advance the chain with its next method. Always referred to as **Context** in prose, `ctx` in
+code — never raw `req`/`res`.
 
 See [Context](/docs/concepts/context).
+</div>
 
 ## Middleware
 
-A function that runs on every matching request, in registration order, and can call
-`ctx.next()` to continue the chain (or return early to short-circuit it). This is how ~99% of
-NextRush capability is added — CORS, body parsing, auth, logging, rate limiting are all
-middleware. Composed via `compose()`.
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Composition idiom</span>
+
+A function that runs on every matching request, in registration order, and can call `ctx.next()`
+to continue the chain (or return early to short-circuit it). This is the default idiom — the
+typical share (illustrative) is ~99% of capability added: CORS, body parsing, auth, logging, and
+rate limiting are all middleware. Composed via `compose()`.
 
 ```typescript
 const logger: Middleware = async (ctx) => {
@@ -45,21 +66,29 @@ const logger: Middleware = async (ctx) => {
 ```
 
 See [Middleware](/docs/concepts/middleware).
+</div>
 
 ## Registrar
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Composition idiom</span>
+
 A plain function you call once, at startup, to wire a subsystem — not middleware, and not
 long-lived. `registerControllers()` and `registerModule()` (both from `nextrush/class`) are
-registrars: they build routes and register them on the app in a single call. Registrars account
-for roughly 0.9% of how capability is added to a NextRush app.
+registrars: they build routes and register them on the app in a single call. Typical share
+(illustrative): ~0.9% of how capability is added to a NextRush app.
+</div>
 
 ## Extension (Plugin)
 
-A rare (~0.1%) long-lived, app-scoped service with its own boot/teardown lifecycle — for
-capabilities that must attach shared state to the app itself, not merely process a request. Wired
-with `app.extend(...)` and started with `await app.ready()`. The event bus
-(`@nextrush/events`) is the canonical example. "Extension" and "Plugin" refer to the same
-mechanism in NextRush's docs.
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Composition idiom</span>
+
+A rare long-lived, app-scoped service with its own boot/teardown lifecycle — for capabilities
+that must attach shared state to the app itself, not merely process a request. Typical share
+(illustrative): ~0.1%. Wired with `app.extend(...)` and started with `await app.ready()`. The
+event bus (`@nextrush/events`) is the canonical example. "Extension" and "Plugin" refer to the
+same mechanism in NextRush's docs.
 
 ```typescript
 const app = createApp().extend(events());
@@ -67,25 +96,42 @@ await app.ready();
 ```
 
 See [Extensions](/docs/concepts/extensions).
+</div>
 
 ## Handler
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Routing</span>
+
 A request handler — the function that ultimately produces a response for a matched route
-(`(ctx) => ctx.json(...)`, or a decorated controller method). Distinct from middleware: a
-handler is the destination of the chain, not a link in it.
+(`(ctx) => ctx.json(...)`, or a decorated controller method). Distinct from middleware by role,
+not by shape: its type is `RouteHandler`, the same function shape as middleware, used at the end
+of the chain rather than around it.
+</div>
 
 ## Route
 
-A URL pattern mapped to an HTTP method and a handler, registered on a `Router` via
-`router.get()`, `router.post()`, etc., or declared with `@Get()`/`@Post()` decorators on a
-class-based controller method.
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Routing</span>
+
+A URL pattern mapped to an HTTP method and a handler. Register it on a `Router` with that
+router's verb methods, or declare it with the matching decorators on a class-based controller
+method.
+</div>
 
 ## Router
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Routing</span>
+
 The object returned by `createRouter()` that owns route registration and dispatch for a given
 mount point. Mounted onto an `Application` with `app.route(prefix, router)`.
+</div>
 
 ## Segment trie
+
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Routing internals</span>
 
 The data structure NextRush's router (`@nextrush/router`) uses internally for route matching —
 each path segment (the parts between `/`) is a node in a trie, giving O(k) lookup where `k` is
@@ -94,8 +140,12 @@ radix tree; older documentation and steering files that say "radix tree" are des
 previous implementation and are stale.
 
 See [Routing](/docs/concepts/routing) and [Internals: Router](/docs/architecture) for the design.
+</div>
 
 ## Dependency Injection (DI)
+
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
 
 The pattern where a class declares its dependencies via `static readonly inject` or `@inject()`
 and a container (`@nextrush/di`, using zero-reflection WeakMap metadata and boot-compiled slot
@@ -108,61 +158,93 @@ NextRush's DI supports three lifecycle **scopes**:
   `@nextrush/cls` for request-local context without bubbling DI scopes).
 
 See [Dependency Injection](/docs/concepts/dependency-injection).
+</div>
 
 ## Class runtime (`nextrush/class`)
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
+
 The consolidated decorator/controller/DI-facing API, importable from the `nextrush/class`
-subpath. Merges the former separate `@nextrush/decorators` and `@nextrush/controllers`
-packages (both since removed) and re-exports a subset of `@nextrush/di`
-(`Service`, `Repository`, `container`, `createContainer`, `inject`, `Container` — nothing else).
+subpath. It merges the former separate `@nextrush/decorators` and `@nextrush/controllers`
+packages (both since removed). It also re-exports the DI surface class-runtime code builds on,
+from `@nextrush/di`.
 
 See [Reference: Class](/docs/reference/class) for the full re-export surface.
+</div>
 
 ## Module (`@Module`)
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
+
 A declaration that groups a feature's controllers and providers, and can compose other modules
-via `imports`. Registered with `registerModule()`. Modules currently **group** related code —
-they do not yet **encapsulate** it (every provider remains visible to the whole DI container;
-`exports` is recorded but not enforced).
+via `imports`. Registered with `registerModule()`. Modules encapsulate their providers:
+encapsulation is enforced at boot, when `container.compile({ modules })` checks each dependency
+edge against the module graph. A provider that is not exported or not imported throws
+`ModuleVisibilityError`.
 
 See [Modules](/docs/concepts/modules).
+</div>
 
 ## Guard
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
+
 A function or `CanActivate` class attached to a route or controller with `@UseGuard()` that
-runs before the handler and returns a boolean — `true` to allow the request through, `false` (or
-a thrown error) to reject it. Used for authorization checks.
+runs before the handler and returns a boolean — true to allow the request through, false (or a
+thrown error) to reject it. Used for authorization checks.
+</div>
 
 ## Interceptor
 
-A cross-cutting function attached with `@UseInterceptor()` that wraps around handler execution
-— it can run logic both before and after the handler runs (and around its return value), unlike
-a guard, which only gates entry.
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
+
+A cross-cutting function or class attached with `@UseInterceptor()` that wraps around handler
+execution — it can run logic both before and after the handler runs (and around its return
+value), unlike a guard, which only gates entry.
 
 See [Interceptors](/docs/concepts/interceptors).
+</div>
 
 ## Exception filter
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Class runtime</span>
+
 A declarative error handler attached with `@Catch()` / `@UseFilter()` that intercepts specific
-error types thrown from a controller and converts them into a response, instead of letting them
-fall through to a generic error handler.
+error types thrown during handler execution and converts them into a response, instead of letting
+them fall through to a generic error handler.
 
 See [Exception Filters](/docs/concepts/exception-filters).
+</div>
 
 ## Adapter
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Runtime</span>
+
 The platform-specific layer that translates a runtime's native HTTP primitives (Node.js
 `http.Server`, Bun's `Bun.serve`, Deno's `Deno.serve`, or a Fetch-API edge runtime) into calls
-against the framework-agnostic `Application`. One package per runtime:
-`@nextrush/adapter-node`, `@nextrush/adapter-bun`, `@nextrush/adapter-deno`,
-`@nextrush/adapter-edge`.
+against the framework-agnostic Application. One package per runtime: `@nextrush/adapter-node`,
+`@nextrush/adapter-bun`, and `@nextrush/adapter-deno`. `@nextrush/adapter-edge` serves
+Fetch-based edge runtimes, `@nextrush/adapter-serverless` serves Lambda-style event runtimes,
+and `@nextrush/adapter-nextjs` bridges Next.js App Router route handlers.
+</div>
 
 ## HttpError
 
+<div className="not-prose my-4 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Errors</span>
+
 The base class (from `@nextrush/errors`) for typed, status-coded errors — `NotFoundError`,
-`BadRequestError`, `ValidationError`, and the rest of the hierarchy. Throwing an `HttpError`
-subclass from a handler or middleware produces a structured JSON error response with the
-correct status code, instead of an unhandled exception.
+`BadRequestError`, and the rest of the hierarchy. Throwing an `HttpError` subclass from a handler
+or middleware produces a structured JSON error response with the correct status code, instead of
+an unhandled exception. `ValidationError` sits beside this hierarchy rather than inside it: it
+extends `NextRushError` directly, carries its field issues with it, and answers with status 400.
 
 See [Troubleshooting](/docs/help/troubleshooting) for real error messages and fixes, and
 [Error Handling](/docs/guides/api-development/error-handling) for usage.
+</div>

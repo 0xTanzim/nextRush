@@ -4,49 +4,84 @@ description: How a serverless platform's proprietary event shape becomes the sam
 keywords: [concepts, event, mapping, nextrush, runtime, streaming]
 ---
 
-## The problem
+<DocHero eyebrow="One EventMapper per platform">
 
 Every NextRush adapter ultimately hands your route handler the same `Context` — but each platform
-hands the adapter something different to build that `Context` from. Node gets a raw
-`http.IncomingMessage`. Cloudflare Workers gets a Fetch API `Request`. AWS Lambda gets a JSON
-object shaped nothing like either — `{ rawPath, rawQueryString, requestContext: { http: { method
-} }, body, isBase64Encoded }` for a Function URL invocation, a completely different JSON shape for
-API Gateway REST API, and yet another shape again for Google Cloud Functions or Azure Functions.
-Without a translation layer, every serverless platform NextRush supports would need its own
-hand-written bridge — exactly the kind of hand-rolled glue this framework exists to eliminate
-(see [Framework Philosophy](https://github.com/0xTanzim/nextRush/blob/main/AGENTS.md), §1), and
-exactly the kind of bridge that silently corrupts binary bodies when someone forgets a platform's
-base64-encoding rule (see [Binary bodies](#binary-bodies-the-part-most-hand-written-bridges-get-wrong) below).
+hands the adapter something different to build that Context from.
+
+</DocHero>
+
+## What you'll learn
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how a platform event becomes the same `Context` every other adapter produces</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the `EventMapper` contract — `name`, `toRequest`, `fromResponse`, and optional `detect`</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** a mapper by explicit provider name first, then by detection</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Know** the binary-body base64 rule that hand-written bridges get wrong</span>
+    </li>
+  </ul>
+</div>
+
+## The problem
+
+<div className="not-prose my-5 grid gap-3.5">
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Node</span>
+  <span className="block w-full">gets a raw `http.IncomingMessage`.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">Cloudflare Workers</span>
+  <span className="block w-full">gets a Fetch API `Request`.</span>
+</p>
+<p className="flex flex-col items-start gap-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+  <span className="inline-flex w-fit items-center rounded-md px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wide bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[var(--status-info-text)]">AWS Lambda</span>
+  <span className="block w-full">gets a JSON object shaped nothing like either — `{ rawPath, rawQueryString, requestContext: { http: { method } }, body, isBase64Encoded }` for a Function URL invocation, a completely different JSON shape for API Gateway REST API, and yet another shape again for Google Cloud Functions or Azure Functions.</span>
+</p>
+</div>
+
+<Callout type="warn">
+  Without a translation layer, every serverless platform NextRush supports would need its own hand-written bridge — exactly the kind of hand-rolled glue this framework exists to eliminate (see [Framework Philosophy](https://github.com/0xTanzim/nextRush/blob/main/AGENTS.md), §1), and exactly the kind of bridge that silently corrupts binary bodies when someone forgets a platform's base64-encoding rule (see [Binary bodies](#binary-bodies-the-part-most-hand-written-bridges-get-wrong) below).
+</Callout>
+
 
 ## The solution
 
-`@nextrush/adapter-serverless` closes that gap with an `EventMapper`: a small, named translation
-unit that turns one platform's event into a Web-standard `Request`, and turns the `Response` your
-app produces back into that platform's expected result shape. Every platform gets its own mapper;
-none of them know the others exist. This page is the mental model for how that translation works
-end to end, and why it's structured as a plugin rather than a provider `switch`.
+`@nextrush/adapter-serverless` closes that gap with an `EventMapper`: a small, named translation unit:
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Event → `Request`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">turns one platform's event into a Web-standard `Request`</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">`Response` → platform result</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">turns the `Response` your app produces back into that platform's expected result shape</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">One mapper per platform</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Every platform gets its own mapper; none of them know the others exist.</p>
+  </div>
+</div>
+
+This page is the mental model for how that translation works end to end, and why it's structured as a plugin rather than a provider `switch`.
 
 ## How a request actually moves through it
 
-```mermaid
-sequenceDiagram
-    participant Platform as Platform runtime<br/>(Lambda / GCF / Azure)
-    participant Handler as Tier-1 handler<br/>(createLambdaHandler, ...)
-    participant Mapper as EventMapper
-    participant Edge as Fetch engine<br/>(@nextrush/adapter-edge)
-    participant App as NextRush app<br/>(ctx.method, ctx.json, ...)
+<MapperJourneyExplorer label="Walk one invocation" />
 
-    Platform->>Handler: platform event (JSON)
-    Handler->>Mapper: resolveMapper(event)
-    Mapper->>Mapper: toRequest(event)
-    Mapper->>Edge: Web-standard Request
-    Edge->>App: builds Context, runs your handler
-    App-->>Edge: Response
-    Edge-->>Mapper: Response
-    Mapper->>Mapper: fromResponse(response, event)
-    Mapper-->>Handler: platform result shape
-    Handler-->>Platform: JSON result
-```
+
 
 Your route handler only ever sees the middle of this diagram — `ctx.method`, `ctx.json(...)`,
 exactly like on Node or Cloudflare Workers. Everything left and right of the fetch engine is the
@@ -65,21 +100,28 @@ interface EventMapper<Event, Result, Ctx = unknown> {
 }
 ```
 
-`toRequest` builds the same `Request` object `@nextrush/adapter-edge`'s fetch engine already
-knows how to run — this is the actual mechanism behind `createLambdaHandler`, `createGoogleHandler`,
-and `createAzureHandler` all being built on the edge adapter underneath (see [AWS Lambda
-deployment](/docs/production/deployment/aws-lambda)). `fromResponse` does the reverse: it reads
-the `Response` your app returned and produces whatever shape that platform's runtime expects back
-— a JSON result object for Lambda, an Express-style `res` call for Google Cloud Functions.
-
-`detect` is optional and answers one question: "does this event look like mine?" It's what lets
-`createLambdaHandler` accept Lambda Function URL events, API Gateway HTTP API events, and API
-Gateway REST API events with no configuration — each has its own mapper, and each mapper's
-`detect` recognizes its own shape.
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-4 py-3.5">
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`toRequest`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">`toRequest` builds the same `Request` object `@nextrush/adapter-edge`'s fetch engine already knows how to run — this is the actual mechanism behind `createLambdaHandler`, `createGoogleHandler`, and `createAzureHandler` all being built on the edge adapter underneath (see [AWS Lambda deployment](/docs/production/deployment/aws-lambda)).</p>
+  </div>
+  <div className="rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-4 py-3.5">
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`fromResponse`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">`fromResponse` does the reverse: it reads the `Response` your app returned and produces whatever shape that platform's runtime expects back — a JSON result object for Lambda, an Express-style `res` call for Google Cloud Functions.</p>
+  </div>
+  <div className="rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-4 py-3.5">
+    <p className="font-mono font-semibold text-[var(--text-primary)]">`detect`</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">`detect` is optional and answers one question: "does this event look like mine?" It's what lets `createLambdaHandler` accept Lambda Function URL events, API Gateway HTTP API events, and API Gateway REST API events with no configuration — each has its own mapper, and each mapper's `detect` recognizes its own shape.</p>
+  </div>
+</div>
 
 ## Choosing a mapper: explicit first, then detection
 
 Every invocation resolves to exactly one mapper:
+
+<DiagramFocus label="Diagram: resolveMapper picks by explicit provider name first (no detect calls), otherwise the first mapper whose detect(event) returns true." />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
 
 ```mermaid
 sequenceDiagram
@@ -105,12 +147,14 @@ The rule in words: an explicitly configured `provider` name wins and is used eve
 Otherwise, each registered mapper's `detect(event)` runs against the incoming event, and the
 first one that returns `true` is used.
 
-This is why the Tier-1 handlers you actually call — `createLambdaHandler`, `createGoogleHandler`,
-`createAzureHandler` — never ask you to name a provider: each one wires its own fixed mapper (or,
-for Lambda, a small set of mappers it can tell apart) at construction time, so detection or an
-explicit choice already happened before your code runs. You only see `provider` if you're
-building a handler for a platform NextRush doesn't ship — see [Serverless adapter
-reference](/docs/reference/platforms/serverless) for the Tier-3 `EventMapper` API.
+<Callout type="info">
+  This is why the Tier-1 handlers you actually call — `createLambdaHandler`, `createGoogleHandler`,
+  `createAzureHandler` — never ask you to name a provider: each one wires its own fixed mapper (or,
+  for Lambda, a small set of mappers it can tell apart) at construction time, so detection or an
+  explicit choice already happened before your code runs. You only see `provider` if you're
+  building a handler for a platform NextRush doesn't ship — see [Serverless adapter
+  reference](/docs/reference/platforms/serverless) for the Tier-3 `EventMapper` API.
+</Callout>
 
 Two real mappers, side by side, show how `detect` tells genuinely similar AWS event shapes apart:
 
@@ -150,26 +194,79 @@ binary uploads. The reverse direction applies the same rule going out: `fromResp
 `Response`'s `Content-Type` header to decide whether the body is text or needs base64-encoding
 before it fits back into the platform's JSON result shape.
 
-## Why a plugin, not a `switch`
+## Why a plugin, not a switch
 
-`@nextrush/adapter-serverless` never branches on a platform name internally — every platform is
-"add one more `EventMapper`," which is the same principle
-[Runtime compatibility](/docs/concepts/runtime-compatibility) applies one layer up (capability
-negotiation over runtime branching). Supporting a new serverless platform never means editing
-existing, already-shipped mapper code; it means writing a new mapper object and passing it to
-`createServerlessAdapter({ mappers: [...] })`.
+<Callout type="info">
+  `@nextrush/adapter-serverless` never branches on a platform name internally — every platform is
+  "add one more `EventMapper`," which is the same principle
+  [Runtime compatibility](/docs/concepts/runtime-compatibility) applies one layer up (capability
+  negotiation over runtime branching). Supporting a new serverless platform never means editing
+  existing, already-shipped mapper code; it means writing a new mapper object and passing it to
+  `createServerlessAdapter({ mappers: [...] })`.
+</Callout>
 
 ## What this means for your route handlers
 
-Nothing — and that's the point. Your route handlers read `ctx.method`, `ctx.path`, `ctx.query`,
-`ctx.body`, exactly like they would on Node or Cloudflare Workers. The event mapper's entire job
-is making sure that `Context` is built from a real `Request` object by the time your handler ever
-sees it, regardless of whether that `Request` came from a raw socket, a `fetch` invocation, or a
-Lambda event three translation steps removed from either.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold text-[var(--text-primary)]">Nothing — and that's the point.</p>
+  <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">Your route handlers read `ctx.method`, `ctx.path`, `ctx.query`, `ctx.body`, exactly like they would on Node or Cloudflare Workers. The event mapper's entire job is making sure that `Context` is built from a real `Request` object by the time your handler ever sees it, regardless of whether that `Request` came from a raw socket, a `fetch` invocation, or a Lambda event three translation steps removed from either.</p>
+</div>
 
-## Related
+## Common mistakes
 
-- [AWS Lambda deployment](/docs/production/deployment/aws-lambda) — `createLambdaHandler`'s mappers in a real deployment.
-- [Serverless runtime tutorial](/docs/getting-started/runtime/serverless) — the getting-started walkthrough for the platforms this page's mappers serve.
-- [Serverless adapter reference](/docs/reference/platforms/serverless) — the full `EventMapper` API for platforms NextRush doesn't ship a handler for.
-- [Runtime compatibility](/docs/concepts/runtime-compatibility) — the same capability-negotiation principle one layer up, across Node/Bun/Deno/Edge.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Hand-writing a bridge that treats event.body as a plain string"
+    symptom="Binary uploads are silently corrupted when the platform base64-encodes a non-text body."
+    cause="Lambda and API Gateway base64-encode a body whenever it isn't text (isBase64Encoded: true), and a hand-written bridge forgets the rule."
+    fix="Decode with the isBase64Encoded flag when building the Request, and apply the same rule in fromResponse using the Response's Content-Type."
+  />
+  <Mistake
+    severity="warn"
+    title="Adding a platform branch inside existing adapter code"
+    symptom="Every new platform means editing shipped mapper code instead of adding one more EventMapper object."
+    cause="Platforms look like a switch statement waiting to happen."
+    fix="Write one more EventMapper object and pass it to createServerlessAdapter({ mappers: [...] }) — never branch on a platform name internally."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>An `EventMapper` is three functions and a name — `toRequest`, `fromResponse`, and optional `detect` — and nothing else knows the platform's shape.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>An explicitly configured `provider` name wins every time; otherwise the first mapper whose `detect(event)` returns `true` is used.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Binary bodies follow the `isBase64Encoded` rule in both directions — decode on the way in, encode on the way out.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Your route handler only ever sees `ctx` — the mapper's entire job is making sure that `Context` is built from a real `Request` object.</span>
+    </li>
+  </ul>
+</div>
+
+## Continue learning
+
+<Cards>
+  <Card title="AWS Lambda deployment" href="/docs/production/deployment/aws-lambda">
+    `createLambdaHandler`'s mappers in a real deployment.
+  </Card>
+  <Card title="Serverless runtime tutorial" href="/docs/getting-started/runtime/serverless">
+    The getting-started walkthrough for the platforms this page's mappers serve.
+  </Card>
+  <Card title="Serverless adapter reference" href="/docs/reference/platforms/serverless">
+    The full `EventMapper` API for platforms NextRush doesn't ship a handler for.
+  </Card>
+  <Card title="Runtime compatibility" href="/docs/concepts/runtime-compatibility">
+    The same capability-negotiation principle one layer up, across Node/Bun/Deno/Edge.
+  </Card>
+</Cards>

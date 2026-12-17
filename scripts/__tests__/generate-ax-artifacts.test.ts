@@ -61,7 +61,7 @@ describe('errorPage', () => {
     expect(page.startsWith('---\ntitle: "NOT_FOUND"\ntype: reference\n')).toBe(true);
     expect(page).toContain('lifecycle: stable');
     expect(page).toContain('keywords: ["NOT_FOUND", "404", "Not Found"]');
-    expect(page).toContain(`**Status:** 404 ${entry.title}`);
+    expect(page).toContain(`404 · ${entry.title}`);
     expect(page).toContain(entry.fix);
     expect(page).toContain("getErrorCatalogEntry('NOT_FOUND')");
     expect(page).toContain('"code": "NOT_FOUND"');

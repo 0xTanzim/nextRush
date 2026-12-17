@@ -4,14 +4,35 @@ description: How app.extend() and app.ready() give long-lived, app-scoped servic
 keywords: [concepts, extension, extensions, nextrush, system]
 ---
 
+<DocHero eyebrow="The deliberately rare third idiom">
+
 An event bus needs to exist for the lifetime of the app, not one request. It needs to be created once, before the app starts serving traffic, and cleaned up once, when the app shuts down. Middleware runs per request and has no boot phase; a plain setup function runs once but has no teardown. Neither idiom fits a service the app itself depends on for its whole lifetime.
+
+</DocHero>
 
 ## What you'll learn
 
-- **Understand** why a request-scoped idiom (middleware) can't express a service with a boot/teardown lifecycle
-- **Understand** how `app.extend()` queues a service and `app.ready()` boots it, in registration order
-- **Recognize** the shape of the `Extension` interface — `name`, `setup()`, `destroy()`
-- **Choose** an Extension only after ruling out middleware and a registrar, using the taxonomy and decision guide on this page
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** why a request-scoped idiom (middleware) can't express a service with a boot/teardown lifecycle</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Understand** how `app.extend()` queues a service and `app.ready()` boots it, in registration order</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Recognize** the shape of the `Extension` interface — `name`, `setup()`, `destroy()`</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>**Choose** an Extension only after ruling out middleware and a registrar, using the taxonomy and decision guide on this page</span>
+    </li>
+  </ul>
+</div>
+
 
 ## The problem
 
@@ -32,19 +53,43 @@ app.use(async (ctx) => {
 });
 ```
 
-Move the `new EventEmitter()` outside the middleware and it works for one process, but there's still no defined moment to release its resources when the app shuts down, and no way to declare "this must exist before anything else runs."
+<Callout type="warn">
+  Move the `new EventEmitter()` outside the middleware and it works for one process, but there's still no defined moment to release its resources when the app shuts down, and no way to declare "this must exist before anything else runs."
+</Callout>
 
 ## Why this matters
 
-An event bus, a database connection pool, a metrics client — these are infrastructure the whole app depends on, not per-request work. Booting them too late means the first few requests race against setup that hasn't finished; never tearing them down means connections and timers leak past the point the app claims to have stopped. Getting this lifecycle right is a one-time cost paid by the extension author, not by every application that uses it.
+<Callout type="info">
+  An event bus, a database connection pool, a metrics client — these are infrastructure the whole app depends on, not per-request work. Booting them too late means the first few requests race against setup that hasn't finished; never tearing them down means connections and timers leak past the point the app claims to have stopped. Getting this lifecycle right is a one-time cost paid by the extension author, not by every application that uses it.
+</Callout>
 
 ## The solution
 
-NextRush reserves a third, deliberately rare idiom for exactly this case: the **Extension**. You register one with `app.extend()`, which only queues it — nothing runs yet. Its `setup()` runs once, in registration order, when `app.ready()` resolves; its `destroy()` runs once, in reverse order, when `app.close()` resolves. Everything in between — every request the app serves — sees the extension as already-booted, stable infrastructure.
+NextRush reserves a third, deliberately rare idiom for exactly this case: the **Extension**.
+
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-3">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Queue at <code>extend()</code></p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">You register one with `app.extend()`, which only queues it — nothing runs yet.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Boot at <code>ready()</code></p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Its `setup()` runs once, in registration order, when `app.ready()` resolves.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-success)_7%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_30%,transparent)]" style={{ animationDelay: '280ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Teardown at <code>close()</code></p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Its `destroy()` runs once, in reverse order, when `app.close()` resolves.</p>
+  </div>
+</div>
+
+Everything in between — every request the app serves — sees the extension as already-booted, stable infrastructure.
 
 ## Core idea
 
-An Extension is a **long-lived, app-scoped service with a boot phase and a teardown phase** — not a per-request step (that's middleware) and not a one-shot setup call (that's a registrar). NextRush has no `Plugin` interface and no `app.plugin()` — capability is added through exactly three idioms, and an Extension is by far the rarest:
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-base font-semibold text-[var(--text-primary)]">An Extension is a **long-lived, app-scoped service with a boot phase and a teardown phase** — not a per-request step (that's middleware) and not a one-shot setup call (that's a registrar).</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">NextRush has no `Plugin` interface and no `app.plugin()` — capability is added through exactly three idioms, and an Extension is by far the rarest:</p>
+</div>
 
 | Idiom | How you use it | Share of real usage | Examples |
 | --- | --- | --- | --- |
@@ -56,7 +101,11 @@ Reach for middleware by default. Reach for a registrar when wiring a subsystem o
 
 ## Mental model
 
-<Mermaid
+<ExtensionExplorer label="Click each moment" />
+
+<p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">Full sequence — all stages</p>
+
+<Mermaid label="Diagram: the full sequence, all stages."
   chart="
 sequenceDiagram
     participant App as Application
@@ -73,8 +122,7 @@ sequenceDiagram
     App->>App: await app.close()
     App->>Ext: destroy()
     Note over Ext: emitter.clear() — reverse registration order
-"
-/>
+"/>
 
 Don't read `app.extend()` as "the extension is running now" — notice the gap between the first two arrows: registration and boot are two separate moments, and every observable effect (`app.events` existing at all) starts at `ready()`, not at `extend()`.
 
@@ -118,7 +166,20 @@ app.events.emit('user:created', { id: '1' }); // checked against AppEvents
 
 **Observation** — `events<AppEvents>()` carries `AppEvents` all the way through `extend()`'s return type, so `app.events.emit('user:created', { id: '1' })` type-checks and `app.events.emit('user:created', { wrong: true })` does not — no `declare module` augmentation was written anywhere in this file.
 
-**Explanation** — `app.extend()` only pushes the extension onto an internal list and checks its name for a collision; the type system carries the phantom `TDecorated` generic through that call so `app.events` resolves statically, but no code runs. `app.ready()` walks that list once, in registration order, and for each extension builds an `ExtensionContext` — `{ app, logger, container, env, name, decorate }` — and awaits `extension.setup(ctx)`. `setup()` calls `ctx.decorate('events', emitter)`, which is the only sanctioned way to attach a value to the app; there is intentionally no public `app.decorate()`. Once every extension's `setup()` has resolved, the app-owned router mounts and the configuration freezes — `use()`, `route()`, and `extend()` all throw if called afterward. `app.close()` runs the same list in reverse, calling `destroy()` on every extension that defines one, via `Promise.allSettled` so one failing teardown never blocks the rest.
+**Explanation** — three moments govern that behavior:
+
+<GuideAccordion icon="terminal" iconColor="blue" title="extend() only queues — types carry the decoration" defaultOpen>
+  `app.extend()` only pushes the extension onto an internal list and checks its name for a collision; the type system carries the phantom `TDecorated` generic through that call so `app.events` resolves statically, but no code runs.
+</GuideAccordion>
+
+<GuideAccordion icon="list" iconColor="purple" title="ready() boots in order, then freezes configuration">
+  `app.ready()` walks that list once, in registration order, and for each extension builds an `ExtensionContext` — `{ app, logger, container, env, name, decorate }` — and awaits `extension.setup(ctx)`. `setup()` calls `ctx.decorate('events', emitter)`, which is the only sanctioned way to attach a value to the app; there is intentionally no public `app.decorate()`. Once every extension's `setup()` has resolved, the app-owned router mounts and the configuration freezes — `use()`, `route()`, and `extend()` all throw if called afterward.
+</GuideAccordion>
+
+<GuideAccordion icon="refresh-cw" iconColor="amber" title="close() tears down in reverse, never blocking">
+  `app.close()` runs the same list in reverse, calling `destroy()` on every extension that defines one, via `Promise.allSettled` so one failing teardown never blocks the rest.
+</GuideAccordion>
+
 
 ## Writing an Extension
 
@@ -152,9 +213,23 @@ Declaring `Extension<{ myThing: MyThing }>` is what makes `createApp().extend(my
 
 An Extension earns its complexity only when a service genuinely needs a lifecycle, not merely a place to live:
 
-- A type-safe event bus (`@nextrush/events`) other extensions and handlers can depend on
-- A database connection pool that must open before the first request and close on shutdown
-- A metrics or tracing client that batches and flushes on an interval, and must flush a final time on shutdown
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A type-safe event bus (`@nextrush/events`) other extensions and handlers can depend on</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A database connection pool that must open before the first request and close on shutdown</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>A metrics or tracing client that batches and flushes on an interval, and must flush a final time on shutdown</span>
+    </li>
+  </ul>
+</div>
+
 
 If the thing you're building can be a constant computed once at startup, or state read per request, it's very likely middleware or a plain value — not an Extension. See the decision guide below before reaching for `app.extend()`.
 
@@ -162,8 +237,26 @@ If the thing you're building can be a constant computed once at startup, or stat
 
 Extensions run before any request is served and can attach arbitrary state to the app, so a poorly-scoped one has a wide blast radius.
 
-- **Untrusted `setup()` code.** *Threat:* an extension's `setup()` runs with full access to the app, the logger, and the DI container. *Why:* `ExtensionContext` deliberately exposes those so a legitimate extension can wire itself in, but that access is not scoped per-extension. *Safe default:* only register extensions you wrote or audited — treat `app.extend()` the same as adding a dependency with `require`-time side effects. *Avoid:* extending with a third-party extension whose `setup()` you haven't read.
-- **Decoration name collisions.** *Threat:* two extensions decorate the same name, or an extension collides with a core `Application` member. *Why:* `ctx.decorate()` throws on collision by design, so this fails loudly at `ready()` rather than silently overwriting state — but only if you read the thrown error instead of retrying blindly. *Safe default:* give every extension you write a distinctive `propertyName`/decoration key. *Avoid:* swallowing the `ready()` rejection in a broad `try/catch`.
+<GuideAccordion icon="shield" iconColor="red" title="Untrusted setup() code" defaultOpen>
+  <p><strong>Threat:</strong> an extension's `setup()` runs with full access to the app, the logger, and the DI container.</p>
+
+  <p><strong>Why:</strong> `ExtensionContext` deliberately exposes those so a legitimate extension can wire itself in, but that access is not scoped per-extension.</p>
+
+  <p><strong>Safe default:</strong> only register extensions you wrote or audited — treat `app.extend()` the same as adding a dependency with `require`-time side effects.</p>
+
+  <p><strong>Avoid:</strong> extending with a third-party extension whose `setup()` you haven't read.</p>
+</GuideAccordion>
+
+<GuideAccordion icon="shield" iconColor="red" title="Decoration name collisions">
+  <p><strong>Threat:</strong> two extensions decorate the same name, or an extension collides with a core `Application` member.</p>
+
+  <p><strong>Why:</strong> `ctx.decorate()` throws on collision by design, so this fails loudly at `ready()` rather than silently overwriting state — but only if you read the thrown error instead of retrying blindly.</p>
+
+  <p><strong>Safe default:</strong> give every extension you write a distinctive `propertyName`/decoration key.</p>
+
+  <p><strong>Avoid:</strong> swallowing the `ready()` rejection in a broad `try/catch`.</p>
+</GuideAccordion>
+
 
 <Callout type="warn">
   `destroy()` runs even if `setup()` never did — if you call `app.close()` before `app.ready()`, every registered extension's `destroy()` still runs against state that was never established. Always `await app.ready()` before `app.close()`.
@@ -173,43 +266,181 @@ Extensions run before any request is served and can attach arbitrary state to th
 
 **Why a separate Extension idiom** — it gives exactly one place in the framework a real boot/teardown lifecycle, instead of every middleware or registrar inventing its own ad-hoc convention for "run once at startup" and "clean up at shutdown."
 
-- **Benefits** — declared dependency ordering (`needs`) between extensions; guaranteed reverse-order teardown via `Promise.allSettled`; a decoration is type-inferred onto the app with zero manual augmentation.
-- **Costs** — a second concept to learn beyond middleware; the gap between `extend()` (queues) and `ready()` (boots) reads as synchronous at a glance; `let app = createApp(); app = app.extend(x)` silently drops the inferred type — chain in one expression instead.
-- **Alternatives** — a top-level `await` in the entry file that builds the service before `createApp()` skips the framework's lifecycle entirely, so nothing tears it down on `app.close()`; a singleton module-level instance works until you need two independently-configured apps in the same process (e.g. tests).
-- **Why NextRush chose this** — an explicit `setup()`/`destroy()` pair with framework-enforced ordering is the only design that makes shutdown correctness (destroy in reverse, not swallow one failure) the framework's job rather than every extension author's.
+<div className="not-prose my-5 grid gap-3.5 sm:grid-cols-2">
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Benefits</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Declared dependency ordering (`needs`) between extensions.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>Guaranteed reverse-order teardown via `Promise.allSettled`.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>A decoration is type-inferred onto the app with zero manual augmentation.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Costs</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>A second concept to learn beyond middleware.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The gap between `extend()` (queues) and `ready()` (boots) reads as synchronous at a glance.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>`let app = createApp(); app = app.extend(x)` silently drops the inferred type — chain in one expression instead.</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Alternatives</span>
+    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>A top-level `await` in the entry file that builds the service before `createApp()` skips the framework's lifecycle entirely, so nothing tears it down on `app.close()`.</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>A singleton module-level instance works until you need two independently-configured apps in the same process (e.g. tests).</span>
+      </li>
+    </ul>
+  </div>
+  <div className="rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--brand-500)_6%,transparent)] ring-[color-mix(in_srgb,var(--brand-500)_25%,transparent)]">
+    <span className="inline-flex w-fit items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why NextRush chose this</span>
+    <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">An explicit `setup()`/`destroy()` pair with framework-enforced ordering is the only design that makes shutdown correctness (destroy in reverse, not swallow one failure) the framework's job rather than every extension author's.</p>
+  </div>
+</div>
+
 
 ## Decision guide
 
-**Choose middleware when:**
-- ✓ The concern runs per request — auth, logging, timing, CORS, body parsing
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose middleware when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The concern runs per request — auth, logging, timing, CORS, body parsing</span>
+      </li>
+  </ul>
+</div>
 
-**Choose a registrar when:**
-- ✓ You're wiring a subsystem once at startup with a plain function call — `registerControllers()`, `createWebSocket()`
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Choose a registrar when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
+        <span>You're wiring a subsystem once at startup with a plain function call — `registerControllers()`, `createWebSocket()`</span>
+      </li>
+  </ul>
+</div>
 
-**Choose an Extension when:**
-- ✓ The service must exist for the app's entire lifetime, independent of any single request
-- ✓ It needs an async boot step, possibly depending on another extension having booted first
-- ✓ It holds resources (connections, timers, handlers) that must be released on shutdown
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-success-text)]">Choose an Extension when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>The service must exist for the app's entire lifetime, independent of any single request</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>It needs an async boot step, possibly depending on another extension having booted first</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+        <span>It holds resources (connections, timers, handlers) that must be released on shutdown</span>
+      </li>
+  </ul>
+</div>
 
-**Avoid an Extension when:**
-- ✗ The value is a constant — compute it once at startup and close over it, no lifecycle needed
-- ✗ The state is per-request — that belongs on `ctx.state`, set by middleware
+<div className="not-prose my-5 rounded-xl px-4 py-3.5 ring-1 bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Avoid an Extension when</span>
+  <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The value is a constant — compute it once at startup and close over it, no lifecycle needed</span>
+      </li>
+      <li className="flex items-start gap-2">
+        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+        <span>The state is per-request — that belongs on `ctx.state`, set by middleware</span>
+      </li>
+  </ul>
+</div>
+
 
 ## Common mistakes
 
-- **Reaching for `app.extend()` for a plain constant.** *Why it happens:* "attach something to the app" sounds like what Extensions do. *Correct approach:* compute the value once at startup and read it from a closure, or attach it to `ctx.state` in middleware if it's per-request. *If ignored:* a static value picks up a boot/teardown lifecycle it never needed, adding indirection with no benefit.
-- **Calling `app.close()` without a prior `app.ready()`.** *Why it happens:* shutdown code is often written and tested independently of startup code. *Correct approach:* always `await app.ready()` before `app.close()`, even in tests that never call `listen()`. *If ignored:* every extension's `destroy()` runs against state `setup()` never established, which can throw or behave unpredictably.
-- **Expecting a public `app.decorate()`.** *Why it happens:* `ctx.decorate()` inside `setup()` looks like it should have an app-level equivalent. *Correct approach:* wrap the value in an Extension and decorate it from inside `setup()` — that's the only sanctioned path. *If ignored:* `app.decorate` doesn't exist and the call fails to compile.
-- **Losing the inferred type on reassignment.** *Why it happens:* `let app = createApp(); app = app.extend(events())` looks equivalent to chaining. *Correct approach:* `const app = createApp().extend(events())` in one expression. *If ignored:* TypeScript widens the reassignment to the original binding's type, and `app.events` silently disappears from autocomplete and type-checking.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Reaching for app.extend() for a plain constant"
+    symptom="A static value picks up a boot/teardown lifecycle it never needed, adding indirection with no benefit."
+    cause="'Attach something to the app' sounds like what Extensions do."
+    fix="Compute the value once at startup and read it from a closure, or attach it to ctx.state in middleware if it's per-request."
+  />
+  <Mistake
+    severity="error"
+    title="Calling app.close() without a prior app.ready()"
+    symptom="Every extension's destroy() runs against state setup() never established, which can throw or behave unpredictably."
+    cause="Shutdown code is often written and tested independently of startup code."
+    fix="Always await app.ready() before app.close(), even in tests that never call listen()."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting a public app.decorate()"
+    symptom="app.decorate doesn't exist and the call fails to compile."
+    cause="ctx.decorate() inside setup() looks like it should have an app-level equivalent."
+    fix="Wrap the value in an Extension and decorate it from inside setup() — that's the only sanctioned path."
+  />
+  <Mistake
+    severity="warn"
+    title="Losing the inferred type on reassignment"
+    symptom="TypeScript widens the reassignment to the original binding's type, and app.events silently disappears from autocomplete and type-checking."
+    cause="let app = createApp(); app = app.extend(events()) looks equivalent to chaining."
+    fix="Use const app = createApp().extend(events()) in one expression."
+  />
+</MistakeList>
+
 
 ## Key takeaways
 
-- An Extension is for a long-lived, app-scoped service with a real boot phase and a real teardown phase — not per-request work (middleware) and not one-shot startup wiring (a registrar).
-- `app.extend()` only queues; `setup()` runs later, once, in registration order, when `app.ready()` resolves.
-- `ctx.decorate()` inside `setup()` is the only way to attach a value to the app — there is no public `app.decorate()`.
-- `app.close()` runs every registered `destroy()` in reverse order via `Promise.allSettled`, so one failure never strands the rest.
-- Extensions are the rarest capability-addition idiom in NextRush — reach for middleware first, a registrar second, and an Extension only when a real lifecycle is unavoidable.
-- Chain `createApp().extend(x)` in one expression to keep the decorated type inferred; reassigning through a `let` drops it.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-success)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-success)_25%,transparent)]">
+  <ul className="grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>An Extension is for a long-lived, app-scoped service with a real boot phase and a real teardown phase — not per-request work (middleware) and not one-shot startup wiring (a registrar).</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`app.extend()` only queues; `setup()` runs later, once, in registration order, when `app.ready()` resolves.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`ctx.decorate()` inside `setup()` is the only way to attach a value to the app — there is no public `app.decorate()`.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>`app.close()` runs every registered `destroy()` in reverse order via `Promise.allSettled`, so one failure never strands the rest.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Extensions are the rarest capability-addition idiom in NextRush — reach for middleware first, a registrar second, and an Extension only when a real lifecycle is unavoidable.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+      <span>Chain `createApp().extend(x)` in one expression to keep the decorated type inferred; reassigning through a `let` drops it.</span>
+    </li>
+  </ul>
+</div>
+
 
 ## Continue learning
 

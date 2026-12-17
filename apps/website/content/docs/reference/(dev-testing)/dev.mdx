@@ -9,10 +9,7 @@ keywords: [dev, nextrush, reference, testing, tools]
 
 `@nextrush/dev` provides the `nextrush` CLI: a dev server with hot reload, a production build command, DI graph inspection (`nextrush inspect`), and code generators for controllers, services, middleware, guards, and routes. It runs on Node.js, Bun, and Deno.
 
-<Callout type="info" title="Source & internals">
-  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/README.md) ·
-  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/ARCHITECTURE.md)
-</Callout>
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/ARCHITECTURE.md)
 
 NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject` arrays — it does **not** require `reflect-metadata`, `emitDecoratorMetadata`, or `tsyringe`, and works with both Stage 3 and legacy TypeScript decorators. When you use `nextrush dev` or `nextrush build`, `@nextrush/dev` can also synthesize `static readonly inject` automatically from constructor parameter types so you don't have to write it by hand.
 

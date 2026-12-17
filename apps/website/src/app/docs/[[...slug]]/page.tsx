@@ -1,5 +1,6 @@
 import { AlertTriangle } from 'lucide-react';
 import { FeedbackWidget } from '@/components/feedback-widget';
+import { docsTocSlots } from '@/components/toc-with-landmark';
 import { LLMCopyButton, ViewOptions } from '@/components/page-actions';
 import { appConfig, toAbsoluteUrl } from '@/config/appConfig';
 import { source } from '@/lib/source';
@@ -33,7 +34,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const githubUrl = `${GITHUB_REPO_URL}/blob/${GITHUB_BRANCH}/${CONTENT_BASE}/${page.path}`;
 
   return (
-    <DocsPage toc={toc} full={page.data.full}>
+    <DocsPage toc={toc} full={page.data.full} slots={{ toc: docsTocSlots }}>
       {page.data.package ? (
         <code className="mb-1.5 inline-block w-fit rounded-md border border-[var(--color-fd-border)] bg-[var(--color-fd-muted)] px-2 py-0.5 font-mono text-xs text-[var(--color-fd-muted-foreground)]">
           {page.data.package}

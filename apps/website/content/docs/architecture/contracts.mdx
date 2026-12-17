@@ -4,16 +4,35 @@ description: The Extension API contract and the Adapter contract — the two str
 keywords: [architecture, contracts, nextrush]
 ---
 
+<DocHero eyebrow="Exactly two contracts">
+
 NextRush has exactly two contracts that framework-level authors — not application authors —
-implement against: the **Extension API**, for long-lived app-scoped services, and the
-**Adapter Contract**, for connecting `Application` to a runtime's HTTP primitives. Both live in
-`@nextrush/types` (`packages/types/src/extension.ts` and `packages/types/src/adapter.ts`) so they
-can be depended on without pulling in `@nextrush/core` — the same reason `@nextrush/types` sits
-at the bottom of the [package hierarchy](/docs/architecture/package-hierarchy).
+implement against:
+
+<div className="not-prose my-4 grid gap-3 sm:grid-cols-2">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_7%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_30%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Extension API</p>
+    <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">For long-lived app-scoped services</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--brand-wash)_14%,var(--color-fd-card))] dark:bg-[color-mix(in_srgb,var(--brand-wash)_55%,var(--color-fd-card))] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--brand-solid)_35%,transparent)]" style={{ animationDelay: '140ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Adapter Contract</p>
+    <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">For connecting Application to a runtime's HTTP primitives</p>
+  </div>
+</div>
+
+Both live in `@nextrush/types` so they can be depended on without pulling in **@nextrush/core** —
+the same reason **@nextrush/types** sits at the bottom of the
+[package hierarchy](/docs/architecture/package-hierarchy).
+
+<div className="mt-1.5 text-xs leading-relaxed text-[var(--text-subtle)]">
+  <code>packages/types/src/extension.ts</code> and <code>packages/types/src/adapter.ts</code>
+</div>
 
 If you're registering *existing* capability (`app.use(cors())`, `app.extend(events())`), you
 don't need this page — see [Extensions](/docs/concepts/extensions) for the consumer-facing view.
 This page is for authoring a new Extension or a new runtime adapter.
+
+</DocHero>
 
 ## Extension API contract
 
@@ -33,6 +52,7 @@ interface Extension<TDecorated = Record<string, never>> {
   readonly needs?: readonly string[];
   setup(ctx: ExtensionContext): void | Promise<void>;
   destroy?(): void | Promise<void>;
+  readonly __decorated?: TDecorated;
 }
 ```
 
@@ -43,11 +63,12 @@ interface Extension<TDecorated = Record<string, never>> {
 | `setup(ctx)` | Runs once, at `app.ready()`, in registration order. May be async — `ready()` awaits each `setup()` before starting the next. |
 | `destroy()` | Optional. Runs at `app.close()`, in **reverse** registration order, isolated from every other teardown unit's failure — one throwing/hanging `destroy()` never strands the rest. |
 
-`TDecorated` is a phantom generic — never read at runtime, only carried through the type system
+**TDecorated** is a phantom generic — never read at runtime, only carried through the type system
 so `app.extend(events<MyEvents>())` returns `this & { events: EventEmitter<MyEvents> }`, giving
-static `app.events` inference with zero `declare module` augmentation. TypeScript trusts the
-generic; it does not verify that `setup()` actually calls `ctx.decorate()` with a matching shape —
-keep the two in sync by hand.
+static app.events inference with zero `declare module` augmentation.
+
+TypeScript trusts the generic; it does not verify that setup() actually calls `ctx.decorate()`
+with a matching shape — keep the two in sync by hand.
 
 ### `ExtensionContext`
 
@@ -67,13 +88,13 @@ interface ExtensionContext {
 }
 ```
 
-`decorate()` is the only way to attach a value to the app (e.g. `app.events`) — there is
-intentionally no public `app.decorate()`. It throws if `name` is already decorated by another
-Extension or collides with an existing `Application` member.
+`decorate()` is the only way to attach a value to the app (e.g. app.events) — there is
+intentionally no public `app.decorate()`. It throws if name is already decorated by another
+Extension or collides with an existing Application member.
 
-`ExtensionHost` — the structural subset of `Application` an Extension's `setup()` can see — is
-deliberately narrow (`use()` and `hasDecorator()` today) so `ExtensionContext` can live in
-`@nextrush/types` without importing `@nextrush/core`.
+**ExtensionHost** — the structural subset of Application an Extension's setup() can see — is
+deliberately narrow (`use()` and `hasDecorator()` today) so ExtensionContext can live in
+@nextrush/types without importing @nextrush/core.
 
 ### Registration and boot order (verified against `Application`, `packages/core/src/application.ts`)
 
@@ -97,24 +118,28 @@ sequenceDiagram
     App->>App: _isReady = true — use()/route()/extend() now throw
 ```
 
-Two invariants worth naming because a new Extension author will hit them:
-
-- **`extend()` only queues.** `setup()` doesn't run until `ready()` — calling `app.events` before
-  `await app.ready()` fails, because the decoration doesn't exist yet.
-- **The router mounts last.** `ready()` pushes the app-owned router's middleware onto the stack
-  only after every Extension's `setup()` has run, so Extension-registered middleware always runs
-  before route handlers — regardless of `extend()` call order relative to `get()`/`post()`/etc.
-
-Teardown runs the reverse: `close()` destroys every Extension (plus every `onClose()` hook) in
-one combined, reverse-of-registration-order pass, each isolated from the others' failures.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_25%,transparent)]">
+  <p className="font-semibold text-[var(--text-primary)]">Two invariants worth naming because a new Extension author will hit them:</p>
+  <ul className="mt-2.5 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span><strong className="text-[var(--text-primary)]"><code>extend()</code> only queues.</strong> <code>setup()</code> doesn't run until <code>ready()</code> — calling app.events before await app.ready() fails, because the decoration doesn't exist yet.</span>
+    </li>
+    <li className="flex items-start gap-2">
+      <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
+      <span><strong className="text-[var(--text-primary)]">The router mounts last.</strong> <code>ready()</code> pushes the app-owned router's middleware onto the stack only after every Extension's <code>setup()</code> has run, so Extension-registered middleware always runs before route handlers — regardless of <code>extend()</code> call order relative to get()/post()/etc.</span>
+    </li>
+  </ul>
+  <p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Teardown runs the reverse: <code>close()</code> destroys every Extension (plus every <code>onClose()</code> hook) in one combined, reverse-of-registration-order pass, each isolated from the others' failures.</p>
+</div>
 
 ## Adapter Contract
 
-An adapter connects the runtime-agnostic `Application` to a specific platform's HTTP primitives —
+An adapter connects the runtime-agnostic Application to a specific platform's HTTP primitives —
 Node's `http.createServer`, Bun's `Bun.serve`, Deno's `Deno.serve`, or a Web-standard
-`fetch` handler for edge/serverless. The contract is generic over the concrete application type
-because `@nextrush/types` sits below `@nextrush/core` and must not import `Application` directly;
-each adapter binds `App = Application` when it `satisfies` the shape.
+fetch handler for edge/serverless. The contract is generic over the concrete application type
+because @nextrush/types sits below @nextrush/core and must not import Application directly;
+each adapter binds `App = Application` when it satisfies the shape.
 
 ### `ServerAdapter` — server-style runtimes (Node, Bun, Deno)
 
@@ -143,7 +168,7 @@ interface FetchAdapter<App = unknown, Exec = unknown> {
 type FetchHandler<Exec = unknown> = (request: Request, executionContext?: Exec) => Response | Promise<Response>;
 ```
 
-Edge runtimes have no server to `serve()` — the platform itself calls the exported `fetch`
+Edge runtimes have no server to `serve()` — the platform itself calls the exported fetch
 handler per request. `Exec` is the runtime's execution-context type (e.g. an edge platform's
 `waitUntil` context), defaulted to `unknown` so the contract doesn't assume one exists.
 
@@ -172,11 +197,10 @@ migration.
 
 ### What the contract does — and does not — guarantee
 
-The `ServerAdapter`/`FetchAdapter` interfaces are a **compile-time shape check** (each adapter's
-export `satisfies` the contract), not a behavioral guarantee. Cross-adapter behavioral parity —
-"a request handled identically by every adapter" — is enforced separately by
-`packages/adapters/conformance`'s shared test suite, not by these type signatures. See
-[Adapter Internals](/docs/architecture/adapters) for what that suite actually checks.
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">The <code>ServerAdapter</code>/<code>FetchAdapter</code> interfaces are a <strong className="text-[var(--text-primary)]">compile-time shape check</strong> (each adapter's export satisfies the contract), <strong className="text-[var(--text-primary)]">not a behavioral guarantee</strong>.</p>
+  <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">Cross-adapter behavioral parity — "a request handled identically by every adapter" — is enforced separately by <code>packages/adapters/conformance</code>'s shared test suite, not by these type signatures. See <a href="/docs/architecture/adapters" className="font-medium text-[var(--brand-doc-link)] underline-offset-4 hover:text-[var(--brand-hover)]">Adapter Internals</a> for what that suite actually checks.</p>
+</div>
 
 ## Related
 

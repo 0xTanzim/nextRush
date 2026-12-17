@@ -9,32 +9,34 @@ prerequisites: ['Routing', 'Context']
 
 <DocHero eyebrow="Tutorial · ~20 min">
 
-Build a real **Task API** from an empty folder — create, read, and honest `404`s — and learn the
-request pipeline every NextRush app shares.
+You will scaffold the project, register routes and middleware in order, and verify every
+response by hand — including the errors.
 
-<MentalModelFlow steps={['POST /tasks', '201 Created', 'GET /tasks/1', '200 OK', 'GET /tasks/999', '404']} />
+<MentalModelFlow steps={['POST /tasks', '201 Created', 'GET /tasks/1', '200 OK', 'GET /tasks/999', '404 Not Found']} />
 
 <div className="not-prose mt-5 grid gap-2 sm:grid-cols-2">
   <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> POST create + GET by id
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-xs font-bold text-[var(--status-success-text)]">✓</span> POST create + GET by id
   </div>
   <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> Real JSON middleware
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-xs font-bold text-[var(--status-success-text)]">✓</span> Real JSON middleware
   </div>
   <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> Honest 400 / 404 errors
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-xs font-bold text-[var(--status-success-text)]">✓</span> Real 400 / 404 errors
   </div>
   <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-    <span className="text-[var(--accent-success-fg)]">✓</span> The full request pipeline
+    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-xs font-bold text-[var(--status-success-text)]">✓</span> The full request pipeline
   </div>
 </div>
 
-<div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>Beginner</DocHeroPill>
-  <DocHeroPill>~20 minutes</DocHeroPill>
-  <DocHeroPill>Node.js 24+</DocHeroPill>
-  <DocHeroPill>TypeScript</DocHeroPill>
-</div>
+<PageMeta
+  items={[
+    { icon: 'level', value: 'Beginner', label: 'Level' },
+    { icon: 'clock', value: '~20 minutes', label: 'Reading time' },
+    { icon: 'package', value: 'Node.js 24+', label: 'You need' },
+    { icon: 'code', value: 'TypeScript', label: 'Language' },
+  ]}
+/>
 
 </DocHero>
 
@@ -42,38 +44,9 @@ request pipeline every NextRush app shares.
 
 ## Finished project
 
-By the end, port `8080` answers like this:
+By the end, this is what your server answers. Try the finished shape right here — it runs in your browser:
 
-<ApiDemo>
-  <ApiDemoRow
-    method="POST"
-    path="/tasks"
-    status="201"
-    statusLabel="Created"
-    body='{"id":1,"title":"Write the docs","done":false}'
-  />
-  <ApiDemoRow
-    method="GET"
-    path="/tasks"
-    status="200"
-    statusLabel="OK"
-    body='[{"id":1,"title":"Write the docs","done":false}]'
-  />
-  <ApiDemoRow
-    method="GET"
-    path="/tasks/1"
-    status="200"
-    statusLabel="OK"
-    body='{"id":1,"title":"Write the docs","done":false}'
-  />
-  <ApiDemoRow
-    method="GET"
-    path="/tasks/999"
-    status="404"
-    statusLabel="Not Found"
-    body="honest miss — not a fake empty body"
-  />
-</ApiDemo>
+<LiveTaskApi />
 
 The same flow, as <code>curl</code> commands:
 
@@ -94,23 +67,20 @@ curl -i http://localhost:8080/tasks/999
 ```
 
 The `999` miss returning a real `404` is the point — the `GET` hands back what the `POST` stored.
-Hand-wired on purpose so router, store, and middleware order stay visible. Prefer a scaffold?
+Built by hand on purpose, so the router, store, and middleware order stay visible. Prefer a scaffold?
 → [Quick Start — scaffold with create-nextrush](/docs/getting-started/create-nextrush).
 
 ## The request pipeline
 
-Every request above walks this path. Each part lights up one more stage:
+Every request above walks this path. Each part shows one more stage:
 
-<TutorialPipeline
-  label="Full shape (you'll build it)"
-  steps={['Adapter', 'Middleware', 'Router', 'Handler', 'Context']}
-/>
+<PipelineExplorer label="Full shape (you'll build it)" />
 
-| Part | Lights up |
+| Part | What it does |
 | ---- | --------- |
 | **1** | Adapter → Router → Handler |
 | **2** | + Middleware (`json()`) · `ctx.body` |
-| **3** | + route params · thrown `404` |
+| **3** | Route params, then a `404` error |
 
 Same shape as every NextRush app — not Task-API-specific.
 
@@ -118,20 +88,38 @@ Same shape as every NextRush app — not Task-API-specific.
 
 A one-route hello-world stops too early. A Task API forces four backend concerns at once:
 
-- **Storage** — remember state between requests
-- **Input** — parse and validate a POST body before you trust it
-- **Lookup** — resolve a route param, or fail honestly
-- **Errors** — real HTTP `400` / `404`, not silent bugs
+<HighlightGrid twoCol>
+  <HighlightItem icon="database" title="Storage" description="Remember state between requests." />
+  <HighlightItem icon="braces" title="Input" description="Parse and validate a POST body before you trust it." />
+  <HighlightItem icon="search" title="Lookup" description="Resolve a route param — or return a real error." />
+  <HighlightItem icon="alert" title="Errors" description="Real HTTP 400 / 404 responses, not silent bugs." />
+</HighlightGrid>
 
 Build those four once; Users and Orders reuse the same shape.
 
 ## Prerequisites
 
-<div className="not-prose my-4 grid gap-2 sm:grid-cols-3">
-  <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ Node.js 24+</div>
-  <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ ESM project</div>
-  <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ TypeScript</div>
-</div>
+<ul className="doc-checklist">
+
+<li>
+
+Node.js 24 or newer
+
+</li>
+
+<li>
+
+TypeScript
+
+</li>
+
+<li>
+
+An ESM project — ES modules, the modern format for JavaScript packages (turned on in Step 1)
+
+</li>
+
+</ul>
 
 Routing and Context are introduced as you need them. Beginner · ~20 minutes · 5 steps.
 
@@ -139,7 +127,7 @@ Routing and Context are introduced as you need them. Beginner · ~20 minutes · 
 
 ## Create the application
 
-<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={0} />
+<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={0} hrefs={['#create-the-application', '#accept-data', '#read-it-back']} />
 
 <TutorialChapter
   part={1}
@@ -152,7 +140,7 @@ Routing and Context are introduced as you need them. Beginner · ~20 minutes · 
 <LearningGoals>
   <LearningGoal>Create a NextRush app from a normal Node project</LearningGoal>
   <LearningGoal>Mount a router and return JSON</LearningGoal>
-  <LearningGoal>See the spine of every request path</LearningGoal>
+  <LearningGoal>See how every request moves through the app</LearningGoal>
 </LearningGoals>
 
 <TutorialPipeline
@@ -173,8 +161,18 @@ mkdir task-api && cd task-api
 pnpm init
 ```
 
-Add `"type": "module"` to `package.json`. NextRush is ESM-only; without that line, `import`
-fails later as a confusing `SyntaxError`.
+Add this line **inside the existing braces** in `package.json`:
+
+```json title="package.json — add this line"
+{
+  "type": "module"
+}
+```
+
+<Callout type="warn">
+  NextRush runs on ES modules only — the modern format for JavaScript packages, switched on by
+  that line. Without it, `import` fails later as a confusing `SyntaxError`.
+</Callout>
 
 **How you know it worked:** `"type": "module"` is present in `package.json`.
 
@@ -185,9 +183,20 @@ too (used in Part 2) so installs stay in one place.
 
 <PackageInstall packages={["nextrush", "@nextrush/body-parser"]} dev={["tsx", "typescript", "@types/node"]} />
 
-- ✓ `nextrush` — `createApp`, `createRouter`, `listen`
-- ✓ `@nextrush/body-parser` — JSON parsing in Part 2
-- ✓ `tsx` — run TypeScript while you iterate
+<ul className="not-prose my-3 grid list-none gap-1.5 p-0 text-sm text-[var(--text-secondary)]">
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>nextrush</code> — <code>createApp</code>, <code>createRouter</code>, <code>listen</code></span>
+  </li>
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>@nextrush/body-parser</code> — JSON parsing in Part 2</span>
+  </li>
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>tsx</code> — run TypeScript while you iterate</span>
+  </li>
+</ul>
 
 <WhyItWorks>
   <WhyItem>Body parsing is a separate package so the core stays zero-dependency</WhyItem>
@@ -221,7 +230,10 @@ curl http://localhost:8080/
 # → {"name":"Task API","status":"ok"}
 ```
 
-Server silence is expected — the default logger is a no-op.
+<Callout type="info">
+  Server silence is expected — the default logger is a no-op, so nothing prints while the server
+  waits. That quiet terminal means it is running.
+</Callout>
 
 <WhyItWorks>
   <WhyItem><code>createApp()</code> owns the middleware pipeline</WhyItem>
@@ -253,7 +265,7 @@ Server silence is expected — the default logger is a no-op.
 
 ## Accept data
 
-<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={1} />
+<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={1} hrefs={['#create-the-application', '#accept-data', '#read-it-back']} />
 
 <TutorialChapter
   part={2}
@@ -285,9 +297,20 @@ Server silence is expected — the default logger is a no-op.
 
 **This step adds**
 
-- ✓ In-memory `Map` as the store
-- ✓ `app.use(json())` **before** the routes
-- ✓ `POST /tasks` + `GET /tasks` (replaces the Part 1 `GET /` demo route)
+<ul className="not-prose my-3 grid list-none gap-1.5 p-0 text-sm text-[var(--text-secondary)]">
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span>In-memory <code>Map</code> as the store</span>
+  </li>
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>app.use(json())</code> <strong>before</strong> the routes</span>
+  </li>
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>POST /tasks</code> + <code>GET /tasks</code> (replaces the Part 1 <code>GET /</code> demo route)</span>
+  </li>
+</ul>
 
 ```diff
   const app = createApp();
@@ -403,7 +426,7 @@ silent bad record.
 </TutorialCheckpoint>
 
 <p className="not-prose my-4 flex items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--success)_25%,var(--color-fd-border))] bg-[color-mix(in_srgb,var(--success)_6%,var(--color-fd-card))] px-4 py-3 text-sm font-semibold text-[var(--status-success-text)]">
-  <span aria-hidden className="text-lg">🎉</span>
+  <span aria-hidden className="text-lg"></span>
   <span>Part 2 complete — your API accepts JSON, stores tasks, and rejects bad input with a real 400.</span>
 </p>
 
@@ -414,17 +437,17 @@ caller to re-implement what NextRush already gives you.)*
 
 ---
 
-## Read it back, honestly
+## Read it back
 
-<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={2} />
+<StepTracker steps={['Part 1', 'Part 2', 'Part 3']} current={2} hrefs={['#create-the-application', '#accept-data', '#read-it-back']} />
 
 <TutorialChapter
   part={3}
-  tagline="Prove the store works — and prove a missing id fails honestly instead of a misleading empty 200."
+  tagline="Prove the store works — and prove a missing id returns a real error, not a misleading empty 200."
   focus={['Route params', 'Lookup', 'NotFoundError', '404']}
 />
 
-**Goal:** create → read back → honest miss.
+**Goal:** create → read back → a real 404.
 
 <LearningGoals>
   <LearningGoal>Use a route parameter (<code>:id</code>)</LearningGoal>
@@ -447,8 +470,16 @@ caller to re-implement what NextRush already gives you.)*
 
 **This step adds**
 
-- ✓ `GET /tasks/:id`
-- ✓ `NotFoundError` when the lookup misses
+<ul className="not-prose my-3 grid list-none gap-1.5 p-0 text-sm text-[var(--text-secondary)]">
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>GET /tasks/:id</code></span>
+  </li>
+  <li className="flex items-start gap-2">
+    <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
+    <span><code>NotFoundError</code> when the lookup misses</span>
+  </li>
+</ul>
 
 ```diff
   router.get('/tasks', (ctx) => {
@@ -563,7 +594,7 @@ If `POST` is empty, re-check `app.use(json())` above the router. If a stored tas
 <TutorialGraduation title="You built a working Task API">
   <GraduationItem>Create tasks (`POST` → 201)</GraduationItem>
   <GraduationItem>List and read by id</GraduationItem>
-  <GraduationItem>Honest 400 / 404 handling</GraduationItem>
+  <GraduationItem>Real 400 / 404 handling</GraduationItem>
   <GraduationItem>JSON middleware in the pipeline</GraduationItem>
   <GraduationItem>Full request lifecycle wired by hand</GraduationItem>
   <GraduationItem>One mental model for every future route</GraduationItem>
@@ -650,7 +681,7 @@ Run it in the browser, no local setup:
   ]}
 />
 
-Try: empty list → create → read by id → `GET /tasks/999` for the honest `404`.
+Try: empty list → create → read by id → `GET /tasks/999` for a real `404`.
 
 ## Common mistakes
 
@@ -672,7 +703,7 @@ Try: empty list → create → read by id → `GET /tasks/999` for the honest `4
   <Mistake
     severity="warn"
     title="Router never mounted"
-    symptom="Server starts but every request 404s — even GET /"
+    symptom="Server starts but every request 404s — even the root route"
     cause="createRouter() without app.route(...)"
     fix="Add app.route('/', router) before listen(app, 8080)"
   />
@@ -687,39 +718,82 @@ Try: empty list → create → read by id → `GET /tasks/999` for the honest `4
 
 ## What you built
 
-- ✓ **Application** — `createApp()`, owns the middleware pipeline
-- ✓ **Router** — `createRouter()`, mounted with `app.route()`
-- ✓ **Store** — in-memory `Map` across requests
-- ✓ **Three routes** — `GET /tasks`, `POST /tasks`, `GET /tasks/:id`
-- ✓ **Two error paths** — real `400` and real `404`
+<ul className="doc-checklist">
+
+<li>
+
+**Application** — `createApp()`, owns the middleware pipeline
+
+</li>
+
+<li>
+
+**Router** — `createRouter()`, mounted with `app.route()`
+
+</li>
+
+<li>
+
+**Store** — in-memory `Map` across requests
+
+</li>
+
+<li>
+
+**Three routes** — `GET /tasks`, `POST /tasks`, `GET /tasks/:id`
+
+</li>
+
+<li>
+
+**Two error paths** — real `400` and real `404`
+
+</li>
+
+</ul>
 
 ## What you learned
 
 Mental models (not the file list):
 
-- **Request pipeline** — Adapter → Middleware → Router → Handler → Context
-- **Routing** — params + mount — [Routing](/docs/concepts/routing)
-- **Context** — `ctx.body`, `ctx.params`, `ctx.json()`, `ctx.status` — [Context](/docs/concepts/context)
-- **Middleware order** — parser before router or `ctx.body` is empty — [Middleware](/docs/concepts/middleware)
-- **Errors** — throw `HttpError`, framework maps status — [Error handling](/docs/guides/api-development/error-handling)
+<Takeaways>
+  <Takeaway title="The request pipeline">
+    Adapter → Middleware → Router → Handler → Context.
+  </Takeaway>
+  <Takeaway title="Routing">
+    Params and mounting. [Routing](/docs/concepts/routing)
+  </Takeaway>
+  <Takeaway title="Context">
+    `ctx.body`, `ctx.params`, `ctx.json()`, `ctx.status`.
+    [Context](/docs/concepts/context)
+  </Takeaway>
+  <Takeaway title="Middleware order">
+    Parser before the router — or `ctx.body` is empty.
+    [Middleware](/docs/concepts/middleware)
+  </Takeaway>
+  <Takeaway title="Errors">
+    Throw `HttpError`; the framework maps the status.
+    [Error handling](/docs/guides/api-development/error-handling)
+  </Takeaway>
+</Takeaways>
 
 A bigger app is this same pipeline with more middleware and more routes — not a different shape.
 
-## 🎓 Think like an architect
+## Think like an architect
 
 You've finished building. Now explain why it works — that's what separates copying from understanding.
 
-<GuideAccordion icon="sparkles" iconColor="blue" title="① Why create a router and mount it with app.route('/', router), rather than adding a route straight to app?">
+<GuideAccordion icon="sparkles" iconColor="blue" title="Why create a router and mount it with app.route('/', router), rather than adding a route straight to app?">
   `app.route('/', router)` keeps task routes in one module you can test and reuse. Mount at `/api`
   later without rewriting handlers.
 </GuideAccordion>
 
-<GuideAccordion icon="sparkles" iconColor="blue" title="② Why does app.use(json()) have to sit above the router instead of inside a handler?">
+<GuideAccordion icon="sparkles" iconColor="blue" title="Why does app.use(json()) have to sit above the router instead of inside a handler?">
   `json()` runs for every request before matching. Inside a handler is too late; after
   `app.route(...)` never runs for mounted routes.
 </GuideAccordion>
 
-<GuideAccordion icon="sparkles" iconColor="blue" title="③ Why is a thrown NotFoundError better for a missing id than ctx.json(null) with a 200?">
+<GuideAccordion icon="sparkles" iconColor="blue" title="Why is a thrown NotFoundError better for a missing id than ctx.json(null) with a 200?">
   Callers check status first. A `200` with `null` looks like success to caches, proxies, and client
   libraries that only inspect the status line.
 </GuideAccordion>
@@ -730,19 +804,19 @@ Extend the API at your level — Starter through Expert if you can. Don't peek u
 Each solution builds on the one before it.
 
 <ChallengeList>
-  <Challenge level="Starter" time="~5 min" title="Add DELETE /tasks/:id">
+  <ChallengeCard level="Starter" time="~5 min" title="Add DELETE /tasks/:id">
     Remove a task. Real `404` if missing. `204` on success.
-  </Challenge>
-  <Challenge level="Intermediate" time="~10 min" title="Add PUT /tasks/:id">
+  </ChallengeCard>
+  <ChallengeCard level="Intermediate" time="~10 min" title="Add PUT /tasks/:id">
     Replace `title` and `done`. Keep the same id. `404` if missing.
-  </Challenge>
-  <Challenge level="Advanced" time="~20 min" title="Move storage into a repository">
+  </ChallengeCard>
+  <ChallengeCard level="Advanced" time="~20 min" title="Move storage into a repository">
     Extract the `Map` behind `TaskRepository` with `create` / `findById` / `delete`. Handlers never
     touch the `Map`.
-  </Challenge>
-  <Challenge level="Expert" time="~45 min" title="Extract shared middleware">
+  </ChallengeCard>
+  <ChallengeCard level="Expert" time="~45 min" title="Extract shared middleware">
     Logger middleware that prints method + path. Keep `json()` first so bodies still parse.
-  </Challenge>
+  </ChallengeCard>
 </ChallengeList>
 
 ### Solutions
@@ -762,7 +836,7 @@ router.delete('/tasks/:id', (ctx) => {
 });
 ```
 
-Same three ideas: `:id`, the store, thrown `NotFoundError`. New detail: `204 No Content`.
+Same three ideas: `:id`, the store, and a thrown `NotFoundError`. New detail: `204 No Content`.
 
 ```bash
 curl -i -X DELETE http://localhost:8080/tasks/1
@@ -910,7 +984,7 @@ parse because `json()` sits above the logger — not inside a handler, not after
 ## Next tutorial
 
 <Cards>
-  <Card title="⭐ Build a REST API — recommended next" href="/docs/guides/api-development/rest-api">
+  <Card title="Build a REST API — recommended next" href="/docs/guides/api-development/rest-api">
     Same shape further: full CRUD, validation, cleaner route layout.
   </Card>
   <Card title="Quick Start — scaffold with create-nextrush" href="/docs/getting-started/create-nextrush">
@@ -919,10 +993,10 @@ parse because `json()` sits above the logger — not inside a handler, not after
 </Cards>
 
 <p className="not-prose mt-8 flex items-start gap-3 rounded-lg border border-[color-mix(in_srgb,var(--success)_25%,var(--color-fd-border))] bg-[color-mix(in_srgb,var(--success)_6%,var(--color-fd-card))] px-5 py-4 text-sm font-semibold text-[var(--status-success-text)]">
-  <span aria-hidden className="text-xl">🎉</span>
+  <span aria-hidden className="text-xl"></span>
   <span>
     <span className="block text-base font-bold mb-1">Tutorial complete</span>
-    <span className="block font-normal text-[var(--text-secondary)]">You can now build CRUD APIs, return honest HTTP errors, understand the request pipeline, and read NextRush code. Every bigger app is this same shape — more middleware, more routes, same pipeline.</span>
+    <span className="block font-normal text-[var(--text-secondary)]">You can now build CRUD APIs, return real HTTP errors, understand the request pipeline, and read NextRush code. Every bigger app is this same shape — more middleware, more routes, same pipeline.</span>
   </span>
 </p>
 
@@ -931,7 +1005,7 @@ parse because `json()` sits above the logger — not inside a handler, not after
 One recommended path, then depth when you need it:
 
 <Cards>
-  <Card title="⭐ Routing — recommended next concept" href="/docs/concepts/routing">
+  <Card title="Routing — recommended next concept" href="/docs/concepts/routing">
     Segment trie, path params — the idea behind Parts 1 and 3.
   </Card>
   <Card title="Middleware" href="/docs/concepts/middleware">
