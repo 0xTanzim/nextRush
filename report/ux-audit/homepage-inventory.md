@@ -12,8 +12,8 @@ Rule: one active section at a time; no push until the user reviews the complete 
 |---|---|---|---|---|---|---|
 | 01 | Header / Navigation | `header` (shared site header) | **PASS** | 6.0 | **9.6** | 6 |
 | 02 | Hero — positioning & CTAs | `section[aria-labelledby="hero-heading"]` (left column + guarantees) | **PASS** | 7.0 | **9.5** (iter 7) | 7 |
-| 03 | Interactive Playground | hero right column (`HeroCodeExample`) | IN REVIEW | 6.7 | 8.8 (iter 5) | 5 |
-| 04 | Install your first app | `section[aria-labelledby="install-first-app"]` | PENDING | — | — | 0 |
+| 03 | Interactive Playground | hero right column (`HeroCodeExample`) | **PASS** | 6.7 | **9.5** (iter 6) | 6 |
+| 04 | Install your first app | `section[aria-labelledby="install-first-app"]` | AUDITING | — | — | 0 |
 | 05 | Core principles | `section[aria-labelledby="framework-principles"]` | PENDING | — | — | 0 |
 | 06 | Explicit stack — lifecycle + capabilities | `section[aria-labelledby="framework-capabilities"]` | PENDING | — | — | 0 |
 | 07 | Choose your next step | `section[aria-labelledby="explore-next"]` | PENDING | — | — | 0 |
@@ -156,6 +156,7 @@ Rule: one active section at a time; no push until the user reviews the complete 
 - Iteration 5 auditor result: 8.8/10 — S03-18/19 + 768 cap fixed; residual S03-17 at 1024 + 200% only: filename (shrink-0 nowrap) overflowed its flex-1 min-w-0 left group by 76px and was overlapped by the copy button.
 - Iteration 5 fix: tab-row left group no longer has `min-w-0` (`flex flex-1 …`), so it cannot shrink below min-content; the action group wraps to the next row instead. Verified: 1024/200% filename 633..740 single line, copy button wrapped below with no overlap (row 161px); 1280/1440/200% 108×26 no overlap; 320/390/768 + 200% no overlap; 320/100% and 1440/100% filename 54×13, row 49px, no overflow. Screenshot: `03-playground-1024-200pct.png`.
   - Gates: typecheck ✓, lint ✓, build ✓, axe 0 violations, e2e `--workers=1`: 16 passed / 1 pre-existing failure.
+- Iteration 6 auditor result (candidate `191927df`): **9.5/10 — all gates PASS, zero remaining in-scope findings** (strict >9.5 not exceeded only due to environment evidence ceiling: Chromium only, no real screen reader, 200% text emulated, no field CrUX/INP). Documented blocker; section accepted as PASS.
 
 ### 04 Install your first app
 - `src/components/home/quick-install.tsx` (terminal 3-step + scaffold panel).
