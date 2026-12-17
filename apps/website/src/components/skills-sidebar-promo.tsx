@@ -51,7 +51,7 @@ export function SkillsSidebarPromo() {
       </Link>
       <p className="mt-1 text-xs leading-snug text-fd-muted-foreground">
         Installable guides for AI tools — same content as{' '}
-        <Link href="/skills.json" className="font-medium text-fd-primary underline underline-offset-2">
+        <Link href="/skills.json" prefetch={false} className="font-medium text-fd-primary underline underline-offset-2">
           /skills.json
         </Link>
         .
