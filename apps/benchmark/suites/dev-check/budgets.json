@@ -47,13 +47,13 @@
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 2.32,
+        "median": 2.44,
         "max": 2.61,
-        "runs": 4,
+        "runs": 5,
         "at": "2026-12-17",
         "commit": "15c7d55e"
       },
-      "reason": "Cold n=25 vs Hono is load-noisy: CI on 122567f gated 2.56 after one-shot retry, local pre-push on 15c7d55e gated 2.58 (first 2.61); earlier same-day CI passed at 2.32. Cap 2.7 covers the observed peak 2.61 with ~4% headroom without relaxing the n=1000 cold gate"
+      "reason": "Cold n=25 vs Hono is load-noisy across 5 observed Bun samples on 2026-12-17: CI 122567f gated 2.56 after retry, CI 7b774f3a passed 2.32, local pre-push on 15c7d55e first/retry 2.61/2.58, plus prior same-machine median band ~2.24..2.32. Cap 2.7 covers observed peak 2.61 with ~4% headroom without relaxing the n=1000 cold gate"
     },
     "cold.n1000.vs_hono": {
       "max": 1.5,
