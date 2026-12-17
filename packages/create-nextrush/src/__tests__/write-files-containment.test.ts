@@ -54,6 +54,13 @@ describe('writeFiles containment and symlink defense (NR-RT-021)', () => {
     expect(() => readFileSync(missingOutside, 'utf8')).toThrow();
   });
 
+  it('refuses symlink overwrite via open(O_NOFOLLOW) without truncating the outside target', () => {
+    writeFileSync(join(outside, 'victim2.txt'), 'keep', 'utf8');
+    symlinkSync(join(outside, 'victim2.txt'), join(target, 'link2.txt'));
+    expect(() => writeFiles(target, new Map([['link2.txt', 'overwritten']]))).toThrow(/symlink/i);
+    expect(readFileSync(join(outside, 'victim2.txt'), 'utf8')).toBe('keep');
+  });
+
   it('allows in-target filenames that start with dots but are not parent escapes', () => {
     writeFiles(target, new Map([['..env.local', 'secret=1']]));
     expect(readFileSync(join(target, '..env.local'), 'utf8')).toBe('secret=1');

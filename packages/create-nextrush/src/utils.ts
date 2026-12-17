@@ -1,9 +1,22 @@
-import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { PACKAGE_NAME_REGEX } from './constants.js';
 import { ScaffoldError } from './errors.js';
 import type { FileMap, PackageManager } from './types.js';
+
+const WRITE_NOFOLLOW =
+  typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
 
 export function validateProjectName(name: string): string | undefined {
   if (!name) return 'Project name is required';
@@ -24,6 +37,35 @@ function assertInsideBase(realPath: string, realBase: string, realBasePrefix: st
       `Scaffold directory symlink escapes target directory: ${relativePath}`,
       { status: 400 },
     );
+  }
+}
+
+function rejectSymlinkOverwrite(relativePath: string): never {
+  throw new ScaffoldError(
+    'SCAFFOLD_SYMLINK_OVERWRITE',
+    `Scaffold refuses to overwrite symlink target: ${relativePath}`,
+    { status: 400 },
+  );
+}
+
+function writeScaffoldFile(filePath: string, content: string, relativePath: string): void {
+  let fd: number;
+  try {
+    fd = openSync(filePath, constants.O_WRONLY | constants.O_CREAT | WRITE_NOFOLLOW);
+  } catch (err: unknown) {
+    if (isErrnoException(err) && (err.code === 'ELOOP' || err.code === 'EMLINK')) {
+      rejectSymlinkOverwrite(relativePath);
+    }
+    throw err;
+  }
+  try {
+    if (WRITE_NOFOLLOW === 0 && lstatSync(filePath).isSymbolicLink()) {
+      rejectSymlinkOverwrite(relativePath);
+    }
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, content, 'utf-8');
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -66,19 +108,7 @@ export function writeFiles(targetDir: string, files: FileMap): void {
       }
     }
 
-    try {
-      if (lstatSync(filePath).isSymbolicLink()) {
-        throw new ScaffoldError(
-          'SCAFFOLD_SYMLINK_OVERWRITE',
-          `Scaffold refuses to overwrite symlink target: ${relativePath}`,
-          { status: 400 },
-        );
-      }
-    } catch (err: unknown) {
-      if (!isErrnoException(err) || err.code !== 'ENOENT') throw err;
-    }
-
-    writeFileSync(filePath, content, 'utf-8');
+    writeScaffoldFile(filePath, content, relativePath);
   }
 }
 
