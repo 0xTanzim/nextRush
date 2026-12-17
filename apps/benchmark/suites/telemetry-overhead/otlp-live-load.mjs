@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { serve } from '@nextrush/adapter-node';
-import { observe } from '@nextrush/telemetry';
+import { observe } from '@nextrush/observe';
 import { createOtelSink } from '@nextrush/otel';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_HOST } from '../../catalog/constants.js';
 import {

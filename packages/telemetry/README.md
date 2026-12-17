@@ -18,7 +18,7 @@ Auto-reads `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OT
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 
 const app = createApp({ telemetry: observe('orders-api') });
 app.get('/orders/:id', authMiddleware, getOrder);
@@ -28,7 +28,7 @@ app.get('/orders/:id', authMiddleware, getOrder);
 
 ```ts
 import { Module } from 'nextrush/class';
-import { ObserveModule } from 'nextrush/observe';
+import { ObserveModule } from '@nextrush/observe';
 
 @Module({
   imports: [ObserveModule.forRoot('orders-api')],
@@ -46,7 +46,7 @@ export class AppModule {}
 
 ```ts
 import { createRouter, endpoint } from 'nextrush';
-import { trace, wrap, tracedFetch, captureError, setContext, runBackground } from 'nextrush/observe';
+import { trace, wrap, tracedFetch, captureError, setContext, runBackground } from '@nextrush/observe';
 
 export const ordersRepo = wrap('ordersRepo', {
   findById: (id: string) => db.orders.findUnique(id),
@@ -72,7 +72,7 @@ ordersRouter.post('/:id/checkout', endpoint({ trace: 'orders.checkout' }), async
 
 ```ts
 import { Service, Span, Metric, NoTrace } from 'nextrush/class';
-import { Tracer } from 'nextrush/observe';
+import { Tracer } from '@nextrush/observe';
 
 @Service()
 export class OrdersService {

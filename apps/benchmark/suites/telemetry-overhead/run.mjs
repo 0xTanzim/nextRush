@@ -2,7 +2,7 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { serve } from '@nextrush/adapter-node';
-import { observe } from '@nextrush/telemetry';
+import { observe } from '@nextrush/observe';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_HOST } from '../../catalog/constants.js';
 import { HELLO_WORLD, REALISTIC_MW_HEADERS, mwHeaderValue, realisticApiResponse } from '../../catalog/servers/_shared/payloads.js';
 import { getFreePort } from '../../src/exec/process-supervisor.js';

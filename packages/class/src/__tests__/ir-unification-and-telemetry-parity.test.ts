@@ -3,7 +3,7 @@ import { CLASS_OBSERVED_KEY, StageKind, type Middleware } from '@nextrush/types'
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../../core/src/index.js';
 import { createRouter } from '../../../router/src/index.js';
-import { createTelemetry, observe, type SpanExportRecord } from '../../../telemetry/src/index.js';
+import { createTelemetry, observe, type SpanExportRecord } from '../../../observe/src/index.js';
 import {
   Catch,
   Controller,

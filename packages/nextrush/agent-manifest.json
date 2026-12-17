@@ -9,8 +9,7 @@
     "./ax",
     "./class",
     "./cls",
-    "./nextjs",
-    "./observe"
+    "./nextjs"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:*",
@@ -23,8 +22,7 @@
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^",
-    "@nextrush/telemetry": "workspace:^"
+    "@nextrush/di": "workspace:^"
   },
   "engines": {
     "node": ">=24.0.0"

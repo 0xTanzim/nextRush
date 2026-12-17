@@ -1,19 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import {
   REDACTED_VALUE,
   UNMATCHED_ROUTE_PATTERN,
   buildSpanRecord,
   computeErrorFingerprint,
   createSampler,
-  createTelemetry,
   createTraceStreamHub,
   executeWithSpan,
-  observe,
   type SpanExportRecord,
   type TelemetrySink,
-} from '../index';
+} from '@nextrush/telemetry';
+import { createTelemetry, observe } from '../index';
 
 afterEach(() => {
   vi.restoreAllMocks();

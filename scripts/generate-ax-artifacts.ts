@@ -27,7 +27,6 @@ const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
   './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
   './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
   './nextjs': 'Next.js route handler adapter (`handle`).',
-  './observe': 'Observability: `observe()`, `Tracer`, metrics, and logging helpers.',
   './ax': 'Agent-experience engine: `CAPABILITIES`, `buildApplicationModel`, introspection queries, and the `trace`, `batch`, and `withOverrides` helpers. Not included in `.` bundles.',
 };
 

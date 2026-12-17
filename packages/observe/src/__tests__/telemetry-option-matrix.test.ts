@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   TelemetryConfigError,
   computeErrorFingerprint,
   createTelemetry,
-  observe,
   type SpanExportRecord,
   type TelemetryInstance,
-} from '../index';
+} from '@nextrush/telemetry';
+import { observe } from '../index';
 
 afterEach(() => {
   vi.unstubAllGlobals();

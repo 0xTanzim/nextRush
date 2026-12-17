@@ -17,46 +17,50 @@ import {
   OTEL_SINK_FACTORY_KEY,
 } from '@nextrush/types/symbols';
 
-import { assertEndpointAuth, createTracedFetch } from './endpoints';
-import { TelemetryConfigError, isProductionEnvironment } from './errors';
-import type { ExemplarRecord } from './histogram-bank';
-import { describeThrownRecord } from './span-record';
 import {
+  assertEndpointAuth,
   computeErrorFingerprint,
   createTelemetry,
+  createTracedFetch,
   decrementSampledTraceCount,
+  describeThrownRecord,
+  generateSpanId,
+  generateTraceId,
   getActiveSpanRef,
   getAmbientObserveHandle,
   getTelemetryInternal,
   incrementSampledTraceCount,
+  isProductionEnvironment,
   isSampledTraceActive,
   runInAmbientSpanContext,
-} from './telemetry';
-import type {
-  ActiveSpan,
-  BaggagePolicy,
-  CardinalityOptions,
-  CorrelatedLogRecord,
-  EndpointAuthOptions,
-  FetchLike,
-  FlushResult,
-  IgnoreRule,
-  LogCorrelation,
-  MetricLabels,
-  ObserveRuntimePatch,
-  RedactionOptions,
-  RequestUserContext,
-  SpanExportRecord,
-  SpanLimitsOptions,
-  SpanOptions,
-  TelemetryInstance,
-  TelemetryOptions,
-  TelemetrySink,
-  TelemetrySnapshot,
-  TenantTier,
-  TraceTimelineFrame,
-} from './types';
-import { generateSpanId, generateTraceId } from './w3c-codec';
+  TelemetryConfigError,
+  type ActiveSpan,
+  type BaggagePolicy,
+  type CardinalityOptions,
+  type CorrelatedLogRecord,
+  type EndpointAuthOptions,
+  type ExemplarRecord,
+  type FetchLike,
+  type FlushResult,
+  type IgnoreRule,
+  type LogCorrelation,
+  type MetricLabels,
+  type ObserveRuntimePatch,
+  type RedactionOptions,
+  type RequestUserContext,
+  type SpanExportRecord,
+  type SpanLimitsOptions,
+  type SpanOptions,
+  type TelemetryInstance,
+  type TelemetryOptions,
+  type TelemetrySink,
+  type TelemetrySnapshot,
+  type TenantTier,
+  type TraceTimelineFrame,
+} from '@nextrush/telemetry';
+
+import { isEphemeralIsolate, validateObserveConfig } from './observe-lifecycle';
+import { attachObserveEndpoints } from './observe-endpoints';
 
 export type SpanAttributeKey =
   | 'db.system'
@@ -440,7 +444,7 @@ export interface ObserveHandle extends Tracer {
   shutdown(): Promise<void>;
 }
 
-const NOOP_SPAN: ActiveSpan = {
+export const NOOP_SPAN: ActiveSpan = {
   traceId: '00000000000000000000000000000000',
   spanId: '0000000000000000',
   setAttribute() {
@@ -535,86 +539,12 @@ const SEVERITY_NUMBERS: Readonly<Record<CorrelatedLogRecord['severityText'], num
 
 let defaultObserveHandle: ObserveHandle | undefined;
 
-function validateOtlpUrl(label: string, raw: string | undefined): void {
-  if (raw === undefined) return;
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch (err: unknown) {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Invalid ${label} URL "${raw}".`,
-      `Provide a valid http:// or https:// URL for ${label}.`,
-      { cause: err },
-    );
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Unsupported ${label} protocol "${parsed.protocol}".`,
-      `Use http:// or https:// for ${label}.`,
-    );
-  }
+export function getDefaultObserveHandle(): ObserveHandle | undefined {
+  return defaultObserveHandle;
 }
 
-function validateObserveConfig(opts: ObserveOptions, env: ParsedOtelEnv): void {
-  if (opts.sample !== undefined && (!Number.isFinite(opts.sample) || opts.sample < 0 || opts.sample > 1)) {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Invalid sample ratio "${String(opts.sample)}": must be a finite number in [0, 1].`,
-      'Set { sample: 0.1 } (or a value between 0 and 1).',
-    );
-  }
-  if (opts.slowMs !== undefined && (!Number.isFinite(opts.slowMs) || opts.slowMs < 0)) {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Invalid slowMs "${String(opts.slowMs)}": must be a non-negative finite number.`,
-      'Set { slowMs: 500 } (>= 0).',
-    );
-  }
-  if (opts.metricsIntervalMs !== undefined && (!Number.isFinite(opts.metricsIntervalMs) || opts.metricsIntervalMs < 0)) {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Invalid metricsIntervalMs "${String(opts.metricsIntervalMs)}": must be a non-negative finite number.`,
-      'Set { metricsIntervalMs: 60000 } (>= 0).',
-    );
-  }
-  if (opts.errorSampleCapPerSec !== undefined && (!Number.isFinite(opts.errorSampleCapPerSec) || opts.errorSampleCapPerSec < 0)) {
-    throw new TelemetryConfigError(
-      'TELEMETRY_INVALID_CONFIG',
-      `Invalid errorSampleCapPerSec "${String(opts.errorSampleCapPerSec)}": must be a non-negative finite number.`,
-      'Set { errorSampleCapPerSec: 100 } (>= 0).',
-    );
-  }
-  validateOtlpUrl('exportTo', opts.exportTo ?? env.endpoint);
-  validateOtlpUrl('tracesUrl', opts.tracesUrl ?? env.tracesUrl);
-  validateOtlpUrl('metricsUrl', opts.metricsUrl ?? env.metricsUrl);
-  validateOtlpUrl('logsUrl', opts.logsUrl ?? env.logsUrl);
-}
-
-function isEphemeralIsolate(): boolean {
-  const g = globalThis as unknown as {
-    readonly EdgeRuntime?: unknown;
-    readonly WebSocketPair?: unknown;
-    readonly navigator?: { readonly userAgent?: string };
-    readonly process?: { readonly env?: Record<string, string | undefined>; readonly versions?: { readonly node?: unknown; readonly bun?: unknown } };
-    readonly Deno?: { readonly env?: { readonly get?: (key: string) => string | undefined } };
-  };
-  if (typeof g.navigator?.userAgent === 'string' && g.navigator.userAgent.includes('Cloudflare-Workers')) {
-    return true;
-  }
-  if (g.EdgeRuntime !== undefined || g.WebSocketPair !== undefined) {
-    return g.process?.versions?.bun === undefined;
-  }
-  try {
-    if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
-  } catch (err) {
-    void err;
-  }
-  if (g.process?.env?.AWS_LAMBDA_FUNCTION_NAME !== undefined || g.process?.env?.VERCEL_REGION !== undefined) {
-    return true;
-  }
-  return false;
+export function setDefaultObserveHandle(handle: ObserveHandle | undefined): void {
+  defaultObserveHandle = handle;
 }
 
 export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHandle {
@@ -799,14 +729,13 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       };
       readonly loadOtelApi?: () => Promise<unknown>;
     }
-    const otelPkgName = '@nextrush/otel';
     const preloadedFactory = (
       globalThis as unknown as Partial<Record<symbol, OtelModShape['createOtelSink']>>
     )[OTEL_SINK_FACTORY_KEY];
     const otelSource: Promise<OtelModShape> =
       typeof preloadedFactory === 'function'
         ? Promise.resolve({ createOtelSink: preloadedFactory })
-        : (import(otelPkgName) as Promise<OtelModShape>);
+        : (import('@nextrush/otel') as Promise<OtelModShape>);
     otelReadyPromise = otelSource
       .then((otelMod) => {
         otelReadyPromise = undefined;
@@ -1393,410 +1322,24 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
   (handle as unknown as Record<symbol, unknown>)[OBSERVE_TRACER_CLASS_KEY] = Tracer;
 
-  if (endpointsOpt !== false) {
-    const authOpts: EndpointAuthOptions | undefined =
-      endpointsOpt === 'dev' ? { environment } : { environment, ...endpointsOpt };
-    const shouldAutoMount =
-      endpointsOpt === 'dev'
-        ? !isProd
-        : !isProd ||
-          typeof endpointsOpt.authorize === 'function' ||
-          endpointsOpt.allowUnauthenticatedInProduction === true;
+  attachObserveEndpoints({
+    endpointsOpt,
+    environment,
+    isProd,
+    serviceName,
+    sampleRatio,
+    opts,
+    tel,
+    internal,
+    handle,
+    obsRec,
+    logStreamListeners,
+    getControlRevertTimer: () => controlRevertTimer,
+    setControlRevertTimer: (t) => {
+      controlRevertTimer = t;
+    },
+  });
 
-    if (shouldAutoMount) {
-      let mounted = false;
-      (obsRec as unknown as { mountEndpoints?: (app: unknown) => void }).mountEndpoints = (
-        rawApp: unknown
-      ): void => {
-        const app = rawApp as {
-          get?: (path: string, handler: RouteHandler) => unknown;
-          post?: (path: string, handler: RouteHandler) => unknown;
-        };
-        if (mounted || typeof app.get !== 'function') return;
-        mounted = true;
-        const mountMetrics = endpointsOpt === 'dev' || endpointsOpt.metrics !== false;
-        const mountTraces = endpointsOpt === 'dev' || endpointsOpt.traces !== false;
-        const mountedPaths: string[] = [];
-
-        const checkAuth = async (
-          ctx: import('@nextrush/types').Context,
-          guard?: (c: import('@nextrush/types').Context) => boolean | Promise<boolean>,
-        ): Promise<boolean> => {
-          const fn = guard ?? authOpts.authorize;
-          if (fn === undefined) return true;
-          const allowed = await fn(ctx);
-          if (!allowed) {
-            ctx.status = 403;
-            ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                code: 'TELEMETRY_FORBIDDEN',
-                message: 'Access to telemetry endpoint denied.',
-                fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
-                severity: 'error',
-                retryable: false,
-              },
-              403,
-            );
-            return false;
-          }
-          return true;
-        };
-
-        if (mountMetrics) {
-          app.get('/_nextrush/metrics', tel.metricsHandler(authOpts));
-          mountedPaths.push('/_nextrush/metrics');
-        }
-        if (mountTraces) {
-          app.get('/_nextrush/traces/stream', tel.traceStreamHandler(authOpts));
-          app.get('/_nextrush/traces/recent', internal.recentTracesHandler(authOpts));
-          app.get('/_nextrush/traces/:traceId', internal.traceByIdHandler(authOpts));
-          mountedPaths.push('/_nextrush/traces/stream', '/_nextrush/traces/recent', '/_nextrush/traces/:traceId');
-        }
-
-        assertEndpointAuth('/_nextrush/capabilities', authOpts);
-        assertEndpointAuth('/_nextrush/agent-report', authOpts);
-        assertEndpointAuth('/_nextrush/logs/stream', authOpts);
-
-        mountedPaths.push(
-          '/_nextrush/capabilities',
-          '/_nextrush/agent-report',
-          '/_nextrush/logs/stream',
-        );
-
-        app.get('/_nextrush/capabilities', async (ctx) => {
-          if (!(await checkAuth(ctx))) return;
-          ctx.json(
-            {
-              schema: 'nextrush.capabilities.v1',
-              service: serviceName,
-              environment,
-              ephemeralRuntime: isEphemeralIsolate(),
-              clsAvailable: internal.isClsAvailable(),
-              endpoints: mountedPaths,
-            },
-            200,
-          );
-        });
-
-        app.get('/_nextrush/agent-report', async (ctx) => {
-          if (!(await checkAuth(ctx))) return;
-          const maxBytesRaw = ctx.query.maxBytes;
-          const topRoutesRaw = ctx.query.topRoutes;
-          const includeSpansRaw = ctx.query.includeSpans;
-          const maxBytes = typeof maxBytesRaw === 'string' ? Number.parseInt(maxBytesRaw, 10) : undefined;
-          const topRoutes = typeof topRoutesRaw === 'string' ? Number.parseInt(topRoutesRaw, 10) : undefined;
-          const includeSpans = includeSpansRaw === 'false' ? false : true;
-          const report = handle.toAgentReport({
-            ...(maxBytes !== undefined && Number.isFinite(maxBytes) ? { maxBytes } : {}),
-            ...(topRoutes !== undefined && Number.isFinite(topRoutes) ? { topRoutes } : {}),
-            includeSpans,
-          });
-          ctx.json(report, 200);
-        });
-
-        app.get('/_nextrush/logs/stream', async (ctx) => {
-          if (!(await checkAuth(ctx))) return;
-          const encoder = new TextEncoder();
-          let listener: ((record: CorrelatedLogRecord) => void) | undefined;
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              listener = (record: CorrelatedLogRecord): void => {
-                try {
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(record)}\n\n`));
-                } catch {
-                  if (listener) logStreamListeners.delete(listener);
-                }
-              };
-              logStreamListeners.add(listener);
-              controller.enqueue(encoder.encode(': connected\n\n'));
-            },
-            cancel() {
-              if (listener) {
-                logStreamListeners.delete(listener);
-                listener = undefined;
-              }
-            },
-          });
-          ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
-          ctx.set('Cache-Control', 'no-cache');
-          ctx.set('X-Content-Type-Options', 'nosniff');
-          await ctx.sendStream(stream);
-        });
-
-        if (typeof app.post === 'function') {
-          const controlGuard =
-            typeof endpointsOpt === 'object' ? endpointsOpt.authorizeControl ?? authOpts.authorize : authOpts.authorize;
-          assertEndpointAuth('/_nextrush/control', {
-            environment,
-            authorize: controlGuard,
-            allowUnauthenticatedInProduction:
-              typeof endpointsOpt === 'object' ? endpointsOpt.allowUnauthenticatedInProduction : undefined,
-          });
-          mountedPaths.push('/_nextrush/control');
-          app.post('/_nextrush/control', async (ctx) => {
-            if (!(await checkAuth(ctx, controlGuard))) return;
-            if (isEphemeralIsolate()) {
-              ctx.status = 409;
-              ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
-                  message: 'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
-                  fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
-                  severity: 'error',
-                  retryable: false,
-                },
-                409,
-              );
-              return;
-            }
-            const rawBody = ctx.body;
-            let bodyObj: Record<string, unknown> | undefined;
-            if (typeof rawBody === 'object' && rawBody !== null) {
-              bodyObj = rawBody as Record<string, unknown>;
-            } else if (typeof rawBody === 'string') {
-              try {
-                bodyObj = JSON.parse(rawBody) as Record<string, unknown>;
-              } catch {
-                bodyObj = undefined;
-              }
-            } else if (typeof ctx.json === 'function' && rawBody === undefined) {
-              bodyObj = {};
-            }
-            if (bodyObj === undefined) {
-              ctx.status = 400;
-              ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid JSON body for /_nextrush/control.',
-                  fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
-                  severity: 'error',
-                  retryable: false,
-                },
-                400,
-              );
-              return;
-            }
-            const nextSample = typeof bodyObj.sample === 'number' ? bodyObj.sample : undefined;
-            if (nextSample !== undefined && (!Number.isFinite(nextSample) || nextSample < 0 || nextSample > 1)) {
-              ctx.status = 400;
-              ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid sample ratio in /_nextrush/control.',
-                  fix: 'Provide sample as a number in [0, 1].',
-                  severity: 'error',
-                  retryable: false,
-                },
-                400,
-              );
-              return;
-            }
-            const nextSlowMs = typeof bodyObj.slowMs === 'number' ? bodyObj.slowMs : undefined;
-            if (nextSlowMs !== undefined && (!Number.isFinite(nextSlowMs) || nextSlowMs < 0)) {
-              ctx.status = 400;
-              ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid slowMs threshold in /_nextrush/control.',
-                  fix: 'Provide slowMs as a finite non-negative number.',
-                  severity: 'error',
-                  retryable: false,
-                },
-                400,
-              );
-              return;
-            }
-            const nextPaused = typeof bodyObj.paused === 'boolean' ? bodyObj.paused : undefined;
-            const rawTtl = typeof bodyObj.ttlMs === 'number' && Number.isFinite(bodyObj.ttlMs) ? bodyObj.ttlMs : 60_000;
-            const ttlMs = Math.max(1_000, Math.min(300_000, Math.floor(rawTtl)));
-
-            const revertSample = sampleRatio ?? (isProd ? 0.05 : 1);
-            const revertSlowMs = opts.slowMs ?? 500;
-
-            internal.configure({
-              ...(nextSample !== undefined ? { sample: nextSample } : {}),
-              ...(nextSlowMs !== undefined ? { slowMs: nextSlowMs } : {}),
-              ...(nextPaused !== undefined ? { paused: nextPaused } : {}),
-            });
-            if (controlRevertTimer !== undefined) {
-              clearTimeout(controlRevertTimer);
-            }
-            controlRevertTimer = setTimeout(() => {
-              controlRevertTimer = undefined;
-              internal.configure({
-                sample: revertSample,
-                slowMs: revertSlowMs,
-                paused: false,
-              });
-            }, ttlMs);
-            if (typeof controlRevertTimer === 'object' && typeof (controlRevertTimer as { unref?: () => void }).unref === 'function') {
-              (controlRevertTimer as { unref: () => void }).unref();
-            }
-            handle.emitLog('WARN', 'nextrush.control.applied', {
-              'nextrush.control.ttl_ms': ttlMs,
-              ...(nextSample !== undefined ? { 'nextrush.control.sample': nextSample } : {}),
-              ...(nextPaused !== undefined ? { 'nextrush.control.paused': nextPaused } : {}),
-            });
-            ctx.json({ applied: true, expiresInMs: ttlMs }, 200);
-          });
-        }
-
-        if (typeof opts.profiler?.handler === 'function') {
-          const profileHandler = opts.profiler.handler(authOpts);
-          app.get('/_nextrush/profile', (ctx) => {
-            ctx.set('Allow', 'POST');
-            ctx.status = 405;
-            ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                code: 'TELEMETRY_METHOD_NOT_ALLOWED',
-                message: 'GET /_nextrush/profile is not allowed; profiling requires POST.',
-                fix: 'Send POST /_nextrush/profile with an optional JSON body.',
-                severity: 'error',
-                retryable: false,
-              },
-              405,
-            );
-          });
-          if (typeof app.post === 'function') {
-            app.post('/_nextrush/profile', profileHandler);
-            mountedPaths.push('/_nextrush/profile');
-          }
-        }
-      };
-    }
-  }
-
-  defaultObserveHandle = handle;
+  setDefaultObserveHandle(handle);
   return handle;
-}
-
-function ObserveModuleHost(): void {
-  return;
-}
-
-export const ObserveModule = {
-  forRoot(serviceOrOptions?: string | ObserveOptions): Record<PropertyKey, unknown> {
-    const handle = observe(serviceOrOptions);
-    return {
-      module: ObserveModuleHost,
-      global: true,
-      providers: [],
-      exports: [],
-      [OBSERVE_MODULE_HANDLE_KEY]: handle,
-    };
-  },
-
-  forRootAsync(options: {
-    readonly useFactory: (...deps: never[]) => ObserveOptions | string | Promise<ObserveOptions | string>;
-    readonly deps?: readonly unknown[];
-    readonly inject?: readonly unknown[];
-  }): Record<PropertyKey, unknown> | Promise<Record<PropertyKey, unknown>> {
-    if (options.inject !== undefined && options.inject.length > 0) {
-      return {
-        module: ObserveModuleHost,
-        global: true,
-        providers: [],
-        exports: [],
-        [OBSERVE_ASYNC_FACTORY_KEY]: {
-          inject: options.inject,
-          useFactory: options.useFactory,
-          createHandle: observe,
-        },
-      };
-    }
-    return Promise.resolve(options.useFactory(...((options.deps ?? []) as never[]))).then((resolved) =>
-      ObserveModule.forRoot(resolved),
-    );
-  },
-};
-
-function getActiveOrDefaultHandle(): ObserveHandle | undefined {
-  return (getAmbientObserveHandle() as ObserveHandle | undefined) ?? defaultObserveHandle;
-}
-
-export function trace<T>(
-  name: string,
-  fn: (span: ActiveSpan) => T,
-  attrsOrOpts?: SpanAttributes | SpanOptions,
-): T {
-  const handle = getActiveOrDefaultHandle();
-  if (!handle) return fn(NOOP_SPAN);
-  return handle.trace(name, fn, attrsOrOpts);
-}
-
-export function wrap<T extends (...args: never[]) => unknown>(fn: T, name?: string): T;
-export function wrap<T extends Record<string, unknown>>(namespace: string, target: T): T;
-export function wrap(first: unknown, second?: unknown): unknown {
-  if (typeof first === 'string' && typeof second === 'object' && second !== null) {
-    const target = second as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(target)) {
-      const val = target[key];
-      out[key] = typeof val === 'function' ? wrap(val as (...args: never[]) => unknown, `${first}.${key}`) : val;
-    }
-    return out;
-  }
-  const fn = first as (...args: never[]) => unknown;
-  const spanName = (second as string | undefined) ?? (fn.name || 'anonymous');
-  return function (this: unknown, ...args: unknown[]): unknown {
-    if (!isSampledTraceActive()) {
-      return Reflect.apply(fn, this, args);
-    }
-    const handle = getActiveOrDefaultHandle();
-    if (!handle) {
-      return Reflect.apply(fn, this, args);
-    }
-    return handle.trace<unknown>(spanName, () => Reflect.apply(fn, this, args) as unknown, { 'code.function.name': spanName });
-  };
-}
-
-export function tracedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const handle = getActiveOrDefaultHandle();
-  if (!handle) return globalThis.fetch(input, init);
-  return handle.fetch(input, init);
-}
-
-export function captureError(
-  error: unknown,
-  tags?: Readonly<Record<string, string | number | boolean>>,
-): string {
-  const handle = getActiveOrDefaultHandle();
-  if (!handle) return computeErrorFingerprint(error);
-  return handle.captureError(error, tags);
-}
-
-export function setContext(context: ObserveContextInput): void {
-  getActiveOrDefaultHandle()?.setContext(context);
-}
-
-export function logContext(): LogCorrelation | undefined {
-  return getActiveOrDefaultHandle()?.logContext();
-}
-
-export function emitLog(
-  level: CorrelatedLogRecord['severityText'],
-  message: string,
-  attributes?: Readonly<Record<string, string | number | boolean>>,
-): void {
-  getActiveOrDefaultHandle()?.emitLog(level, message, attributes);
-}
-
-export function count(name: string, value = 1, labels?: MetricLabels): void {
-  getActiveOrDefaultHandle()?.count(name, value, labels);
-}
-
-export function timing(name: string, durationMs: number, labels?: MetricLabels): void {
-  getActiveOrDefaultHandle()?.timing(name, durationMs, labels);
-}
-
-export function runBackground<T>(name: string, fn: (span: ActiveSpan) => T): T {
-  const handle = getActiveOrDefaultHandle();
-  if (!handle) return fn(NOOP_SPAN);
-  return handle.runBackground(name, fn);
 }

@@ -6,18 +6,18 @@ import { RouteCaps, type Context, type Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {
+  applyTelemetryIRPass,
   createTelemetry,
   createTracedFetch,
   injectTraceHeaders,
-  observe,
-  parseOtelEnv,
   TelemetryConfigError,
-} from '../index';
-import { createDiagnosticsBridge } from '../diagnostics/index';
-import { applyTelemetryIRPass } from '../core/ir-pass';
+} from '@nextrush/telemetry';
+import { createDiagnosticsBridge } from '@nextrush/telemetry/diagnostics';
+import { observe, parseOtelEnv } from '../index';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const TELEMETRY_SRC = resolve(HERE, '..');
+const OBSERVE_SRC = resolve(HERE, '..');
+const TELEMETRY_SRC = resolve(HERE, '../../../telemetry/src');
 
 function makeMockCtx(overrides: {
   method?: string;
@@ -94,7 +94,7 @@ describe('Wave 2: M0.2 Edge/Workers lazy boot & zero static node:* imports', () 
     expect(telSrc).not.toMatch(/from\s+['"]node:/);
     const compilerSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/ir-pass.ts'), 'utf8');
     expect(compilerSrc).not.toMatch(/from\s+['"]node:/);
-    const observeSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/observe.ts'), 'utf8');
+    const observeSrc = readFileSync(resolve(OBSERVE_SRC, 'observe-handle.ts'), 'utf8');
     expect(observeSrc).not.toMatch(/from\s+['"]node:/);
   });
 
@@ -229,7 +229,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
     });
     const app2 = createApp({ router: createRouter(), telemetry: telProdSampled });
     app2.get('/who', async (ctx) => {
-      const { getTelemetryInternal } = await import('../core/telemetry');
+      const { getTelemetryInternal } = await import('@nextrush/telemetry');
       const internal = getTelemetryInternal(telProdSampled);
       internal?.setUserContext({ userId: 'alice-secret-id' });
       ctx.json({ ok: true });

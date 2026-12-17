@@ -23,10 +23,6 @@
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
     },
-    "./observe": {
-      "types": "./dist/observe.d.ts",
-      "import": "./dist/observe.js"
-    },
     "./ax": {
       "types": "./dist/ax.d.ts",
       "import": "./dist/ax.js"
@@ -102,8 +98,7 @@
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^",
-    "@nextrush/telemetry": "workspace:^"
+    "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
@@ -117,9 +112,6 @@
     },
     "@nextrush/di": {
       "optional": true
-    },
-    "@nextrush/telemetry": {
-      "optional": true
     }
   },
   "devDependencies": {
@@ -131,7 +123,6 @@
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
-    "@nextrush/telemetry": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

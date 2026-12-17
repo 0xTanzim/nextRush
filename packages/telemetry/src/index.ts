@@ -79,6 +79,7 @@ export {
 
 export {
   buildSpanRecord,
+  describeThrownRecord,
   executeWithSpan,
   type CpuTimeReader,
   type SpanRecordBuildInput,
@@ -86,42 +87,17 @@ export {
 } from './core/span-record';
 
 export {
-  DEFAULT_IGNORE_ROUTES,
-  ObserveModule,
-  Tracer,
-  captureError,
-  count,
-  createNoopTracer,
-  emitLog,
-  logContext,
-  observe,
-  parseOtelEnv,
-  runBackground,
-  setContext,
-  timing,
-  trace,
-  tracedFetch,
-  wrap,
-  type AgentReport,
-  type AgentReportErrorGroup,
-  type AgentReportOptions,
-  type AgentReportRouteSummary,
-  type CustomContext,
-  type ObserveContextInput,
-  type ObserveEndpointsOption,
-  type ObserveHandle,
-  type ObserveOptions,
-  type ParsedOtelEnv,
-  type SpanAttributeKey,
-  type SpanAttributes,
-  type TraceServicesConfig,
-} from './core/observe';
-
-export {
   createTelemetry,
   computeErrorFingerprint,
+  decrementSampledTraceCount,
+  getActiveSpanRef,
+  getAmbientObserveHandle,
+  getTelemetryInternal,
+  incrementSampledTraceCount,
   isSampledTraceActive,
+  runInAmbientSpanContext,
   telemetry,
+  type TelemetryInternalApi,
 } from './core/telemetry';
 
 export {

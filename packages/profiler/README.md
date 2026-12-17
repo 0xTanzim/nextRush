@@ -36,13 +36,13 @@ bun add @nextrush/profiler
 
 </details>
 
-## Recommended: One-Line Integration with `nextrush/observe`
+## Recommended: One-Line Integration with `@nextrush/observe`
 
 Pass `createProfiler()` into `observe({ profiler })` to auto-mount `GET` and `POST /_nextrush/profile` with fail-closed production auth and automatic cleanup on `app.close()`:
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 import { createProfiler } from '@nextrush/profiler';
 
 const app = createApp({

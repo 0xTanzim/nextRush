@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Middleware } from '@nextrush/types';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { createTelemetry, observe, type CorrelatedLogRecord, type SpanExportRecord } from '../index';
 
 describe('RFC-056 v3.1 Gap-Closure Adversarial Suite (@nextrush/telemetry)', () => {

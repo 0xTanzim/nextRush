@@ -1,16 +1,16 @@
 ---
 title: Overview
-description: Start with one-line observability via nextrush/observe, or compose @nextrush/logger, @nextrush/otel, and @nextrush/profiler as needed.
+description: Start with one-line observability via @nextrush/observe, or compose @nextrush/logger, @nextrush/otel, and @nextrush/profiler as needed.
 keywords: [index, nextrush, observability, observe, otel, profiler, production]
 ---
 
-When something slows down or fails in production, you need correlated traces, metrics, and logs without wiring four separate libraries by hand. NextRush gives you a **single one-line entry point (`nextrush/observe`)** that works identically for Functional and Class/DI apps, and scales up to OpenTelemetry export and CPU/heap profiling only when you install those optional packages.
+When something slows down or fails in production, you need correlated traces, metrics, and logs without wiring four separate libraries by hand. NextRush gives you a **single one-line entry point (`@nextrush/observe`)** that works identically for Functional and Class/DI apps, and scales up to OpenTelemetry export and CPU/heap profiling only when you install those optional packages.
 
 <Callout type="info" title="Low cognitive load by design">
   Start with `observe('your-service')` (Functional) or `ObserveModule.forRoot('your-service')` (Class/DI). You only need `@nextrush/otel` when exporting to an OTLP backend, and `@nextrush/profiler` when capturing live CPU/heap profiles.
 </Callout>
 
-## Start in 60 seconds (`nextrush/observe`)
+## Start in 60 seconds (`@nextrush/observe`)
 
 Install `@nextrush/telemetry` alongside `nextrush` (and optionally `@nextrush/otel` if you want OTLP export):
 
@@ -24,7 +24,7 @@ pnpm add @nextrush/otel
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 
 const app = createApp({ telemetry: observe('orders-api') });
 
@@ -37,7 +37,7 @@ app.get('/orders/:id', (ctx) => {
 
 ```ts
 import { Module } from 'nextrush/class';
-import { ObserveModule } from 'nextrush/observe';
+import { ObserveModule } from '@nextrush/observe';
 
 @Module({
   imports: [ObserveModule.forRoot('orders-api')],
@@ -69,7 +69,7 @@ Open `http://localhost:18888` to inspect live traces, metrics, and correlated lo
 
 | Your goal | Package | What it adds | Reference |
 | --- | --- | --- | --- |
-| Traces, metrics, wide events, dev trace UI | `@nextrush/telemetry` (`nextrush/observe`) | One-line `observe()` / `ObserveModule`, `trace()`, `wrap()`, `tracedFetch()`, `captureError()` | [Observe Reference](/docs/reference/observe) |
+| Traces, metrics, wide events, dev trace UI | `@nextrush/telemetry` (`@nextrush/observe`) | One-line `observe()` / `ObserveModule`, `trace()`, `wrap()`, `tracedFetch()`, `captureError()` | [Observe Reference](/docs/reference/observe) |
 | Export to Grafana, Aspire, SigNoz, Sentry, Datadog | `@nextrush/otel` | Zero-dep OTLP Protobuf/JSON wire codec & HTTP exporter auto-loaded by `observe()` | [OTel Reference](/docs/reference/otel) |
 | Live CPU flamegraphs & memory leak watchdog | `@nextrush/profiler` | Capability-negotiated V8/JSC/Deno profiler + `/_nextrush/profile` | [Profiler Reference](/docs/reference/profiler) |
 | Middleware-only HTTP access logs & request IDs | `@nextrush/logger` / `@nextrush/request-id` | Structured request logs (`ctx.log`) and standalone `X-Request-Id` | [Logging](/docs/production/observability/logging) |

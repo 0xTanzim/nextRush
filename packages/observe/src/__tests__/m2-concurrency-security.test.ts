@@ -1,9 +1,16 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
-import { createTelemetry, createTracedFetch, isSampledTraceActive, observe, type CorrelatedLogRecord, type SpanExportRecord } from '../index';
-import { createDiagnosticsBridge } from '../diagnostics/index';
-import { createRedactor } from '../core/redactor';
+import {
+  createRedactor,
+  createTelemetry,
+  createTracedFetch,
+  isSampledTraceActive,
+  type CorrelatedLogRecord,
+  type SpanExportRecord,
+} from '@nextrush/telemetry';
+import { createDiagnosticsBridge } from '@nextrush/telemetry/diagnostics';
+import { observe } from '../index';
 
 describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parity', () => {
   it('caps wideEvents: errors during an error storm using errorSampleCapPerSec', async () => {

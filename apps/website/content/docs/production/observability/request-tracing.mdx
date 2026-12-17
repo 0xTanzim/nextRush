@@ -8,7 +8,7 @@ Once `observe()` or `ObserveModule.forRoot()` is enabled (see [Overview](/docs/p
 
 ## Daily tracing in Functional apps
 
-Import helpers from `nextrush/observe` — they read the active request trace from `AsyncLocalStorage` when sampled and collapse to near-zero overhead when unsampled:
+Import helpers from `@nextrush/observe` — they read the active request trace from `AsyncLocalStorage` when sampled and collapse to near-zero overhead when unsampled:
 
 ```ts
 import { createRouter, endpoint } from 'nextrush';
@@ -19,7 +19,7 @@ import {
   trace,
   tracedFetch,
   wrap,
-} from 'nextrush/observe';
+} from '@nextrush/observe';
 
 export const ordersRepo = wrap('ordersRepo', {
   findById: (id: string) => db.orders.findUnique(id),
@@ -57,7 +57,7 @@ In Class/DI apps, `@Service()` and `@Repository()` classes are traced automatica
 
 ```ts
 import { Service, Span, Metric, NoTrace } from 'nextrush/class';
-import { Tracer } from 'nextrush/observe';
+import { Tracer } from '@nextrush/observe';
 
 @Service()
 export class OrdersService {

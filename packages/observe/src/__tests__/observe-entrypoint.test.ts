@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, createRouter } from '../index';
-import { createNoopTracer, observe, ObserveModule, trace } from '../observe';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { createNoopTracer, observe, ObserveModule, trace } from '../index';
 
-describe('nextrush/observe entrypoint', () => {
+describe('@nextrush/observe entrypoint', () => {
   it('exports observe, trace, ObserveModule, and createNoopTracer and records spans end-to-end', async () => {
     const spanNames: string[] = [];
     const obs = observe({

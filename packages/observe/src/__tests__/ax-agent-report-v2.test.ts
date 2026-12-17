@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
-import { TelemetryConfigError } from '../core/errors';
-import { observe } from '../core/observe';
+import { TelemetryConfigError } from '@nextrush/telemetry';
+import { observe } from '../index';
 
 describe('Task 4.2a: TelemetryConfigError brand & enriched AgentReportErrorGroup', () => {
   it('TelemetryConfigError carries NEXTRUSH_ERROR_BRAND', () => {

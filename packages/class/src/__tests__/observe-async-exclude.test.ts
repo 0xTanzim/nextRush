@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SpanExportRecord } from '../../../telemetry/src/index';
-import { ObserveModule } from '../../../telemetry/src/index';
+import { ObserveModule, type SpanExportRecord } from '../../../observe/src/index.js';
 import { createApp } from '../../../core/src/index';
 import { createRouter } from '../../../router/src/index';
 import { Service } from '@nextrush/di';

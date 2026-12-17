@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter, endpoint } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter, endpoint } from '@nextrush/router';
 import {
   captureError,
   createTracedFetch,

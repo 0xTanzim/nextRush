@@ -462,7 +462,10 @@ Long-lived, stateful services — registered with `app.extend()`, booted at `app
 | `@nextrush/events`    | Type-safe event emitter (Extension) |
 | `@nextrush/websocket` | WebSocket support (factory + middleware) |
 | `@nextrush/cls`       | AsyncLocalStorage request-scoped context (`nextrush/cls`) |
-| `@nextrush/telemetry` | Structured observability, metrics & tracing (`nextrush/observe`) |
+| `@nextrush/observe` | Observability meta-package: `observe()`, OTLP + profiler wiring |
+| `@nextrush/telemetry` | L1 telemetry core (spans, metrics, W3C, timing) |
+| `@nextrush/otel` | OTLP export + OpenTelemetry bridge |
+| `@nextrush/profiler` | CPU/heap profiler + leak watchdog |
 | `@nextrush/express-bridge` | Mount Express middleware inside NextRush |
 
 ### Class-Based Development (install separately)

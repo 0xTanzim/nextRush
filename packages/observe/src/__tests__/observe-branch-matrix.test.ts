@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import {
+  assertEndpointAuth,
+  createMetricsHandler,
+  TelemetryConfigError,
+  type CorrelatedLogRecord,
+  type SpanExportRecord,
+} from '@nextrush/telemetry';
 import {
   ObserveModule,
-  TelemetryConfigError,
-  assertEndpointAuth,
   createNoopTracer,
   createTelemetry,
   observe,
   parseOtelEnv,
-  type CorrelatedLogRecord,
-  type SpanExportRecord,
 } from '../index';
 
 const MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
@@ -894,7 +897,7 @@ describe('endpoint auth and metrics handler contract', () => {
   });
 
   it('createMetricsHandler serves prometheus, openmetrics and json with auth', async () => {
-    const { createMetricsHandler } = await import('../index');
+    const { createMetricsHandler } = await import('@nextrush/telemetry');
     const tel = createTelemetry({ serviceName: 'mh' });
     const guarded = createMetricsHandler(tel, { authorize: () => false });
     const deniedCtx = {
