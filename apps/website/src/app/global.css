@@ -125,6 +125,7 @@
   --brand-link: #9a3412;
   --brand-hover: #8c3408;
   --brand-solid: #c6450a;
+  --brand-solid-hover: #a83a08;
   --on-brand: #ffffff;
   --brand-focus: #c2410c;
   --brand-wash: #fdf1e7;
@@ -189,6 +190,7 @@
   --brand-link: #ff9440;
   --brand-hover: #ffab66;
   --brand-solid: #c6450a;
+  --brand-solid-hover: #a83a08;
   --on-brand: #ffffff;
   --brand-focus: #ff9440;
   --brand-wash: color-mix(in srgb, var(--brand-500) 14%, transparent);
@@ -430,6 +432,7 @@ kbd {
   color: var(--on-brand);
   font-weight: 560;
   padding: 0.625rem 1.4rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   transition:
     background var(--duration-fast) var(--ease-out),
@@ -437,7 +440,13 @@ kbd {
 }
 
 .btn-primary:hover {
-  background: var(--brand-hover);
+  background: var(--brand-solid-hover);
+}
+
+.btn-primary:focus-visible,
+.btn-outline:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
 }
 
 .btn-outline {
@@ -446,7 +455,7 @@ kbd {
   font-weight: 500;
   padding: 0.625rem 1.4rem;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-interactive);
   transition:
     background var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
@@ -829,8 +838,10 @@ kbd {
   }
 }
 
-.animate-fade-up {
-  animation: fade-up 0.6s ease-out forwards;
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-up {
+    animation: fade-up 0.6s ease-out forwards;
+  }
 }
 
 /* Staggered animation delays */
@@ -1707,8 +1718,10 @@ figure.shiki > div.absolute:has(button) {
    genuinely dead code, not a docs-scope-only removal. Recover from git
    history if a future Brand-Mode surface wants it back. */
 
-.animate-fade-in {
-  animation: fade-in 0.5s ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-in {
+    animation: fade-in 0.5s ease-out;
+  }
 }
 
 /* Request lifecycle arrows nudge on hover — disable the motion for reduced-motion users */

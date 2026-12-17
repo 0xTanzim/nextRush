@@ -5,8 +5,8 @@ test.describe('Homepage adoption and navigation', () => {
     await page.goto('/');
 
     await expect(page.locator('main')).toHaveCount(1);
-    await expect(page.getByRole('region', { name: 'Why NextRush' })).toBeVisible();
-    await expect(page.getByText('Zero runtime dependencies', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: /Build backend systems with explicit control/ })).toBeVisible();
+    await expect(page.getByText('Zero third-party runtime dependencies', { exact: true })).toBeVisible();
   });
 
   test('keeps the mobile home link named and comfortably tappable', async ({ page }) => {
