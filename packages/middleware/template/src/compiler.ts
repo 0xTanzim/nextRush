@@ -341,13 +341,13 @@ function toDisplayString(val: unknown): string {
     return String(val);
   }
   if (typeof val === 'symbol') return Symbol.prototype.toString.call(val);
+  if (typeof val === 'function') return '';
   if (typeof val === 'object') {
     return typeof (val as { toString?: unknown }).toString === 'function'
       ? (val as { toString(): string }).toString()
       : Object.prototype.toString.call(val);
   }
-  if (typeof val === 'function') return '';
-  return String(val);
+  return '';
 }
 
 function renderVariable(node: VariableNode, ctx: RenderContext): string {
