@@ -46,7 +46,7 @@ export function QuickInstall() {
             Install your first app
           </h2>
           <p className="text-base font-medium text-fd-foreground/70 md:text-lg">
-            Three commands. One running server.
+            Two commands. One running server.
           </p>
         </div>
 

@@ -1,4 +1,5 @@
-import { Boxes, Eye, Gauge, Layers } from 'lucide-react';
+import { ArrowRight, Boxes, Eye, Gauge, Layers } from 'lucide-react';
+import Link from 'next/link';
 
 const principles = [
   {
@@ -26,7 +27,7 @@ const principles = [
     icon: Boxes,
     title: 'Portable',
     description: 'One application model across Node.js, Bun, Deno, and Edge—adapters own the rest.',
-    keyword: 'Runtime free',
+    keyword: 'No runtime lock-in',
     colorVar: '--status-success',
   },
 ] as const;
@@ -78,6 +79,15 @@ export function Principles() {
               </div>
             );
           })}
+        </div>
+        <div className="mt-8 text-center">
+          <Link
+            href="/docs/architecture/design-principles"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--brand-link)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-page"
+          >
+            Read the design principles
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
         </div>
       </div>
     </section>
