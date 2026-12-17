@@ -1172,7 +1172,7 @@ export class NodeContext implements AdapterContext {
     this._setFastHeader(field, value);
   }
 
-  [Symbol.for('nextrush.getResponseHeader')](field: string): string | number | string[] | undefined {
+  [GET_RESPONSE_HEADER_KEY](field: string): string | number | string[] | undefined {
     const rec =
       this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
     if (rec !== undefined) {
@@ -1182,7 +1182,7 @@ export class NodeContext implements AdapterContext {
     return this._res.getHeader(field);
   }
 
-  [Symbol.for('nextrush.removeResponseHeader')](field: string): void {
+  [REMOVE_RESPONSE_HEADER_KEY](field: string): void {
     const rec =
       this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
     rec?.removeHeader(field);
