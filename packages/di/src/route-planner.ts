@@ -14,6 +14,7 @@ import {
   makeContainerArgResolver,
   wrapTransientDisposable,
   type RawResolverFn,
+  type ResolutionChains,
 } from './thunk-compiler.js';
 import {
   CONTAINER,
@@ -36,9 +37,11 @@ export interface RoutePlannerContext {
   readonly requestSlotCount: number;
   readonly hasRequestDisposers: boolean;
   readonly hasGraphTransientDisposers: boolean;
+  readonly hasGraphContainerToken: boolean;
   readonly createRawSlots: () => unknown[];
   readonly disposeFullSlots: SlotDisposerFn;
   readonly containerView: Container;
+  readonly resolutionChains: ResolutionChains;
   readonly uninitialized: symbol;
   readonly resolving: symbol;
   readonly emptySlotsFactory: () => unknown[];
@@ -67,9 +70,11 @@ export function compileRoutePlanForGraph(
     requestSlotCount,
     hasRequestDisposers,
     hasGraphTransientDisposers,
+    hasGraphContainerToken,
     createRawSlots,
     disposeFullSlots,
     containerView,
+    resolutionChains,
     uninitialized,
     resolving,
     emptySlotsFactory,
@@ -80,6 +85,14 @@ export function compileRoutePlanForGraph(
     wrapSlotMemo,
   } = pctx;
   const { records, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
+
+  const getNoneResolver = <T>(tok: Token<T>): RouteScopedResolver<T> => {
+    const r = rawResolvers.get(tok);
+    if (!r) throw new DependencyResolutionError(tok);
+    if (!hasGraphContainerToken) return r as RouteScopedResolver<T>;
+    return ((slots, ctxValue) =>
+      resolutionChains.runInScope(() => r(slots, ctxValue))) as RouteScopedResolver<T>;
+  };
 
   // O(roots) zero-allocation early exit: skip full subgraph walk when no root uses request scope
   // AND no disposable transient exists anywhere in the graph.
@@ -100,11 +113,7 @@ export function compileRoutePlanForGraph(
       usesContextToken: false,
       contextSlotId: undefined,
       createSlots: emptySlotsFactory,
-      getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
-        const r = rawResolvers.get(tok);
-        if (!r) throw new DependencyResolutionError(tok);
-        return r as RouteScopedResolver<T>;
-      },
+      getResolver: getNoneResolver,
       disposeSlots: noopDispose,
     });
   }
@@ -203,11 +212,7 @@ export function compileRoutePlanForGraph(
       usesContextToken: false,
       contextSlotId: undefined,
       createSlots: emptySlotsFactory,
-      getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
-        const r = rawResolvers.get(tok);
-        if (!r) throw new DependencyResolutionError(tok);
-        return r as RouteScopedResolver<T>;
-      },
+      getResolver: getNoneResolver,
       disposeSlots: noopDispose,
     });
   }
@@ -280,7 +285,13 @@ export function compileRoutePlanForGraph(
       const reg1Tok = token === hoisted0 || token === hoisted1 ? undefined : hoisted1;
       const containerResolver =
         'useClass' in record.provider && deps.some((d) => d.token === CONTAINER)
-          ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+          ? makeContainerArgResolver(
+              containerView,
+              singletons,
+              localResolvers,
+              true,
+              resolutionChains,
+            )
           : undefined;
       const bindings = buildArgBindings(
         deps,
@@ -315,6 +326,7 @@ export function compileRoutePlanForGraph(
           localResolvers,
           true,
           true,
+          resolutionChains,
         );
       }
       if (instanceVisitor !== undefined) {
@@ -337,7 +349,6 @@ export function compileRoutePlanForGraph(
       if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
         rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
-
       if (token === hoisted0) {
         makeHoisted0 = rawFactory;
         localResolvers.set(token, REG0_RESOLVER);
@@ -425,7 +436,13 @@ export function compileRoutePlanForGraph(
       rawFactory = () => val;
     } else if ('useClass' in record.provider) {
       const containerResolver = deps.some((d) => d.token === CONTAINER)
-        ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+        ? makeContainerArgResolver(
+            containerView,
+            singletons,
+            localResolvers,
+            true,
+            resolutionChains,
+          )
         : undefined;
       const bindings = buildArgBindings(
         deps,
@@ -458,6 +475,7 @@ export function compileRoutePlanForGraph(
         localResolvers,
         true,
         true,
+        resolutionChains,
       );
     }
 
@@ -480,12 +498,13 @@ export function compileRoutePlanForGraph(
     }
 
     const localSlot = localSlotIds.get(token);
+    if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
+      rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
+    }
     if (localSlot !== undefined) {
       const guardReentrancy =
         delayedTargets.has(token) || deps.some((d) => isDelayedToken(d.token));
       localResolvers.set(token, wrapSlotMemo(token, localSlot, rawFactory, guardReentrancy));
-    } else if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
-      localResolvers.set(token, wrapTransientDisposable(rawFactory, !('useClass' in record.provider)));
     } else {
       localResolvers.set(token, rawFactory);
     }

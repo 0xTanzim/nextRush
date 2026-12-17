@@ -36,6 +36,7 @@
     "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
+    "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

@@ -41,6 +41,38 @@ export type ArgBinding =
 
 const EMPTY_DISPOSED_SLOTS: unknown[] = [];
 const ACTIVE_SCOPED_VIEWS = new WeakMap<unknown[], ScopedContainerView>();
+
+export class ResolutionChains {
+  private readonly _fallback: Token[] = [];
+  private readonly _scopedFallbacks: Token[][] = [];
+  private readonly _bySlots = new WeakMap<unknown[], Token[]>();
+  private readonly _standaloneSlots = new WeakSet<unknown[]>();
+
+  markStandalone(slots: unknown[]): void {
+    this._standaloneSlots.add(slots);
+  }
+
+  runInScope<T>(fn: () => T): T {
+    this._scopedFallbacks.push([]);
+    try {
+      return fn();
+    } finally {
+      this._scopedFallbacks.pop();
+    }
+  }
+
+  chainFor(slots: unknown): Token[] {
+    if (!Array.isArray(slots) || this._standaloneSlots.has(slots)) {
+      return this._scopedFallbacks[this._scopedFallbacks.length - 1] ?? this._fallback;
+    }
+    let chain = this._bySlots.get(slots);
+    if (!chain) {
+      chain = [];
+      this._bySlots.set(slots, chain);
+    }
+    return chain;
+  }
+}
 type BoundMethodFn = (...args: unknown[]) => unknown;
 const DELAYED_BOUND_FN_CACHE = new WeakMap<object, Map<PropertyKey, BoundMethodFn>>();
 
@@ -58,17 +90,20 @@ export class ScopedContainerView implements Container {
   private readonly _rawResolvers: ReadonlyMap<Token, RawResolverFn>;
   private _slots: unknown[];
   private _disposed = false;
+  private readonly _chains: ResolutionChains;
 
   constructor(
     base: Container,
     compiledSingletons: ReadonlyMap<Token, unknown>,
     rawResolvers: ReadonlyMap<Token, RawResolverFn>,
     slots: unknown[],
+    chains: ResolutionChains = new ResolutionChains(),
   ) {
     this._base = base;
     this._compiledSingletons = compiledSingletons;
     this._rawResolvers = rawResolvers;
     this._slots = slots;
+    this._chains = chains;
   }
 
   private assertActive(): void {
@@ -101,11 +136,18 @@ export class ScopedContainerView implements Container {
   resolve<T>(token: Token<T>): T {
     this.assertActive();
     if (token === CONTAINER) return this as unknown as T;
+    const chain = this._chains.chainFor(this._slots);
+    if (chain.includes(token)) {
+      const start = chain.indexOf(token);
+      throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
+    }
     if (this._compiledSingletons.has(token)) {
       return this._compiledSingletons.get(token) as T;
     }
     const compiledFn = this._rawResolvers.get(token);
-    if (compiledFn) return compiledFn(this._slots) as T;
+    if (compiledFn) {
+      return compiledFn(this._slots) as T;
+    }
     return this._base.resolve(token);
   }
 
@@ -144,10 +186,11 @@ function getOrCreateScopedView(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   slots: unknown[],
+  chains: ResolutionChains,
 ): ScopedContainerView {
   let view = ACTIVE_SCOPED_VIEWS.get(slots);
   if (!view) {
-    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots);
+    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots, chains);
     ACTIVE_SCOPED_VIEWS.set(slots, view);
   }
   return view;
@@ -558,11 +601,48 @@ function resolveContainerArg(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
+  chains: ResolutionChains,
 ): Container {
   if (usesRequest && Array.isArray(slots)) {
-    return getOrCreateScopedView(baseContainer, compiledSingletons, rawResolvers, slots);
+    return getOrCreateScopedView(
+      baseContainer,
+      compiledSingletons,
+      rawResolvers,
+      slots,
+      chains,
+    );
   }
-  return new ScopedContainerView(baseContainer, compiledSingletons, rawResolvers, []);
+  const standaloneSlots: unknown[] = [];
+  chains.markStandalone(standaloneSlots);
+  return new ScopedContainerView(
+    baseContainer,
+    compiledSingletons,
+    rawResolvers,
+    standaloneSlots,
+    chains,
+  );
+}
+
+export function wrapResolutionChain(
+  token: Token,
+  rawFactory: RawResolverFn,
+  chains: ResolutionChains,
+): RawResolverFn {
+  return (slots, ctxValue, reg1) => {
+    const chain = chains.chainFor(slots);
+    const activeIndex = chain.indexOf(token);
+    if (activeIndex !== -1) {
+      throw new CircularDependencyError(
+        [...chain.slice(activeIndex), token].map(formatToken),
+      );
+    }
+    chain.push(token);
+    try {
+      return rawFactory(slots, ctxValue, reg1);
+    } finally {
+      chain.pop();
+    }
+  };
 }
 
 export function makeContainerArgResolver(
@@ -570,9 +650,17 @@ export function makeContainerArgResolver(
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
+  chains: ResolutionChains = new ResolutionChains(),
 ): RawResolverFn {
   return (s) =>
-    resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+    resolveContainerArg(
+      s,
+      baseContainer,
+      compiledSingletons,
+      rawResolvers,
+      usesRequest,
+      chains,
+    );
 }
 
 function rejectAsyncNonSingletonResult(token: Token, value: unknown): unknown {
@@ -598,11 +686,19 @@ export function buildFactoryThunk(
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
   enforceSyncResult: boolean,
+  chains: ResolutionChains = new ResolutionChains(),
 ): RawResolverFn {
   const resolveBindingFn = (b: ArgBinding): RawResolverFn | undefined => {
     if (b.kind === 'container') {
       return (s) =>
-        resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+        resolveContainerArg(
+          s,
+          baseContainer,
+          compiledSingletons,
+          rawResolvers,
+          usesRequest,
+          chains,
+        );
     }
     return bindingToFn(b);
   };

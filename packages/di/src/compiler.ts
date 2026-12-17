@@ -22,6 +22,7 @@ import {
 import { getServiceScope, isDelayedToken, unwrapDelayedToken } from './metadata.js';
 import { compileRoutePlanForGraph, type SlotDisposerFn } from './route-planner.js';
 import {
+  ResolutionChains,
   buildArgBindings,
   buildClassThunk,
   buildFactoryThunk,
@@ -29,6 +30,7 @@ import {
   invalidateScopedView,
   isTokenPotentiallyDisposable,
   makeContainerArgResolver,
+  wrapResolutionChain,
   wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
@@ -203,6 +205,18 @@ export function compileContainerGraph(
   const graph = analyzeDependencyGraph(records, options.strictScopes);
   const { topoOrder, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
 
+  let hasGraphContainerToken = false;
+  for (const deps of depsByToken.values()) {
+    for (const d of deps) {
+      const target = isDelayedToken(d.token) ? unwrapDelayedToken(d.token) : d.token;
+      if (target === CONTAINER) {
+        hasGraphContainerToken = true;
+        break;
+      }
+    }
+    if (hasGraphContainerToken) break;
+  }
+
   const slotIds = new Map<Token, number>();
   const fullDisposableSlotIds: number[] = [];
   const fullDisposableKinds: ('onRequestEnd' | 'asyncDispose' | 'dispose' | 'dynamic')[] = [];
@@ -248,6 +262,7 @@ export function compileContainerGraph(
   const orderedSingletonInstances: unknown[] = [];
   const rawResolvers = new Map<Token, RawResolverFn>();
   const resolvingSingletonChain: Token[] = [];
+  const resolutionChains = new ResolutionChains();
 
   for (const token of topoOrder) {
     const record = records.get(token)!;
@@ -270,6 +285,7 @@ export function compileContainerGraph(
             singletons,
             rawResolvers,
             scopeKind !== 'singleton' && (reqDep || hasGraphTransientDisposers),
+            resolutionChains,
           )
         : undefined;
       const bindings = buildArgBindings(
@@ -316,6 +332,7 @@ export function compileContainerGraph(
         rawResolvers,
         reqDep || hasGraphTransientDisposers,
         scopeKind !== 'singleton',
+        resolutionChains,
       );
     }
 
@@ -336,6 +353,10 @@ export function compileContainerGraph(
         const innerFactory = rawFactory;
         rawFactory = (slots, ctxValue) => visitor.visit(innerFactory(slots, ctxValue), meta);
       }
+    }
+
+    if (hasGraphContainerToken) {
+      rawFactory = wrapResolutionChain(token, rawFactory, resolutionChains);
     }
 
     if (scopeKind === 'singleton') {
@@ -370,16 +391,6 @@ export function compileContainerGraph(
     }
   }
 
-  let hasGraphContainerToken = false;
-  for (const deps of depsByToken.values()) {
-    for (const d of deps) {
-      if (d.token === CONTAINER) {
-        hasGraphContainerToken = true;
-        break;
-      }
-    }
-    if (hasGraphContainerToken) break;
-  }
   const trackFullWeakDisposal = delayedTargets.size > 0 || hasGraphContainerToken;
 
   const plannerCtx = {
@@ -390,10 +401,12 @@ export function compileContainerGraph(
     requestSlotCount,
     hasRequestDisposers,
     hasGraphTransientDisposers,
+    hasGraphContainerToken,
     createRawSlots,
     disposeFullSlots: (slots: unknown[]): void | Promise<void> =>
       runDisposeAndClear(slots, disposeFullSlots, trackFullWeakDisposal, hasGraphContainerToken),
     containerView,
+    resolutionChains,
     uninitialized: UNINITIALIZED,
     resolving: RESOLVING,
     emptySlotsFactory: EMPTY_SLOTS_FACTORY,
