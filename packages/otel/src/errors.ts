@@ -1,4 +1,4 @@
-const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
 
 export class OtelError extends Error {
   readonly [NEXTRUSH_ERROR_BRAND] = true as const;

@@ -4,9 +4,13 @@ import {
   type InstanceDecoratorMeta,
   type InstanceVisitor,
 } from '@nextrush/di';
-import type { TelemetryObserver } from '@nextrush/types';
+import { isThenable, type TelemetryObserver } from '@nextrush/types';
+import {
+  OBSERVE_RUN_SYNC_SPAN_KEY,
+  OBSERVE_SAMPLED_CHECK_KEY,
+  OBSERVE_TRACE_SERVICES_KEY,
+} from '@nextrush/types/symbols';
 import { getControllerMetadata } from './decorators.js';
-import { isPromiseLike } from './response-settler.js';
 import {
   getProviderTelemetryMetadata,
   type MethodTelemetryMeta,
@@ -28,10 +32,6 @@ const SKIPPED_METHODS = new Set<string>([
   'toString',
   'valueOf',
 ]);
-
-const OBSERVE_TRACE_SERVICES_KEY = Symbol.for('nr.observeTraceServices');
-const OBSERVE_SAMPLED_CHECK_KEY = Symbol.for('nr.observeIsSampled');
-const OBSERVE_RUN_SYNC_SPAN_KEY = Symbol.for('nr.observeRunSyncSpan');
 
 type SyncSpanRunner = <T>(
   name: string,
@@ -194,7 +194,7 @@ function compileMethodWrappers(
 
       try {
         const res = invoke();
-        if (isPromiseLike(res)) {
+        if (isThenable(res)) {
           return Promise.resolve(res).then(
             (val) => {
               recordMetric();

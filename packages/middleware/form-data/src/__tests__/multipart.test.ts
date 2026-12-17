@@ -228,8 +228,9 @@ describe('parseLimit', () => {
     expect(parseLimit('5MB', 0)).toBe(5 * 1024 * 1024);
   });
 
-  it('returns default for invalid strings', () => {
-    expect(parseLimit('invalid', 99)).toBe(99);
+  it('throws TypeError on invalid strings or negative numbers', () => {
+    expect(() => parseLimit('invalid', 99)).toThrow(TypeError);
+    expect(() => parseLimit(-1, 99)).toThrow(TypeError);
   });
 });
 

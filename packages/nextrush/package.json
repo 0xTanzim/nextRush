@@ -50,7 +50,8 @@
     "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot"
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "keywords": [
     "framework",

@@ -4,7 +4,7 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
-import { StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
+import { isThenable, StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
 import { tagStage } from '@nextrush/types/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
@@ -39,7 +39,6 @@ import {
   finishPlain,
   finishPlainWithError,
   finishStatus,
-  isPromiseLike,
   settleAsyncWithDispose,
   settleAsyncWithError,
   settleAsyncWithErrorAndDispose,
@@ -91,7 +90,7 @@ function finishGuardPlainAsync(
   slots: unknown[] | undefined,
   runDirect: (ctx: RouteContext, slots?: unknown[]) => unknown,
 ): unknown {
-  if (isPromiseLike(allowed)) {
+  if (isThenable(allowed)) {
     return (allowed as PromiseLike<boolean>).then((ok) => {
       if (!ok) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
       return finishPlain(ctx, runDirect(ctx, slots));
@@ -123,7 +122,7 @@ function disposeAfterPrimaryError(
   } catch (disposalErr) {
     throw combineWithPrimaryError(err, disposalErr);
   }
-  if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
+  if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, err);
   throw err;
 }
 
@@ -392,7 +391,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       }
       return (ctx: RouteContext) => {
         const res = runDirect(ctx);
-        return isPromiseLike(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
+        return isThenable(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
       };
     } else if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
     if (isPlainSettler) {
@@ -525,7 +524,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           const slots = createSlots();
           if (fullCtxSlotId !== undefined) slots[fullCtxSlotId] = ctx;
           const result = runDirect(ctx, slots);
-          if (isPromiseLike(result)) return settleAsyncWithMeta(result, ctx, settle);
+          if (isThenable(result)) return settleAsyncWithMeta(result, ctx, settle);
           return settle(ctx, result);
         };
   } else if (routeFlags === RF_SLOTS_AND_DISPOSERS) {
@@ -542,7 +541,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       let settled: unknown;
       try {
         const result = runDirect(ctx, slots);
-        if (isPromiseLike(result)) {
+        if (isThenable(result)) {
           return settleAsyncWithDispose(result, ctx, slots, settle, disposeSlots);
         }
         settled = settle(ctx, result);
@@ -550,7 +549,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         return disposeAfterPrimaryError(slots, disposeSlots, err);
       }
       const d = disposeSlots(slots);
-      if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+      if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, settled);
       return settled;
     };
   } else {
@@ -581,13 +580,13 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
               ? finishPlain(ctx, runInterceptors(ctx, slots))
               : (() => {
                   const res = runInterceptors(ctx, slots);
-                  return isPromiseLike(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
+                  return isThenable(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
                 })();
           }
           let settled: unknown;
           try {
             const res = runInterceptors(ctx, slots);
-            if (isPromiseLike(res)) {
+            if (isThenable(res)) {
               return handleError !== undefined
                 ? settleAsyncWithErrorAndDispose(
                     res,
@@ -604,9 +603,9 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             if (handleError !== undefined) {
               try {
                 const handled = handleError(err, ctx, slots);
-                if (isPromiseLike(handled)) return awaitAndDispose(handled, slots, disposeSlots);
+                if (isThenable(handled)) return awaitAndDispose(handled, slots, disposeSlots);
                 const d = disposeSlots(slots);
-                if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, handled);
+                if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, handled);
                 return handled;
               } catch (rethrowErr) {
                 let d: void | Promise<void>;
@@ -615,7 +614,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
                 } catch (disposalErr) {
                   throw combineWithPrimaryError(rethrowErr, disposalErr);
                 }
-                if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, rethrowErr);
+                if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, rethrowErr);
                 throw rethrowErr;
               }
             }
@@ -625,11 +624,11 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             } catch (disposalErr) {
               throw combineWithPrimaryError(err, disposalErr);
             }
-            if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
+            if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, err);
             throw err;
           }
           const d = disposeSlots(slots);
-          if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+          if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, settled);
           return settled;
         }
       : runInterceptors;
@@ -652,7 +651,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         handler = (ctx) => {
           try {
             const result = runPipeline(ctx);
-            if (isPromiseLike(result)) {
+            if (isThenable(result)) {
               return result.then(undefined, (err: unknown) => handleError(err, ctx, undefined));
             }
             return result;
@@ -673,7 +672,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       compiledMiddlewares.length > 0
         ? (ctx: RouteContext, slots?: unknown[]): unknown => {
             const res = runPipeline(ctx, slots);
-            return isPromiseLike(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
+            return isThenable(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
           }
         : runPipeline;
     const runWithMiddleware = composeMiddlewares(compiledMiddlewares, runInner, needsSlotArray);
@@ -683,7 +682,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         ? (ctx) => finishPlain(ctx, runWithMiddleware(ctx))
         : (ctx) => {
             const result = runWithMiddleware(ctx);
-            if (isPromiseLike(result)) return settleAsyncWithMeta(result, ctx, settle);
+            if (isThenable(result)) return settleAsyncWithMeta(result, ctx, settle);
             return settle(ctx, result);
           };
     } else if (!needsErrorBoundary && needsSlotArray) {
@@ -698,7 +697,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
               const slots = createSlots();
               if (fullCtxSlotId !== undefined) slots[fullCtxSlotId] = ctx;
               const result = runWithMiddleware(ctx, slots);
-              if (isPromiseLike(result)) return settleAsyncWithMeta(result, ctx, settle);
+              if (isThenable(result)) return settleAsyncWithMeta(result, ctx, settle);
               return settle(ctx, result);
             };
       } else {
@@ -708,7 +707,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           let settled: unknown;
           try {
             const result = runWithMiddleware(ctx, slots);
-            if (isPromiseLike(result)) {
+            if (isThenable(result)) {
               return settleAsyncWithDispose(result, ctx, slots, settle, disposeSlots);
             }
             settled = settle(ctx, result);
@@ -719,11 +718,11 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             } catch (disposalErr) {
               throw combineWithPrimaryError(err, disposalErr);
             }
-            if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
+            if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, err);
             throw err;
           }
           const d = disposeSlots(slots);
-          if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+          if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, settled);
           return settled;
         };
       }
@@ -742,7 +741,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           : (ctx) => {
               try {
                 const result = runWithMiddleware(ctx);
-                if (isPromiseLike(result)) {
+                if (isThenable(result)) {
                   return settleAsyncWithError(result, ctx, undefined, settle, handleError);
                 }
                 return settle(ctx, result);
@@ -757,7 +756,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             slots[fullCtxSlotId] = ctx;
             try {
               const result = runWithMiddleware(ctx, slots);
-              if (isPromiseLike(result)) {
+              if (isThenable(result)) {
                 return settleAsyncWithError(result, ctx, slots, settle, handleError);
               }
               return settle(ctx, result);
@@ -779,7 +778,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
                 const slots = createSlots();
                 try {
                   const result = runWithMiddleware(ctx, slots);
-                  if (isPromiseLike(result)) {
+                  if (isThenable(result)) {
                     return settleAsyncWithError(result, ctx, slots, settle, handleError);
                   }
                   return settle(ctx, result);
@@ -795,7 +794,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           let settled: unknown;
           try {
             const result = runWithMiddleware(ctx, slots);
-            if (isPromiseLike(result)) {
+            if (isThenable(result)) {
               return settleAsyncWithErrorAndDispose(
                 result,
                 ctx,
@@ -809,9 +808,9 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           } catch (err) {
             try {
               const handled = handleError(err, ctx, slots);
-              if (isPromiseLike(handled)) return awaitAndDispose(handled, slots, disposeSlots);
+              if (isThenable(handled)) return awaitAndDispose(handled, slots, disposeSlots);
               const d = disposeSlots(slots);
-              if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, handled);
+              if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, handled);
               return handled;
             } catch (rethrowErr) {
               let d: void | Promise<void>;
@@ -820,12 +819,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
               } catch (disposalErr) {
                 throw combineWithPrimaryError(rethrowErr, disposalErr);
               }
-              if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, rethrowErr);
+              if (d !== undefined && isThenable(d)) return waitDisposeAndThrow(d, rethrowErr);
               throw rethrowErr;
             }
           }
           const d = disposeSlots(slots);
-          if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+          if (d !== undefined && isThenable(d)) return waitDisposeAndReturn(d, settled);
           return settled;
         };
       }

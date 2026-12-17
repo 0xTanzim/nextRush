@@ -42,7 +42,7 @@ export class TemplateParseError extends Error {
 
   constructor(message: string, code: TemplateErrorCode, source: string, position: number) {
     const { line, column } = getLineColumn(source, position);
-    super(`${message} at line ${line}, column ${column}`);
+    super(`${message} at line ${String(line)}, column ${String(column)}`);
     this.name = 'TemplateParseError';
     this.code = code;
     this.line = line;
@@ -178,7 +178,7 @@ function parseExpression(expr: string): { name: string; helpers: HelperCall[] } 
 
   for (let i = 1; i < parts.length; i++) {
     const helperExpr = parts[i]?.trim() ?? '';
-    const match = helperExpr.match(/^(\w+)(?:\s+(.+))?$/);
+    const match = /^(\w+)(?:\s+(.+))?$/.exec(helperExpr);
 
     if (match) {
       const helperName = match[1] ?? '';
@@ -258,8 +258,8 @@ function parsePartialExpression(expr: string): {
       if (firstArg) {
         hash[key] = firstArg;
       }
-    } else if (!context) {
-      context = part;
+    } else {
+      context ??= part;
     }
   }
 
@@ -389,7 +389,7 @@ function parseVariable(state: ParserState, escaped: boolean): VariableNode {
   state.pos++;
 
   const contentToken = getToken(state);
-  if (!contentToken || contentToken.type !== 'content') {
+  if (contentToken?.type !== 'content') {
     throw new TemplateParseError(
       'Expected variable name',
       'PARSE_ERROR',
@@ -400,7 +400,7 @@ function parseVariable(state: ParserState, escaped: boolean): VariableNode {
   state.pos++;
 
   const closeToken = getToken(state);
-  if (!closeToken || closeToken.type !== 'close') {
+  if (closeToken?.type !== 'close') {
     throw new TemplateParseError(
       'Unclosed variable tag',
       'PARSE_ERROR',
@@ -430,7 +430,7 @@ function parseRaw(state: ParserState): RawNode {
   state.pos++;
 
   const contentToken = getToken(state);
-  if (!contentToken || contentToken.type !== 'content') {
+  if (contentToken?.type !== 'content') {
     throw new TemplateParseError(
       'Expected variable name',
       'PARSE_ERROR',
@@ -441,7 +441,7 @@ function parseRaw(state: ParserState): RawNode {
   state.pos++;
 
   const closeToken = getToken(state);
-  if (!closeToken || closeToken.type !== 'close_raw') {
+  if (closeToken?.type !== 'close_raw') {
     throw new TemplateParseError('Unclosed raw tag', 'PARSE_ERROR', state.source, openToken.start);
   }
   state.pos++;
@@ -465,7 +465,7 @@ function parseBlock(state: ParserState, _currentBlock: string | null): BlockNode
   state.pos++;
 
   const contentToken = getToken(state);
-  if (!contentToken || contentToken.type !== 'content') {
+  if (contentToken?.type !== 'content') {
     throw new TemplateParseError(
       'Expected block expression',
       'PARSE_ERROR',
@@ -476,7 +476,7 @@ function parseBlock(state: ParserState, _currentBlock: string | null): BlockNode
   state.pos++;
 
   const closeToken = getToken(state);
-  if (!closeToken || closeToken.type !== 'close') {
+  if (closeToken?.type !== 'close') {
     throw new TemplateParseError(
       'Unclosed block opening tag',
       'PARSE_ERROR',
@@ -520,7 +520,7 @@ function parsePartial(state: ParserState): PartialNode {
   state.pos++;
 
   const contentToken = getToken(state);
-  if (!contentToken || contentToken.type !== 'content') {
+  if (contentToken?.type !== 'content') {
     throw new TemplateParseError(
       'Expected partial name',
       'PARSE_ERROR',
@@ -531,7 +531,7 @@ function parsePartial(state: ParserState): PartialNode {
   state.pos++;
 
   const closeToken = getToken(state);
-  if (!closeToken || closeToken.type !== 'close') {
+  if (closeToken?.type !== 'close') {
     throw new TemplateParseError(
       'Unclosed partial tag',
       'PARSE_ERROR',
@@ -568,7 +568,7 @@ function parseComment(state: ParserState): CommentNode {
   }
 
   const closeToken = getToken(state);
-  if (!closeToken || closeToken.type !== 'close') {
+  if (closeToken?.type !== 'close') {
     throw new TemplateParseError('Unclosed comment', 'PARSE_ERROR', state.source, openToken.start);
   }
   state.pos++;

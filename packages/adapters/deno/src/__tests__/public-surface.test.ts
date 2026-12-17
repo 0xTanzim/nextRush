@@ -25,7 +25,6 @@ describe('Public API surface (runtime exports)', () => {
       'ServerStartError',
 
       'isDeno',
-      'isDenoRuntime',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

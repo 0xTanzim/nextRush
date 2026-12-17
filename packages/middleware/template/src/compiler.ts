@@ -57,7 +57,7 @@ function isSafeProperty(name: string): boolean {
 function getNestedValue(obj: unknown, path: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
 
-  if (path.indexOf('.') === -1) {
+  if (!path.includes('.')) {
     if (!isSafeProperty(path)) return undefined;
     if (path in (obj as Record<string, unknown>)) {
       return (obj as Record<string, unknown>)[path];
@@ -95,7 +95,7 @@ function resolveValue(
   if (name === 'this' || name === '.') {
     // When iterating over primitives, toObject wraps them as { this: value }
     // so we return data.this if it exists, otherwise the whole data object
-    return 'this' in data ? data['this'] : data;
+    return 'this' in data ? data.this : data;
   }
 
   if (name.startsWith('@root.')) {
@@ -244,6 +244,21 @@ async function renderNodeAsync(node: ASTNode, ctx: RenderContext): Promise<strin
   }
 }
 
+function toDisplayString(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'bigint') {
+    return String(val);
+  }
+  if (typeof val === 'symbol') return Symbol.prototype.toString.call(val);
+  if (typeof val === 'object') {
+    return typeof (val as { toString?: unknown }).toString === 'function'
+      ? (val as { toString(): string }).toString()
+      : Object.prototype.toString.call(val);
+  }
+  return Function.prototype.toString.call(val);
+}
+
 function renderVariable(node: VariableNode, ctx: RenderContext): string {
   let value = resolveValue(node.name, ctx.data, ctx.root);
 
@@ -258,7 +273,7 @@ function renderVariable(node: VariableNode, ctx: RenderContext): string {
     return '';
   }
 
-  const str = String(value);
+  const str = toDisplayString(value);
   return node.escaped && ctx.options.escape ? escapeHtml(str) : str;
 }
 
@@ -276,7 +291,7 @@ async function renderVariableAsync(node: VariableNode, ctx: RenderContext): Prom
     return '';
   }
 
-  const str = String(value);
+  const str = toDisplayString(value);
   return node.escaped && ctx.options.escape ? escapeHtml(str) : str;
 }
 
@@ -294,7 +309,7 @@ function renderRaw(node: { name: string; helpers: HelperCall[] }, ctx: RenderCon
     return '';
   }
 
-  return String(value);
+  return toDisplayString(value);
 }
 
 async function renderRawAsync(
@@ -314,7 +329,7 @@ async function renderRawAsync(
     return '';
   }
 
-  return String(value);
+  return toDisplayString(value);
 }
 
 function renderBlock(node: BlockNode, ctx: RenderContext): string {
@@ -433,10 +448,10 @@ function renderEachBlock(node: BlockNode, ctx: RenderContext): string {
       });
       results.push(renderNodes(node.body, itemCtx));
     }
-  } else if (typeof items === 'object' && items !== null) {
-    const keys = Object.keys(items as Record<string, unknown>);
+  } else if (typeof items === 'object' && (items as unknown) !== null) {
+    const keys = Object.keys(items);
     for (let i = 0; i < keys.length; i++) {
-      const key = keys[i] as string;
+      const key = keys[i]!;
       const value = (items as Record<string, unknown>)[key];
       const itemCtx = createChildContext(ctx, {
         ...toObject(value),
@@ -474,10 +489,10 @@ async function renderEachBlockAsync(node: BlockNode, ctx: RenderContext): Promis
       });
       results.push(await renderNodesAsync(node.body, itemCtx));
     }
-  } else if (typeof items === 'object' && items !== null) {
-    const keys = Object.keys(items as Record<string, unknown>);
+  } else if (typeof items === 'object' && (items as unknown) !== null) {
+    const keys = Object.keys(items);
     for (let i = 0; i < keys.length; i++) {
-      const key = keys[i] as string;
+      const key = keys[i]!;
       const value = (items as Record<string, unknown>)[key];
       const itemCtx = createChildContext(ctx, {
         ...toObject(value),
@@ -544,7 +559,7 @@ function renderCustomBlock(node: BlockNode, ctx: RenderContext, helper: HelperFn
   const args = node.args.slice(1).map(arg => resolveArg(arg, ctx.data, ctx.root));
   const result = helper(contextValue, ...args, helperContext);
 
-  return String(result ?? '');
+  return toDisplayString(result);
 }
 
 async function renderCustomBlockAsync(
@@ -581,7 +596,7 @@ function renderPartial(node: PartialNode, ctx: RenderContext): string {
   if (ctx.depth >= MAX_RECURSION_DEPTH) {
     throw new TemplateError(
       'TEMPLATE_MAX_DEPTH_EXCEEDED',
-      `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
+      `Maximum template nesting depth (${String(MAX_RECURSION_DEPTH)}) exceeded. ` +
         `Check for circular partial references involving "${node.name}".`
     );
   }
@@ -616,7 +631,7 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
   if (ctx.depth >= MAX_RECURSION_DEPTH) {
     throw new TemplateError(
       'TEMPLATE_MAX_DEPTH_EXCEEDED',
-      `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
+      `Maximum template nesting depth (${String(MAX_RECURSION_DEPTH)}) exceeded. ` +
         `Check for circular partial references involving "${node.name}".`
     );
   }
@@ -677,17 +692,13 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
   const ast = parse(source, opts);
 
   const baseHelpers = createHelperRegistry();
-  if (opts.helpers) {
-    for (const [name, fn] of Object.entries(opts.helpers)) {
-      baseHelpers.set(name, fn);
-    }
+  for (const [name, fn] of Object.entries(opts.helpers)) {
+    baseHelpers.set(name, fn);
   }
 
   const basePartials = new Map<string, string | CompiledTemplate>();
-  if (opts.partials) {
-    for (const [name, partial] of Object.entries(opts.partials)) {
-      basePartials.set(name, partial);
-    }
+  for (const [name, partial] of Object.entries(opts.partials)) {
+    basePartials.set(name, partial);
   }
 
   const createContext = (
@@ -732,12 +743,12 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
       if (ctx.depth >= MAX_RECURSION_DEPTH) {
         throw new TemplateError(
           'TEMPLATE_MAX_DEPTH_EXCEEDED',
-          `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
+          `Maximum template nesting depth (${String(MAX_RECURSION_DEPTH)}) exceeded. ` +
             `Check for circular layout references.`
         );
       }
 
-      let result = renderNodes(ast.body, ctx);
+      const result = renderNodes(ast.body, ctx);
 
       if (renderOptions.layout) {
         const layoutCompiled = compile(renderOptions.layout, opts);
@@ -759,12 +770,12 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
       if (ctx.depth >= MAX_RECURSION_DEPTH) {
         throw new TemplateError(
           'TEMPLATE_MAX_DEPTH_EXCEEDED',
-          `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
+          `Maximum template nesting depth (${String(MAX_RECURSION_DEPTH)}) exceeded. ` +
             `Check for circular layout references.`
         );
       }
 
-      let result = await renderNodesAsync(ast.body, ctx);
+      const result = await renderNodesAsync(ast.body, ctx);
 
       if (renderOptions.layout) {
         const layoutCompiled = compile(renderOptions.layout, opts);

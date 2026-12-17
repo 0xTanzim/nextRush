@@ -42,6 +42,7 @@ export type DodRouteTable = [
   taintedFirstSegs: ReadonlySet<string> | undefined,
   wildcardUnderParam: boolean,
   byMethod: (readonly (DodDepthBucket | undefined)[] | undefined)[],
+  prefixWildcards: (Map<string, HandlerEntry> | undefined)[] | undefined,
 ];
 
 interface DodBuildState {
@@ -49,6 +50,7 @@ interface DodBuildState {
   wildcardUnderParam: boolean;
   taintedFirstSegs: Set<string> | undefined;
   readonly byMethod: ((DodDepthBucket | undefined)[] | undefined)[];
+  prefixWildcards: (Map<string, HandlerEntry> | undefined)[] | undefined;
   nextRank: number;
 }
 
@@ -79,7 +81,23 @@ function collectTrieDod(
     if (curSegs.length > 0) {
       const s0 = curSegs[0];
       if (s0 !== null && s0 !== undefined) {
-        (out.taintedFirstSegs ??= new Set<string>()).add(s0);
+        const isUnambiguousPrefixWildcard =
+          curSegs.length === 1 &&
+          node.children.size === 0 &&
+          node.paramChild === undefined &&
+          node.constrainedParamChildren === undefined;
+        if (isUnambiguousPrefixWildcard) {
+          const wcHandlers = node.wildcardChild.handlers;
+          for (const [method, entry] of wcHandlers) {
+            const mId = methodToId(method);
+            if (mId < 0) continue;
+            const table = (out.prefixWildcards ??= new Array(10) as (Map<string, HandlerEntry> | undefined)[]);
+            const m = (table[mId] ??= new Map<string, HandlerEntry>());
+            m.set(s0, entry);
+          }
+        } else {
+          (out.taintedFirstSegs ??= new Set<string>()).add(s0);
+        }
       } else {
         out.wildcardUnderParam = true;
       }
@@ -233,9 +251,13 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     wildcardUnderParam: false,
     taintedFirstSegs: undefined,
     byMethod: new Array(10) as ((DodDepthBucket | undefined)[] | undefined)[],
+    prefixWildcards: undefined,
     nextRank: 0,
   };
   collectTrieDod(root, [], [], [], [], false, out);
+  if ((root.wildcardChild !== undefined || out.wildcardUnderParam) && out.prefixWildcards !== undefined) {
+    out.prefixWildcards = undefined;
+  }
   for (const depths of out.byMethod) {
     if (depths === undefined) continue;
     for (const b of depths) {
@@ -260,7 +282,13 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
       if (splitByFirst !== undefined) b[3] = splitByFirst;
     }
   }
-  return [out.hasAnyWildcard, out.taintedFirstSegs, out.wildcardUnderParam, out.byMethod];
+  return [
+    out.hasAnyWildcard,
+    out.taintedFirstSegs,
+    out.wildcardUnderParam,
+    out.byMethod,
+    out.prefixWildcards,
+  ];
 }
 
 function pickParamValue(

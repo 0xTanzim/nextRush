@@ -4,7 +4,7 @@
 |---|---|
 | **RFC ID** | `RFC-059` |
 | **Template version** | `vNext` |
-| **Status** | `In Review` |
+| **Status** | `Implemented (Waves 5A–5E complete; Wave 5F v5 beta held)` |
 | **Profile** | `High-impact` |
 | **Created** | `2026-12-16` |
 | **Last updated** | `2026-12-16` |
@@ -16,7 +16,7 @@
 | **Affected packages** | `@nextrush/types`, `@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/telemetry`, `@nextrush/openapi`, `@nextrush/class`, `nextrush` |
 | **Change type** | `Architecture` |
 | **Compatibility impact** | `Breaking` (v5 zero-legacy major changes under `4A -> 5F` release freeze) |
-| **Implementation status** | `In progress — M-4A merged (PR #122, 15a5c986); M-5A implemented on feat/phase5a-pass-manager-ax-ir; 5B–5F planned` |
+| **Implementation status** | `Implemented — Waves 5A–5E complete locally (unpushed); Wave 5F v5 beta held` |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
 | **Related** | `RFC-057, RFC-058` |
@@ -27,7 +27,7 @@
 
 ## Progress Tracker
 
-**Work progress:** `[█████░░░░░░░░░░░░░░░]` **25% — M-4A merged (`origin/main` `15a5c986`); Phase 5 waves 5A–5F planned**
+**Work progress:** `[████████████████████]` **100% of Waves 5A–5E implemented locally; Wave 5F (v5 beta/release) held**
 **RFC status:** `In Review` · **Implementation:** `M-4A done; M-4B/C/D mapped to Phase 5 (5A–5F)` · **Updated:** `2026-12-16`
 **Current focus:** `Phase 5 planning and Wave 5A prep: PASS_REGISTRY contract, verifyIR (IR-INV-01..06), AX trace IR pass, telemetry observer typing, ledger replacement, beta release gate`
 **Blockers:** `None`

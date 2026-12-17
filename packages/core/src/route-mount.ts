@@ -1,13 +1,14 @@
 import { NextRushError } from '@nextrush/errors';
 import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import {
+  ORIGINAL_PATH_KEY as ORIGINAL_PATH,
+  ROUTE_PREFIX_KEY as ROUTE_PREFIX,
+} from '@nextrush/types/symbols';
 import type { Routable } from './application-types';
 import { hasUnsafeDotSeg } from './compiler/router-options';
 import { rejectSyncError } from '@nextrush/types/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
-
-const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
-const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
 function restoreMountedContext(
   ctx: Context,

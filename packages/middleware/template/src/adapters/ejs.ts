@@ -34,7 +34,7 @@ async function loadEjs(): Promise<EjsModule> {
   if (ejsModule) return ejsModule;
 
   try {
-    // @ts-ignore - EJS is an optional peer dependency
+    // @ts-expect-error - EJS is an optional peer dependency
     ejsModule = await import('ejs') as unknown as EjsModule;
     return ejsModule;
   } catch {
@@ -48,8 +48,8 @@ async function loadEjs(): Promise<EjsModule> {
 export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   const compiledCache = new Map<string, (data?: object) => string>();
 

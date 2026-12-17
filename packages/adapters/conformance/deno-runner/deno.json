@@ -3,6 +3,8 @@
   "imports": {
     "@nextrush/types": "../../../types/dist/index.js",
     "@nextrush/types/executor": "../../../types/dist/executor.js",
+    "@nextrush/types/symbols": "../../../types/dist/symbols.js",
+    "@nextrush/types/utils": "../../../types/dist/utils.js",
     "@nextrush/errors": "../../../errors/dist/index.js",
     "@nextrush/core": "../../../core/dist/index.js",
     "@nextrush/router": "../../../router/dist/index.js",

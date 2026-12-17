@@ -1,4 +1,4 @@
-import { MIDDLEWARE_META } from '@nextrush/types';
+import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -213,7 +213,7 @@ interface ResolvedOptions {
   allowedOriginsSet: Set<string>;
 }
 
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
 
 class CsrfConfigError extends Error {
   readonly code: string;

@@ -1,4 +1,4 @@
-export { cli, legacyDevCli } from './cli.js';
+export { cli } from './cli.js';
 
 export {
     build,

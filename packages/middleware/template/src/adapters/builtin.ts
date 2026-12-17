@@ -27,8 +27,8 @@ const MAX_FILE_CACHE_SIZE = 512;
 export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapter {
   const root = resolve(config.root ?? DEFAULT_ROOT);
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   const templateCache = new Map<string, CompiledTemplate>();
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {
@@ -100,12 +100,12 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     content: string,
     layoutName: string,
     data: TemplateData,
-    depth: number = 0
+    depth = 0
   ): Promise<string> {
     if (depth >= MAX_LAYOUT_DEPTH) {
       throw new TemplateError(
         'TEMPLATE_MAX_DEPTH_EXCEEDED',
-        `Maximum layout nesting depth (${MAX_LAYOUT_DEPTH}) exceeded. ` +
+        `Maximum layout nesting depth (${String(MAX_LAYOUT_DEPTH)}) exceeded. ` +
           `Check for circular layout references involving "${layoutName}".`
       );
     }

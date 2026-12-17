@@ -27,9 +27,9 @@ export function parseWindow(window: string | number): number {
 }
 
 export function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
-  if (ms < 86_400_000) return `${Math.round(ms / 3_600_000)}h`;
-  return `${Math.round(ms / 86_400_000)}d`;
+  if (ms < 1000) return `${String(ms)}ms`;
+  if (ms < 60_000) return `${String(Math.round(ms / 1000))}s`;
+  if (ms < 3_600_000) return `${String(Math.round(ms / 60_000))}m`;
+  if (ms < 86_400_000) return `${String(Math.round(ms / 3_600_000))}h`;
+  return `${String(Math.round(ms / 86_400_000))}d`;
 }

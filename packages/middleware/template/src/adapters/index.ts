@@ -13,7 +13,7 @@ import { createHandlebarsAdapter } from './handlebars';
 import { createNunjucksAdapter } from './nunjucks';
 import { createPugAdapter } from './pug';
 
-const adapterRegistry: Map<EngineName, AdapterFactory> = new Map([
+const adapterRegistry = new Map<EngineName, AdapterFactory>([
   ['builtin', createBuiltinAdapter],
   ['ejs', createEjsAdapter],
   ['handlebars', createHandlebarsAdapter],

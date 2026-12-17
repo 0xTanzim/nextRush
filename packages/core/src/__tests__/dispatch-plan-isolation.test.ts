@@ -196,7 +196,6 @@ function createDispatchRouterDouble(
       const mw: Middleware = async (_ctx: Context, next?: () => Promise<void>) => {
         if (next) await next();
       };
-      (mw as unknown as Record<symbol, boolean>)[Symbol.for('nextrush.directRouterDispatch')] = true;
       return mw;
     },
     allowedMethods: () => async (ctx: Context, next?: () => Promise<void>) => {

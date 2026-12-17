@@ -22,6 +22,17 @@ import {
   type RouteHandler as CoreRouteHandler,
   type TelemetryObserver,
 } from '@nextrush/types';
+import {
+  CLASS_CONTAINER_KEY,
+  CLASS_INSPECTION_KEY,
+  CLASS_OBSERVE_PASS_KEY,
+  CLASS_REBIND_KEY,
+  OBSERVE_ASYNC_FACTORY_KEY,
+  OBSERVE_HANDLE_KEY,
+  OBSERVE_MODULE_HANDLE_KEY,
+  OBSERVE_TRACER_CLASS_KEY,
+  OBSERVE_TRACER_TOKEN,
+} from '@nextrush/types/symbols';
 import { getControllerMetadata, getModuleMetadata } from './decorators.js';
 import { ClassError, ModuleCollisionError } from './errors.js';
 import { buildApplicationInspection } from './inspect.js';
@@ -401,12 +412,6 @@ async function resolveAsyncModuleTree(
   );
   return { ...resolved, imports: resolvedImports };
 }
-
-const OBSERVE_MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
-const OBSERVE_ASYNC_FACTORY_KEY = Symbol.for('nr.observeAsyncFactory');
-const OBSERVE_TRACER_CLASS_KEY = Symbol.for('nr.observeTracerClass');
-const OBSERVE_TRACER_TOKEN = Symbol.for('nr.observeTracer');
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 
 interface ObserveHandleLike {
   readonly observer: NonNullable<AppLike['telemetryObserver']>;
@@ -832,9 +837,6 @@ function finalizeRegistration<TApp extends AppLike>(
     }
   };
 
-  const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
-  const CLASS_OBSERVE_PASS_KEY = Symbol.for('nr.classObservePasses');
-
   if (pendingRebinds.length > 0) {
     const appRec = app as unknown as Record<symbol, unknown>;
     const prevRebind = appRec[CLASS_REBIND_KEY] as (() => void) | undefined;
@@ -958,8 +960,8 @@ function finalizeRegistration<TApp extends AppLike>(
   const inspectApp = (): ApplicationInspection =>
     buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp);
   const appMeta = app as unknown as Record<symbol, unknown>;
-  appMeta[Symbol.for('nextrush.class.inspection')] = inspectApp;
-  appMeta[Symbol.for('nextrush.class.container')] = compiled;
+  appMeta[CLASS_INSPECTION_KEY] = inspectApp;
+  appMeta[CLASS_CONTAINER_KEY] = compiled;
 
   return Object.freeze({
     application: app,

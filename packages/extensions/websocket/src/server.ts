@@ -1,4 +1,5 @@
 import { NextRushError, toError } from '@nextrush/errors';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { Connection, type ConnectionTraceContext, type WsInstance } from './connection';
@@ -31,7 +32,6 @@ interface WsModule {
   }) => WsServerInstance;
 }
 
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = '00000000000000000000000000000000';
 const ZERO_SPAN_ID = '0000000000000000';
@@ -51,7 +51,7 @@ function getObserveHandle(): ObserveTraceHandle | undefined {
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
     if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle as ObserveTraceHandle;
+      return handle;
     }
   } catch {
     return undefined;
@@ -126,7 +126,7 @@ function parseUpgradePath(rawUrl: string | undefined, host: string | undefined):
 
 async function loadWsLibrary(): Promise<WsModule> {
   try {
-    return (await import('ws')) as unknown as WsModule;
+    return await import('ws');
   } catch (err) {
     throw new NextRushError(
       '[@nextrush/websocket] The "ws" package is required.\n\n' +
@@ -200,7 +200,7 @@ export class WebSocketServer {
   }
 
   private reportError(connection: WSConnection | undefined, err: unknown): void {
-    this.customCallbacks.onError?.(connection as WSConnection, toError(err));
+    this.customCallbacks.onError?.(connection!, toError(err));
   }
 
   on(path: string, handler: WSHandler): this {
@@ -232,7 +232,7 @@ export class WebSocketServer {
     });
 
     httpServer.on('upgrade', (request, socket, head) => {
-      this.handleUpgrade(request, socket as Socket, head as Buffer);
+      this.handleUpgrade(request, socket as Socket, head);
     });
 
     if (this.resolvedOptions.heartbeatInterval > 0) {
@@ -249,7 +249,7 @@ export class WebSocketServer {
     const normalized = normalizeIncomingRequest(request);
     const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host')) ?? '/';
     ws.accept?.();
-    this.onConnection(ws as unknown as WsInstance, normalized, path);
+    this.onConnection(ws, normalized, path);
   }
 
   handleUpgradeWeb(request: Request): Response {
@@ -274,7 +274,11 @@ export class WebSocketServer {
     if (this.customCallbacks.verifyClient) {
       try {
         const verified = this.customCallbacks.verifyClient(normalized);
-        if (verified !== null && typeof verified === 'object' && typeof (verified as PromiseLike<unknown>).then === 'function') {
+        if (
+          typeof verified === 'object' &&
+          (verified as unknown) !== null &&
+          typeof (verified as PromiseLike<unknown>).then === 'function'
+        ) {
           this.reportError(
             undefined,
             new NextRushError('Async verifyClient is not supported in synchronous handleUpgradeWeb().', {
@@ -410,8 +414,8 @@ export class WebSocketServer {
     }
     if (parsedOrigin !== origin) return false;
 
-    for (let i = 0; i < this.wildcardOriginRegexes.length; i++) {
-      if (this.wildcardOriginRegexes[i]!.test(origin)) return true;
+    for (const regex of this.wildcardOriginRegexes) {
+      if (regex.test(origin)) return true;
     }
     return false;
   }
@@ -561,9 +565,9 @@ export class WebSocketServer {
       }
 
       try {
-        const result = middleware(connection, request, next);
-        if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
-          (result as Promise<void>).catch((error: unknown) => {
+        const result = middleware(connection, request, next) as Promise<void> | undefined;
+        if (result && typeof result.then === 'function') {
+          result.catch((error: unknown) => {
             this.reportError(connection, error);
           });
         }

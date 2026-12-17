@@ -23,7 +23,6 @@ import {
   IPV4_OCTET_COUNT,
   IPV6_PATTERN,
   LEGACY_HEADERS,
-  LEGACY_RATE_LIMIT_HEADERS,
   PROXY_HEADERS,
   RETRY_AFTER_HEADER,
   SAFE_DEFAULTS,
@@ -74,7 +73,6 @@ describe('Public API surface (runtime exports)', () => {
       'WINDOW_PATTERN',
       'createMemoryStore',
       'MemoryStore',
-      'LEGACY_RATE_LIMIT_HEADERS',
       'setRateLimitHeaders',
       'STANDARD_RATE_LIMIT_HEADERS',
       'defaultKeyGenerator',
@@ -101,7 +99,6 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof DEFAULT_MAX).toBe('number');
     expect(typeof LEGACY_HEADERS).toBe('object');
     expect(typeof STANDARD_HEADERS).toBe('object');
-    expect(typeof LEGACY_RATE_LIMIT_HEADERS).toBe('object');
     expect(typeof STANDARD_RATE_LIMIT_HEADERS).toBe('object');
     expect(typeof SAFE_DEFAULTS).toBe('object');
     expect(typeof CIDR_PATTERN.test).toBe('function');

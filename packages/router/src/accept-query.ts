@@ -8,6 +8,7 @@ import {
   type NextRushDiagnosticError,
   type NextRushErrorEnvelope,
 } from '@nextrush/types';
+import { hasControlChar as hasControlChars } from '@nextrush/types/utils';
 import { createRouterTypeError } from './errors';
 
 export interface AcceptQueryOptions {
@@ -19,14 +20,6 @@ export const ACCEPT_QUERY_OPTIONS: unique symbol = Symbol('nextrush.acceptQueryO
 
 const MEDIA_TYPE_RE =
   /^(?:\*\/\*|[!#$%&'+\-.^_`|~0-9a-z]+\/(?:\*|[!#$%&'+\-.^_`|~0-9a-z]+))$/;
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
 
 export class UnsupportedQueryMediaTypeError extends Error implements NextRushDiagnosticError {
   readonly [NEXTRUSH_ERROR_BRAND] = true as const;

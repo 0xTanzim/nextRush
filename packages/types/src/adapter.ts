@@ -4,8 +4,6 @@ import type { Logger } from './logger';
 export interface ServerAddress {
   readonly port: number;
   readonly host: string;
-  /** @deprecated Use {@link ServerAddress.host}. */
-  readonly hostname?: string;
 }
 
 export interface HandlerOptions {

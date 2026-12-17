@@ -39,9 +39,7 @@ export interface WSConnection {
 
   on(event: 'error', handler: (error: Error) => void): void;
 
-  on(event: 'ping', handler: (data: Buffer) => void): void;
-
-  on(event: 'pong', handler: (data: Buffer) => void): void;
+  on(event: 'ping' | 'pong', handler: (data: Buffer) => void): void;
 
   off(event: string, handler: (...args: unknown[]) => void): void;
 
@@ -184,11 +182,11 @@ export function validateRoomName(room: string): void {
   }
   if (room.length > MAX_ROOM_NAME_LENGTH) {
     throw Object.assign(
-      new TypeError(`Room name exceeds maximum length of ${MAX_ROOM_NAME_LENGTH} characters`),
+      new TypeError(`Room name exceeds maximum length of ${String(MAX_ROOM_NAME_LENGTH)} characters`),
       {
         code: 'WS_INVALID_ROOM_NAME',
         status: 400,
-        fix: `Shorten the room name to at most ${MAX_ROOM_NAME_LENGTH} characters.`,
+        fix: `Shorten the room name to at most ${String(MAX_ROOM_NAME_LENGTH)} characters.`,
       },
     );
   }

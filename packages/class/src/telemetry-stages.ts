@@ -1,5 +1,6 @@
 import {
   CLASS_OBSERVED_KEY,
+  isThenable,
   TELEMETRY_CARRIER_KEY,
   type PipelineStage,
   type StageStartOptions,
@@ -17,7 +18,7 @@ import {
   type CompiledGuardEntry,
   type CompiledInterceptorEntry,
 } from './pipeline-stages.js';
-import { combineWithPrimaryError, isPromiseLike, settlePlain } from './response-settler.js';
+import { combineWithPrimaryError, settlePlain } from './response-settler.js';
 import {
   METRIC_METADATA_KEY,
   NO_TRACE_METADATA_KEY,
@@ -103,7 +104,7 @@ function runWithStage<T>(
   }
   try {
     const res = fn();
-    if (isPromiseLike(res)) {
+    if (isThenable(res)) {
       return Promise.resolve(res).then(
         (val) => {
           observer.onStageEnd?.(token, stageToken);
@@ -196,7 +197,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
 
       if (!sampled && !hasMetric) {
         const raw = runAction(ctx, slots);
-        if (isPromiseLike(raw)) {
+        if (isThenable(raw)) {
           return Promise.resolve(raw).then((resolved) => settle(ctx, resolved));
         }
         return settle(ctx, raw);
@@ -208,7 +209,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         : undefined;
       try {
         const raw = runAction(ctx, slots);
-        if (isPromiseLike(raw)) {
+        if (isThenable(raw)) {
           return Promise.resolve(raw).then(
             (resolved) => {
               if (sampled) observer.onStageEnd?.(token, stageToken);

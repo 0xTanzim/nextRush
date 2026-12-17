@@ -7,7 +7,7 @@ import {
 
 export class MaxRoomsExceededError extends NextRushError {
   constructor(maxRooms: number) {
-    super(`Connection cannot join more than ${maxRooms} rooms`, {
+    super(`Connection cannot join more than ${String(maxRooms)} rooms`, {
       status: 400,
       code: 'WS_MAX_ROOMS_EXCEEDED',
       fix: 'Leave an existing room before joining a new one, or increase maxRoomsPerConnection.',

@@ -92,7 +92,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     });
   };
 
-  const middleware = markSkipOnBodyless(((
+  const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -111,7 +111,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     }
 
     return deliver(ctx, contentType, next);
-  }) as unknown as Middleware);
+  });
 
   return { middleware, read, deliver };
 }

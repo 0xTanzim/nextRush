@@ -32,8 +32,8 @@ async function loadHandlebars(): Promise<HandlebarsModule> {
   if (hbsModule) return hbsModule;
 
   try {
-    // @ts-ignore - Handlebars is an optional peer dependency
-    hbsModule = (await import('handlebars')) as unknown as HandlebarsModule;
+    const mod = 'handlebars';
+    hbsModule = (await import(mod)) as unknown as HandlebarsModule;
     return hbsModule;
   } catch {
     throw new TemplateError(
@@ -46,8 +46,8 @@ async function loadHandlebars(): Promise<HandlebarsModule> {
 export function createHandlebarsAdapter(config: HandlebarsConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   const templateCache = new Map<string, CompiledHandlebarsTemplate>();
   const customHelpers = { ...config.helpers };

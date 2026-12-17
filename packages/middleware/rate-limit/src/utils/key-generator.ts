@@ -1,62 +1,19 @@
 import type { Context } from '@nextrush/types';
 import {
+  isIpInCidr,
+  isValidIpv4,
+  isValidIpv6,
+  parseIpv6Groups,
+} from '@nextrush/types/utils';
+import {
   CIDR_MAX_IPV4,
   CIDR_MAX_IPV6,
   CIDR_PATTERN,
   DEFAULT_KEY_PREFIX,
   IPV4_MAPPED_PREFIX,
-  IPV4_MAX_OCTET,
-  IPV4_OCTET_COUNT,
 } from '../constants';
 
-export function isValidIpv4(ip: string): boolean {
-  const parts = ip.split('.');
-  if (parts.length !== IPV4_OCTET_COUNT) return false;
-
-  return parts.every((part) => {
-    const num = parseInt(part, 10);
-    return !isNaN(num) && num >= 0 && num <= IPV4_MAX_OCTET && part === String(num);
-  });
-}
-
-export function isValidIpv6(ip: string): boolean {
-  let cleanIp = ip.replace(/^\[|\]$/g, '');
-
-  const zoneIdx = cleanIp.indexOf('%');
-  if (zoneIdx !== -1) {
-    cleanIp = cleanIp.slice(0, zoneIdx);
-  }
-
-  const ipv4MappedMatch = cleanIp.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
-  if (ipv4MappedMatch?.[1] && ipv4MappedMatch[2]) {
-    const ipv6Part = ipv4MappedMatch[1].replace(/:$/, '');
-    if (!isValidIpv6Segments(ipv6Part)) return false;
-    return isValidIpv4(ipv4MappedMatch[2]);
-  }
-
-  return isValidIpv6Segments(cleanIp);
-}
-
-function isValidIpv6Segments(ip: string): boolean {
-  if (ip === '::' || ip === '::1') return true;
-
-  if (!/^[0-9a-fA-F:]+$/.test(ip)) return false;
-
-  const doubleColonCount = (ip.match(/::/g) ?? []).length;
-  if (doubleColonCount > 1) return false;
-
-  if (doubleColonCount === 1) {
-    const parts = ip.split('::');
-    const left = parts[0] ? parts[0].split(':') : [];
-    const right = parts[1] ? parts[1].split(':') : [];
-    if (left.length + right.length > 7) return false;
-    return [...left, ...right].every((seg) => seg.length <= 4);
-  }
-
-  const groups = ip.split(':');
-  if (groups.length !== 8) return false;
-  return groups.every((seg) => seg.length >= 1 && seg.length <= 4);
-}
+export { isValidIpv4, isValidIpv6 };
 
 const IPV4_MAPPED_REGEX = new RegExp(`^${IPV4_MAPPED_PREFIX}(\\d+\\.\\d+\\.\\d+\\.\\d+)$`, 'i');
 
@@ -103,7 +60,7 @@ export function normalizeIp(ip: string): string {
     normalized = normalized.slice(0, zoneIdx);
   }
 
-  const portMatch = normalized.match(/^(.+):(\d+)$/);
+  const portMatch = /^(.+):(\d+)$/.exec(normalized);
   if (portMatch?.[1] && isValidIpv4(portMatch[1])) {
     normalized = portMatch[1];
   }
@@ -150,67 +107,19 @@ export function isIpv4IntInCidr(ipInt: number, networkInt: number, mask: number)
   return ((ipInt & mask) >>> 0) === networkInt;
 }
 
-function isIpv4InCidr(ip: string, cidr: string, prefix: number): boolean {
-  const ipInt = ipv4ToInt(ip);
-  const cidrInt = ipv4ToInt(cidr);
-  const mask = prefix === 0 ? 0 : (~0 << (CIDR_MAX_IPV4 - prefix)) >>> 0;
-
-  return (ipInt & mask) === (cidrInt & mask);
-}
-
 export function expandIpv6(ip: string): number[] {
-  if (ip.toLowerCase().startsWith('::ffff:') && ip.includes('.')) {
-    const v4Parts = ip.slice(7).split('.').map(Number);
-    if (v4Parts.length !== 4) return [];
-    return [0, 0, 0, 0, 0, 0xffff, (v4Parts[0] << 8) | v4Parts[1], (v4Parts[2] << 8) | v4Parts[3]];
-  }
-
-  const parts = ip.split('::');
-  let groups: number[];
-
-  if (parts.length === 2) {
-    const left = parts[0] ? parts[0].split(':').map((h) => parseInt(h, 16)) : [];
-    const right = parts[1] ? parts[1].split(':').map((h) => parseInt(h, 16)) : [];
-    const fill = 8 - left.length - right.length;
-    if (fill < 0) return [];
-    groups = [...left, ...(Array(fill).fill(0) as number[]), ...right];
-  } else if (parts.length === 1) {
-    groups = ip.split(':').map((h) => parseInt(h, 16));
-  } else {
-    return [];
-  }
-
-  if (groups.length !== 8) return [];
-  if (groups.some((g) => isNaN(g) || g < 0 || g > 0xffff)) return [];
-
-  return groups;
+  return parseIpv6Groups(ip) ?? [];
 }
 
 export function isIpv6InCompiledCidr(ip: string, cidrGroups: readonly number[], prefix: number): boolean {
-  const ipGroups = expandIpv6(ip);
-  if (ipGroups.length !== 8 || cidrGroups.length !== 8) return false;
+  const ipGroups = parseIpv6Groups(ip);
+  if (ipGroups === undefined || cidrGroups.length !== 8) return false;
 
   let bitsRemaining = prefix;
   for (let i = 0; i < 8 && bitsRemaining > 0; i++) {
     const bits = bitsRemaining < 16 ? bitsRemaining : 16;
     const mask = bits === 16 ? 0xffff : (0xffff << (16 - bits)) & 0xffff;
     if ((ipGroups[i]! & mask) !== (cidrGroups[i]! & mask)) return false;
-    bitsRemaining -= bits;
-  }
-  return true;
-}
-
-function isIpv6InCidr(ip: string, cidr: string, prefix: number): boolean {
-  const ipGroups = expandIpv6(ip);
-  const cidrGroups = expandIpv6(cidr);
-
-  if (ipGroups.length !== 8 || cidrGroups.length !== 8) return false;
-
-  let bitsRemaining = prefix;
-  for (let i = 0; i < 8 && bitsRemaining > 0; i++) {
-    const bits = Math.min(16, bitsRemaining);
-    const mask = bits === 16 ? 0xffff : (0xffff << (16 - bits)) & 0xffff;
-    if ((ipGroups[i] & mask) !== (cidrGroups[i] & mask)) return false;
     bitsRemaining -= bits;
   }
   return true;
@@ -252,13 +161,7 @@ export function isIpInList(ip: string, list: string[]): boolean {
   return list.some((entry) => {
     const cidr = parseCidr(entry);
     if (cidr) {
-      if (isValidIpv4(normalizedIp) && isValidIpv4(cidr.ip)) {
-        return isIpv4InCidr(normalizedIp, cidr.ip, cidr.prefix);
-      }
-      if (isValidIpv6(normalizedIp) && isValidIpv6(cidr.ip)) {
-        return isIpv6InCidr(normalizedIp, cidr.ip, cidr.prefix);
-      }
-      return false;
+      return isIpInCidr(normalizedIp, `${cidr.ip}/${String(cidr.prefix)}`);
     }
 
     return normalizeIp(entry) === normalizedIp;

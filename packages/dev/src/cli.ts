@@ -312,5 +312,3 @@ function printVersion(options?: CliInvocationOptions): void {
   console.log(ver.label);
   console.log(`runtime: ${runtimeInfo.runtime} v${runtimeInfo.version}`);
 }
-
-export { devCli as legacyDevCli };

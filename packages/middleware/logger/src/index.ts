@@ -41,8 +41,8 @@ import {
   type Context,
   type Middleware,
 } from '@nextrush/types';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 const REDACTED = '[REDACTED]';
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -113,7 +113,8 @@ function redactQuery(query: unknown): Record<string, unknown> {
     if (isSensitiveQueryKey(k)) {
       out[k] = REDACTED;
     } else if (Array.isArray(v)) {
-      out[k] = v.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
+      const items: unknown[] = v;
+      out[k] = items.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
     } else if (isSensitiveQueryValue(v)) {
       out[k] = REDACTED;
     } else {
@@ -276,8 +277,8 @@ function generateCorrelationId(): string {
     const bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     let hex = '';
-    for (let i = 0; i < bytes.length; i++) {
-      hex += bytes[i]!.toString(16).padStart(2, '0');
+    for (const byte of bytes) {
+      hex += byte.toString(16).padStart(2, '0');
     }
     return hex;
   }
@@ -326,7 +327,7 @@ function attachLazyLogger(
 
 function hasQueryParams(ctx: Context): boolean {
   const url = ctx.url;
-  if (typeof url === 'string' && url.indexOf('?') === -1 && !Object.hasOwn(ctx, 'query')) {
+  if (typeof url === 'string' && !url.includes('?') && !Object.hasOwn(ctx, 'query')) {
     return false;
   }
   return Object.keys(ctx.query).length > 0;
@@ -355,7 +356,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       try {
         if (skip(ctx)) return next();
       } catch (err) {
-        return Promise.reject(err);
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
       }
     }
 
@@ -442,7 +443,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
 
     try {
       const res = next();
-      if (res !== undefined && typeof (res as Promise<void>).then === 'function') {
+      if (typeof (res as { then?: unknown } | undefined)?.then === 'function') {
         return res.then(
           () => {
             emitCompletion(undefined);
@@ -457,7 +458,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return RESOLVED_PROMISE;
     } catch (err) {
       emitCompletion(err);
-      return Promise.reject(err);
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
   };
   Object.defineProperty(mw, MIDDLEWARE_META, {

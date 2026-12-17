@@ -2,7 +2,6 @@ export type {
     CorrelationIdOptions,
     IdGenerator,
     IdValidator,
-    Middleware,
     RequestIdContext,
     RequestIdOptions,
     TraceIdOptions

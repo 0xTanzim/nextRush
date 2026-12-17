@@ -22,7 +22,7 @@ export class DiskStorage implements StorageStrategy {
   constructor(options: DiskStorageOptions) {
     this.dest = resolve(options.dest);
     this.destPrefix = this.dest.endsWith(sep) ? this.dest : `${this.dest}${sep}`;
-    this.filenameFn = options.filename ?? DiskStorage.defaultFilename;
+    this.filenameFn = options.filename ?? ((info) => DiskStorage.defaultFilename(info));
   }
 
   private resolveTargetPath(info: FileInfo): string {

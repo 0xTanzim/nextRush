@@ -14,6 +14,7 @@ import {
 } from '@nextrush/runtime';
 import {
   AX_CAPTURE,
+  INGRESS_TIME_KEY,
   type AdapterContextFactory,
   type HandlerOptions,
   type ProxyTrust,
@@ -32,10 +33,6 @@ export interface ServeOptions {
     key: string;
     ca?: string;
   };
-  /** @deprecated Use `tls: { cert, key }` instead. */
-  cert?: string;
-  /** @deprecated Use `tls: { cert, key }` instead. */
-  key?: string;
   shutdownTimeout?: number;
   timeout?: number;
   logger?: Logger;
@@ -55,7 +52,7 @@ export interface ServerInstance {
   finished: Promise<void>;
 }
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 export function createHandler(
   app: Application,
@@ -128,17 +125,13 @@ export async function serve(
     onListen,
     onError,
     tls,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still functional during deprecation window
-    cert,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still functional during deprecation window
-    key,
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     timeout = DEFAULT_TIMEOUT_MS,
     gracefulShutdown,
   } = options;
 
-  const effectiveCert = tls?.cert ?? cert;
-  const effectiveKey = tls?.key ?? key;
+  const effectiveCert = tls?.cert;
+  const effectiveKey = tls?.key;
 
   const host = options.host ?? '0.0.0.0';
 

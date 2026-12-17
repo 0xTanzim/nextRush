@@ -44,7 +44,7 @@ export class BodyParserError extends Error {
 export const Errors = {
   entityTooLarge(received: number, limit: number): BodyParserError {
     return new BodyParserError(
-      `Request body too large (${received} bytes exceeds ${limit} byte limit)`,
+      `Request body too large (${String(received)} bytes exceeds ${String(limit)} byte limit)`,
       413,
       'ENTITY_TOO_LARGE'
     );
@@ -52,7 +52,7 @@ export const Errors = {
 
   entityTooLargeStreaming(limit: number): BodyParserError {
     return new BodyParserError(
-      `Request body too large (exceeds ${limit} byte limit)`,
+      `Request body too large (exceeds ${String(limit)} byte limit)`,
       413,
       'ENTITY_TOO_LARGE'
     );
@@ -81,7 +81,7 @@ export const Errors = {
 
   tooManyParameters(count: number, limit: number): BodyParserError {
     return new BodyParserError(
-      `Too many parameters (${count} exceeds ${limit} limit)`,
+      `Too many parameters (${String(count)} exceeds ${String(limit)} limit)`,
       413,
       'TOO_MANY_PARAMETERS'
     );
@@ -89,7 +89,7 @@ export const Errors = {
 
   depthExceeded(depth: number, maxDepth: number): BodyParserError {
     return new BodyParserError(
-      `Nesting depth exceeded (${depth} exceeds ${maxDepth} limit)`,
+      `Nesting depth exceeded (${String(depth)} exceeds ${String(maxDepth)} limit)`,
       400,
       'DEPTH_EXCEEDED'
     );
@@ -121,7 +121,7 @@ export const Errors = {
 
   jsonDepthExceeded(depth: number, maxDepth: number): BodyParserError {
     return new BodyParserError(
-      `JSON nesting depth exceeded (${depth} exceeds ${maxDepth} limit)`,
+      `JSON nesting depth exceeded (${String(depth)} exceeds ${String(maxDepth)} limit)`,
       400,
       'JSON_DEPTH_EXCEEDED'
     );

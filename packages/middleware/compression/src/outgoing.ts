@@ -19,7 +19,7 @@ export function outgoingResponseOf(ctx: Context): OutgoingResponseView | null {
   const record = ctx[OUTGOING_RESPONSE];
   if (record !== undefined) return recordView(record);
 
-  const raw = ctx.raw?.res as RawOutgoingResponse | undefined;
+  const raw = ctx.raw.res as RawOutgoingResponse | undefined;
   if (typeof raw?.getHeader !== 'function') return null;
   return rawView(raw);
 }
@@ -45,7 +45,7 @@ function rawView(raw: RawOutgoingResponse): OutgoingResponseView {
 
 function serializedBody(body: unknown): OutgoingBody | null {
   if (typeof body === 'function' || body === undefined || body === null) return null;
-  return body as OutgoingBody;
+  return body;
 }
 
 function firstValue(value: string | number | string[] | undefined): string | undefined {

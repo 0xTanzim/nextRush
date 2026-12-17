@@ -7,6 +7,7 @@ import {
   type Middleware,
   type RouteHandler,
 } from '@nextrush/types';
+import { ROUTE_PREFIX_KEY } from '@nextrush/types/symbols';
 
 import { CardinalityGuard } from './cardinality-guard';
 import { applyTelemetryIRPass } from './ir-pass';
@@ -289,7 +290,6 @@ const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
-const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
 
 interface StageToken {

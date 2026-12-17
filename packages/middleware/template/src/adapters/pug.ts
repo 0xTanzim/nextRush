@@ -30,7 +30,7 @@ async function loadPug(): Promise<PugModule> {
   if (pugModule) return pugModule;
 
   try {
-    // @ts-ignore - Pug is an optional peer dependency
+    // @ts-expect-error - Pug is an optional peer dependency
     pugModule = (await import('pug')) as unknown as PugModule;
     return pugModule;
   } catch {
@@ -44,8 +44,8 @@ async function loadPug(): Promise<PugModule> {
 export function createPugAdapter(config: PugConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   const templateCache = new Map<string, CompiledPugTemplate>();
   const globalLocals: Record<string, unknown> = { ...config.helpers };

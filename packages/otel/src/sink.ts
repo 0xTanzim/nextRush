@@ -7,6 +7,7 @@ import {
   type TelemetrySink,
   type TelemetrySnapshot,
 } from '@nextrush/telemetry';
+import { OTEL_SINK_FACTORY_KEY } from '@nextrush/types/symbols';
 import { otlpJsonCodec } from './codec/otlp-json';
 import { otlpProtobufCodec } from './codec/otlp-protobuf';
 import { OtelError } from './errors';
@@ -590,4 +591,4 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
   };
 }
 
-(globalThis as Record<symbol, unknown>)[Symbol.for('nr.otelSinkFactory')] ??= createOtelSink;
+(globalThis as Record<symbol, unknown>)[OTEL_SINK_FACTORY_KEY] ??= createOtelSink;

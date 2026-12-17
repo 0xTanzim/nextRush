@@ -30,6 +30,7 @@ import {
   INGRESS_TIME_KEY,
   OUTGOING_RESPONSE,
   RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
   RAW_SIGNAL_KEY,
   RESOLVED_PROMISE,
   SET_TRUSTED_HEADERS,
@@ -62,6 +63,7 @@ import {
   type TextStreamWriter,
   type WebStreamLike,
 } from '@nextrush/types';
+import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
@@ -73,8 +75,7 @@ const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
     (m) => (cachedNodeStreams = m as unknown as WebStreamRunners)
   ));
 
-const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
-export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
+export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
 
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;

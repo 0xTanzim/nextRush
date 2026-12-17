@@ -1,7 +1,7 @@
 import {
   ValidationError as CoreValidationError,
-  type ValidationIssue,
 } from '@nextrush/errors';
+import { formatStandardIssues } from '@nextrush/types/utils';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,
@@ -21,26 +21,6 @@ const EMPTY_VALIDATED_BAG: Readonly<ValidatedBag> = Object.freeze({
   headers: undefined,
 });
 
-function formatStandardPath(
-  path: StandardSchemaIssue['path'],
-): string {
-  if (!path || path.length === 0) return '';
-  return path
-    .map((segment) =>
-      typeof segment === 'object' && 'key' in segment
-        ? String(segment.key)
-        : String(segment),
-    )
-    .join('.');
-}
-
-function toValidationIssues(issues: readonly StandardSchemaIssue[]): ValidationIssue[] {
-  return issues.map((issue) => ({
-    path: formatStandardPath(issue.path),
-    message: issue.message,
-  }));
-}
-
 export type ValidationTarget = 'body' | 'query' | 'params' | 'headers';
 
 export class ValidationError extends CoreValidationError {
@@ -54,7 +34,7 @@ export class ValidationError extends CoreValidationError {
   ) {
     const first = issues[0]?.message ?? 'Invalid input';
     super(
-      toValidationIssues(issues),
+      formatStandardIssues(issues),
       `Validation failed for ${target}: ${first}`,
       status,
     );

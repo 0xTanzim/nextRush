@@ -1,5 +1,6 @@
 import type { Constructor } from '@nextrush/di';
 import { acceptQuery } from '@nextrush/router';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/types/symbols';
 import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
 import {
@@ -360,7 +361,7 @@ export function createParamDecorator<TData = unknown>(
     };
 }
 
-(globalThis as Record<PropertyKey, unknown>)[Symbol.for('@nextrush/class/createParamDecorator')] =
+(globalThis as Record<PropertyKey, unknown>)[CLASS_PARAM_DECORATOR_FACTORY_KEY] =
   createParamDecorator;
 
 export const Param = createBuiltinParamDecorator('param');

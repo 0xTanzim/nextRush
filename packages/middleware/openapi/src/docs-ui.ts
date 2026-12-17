@@ -1,16 +1,9 @@
 import type { Context } from '@nextrush/types';
+import { escapeHtml } from '@nextrush/types/utils';
 import type { OpenApiDocsUiPreset } from './types.js';
 
 const SWAGGER_CDN_BASE = 'https://unpkg.com/swagger-ui-dist@5.31.0';
 const SCALAR_CDN_SCRIPT = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.40.0/dist/browser/standalone.js';
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function safeJsonLiteral(value: string): string {
   return JSON.stringify(value)

@@ -27,6 +27,7 @@ export const SIZE_LIMIT_PATTERN = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
 
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+// oxlint-disable-next-line no-control-regex
 export const UNSAFE_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
 
 export const MAX_FILENAME_LENGTH = 255;

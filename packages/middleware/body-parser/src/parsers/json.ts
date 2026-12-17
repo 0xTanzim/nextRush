@@ -146,15 +146,12 @@ function hasForbiddenEscapedKey(value: unknown): boolean {
     const cur = stack.pop();
     if (typeof cur !== 'object' || cur === null) continue;
     if (Array.isArray(cur)) {
-      for (let i = 0; i < cur.length; i++) {
-        const item = cur[i];
+      for (const item of cur as unknown[]) {
         if (typeof item === 'object' && item !== null) stack.push(item);
       }
       continue;
     }
-    const keys = Object.keys(cur);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]!;
+    for (const k of Object.keys(cur)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
       const v = (cur as Record<string, unknown>)[k];
       if (typeof v === 'object' && v !== null) stack.push(v);
@@ -176,7 +173,7 @@ function parseAndCheckJson(
   const bs = str.indexOf('\\');
   const hasEscapeOrProto =
     bs !== -1 &&
-    str.indexOf('\\u', bs) !== -1 &&
+    str.includes('\\u', bs) &&
     (str.includes('__proto__') ||
       str.includes('constructor') ||
       str.includes('prototype') ||
@@ -284,7 +281,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     });
   };
 
-  const middleware = markSkipOnBodyless(((
+  const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -315,7 +312,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     }
 
     return deliver(ctx, next);
-  }) as unknown as Middleware);
+  });
 
   return { middleware, read, deliver };
 }

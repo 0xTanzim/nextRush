@@ -17,7 +17,15 @@ import {
   VARY_SLOT,
 } from './headers.js';
 
-const CTL_RE = /[\x00-\x08\x0a-\x1f\x7f]/;
+function hasCtlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x08 || (code >= 0x0a && code <= 0x1f) || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
@@ -117,7 +125,7 @@ export function cors(options: CorsOptions = {}): Middleware {
   const isReflectAllOrigin = allowedOrigin === true;
   const isStaticStringOrigin = typeof allowedOrigin === 'string' && !isWildcardOrigin;
   const staticBatchValues =
-    isStaticStringOrigin && !CTL_RE.test(allowedOrigin) && allowedOrigin.trim() === allowedOrigin
+    isStaticStringOrigin && !hasCtlChar(allowedOrigin) && allowedOrigin.trim() === allowedOrigin
       ? (['Origin', allowedOrigin] as const)
       : undefined;
   const canBatchSimpleOrigin = !credentials && !normalizedExposedHeaders;
@@ -251,7 +259,7 @@ export function cors(options: CorsOptions = {}): Middleware {
 
     if (!requestOrigin) {
       appendVary(ctx, 'Origin');
-      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+      return next ? next() : ctx.next();
     }
 
     if (isFunctionOrigin) {
@@ -276,14 +284,14 @@ export function cors(options: CorsOptions = {}): Middleware {
         if (batch !== undefined) {
           (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
           batch.call(ctx, BATCH_ORIGIN_NAMES, staticBatchValues, BATCH_ORIGIN_MASK);
-          return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+          return next ? next() : ctx.next();
         }
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOrigin)) {
         return RESOLVED_PROMISE;
       }
-      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+      return next ? next() : ctx.next();
     }
 
     if (isWildcardOrigin) {
@@ -301,14 +309,14 @@ export function cors(options: CorsOptions = {}): Middleware {
         if (batch !== undefined) {
           (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
           batch.call(ctx, BATCH_ORIGIN_NAMES, WILDCARD_BATCH_VALUES, BATCH_ORIGIN_MASK);
-          return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+          return next ? next() : ctx.next();
         }
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, '*')) {
         return RESOLVED_PROMISE;
       }
-      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+      return next ? next() : ctx.next();
     }
 
     appendVary(ctx, 'Origin');
@@ -317,7 +325,7 @@ export function cors(options: CorsOptions = {}): Middleware {
     if (requestOrigin !== 'null' && isCachedVerified(requestOrigin)) {
       if (
         isReflectAllOrigin ||
-        (allowedOriginSet !== undefined && allowedOriginSet.has(requestOrigin)) ||
+        allowedOriginSet?.has(requestOrigin) ||
         isRegExpOrigin
       ) {
         allowedOriginValue = requestOrigin;
@@ -327,7 +335,7 @@ export function cors(options: CorsOptions = {}): Middleware {
     } else {
       allowedOriginValue = isOriginAllowedSync(
         requestOrigin,
-        allowedOrigin as Exclude<typeof allowedOrigin, (...args: never[]) => unknown>,
+        allowedOrigin,
         blockNullOrigin,
         allowedOriginSet,
         isRegExpOrigin
@@ -341,7 +349,7 @@ export function cors(options: CorsOptions = {}): Middleware {
       return RESOLVED_PROMISE;
     }
 
-    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+    return next ? next() : ctx.next();
   };
 
   Object.defineProperty(middleware, SECURITY_AUDIT, {

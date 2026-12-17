@@ -257,7 +257,6 @@ This prevents top-level `await` execution issues and avoids cold start penalties
 | `createCloudflareHandler` | `<Env>(app: AppSource<Application>, options?: FetchHandlerOptions) => { fetch: CloudflareFetchHandler<Env> }` | `1.0.0` | Internal | Cloudflare Workers module export -- `(request, env, ctx)` signature; threads `env` onto `ctx.env` |
 | `createVercelHandler` | `(app: AppSource<Application>, options?: FetchHandlerOptions) => FetchHandler` | `1.0.0` | Internal | Vercel Edge Function handler (supports `(request, context)` and async app factory) |
 | `createNetlifyHandler` | `(app: AppSource<Application>, options?: FetchHandlerOptions) => FetchHandler` | `1.0.0` | Internal | Netlify Edge Function handler (delegates to `createFetchHandler`) |
-| `createHandler` | same as `createFetchHandler` | `1.0.0` | Internal | Alias of `createFetchHandler`, kept for naming consistency with other adapters |
 | `DEFAULT_EDGE_TIMEOUT_MS` | `24_000` | `1.0.0` | Internal | Default request timeout in ms when `options.timeout` is omitted |
 | `detectEdgeRuntime` | `() => EdgeRuntimeInfo` | `1.0.0` | Internal | Detects which edge platform is running -- see Runtime detection below |
 | `EdgeContext` | class | `1.0.0` | Internal | `Context` implementation for edge runtimes |
@@ -445,7 +444,7 @@ Yes -- `app.use()` alone is enough for simple handlers. Add
 [`@nextrush/router`](../../router) only when you need dynamic route matching.
 
 **Can I use it outside Cloudflare/Vercel/Netlify?**
-Yes -- `createFetchHandler` (and its alias `createHandler`) is a plain `(request, ctx?) =>
+Yes -- `createFetchHandler` is a plain `(request, ctx?) =>
 Response` function usable on any host that speaks the Fetch API, not only the three named
 platforms.
 

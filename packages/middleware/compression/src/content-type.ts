@@ -44,7 +44,9 @@ export function extractMimeType(
   }
 
   const [mimeType] = contentType.split(';');
-  return mimeType?.trim().toLowerCase() || null;
+  const trimmed = mimeType?.trim().toLowerCase();
+  if (!trimmed) return null;
+  return trimmed;
 }
 
 export function isCompressible(
@@ -90,11 +92,11 @@ function compileMimeList(patterns: readonly string[]): CompiledMimeList {
 
 function matchCompiled(mime: string, list: CompiledMimeList): boolean {
   if (list.exact.has(mime)) return true;
-  for (let i = 0; i < list.prefixes.length; i++) {
-    if (mime.startsWith(list.prefixes[i]!)) return true;
+  for (const prefix of list.prefixes) {
+    if (mime.startsWith(prefix)) return true;
   }
-  for (let i = 0; i < list.suffixes.length; i++) {
-    if (mime.endsWith(list.suffixes[i]!)) return true;
+  for (const suffix of list.suffixes) {
+    if (mime.endsWith(suffix)) return true;
   }
   return false;
 }

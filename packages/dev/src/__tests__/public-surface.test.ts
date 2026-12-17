@@ -9,7 +9,6 @@ describe('Public API surface (runtime exports)', () => {
 
     const expectedRuntime = [
       'cli',
-      'legacyDevCli',
       'build',
       'buildCli',
       'buildHelp',

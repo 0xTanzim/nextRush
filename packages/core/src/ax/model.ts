@@ -13,6 +13,7 @@ import {
   type ModelHashes,
   type SourceOrigin,
 } from '@nextrush/types';
+import { CLASS_CONTAINER_KEY, CLASS_INSPECTION_KEY } from '@nextrush/types/symbols';
 import type { Application, ApplicationMountRecord } from '../application';
 
 const FNV_OFFSET_BASIS = 0x811c9dc5;
@@ -303,9 +304,6 @@ function computeHashes(
   const modelHash = fnv1a32(`${apiHash}|${topologyHash}|${securityHash}`);
   return { apiHash, topologyHash, securityHash, modelHash };
 }
-
-const CLASS_INSPECTION_KEY = Symbol.for('nextrush.class.inspection');
-const CLASS_CONTAINER_KEY = Symbol.for('nextrush.class.container');
 
 interface DiProviderLike {
   readonly token?: string;

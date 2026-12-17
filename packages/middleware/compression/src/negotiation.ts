@@ -25,7 +25,7 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
 
     let quality = 1.0;
     for (const param of params) {
-      const match = param.trim().match(/^q\s*=\s*([\d.]+)$/i);
+      const match = /^q\s*=\s*([\d.]+)$/i.exec(param.trim());
       if (match?.[1]) {
         const parsed = parseFloat(match[1]);
         if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 1) {

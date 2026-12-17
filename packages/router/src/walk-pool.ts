@@ -96,6 +96,18 @@ function stepFrame(
   return true;
 }
 
+function isTrailingMismatch(
+  strictTrailing: boolean,
+  pathTrailing: boolean,
+  entry: HandlerEntry
+): boolean {
+  return (
+    strictTrailing &&
+    entry.isWildcard !== true &&
+    pathTrailing !== (entry.routePattern.length > 1 && entry.routePattern.endsWith('/'))
+  );
+}
+
 export function matchNodeIndexedPooled(
   root: TrieNode,
   path: string,
@@ -109,11 +121,7 @@ export function matchNodeIndexedPooled(
   segCount = -1,
   strictTrailing = false
 ): HandlerEntry | null {
-  const pathTrailing = path.length > 1 && path.charCodeAt(path.length - 1) === 0x2f;
-  const trailingMismatch = (entry: HandlerEntry): boolean =>
-    strictTrailing &&
-    entry.isWildcard !== true &&
-    pathTrailing !== (entry.routePattern.length > 1 && entry.routePattern.endsWith('/'));
+  const pathTrailing = strictTrailing && path.length > 1 && path.charCodeAt(path.length - 1) === 0x2f;
   const allowGrow = pool === undefined;
   const frames = pool !== undefined ? pool.frames : [makeFrame(root, startPos)];
   const first = frames[0];
@@ -121,21 +129,10 @@ export function matchNodeIndexedPooled(
   resetFrame(first, root, startPos);
 
   let collectBest = false;
-  const bestRec: {
-    entry: HandlerEntry | null;
-    key: PrecedenceKey | null;
-    names: string[];
-    values: string[];
-  } = { entry: null, key: null, names: [], values: [] };
-  const recordMatch = (entry: HandlerEntry): void => {
-    const key = precedenceOf(entry);
-    if (bestRec.entry === null || comparePrecedenceKeys(key, bestRec.key!) < 0) {
-      bestRec.entry = entry;
-      bestRec.key = key;
-      bestRec.names = bindNames.slice();
-      bestRec.values = bindValues.slice();
-    }
-  };
+  let bestEntry: HandlerEntry | null = null;
+  let bestKey: PrecedenceKey | null = null;
+  let bestNames: string[] | null = null;
+  let bestValues: string[] | null = null;
 
   let depth = 0;
   while (depth >= 0) {
@@ -161,9 +158,15 @@ export function matchNodeIndexedPooled(
         }
         if (seg === '') {
           const handler = getMethodEntry(node, method);
-          if (handler !== undefined && !trailingMismatch(handler)) {
+          if (handler !== undefined && !isTrailingMismatch(strictTrailing, pathTrailing, handler)) {
             if (!collectBest) return handler;
-            recordMatch(handler);
+            const key = precedenceOf(handler);
+            if (bestEntry === null || comparePrecedenceKeys(key, bestKey!) < 0) {
+              bestEntry = handler;
+              bestKey = key;
+              bestNames = bindNames.slice();
+              bestValues = bindValues.slice();
+            }
           }
           depth--;
           continue;
@@ -189,48 +192,62 @@ export function matchNodeIndexedPooled(
           frame.bound = false;
         }
         const constrained = node.constrainedParamChildren;
-        if (
-          constrained !== undefined &&
-          frame.constrainedIdx === 0 &&
-          constrained.length > 1 &&
-          !collectBest
-        ) {
-          const decodedForCheck = decodeParam(frame.seg, decode);
-          let passing = 0;
-          for (const childNode of constrained) {
-            if (
-              ((childNode.depthMask ?? -1) & remMask) !== 0 &&
-              (childNode.constraintValidator === undefined ||
-                childNode.constraintValidator(decodedForCheck))
-            ) {
-              passing++;
-            }
-          }
-          if (passing > 1) collectBest = true;
-        }
         if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
           const decoded = decodeParam(frame.seg, decode);
-          let stepped = false;
-          while (frame.constrainedIdx < constrained.length) {
-            const child = constrained[frame.constrainedIdx++]!;
-            if (((child.depthMask ?? -1) & remMask) === 0) continue;
-            if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
-              continue;
+          if (frame.constrainedIdx === 0 && constrained.length > 1 && !collectBest) {
+            let firstValidIdx = -1;
+            for (let i = 0; i < constrained.length; i++) {
+              const childNode = constrained[i]!;
+              if (
+                ((childNode.depthMask ?? -1) & remMask) !== 0 &&
+                (childNode.constraintValidator === undefined ||
+                  childNode.constraintValidator(decoded))
+              ) {
+                if (firstValidIdx === -1) {
+                  firstValidIdx = i;
+                } else {
+                  collectBest = true;
+                  break;
+                }
+              }
             }
-            const paramName = child.paramName;
-            if (paramName === undefined) continue;
-            bindNames.push(paramName);
-            bindValues.push(decoded);
-            if (stepFrame(frames, depth + 1, child, frame.next, allowGrow)) {
-              frame.bound = true;
-              depth++;
-              stepped = true;
-              break;
+            if (firstValidIdx === -1) {
+              frame.constrainedIdx = constrained.length;
+            } else {
+              frame.constrainedIdx = firstValidIdx + 1;
+              const child = constrained[firstValidIdx]!;
+              const paramName = child.paramName;
+              if (paramName !== undefined && stepFrame(frames, depth + 1, child, frame.next, allowGrow)) {
+                bindNames.push(paramName);
+                bindValues.push(decoded);
+                frame.bound = true;
+                depth++;
+                continue;
+              }
             }
-            bindNames.pop();
-            bindValues.pop();
+          } else {
+            let stepped = false;
+            while (frame.constrainedIdx < constrained.length) {
+              const child = constrained[frame.constrainedIdx++]!;
+              if (((child.depthMask ?? -1) & remMask) === 0) continue;
+              if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
+                continue;
+              }
+              const paramName = child.paramName;
+              if (paramName === undefined) continue;
+              bindNames.push(paramName);
+              bindValues.push(decoded);
+              if (stepFrame(frames, depth + 1, child, frame.next, allowGrow)) {
+                frame.bound = true;
+                depth++;
+                stepped = true;
+                break;
+              }
+              bindNames.pop();
+              bindValues.pop();
+            }
+            if (stepped) continue;
           }
-          if (stepped) continue;
         }
         frame.stage = 2;
       }
@@ -274,7 +291,13 @@ export function matchNodeIndexedPooled(
       const handler = getMethodEntry(wc, method);
       if (handler !== undefined) {
         if (!collectBest) return handler;
-        recordMatch(handler);
+        const key = precedenceOf(handler);
+        if (bestEntry === null || comparePrecedenceKeys(key, bestKey!) < 0) {
+          bestEntry = handler;
+          bestKey = key;
+          bestNames = bindNames.slice();
+          bestValues = bindValues.slice();
+        }
       }
       bindNames.pop();
       bindValues.pop();
@@ -282,12 +305,12 @@ export function matchNodeIndexedPooled(
     depth--;
   }
 
-  if (bestRec.entry !== null) {
+  if (bestEntry !== null && bestNames !== null && bestValues !== null) {
     bindNames.length = 0;
     bindValues.length = 0;
-    for (const name of bestRec.names) bindNames.push(name);
-    for (const value of bestRec.values) bindValues.push(value);
-    return bestRec.entry;
+    for (const name of bestNames) bindNames.push(name);
+    for (const value of bestValues) bindValues.push(value);
+    return bestEntry;
   }
   return null;
 }

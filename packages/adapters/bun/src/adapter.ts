@@ -16,6 +16,7 @@ import {
 } from '@nextrush/runtime';
 import {
   AX_CAPTURE,
+  INGRESS_TIME_KEY,
   type AdapterContextFactory,
   type CompiledApp,
   type HandlerOptions,
@@ -62,7 +63,7 @@ export type BunFetchHandler = (
   server?: ReturnType<typeof Bun.serve>
 ) => Response | Promise<Response>;
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;

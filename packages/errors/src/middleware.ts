@@ -136,9 +136,9 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   const handler: Middleware = (ctx: Context, next: Next): Promise<void> => {
     try {
       const res = next();
-      if (res === RESOLVED_PROMISE || res === undefined) return RESOLVED_PROMISE;
+      if (res === RESOLVED_PROMISE || (res as unknown) === undefined) return RESOLVED_PROMISE;
       if (typeof (res as PromiseLike<void>).then === 'function') {
-        return (res as Promise<void>).then(undefined, (error: unknown) => {
+        return (res).then(undefined, (error: unknown) => {
           handleCaught(ctx, error);
         });
       }
@@ -191,12 +191,12 @@ function sendNotFound(ctx: Context, message: string): void {
 export function notFoundHandler(message = 'Not Found'): Middleware {
   const mw: Middleware = (ctx: Context, next: Next): Promise<void> => {
     const res = next();
-    if (res === RESOLVED_PROMISE || res === undefined) {
+    if (res === RESOLVED_PROMISE || (res as unknown) === undefined) {
       sendNotFound(ctx, message);
       return RESOLVED_PROMISE;
     }
     if (typeof (res as PromiseLike<void>).then === 'function') {
-      return (res as Promise<void>).then(() => {
+      return (res).then(() => {
         sendNotFound(ctx, message);
       });
     }

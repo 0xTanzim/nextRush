@@ -41,7 +41,7 @@ export const ERROR_CODES: Readonly<Record<number, string>> = Object.freeze({
 });
 
 export function codeForStatus(status: number): string {
-  return ERROR_CODES[status] ?? `HTTP_${status}`;
+  return ERROR_CODES[status] ?? `HTTP_${String(status)}`;
 }
 
 export const GENERIC_ERROR_CODE = 'INTERNAL_ERROR';

@@ -49,30 +49,13 @@ describe('deno adapter — tls option precedence (RFC-028 D5)', () => {
     expect(options.key).toBe('KEY_A');
   });
 
-  it('still passes the deprecated flat cert/key through to Deno.serve()', async () => {
-    const app = createApp();
-    app.use(async (ctx) => ctx.json({ ok: true }));
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    await serve(app, { port: 0, cert: 'CERT_B', key: 'KEY_B' });
-
-    expect(stub?.calls).toHaveLength(1);
-    const options = stub?.calls[0] as { cert?: string; key?: string };
-    expect(options.cert).toBe('CERT_B');
-    expect(options.key).toBe('KEY_B');
-  });
-
-  it('the canonical tls field takes precedence over deprecated flat fields when both are given', async () => {
+  it('ignores removed flat cert/key fields and requires canonical tls object', async () => {
     const app = createApp();
     app.use(async (ctx) => ctx.json({ ok: true }));
 
     await serve(app, {
       port: 0,
       tls: { cert: 'CERT_CANONICAL', key: 'KEY_CANONICAL' },
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      cert: 'CERT_DEPRECATED',
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      key: 'KEY_DEPRECATED',
     });
 
     const options = stub?.calls[0] as { cert?: string; key?: string };

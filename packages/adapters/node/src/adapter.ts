@@ -16,6 +16,7 @@ import {
 import {
   AX_CAPTURE,
   DISPATCH_SETTLED_SYNC,
+  INGRESS_TIME_KEY,
   RESOLVED_PROMISE,
   type AdapterContextFactory,
   type DispatchMarkerCarrier,
@@ -256,7 +257,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
   };
 }
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 function monotonicNowMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'

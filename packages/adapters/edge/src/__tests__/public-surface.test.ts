@@ -21,7 +21,6 @@ describe('Public API surface (runtime exports)', () => {
     const expectedRuntime = [
       'createCloudflareHandler',
       'createFetchHandler',
-      'createHandler',
       'createNetlifyHandler',
       'createVercelHandler',
       'DEFAULT_EDGE_TIMEOUT_MS',

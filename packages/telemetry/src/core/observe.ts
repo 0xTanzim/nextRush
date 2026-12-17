@@ -6,6 +6,16 @@ import type {
   TelemetryObserver,
 } from '@nextrush/types';
 import { isThenable } from '@nextrush/types';
+import {
+  OBSERVE_ASYNC_FACTORY_KEY,
+  OBSERVE_HANDLE_KEY,
+  OBSERVE_MODULE_HANDLE_KEY,
+  OBSERVE_RUN_SYNC_SPAN_KEY,
+  OBSERVE_SAMPLED_CHECK_KEY,
+  OBSERVE_TRACE_SERVICES_KEY,
+  OBSERVE_TRACER_CLASS_KEY,
+  OTEL_SINK_FACTORY_KEY,
+} from '@nextrush/types/symbols';
 
 import { assertEndpointAuth, createTracedFetch } from './endpoints';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
@@ -241,14 +251,6 @@ export const DEFAULT_IGNORE_ROUTES: readonly IgnoreRule[] = Object.freeze([
   '/readyz',
   '/favicon.ico',
 ]);
-
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
-const OBSERVE_TRACER_CLASS_KEY = Symbol.for('nr.observeTracerClass');
-const OBSERVE_TRACE_SERVICES_KEY = Symbol.for('nr.observeTraceServices');
-const OBSERVE_SAMPLED_CHECK_KEY = Symbol.for('nr.observeIsSampled');
-const OBSERVE_RUN_SYNC_SPAN_KEY = Symbol.for('nr.observeRunSyncSpan');
-const OBSERVE_MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
-const OBSERVE_ASYNC_FACTORY_KEY = Symbol.for('nr.observeAsyncFactory');
 
 function readEnv(key: string): string | undefined {
   const g = globalThis as unknown as {
@@ -801,7 +803,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     const otelPkgName = '@nextrush/otel';
     const preloadedFactory = (
       globalThis as unknown as Partial<Record<symbol, OtelModShape['createOtelSink']>>
-    )[Symbol.for('nr.otelSinkFactory')];
+    )[OTEL_SINK_FACTORY_KEY];
     const otelSource: Promise<OtelModShape> =
       typeof preloadedFactory === 'function'
         ? Promise.resolve({ createOtelSink: preloadedFactory })

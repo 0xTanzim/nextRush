@@ -6,7 +6,7 @@ export { DenoContext, createDenoContext } from './context';
 
 export { EmptyBodySource, createEmptyBodySource } from '@nextrush/runtime';
 
-export { BodyConsumedError, BodyTooLargeError, isDeno, isDeno as isDenoRuntime, ServerStartError } from '@nextrush/runtime';
+export { BodyConsumedError, BodyTooLargeError, isDeno, ServerStartError } from '@nextrush/runtime';
 
 export type { Application } from '@nextrush/core';
 export type { BodySource, Context, HttpMethod, Middleware, Runtime } from '@nextrush/types';

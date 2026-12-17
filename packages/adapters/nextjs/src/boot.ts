@@ -1,27 +1,8 @@
-import type { Application } from '@nextrush/core';
+import { memoizeAppSource } from '@nextrush/runtime';
 import type { AppSource } from '@nextrush/types';
 
 export type { AppSource };
-
-function isFactory(source: AppSource<Application>): source is () => Application | Promise<Application> {
-  return typeof source === 'function';
-}
-
-export function memoizeAppSource(source: AppSource<Application>): () => Promise<Application> {
-  if (!isFactory(source)) {
-    const app = source;
-    return () => Promise.resolve(app);
-  }
-
-  let cached: Promise<Application> | undefined;
-  return (): Promise<Application> => {
-    cached ??= Promise.resolve(source()).catch((err: unknown) => {
-      cached = undefined;
-      throw err;
-    });
-    return cached;
-  };
-}
+export { memoizeAppSource };
 
 export type AfterFn = (task: () => void | Promise<void>) => void;
 

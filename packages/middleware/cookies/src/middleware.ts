@@ -13,7 +13,7 @@ import { parseCookies } from './parser.js';
 import { createDeleteCookie, serializeCookie } from './serializer.js';
 import { resolveSecureOption } from './secure-resolution.js';
 import { sanitizeCookieValue } from './validation.js';
-import { warnCookieDecodeFailedOnce } from './deprecation.js';
+import { warnCookieDecodeFailedOnce } from './decode-warning.js';
 
 export { secureOptions, sessionOptions } from './option-presets.js';
 export { signedCookies } from './signed-middleware.js';

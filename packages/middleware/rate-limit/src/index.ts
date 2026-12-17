@@ -1,4 +1,4 @@
-import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
 import { getAlgorithm } from './algorithms';
 import {
   CIDR_MAX_IPV4,
@@ -86,7 +86,6 @@ export {
 } from './constants';
 export { createMemoryStore, MemoryStore, type MemoryStoreOptions } from './stores';
 export {
-  LEGACY_HEADERS as LEGACY_RATE_LIMIT_HEADERS,
   setRateLimitHeaders,
   STANDARD_HEADERS as STANDARD_RATE_LIMIT_HEADERS,
 } from './utils/headers';
@@ -107,8 +106,8 @@ export {
   validateTieredOptions,
 } from './validation';
 
-type CompiledCidr4 = { network: number; mask: number };
-type CompiledCidr6 = { groups: number[]; prefix: number };
+interface CompiledCidr4 { network: number; mask: number }
+interface CompiledCidr6 { groups: number[]; prefix: number }
 interface CompiledIpList {
   exact: Set<string>;
   cidr4: CompiledCidr4[];
@@ -140,14 +139,12 @@ function isNormalizedIpInCompiledList(normalized: string, list: CompiledIpList):
   if (list.exact.has(normalized)) return true;
   if (list.cidr4.length > 0 && isValidIpv4(normalized)) {
     const ipInt = ipv4ToInt(normalized);
-    for (let i = 0; i < list.cidr4.length; i++) {
-      const c = list.cidr4[i]!;
+    for (const c of list.cidr4) {
       if (isIpv4IntInCidr(ipInt, c.network, c.mask)) return true;
     }
   }
   if (list.cidr6.length > 0 && isValidIpv6(normalized)) {
-    for (let i = 0; i < list.cidr6.length; i++) {
-      const c = list.cidr6[i]!;
+    for (const c of list.cidr6) {
       if (isIpv6InCompiledCidr(normalized, c.groups, c.prefix)) return true;
     }
   }
@@ -329,7 +326,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       return Promise.resolve(handler(ctx, info));
     }
 
-    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+    return next ? next() : ctx.next();
   }
 
   async function continueAsync(ctx: Context, next?: Next): Promise<void> {
@@ -361,7 +358,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
     const meta = resolveIpMeta(ctx.ip || '127.0.0.1');
     if (meta.whitelisted) {
-      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+      return next ? next() : ctx.next();
     }
 
     const info = syncConsume(
@@ -381,7 +378,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     if (algorithm.name === 'fixed-window') {
       const now = Date.now();
       const windowStart = Math.floor(now / windowMs) * windowMs;
-      await store.reset(`${targetKey}:${windowStart}`);
+      await store.reset(`${targetKey}:${String(windowStart)}`);
     }
     await store.reset(targetKey);
     currInfoCache.delete(targetKey);
@@ -441,7 +438,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const { tiers, tierResolver, defaultTier, ...baseOptions } = options;
 
   const tierNames = Object.keys(tiers);
-  const firstTier = tierNames[0] as string;
+  const firstTier = tierNames[0]!;
   const fallbackTier: string = defaultTier ?? firstTier;
 
   const tierStores = new Map<string, RateLimitStore>();

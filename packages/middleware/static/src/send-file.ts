@@ -113,7 +113,7 @@ export async function sendFile(
     const stream = handle.createReadStream();
     await streamToResponse(ctx, stream, options.streamTimeout);
   } finally {
-    await handle.close().catch(() => {});
+    await handle.close().catch(() => undefined);
   }
 }
 

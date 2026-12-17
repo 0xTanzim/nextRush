@@ -6,7 +6,6 @@ describe('Public API surface (@nextrush/di)', () => {
   it('keeps the core DI surface and @nextrush/di/ax subpath exports intact', () => {
     expect(Object.keys(diApi)).toEqual(
       expect.arrayContaining([
-        'container',
         'createContainer',
         'Service',
         'Repository',

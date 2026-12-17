@@ -1,4 +1,5 @@
 import type { TelemetryObserver } from '@nextrush/types';
+import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 import { StreamAbortedError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
@@ -13,7 +14,7 @@ const PREFER_ENCODE_SLAB = typeof (globalThis as { Bun?: unknown }).Bun === 'und
 const SLAB_BYTES = 4096;
 const SLAB_MAX_TEXT_BYTES = 2048;
 
-export const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+export { STREAM_SINK_KEY };
 
 export interface StreamTelemetryBridge {
   readonly observer: TelemetryObserver;

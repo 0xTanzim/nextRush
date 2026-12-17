@@ -1,4 +1,4 @@
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
 
 export class HelmetError extends Error {
   readonly code: string;

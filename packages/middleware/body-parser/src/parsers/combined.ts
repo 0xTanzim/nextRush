@@ -39,10 +39,11 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     lazy = false,
   } = options;
 
-  if (onUnsupportedContentType !== 'ignore' && onUnsupportedContentType !== 'reject') {
+  const mode: unknown = onUnsupportedContentType;
+  if (mode !== 'ignore' && mode !== 'reject') {
     // ax-allow: web-spec
     throw new TypeError(
-      `bodyParser(): invalid onUnsupportedContentType "${String(onUnsupportedContentType)}". Expected 'ignore' or 'reject'.`
+      `bodyParser(): invalid onUnsupportedContentType "${String(mode)}". Expected 'ignore' or 'reject'.`
     );
   }
   const defaultLimitBytes = limit !== undefined ? parseLimit(limit, 0) : undefined;
@@ -71,7 +72,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
   const textParser: TextParserParts | null = hasTextOptions
     ? createTextParser(
         withDefaultLimit(
-          textOptions as Exclude<typeof textOptions, false | undefined>,
+          textOptions,
           defaultLimitBytes
         )
       )
@@ -79,7 +80,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
   const rawParser: RawParserParts | null = hasRawOptions
     ? createRawParser(
         withDefaultLimit(
-          rawOptions as Exclude<typeof rawOptions, false | undefined>,
+          rawOptions,
           defaultLimitBytes
         )
       )
@@ -94,18 +95,18 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       : [];
   const textTypes = hasTextOptions
     ? normalizeTypes(
-        (textOptions as Exclude<typeof textOptions, false | undefined>).type,
+        (textOptions).type,
         DEFAULT_CONTENT_TYPES.TEXT
       )
     : [];
   const rawTypes = hasRawOptions
     ? normalizeTypes(
-        (rawOptions as Exclude<typeof rawOptions, false | undefined>).type,
+        (rawOptions).type,
         DEFAULT_CONTENT_TYPES.RAW
       )
     : [];
 
-  const mw = markSkipOnBodyless(((
+  const mw = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -165,7 +166,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return rawParser.deliver(ctx, next);
     }
 
-    if (contentType && contentType.startsWith('multipart/')) {
+    if (contentType.startsWith('multipart/')) {
       return Promise.reject(
         Errors.unsupportedContentType(
           'multipart/form-data',
@@ -179,7 +180,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     }
 
     return next ? next() : RESOLVED_PROMISE;
-  }) as unknown as Middleware);
+  });
   Object.defineProperty(mw, MIDDLEWARE_META, {
     value: { name: 'bodyParser', category: 'parsing' },
     enumerable: false,

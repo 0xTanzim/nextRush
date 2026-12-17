@@ -1,40 +1,17 @@
 import type { ValidationIssue } from '@nextrush/errors';
 import type { StandardSchemaIssue } from '@nextrush/types';
+import { formatStandardIssuePath, formatStandardIssues } from '@nextrush/types/utils';
 
 export function joinPath(
   prefix: string,
   path: StandardSchemaIssue['path']
 ): string {
-  if (!path || path.length === 0) return prefix;
-
-  if (path.length === 1) {
-    const seg = path[0]!;
-    const key = typeof seg === 'object' ? seg.key : seg;
-    return typeof key === 'number' ? `${prefix}[${String(key)}]` : `${prefix}.${String(key)}`;
-  }
-
-  let out = prefix;
-  for (const segment of path) {
-    const key = typeof segment === 'object' ? segment.key : segment;
-    const rendered = String(key);
-
-    out += typeof key === 'number' ? `[${rendered}]` : `.${rendered}`;
-  }
-  return out;
+  return formatStandardIssuePath(path, prefix);
 }
 
 export function mapIssues(
   issues: readonly StandardSchemaIssue[],
   prefix: string
 ): ValidationIssue[] {
-  const len = issues.length;
-  const mapped = new Array<ValidationIssue>(len);
-  for (let i = 0; i < len; i++) {
-    const issue = issues[i]!;
-    mapped[i] = {
-      path: joinPath(prefix, issue.path),
-      message: issue.message,
-    };
-  }
-  return mapped;
+  return formatStandardIssues(issues, prefix);
 }

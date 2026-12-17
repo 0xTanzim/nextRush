@@ -91,7 +91,7 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     });
   };
 
-  const middleware = markSkipOnBodyless(((
+  const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -115,7 +115,7 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     }
 
     return deliver(ctx, next);
-  }) as unknown as Middleware);
+  });
 
   return { middleware, read, deliver };
 }

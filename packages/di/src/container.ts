@@ -358,5 +358,3 @@ export function registerClass<T>(
 ): Container {
   return target.register(ctor, { useClass: ctor }, options);
 }
-
-export const container: Container = createContainer();

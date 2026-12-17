@@ -14,6 +14,7 @@ import {
   type StageIR,
   type TelemetryEnvelopeHooks,
 } from '@nextrush/types';
+import { CLASS_OBSERVE_PASS_KEY } from '@nextrush/types/symbols';
 import { PASS_REGISTRY, runIrPasses } from './pass-manager';
 import { verifyIR } from './verify-ir';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
@@ -48,7 +49,6 @@ export interface CompilableApplication extends ApplicationPipelineState {
 }
 
 const EMPTY_STAGE_LIST: readonly StageIR[] = [];
-const CLASS_OBSERVE_PASS_KEY = Symbol.for('nr.classObservePasses');
 
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;

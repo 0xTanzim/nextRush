@@ -35,7 +35,7 @@ async function loadNunjucks(): Promise<NunjucksModule> {
   if (nunjucksModule) return nunjucksModule;
 
   try {
-    // @ts-ignore - Nunjucks is an optional peer dependency
+    // @ts-expect-error - Nunjucks is an optional peer dependency
     nunjucksModule = (await import('nunjucks')) as unknown as NunjucksModule;
     return nunjucksModule;
   } catch {
@@ -49,8 +49,8 @@ async function loadNunjucks(): Promise<NunjucksModule> {
 export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   let env: NunjucksEnvironment | null = null;
   const customFilters: Record<string, (...args: unknown[]) => unknown> = {

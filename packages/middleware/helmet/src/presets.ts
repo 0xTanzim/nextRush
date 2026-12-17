@@ -134,7 +134,8 @@ export function apiHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
 }
 
 export function devHelmet(): Middleware {
-  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  if (proc?.env.NODE_ENV === 'production') {
     console.warn(
       '[@nextrush/helmet] WARNING: devHelmet() is being used in production. ' +
         'This provides relaxed security and is NOT recommended.'

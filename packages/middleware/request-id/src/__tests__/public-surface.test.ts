@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as requestIdApi from '../index';
 import { CORRELATION_HEADER, CORRELATION_STATE_KEY, DEFAULT_HEADER, DEFAULT_MAX_LENGTH, DEFAULT_STATE_KEY, TRACE_HEADER, TRACE_STATE_KEY, defaultGenerator } from '../index';
-import type { CorrelationIdOptions, IdGenerator, IdValidator, Middleware, RequestIdContext, RequestIdOptions, TraceIdOptions } from '../index';
+import type { CorrelationIdOptions, IdGenerator, IdValidator, RequestIdContext, RequestIdOptions, TraceIdOptions } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -42,7 +42,7 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [CorrelationIdOptions, IdGenerator, IdValidator, Middleware, RequestIdContext, RequestIdOptions, TraceIdOptions];
+    type Surface = [CorrelationIdOptions, IdGenerator, IdValidator, RequestIdContext, RequestIdOptions, TraceIdOptions];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

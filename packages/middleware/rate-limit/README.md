@@ -109,7 +109,7 @@ listen(app, 8080);
 - **Fixed window** -- simplest and lowest-overhead; explicitly documented (in the algorithm's own source comments) to allow up to 2x the limit across a window boundary -- choose sliding window if that matters for your use case
 
 **Client identification**
-- Default key generator uses the client IP, with optional `trustProxy` support for `CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`, `X-Client-IP`, `True-Client-IP`, `X-Cluster-Client-IP`, `Forwarded-For`, and RFC 7239 `Forwarded` (checked in that order -- the full list is `PROXY_HEADERS` in `constants.ts`)
+- Default key generator uses `ctx.ip` (resolved by the app-level `proxy` trust policy in `createApp({ proxy })`)
 - IPv4 and IPv6 normalization, including IPv4-mapped IPv6 addresses and zone-ID stripping
 - Fully custom `keyGenerator` support (e.g. API key instead of IP)
 
@@ -233,12 +233,11 @@ Every default below is read directly from `src/index.ts`'s `DEFAULT_OPTIONS` and
 | `max` | `number` | No | `100` | Yes | Must be a positive integer, or `rateLimit()` throws at construction. |
 | `window` | `string \| number` | No | `'1m'` (60000ms) | No | Accepts `'1s'`, `'30s'`, `'1m'`, `'5m'`, `'15m'`, `'1h'`, `'1d'`, or a raw millisecond number. |
 | `burstLimit` | `number` | No | equals `max` (no extra burst) | No | Token-bucket only; ignored by the other two algorithms. |
-| `keyGenerator` | `(ctx: Context) => string \| Promise<string>` | No | client IP (with `trustProxy` support) prefixed by `rl:` | Yes | The identity a limit is tracked against. |
+| `keyGenerator` | `(ctx: Context) => string \| Promise<string>` | No | `ctx.ip` prefixed by `rl:` | Yes | The identity a limit is tracked against. |
 | `skip` | `(ctx: Context) => boolean \| Promise<boolean>` | No | `undefined` (nothing skipped) | No | Runs before any IP/key resolution. |
 | `store` | `RateLimitStore` | No | a per-middleware `MemoryStore` instance | Yes | Single-process only unless you supply a distributed implementation. |
 | `handler` | `(ctx, info) => void \| Promise<void>` | No | sends `429` with `{ error: message, retryAfter }` | No | Called only when a request is rejected. |
 | `onRateLimited` | `(ctx, info) => void \| Promise<void>` | No | `undefined` | No | Fires before `handler`, for logging/metrics -- does not affect the response. |
-| `trustProxy` | `boolean` | No | `false` | Yes | When `true`, every header in `PROXY_HEADERS` is trusted -- only enable behind a trusted reverse proxy. |
 | `standardHeaders` | `boolean` | No | `true` | No | IETF-draft `RateLimit-*` headers. `RateLimit-Reset` carries **seconds until reset** (a delta), per the IETF draft. |
 | `legacyHeaders` | `boolean` | No | `true` | No | `X-RateLimit-*` headers. `X-RateLimit-Reset` carries a **Unix timestamp in seconds** (an absolute time) -- not the same value or unit as `RateLimit-Reset`. |
 | `includeRetryAfter` | `boolean` | No | `true` | No | Adds `Retry-After` on a rejected (429) response only. |

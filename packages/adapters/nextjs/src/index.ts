@@ -1,5 +1,6 @@
 import type { Application, Context } from '@nextrush/core';
 import { createFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
+import { parseTargetInto, TARGET_SLOT } from '@nextrush/runtime';
 import { type AppSource, memoizeAppSource, resolveAfter } from './boot';
 import { explainMountMismatch, resolveMountSplit } from './diagnose';
 
@@ -57,13 +58,8 @@ export function handle(app: AppSource<Application>, options: NextHandlerOptions 
 }
 
 function extractPathname(rawUrl: string): string {
-  const scheme = rawUrl.indexOf('://');
-  const start = scheme === -1 ? 0 : rawUrl.indexOf('/', scheme + 3);
-  if (start === -1) return '/';
-  const q = rawUrl.indexOf('?', start);
-  const h = rawUrl.indexOf('#', start);
-  const end = q === -1 ? h : h === -1 ? q : Math.min(q, h);
-  return end === -1 ? rawUrl.slice(start) : rawUrl.slice(start, end);
+  parseTargetInto(rawUrl);
+  return TARGET_SLOT.path;
 }
 
 function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptions): NextRouteHandlerSet {

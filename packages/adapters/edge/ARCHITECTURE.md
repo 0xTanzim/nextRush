@@ -133,7 +133,7 @@ finalization happen, so the three platform wrappers cannot independently drift.
 src/
 ├── index.ts          # Public API exports (barrel only, re-exports detectEdgeRuntime from @nextrush/runtime)
 ├── adapter.ts         # createFetchHandler / createCloudflareHandler / createVercelHandler /
-│                      # createNetlifyHandler / createHandler + the shared request runner
+│                      # createNetlifyHandler + the shared request runner
 └── context.ts         # EdgeContext (extends WebContextBase) + createEdgeContext
 ```
 
@@ -271,7 +271,7 @@ forwarded-IP header by default — the caller must explicitly pass `trustProxy: 
 - `FetchHandlerOptions.onError` — override the default JSON 500 error response.
 - `FetchHandlerOptions.timeout` — override the default 24s framework timeout, including
   disabling it (`0`).
-- The generic `createFetchHandler`/`createHandler` — usable directly on any Fetch-API host not
+- The generic `createFetchHandler` — usable directly on any Fetch-API host not
   named Cloudflare, Vercel, or Netlify.
 
 **Forbidden (sealed):**

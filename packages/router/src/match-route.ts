@@ -6,10 +6,10 @@ import type {
   Middleware,
   RouteMatch,
 } from '@nextrush/types';
-import { EMPTY_PARAMS } from './constants';
+import { createParam1, EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';
 import { hasDotSegment } from './canonicalize';
-import { collapseAndStrip, isProvablyLowerAscii, mayHaveDotSegment } from './matching';
+import { collapseAndStrip, decodeParam, isProvablyLowerAscii, mayHaveDotSegment } from './matching';
 import {
   buildDodTable,
   buildParams,
@@ -40,6 +40,41 @@ function toRouteMatch(
     routeId: entry.routeId,
     routePattern: entry.routePattern,
   };
+}
+
+function resolveFromPoolInto(
+  root: TrieNode,
+  walkPath: string,
+  method: HttpMethod,
+  decode: boolean,
+  foldSegments: boolean,
+  walkPool: WalkPool | undefined,
+  ctx: Context,
+  segCount = -1,
+  strict = false
+): HandlerEntry | null {
+  const bindNames = walkPool ? walkPool.bindNames : [];
+  const bindValues = walkPool ? walkPool.bindValues : [];
+  if (walkPool) {
+    bindNames.length = 0;
+    bindValues.length = 0;
+  }
+  const entry = matchNodeIndexedPooled(
+    root,
+    walkPath,
+    1,
+    bindNames,
+    bindValues,
+    method,
+    decode,
+    foldSegments,
+    walkPool,
+    segCount,
+    strict
+  );
+  if (entry === null) return null;
+  ctx.params = buildParams(bindNames, undefined, bindValues);
+  return entry;
 }
 
 function resolveFromPool(
@@ -198,9 +233,23 @@ export function probeDodDispatch(
   flags: number,
   ctx: Context
 ): HandlerEntry | undefined {
-  if (segCount < 0) return DOD_FALLBACK;
   const dod = (state.dodTable ??= buildDodTable(state.root));
   const mId = methodToId(method);
+  const decodeVals = state.decode && (flags & 2) !== 0;
+  const prefixWildcardMap = mId >= 0 ? dod[4]?.[mId] : undefined;
+  if (prefixWildcardMap !== undefined && lookupPath.length > 1) {
+    const slash = lookupPath.indexOf('/', 1);
+    if (slash !== -1) {
+      const firstSeg = lookupPath.slice(1, slash);
+      const wcEntry = prefixWildcardMap.get(firstSeg);
+      if (wcEntry !== undefined) {
+        const rest = valuePath.slice(slash + 1);
+        ctx.params = createParam1('*', decodeVals ? decodeParam(rest, true) : rest);
+        return wcEntry;
+      }
+    }
+  }
+  if (segCount < 0) return DOD_FALLBACK;
   const bucket = mId >= 0 ? dod[3][mId]?.[segCount] : undefined;
   if (bucket === undefined) return dod[0] ? DOD_FALLBACK : undefined;
   const hit = probeDodBucket(
@@ -209,7 +258,7 @@ export function probeDodDispatch(
     segCount,
     lookupPath,
     valuePath,
-    state.decode && (flags & 2) !== 0,
+    decodeVals,
     ctx
   );
   if (
@@ -247,19 +296,17 @@ export function matchDynamicEntry(
   const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
   if (hit === undefined) return null;
   if (hit !== DOD_FALLBACK) return hit;
-  const resolved = resolveFromPool(
+  return resolveFromPoolInto(
     state.root,
     valuePath,
     method,
     state.decode && (flags & 2) !== 0,
     (flags & 1) !== 0,
     state.walkPool,
+    ctx,
     segCount,
     state.strict
   );
-  if (!resolved) return null;
-  ctx.params = resolved.params;
-  return resolved.entry;
 }
 
 export interface RouterCompiledSlot {

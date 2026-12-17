@@ -87,7 +87,7 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
   }
 }
 
-const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
+import { CLASS_REBIND_KEY } from '@nextrush/types/symbols';
 
 interface ExtensionLifecycleState {
   readonly pending: Set<Extension<unknown>>;

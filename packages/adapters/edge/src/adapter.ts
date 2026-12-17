@@ -1,6 +1,6 @@
 import type { Application } from '@nextrush/core';
 import { createWebRunner, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
-import type { AdapterContextFactory, AppSource, FetchAdapter, PlatformId, ProxyTrust } from '@nextrush/types';
+import { INGRESS_TIME_KEY, type AdapterContextFactory, type AppSource, type FetchAdapter, type PlatformId, type ProxyTrust } from '@nextrush/types';
 import { createEdgeContext, EdgeContext, type EdgeExecutionContext } from './context';
 
 export const DEFAULT_EDGE_TIMEOUT_MS = 24_000;
@@ -77,7 +77,7 @@ interface EdgeExtras {
   env?: unknown;
 }
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 function reportFlushError(err: unknown, onFlushError?: (error: unknown) => void): void {
   if (onFlushError !== undefined) {
@@ -213,9 +213,6 @@ export function createNetlifyHandler(
 ): FetchHandler {
   return createFetchHandler(appSource, options);
 }
-
-/** @deprecated Use {@link createFetchHandler} directly. */
-export const createHandler = createFetchHandler;
 
 const _edgeConformance: FetchAdapter<Application, EdgeExecutionContext> = { createFetchHandler };
 void _edgeConformance;

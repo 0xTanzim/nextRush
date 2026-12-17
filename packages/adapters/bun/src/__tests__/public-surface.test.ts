@@ -25,7 +25,6 @@ describe('Public API surface (runtime exports)', () => {
       'ServerStartError',
 
       'isBun',
-      'isBunRuntime',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

@@ -1,4 +1,4 @@
-import { isThenable as isPromiseLike, settleHandlerReturn, type Context } from '@nextrush/types';
+import { isThenable, settleHandlerReturn, type Context } from '@nextrush/types';
 import type { RedirectMetadata, RouteContext } from './types.js';
 
 const HAS_WEB_RESPONSE = typeof Response !== 'undefined';
@@ -11,7 +11,7 @@ export type ErrorHandlerFn = (
   slots: unknown[] | undefined,
 ) => unknown;
 
-export { isPromiseLike };
+
 
 export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   if (ctx.responded || result === undefined) return result;
@@ -200,7 +200,7 @@ export async function settleAsyncWithErrorAndDispose(
 }
 
 export function finishPlain(ctx: RouteContext, result: unknown): unknown {
-  if (isPromiseLike(result)) return settleAsyncPlain(result, ctx);
+  if (isThenable(result)) return settleAsyncPlain(result, ctx);
   return settlePlain(ctx, result);
 }
 
@@ -210,14 +210,14 @@ export function finishPlainWithError(
   slots: unknown[] | undefined,
   handleError: ErrorHandlerFn,
 ): unknown {
-  if (isPromiseLike(result)) {
+  if (isThenable(result)) {
     return settleAsyncWithError(result, ctx, slots, settlePlain, handleError);
   }
   return settlePlain(ctx, result);
 }
 
 export function finishStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
-  if (isPromiseLike(result)) return settleAsyncStatus(result, ctx, statusCode);
+  if (isThenable(result)) return settleAsyncStatus(result, ctx, statusCode);
   return settleStatus(ctx, result, statusCode);
 }
 

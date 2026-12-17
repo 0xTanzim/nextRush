@@ -1,5 +1,5 @@
 import type { Middleware, Next } from '@nextrush/types';
-import { MIDDLEWARE_META, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
@@ -57,7 +57,7 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
   streamTimeout: 30000,
 };
 
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
 
 class StaticConfigError extends Error {
   readonly code: string;

@@ -69,6 +69,24 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     maxMinifiedBytes: 182_500,
     maxGzipBytes: 61_300,
   },
+  {
+    id: 'edge-adapter',
+    description: 'Web-portable @nextrush/adapter-edge + @nextrush/core + @nextrush/router fetch handler',
+    entrySource:
+      "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
+    platform: 'neutral',
+    maxMinifiedBytes: 185_000,
+    maxGzipBytes: 62_000,
+  },
+  {
+    id: 'class-di',
+    description: '@nextrush/class controller + @nextrush/di + @nextrush/core + @nextrush/router',
+    entrySource:
+      "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
+    platform: 'neutral',
+    maxMinifiedBytes: 280_000,
+    maxGzipBytes: 92_000,
+  },
 ]);
 
 export function findLeakedAxMarkers(bundleCode: string): string[] {
