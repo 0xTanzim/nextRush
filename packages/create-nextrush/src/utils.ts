@@ -48,7 +48,21 @@ function rejectSymlinkOverwrite(relativePath: string): never {
   );
 }
 
+function refuseIfSymlinkPath(filePath: string, relativePath: string): void {
+  try {
+    if (lstatSync(filePath).isSymbolicLink()) {
+      rejectSymlinkOverwrite(relativePath);
+    }
+  } catch (err: unknown) {
+    if (!isErrnoException(err) || err.code !== 'ENOENT') throw err;
+  }
+}
+
 function writeScaffoldFile(filePath: string, content: string, relativePath: string): void {
+  if (WRITE_NOFOLLOW === 0) {
+    refuseIfSymlinkPath(filePath, relativePath);
+  }
+
   let fd: number;
   try {
     fd = openSync(filePath, constants.O_WRONLY | constants.O_CREAT | WRITE_NOFOLLOW);
@@ -59,9 +73,6 @@ function writeScaffoldFile(filePath: string, content: string, relativePath: stri
     throw err;
   }
   try {
-    if (WRITE_NOFOLLOW === 0 && lstatSync(filePath).isSymbolicLink()) {
-      rejectSymlinkOverwrite(relativePath);
-    }
     ftruncateSync(fd, 0);
     writeFileSync(fd, content, 'utf-8');
   } finally {

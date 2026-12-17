@@ -52,6 +52,7 @@ describe('writeFiles containment and symlink defense (NR-RT-021)', () => {
     symlinkSync(missingOutside, dangling);
     expect(() => writeFiles(target, new Map([['dangling.txt', 'evil']]))).toThrow(/symlink/i);
     expect(() => readFileSync(missingOutside, 'utf8')).toThrow();
+    expect(() => readFileSync(dangling, 'utf8')).toThrow();
   });
 
   it('refuses symlink overwrite via open(O_NOFOLLOW) without truncating the outside target', () => {
