@@ -17,7 +17,7 @@ function createInspectableRouter(routes: readonly { method: string; path: string
   }) as unknown as Routable;
 }
 
-describe('core/ax explain() and doctor() regressions', () => {
+describe('@nextrush/ax explain() and doctor() regressions', () => {
   it('detects DOUBLE_PREFIX_SUSPECT when a router repeats its mount prefix', () => {
     const app = createApp();
     const users = createInspectableRouter([{ method: 'GET', path: '/users/list' }]);

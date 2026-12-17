@@ -188,7 +188,7 @@ function makeValidReport(overrides?: Partial<BenchmarkReport>): BenchmarkReport 
   };
 }
 
-describe('Extreme Adversarial & Property Suite — @nextrush/core/ax', () => {
+describe('Extreme Adversarial & Property Suite — @nextrush/ax', () => {
   describe('1. Statistical engine properties & numerical stability (EXT-01, EXT-02)', () => {
     it('EXT-01: welchTTest never leaks NaN pValue/df/ci95 on extreme magnitudes (1e155..1e300)', () => {
       const res = welchTTest([1e200, 2e200, 1.5e200], [1.2e200, 1.8e200, 1.5e200]);

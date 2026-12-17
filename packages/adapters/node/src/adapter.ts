@@ -1,4 +1,5 @@
 import type { Application, Logger } from '@nextrush/core';
+import { toError } from '@nextrush/errors';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import {
   createBootGate,
@@ -307,7 +308,7 @@ function createNodeHandler(
       settleAsync(
         ctx,
         res,
-        Promise.reject(err instanceof Error ? err : new Error(String(err))),
+        Promise.reject(toError(err)),
         timeout,
         disableHandlerTimeoutRace,
       );

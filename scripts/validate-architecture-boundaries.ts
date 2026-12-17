@@ -59,6 +59,7 @@ const TYPES_TOKEN_ALLOWLIST = new Set<string>([
   'CONTEXT_COLD_SLOT_KEY',
   'CONTEXT_RESPONSE_HEADERS_KEY',
   'SNAPSHOT_RESPONSE_HEADERS_KEY',
+  'AX_OVERRIDES_USED_KEY',
 ]);
 
 const DUPLICATE_HELPER_NAMES = [
@@ -85,6 +86,7 @@ const LAYER_ADAPTER_DIRS = [
 ];
 
 const LAYER_COREISH = [
+  'packages/shared/',
   'packages/core/',
   'packages/router/',
   'packages/runtime/',
@@ -93,10 +95,12 @@ const LAYER_COREISH = [
   'packages/class/',
   'packages/cls/',
   'packages/errors/',
+  'packages/ax/',
   'packages/middleware/',
   'packages/telemetry/',
   'packages/otel/',
   'packages/profiler/',
+  'packages/observe/',
 ];
 
 function isTestPath(relPath: string): boolean {
@@ -168,10 +172,10 @@ function collectImportSpecifiers(source: string): Set<string> {
   const specs = new Set<string>();
   const cleaned = stripComments(source);
   const re =
-    /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+    /import\s+['"]([^'"]+)['"]|(?:import|export)\s+(?:type\s+)?[\s\S]*?\s+from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(cleaned)) !== null) {
-    const spec = match[1] ?? match[2];
+    const spec = match[1] ?? match[2] ?? match[3];
     if (spec) specs.add(spec);
   }
   return specs;
@@ -180,17 +184,28 @@ function collectImportSpecifiers(source: string): Set<string> {
 function packageImportsWorkspaceDep(
   repoRoot: string,
   pkgDir: string,
-  depName: string
+  depName: string,
+  options: { readonly includeTests?: boolean } = {}
 ): boolean {
-  const srcRoot = path.join(repoRoot, pkgDir, 'src');
-  if (!existsSync(srcRoot)) return false;
-  const files: string[] = [];
-  walkFiles(srcRoot, `${pkgDir}/src`, files);
-  for (const rel of files) {
-    if (isTestPath(rel)) continue;
-    const content = readFileSync(path.join(repoRoot, rel), 'utf8');
-    for (const spec of collectImportSpecifiers(content)) {
-      if (spec === depName || spec.startsWith(`${depName}/`)) return true;
+  const scanRoots =
+    options.includeTests === true
+      ? [
+          { abs: path.join(repoRoot, pkgDir, 'src'), rel: `${pkgDir}/src` },
+          { abs: path.join(repoRoot, pkgDir, 'bench'), rel: `${pkgDir}/bench` },
+          { abs: path.join(repoRoot, pkgDir, 'scripts'), rel: `${pkgDir}/scripts` },
+        ]
+      : [{ abs: path.join(repoRoot, pkgDir, 'src'), rel: `${pkgDir}/src` }];
+
+  for (const root of scanRoots) {
+    if (!existsSync(root.abs)) continue;
+    const files: string[] = [];
+    walkFiles(root.abs, root.rel, files);
+    for (const rel of files) {
+      if (options.includeTests !== true && isTestPath(rel)) continue;
+      const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+      for (const spec of collectImportSpecifiers(content)) {
+        if (spec === depName || spec.startsWith(`${depName}/`)) return true;
+      }
     }
   }
   return false;
@@ -238,6 +253,18 @@ export function checkUnusedWorkspaceDeps(repoRoot: string): ArchitectureViolatio
         rule: 'no-unused-workspace-deps',
         file: `${dir}/package.json`,
         detail: `${name} declares unused workspace dependency "${depName}" (0 non-test src imports)`,
+      });
+    }
+
+    const devDeps = (pkg.devDependencies as Record<string, string> | undefined) ?? {};
+    for (const [depName, range] of Object.entries(devDeps)) {
+      if (!String(range).includes('workspace:')) continue;
+      if (!depName.startsWith('@nextrush/') && depName !== 'nextrush') continue;
+      if (packageImportsWorkspaceDep(repoRoot, dir, depName, { includeTests: true })) continue;
+      violations.push({
+        rule: 'no-unused-workspace-deps',
+        file: `${dir}/package.json`,
+        detail: `${name} declares unused workspace devDependency "${depName}" (0 src/test imports; inflates turbo ^build)`,
       });
     }
   }

@@ -71,7 +71,6 @@
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
-    "@nextrush/cls": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/router": "workspace:*",
     "@types/node": "catalog:node",

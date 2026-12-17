@@ -11,7 +11,7 @@ import type {
   TraceHop,
   VerificationReceipt,
 } from '@nextrush/types';
-import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import { APP_PIPELINE_SEGMENTS_KEY, AX_OVERRIDES_USED_KEY } from '@nextrush/types/symbols';
 import {
   compileApp,
   type Application,
@@ -23,7 +23,7 @@ import { buildApplicationModel } from './model';
 import { CookieJar } from './cookie-jar';
 import { doctor, explain } from './queries';
 
-const OVERRIDES_MARKER = Symbol.for('nextrush.ax.overridesUsed');
+const OVERRIDES_MARKER = AX_OVERRIDES_USED_KEY;
 const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
 const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
 

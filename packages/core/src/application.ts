@@ -14,6 +14,7 @@ import type {
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/types';
+import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
@@ -124,6 +125,12 @@ export class Application {
     }
     this.router = options.router;
     this.container = options.container;
+    Object.defineProperty(this, APP_PIPELINE_SEGMENTS_KEY, {
+      value: this._segments,
+      enumerable: false,
+      configurable: false,
+      writable: false,
+    });
     if (options.telemetry !== undefined) {
       this._attachTelemetry(options.telemetry);
     }

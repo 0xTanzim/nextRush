@@ -36,7 +36,6 @@
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
-    "@nextrush/router": "workspace:*",
     "@types/node": "catalog:node",
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",

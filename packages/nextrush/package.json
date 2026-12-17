@@ -124,7 +124,6 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
-    "@nextrush/compression": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",

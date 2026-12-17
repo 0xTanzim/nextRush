@@ -110,7 +110,7 @@ function buildFixtureApp() {
   return app;
 }
 
-describe('Wave 4 Task 5.2: Zero-CLI @nextrush/core/ax engine', () => {
+describe('Wave 4 Task 5.2: Zero-CLI @nextrush/ax engine', () => {
   it('tree, inspect, middleware, doctor, and context support selectors and track omitted[]', () => {
     const app = buildFixtureApp();
 

@@ -108,6 +108,7 @@ function createOpenApiHandlers(
     if (html !== undefined) {
       if (nonce !== undefined) {
         if (!/^[A-Za-z0-9+/=_-]+$/.test(nonce)) {
+          // ax-allow: web-spec
           throw new TypeError('Invalid CSP nonce: must contain only base64/URL-safe characters');
         }
         const cdnOrigin = options.assetsBaseUrl

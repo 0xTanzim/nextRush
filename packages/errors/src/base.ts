@@ -1,6 +1,6 @@
 import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
 import { codeForStatus } from './codes';
-import { unwrapErrorChain } from './coerce';
+import { describeThrown, unwrapErrorChain } from './coerce';
 
 export type ErrorSeverity = 'fatal' | 'error' | 'warn' | 'info';
 
@@ -32,7 +32,7 @@ function serializeCause(cause: unknown, seen: Set<unknown>, depth: number): unkn
     typeof cause === 'boolean' ||
     typeof cause === 'bigint'
   ) {
-    return { message: String(cause) };
+    return { message: describeThrown(cause) };
   }
   if (typeof cause === 'symbol') return { message: cause.toString() };
   if (typeof cause !== 'object') return { message: Function.prototype.toString.call(cause) };

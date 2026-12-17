@@ -5,7 +5,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@nextrush/body-parser': path.resolve(__dirname, '../middleware/body-parser/src'),
-      '@nextrush/compression': path.resolve(__dirname, '../middleware/compression/src'),
       '@nextrush/cors': path.resolve(__dirname, '../middleware/cors/src'),
       '@nextrush/helmet': path.resolve(__dirname, '../middleware/helmet/src'),
       '@nextrush/errors': path.resolve(__dirname, '../errors/src'),

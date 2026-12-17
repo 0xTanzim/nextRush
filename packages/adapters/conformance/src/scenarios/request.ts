@@ -1,18 +1,8 @@
 import type { Application } from '@nextrush/core';
-import { createFetchHandler } from '@nextrush/adapter-edge';
 import { bodyParser } from '@nextrush/body-parser';
-import { cookies } from '@nextrush/cookies';
 import { acceptQuery, createRouter } from '@nextrush/router';
-import { StreamAbortedError, runSSEStream } from '@nextrush/stream';
-import {
-  createTelemetry,
-  getTraceContext,
-  injectTraceHeaders,
-  type SpanExportRecord,
-} from '@nextrush/telemetry';
 import { registerScenario } from '../scenario';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
-import { OUTGOING_RESPONSE, type RouteHandler } from '@nextrush/types';
 import type { ConformanceDriver } from '../drivers/types';
 import { json } from '../support';
 import type { ConformanceSuiteOptions } from './shared';

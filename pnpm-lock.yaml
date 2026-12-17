@@ -950,9 +950,6 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
-      '@nextrush/router':
-        specifier: workspace:*
-        version: link:../router
       '@types/node':
         specifier: catalog:node
         version: 26.6.11
@@ -1130,13 +1127,10 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
-    devDependencies:
-      '@nextrush/core':
-        specifier: workspace:*
-        version: link:../../core
       '@nextrush/types':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../types
+    devDependencies:
       tsdown:
         specifier: catalog:tooling
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.15)(typescript@7.0.2)
@@ -1479,6 +1473,9 @@ importers:
       '@nextrush/adapter-node':
         specifier: workspace:^
         version: link:../../adapters/node
+      '@nextrush/core':
+        specifier: workspace:^
+        version: link:../../core
       '@nextrush/router':
         specifier: workspace:^
         version: link:../../router
@@ -1523,9 +1520,6 @@ importers:
         specifier: ^3.0.0
         version: 3.0.4
     devDependencies:
-      '@nextrush/core':
-        specifier: workspace:*
-        version: link:../../core
       tsdown:
         specifier: catalog:tooling
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.15)(typescript@7.0.2)
@@ -1588,9 +1582,6 @@ importers:
       '@nextrush/cls':
         specifier: workspace:*
         version: link:../cls
-      '@nextrush/compression':
-        specifier: workspace:*
-        version: link:../middleware/compression
       '@nextrush/cors':
         specifier: workspace:*
         version: link:../middleware/cors
@@ -1625,9 +1616,6 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
-      '@nextrush/cls':
-        specifier: workspace:*
-        version: link:../cls
       '@nextrush/core':
         specifier: workspace:*
         version: link:../core
@@ -1767,9 +1755,6 @@ importers:
         specifier: workspace:^
         version: link:../types
     devDependencies:
-      '@nextrush/class':
-        specifier: workspace:*
-        version: link:../class
       '@nextrush/cls':
         specifier: workspace:*
         version: link:../cls

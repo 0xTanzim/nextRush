@@ -350,7 +350,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       try {
         if (skip(ctx)) return next();
       } catch (err) {
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        return Promise.reject(toError(err));
       }
     }
 
@@ -452,7 +452,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return RESOLVED_PROMISE;
     } catch (err) {
       emitCompletion(err);
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      return Promise.reject(toError(err));
     }
   };
   Object.defineProperty(mw, MIDDLEWARE_META, {

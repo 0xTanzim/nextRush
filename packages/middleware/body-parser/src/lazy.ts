@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/shared/error';
 import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
 
 import type { BodyParserContext } from './types.js';
@@ -32,7 +33,7 @@ export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): voi
         },
         (err: unknown) => {
           failed = true;
-          failure = err instanceof Error ? err : new Error(String(err));
+          failure = toError(err);
           throw err;
         }
       );

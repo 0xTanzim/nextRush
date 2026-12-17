@@ -15,7 +15,6 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/di/src/metadata.ts',
   'packages/di/src/types.ts',
   'packages/class/src/types.ts',
-  'packages/core/src/ax/runtime.ts',
   'packages/adapters/node/src/context.ts',
   'packages/middleware/form-data/src/storage/memory.ts',
   'packages/dev/src/app-entry/load-app-entry.ts',
@@ -28,6 +27,8 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
 const PORTABLE_DIRS: readonly string[] = [
   'packages/types/src',
   'packages/shared/src',
+  'packages/ax/src',
+  'packages/observe/src',
   'packages/errors/src',
   'packages/di/src',
   'packages/class/src',

@@ -61,6 +61,50 @@ describe('validate-architecture-boundaries', () => {
     });
   });
 
+  it('flags workspace devDependencies with zero imports across src including tests', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/demo/package.json',
+        JSON.stringify({
+          name: '@nextrush/demo',
+          dependencies: { '@nextrush/types': 'workspace:^' },
+          devDependencies: {
+            '@nextrush/router': 'workspace:*',
+            '@nextrush/core': 'workspace:*',
+          },
+        })
+      );
+      write(root, 'packages/demo/src/index.ts', `import type { Context } from '@nextrush/types';\nexport type C = Context;\n`);
+      write(root, 'packages/demo/src/__tests__/x.test.ts', `import { createApp } from '@nextrush/core';\n`);
+      const violations = checkUnusedWorkspaceDeps(root);
+      expect(violations.some((v) => v.detail.includes('devDependency "@nextrush/router"'))).toBe(true);
+      expect(violations.some((v) => v.detail.includes('devDependency "@nextrush/core"'))).toBe(false);
+    });
+  });
+
+  it('counts side-effect imports and bench scripts as workspace-devDep usage', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/demo/package.json',
+        JSON.stringify({
+          name: '@nextrush/demo',
+          dependencies: { '@nextrush/types': 'workspace:^' },
+          devDependencies: {
+            '@nextrush/class': 'workspace:*',
+            '@nextrush/router': 'workspace:*',
+          },
+        })
+      );
+      write(root, 'packages/demo/src/index.ts', `import type { Context } from '@nextrush/types';\nexport type C = Context;\n`);
+      write(root, 'packages/demo/bench/cold.mjs', `import '@nextrush/class';\n`);
+      const violations = checkUnusedWorkspaceDeps(root);
+      expect(violations.some((v) => v.detail.includes('devDependency "@nextrush/class"'))).toBe(false);
+      expect(violations.some((v) => v.detail.includes('devDependency "@nextrush/router"'))).toBe(true);
+    });
+  });
+
   it('flags duplicate helper definitions across packages', () => {
     withTempRepo((root) => {
       write(root, 'packages/a/src/one.ts', 'export function hasCtlChar(value: string): boolean { return false; }\n');

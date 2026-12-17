@@ -110,6 +110,7 @@ const SIZE_UNITS: Readonly<Record<string, number>> = {
 };
 
 function badSizeLimit(limit: unknown, label: string): never {
+  // ax-allow: web-spec
   throw new TypeError(
     `Invalid ${label} size limit: ${String(limit)}. Expected finite non-negative number or b/kb/mb/gb string.`
   );

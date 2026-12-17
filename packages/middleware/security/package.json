@@ -37,6 +37,7 @@
   },
   "devDependencies": {
     "@nextrush/adapter-node": "workspace:^",
+    "@nextrush/core": "workspace:^",
     "@nextrush/router": "workspace:^",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

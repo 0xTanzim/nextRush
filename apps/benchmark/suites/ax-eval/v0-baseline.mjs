@@ -35,6 +35,14 @@ function hasSubpathExport(pkgRelDir, subpath) {
   return Boolean(pkg.exports && typeof pkg.exports === 'object' && subpath in pkg.exports);
 }
 
+function hasRootExport(pkgRelDir) {
+  const pkgPath = path.join(REPO_ROOT, pkgRelDir, 'package.json');
+  if (!existsSync(pkgPath)) return false;
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  if (!pkg.exports || typeof pkg.exports !== 'object') return false;
+  return '.' in pkg.exports || Boolean(pkg.main || pkg.module);
+}
+
 async function importWorkspaceDist(pkgRelDir) {
   const distUrl = pathToFileURL(path.join(REPO_ROOT, pkgRelDir, 'dist/index.js')).href;
   return await import(distUrl);
@@ -114,9 +122,9 @@ async function evalScenario2DebugNested404() {
     },
     {
       id: 'C5_CORE_AX_MODEL_AND_EXPLAIN',
-      description: '@nextrush/core and nextrush export ./ax for canonical model and route explanation',
+      description: '@nextrush/ax and nextrush/ax export the canonical model and route explanation surface',
       pass:
-        hasSubpathExport('packages/core', './ax') && hasSubpathExport('packages/nextrush', './ax'),
+        hasRootExport('packages/ax') && hasSubpathExport('packages/nextrush', './ax'),
     },
     {
       id: 'C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP',
