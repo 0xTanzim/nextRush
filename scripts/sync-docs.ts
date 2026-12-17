@@ -46,7 +46,7 @@ function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Re
   }
 }
 
-function assertMarkedBlockPresent(content: string, startMarker: string, endMarker: string, filePath: string): void {
+function extractMarkedBlock(content: string, startMarker: string, endMarker: string, filePath: string): string {
   const start = content.indexOf(startMarker);
   const end = content.indexOf(endMarker);
   if (start === -1 || end === -1 || end < start) {
@@ -56,26 +56,55 @@ function assertMarkedBlockPresent(content: string, startMarker: string, endMarke
   if (inner.length === 0) {
     throw new Error(`Empty sync block (${startMarker} .. ${endMarker}) in ${filePath}`);
   }
+  return inner;
+}
+
+function assertBlockMatchesGeneratedData(
+  block: string,
+  filePath: string,
+  runId: string,
+  overallScore: Array<{ name: string; ratio: number; lo: number; hi: number }>,
+): void {
+  if (runId && !block.includes(runId)) {
+    throw new Error(`Stale sync block in ${filePath}: missing runId "${runId}" from benchmark-data.generated.json`);
+  }
+  for (const row of overallScore) {
+    const ratioText = row.ratio.toFixed(3);
+    const ciText = `${row.lo.toFixed(3)}–${row.hi.toFixed(3)}`;
+    if (!block.includes(row.name) || !block.includes(ratioText) || !block.includes(ciText)) {
+      throw new Error(
+        `Stale sync block in ${filePath}: mismatch for "${row.name}" (${ratioText}, ${ciText}) vs benchmark-data.generated.json`,
+      );
+    }
+  }
 }
 
 function verifyCommittedTargetsCleanCheckout(): void {
   const dataPath = join(REPO_ROOT, 'apps/website/src/data/benchmark-data.generated.json');
-  const parsed = JSON.parse(readFileSync(dataPath, 'utf8')) as { overallScore?: unknown };
+  const parsed = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+    runMeta?: { runId?: string };
+    overallScore?: Array<{ name: string; ratio: number; lo: number; hi: number }>;
+  };
   if (!Array.isArray(parsed.overallScore) || parsed.overallScore.length === 0) {
     throw new Error(`Invalid or empty overallScore in ${dataPath}`);
   }
-  assertMarkedBlockPresent(
+  const runId = parsed.runMeta?.runId ?? '';
+  const readmeBlock = extractMarkedBlock(
     readFileSync(join(REPO_ROOT, 'README.md'), 'utf8'),
     '<!-- SYNC:BENCHMARK:START -->',
     '<!-- SYNC:BENCHMARK:END -->',
     'README.md',
   );
-  assertMarkedBlockPresent(
-    readFileSync(join(REPO_ROOT, 'apps/website/content/docs/getting-started/benchmarking.mdx'), 'utf8'),
+  assertBlockMatchesGeneratedData(readmeBlock, 'README.md', runId, parsed.overallScore);
+
+  const mdxPath = 'apps/website/content/docs/getting-started/benchmarking.mdx';
+  const mdxBlock = extractMarkedBlock(
+    readFileSync(join(REPO_ROOT, mdxPath), 'utf8'),
     '{/* SYNC:BENCHMARK:START */}',
     '{/* SYNC:BENCHMARK:END */}',
-    'apps/website/content/docs/getting-started/benchmarking.mdx',
+    mdxPath,
   );
+  assertBlockMatchesGeneratedData(mdxBlock, mdxPath, runId, parsed.overallScore);
 }
 
 function replaceMarkedBlock(content: string, startMarker: string, endMarker: string, replacement: string, filePath: string): string {

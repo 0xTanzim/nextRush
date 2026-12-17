@@ -269,6 +269,8 @@ export async function serve(
         ...(newOptions?.development !== undefined ? { development: newOptions.development } : {}),
         ...(newOptions?.idleTimeout !== undefined ? { idleTimeout: newOptions.idleTimeout } : {}),
         ...(newOptions?.maxRequestBodySize !== undefined ? { maxRequestBodySize: newOptions.maxRequestBodySize } : {}),
+        ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
+        ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };
       if (newOptions?.loadShedding !== undefined || newOptions?.timeout !== undefined) {
         delete reloadOptions.routes;

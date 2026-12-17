@@ -238,4 +238,16 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(hasDotSegment('/a/%2e/b')).toBe(true);
     expect(hasDotSegment('/a/..')).toBe(true);
   });
+
+  it('covers http method IDs, bodyless methods, and header bits', async () => {
+    const { methodToId, isBodylessMethod, hdrBit } = await import('../http.js');
+    const methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE', 'QUERY', 'UNKNOWN'];
+    expect(methods.map((m) => methodToId(m))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1]);
+    expect(isBodylessMethod('GET')).toBe(true);
+    expect(isBodylessMethod('HEAD')).toBe(true);
+    expect(isBodylessMethod('OPTIONS')).toBe(true);
+    expect(isBodylessMethod('TRACE')).toBe(true);
+    expect(isBodylessMethod('POST')).toBe(false);
+    expect(typeof hdrBit('content-type')).toBe('number');
+  });
 });
