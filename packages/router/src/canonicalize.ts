@@ -179,7 +179,7 @@ export function forEachUriAlias(
 export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
   let first: string | undefined;
   forEachUriAlias(value, caseSensitive, (alias) => {
-    if (first === undefined) first = alias;
+    first ??= alias;
   });
   return first;
 }

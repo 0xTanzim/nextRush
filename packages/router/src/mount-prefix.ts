@@ -71,8 +71,7 @@ export function resolveRouterMountPrefix(
 
   const prefixMatched =
     matchesSegmentPrefix(canonical.path, canonicalPrefix) ||
-    (aliasPrefixes !== undefined &&
-      aliasPrefixes.some((alias) => matchesSegmentPrefix(canonical.path, alias)));
+    (aliasPrefixes?.some((alias) => matchesSegmentPrefix(canonical.path, alias)) ?? false);
 
   if (!prefixMatched) return undefined;
 
