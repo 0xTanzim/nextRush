@@ -122,7 +122,8 @@ export function safeDecodeSegmentAlias(seg: string): string | undefined {
 
 export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
   for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 0x7f) {
+    const code = value.charCodeAt(i);
+    if (code > 0x7f || code === 0x20) {
       const encoded = encodeURI(value);
       return caseSensitive ? encoded : encoded.toLowerCase();
     }

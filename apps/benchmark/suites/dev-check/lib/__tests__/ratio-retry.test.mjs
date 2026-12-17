@@ -22,7 +22,7 @@ test('keeps the first ratio when it is within max', () => {
   assert.deepEqual(rows, []);
 });
 
-test('remeasures once when the first ratio exceeds max and gates on the retry', () => {
+test('remeasures once when the first ratio exceeds max and gates on the better sample', () => {
   const rows = [];
   let remeasureCalls = 0;
   const ratio = resolveRatioWithOneShotRetry({
@@ -43,6 +43,23 @@ test('remeasures once when the first ratio exceeds max and gates on the retry', 
   assert.equal(rows[0].kind, 'WARN');
   assert.equal(rows[0].name, 'inproc.post.nextrush.vs_hono.retry');
   assert.match(String(rows[0].shown), /1\.75 -> 1\.52/);
+  assert.match(String(rows[0].shown), /best of/);
+});
+
+test('keeps the first ratio when retry is worse so one noisy high sample cannot force a fail', () => {
+  const rows = [];
+  const ratio = resolveRatioWithOneShotRetry({
+    name: 'cold.n1000.vs_hono',
+    firstRatio: 1.61,
+    max: 1.5,
+    remeasure: () => 1.9,
+    row: (kind, name, shown) => {
+      rows.push({ kind, name, shown });
+    },
+  });
+  assert.equal(ratio, 1.61);
+  assert.match(String(rows[0].shown), /1\.61 -> 1\.9/);
+  assert.match(String(rows[0].shown), /best of/);
 });
 
 test('keeps the first ratio when retry is non-finite', () => {

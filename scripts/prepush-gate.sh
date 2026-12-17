@@ -19,6 +19,8 @@ if [[ "$TIER" == "fast" ]]; then
   exit 0
 fi
 
+# Same stages as CI `request-cost-gate`. Cold/inproc ratios re-measure once and
+# gate on the better sample when the first exceeds max (see lib/ratio-retry.mjs).
 echo "== pre-push gate (${TIER}): request-cost (bun) =="
 node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe --rt bun
 

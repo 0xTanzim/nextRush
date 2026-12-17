@@ -50,6 +50,22 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.match('HEAD', '/caf%C3%A9')).not.toBeNull();
   });
 
+  it('matches static segments that contain spaces for both raw and percent-encoded request paths', async () => {
+    const router = createRouter();
+    let hits = 0;
+    router.get('/a b', (() => {
+      hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b')).not.toBeNull();
+    expect(router.match('GET', '/a b')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b'));
+    await mw(makeCtx('/a b'));
+    expect(hits).toBe(2);
+  });
+
   it('respects caseSensitive: true on non-ASCII static aliases without ASCII case folding', async () => {
     const router = createRouter({ caseSensitive: true });
     let matched = 0;

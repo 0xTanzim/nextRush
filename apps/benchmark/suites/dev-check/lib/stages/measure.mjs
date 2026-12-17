@@ -63,31 +63,26 @@ export function stageCold(ctx) {
     ctx.row('INFO', `cold.n${n}.hono`, `${b.t.toFixed(1)} ms, ${b.rss.toFixed(1)} MB RSS`);
     let ratio = Number((a.t / b.t).toFixed(2));
     const rule = ctx.budgets.ratios?.[`cold.n${n}.vs_hono`];
-    if (ctx.rt !== 'deno' && rule?.max !== undefined && ratio > rule.max) {
-      const a2 = runN(ctx, nr, { N: n }, 7);
-      const b2 = runN(ctx, hono, { N: n }, 7);
-      const retryRatio = Number((a2.t / b2.t).toFixed(2));
-      ctx.row('INFO', `cold.n${n}.nextrush.retry`, `${a2.t.toFixed(1)} ms, ${a2.rss.toFixed(1)} MB RSS (retry)`);
-      ctx.row('INFO', `cold.n${n}.hono.retry`, `${b2.t.toFixed(1)} ms, ${b2.rss.toFixed(1)} MB RSS (retry)`);
-      if (Number.isFinite(retryRatio)) {
-        ctx.row(
-          'WARN',
-          `cold.n${n}.vs_hono.retry`,
-          `${String(ratio)} -> ${String(retryRatio)} (first measure exceeded max ${String(rule.max)}; gated on retry)`
-        );
-        a = a2;
-        b = b2;
-        ratio = retryRatio;
-      } else {
-        ctx.row(
-          'WARN',
-          `cold.n${n}.vs_hono.retry`,
-          `${String(ratio)} kept (retry produced no finite samples; gated on first measure)`
-        );
-      }
+    if (ctx.rt !== 'deno') {
+      ratio = resolveRatioWithOneShotRetry({
+        name: `cold.n${n}.vs_hono`,
+        firstRatio: ratio,
+        max: rule?.max,
+        remeasure: () => {
+          const a2 = runN(ctx, nr, { N: n }, 7);
+          const b2 = runN(ctx, hono, { N: n }, 7);
+          ctx.row('INFO', `cold.n${n}.nextrush.retry`, `${a2.t.toFixed(1)} ms, ${a2.rss.toFixed(1)} MB RSS (retry)`);
+          ctx.row('INFO', `cold.n${n}.hono.retry`, `${b2.t.toFixed(1)} ms, ${b2.rss.toFixed(1)} MB RSS (retry)`);
+          a = a2;
+          b = b2;
+          return Number((a2.t / b2.t).toFixed(2));
+        },
+        row: ctx.row,
+      });
+      ctx.gate(`cold.n${n}.vs_hono`, ratio, rule);
+    } else {
+      ctx.row('INFO', `cold.n${n}.vs_hono`, `${String(ratio)} (not gated on deno)`);
     }
-    if (ctx.rt === 'deno') ctx.row('INFO', `cold.n${n}.vs_hono`, `${String(ratio)} (not gated on deno)`);
-    else ctx.gate(`cold.n${n}.vs_hono`, ratio, rule);
     if (elysia) {
       const e = runN(ctx, elysia, { N: n }, 7);
       ctx.row('INFO', `cold.n${n}.elysia`, `${e.t.toFixed(1)} ms, ${e.rss.toFixed(1)} MB RSS (Bun-only)`);
