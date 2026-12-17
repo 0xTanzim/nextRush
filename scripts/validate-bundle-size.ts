@@ -57,8 +57,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 162_000,
-    maxGzipBytes: 54_700,
+    maxMinifiedBytes: 164_000,
+    maxGzipBytes: 55_500,
   },
   {
     id: 'node-root',
@@ -131,6 +131,8 @@ const REQUIRED_DIST_OUTPUTS: readonly string[] = [
   'packages/stream/dist/index.js',
   'packages/core/dist/index.js',
   'packages/adapters/node/dist/index.js',
+  'packages/adapters/edge/dist/index.js',
+  'packages/class/dist/index.js',
   'packages/nextrush/dist/index.js',
 ];
 

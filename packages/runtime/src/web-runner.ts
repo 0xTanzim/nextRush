@@ -6,15 +6,10 @@ import {
   RESOLVED_PROMISE,
   type DispatchMarkerCarrier,
 } from '@nextrush/types';
+import { monotonicNowMs } from '@nextrush/types/utils';
 import { createBootGate, type BootableApp } from './boot-gate';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
-
-function monotonicNowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
 
 function stampIngress(ctx: WebRunnerContext): void {
   (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = monotonicNowMs();

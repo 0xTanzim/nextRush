@@ -30,7 +30,6 @@ export interface ServerTimingOptions {
 
 const DEFAULT_HEADER = 'X-Response-Time';
 const SERVER_TIMING_HEADER = 'Server-Timing';
-const SERVER_TIMING_LOWER = 'server-timing';
 const DEFAULT_SUFFIX = 'ms';
 const DEFAULT_PRECISION = 2;
 const MAX_PRECISION = 6;
@@ -183,6 +182,16 @@ export function responseTime(options: ResponseTimeOptions = {}): Middleware {
     runTimed(ctx, next, now(), recordTiming);
 }
 
+const SERVER_TIMING_ACCUM_KEY = Symbol('nr.serverTiming');
+
+export function appendServerTimingHeader(ctx: Context, entry: string): void {
+  const rec = ctx as unknown as Record<symbol, string | undefined>;
+  const existing = rec[SERVER_TIMING_ACCUM_KEY];
+  const combined = existing ? `${existing}, ${entry}` : entry;
+  rec[SERVER_TIMING_ACCUM_KEY] = combined;
+  ctx.set(SERVER_TIMING_HEADER, combined);
+}
+
 export function serverTiming(options: ServerTimingOptions = {}): Middleware {
   const {
     metric = DEFAULT_METRIC,
@@ -205,8 +214,7 @@ export function serverTiming(options: ServerTimingOptions = {}): Middleware {
         const rounded = roundDuration(duration, factor);
         ctx.state[stateKey] = rounded;
         const newValue = `${safeMetric};dur=${formatTimingMs(rounded, safePrecision)}${descPart}`;
-        const existing = ctx.get(SERVER_TIMING_LOWER);
-        ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
+        appendServerTimingHeader(ctx, newValue);
       }
     : (ctx: Context, start: number): void => {
         ctx.state[stateKey] = roundDuration(Math.max(0, now() - start), factor);

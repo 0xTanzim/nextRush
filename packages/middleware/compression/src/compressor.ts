@@ -228,7 +228,7 @@ export function compressBufferSyncIfFast(
 
   if (compressed === undefined) return undefined;
 
-  const ratio = data.length > 0 ? compressed.length / data.length : 1;
+  const ratio = compressed.length > 0 ? data.length / compressed.length : 0;
   if (ratio > MAX_COMPRESSION_RATIO) {
     throw new CompressionError(
       `Suspicious compression ratio: ${String(ratio)}. This might indicate a decompression bomb.`,
@@ -418,7 +418,7 @@ export async function compress(
   }
 
   const compressedSize = compressed.length;
-  const ratio = originalSize > 0 ? compressedSize / originalSize : 1;
+  const ratio = compressedSize > 0 ? originalSize / compressedSize : 0;
   const duration = performance.now() - startTime;
 
   // Check for suspicious compression ratio (decompression bomb prevention)
@@ -471,14 +471,15 @@ export async function compressToBuffer(
   encoding: CompressionEncoding,
   options: { level?: number } = {}
 ): Promise<Buffer> {
-  const inputData = Buffer.isBuffer(data)
-    ? new Uint8Array(data)
-    : typeof data === 'string'
-      ? TEXT_ENCODER.encode(data)
-      : data;
+  const inputData =
+    typeof Buffer !== 'undefined' && Buffer.isBuffer(data)
+      ? new Uint8Array(data)
+      : typeof data === 'string'
+        ? TEXT_ENCODER.encode(data)
+        : data;
 
   const result = await compress(inputData, encoding, options);
-  return Buffer.from(result.data);
+  return (typeof Buffer !== 'undefined' ? Buffer.from(result.data) : result.data) as Buffer;
 }
 
 /**

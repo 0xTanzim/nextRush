@@ -108,10 +108,15 @@ export function inspectRouter(router: Router): RouterInspection {
   const ledger = readLedger(router);
   const routerMiddleware = ledger.routerMiddleware.map((mw) => identifyMiddleware(mw, 'router'));
 
-  const routes: InspectedRoute[] = ledger.routes
-    .filter((r) => !r.autoHead)
-    .sort((a, b) => a.id - b.id)
-    .map((r) => ({
+  const seenAnyMethod = new Set<string>();
+  const routes: InspectedRoute[] = [];
+  for (const r of [...ledger.routes].filter((route) => !route.autoHead).sort((a, b) => a.id - b.id)) {
+    if (r.isAnyMethod) {
+      const anyKey = `${r.mountPrefix ?? ''}\0${r.pattern}`;
+      if (seenAnyMethod.has(anyKey)) continue;
+      seenAnyMethod.add(anyKey);
+    }
+    routes.push({
       method: r.isAnyMethod ? '*' : r.method,
       path: r.pattern,
       ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
@@ -122,7 +127,8 @@ export function inspectRouter(router: Router): RouterInspection {
       middleware: r.stages
         .filter((s) => s.kind !== StageKind.HANDLER)
         .map((s) => identifyMiddleware(s.fn, r.groupPrefix ? 'group' : 'route')),
-    }));
+    });
+  }
 
   return {
     schema: 'nextrush.router.ax.v1',

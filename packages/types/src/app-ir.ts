@@ -192,9 +192,12 @@ export interface IrPassResult {
   readonly envelopeHooks?: TelemetryEnvelopeHooks;
 }
 
+export const CURRENT_IR_SCHEMA_VERSION = 1 as const;
+
 export interface IrPass {
   readonly name: string;
   readonly order: number;
+  readonly phase?: 'analyze' | 'transform';
   apply(ir: CompiledAppIR, context: IrPassContext): IrPassResult;
 }
 

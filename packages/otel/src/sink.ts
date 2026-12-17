@@ -139,10 +139,13 @@ function isEphemeralRuntime(): boolean {
     readonly EdgeRuntime?: unknown;
     readonly WebSocketPair?: unknown;
     readonly navigator?: { readonly userAgent?: string };
-    readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
+    readonly process?: {
+      readonly env?: Readonly<Record<string, string | undefined>>;
+      readonly versions?: { readonly bun?: string };
+    };
     readonly Deno?: { readonly env?: { readonly get?: (key: string) => string | undefined } };
   };
-  if (g.EdgeRuntime !== undefined || g.WebSocketPair !== undefined) {
+  if (g.EdgeRuntime !== undefined || (g.WebSocketPair !== undefined && g.process?.versions?.bun === undefined)) {
     return true;
   }
   if (typeof g.navigator?.userAgent === 'string' && g.navigator.userAgent.includes('Cloudflare-Workers')) {

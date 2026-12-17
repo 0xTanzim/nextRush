@@ -268,7 +268,7 @@ export interface ActiveSpan {
 }
 
 export interface SpanOptions {
-  readonly kind?: 'INTERNAL' | 'CLIENT' | 'SERVER';
+  readonly kind?: 'INTERNAL' | 'CLIENT' | 'SERVER' | 'PRODUCER' | 'CONSUMER';
   readonly attributes?: Readonly<Record<string, string | number | boolean>>;
   readonly links?: readonly SpanLinkRecord[];
   readonly ctx?: Context;

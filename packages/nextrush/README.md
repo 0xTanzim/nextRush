@@ -150,7 +150,7 @@ feature routers with `app.route(prefix, router)`.
 - **`ERROR_CODES` / `codeForStatus` / `ValidationError`** - the central error-code registry
 
 **Types & constants**
-- **`Context`, `Middleware`, `Next`, `Extension`, `ExtensionContext`, `RouteHandler`, `RouteDefinition`, `RouteMetadata`, `HttpMethod`** - the shared contracts every NextRush package builds on
+- **`Context`, `Middleware`, `Next`, `Extension`, `ExtensionContext`, `RouteHandler`, `CompiledRouteIR`, `RouteMetadata`, `HttpMethod`** - the shared contracts every NextRush package builds on
 - **`HttpStatus`, `ContentType`** - HTTP constants
 
 **Class-based (opt-in, via `nextrush/class`)**
@@ -346,7 +346,7 @@ The sealed public surface (ADR-0005), by entry point.
 | `type RouterOptions` | `@nextrush/router` | `3.0.0` | Stable [x] | Router configuration. |
 | `type ServeOptions`, `ServerInstance` | `@nextrush/adapter-node` | `3.0.0` | Stable [x] | Server-start contracts. |
 | `type ErrorHandlerOptions`, `HttpErrorOptions`, `ValidationIssue` | `@nextrush/errors` | `3.0.0` | Stable [x] | Error-handling contracts. |
-| `type Context`, `Extension`, `ExtensionContext`, `HttpMethod`, `HttpStatusCode`, `Middleware`, `Next`, `RouteHandler`, `RouteDefinition`, `RouteMetadata`, `Runtime` | `@nextrush/types` | `3.0.0` | Stable [x] | The shared contracts every NextRush package builds on. |
+| `type Context`, `Extension`, `ExtensionContext`, `HttpMethod`, `HttpStatusCode`, `Middleware`, `Next`, `RouteHandler`, `CompiledRouteIR`, `RouteMetadata`, `Runtime` | `@nextrush/types` | `3.0.0` | Stable [x] | The shared contracts every NextRush package builds on. |
 
 This runtime surface is locked by `src/__tests__/public-surface.test.ts`; if this table ever
 claims an export that test doesn't list, that's a documentation bug - please file an issue.

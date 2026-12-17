@@ -8,6 +8,7 @@ import {
   type RouteHandler,
 } from '@nextrush/types';
 import { ROUTE_PREFIX_KEY } from '@nextrush/types/symbols';
+import { monotonicNowMs } from '@nextrush/types/utils';
 
 import { CardinalityGuard } from './cardinality-guard';
 import { applyTelemetryIRPass } from './ir-pass';
@@ -27,7 +28,7 @@ import {
   unwrapErrorChain,
   type ActiveSpanContextRef,
 } from './span-record';
-import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
+import { appendServerTimingHeader, formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
@@ -144,7 +145,11 @@ export function isClsAvailable(): boolean {
   return sampledClsStore !== undefined;
 }
 
-export const TELEMETRY_INTERNAL_KEY = Symbol.for('nr.telemetryInternal');
+const TELEMETRY_INTERNAL_MAP = new WeakMap<object, TelemetryInternalApi>();
+
+export function getTelemetryInternal(tel: TelemetryInstance): TelemetryInternalApi | undefined {
+  return TELEMETRY_INTERNAL_MAP.get(tel);
+}
 
 let activeSampledTraceCount = 0;
 
@@ -348,13 +353,6 @@ interface HistogramEntry {
   max: number;
 }
 
-function monotonicNowMs(): number {
-  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
-    return globalThis.performance.now();
-  }
-  return Date.now();
-}
-
 function detectClockClamped(): boolean {
   if (typeof globalThis.performance === 'undefined' || typeof globalThis.performance.now !== 'function') {
     return false;
@@ -396,7 +394,10 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   const slotsPerRoute = STATUS_CLASSES.length * tierNames.length;
   const totalSlots = maxRoutes * slotsPerRoute;
-  const bank = new HistogramBank({ slotCount: totalSlots });
+  const bank = new HistogramBank({
+    slotCount: totalSlots,
+    ...(options.bucketsMs !== undefined ? { bucketBoundsMs: options.bucketsMs } : {}),
+  });
   const hdr = options.enableHdrHistogram ? new HdrHistogram(options.hdrSignificantDigits ?? 2) : undefined;
 
   const cardinalityGuard = new CardinalityGuard({
@@ -1233,8 +1234,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           if (options.serverTiming && (token.flags & TOK_ENDED) === 0) {
             const dur = Math.max(0, monotonicNowMs() - token.startMs);
             const val = `${serviceTimingMetric};dur=${formatTimingMs(Math.round(dur * 100) / 100, 2)}`;
-            const existing = ctx.get('server-timing');
-            ctx.set('Server-Timing', existing ? `${existing}, ${val}` : val);
+            appendServerTimingHeader(ctx, val);
           }
           if (!managedByCore) {
             const clRaw = ctx.get('content-length');
@@ -1399,21 +1399,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       fn: (span: ActiveSpan) => T | Promise<T>,
       spanOptions?: SpanOptions,
     ): Promise<T> {
-      return executeWithSpan(name, fn, spanOptions, {
-        sinks,
-        redactor,
-        nowMs: monotonicNowMs,
-        captureSampledCpuTime: captureCpuTime,
-        readCpuTimeUs,
-        onSpan: (span) => {
-          traceStream.push(span, true);
-        },
-        onDrop: () => {
-          droppedSpans += 1;
-        },
-        getActiveContext: () => sampledClsStore?.get(),
-        runWithActiveSpan: (ref, run) => (sampledClsStore !== undefined ? sampledClsStore.run(ref, run) : run()),
-      });
+      return executeWithSpan(name, fn, spanOptions, makeWithSpanRuntime());
     },
 
     counter(name: string, _opts?: CustomMetricOptions): BoundedCounter {
@@ -1723,7 +1709,25 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   observer.shutdown = () => instance.shutdown();
   observer.flush = () => instance.flush().then(() => undefined);
   observer.mountEndpoints = () => undefined;
-  (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
+  const LOG_SEVERITY_NUMBERS: Readonly<Record<string, number>> = {
+    DEBUG: 5,
+    INFO: 9,
+    WARN: 13,
+    ERROR: 17,
+  };
+  (observer as unknown as {
+    emitLog?: (level: string, message: string, attributes?: Record<string, string | number | boolean>) => void;
+  }).emitLog = (level, message, attributes) => {
+    const normalizedLevel = (level in LOG_SEVERITY_NUMBERS ? level : 'INFO') as CorrelatedLogRecord['severityText'];
+    internalApi.emitLog({
+      timeMs: Date.now(),
+      severityNumber: LOG_SEVERITY_NUMBERS[normalizedLevel] ?? 9,
+      severityText: normalizedLevel,
+      body: message,
+      ...(attributes !== undefined ? { attributes } : {}),
+    });
+  };
+  TELEMETRY_INTERNAL_MAP.set(instance, internalApi);
 
   return instance;
 }

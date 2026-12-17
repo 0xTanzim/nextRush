@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
 import { ensureSafePrivateDir, readRegularFileBounded } from '../utils/regular-file.js';
 
@@ -151,7 +151,14 @@ function isPathStrictlyInside(parentDir: string, candidatePath: string): boolean
   const resolvedParent = existsSync(parentDir) ? realpathSync(parentDir) : resolve(parentDir);
   const resolvedCandidate = existsSync(candidatePath) ? realpathSync(candidatePath) : resolve(candidatePath);
   const rel = relative(resolvedParent, resolvedCandidate);
-  return rel.length > 0 && !rel.startsWith('..') && !rel.includes('../') && rel !== '..';
+  return (
+    rel.length > 0 &&
+    !isAbsolute(rel) &&
+    rel !== '..' &&
+    !rel.startsWith(`..${sep}`) &&
+    !rel.startsWith('../') &&
+    !rel.startsWith('..\\')
+  );
 }
 
 function writeFileAtomic(targetPath: string, content: string): void {
@@ -205,9 +212,10 @@ function parseManifest(raw: string): WorktreeManifest | undefined {
 }
 
 function readOwnerLock(lockPath: string): { readonly pid: number; readonly processStartTime?: string } | undefined {
-  if (!existsSync(lockPath)) return undefined;
   try {
-    const parsed = JSON.parse(readFileSync(lockPath, 'utf8')) as Record<string, unknown>;
+    const res = readRegularFileBounded(lockPath, { maxBytes: 4096, followSymlinks: false });
+    if (!res.ok) return undefined;
+    const parsed = JSON.parse(res.text) as Record<string, unknown>;
     if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid)) {
       return {
         pid: parsed.pid,
@@ -682,7 +690,7 @@ export function createGitWorktree(
   }
 
   const relCwd = relative(repoRoot, resolve(cwd));
-  if (relCwd.length > 0 && !relCwd.startsWith('..')) {
+  if (relCwd.length > 0 && !isAbsolute(relCwd) && relCwd !== '..' && !relCwd.startsWith(`..${sep}`) && !relCwd.startsWith('../')) {
     const subNodeModules = join(resolve(cwd), 'node_modules');
     const wtSubDir = resolve(wtPath, relCwd);
     const wtSubNodeModules = join(wtSubDir, 'node_modules');

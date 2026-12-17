@@ -1,5 +1,9 @@
-import { extname, join } from 'node:path';
 import { TemplateError } from '../errors';
+import {
+  assertRealTemplatePath,
+  resolveSafeTemplatePath,
+  setBoundedTemplateCache,
+} from './safe-path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface PugConfig extends AdapterConfig {
@@ -58,9 +62,7 @@ export function createPugAdapter(config: PugConfig = {}): TemplateAdapter {
   };
 
   function resolvePath(filename: string): string {
-    const hasExt = extname(filename).length > 0;
-    const fullPath = hasExt ? filename : `${filename}${ext}`;
-    return join(root, fullPath);
+    return resolveSafeTemplatePath(root, ext, filename);
   }
 
   async function loadTemplate(filename: string): Promise<CompiledPugTemplate> {
@@ -72,11 +74,12 @@ export function createPugAdapter(config: PugConfig = {}): TemplateAdapter {
       if (cached) return cached;
     }
 
+    const realTarget = await assertRealTemplatePath(root, filepath, filename);
     const pug = await loadPug();
-    const compiled = pug.compileFile(filepath, pugOptions);
+    const compiled = pug.compileFile(realTarget, pugOptions);
 
     if (cacheEnabled) {
-      templateCache.set(cacheKey, compiled);
+      setBoundedTemplateCache(templateCache, cacheKey, compiled);
     }
 
     return compiled;

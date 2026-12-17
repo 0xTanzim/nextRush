@@ -104,11 +104,11 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   }
 
   if (options.maxAge !== undefined) {
-    const maxAge = Math.floor(options.maxAge);
-    if (maxAge < 0) {
+    if (!Number.isFinite(options.maxAge) || options.maxAge < 0) {
       // ax-allow: web-spec
       throw new RangeError('maxAge must be a non-negative number');
     }
+    const maxAge = Math.floor(options.maxAge);
     cookie += `; Max-Age=${String(maxAge)}`;
   }
 

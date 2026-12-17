@@ -1,4 +1,5 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   RESOLVED_PROMISE,
   ROUTE_PATH_RESTORE_KEY,
   RouteCaps,
@@ -119,7 +120,7 @@ export function compileApp(
   const fallbackStages = stackModel.fallbackStages;
 
   const rawIr: CompiledAppIR = {
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes: compiledRoutes,
     fallbackStages,
     hasTelemetry,
@@ -160,10 +161,14 @@ export function compileApp(
     };
   }
 
+  const postHasPreStages =
+    stackModel.rootPreStages.length > 0 ||
+    stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
+
   const observer = app._telemetryObserver;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
-    const routePreLen = hasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
+    const routePreLen = postHasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
     const isBodyless = isBodylessMethod(compiled.method);
     const baseStageOpts: { warnDoubleResponse: boolean; isBodyless: boolean; mountPrefix?: string } =
       {
@@ -289,7 +294,8 @@ export function compileApp(
   const syncDispatchSafe =
     !hasTelemetry &&
     !stackModel.hasGlobalFallback &&
-    !hasPreStages &&
+    ir.fallbackStages.length === 0 &&
+    !postHasPreStages &&
     !stackModel.hasUnbakedMounts &&
     app.router !== undefined;
 

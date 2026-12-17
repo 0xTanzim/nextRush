@@ -882,9 +882,12 @@ function finalizeRegistration<TApp extends AppLike>(
               break;
             }
           }
-          const preStart = hIdx !== -1 ? Math.max(0, hIdx - entry.preStageCount) : stages.length;
-          const prefix = hIdx !== -1 ? stages.slice(0, preStart) : [];
-          const suffix = hIdx !== -1 ? stages.slice(hIdx + 1) : [];
+          if (hIdx === -1) {
+            continue;
+          }
+          const preStart = Math.max(0, hIdx - entry.preStageCount);
+          const prefix = stages.slice(0, preStart);
+          const suffix = stages.slice(hIdx + 1);
           const nextStages = [
             ...prefix,
             {
@@ -894,18 +897,17 @@ function finalizeRegistration<TApp extends AppLike>(
             },
             ...suffix,
           ];
-          let hasOnion = (route.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
-          if (!hasOnion) {
-            for (const stage of nextStages) {
-              if (stage.kind === StageKind.ONION) {
-                hasOnion = true;
-                break;
-              }
+          let hasOnion = false;
+          for (const stage of nextStages) {
+            if (stage.kind === StageKind.ONION) {
+              hasOnion = true;
+              break;
             }
           }
           changed = true;
           nextRoutes[rIdx] = {
             ...route,
+            caps: hasOnion ? route.caps | RouteCaps.HAS_ONION_WRAPPER : route.caps & ~RouteCaps.HAS_ONION_WRAPPER,
             stages: nextStages,
             handler: observed as unknown as CoreRouteHandler,
             executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',

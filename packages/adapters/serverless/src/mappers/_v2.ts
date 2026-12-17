@@ -64,7 +64,7 @@ export function collectResponseHeaders(response: Response): {
   headers: Record<string, string>;
   cookies: string[];
 } {
-  const headers: Record<string, string> = {};
+  const headers = Object.create(null) as Record<string, string>;
   for (const [name, value] of response.headers) {
     if (name !== 'set-cookie') headers[name] = value;
   }

@@ -6,6 +6,7 @@ import {
   type StageStartOptions,
   type TelemetryObserver,
 } from '@nextrush/types';
+import { monotonicNowMs as nowMs } from '@nextrush/types/utils';
 import {
   LazyGuardContext,
 } from './guard-context.js';
@@ -54,12 +55,6 @@ interface ObservedClassRouteInput {
 interface TelemetryCarrier {
   readonly observer?: TelemetryObserver;
   readonly token?: unknown;
-}
-
-function nowMs(): number {
-  return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
-    ? globalThis.performance.now()
-    : Date.now();
 }
 
 function isTraceSampled(token: unknown): boolean {
@@ -326,6 +321,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
             observer.onStageEnd?.(token, beforeToken);
           }
           const inner = await dispatchInterceptors(idx + 1);
+          if (afterToken !== undefined) {
+            observer.onStageEnd?.(token, afterToken);
+          }
           afterToken = observer.onStageStart?.(token, 'class.interceptor.after', icName);
           return inner;
         };
@@ -380,6 +378,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
           if (hasPrimary) {
             throw combineWithPrimaryError(primary, disposalErr);
           }
+          if (ctx.responded && (!ctx.status || ctx.status < 400)) {
+            ctx.status = 500;
+          }
           throw disposalErr;
         }
         return;
@@ -401,7 +402,10 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     };
 
     try {
-      const out = compiledMiddlewares.length > 0 ? await runWithMiddlewares(0) : await executePipeline();
+      const out =
+        compiledMiddlewares.length > 0
+          ? await settle(ctx, await runWithMiddlewares(0))
+          : await executePipeline();
       if (hasDisposers && slots !== undefined) {
         await runDisposal(false, undefined);
       }

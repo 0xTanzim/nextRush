@@ -237,7 +237,7 @@ export function probeDodDispatch(
   const mId = methodToId(method);
   const decodeVals = state.decode && (flags & 2) !== 0;
   const prefixWildcardMap = mId >= 0 ? dod[4]?.[mId] : undefined;
-  if (prefixWildcardMap !== undefined && lookupPath.length > 1) {
+  if (prefixWildcardMap !== undefined && lookupPath.length > 1 && lookupPath.length === valuePath.length) {
     const slash = lookupPath.indexOf('/', 1);
     if (slash !== -1 && slash + 1 < lookupPath.length) {
       const firstSeg = lookupPath.slice(1, slash);

@@ -83,4 +83,14 @@ describe('cleanDirectory safety guards (C2)', () => {
       expect(err).toBeInstanceOf(Error);
     }
   });
+
+  it('refuses cleanup when relative path is absolute (Windows cross-drive escape)', async () => {
+    const path = await import(NODE_PATH);
+    const spy = vi.spyOn(path.default, 'relative').mockReturnValueOnce('D:\\victim');
+    try {
+      await expect(cleanDirectory('/tmp/victim', testDir)).rejects.toThrow(/outside cwd/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

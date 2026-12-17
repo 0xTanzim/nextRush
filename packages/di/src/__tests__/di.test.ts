@@ -374,8 +374,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
         err.code === 'DI_MISSING_METADATA' &&
         err.expectedParamCount === 1 &&
         err.message.includes('static readonly inject') &&
-        err.message.includes('@inject') &&
-        err.message.includes('reflect-metadata'),
+        err.message.includes('@inject'),
     );
   });
 

@@ -312,6 +312,18 @@ export function findSecurityHygieneViolations(root: string): SecurityHygieneViol
         detail: 'Create an isolated directory with mkdtempSync(join(tmpdir(), ...)) before writing files in tmpdir().',
       });
     }
+    const tmpdirCacheEnvRe = new RegExp(
+      `\\b[A-Z0-9_]*CACHE[A-Z0-9_]*\\b\\s*:[^;\\n]*\\bjoin\\s*\\(\\s*(?:${tmpdirSources.join('|')}|${valueAliases.join('|') || '(?!)'})(?![\\w$])`,
+      'g'
+    );
+    for (const match of code.matchAll(tmpdirCacheEnvRe)) {
+      violations.push({
+        rule: 'no-shared-tmpdir-cache-env',
+        file: relFile,
+        line: lineAt(starts, match.index),
+        detail: 'Do not point cache environment variables to a predictable shared tmpdir() path.',
+      });
+    }
   }
 
   return violations.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);

@@ -183,7 +183,7 @@ class NextRushContainer implements Container {
     return {
       providerId: 'nextrush.di',
       pkg: '@nextrush/di',
-      version: '4.4.0',
+      version: '5.0.0',
       state: 'declared',
       data: {
         compiled: false,

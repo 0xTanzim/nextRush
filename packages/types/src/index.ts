@@ -92,6 +92,7 @@ export {
   ROUTE_PATH_RESTORE_KEY,
   STAGE_KIND,
   StageKind,
+  CURRENT_IR_SCHEMA_VERSION,
   type AllowedMethodsResult,
   type AppIntrospection,
   type CompiledApp,

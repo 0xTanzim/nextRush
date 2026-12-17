@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseTargetRuntime, runAxWorker } from '../app-entry/runtime-runner.js';
 import { captureStdoutLines } from '../output/stdout-capture.js';
@@ -16,6 +16,28 @@ import { errnoCode, readRegularFileBounded, type RegularFileResult } from '../ut
 
 export const MAX_BATCH_INPUT_BYTES = 1_048_576;
 export const MAX_BATCH_LINES = 500;
+
+function readStdinBounded(maxBytes: number): { readonly text: string; readonly exceeded: boolean; readonly bytes: number } {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const scratch = Buffer.allocUnsafe(65_536);
+  for (;;) {
+    let bytesRead = 0;
+    try {
+      bytesRead = readSync(0, scratch, 0, scratch.length, null);
+    } catch (err) {
+      if (errnoCode(err) === 'EAGAIN') continue;
+      break;
+    }
+    if (bytesRead <= 0) break;
+    total += bytesRead;
+    if (total > maxBytes) {
+      return { text: '', exceeded: true, bytes: total };
+    }
+    chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+  }
+  return { text: Buffer.concat(chunks, total).toString('utf8'), exceeded: false, bytes: total };
+}
 
 function usage(message: string, fix: string): CliErrorEnvelope {
   return cliError('CLI_USAGE', message, { status: 400, fix });
@@ -38,14 +60,14 @@ async function runWithLogs(
 
 function loadBodyArg(raw: string, cwd: string): unknown {
   if (raw === '@-') {
-    const stdinBuf = readFileSync(0);
-    if (stdinBuf.byteLength > 10_485_760) {
-      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Stdin body (${String(stdinBuf.byteLength)} bytes) exceeds 10 MiB limit.`, {
+    const stdin = readStdinBounded(10_485_760);
+    if (stdin.exceeded) {
+      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Stdin body (${String(stdin.bytes)} bytes) exceeds 10 MiB limit.`, {
         status: 413,
         fix: 'Use a smaller request body (<= 10 MiB).',
       });
     }
-    return parseBody(stdinBuf.toString('utf8'));
+    return parseBody(stdin.text);
   }
   if (raw.startsWith('@') && raw.length > 1) {
     const abs = resolve(cwd, raw.slice(1));
@@ -353,8 +375,17 @@ export function loadBatchStepsFromSource(
   stdinText?: string,
 ): readonly Record<string, unknown>[] | CliErrorEnvelope {
   if (source === '-') {
-    const raw = stdinText ?? readFileSync(0, 'utf8');
-    return parseBatchStepsInput(raw);
+    if (stdinText !== undefined) {
+      return parseBatchStepsInput(stdinText);
+    }
+    const stdin = readStdinBounded(MAX_BATCH_INPUT_BYTES);
+    if (stdin.exceeded) {
+      return cliError('NR_BATCH_INPUT_TOO_LARGE', `Batch stdin exceeds ${String(MAX_BATCH_INPUT_BYTES)} byte limit.`, {
+        status: 413,
+        fix: 'Split the batch into <= 1 MiB chunks.',
+      });
+    }
+    return parseBatchStepsInput(stdin.text);
   }
   const absFile = resolve(cwd, source);
   let read: RegularFileResult;

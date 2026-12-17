@@ -22,16 +22,15 @@ import { TelemetryConfigError, isProductionEnvironment } from './errors';
 import type { ExemplarRecord } from './histogram-bank';
 import { describeThrown } from './span-record';
 import {
-  TELEMETRY_INTERNAL_KEY,
   computeErrorFingerprint,
   createTelemetry,
   decrementSampledTraceCount,
   getActiveSpanRef,
   getAmbientObserveHandle,
+  getTelemetryInternal,
   incrementSampledTraceCount,
   isSampledTraceActive,
   runInAmbientSpanContext,
-  type TelemetryInternalApi,
 } from './telemetry';
 import type {
   ActiveSpan,
@@ -680,7 +679,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     sinks: [...(opts.sinks ?? []), ...(opts.advanced?.sinks ?? [])],
   });
 
-  const internal = (tel as unknown as Partial<Record<symbol, TelemetryInternalApi>>)[TELEMETRY_INTERNAL_KEY];
+  const internal = getTelemetryInternal(tel);
   if (internal === undefined) {
     throw new TelemetryConfigError(
       'TELEMETRY_INVALID_CONFIG',
@@ -1362,12 +1361,24 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
 
     async shutdown(): Promise<void> {
+      const globalRec = globalThis as Record<symbol, unknown>;
+      if (globalRec[OBSERVE_HANDLE_KEY] === handle) {
+        if (prevGlobalObserveHandle === undefined) {
+          Reflect.deleteProperty(globalRec, OBSERVE_HANDLE_KEY);
+        } else {
+          globalRec[OBSERVE_HANDLE_KEY] = prevGlobalObserveHandle;
+        }
+      }
       await cleanupObserveLifecycle();
       await tel.shutdown();
     },
   };
 
   internal.setObserveHandle(handle);
+
+  const globalRec = globalThis as Record<symbol, unknown>;
+  const prevGlobalObserveHandle = globalRec[OBSERVE_HANDLE_KEY];
+  globalRec[OBSERVE_HANDLE_KEY] = handle;
 
   const obsRec = tel.observer as unknown as Record<symbol, unknown>;
   obsRec[OBSERVE_HANDLE_KEY] = handle;
@@ -1585,9 +1596,27 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
               return;
             }
             const nextSlowMs = typeof bodyObj.slowMs === 'number' ? bodyObj.slowMs : undefined;
+            if (nextSlowMs !== undefined && (!Number.isFinite(nextSlowMs) || nextSlowMs < 0)) {
+              ctx.status = 400;
+              ctx.json(
+                {
+                  schema: 'nextrush.error.v1',
+                  code: 'TELEMETRY_INVALID_CONFIG',
+                  message: 'Invalid slowMs threshold in /_nextrush/control.',
+                  fix: 'Provide slowMs as a finite non-negative number.',
+                  severity: 'error',
+                  retryable: false,
+                },
+                400,
+              );
+              return;
+            }
             const nextPaused = typeof bodyObj.paused === 'boolean' ? bodyObj.paused : undefined;
             const rawTtl = typeof bodyObj.ttlMs === 'number' && Number.isFinite(bodyObj.ttlMs) ? bodyObj.ttlMs : 60_000;
             const ttlMs = Math.max(1_000, Math.min(300_000, Math.floor(rawTtl)));
+
+            const revertSample = sampleRatio ?? (isProd ? 0.05 : 1);
+            const revertSlowMs = opts.slowMs ?? 500;
 
             internal.configure({
               ...(nextSample !== undefined ? { sample: nextSample } : {}),
@@ -1600,11 +1629,10 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
             controlRevertTimer = setTimeout(() => {
               controlRevertTimer = undefined;
               internal.configure({
-                ratio: sampleRatio,
-                sample: sampleRatio,
-                slowMs: opts.slowMs,
+                sample: revertSample,
+                slowMs: revertSlowMs,
                 paused: false,
-              } as ObserveRuntimePatch);
+              });
             }, ttlMs);
             if (typeof controlRevertTimer === 'object' && typeof (controlRevertTimer as { unref?: () => void }).unref === 'function') {
               (controlRevertTimer as { unref: () => void }).unref();

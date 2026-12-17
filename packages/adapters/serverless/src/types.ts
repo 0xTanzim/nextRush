@@ -26,10 +26,10 @@ export type ServerlessHandler<Event, Result, Ctx = unknown> = (
 export interface ServerlessHandlerOptions {
   readonly timeout?: number;
   readonly waitUntilTimeout?: number;
+  readonly onError?: (error: Error, ctx: Context) => Response | Promise<Response>;
 }
 
 export interface VercelHandlerOptions extends ServerlessHandlerOptions {
-  readonly onError?: (error: Error, ctx: Context) => Response | Promise<Response>;
   readonly proxy?: ProxyTrust;
   readonly platform?: PlatformId;
 }

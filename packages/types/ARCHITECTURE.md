@@ -24,7 +24,7 @@
 - ✓ The **`Middleware` / `Next` / `RouteHandler`** function contracts (Koa-style, dual-signature)
 - ✓ **HTTP primitives** — `HttpMethod`, the `HttpStatus` / `ContentType` constants, header and body type unions, `RawHttp`
 - ✓ The **cross-package interface contracts** — `Router`, `Container` (DI), `Extension`, `Logger`, and the adapter conformance shapes
-- ✓ The **route-metadata contracts** (`RouteDefinition` / `RouteMetadata`) and the `ROUTE_METADATA` contribution symbol
+- ✓ The **route-metadata contracts** (`RouteMetadata`) and the `ROUTE_METADATA` contribution symbol
 - ✓ The **streaming writer contracts** and the vendored `StandardSchemaV1` validation contract
 
 **This package does NOT own:**
@@ -119,7 +119,7 @@ src/
 ├── adapter-context.ts  # AdapterContext / FetchContext / AdapterContextFactory — additive supersets of Context
 ├── adapter.ts          # ServerAdapter / FetchAdapter conformance shapes, ServerAddress, ServerHandle
 ├── router.ts           # Router interface, Route, RouteMatch, RouterOptions, RoutePattern, RouteParam
-├── route-metadata.ts   # RouteDefinition / RouteMetadata, RouteEntry, the ROUTE_METADATA symbol
+├── route-metadata.ts   # RouteMetadata, RouteEntry, the ROUTE_METADATA symbol
 ├── container.ts        # DI Container contract, Provider kinds, Token, Scope, ServiceOptions
 ├── extension.ts        # Extension / ExtensionContext / ExtensionHost
 ├── runtime.ts          # Runtime union, RuntimeCapabilities/Info, BodySource
@@ -391,7 +391,7 @@ Rejected: making the transport-heavy adapter shape the base would leak `markResp
 - **May change without notice:** internal module *layout* (how types are grouped across files), JSDoc, and the ordering within the barrel — none are observable to consumers.
 - **Changes only via RFC:** any change to the `Context` / `Middleware` / `Router` / `Container` / `Extension` / adapter contracts, or to the invariants above.
 
-**Timeline:** `3.0` — HTTP/Context/Router/Runtime contracts and the constants → `3.1` — the Extension model (`Extension`/`ExtensionContext`), per-app DI (`Container` moved here), the Route Metadata System (`RouteDefinition`/`RouteMetadata`/`ROUTE_METADATA`), the shared `StandardSchemaV1` contract, and the adapter conformance shapes (`ServerAdapter`/`FetchAdapter`/`AdapterContext`).
+**Timeline:** `3.0` — HTTP/Context/Router/Runtime contracts and the constants → `3.1` — the Extension model (`Extension`/`ExtensionContext`), per-app DI (`Container` moved here), the Route Metadata System (`RouteMetadata`/`ROUTE_METADATA`), the shared `StandardSchemaV1` contract, and the adapter conformance shapes (`ServerAdapter`/`FetchAdapter`/`AdapterContext`).
 
 ## Contributor notes
 

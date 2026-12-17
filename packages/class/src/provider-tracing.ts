@@ -10,6 +10,7 @@ import {
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
 } from '@nextrush/types/symbols';
+import { monotonicNowMs as nowMs } from '@nextrush/types/utils';
 import { getControllerMetadata } from './decorators.js';
 import {
   getProviderTelemetryMetadata,
@@ -111,12 +112,6 @@ function collectClassMethods(ctor: Constructor): readonly [string, (...args: unk
     proto = Object.getPrototypeOf(proto) as object | null;
   }
   return methods;
-}
-
-function nowMs(): number {
-  return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
-    ? globalThis.performance.now()
-    : Date.now();
 }
 
 function compileMethodWrappers(

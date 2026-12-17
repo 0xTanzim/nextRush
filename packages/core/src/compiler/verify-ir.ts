@@ -1,5 +1,13 @@
 import { NextRushError } from '@nextrush/errors';
-import { RouteCaps, StageKind, type CompiledAppIR, type CompiledRouteIR } from '@nextrush/types';
+import {
+  CURRENT_IR_SCHEMA_VERSION,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  RouteCaps,
+  StageKind,
+  UNMATCHED_ROUTE_ID,
+  type CompiledAppIR,
+  type CompiledRouteIR,
+} from '@nextrush/types';
 
 export interface VerifyIRContext {
   readonly syncDispatchSafe?: boolean;
@@ -19,7 +27,16 @@ function verifyRouteInvariants(route: CompiledRouteIR): void {
   let handlerCount = 0;
   let seenHandler = false;
   let hasOnion = false;
+  const seenStages = new Set<object>();
   for (const stage of route.stages) {
+    if (seenStages.has(stage)) {
+      failInvariant(
+        'IR-INV-01',
+        `Route ${route.method} ${route.pattern} contains duplicate StageIR references.`,
+        'Emit distinct StageIR objects per pipeline position.'
+      );
+    }
+    seenStages.add(stage);
     if (stage.kind === StageKind.HANDLER) {
       handlerCount++;
       seenHandler = true;
@@ -34,11 +51,11 @@ function verifyRouteInvariants(route: CompiledRouteIR): void {
       }
     }
   }
-  if (handlerCount < 1) {
+  if (handlerCount !== 1) {
     failInvariant(
       'IR-INV-01',
-      `Route ${route.method} ${route.pattern} is missing a terminal HANDLER stage.`,
-      'Ensure every CompiledRouteIR includes a StageKind.HANDLER stage.'
+      `Route ${route.method} ${route.pattern} must have exactly 1 HANDLER stage (found ${String(handlerCount)}).`,
+      'Ensure every CompiledRouteIR includes exactly one StageKind.HANDLER stage.'
     );
   }
 
@@ -84,10 +101,10 @@ function verifyRouteInvariants(route: CompiledRouteIR): void {
 }
 
 export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
-  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== 1) {
+  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== CURRENT_IR_SCHEMA_VERSION) {
     failInvariant(
       'IR-INV-06',
-      `Expected CompiledAppIR.irSchemaVersion === 1, received ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}.`,
+      `Expected CompiledAppIR.irSchemaVersion === ${String(CURRENT_IR_SCHEMA_VERSION)}, received ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}.`,
       'Preserve irSchemaVersion: 1 across all IR transformations.'
     );
   }
@@ -100,7 +117,18 @@ export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
     );
   }
 
+  const seenRouteIds = new Set<number>();
   for (const route of ir.routes) {
+    if (route.id !== UNMATCHED_ROUTE_ID && route.id !== DYNAMIC_OVERFLOW_ROUTE_ID) {
+      if (seenRouteIds.has(route.id)) {
+        failInvariant(
+          'IR-INV-01',
+          `Duplicate route.id ${String(route.id)} on ${route.method} ${route.pattern}.`,
+          'Ensure each non-overflow route receives a unique route.id.'
+        );
+      }
+      seenRouteIds.add(route.id);
+    }
     verifyRouteInvariants(route);
   }
 }

@@ -220,6 +220,7 @@ describe('Public API surface (runtime exports)', () => {
 
     const expectedRuntime = [
       'AX_CAPTURE',
+      'CURRENT_IR_SCHEMA_VERSION',
       'ContentType',
       'DOCTOR_PROVIDER',
       'HTTP_METHODS',

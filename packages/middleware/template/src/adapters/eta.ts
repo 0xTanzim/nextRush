@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import { TemplateError } from '../errors';
+import { assertRealTemplatePath, resolveSafeTemplatePath } from './safe-path';
 import type {
     AdapterConfig,
     AdapterRenderOptions,
@@ -77,6 +78,7 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
   }
 
   function resolvePath(filename: string): string {
+    resolveSafeTemplatePath(root, ext, filename);
     const hasExt = extname(filename).length > 0;
     return hasExt ? filename : `${filename}${ext}`;
   }
@@ -118,8 +120,10 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
       data: TemplateData = {},
       options: AdapterRenderOptions = {}
     ): Promise<string> {
-      const etaInstance = await getEta();
+      const safeFullPath = resolveSafeTemplatePath(root, ext, filename);
       const templatePath = resolvePath(filename);
+      const etaInstance = await getEta();
+      await assertRealTemplatePath(root, safeFullPath, filename);
 
       let html = await etaInstance.renderFileAsync(templatePath, { ...data, ...customHelpers });
 

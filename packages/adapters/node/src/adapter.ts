@@ -1,4 +1,5 @@
 import type { Application, Logger } from '@nextrush/core';
+import { monotonicNowMs } from '@nextrush/types/utils';
 import {
   createBootGate,
   createLoadShedder,
@@ -259,12 +260,6 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
 
 
-function monotonicNowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
-
 function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
@@ -313,7 +308,19 @@ function createNodeHandler(
     if (hasTelemetry) {
       (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
     }
-    const handlerPromise = handler(ctx);
+    let handlerPromise: Promise<void>;
+    try {
+      handlerPromise = handler(ctx);
+    } catch (err: unknown) {
+      settleAsync(
+        ctx,
+        res,
+        Promise.reject(err instanceof Error ? err : new Error(String(err))),
+        timeout,
+        disableHandlerTimeoutRace,
+      );
+      return;
+    }
     if (
       handlerPromise === RESOLVED_PROMISE &&
       (syncDispatchSafe ||

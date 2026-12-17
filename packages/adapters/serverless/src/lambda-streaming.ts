@@ -37,13 +37,26 @@ export function createLambdaStreamingHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {},
 ): StreamingLambdaHandler {
-  const engine = createEdgeFetchHandler(
-    app,
-    options.timeout !== undefined ? { timeout: options.timeout } : {},
-  );
+  const engine = createEdgeFetchHandler(app, {
+    platform: 'lambda',
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.onError !== undefined ? { onError: options.onError } : {}),
+  });
 
-  const inner: StreamingLambdaHandler = async (event, responseStream) => {
-    const response = await engine(v2ToRequest(event));
+  const inner: StreamingLambdaHandler = async (event, responseStream, context) => {
+    if (context && typeof context === 'object') {
+      (context as { callbackWaitsForEmptyEventLoop?: boolean }).callbackWaitsForEmptyEventLoop = false;
+    }
+    let trackedTasks: Promise<unknown>[] | undefined;
+    const executionContext = {
+      waitUntil(promise: Promise<unknown>): void {
+        (trackedTasks ??= []).push(promise);
+      },
+    };
+    const response = await engine(v2ToRequest(event), executionContext);
+    if (trackedTasks !== undefined && trackedTasks.length > 0) {
+      await Promise.allSettled(trackedTasks);
+    }
 
     const { headers, cookies } = collectResponseHeaders(response);
     const metadata: LambdaStreamMetadata = {

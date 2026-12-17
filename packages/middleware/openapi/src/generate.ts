@@ -380,14 +380,28 @@ async function buildResponses(
   const routeLabel = `${route.method} ${route.pattern}`;
 
   if (!responses) {
-    if (statusCode !== undefined) {
-      return {
-        [String(statusCode)]: {
-          description: responseDescriptions?.[statusCode] ?? STATUS_TEXT[statusCode] ?? 'Response',
+    const out: Record<string, unknown> = statusCode !== undefined
+      ? {
+          [String(statusCode)]: {
+            description: responseDescriptions?.[statusCode] ?? STATUS_TEXT[statusCode] ?? 'Response',
+          },
+        }
+      : { default: { description: 'Response' } };
+    if (
+      defaultErrorResponses &&
+      out['400'] === undefined &&
+      (md?.request?.body || md?.request?.query || md?.request?.params || md?.request?.headers)
+    ) {
+      out['400'] = {
+        description: 'Validation or request error',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/NextRushErrorEnvelope' },
+          },
         },
       };
     }
-    return { default: { description: 'Response' } };
+    return out;
   }
 
   const out: Record<string, unknown> = {};
@@ -488,6 +502,24 @@ function mergeOperations(
     }
   }
   if (existingParams.length > 0) existing.parameters = existingParams;
+
+  if (typeof existing.description !== 'string' && typeof incoming.description === 'string') {
+    existing.description = incoming.description;
+  }
+  if (Array.isArray(incoming.tags)) {
+    const existingTags = Array.isArray(existing.tags) ? (existing.tags as string[]) : [];
+    const mergedTags = new Set<string>([...existingTags, ...(incoming.tags as string[])]);
+    existing.tags = [...mergedTags];
+  }
+  if (incoming.requestBody && !existing.requestBody) {
+    existing.requestBody = incoming.requestBody;
+  }
+  if (incoming.security && !existing.security) {
+    existing.security = incoming.security;
+  }
+  if (incoming.deprecated === true) {
+    existing.deprecated = true;
+  }
 
   const existingRes = asObject(existing.responses) ?? {};
   const incomingRes = asObject(incoming.responses) ?? {};

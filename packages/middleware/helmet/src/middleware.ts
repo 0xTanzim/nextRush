@@ -211,7 +211,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   let cachedTpl: Headers | undefined;
 
   if (hidePoweredBy) {
-    return (ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+    const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
       if (ctx.remove) {
         ctx.remove(HEADERS.X_POWERED_BY);
       }
@@ -233,7 +233,12 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
         ctx.set(staticNames[i]!, staticValues[i]!);
       }
       return next ? next() : RESOLVED_PROMISE;
-    };
+    }) as unknown as NexrushMiddleware;
+    Object.defineProperty(mw, MIDDLEWARE_META, {
+      value: { name: 'helmet', category: 'security' },
+      enumerable: false,
+    });
+    return mw;
   }
 
   const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {

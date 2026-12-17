@@ -351,13 +351,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         const guardStage: MiddlewareFn = (ctx) => {
           const allowed = guardFn(new LazyGuardContext(ctx, routeMetadata));
           if (allowed === true) return;
-          if (allowed === false) {
-            ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-            return;
+          if (isThenable(allowed)) {
+            return (allowed as PromiseLike<boolean>).then((ok) => {
+              if (!ok) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+            });
           }
-          return (allowed as PromiseLike<boolean>).then((ok) => {
-            if (!ok) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-          });
+          ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         };
         tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
         stagesOut.push(guardStage);

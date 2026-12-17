@@ -1368,6 +1368,56 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     expect(result.body).toEqual({ ok: true });
   });
 
+  registerScenario(driver, '#31 multipart: preserves multipart/form-data boundary header and raw payload bytes', {}, async () => {
+    const boundary = '----NextRushBoundary9f8e';
+    const payload = `--${boundary}\r\nContent-Disposition: form-data; name="field"\r\n\r\nhello-multipart\r\n--${boundary}--\r\n`;
+    const res = await driver.dispatch(
+      (app) => {
+        app.use(async (ctx) => {
+          const decoded = await ctx.bodySource.text();
+          ctx.json({ ct: ctx.get('content-type') ?? '', hasField: decoded.includes('hello-multipart') });
+        });
+      },
+      {
+        method: 'POST',
+        path: '/upload',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        body: payload,
+      }
+    );
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.text())).toEqual({
+      ct: `multipart/form-data; boundary=${boundary}`,
+      hasField: true,
+    });
+  });
+
+  registerScenario(driver, '#32 compression: preserves Accept-Encoding negotiation and Content-Encoding/Vary response headers', {}, async () => {
+    const emptyGzip = new Uint8Array([
+      0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,
+      0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    const res = await driver.dispatch(
+      (app) => {
+        app.use((ctx) => {
+          ctx.set('Content-Encoding', 'gzip');
+          ctx.set('Vary', 'Accept-Encoding');
+          ctx.set('X-Accept-Encoding', ctx.get('accept-encoding') ?? '');
+          ctx.send(emptyGzip, 200, 'application/octet-stream');
+        });
+      },
+      {
+        method: 'GET',
+        path: '/compressed',
+        headers: { 'accept-encoding': 'gzip, deflate, br' },
+      }
+    );
+    expect(res.status).toBe(200);
+    expect(res.header('content-encoding')).toBe('gzip');
+    expect(res.header('vary')).toContain('Accept-Encoding');
+    expect(res.header('x-accept-encoding')).toBe('gzip, deflate, br');
+  });
+
   registerScenario(
     driver,
     '#31 middleware: a body rewritten after the handler is the body the client receives',

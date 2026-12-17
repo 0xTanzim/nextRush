@@ -1,4 +1,5 @@
 import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import { isNodeReadable } from '@nextrush/types/utils';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';
@@ -127,14 +128,6 @@ function isWebReadableStream(obj: unknown): boolean {
     obj !== null &&
     typeof obj === 'object' &&
     typeof (obj as Record<string, unknown>).getReader === 'function'
-  );
-}
-
-function isNodeReadable(obj: unknown): boolean {
-  return (
-    obj !== null &&
-    typeof obj === 'object' &&
-    typeof (obj as Record<string, unknown>).pipe === 'function'
   );
 }
 

@@ -220,8 +220,9 @@ export function normalizeDeterministicValue(value: unknown, keyHint?: string): u
     return value.map((item) => normalizeDeterministicValue(item));
   }
   if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
+    const out = Object.create(null) as Record<string, unknown>;
     for (const key of Object.keys(value).sort()) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
       out[key] = normalizeDeterministicValue(value[key], key);
     }
     return out;
@@ -309,8 +310,9 @@ function stripDotPaths(value: unknown, paths: ReadonlySet<string>, prefix = ''):
     });
   }
   if (isRecord(value)) {
-    const out: Record<string, unknown> = {};
+    const out = Object.create(null) as Record<string, unknown>;
     for (const k of Object.keys(value).sort()) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       const nextPath = prefix.length > 0 ? `${prefix}.${k}` : k;
       out[k] = paths.has(nextPath) ? '<NON_DETERMINISTIC>' : stripDotPaths(value[k], paths, nextPath);
     }

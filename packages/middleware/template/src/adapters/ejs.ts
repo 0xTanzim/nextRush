@@ -1,5 +1,8 @@
-import { extname, join } from 'node:path';
 import { TemplateError } from '../errors';
+import {
+  assertRealTemplatePath,
+  resolveSafeTemplatePath,
+} from './safe-path';
 import type {
     AdapterConfig,
     AdapterRenderOptions,
@@ -64,20 +67,19 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
   };
 
   function resolvePath(filename: string): string {
-    const hasExt = extname(filename).length > 0;
-    const fullPath = hasExt ? filename : `${filename}${ext}`;
-    return join(root, fullPath);
+    return resolveSafeTemplatePath(root, ext, filename);
   }
 
   async function applyLayout(
-    content: string,
-    layoutName: string,
-    data: TemplateData
-  ): Promise<string> {
-    const ejs = await loadEjs();
-    const layoutPath = resolvePath(layoutName);
-    return ejs.renderFile(layoutPath, { ...data, body: content }, ejsOptions);
-  }
+      content: string,
+      layoutName: string,
+      data: TemplateData
+    ): Promise<string> {
+      const layoutPath = resolvePath(layoutName);
+      const realLayoutPath = await assertRealTemplatePath(root, layoutPath, layoutName);
+      const ejs = await loadEjs();
+      return ejs.renderFile(realLayoutPath, { ...data, body: content }, ejsOptions);
+    }
 
   const adapter: TemplateAdapter = {
     name: 'ejs',
@@ -106,8 +108,9 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
       data: TemplateData = {},
       options: AdapterRenderOptions = {}
     ): Promise<string> {
-      const ejs = await loadEjs();
       const filepath = resolvePath(filename);
+      const ejs = await loadEjs();
+      const realTarget = await assertRealTemplatePath(root, filepath, filename);
 
       if (cacheEnabled) {
         const cached = compiledCache.get(filepath);
@@ -121,7 +124,7 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
         }
       }
 
-      let html = await ejs.renderFile(filepath, data, { ...ejsOptions, filename: filepath });
+      let html = await ejs.renderFile(realTarget, data, { ...ejsOptions, filename: realTarget });
 
       const layoutName = options.layout ?? config.layout;
       if (layoutName) {

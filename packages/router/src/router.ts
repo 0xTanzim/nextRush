@@ -393,6 +393,7 @@ export class Router extends RoutableBase {
     this.routerMiddleware.length = 0;
     this.hasParamRoutes = false;
     this.state.hasParamRoutes = false;
+    this.state.hasUnsafeStaticKey = false;
     this.mounts.length = 0;
     this.groups.length = 0;
     this.state.maxDepth = 0;
@@ -418,7 +419,7 @@ export class Router extends RoutableBase {
     return {
       providerId: 'nextrush.router',
       pkg: '@nextrush/router',
-      version: '4.4.0',
+      version: '5.0.0',
       state: 'declared',
       data: snapshot,
     };

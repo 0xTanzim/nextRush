@@ -476,6 +476,12 @@ export function executeWithSpanSync<T>(
               traceId,
               spanId,
               sampled,
+              ...(ambientParent?.requestSeqId !== undefined
+                ? { requestSeqId: ambientParent.requestSeqId }
+                : {}),
+              ...(ambientParent?.activeSpanIds !== undefined
+                ? { activeSpanIds: ambientParent.activeSpanIds }
+                : {}),
               ...(traceState !== undefined ? { traceState } : {}),
               ...(ambientParent?.observeHandle !== undefined
                 ? { observeHandle: ambientParent.observeHandle }

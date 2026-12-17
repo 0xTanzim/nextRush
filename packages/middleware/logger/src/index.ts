@@ -107,8 +107,8 @@ function isSensitiveQueryValue(val: unknown): boolean {
 }
 
 function redactQuery(query: unknown): Record<string, unknown> {
-  if (typeof query !== 'object' || query === null) return {};
-  const out: Record<string, unknown> = {};
+  const out = Object.create(null) as Record<string, unknown>;
+  if (typeof query !== 'object' || query === null) return out;
   for (const [k, v] of Object.entries(query as Record<string, unknown>)) {
     if (isSensitiveQueryKey(k)) {
       out[k] = REDACTED;

@@ -228,10 +228,9 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
       sinks: [{ onSpan: (s) => spansDev.push(s) }],
     });
     const app2 = createApp({ router: createRouter(), telemetry: telProdSampled });
-    app2.get('/who', (ctx) => {
-      const internal = (telProdSampled as unknown as Record<symbol, { setUserContext: (u: { userId: string }) => void }>)[
-        Symbol.for('nr.telemetryInternal')
-      ];
+    app2.get('/who', async (ctx) => {
+      const { getTelemetryInternal } = await import('../core/telemetry');
+      const internal = getTelemetryInternal(telProdSampled);
       internal?.setUserContext({ userId: 'alice-secret-id' });
       ctx.json({ ok: true });
     });

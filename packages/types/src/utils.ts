@@ -418,3 +418,200 @@ export function runStandardSchemaSyncOrAsync<T>(
   }
   return result.issues ? onIssues(result.issues) : onSuccess(result.value);
 }
+
+function isLoopbackIpv4(ip: number): boolean {
+  return (ip >>> 24) === 127;
+}
+
+function isBlockedPrivateIpv4(ip: number): boolean {
+  const first = ip >>> 24;
+  const second = (ip >>> 16) & 0xff;
+  if (first === 0 || first === 10) return true;
+  if (first === 100 && second >= 64 && second <= 127) return true;
+  if (first === 169 && second === 254) return true;
+  if (first === 172 && second >= 16 && second <= 31) return true;
+  if (first === 192 && second === 168) return true;
+  return false;
+}
+
+export function isPrivateOrMetadataHost(
+  rawHost: string | undefined,
+  options?: { readonly allowLoopback?: boolean }
+): boolean {
+  if (!rawHost) return false;
+  const allowLoopback = options?.allowLoopback === true;
+  const normalized = rawHost.toLowerCase();
+  const bare =
+    normalized.startsWith('[') && normalized.endsWith(']')
+      ? normalized.slice(1, -1)
+      : normalized;
+
+  if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1') {
+    return !allowLoopback;
+  }
+
+  const ipv4 = parseIpv4Int(bare);
+  if (ipv4 !== undefined) {
+    if (isLoopbackIpv4(ipv4)) return !allowLoopback;
+    return isBlockedPrivateIpv4(ipv4);
+  }
+
+  if (bare === 'metadata.google.internal' || bare === 'metadata.goog') {
+    return true;
+  }
+
+  if (bare.includes(':')) {
+    if (bare === '::' || bare === '0:0:0:0:0:0:0:0') return true;
+    if (
+      bare.startsWith('fe80:') ||
+      bare.startsWith('fe9') ||
+      bare.startsWith('fea') ||
+      bare.startsWith('feb')
+    ) {
+      return true;
+    }
+    if (bare.startsWith('fc') || bare.startsWith('fd')) {
+      return true;
+    }
+    if (bare.startsWith('::ffff:')) {
+      const mapped = bare.slice(7);
+      const mappedIpv4 = parseIpv4Int(mapped);
+      if (mappedIpv4 !== undefined) {
+        if (isLoopbackIpv4(mappedIpv4)) return !allowLoopback;
+        return isBlockedPrivateIpv4(mappedIpv4);
+      }
+      const hexParts = mapped.split(':');
+      if (hexParts.length === 2) {
+        const hi = Number.parseInt(hexParts[0] ?? '', 16);
+        const lo = Number.parseInt(hexParts[1] ?? '', 16);
+        if (Number.isFinite(hi) && Number.isFinite(lo)) {
+          const combined = ((hi << 16) | lo) >>> 0;
+          if (isLoopbackIpv4(combined)) return !allowLoopback;
+          return isBlockedPrivateIpv4(combined);
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export function monotonicNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+export function isForbiddenProtoKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
+export function isForbiddenTemplateKey(key: string): boolean {
+  return (
+    key === '__proto__' ||
+    key === 'constructor' ||
+    key === 'prototype' ||
+    key === '__defineGetter__' ||
+    key === '__defineSetter__' ||
+    key === '__lookupGetter__' ||
+    key === '__lookupSetter__'
+  );
+}
+
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i++;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export function isNodeReadable(
+  value: unknown
+): value is { pipe: (...args: unknown[]) => unknown } & AsyncIterable<unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { pipe?: unknown; [Symbol.asyncIterator]?: unknown };
+  return (
+    typeof candidate.pipe === 'function' &&
+    typeof candidate[Symbol.asyncIterator] === 'function'
+  );
+}
+
+const HTTP_TOKEN_RE = /^[!#$%&'*+.^_`|~\w-]+$/;
+
+export function isSafeHttpToken(name: string): boolean {
+  return name.length > 0 && HTTP_TOKEN_RE.test(name);
+}
+
+export function hasCtlChar(value: string, allowHtab = false): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) {
+      if (allowHtab && c === 0x09) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isEphemeralRuntime(): boolean {
+  const g = globalThis as unknown as {
+    readonly EdgeRuntime?: unknown;
+    readonly WebSocketPair?: unknown;
+    readonly navigator?: { readonly userAgent?: string };
+    readonly process?: {
+      readonly env?: Readonly<Record<string, string | undefined>>;
+      readonly versions?: { readonly bun?: string };
+    };
+    readonly Deno?: { readonly env?: { readonly get?: (key: string) => string | undefined } };
+  };
+  if (g.EdgeRuntime !== undefined || (g.WebSocketPair !== undefined && g.process?.versions?.bun === undefined)) {
+    return true;
+  }
+  if (typeof g.navigator?.userAgent === 'string' && g.navigator.userAgent.includes('Cloudflare-Workers')) {
+    return true;
+  }
+  const env = g.process?.env;
+  if (env !== undefined && (env.AWS_LAMBDA_FUNCTION_NAME !== undefined || env.VERCEL_REGION !== undefined)) {
+    return true;
+  }
+  try {
+    if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+export function isWildcardShadowing(earlierPattern: string, laterPattern: string): boolean {
+  if (earlierPattern === laterPattern) return false;
+  const starIdx = earlierPattern.indexOf('*');
+  if (starIdx === -1) return false;
+  const prefix = earlierPattern.slice(0, starIdx);
+  return laterPattern.startsWith(prefix);
+}
+
+export function normalizeExplainPath(rawPath: string): string {
+  const qIdx = rawPath.indexOf('?');
+  const pathOnly = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
+  if (pathOnly === '' || pathOnly === '/') return '/';
+  const withSlash = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
+  return withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash;
+}

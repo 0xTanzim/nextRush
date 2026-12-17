@@ -129,7 +129,8 @@ export async function parseMultipart(
     cursor += 2;
   }
 
-  while (cursor < data.length) {
+  try {
+    while (cursor < data.length) {
     partCount++;
     if (partCount > limits.maxParts) {
       if (abortOnError) {
@@ -291,8 +292,12 @@ export async function parseMultipart(
       fields[name] = decoder.decode(partBody);
     }
 
-    cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
-    if (isFinal || nextBoundary === -1) break;
+      cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
+      if (isFinal || nextBoundary === -1) break;
+    }
+  } catch (err) {
+    await cleanupOnError(storageResults, storage);
+    throw err;
   }
 
   return { files, fields };

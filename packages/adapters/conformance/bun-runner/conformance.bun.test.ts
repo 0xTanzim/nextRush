@@ -203,7 +203,7 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
     // eslint-disable-next-line no-console -- this runner's report IS the output
     console.log(scenarioReport());
     const records = scenarioRecords();
-    expect(records.length).toBe(89);
+    expect(records.length).toBe(91);
     expect(records.every((r) => r.satisfied)).toBe(true);
     expect(records.every((r) => r.transport === 'socket')).toBe(true);
   });

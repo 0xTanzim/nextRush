@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import { TemplateError } from '../errors';
+import { assertRealTemplatePath, resolveSafeTemplatePath } from './safe-path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface NunjucksConfig extends AdapterConfig {
@@ -76,6 +77,7 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
   }
 
   function resolvePath(filename: string): string {
+    resolveSafeTemplatePath(root, ext, filename);
     const hasExt = extname(filename).length > 0;
     return hasExt ? filename : `${filename}${ext}`;
   }
@@ -117,8 +119,10 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
       data: TemplateData = {},
       options: AdapterRenderOptions = {}
     ): Promise<string> {
-      const environment = await getEnvironment();
+      const safeFullPath = resolveSafeTemplatePath(root, ext, filename);
       const templatePath = resolvePath(filename);
+      const environment = await getEnvironment();
+      await assertRealTemplatePath(root, safeFullPath, filename);
 
       let html = environment.render(templatePath, data);
 

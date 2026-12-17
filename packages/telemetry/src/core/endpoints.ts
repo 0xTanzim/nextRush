@@ -92,35 +92,7 @@ export function injectTraceHeaders(
   return headers;
 }
 
-function isPrivateOrMetadataHost(rawHost: string | undefined): boolean {
-  if (!rawHost) return false;
-  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1).toLowerCase() : rawHost.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1' || host === '::') {
-    return true;
-  }
-  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('::ffff:127.') || host.startsWith('::ffff:169.254.') || host.startsWith('::ffff:10.') || host.startsWith('::ffff:192.168.')) {
-    return true;
-  }
-  const parts = host.split('.');
-  if (parts.length === 4) {
-    const a = Number(parts[0]);
-    const b = Number(parts[1]);
-    const c = Number(parts[2]);
-    const d = Number(parts[3]);
-    if (
-      Number.isInteger(a) && a >= 0 && a <= 255 &&
-      Number.isInteger(b) && b >= 0 && b <= 255 &&
-      Number.isInteger(c) && c >= 0 && c <= 255 &&
-      Number.isInteger(d) && d >= 0 && d <= 255
-    ) {
-      if (a === 127 || a === 10 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-    }
-  }
-  return false;
-}
+import { isPrivateOrMetadataHost } from '@nextrush/types/utils';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
   const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);

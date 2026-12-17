@@ -12,6 +12,7 @@ import {
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/types';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';
 import type {
   BaseStreamWriter,
   BodyReaderCarrier,
@@ -815,6 +816,31 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     }
     const value = record[field.toLowerCase()];
     return Array.isArray(value) ? value[0] : value;
+  }
+
+  [SNAPSHOT_RESPONSE_HEADERS_KEY](): Record<string, string> {
+    const out = Object.create(null) as Record<string, string>;
+    const cold = this._cold;
+    if (cold !== undefined) {
+      const rec = cold[5];
+      if (rec !== undefined) {
+        if (typeof rec.contentType === 'string' && rec.contentType.length > 0) {
+          out['content-type'] = rec.contentType;
+        }
+        for (const [k, v] of rec.extraHeaders()) {
+          out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
+        }
+        return out;
+      }
+      const fastHeaders = cold[13];
+      if (fastHeaders instanceof Headers) {
+        fastHeaders.forEach((v, k) => {
+          out[k.toLowerCase()] = v;
+        });
+        return out;
+      }
+    }
+    return out;
   }
 
   readBody<T = unknown>(): Promise<T> {

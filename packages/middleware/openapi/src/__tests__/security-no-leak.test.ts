@@ -63,4 +63,28 @@ describe('generateDocument — no internal-detail leakage (audit-unreviewed-secu
     expect(JSON.stringify(doc)).not.toContain('__internalHandlerFilePath');
     expect(JSON.stringify(doc)).not.toContain('ci-runner');
   });
+
+  it('rejects CSP nonce containing whitespace, quotes, semicolons, or control chars', async () => {
+    const { openapi } = await import('../index');
+    const mw = openapi({
+      title: 'Test API',
+      version: '1.0.0',
+      router: { compileRoutes: () => [] },
+      getNonce: () => "abc'; script-src 'unsafe-inline",
+    });
+
+    const headers: Record<string, string> = {};
+    const ctx = {
+      method: 'GET',
+      path: '/docs',
+      headers: {},
+      set(name: string, val: string) {
+        headers[name] = val;
+      },
+      html() {},
+    } as unknown as import('@nextrush/types').Context;
+
+    expect(() => mw(ctx, async () => undefined)).toThrow(/nonce/i);
+    expect(headers['Content-Security-Policy']).toBeUndefined();
+  });
 });

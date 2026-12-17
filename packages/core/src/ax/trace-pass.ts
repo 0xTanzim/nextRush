@@ -1,6 +1,7 @@
 import {
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  settleHandlerReturn,
   StageKind,
   type CompiledAppIR,
   type CompiledRouteIR,
@@ -14,19 +15,21 @@ import {
   type StageIR,
   type TraceHop,
 } from '@nextrush/types';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';
+import { monotonicNowMs as nowMs } from '@nextrush/types/utils';
 
 export interface TraceHopSink {
   onStageStart?(index: number): void;
   onStageEnd(hop: TraceHop): void;
 }
 
-function nowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
-
 function snapshotResponseHeaders(ctx: Context): Record<string, string> {
+  const snapFn = (ctx as unknown as Partial<Record<symbol, () => Record<string, string>>>)[
+    SNAPSHOT_RESPONSE_HEADERS_KEY
+  ];
+  if (typeof snapFn === 'function') {
+    return snapFn.call(ctx);
+  }
   const out = Object.create(null) as Record<string, string>;
   const rawRes = (
     ctx as unknown as { res?: { getHeaders?: () => Record<string, unknown> | null | undefined } | null }
@@ -219,11 +222,15 @@ export function createAxTracePass(sink: TraceHopSink): IrPass {
         sink.onStageEnd(hop);
       };
 
+      const isHandlerStage = stage.kind === StageKind.HANDLER;
       try {
         const out = (inner as (c: Context, n?: () => Promise<void>) => unknown)(ctx, wrappedNext);
         if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
-          return Promise.resolve(out).then(
-            () => {
+          return Promise.resolve<unknown>(out).then(
+            async (val: unknown) => {
+              if (isHandlerStage && val !== undefined && !ctx.responded) {
+                await settleHandlerReturn(ctx, val);
+              }
               finish();
             },
             (err: unknown) => {
@@ -231,6 +238,20 @@ export function createAxTracePass(sink: TraceHopSink): IrPass {
               throw err;
             }
           );
+        }
+        if (isHandlerStage && out !== undefined && !ctx.responded) {
+          const settled = settleHandlerReturn(ctx, out);
+          if (settled && typeof (settled as PromiseLike<unknown>).then === 'function') {
+            return Promise.resolve(settled).then(
+              () => {
+                finish();
+              },
+              (err: unknown) => {
+                finish(err);
+                throw err;
+              }
+            );
+          }
         }
         finish();
         return out as Promise<void>;

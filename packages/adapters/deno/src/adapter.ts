@@ -14,7 +14,6 @@ import {
 } from '@nextrush/runtime';
 import {
   AX_CAPTURE,
-  INGRESS_TIME_KEY,
   type AdapterContextFactory,
   type HandlerOptions,
   type ProxyTrust,
@@ -64,19 +63,7 @@ export function createHandler(
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => {
-      const t0 =
-        app.telemetryObserver !== undefined
-          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now()
-          : -1;
-      const ctx = createDenoContext(request, info, proxy);
-      if (t0 >= 0) {
-        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
-      }
-      return ctx;
-    },
+    makeContext: (request, info) => createDenoContext(request, info, proxy),
   });
 }
 

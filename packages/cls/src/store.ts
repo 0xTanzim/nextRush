@@ -730,9 +730,10 @@ export const clsMiddleware: ClsMiddlewareFactory = Object.assign(
       if (skip !== undefined) {
         return (ctx: TCtx, next: () => unknown): unknown => {
           if (skip(ctx)) return next();
-          const initial: NullRecord = {};
+          const initial: NullRecord = new ClsNullRecord();
           setup(ctx, {
             set(key, value): void {
+              if (typeof key === 'string' && (key === '__proto__' || key === 'constructor' || key === 'prototype')) return;
               initial[key as PropertyKey] = value;
             },
           });
@@ -740,9 +741,10 @@ export const clsMiddleware: ClsMiddlewareFactory = Object.assign(
         };
       }
       return (ctx: TCtx, next: () => unknown): unknown => {
-        const initial: NullRecord = {};
+        const initial: NullRecord = new ClsNullRecord();
         setup(ctx, {
           set(key, value): void {
+            if (typeof key === 'string' && (key === '__proto__' || key === 'constructor' || key === 'prototype')) return;
             initial[key as PropertyKey] = value;
           },
         });

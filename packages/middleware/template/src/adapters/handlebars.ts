@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
 import { TemplateError } from '../errors';
+import {
+  assertRealTemplatePath,
+  resolveSafeTemplatePath,
+  setBoundedTemplateCache,
+} from './safe-path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface HandlebarsConfig extends AdapterConfig {
@@ -58,9 +62,7 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
   };
 
   function resolvePath(filename: string): string {
-    const hasExt = extname(filename).length > 0;
-    const fullPath = hasExt ? filename : `${filename}${ext}`;
-    return join(root, fullPath);
+    return resolveSafeTemplatePath(root, ext, filename);
   }
 
   async function compileTemplate(source: string): Promise<CompiledHandlebarsTemplate> {
@@ -88,11 +90,12 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
       if (cached) return cached;
     }
 
-    const source = await readFile(filepath, 'utf8');
+    const realTarget = await assertRealTemplatePath(root, filepath, filename);
+    const source = await readFile(realTarget, 'utf8');
     const compiled = await compileTemplate(source);
 
     if (cacheEnabled) {
-      templateCache.set(cacheKey, compiled);
+      setBoundedTemplateCache(templateCache, cacheKey, compiled);
     }
 
     return compiled;

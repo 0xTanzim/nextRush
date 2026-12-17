@@ -1,4 +1,5 @@
-import type { NodeStreamLike, ResponseBody } from '@nextrush/types';
+import type { ResponseBody } from '@nextrush/types';
+import { isNodeReadable } from '@nextrush/types/utils';
 import { utf8ByteLength } from './body-size-guard';
 import { serializeJson } from './serialize-json';
 
@@ -32,21 +33,6 @@ export interface PreparedBody {
  * Detect a Node-style readable stream (duck-typed on `.pipe`) that is not a Web
  * `ReadableStream`.
  *
- * @remarks
- * `ResponseBody` permits `NodeStreamLike` (audit F-12). On Web adapters a Node
- * `Readable` previously fell through to the object branch and was
- * `JSON.stringify`'d into `{}`. Node `Readable`s are async-iterable, so we can
- * adapt them to a Web `ReadableStream` without importing `node:stream`.
- */
-function isNodeReadable(data: unknown): data is NodeStreamLike & AsyncIterable<unknown> {
-  return (
-    typeof data === 'object' &&
-    data !== null &&
-    typeof (data as NodeStreamLike).pipe === 'function' &&
-    typeof (data as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function'
-  );
-}
-
 /**
  * Adapt a Node-style async-iterable readable stream into a Web
  * `ReadableStream<Uint8Array>` using only Web APIs (audit F-12).

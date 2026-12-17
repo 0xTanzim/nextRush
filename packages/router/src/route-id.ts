@@ -42,14 +42,13 @@ export function notifyRouteMatched(
   route: { readonly routeId: number; readonly routePattern: string },
   method: HttpMethod
 ): void {
-  if ((ctx as unknown as { _telActive?: boolean })._telActive === false) return;
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
   const carrier = rec[TELEMETRY_CARRIER_KEY] as CarrierRef | undefined;
-  if (carrier === undefined) return;
+  if (carrier === undefined || carrier.token === undefined) return;
   const observer = carrier.observer;
   if (observer?.onRouteMatched !== undefined) {
     observer.onRouteMatched(
-      carrier.token ?? carrier,
+      carrier.token,
       route.routeId,
       route.routePattern,
       methodToId(method)

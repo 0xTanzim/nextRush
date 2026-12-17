@@ -1,11 +1,12 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
-import type {
-  CompiledAppIR,
-  GlobalStackStages,
-  IrPass,
-  IrPassContext,
-  TelemetryEnvelopeHooks,
-  TelemetryObserver,
+import {
+  CURRENT_IR_SCHEMA_VERSION,
+  type CompiledAppIR,
+  type GlobalStackStages,
+  type IrPass,
+  type IrPassContext,
+  type TelemetryEnvelopeHooks,
+  type TelemetryObserver,
 } from '@nextrush/types';
 
 export interface RunIrPassesResult {
@@ -15,7 +16,7 @@ export interface RunIrPassesResult {
 }
 
 function assertIrSchemaVersion(ir: CompiledAppIR, passName: string): void {
-  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== 1) {
+  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== CURRENT_IR_SCHEMA_VERSION) {
     throw new NextRushError(
       `IR schema version mismatch${passName ? ` after pass "${passName}"` : ''}: expected 1, received ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}`,
       {
@@ -90,6 +91,16 @@ export function runIrPasses(
       stackStages = res.stackStages;
     }
     if (res.envelopeHooks !== undefined) {
+      if (envelopeHooks !== undefined) {
+        throw new NextRushError(
+          `IR pass "${pass.name}" attempted to overwrite envelopeHooks already provided by an earlier pass.`,
+          {
+            status: 500,
+            code: 'NR_IR_PASS_FAILED',
+            fix: 'Ensure at most one IR pass supplies TelemetryEnvelopeHooks.',
+          }
+        );
+      }
       envelopeHooks = res.envelopeHooks;
     }
   }

@@ -65,8 +65,6 @@ export interface TelemetryObserver {
   ): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
   onStreamTokens?(token: unknown, count: number): void;
-  onMetricSnapshot?(snapshot: unknown): void;
-  onProfile?(profile: unknown): void;
   irPass?(
     ir: CompiledAppIR,
     observer: TelemetryObserver,

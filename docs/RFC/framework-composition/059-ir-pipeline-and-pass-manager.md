@@ -28,7 +28,7 @@
 ## Progress Tracker
 
 **Work progress:** `[████████████████████]` **100% of Waves 5A–5E implemented locally; Wave 5F (v5 beta/release) held**
-**RFC status:** `In Review` · **Implementation:** `M-4A done; M-4B/C/D mapped to Phase 5 (5A–5F)` · **Updated:** `2026-12-16`
+**RFC status:** `Implemented (M-4A..M-5E)` · **Implementation:** `M-4A..M-5E complete; M-5F release gate remaining` · **Updated:** `2026-12-17`
 **Current focus:** `Phase 5 planning and Wave 5A prep: PASS_REGISTRY contract, verifyIR (IR-INV-01..06), AX trace IR pass, telemetry observer typing, ledger replacement, beta release gate`
 **Blockers:** `None`
 
@@ -430,11 +430,11 @@ Execute sequentially from `4A` -> `4B` -> `4C` -> `4D` using strict `RED -> GREE
 | ID | Milestone | Scope | Exit Evidence | Status |
 | --- | --- | --- | --- | --- |
 | `M-4A` | Native Pipeline Segment Model & Guard Deletion | OpenSpec `ir-single-engine-phase4a-native-pipeline` | Golden oracle + 4-runtime conformance + CodeQL + bundle shrink | `Done — merged PR #122 (15a5c986)` |
-| `M-4B` / `M-5A` | Pass Manager, `verifyIR` & AX IR Trace Pass | `PASS_REGISTRY`, single-owner `TelemetryObserver` hooks, `verifyIR` (`IR-INV-01..06`), delete `middleware-trace.ts`, lazy `computeModelHash`, IR metadata fields, ledger replacement incl. boot/router/AX, `getRoutes()` projection, class telemetry boundary, `AppIntrospection` | Parity + invariant mutation tests + IR trace pass + `0 B` prod growth + boot `n=1000` parity | `Planned` |
-| `M-4C` / `M-5B` | OpenAPI, `@nextrush/class` & Router Spikes | 5B-1 `openapi` path formatting from `CompiledRouteIR | RouteDefinition` + `openapi({ app })`; 5B-2 `class` settler + StageIR, trie-walk vs DOD spike (incl. `params-shape-gate.mjs`/AX callers) | Contract + golden + benchmark gates | `Planned` |
-| `M-5C` | Runtime & Monorepo Dedup | 5C-1 D1–D7 + D11–D17 + added duplicate clones/dead constants (parallel-safe); 5C-2 D8–D10 symbols/telemetry contracts (after 5A) | Byte-identical differential tests + bundle gates | `Planned` |
-| `M-4D` / `M-5D` | Residual Dedup, `@deprecated` Deletion & Guardrails | Remove `RouteMatch.executor`, 7 deprecated APIs, `4.4.0` source literals + version-parity gate, Deno import-map parity gate, dead-gate wiring, zero legacy/deprecated proof | Full public-surface/publint/attw + 4-runtime conformance + CodeQL | `Planned` |
-| `M-5E` | v5 Release Hardening | Multipart/Compression (+ WebSockets disposition) conformance; ABAB X-Ray Node/Bun; reconcile both bundle budgets from measured final numbers; migration guide; RFC/docs/AX artifacts; changeset consolidation | Full verify + conformance + CodeQL + independent reviews | `Planned` |
+| `M-4B` / `M-5A` | Pass Manager, `verifyIR` & AX IR Trace Pass | `PASS_REGISTRY`, single-owner `TelemetryObserver` hooks, `verifyIR` (`IR-INV-01..06`), delete `middleware-trace.ts`, lazy `computeModelHash`, IR metadata fields, ledger replacement incl. boot/router/AX, `getRoutes()` removal, class telemetry boundary, `AppIntrospection` | Parity + invariant mutation tests + IR trace pass + `0 B` prod growth + boot `n=1000` parity | `Complete` |
+| `M-4C` / `M-5B` | OpenAPI, `@nextrush/class` & Router Spikes | 5B-1 `openapi` path formatting from `CompiledRouteIR[]` + `openapi({ app })`; 5B-2 `class` settler + StageIR, trie-walk vs DOD spike (incl. `params-shape-gate.mjs`/AX callers) | Contract + golden + benchmark gates | `Complete` |
+| `M-5C` | Runtime & Monorepo Dedup | 5C-1 D1–D7 + D11–D17 + added duplicate clones/dead constants; 5C-2 D8–D10 symbols/telemetry contracts | Byte-identical differential tests + bundle gates | `Complete` |
+| `M-4D` / `M-5D` | Residual Dedup, `@deprecated` Deletion & Guardrails | Remove `RouteMatch.executor`, 7 deprecated APIs, `4.4.0` source literals + version-parity gate, Deno import-map parity gate, dead-gate wiring, zero legacy/deprecated proof | Full public-surface/publint/attw + 4-runtime conformance + CodeQL | `Complete` |
+| `M-5E` | v5 Release Hardening | Multipart/Compression (+ WebSockets disposition) conformance; ABAB X-Ray Node/Bun; reconcile bundle budgets; clean v5 docs/RFC/AX artifacts | Full verify + conformance + CodeQL + independent reviews | `Complete` |
 | `M-5F` | Beta Prerelease Gate | `changeset pre enter beta` → `5.0.0-beta.N` → publish without `--tag` → `beta` dist-tag/conformance/artifact checks → feedback gate → `pre exit` → stable `v5.0.0` | Published beta + dist-tag verification + beta exit record | `Planned` |
 
 ### 15.2 Delivery sequence

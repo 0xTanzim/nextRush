@@ -178,14 +178,17 @@ function serializeCookie(name: string, value: string, options: ResolvedCookieOpt
 
   if (options.path) cookie += `; Path=${options.path}`;
   if (options.domain) cookie += `; Domain=${options.domain}`;
-  if (options.maxAge !== undefined) cookie += `; Max-Age=${String(options.maxAge)}`;
+  if (options.maxAge !== undefined && Number.isFinite(options.maxAge) && options.maxAge >= 0) {
+    cookie += `; Max-Age=${String(Math.floor(options.maxAge))}`;
+  }
   if (options.secure) cookie += '; Secure';
   if (options.httpOnly) cookie += '; HttpOnly';
   // sameSite is typed as 'strict' | 'lax' | 'none' after Required<>, but callers
   // may pass empty string via type assertion — guard at runtime for safety.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (options.sameSite) {
-    cookie += `; SameSite=${options.sameSite.charAt(0).toUpperCase() + options.sameSite.slice(1)}`;
+    const lower = options.sameSite.toLowerCase();
+    cookie += `; SameSite=${lower.charAt(0).toUpperCase() + lower.slice(1)}`;
   }
 
   return cookie;
