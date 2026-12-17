@@ -181,7 +181,7 @@ function isDynamicModule(input: unknown): input is DynamicModule;
 
 ---
 
-## `registerModule(app, rootModule, options?)` & `registerModuleAsync(app, rootModule, options?)`
+## `registerModule()` & `registerModuleAsync()`
 
 Wires a `@Module` graph in one call: walks `imports`, registers providers, compiles the DI
 container with boot-time module visibility enforcement, bridges lifecycle hooks, and mounts all

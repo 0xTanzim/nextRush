@@ -397,10 +397,19 @@ function assertPlainText(value: string, label: string): void {
   }
 }
 
+function byStatusThenCode(entries: readonly ErrorCatalogEntry[]): ErrorCatalogEntry[] {
+  return [...entries].sort((a, b) => a.status - b.status || a.code.localeCompare(b.code));
+}
+
+function statusTone(status: number): 'warning' | 'danger' {
+  return status >= 500 ? 'danger' : 'warning';
+}
+
 export function errorPage(entry: ErrorCatalogEntry): string {
   assertPlainText(entry.fix, `${entry.code} fix`);
   assertPlainText(entry.title, `${entry.code} title`);
   const description = `HTTP ${entry.status} ${entry.title}. ${entry.fix}`;
+  const tone = statusTone(entry.status);
 
   return `---
 title: ${JSON.stringify(entry.code)}
@@ -415,11 +424,22 @@ aliases: []
 lifecycle: stable
 ---
 
-**Status:** ${entry.status} ${entry.title}
+<DocHero eyebrow="${entry.status} · ${entry.title}">
+
+<div className="not-prose flex flex-wrap items-center gap-2.5">
+  <span className="inline-flex items-center rounded-lg bg-[color-mix(in_srgb,var(--status-${tone})_16%,transparent)] px-3 py-1.5 font-mono text-base font-bold text-[var(--status-${tone}-text)]">${entry.status}</span>
+  <span className="font-mono text-base font-bold text-[var(--text-primary)]">${entry.code}</span>
+</div>
+
+</DocHero>
+
+[← Error Reference index — ${entry.status < 500 ? 'client' : 'server'} errors](/docs/errors#${entry.status < 500 ? 'client-errors-4xx' : 'server-errors-5xx'})
 
 ## Fix
 
-${entry.fix}
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-${tone})_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-${tone})_25%,transparent)]">
+  <p className="text-[var(--text-primary)]">${entry.fix}</p>
+</div>
 
 ## Detect in code
 
@@ -431,7 +451,7 @@ console.log(getErrorCatalogEntry('${entry.code}')?.fix);
 
 ## Response shape
 
-Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \`message\`.
+<Callout type="info">Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \`message\`.</Callout>
 
 \`\`\`json
 {
@@ -450,8 +470,26 @@ function keywordList(values: readonly string[]): string {
   return `[${values.map((value) => JSON.stringify(value)).join(', ')}]`;
 }
 
+function errorClassSection(heading: string, entries: readonly ErrorCatalogEntry[]): string {
+  const tone = statusTone(entries[0]?.status ?? 400);
+  const rows = entries.map(
+    (entry) =>
+      `    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"><span className="inline-flex w-10 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--status-${tone})_16%,transparent)] px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--status-${tone}-text)]">${entry.status}</span><a className="font-mono font-bold text-[var(--text-primary)]" href="/docs/errors/${entry.code}">${entry.code}</a><span className="text-sm text-[var(--text-secondary)]">${entry.title}</span></li>`,
+  );
+  return `## ${heading}
+
+<div className="not-prose my-5 rounded-xl bg-[color-mix(in_srgb,var(--status-${tone})_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-${tone})_25%,transparent)]">
+  <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-${tone})_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-${tone}-text)]">${entries.length} codes</span>
+  <ul className="mt-3 list-none space-y-1.5 p-0">
+${rows.join('\n')}
+  </ul>
+</div>`;
+}
+
 function errorsIndexPage(entries: readonly ErrorCatalogEntry[]): string {
-  const rows = entries.map((entry) => `| [${entry.code}](/docs/errors/${entry.code}) | ${entry.status} | ${entry.title} |`);
+  const ordered = byStatusThenCode(entries);
+  const client = ordered.filter((entry) => entry.status >= 400 && entry.status < 500);
+  const server = ordered.filter((entry) => entry.status >= 500);
   return `---
 title: "Error Reference"
 type: reference
@@ -465,11 +503,15 @@ aliases: []
 lifecycle: stable
 ---
 
+<DocHero eyebrow="Branch on code, not on message">
+
 Every NextRush error code is listed here. Responses carry the \`code\` field; branch on it, not on \`message\`.
 
-| Code | Status | Title |
-| ---- | ------ | ----- |
-${rows.join('\n')}
+</DocHero>
+
+${errorClassSection('Client errors (4xx)', client)}
+
+${errorClassSection('Server errors (5xx)', server)}
 `;
 }
 
@@ -482,7 +524,7 @@ function planErrorDocs(files: PlannedFile[], entries: readonly ErrorCatalogEntry
     path: join(DOCS_ERRORS_DIR, 'meta.json'),
     content: toJson({
       title: 'Error Reference',
-      pages: ['index', ...entries.map((entry) => entry.code)],
+      pages: ['index'],
     }),
   });
 }

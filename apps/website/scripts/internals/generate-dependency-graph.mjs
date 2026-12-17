@@ -54,8 +54,11 @@ console.log('\n## Mermaid (generated)\n');
 console.log('```mermaid');
 console.log('graph LR');
 
+const RESERVED_NODE_IDS = new Set(['class', 'end', 'click', 'style', 'linkstyle', 'classdef', 'subgraph', 'direction', 'graph', 'flowchart']);
+
 function nodeId(pkgName) {
-  return pkgName.replace('@nextrush/', '').replace(/[/-]/g, '_');
+  const base = pkgName.replace('@nextrush/', '').replace(/[/-]/g, '_');
+  return RESERVED_NODE_IDS.has(base) ? `${base}_pkg` : base;
 }
 
 for (const name of sortedNames) {

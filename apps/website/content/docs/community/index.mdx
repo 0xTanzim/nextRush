@@ -6,9 +6,11 @@ keywords: [community, index, nextrush]
 
 import { Card, Cards } from 'fumadocs-ui/components/card';
 
-NextRush is open source under the [MIT License](https://github.com/0xTanzim/nextRush/blob/main/LICENSE). Contributions are welcome — code, documentation, bug reports, and feature ideas.
+<DocHero eyebrow="Code, docs, bug reports, and ideas">
 
----
+NextRush is open source under the [MIT License](https://github.com/0xTanzim/nextRush/blob/main/LICENSE). Contributions are welcome — code, documentation, bug reports, and feature ideas. New here? Start with the [Contributing Guide](/docs/community/contributing), or [open an issue](https://github.com/0xTanzim/nextRush/issues/new) with reproduction steps.
+
+</DocHero>
 
 ## Pages
 
@@ -18,36 +20,57 @@ NextRush is open source under the [MIT License](https://github.com/0xTanzim/next
     description="Development setup, code style, and pull request process."
     href="/docs/community/contributing"
   />
+  <Card
+    title="Roadmap"
+    description="What has shipped, what is actively being built, and what comes next — verified against the codebase."
+    href="/docs/community/roadmap"
+  />
+  <Card
+    title="Changelog"
+    description="Where to find release history — the root changelog and per-package changelogs."
+    href="/docs/community/changelog"
+  />
+  <Card
+    title="FAQ"
+    description="Frequently asked questions about NextRush — setup, design decisions, migration, and production readiness. Now part of Help."
+    href="/docs/help/faq"
+  />
 </Cards>
 
-Looking for the FAQ, changelog, or roadmap? FAQ moved to
-[Help](/docs/help/faq) — see [FAQ](/docs/help/faq). Changelog and roadmap moved here — see
-[Changelog](/docs/community/changelog) and [Roadmap](/docs/community/roadmap).
-
----
+<div className="not-prose mt-6 rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
+  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Looking for the FAQ, changelog, or roadmap? The FAQ moved to [Help](/docs/help/faq), and the changelog and roadmap live here — see [Changelog](/docs/community/changelog) and [Roadmap](/docs/community/roadmap) above.</p>
+</div>
 
 ## How to Contribute
 
-- **Report a bug** — [Open an issue](https://github.com/0xTanzim/nextRush/issues/new) with reproduction steps and expected vs actual behavior.
-- **Suggest a feature** — [Open an issue](https://github.com/0xTanzim/nextRush/issues/new) describing the use case and proposed behavior.
-- **Improve documentation** — Fix errors, add examples, or clarify sections.
-- **Submit code** — See the [Contributing Guide](/docs/community/contributing) for setup and PR process.
+<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '0ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Report a bug</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">[Open an issue](https://github.com/0xTanzim/nextRush/issues/new) with reproduction steps and expected vs actual behavior.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '120ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Suggest a feature</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">[Open an issue](https://github.com/0xTanzim/nextRush/issues/new) describing the use case and proposed behavior.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '240ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Improve documentation</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">Fix errors, add examples, or clarify sections.</p>
+  </div>
+  <div className="pipeline-stage rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]" style={{ animationDelay: '360ms' }}>
+    <p className="font-semibold text-[var(--text-primary)]">Submit code</p>
+    <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">See the [Contributing Guide](/docs/community/contributing) for setup and PR process.</p>
+  </div>
+</div>
 
 <Callout type="info" title="First-Time Contributors">
   Look for issues labeled `good first issue` on GitHub. Every contribution matters — code, docs, bug
   reports, and ideas.
 </Callout>
 
----
-
 ## Code of Conduct
 
 All participants are expected to be respectful and inclusive. Harassment, discrimination, and personal attacks are not tolerated.
 
----
-
 ## Links
 
-- [GitHub Repository](https://github.com/0xTanzim/nextRush)
-- [Issue Tracker](https://github.com/0xTanzim/nextRush/issues)
-- [Releases](https://github.com/0xTanzim/nextRush/releases)
+[GitHub Repository](https://github.com/0xTanzim/nextRush) · [Issue Tracker](https://github.com/0xTanzim/nextRush/issues) · [Releases](https://github.com/0xTanzim/nextRush/releases)

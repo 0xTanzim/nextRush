@@ -7,10 +7,7 @@ keywords: [body, cookies, nextrush, reference, request]
 
 Handle HTTP cookies with secure defaults and signing support.
 
-<Callout type="info" title="Source & internals">
-  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cookies/README.md) ·
-  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cookies/ARCHITECTURE.md)
-</Callout>
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cookies/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/cookies/ARCHITECTURE.md)
 
 Cookies are essential for sessions, authentication, and client-side state. This middleware provides parsing, setting, and optional HMAC-SHA256 signing with RFC 6265 compliance.
 
@@ -464,7 +461,7 @@ const userId = ctx.cookies.signed.get('userId');
 const userId = await ctx.cookies.signed.get('userId');
 ```
 
-### Passing a non-string value to `set()` — silently stores an empty cookie
+### Non-string `set()` value stores an empty cookie
 
 ```ts
 // ❌ Wrong — an object (or number, or undefined) becomes '' with NO error.
