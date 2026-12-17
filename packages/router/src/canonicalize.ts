@@ -128,17 +128,36 @@ function needsLiteralUriEncode(value: string): boolean {
   return false;
 }
 
+function isHexCharCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
 function encodeLiteralUriSpecials(value: string): string {
   let out = '';
-  for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code === 0x20) {
-      out += '%20';
-    } else if (code > 0x7f) {
-      out += encodeURI(ch);
-    } else {
-      out += ch;
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i);
+    if (
+      code === 0x25 &&
+      i + 2 < value.length &&
+      isHexCharCode(value.charCodeAt(i + 1)) &&
+      isHexCharCode(value.charCodeAt(i + 2))
+    ) {
+      out += value.slice(i, i + 3);
+      i += 3;
+      continue;
     }
+    if (code > 0x7f) {
+      const cp = value.codePointAt(i) ?? code;
+      out += encodeURI(String.fromCodePoint(cp));
+      i += cp > 0xffff ? 2 : 1;
+      continue;
+    }
+    out += encodeURI(value.charAt(i));
+    i += 1;
   }
   return out;
 }

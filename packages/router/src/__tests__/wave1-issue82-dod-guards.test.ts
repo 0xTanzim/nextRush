@@ -102,6 +102,43 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     );
   });
 
+  it('matches encodeURI punctuation when a static path also has spaces or non-ASCII', async () => {
+    const router = createRouter();
+    let spaceHits = 0;
+    let utf8Hits = 0;
+    router.get('/a b{x}', (() => {
+      spaceHits += 1;
+    }) as RouteHandler);
+    router.get('/café^y', (() => {
+      utf8Hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b%7Bx%7D')).not.toBeNull();
+    expect(router.match('GET', '/caf%C3%A9%5Ey')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b%7Bx%7D'));
+    await mw(makeCtx('/caf%C3%A9%5Ey'));
+    expect(spaceHits).toBe(1);
+    expect(utf8Hits).toBe(1);
+
+    expect(router.matchesMountPrefix('/a%20b%7Bx%7D/orders', '/a b{x}')).toBe('/orders');
+  });
+
+  it('property: space-plus-encodeURI-punctuation static keys match fully encodeURI request forms', () => {
+    const punct = fc.constantFrom('{', '}', '`', '^', '"', '<', '>');
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z]{1,4}$/), punct, (seg, mark) => {
+        const router = createRouter();
+        const pattern = `/${seg} ${mark}z`;
+        router.get(pattern, (() => {}) as RouteHandler);
+        expect(router.match('GET', pattern)).not.toBeNull();
+        expect(router.match('GET', encodeURI(pattern))).not.toBeNull();
+      }),
+      { numRuns: 40 }
+    );
+  });
+
   it('respects caseSensitive: true on non-ASCII static aliases without ASCII case folding', async () => {
     const router = createRouter({ caseSensitive: true });
     let matched = 0;
