@@ -6,6 +6,7 @@ const principles = [
     icon: Eye,
     title: 'Explicit',
     description: 'Every behavior is declared in your code—no magic hooks, no hidden middleware.',
+    snippet: ['router.get("/users/:id", (ctx) =>', '  ctx.json({ id: ctx.params.id }));'],
     keyword: 'No surprises',
     colorVar: '--brand-link',
   },
@@ -13,6 +14,7 @@ const principles = [
     icon: Layers,
     title: 'Composable',
     description: 'Start with a small core. Add routers, middleware, and modules only when you need them.',
+    snippet: ['import { cors } from "@nextrush/cors";', 'app.use(cors());'],
     keyword: 'Opt-in surface',
     colorVar: '--learning-middleware',
   },
@@ -20,6 +22,7 @@ const principles = [
     icon: Gauge,
     title: 'Predictable',
     description: 'Trace any request from adapter to response without guessing framework behavior.',
+    snippet: ['app.use(async (ctx, next) => {', '  await next();', '});'],
     keyword: 'Reasonable paths',
     colorVar: '--learning-context',
   },
@@ -27,6 +30,7 @@ const principles = [
     icon: Boxes,
     title: 'Portable',
     description: 'One application model across Node.js, Bun, Deno, and Edge—adapters own the rest.',
+    snippet: ['import { listen } from "@nextrush/adapter-bun";', 'await listen(app, 8080);'],
     keyword: 'No runtime lock-in',
     colorVar: '--status-success',
   },
@@ -45,7 +49,7 @@ export function Principles() {
             Every decision optimizes for clarity, composability, and long-term maintainability.
           </p>
         </div>
-        <div className="mx-auto grid max-w-5xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
+        <div className="mx-auto grid max-w-4xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
           {principles.map((principle) => {
             const Icon = principle.icon;
             const color = `var(${principle.colorVar})`;
@@ -67,6 +71,19 @@ export function Principles() {
                 <p className="mb-4 flex-1 text-sm leading-relaxed text-fd-muted-foreground">
                   {principle.description}
                 </p>
+                {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- tabindex=0 keeps the scrollable snippet keyboard-operable (WCAG 2.1.1) */}
+                <pre
+                  tabIndex={0}
+                  className="mb-4 overflow-x-auto rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] px-3 py-2.5 font-mono text-[0.7rem] leading-relaxed text-[var(--code-variable)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+                >
+                  <code>
+                    {principle.snippet.map((line) => (
+                      <span key={line} className="block">
+                        {line}
+                      </span>
+                    ))}
+                  </code>
+                </pre>
                 <span
                   className="inline-flex w-fit rounded-full px-2 py-0.5 text-[11px] font-medium tracking-wide"
                   style={{

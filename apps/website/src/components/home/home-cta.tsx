@@ -8,11 +8,11 @@ export function HomeCta() {
       <div className="container mx-auto px-4">
         <div className="home-card mx-auto max-w-4xl rounded-2xl px-6 py-10 text-center md:px-10 md:py-12">
           <h2 id="home-cta" className="section-accent mb-3 text-2xl font-bold tracking-tight md:text-3xl">
-            Start building with explicit control
+            Understand the model. Build with confidence.
           </h2>
           <p className="mx-auto mb-7 max-w-xl text-base text-fd-muted-foreground">
-            Scaffold a runnable app in one command, or read the introduction to understand the model before you write
-            code.
+            Read the architecture, scaffold your first application, and see how NextRush handles a request from adapter
+            to response.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -23,10 +23,10 @@ export function HomeCta() {
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
             <Link
-              href="/docs"
+              href="/docs/architecture"
               className="btn-outline inline-flex min-h-11 items-center justify-center gap-2 px-6 text-base"
             >
-              Browse documentation
+              Explore the architecture
             </Link>
           </div>
         </div>
