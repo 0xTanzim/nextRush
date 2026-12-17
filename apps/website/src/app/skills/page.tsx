@@ -36,10 +36,10 @@ export default function SkillsPage() {
       <div className="relative border-b border-fd-border/80 bg-[color-mix(in_srgb,var(--color-fd-muted)_35%,var(--color-fd-background))]">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_50%_at_50%_-20%,color-mix(in_srgb,var(--brand-link)_22%,transparent),transparent)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_80%_-30%,color-mix(in_srgb,var(--brand-500)_10%,transparent),transparent_60%)]"
         />
         <div className="relative mx-auto w-full max-w-4xl px-4 py-14 text-center sm:px-6 md:py-20">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/80 px-3 py-1 text-xs font-medium text-fd-muted-foreground backdrop-blur-sm">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card px-3 py-1 text-xs font-medium text-fd-muted-foreground">
             <Sparkles className="size-3.5 text-[var(--learning-context)]" aria-hidden />
             Agent Skills
           </div>
@@ -76,7 +76,7 @@ export default function SkillsPage() {
                 <Link
                   key={page.url}
                   href={page.url}
-                  className="group flex min-h-[180px] flex-col rounded-xl border border-fd-border bg-fd-card p-6 text-left shadow-sm transition-all hover:border-[color-mix(in_srgb,var(--brand-link)_35%,var(--color-fd-border))] hover:shadow-[0_12px_40px_-16px_color-mix(in_srgb,var(--brand-link)_18%,transparent)]"
+                  className="group flex min-h-[180px] flex-col rounded-xl border border-fd-border bg-fd-card p-6 text-left transition-colors hover:border-[var(--border-strong)]"
                 >
                   <h2 className="mb-2 text-lg font-semibold leading-snug text-fd-foreground group-hover:text-fd-primary">
                     {page.data.title}

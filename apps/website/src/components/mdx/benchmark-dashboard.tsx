@@ -302,7 +302,7 @@ function Panel({
       className={`overflow-hidden rounded-2xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] ${className}`}
       style={{
         backgroundImage:
-          'linear-gradient(165deg, color-mix(in srgb, var(--color-fd-card) 96%, transparent), color-mix(in srgb, var(--brand-link) 5%, var(--color-fd-card)))',
+          'var(--color-fd-card)',
         boxShadow:
           '0 1px 0 0 color-mix(in srgb, white 5%, transparent), 0 24px 56px -40px color-mix(in srgb, var(--brand-link) 30%, transparent)',
       }}
@@ -371,11 +371,11 @@ function ColumnChart({
               </span>
               <div className="relative flex w-full max-w-[56px] flex-1 items-end justify-center">
                 <div
-                  className={`w-full max-w-[44px] rounded-t-lg transition-all ${isTarget ? 'ring-2 ring-[color-mix(in_srgb,var(--brand-link)_50%,transparent)] ring-offset-2 ring-offset-[var(--color-fd-card)]' : ''}`}
+                  className={`w-full max-w-[44px] rounded-t-lg transition-[height,opacity] ${isTarget ? 'ring-2 ring-[color-mix(in_srgb,var(--brand-link)_50%,transparent)] ring-offset-2 ring-offset-[var(--color-fd-card)]' : ''}`}
                   style={
                     {
                       height: `${h}%`,
-                      background: `linear-gradient(180deg, ${meta.color} 0%, color-mix(in srgb, ${meta.color} 65%, transparent) 100%)`,
+                      background: meta.color,
                       boxShadow: isTarget
                         ? `0 0 24px color-mix(in srgb, ${meta.color} 45%, transparent)`
                         : `0 8px 20px -12px color-mix(in srgb, ${meta.color} 50%, transparent)`,
@@ -446,7 +446,7 @@ function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: strin
                 className="h-full rounded-full transition-[width] duration-500 ease-out"
                 style={{
                   width: `${width}%`,
-                  background: `linear-gradient(90deg, ${meta.color}, color-mix(in srgb, ${meta.color} 70%, white))`,
+                  background: meta.color,
                 }}
               />
             </div>
@@ -487,7 +487,7 @@ function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
                 className="w-full rounded-t-xl"
                 style={{
                   height: heights[i],
-                  background: `linear-gradient(180deg, ${meta.color} 0%, color-mix(in srgb, ${meta.color} 55%, transparent) 100%)`,
+                  background: meta.color,
                   boxShadow: isTarget ? `0 0 28px color-mix(in srgb, ${meta.color} 40%, transparent)` : undefined,
                 }}
               />
@@ -1047,7 +1047,7 @@ function FrameworkFilter({
             type="button"
             onClick={() => onToggle(f.id)}
             aria-pressed={on}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
               on
                 ? 'border-transparent text-[var(--text-primary)]'
                 : 'border-[var(--color-fd-border)] text-[var(--text-muted)] opacity-55'
@@ -1107,7 +1107,7 @@ export function BenchmarkDashboard() {
         className="relative overflow-hidden rounded-2xl border border-[var(--color-fd-border)] p-6 md:p-8"
         style={{
           backgroundImage:
-            'radial-gradient(ellipse 80% 60% at 100% 0%, color-mix(in srgb, var(--brand-link) 16%, transparent), transparent 55%), linear-gradient(160deg, var(--color-fd-card), color-mix(in srgb, var(--brand-link) 8%, var(--color-fd-card)))',
+            'var(--color-fd-card)',
           boxShadow:
             '0 1px 0 0 color-mix(in srgb, white 6%, transparent), 0 32px 80px -48px color-mix(in srgb, var(--brand-link) 40%, transparent)',
         }}
@@ -1132,7 +1132,7 @@ export function BenchmarkDashboard() {
           ].map((s) => (
             <div
               key={s.label}
-              className="rounded-xl border border-[var(--color-fd-border)] bg-[color-mix(in_srgb,var(--color-fd-card)_80%,transparent)] px-3.5 py-3 backdrop-blur-sm"
+              className="rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] px-3.5 py-3"
             >
               <p className="text-[0.65rem] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 {s.label}

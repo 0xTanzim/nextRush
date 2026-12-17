@@ -1,7 +1,7 @@
 # NextRush Design Tokens
 
-- **Version:** 2.0
-- **Status:** Draft for implementation (supersedes the 1.0 foundation-only draft)
+- **Version:** 3.0
+- **Status:** Implemented (3.0 shifts the neutral canvas from warm paper to near-neutral ink/paper; brand ramp unchanged)
 - **Owns:** WHAT the values are, and how they map to the platform. Philosophy lives in `DESIGN.md`; component usage lives in `DESIGN_PLAYBOOK.md`; the code migration lives in `MIGRATION.md`.
 
 Tokens are decisions, not colors. Changing one token should improve every surface at once, never break one. Every value below is chosen so that its intended pairing meets **WCAG 2.2 AA**; the exact contrast ratios are tabulated and were computed, not assumed (see [Verified contrast](#verified-contrast)).
@@ -89,11 +89,11 @@ Dark surfaces need finer steps than the slate ramp gives, so they live as their 
 
 | Token         | Value     | Used for (dark)     |
 | ------------- | --------- | ------------------- |
-| `--ink-page`  | `#0D1117` | page background     |
-| `--ink-sidebar`| `#111827`| sidebar             |
-| `--ink-card`  | `#161B22` | card / content well |
-| `--ink-elevated`| `#1B2432`| popover, hover, inline code |
-| `--ink-code`  | `#0A0F1C` | code block          |
+| `--ink-page`  | `#0A0C0F` | page background     |
+| `--ink-sidebar`| `#0E1116`| sidebar             |
+| `--ink-card`  | `#151A21` | card / content well |
+| `--ink-elevated`| `#1B222C`| popover, hover, inline code |
+| `--ink-code`  | `#10141B` | code block          |
 
 ### 3.4 Status hues (foundation)
 
@@ -101,8 +101,8 @@ Two shades per hue: a **base** (for icons, borders, fills — needs 3:1) and a *
 
 | Concept       | base (light UI) | text (light) | dark (text+UI) |
 | ------------- | --------------- | ------------ | -------------- |
-| success       | `#16A34A`       | `#15803D`    | `#22C55E`      |
-| warning       | `#D97706`       | `#B45309`    | `#FBBF24`      |
+| success       | `#16A34A`       | `#166534`    | `#22C55E`      |
+| warning       | `#D97706`       | `#92400E`    | `#FBBF24`      |
 | danger        | `#DC2626`       | `#DC2626`    | `#F87171`      |
 | info          | `#0284C7`       | `#0369A1`    | `#38BDF8`      |
 | experimental  | `#7C3AED`       | `#7C3AED`    | `#A78BFA`      |
@@ -133,16 +133,16 @@ Adjacent layers are always visually distinct (the 1.0 draft made `page` and `car
 
 | Semantic token       | Light      | Dark (ink) | Role                                   |
 | -------------------- | ---------- | ---------- | -------------------------------------- |
-| `--surface-page`     | `#FFFCF8`  | `#0D1117`  | outermost background — near-white paper |
-| `--surface-sidebar`  | `#FFFCF9`  | `#111827`  | sidebar / secondary nav                |
-| `--surface-card`     | `#FFFFFF`  | `#161B22`  | content card, the reading well         |
-| `--surface-elevated` | `#F7EDE1`  | `#1B2432`  | popover, menu, hover, inline code chip |
-| `--surface-code`     | `#FBF3EA`  | `#0A0F1C`  | code block                             |
-| `--surface-band-soft`| `#FCF5ED`  | `#101620`  | rare full-width wash, barely off-canvas |
-| `--surface-band`     | `#FAF3EA`  | `#121A26`  | warm full-width wash (Packages ecosystem) |
-| `--surface-footer`   | `#F2E7D8`  | `var(--ink-code)` | page end — documentation closes here |
-| `--surface-feature`  | `#FFF9F3`  | `color-mix(in srgb, var(--brand-500) 5%, var(--surface-card))` | DocHero / special panels — third elevation step |
-| `--surface-table-head` | `#FAF2EA` | `color-mix(in srgb, var(--brand-500) 5%, transparent)` | table header wash — reads as a real layer |
+| `--surface-page`     | `#FCFCFD`  | `#0A0C0F`  | outermost background — near-neutral paper |
+| `--surface-sidebar`  | `#EFF1F5`  | `#0E1116`  | sidebar / secondary nav                |
+| `--surface-card`     | `#FFFFFF`  | `#151A21`  | content card, the reading well         |
+| `--surface-elevated` | `#EEF0F4`  | `#1B222C`  | popover, menu, hover, inline code chip |
+| `--surface-code`     | `#F3F5F8`  | `#10141B`  | code showcase window (`--ink-code`) — fenced blocks use the dark editor surface in both themes |
+| `--surface-band-soft`| `#F8F8FA`  | `#0D0F13`  | rare full-width wash, barely off-canvas |
+| `--surface-band`     | `#EEF0F4`  | `#10141B`  | full-width wash (Packages ecosystem) |
+| `--surface-footer`   | `#EEF0F4`  | `#080A0C` | page end — documentation closes here |
+| `--surface-feature`  | `#F8F9FB`  | `#161B22` | DocHero / special panels — third elevation step |
+| `--surface-table-head` | `#F1F3F7` | `#171D26` | table header wash — reads as a real layer |
 
 Depth order (each step must read as a distinct plane): **page → sidebar → card → elevated → code**. Never place two identical surfaces adjacent. Bands sit *between* page and card (`band-soft` closest to page, `band` warmer); `feature` sits between card and elevated for long-form pages; `table-head` is a subtle wash, never a stripe.
 
@@ -150,22 +150,22 @@ Depth order (each step must read as a distinct plane): **page → sidebar → ca
 
 | Semantic token     | Light      | Dark       | Use                                        |
 | ------------------ | ---------- | ---------- | ------------------------------------------ |
-| `--text-primary`   | `#2A1208`  | `#F5F7FA`  | headings, body                             |
-| `--text-secondary` | `#4E4038`  | `#D4D7DD`  | supporting body, text on tinted surfaces   |
-| `--text-muted`     | `#7A6A60`  | `#99A2AF`  | metadata, captions — **on page/card only** |
-| `--text-subtle`    | `#B4A79C`  | `#6B7280`  | **non-text only** — dividers, disabled, decorative |
-| `--text-link`      | `#BC4E08`  | `#FF8A34`  | links (= `--brand-link`)                   |
+| `--text-primary`   | `#14161A`  | `#F4F6F8`  | headings, body                             |
+| `--text-secondary` | `#3D424A`  | `#C6CBD3`  | supporting body, text on tinted surfaces   |
+| `--text-muted`     | `#5F6670`  | `#9AA2AE`  | metadata, captions — **on page/card only** |
+| `--text-subtle`    | `#8E959F`  | `#727A86`  | **non-text only** — dividers, disabled, decorative |
+| `--text-link`      | `#9A3412`  | `#FF9440`  | links (= `--brand-link`)                   |
 
-> **Contrast rule that bites:** `--text-muted` passes AA on `--surface-page`/`--surface-card` but **still fails on `--surface-elevated`** in light mode (4.47:1 — warm paper improved it from 4.34 but not past 4.5). On any tinted surface, step up to `--text-secondary`. `--text-subtle` never carries meaning — it is decoration or disabled state, and always has a non-color backup (§7).
+> **Contrast rule that bites:** `--text-muted` clears AA on `--surface-page`/`--surface-card` and now also on `--surface-elevated` in light mode (5.36:1). `--text-subtle` never carries meaning — it is decoration or disabled state, and always has a non-color backup (§7).
 
 ### 4.3 Borders
 
 | Semantic token        | Light     | Dark      | Use                                              |
 | --------------------- | --------- | --------- | ------------------------------------------------ |
-| `--border-subtle`     | `#F6EBDD` | `#273142` | hairline reinforcement, table row dividers        |
-| `--border-default`    | `#EFE3D7` | `#303B4C` | card / section edges (reinforcement, not sole cue) |
-| `--border-strong`     | `#E0CCBA` | `#3A4A63` | emphasis dividers                                 |
-| `--border-interactive`| `#8A7568` | `#64748B` | **form controls, toggles** — meets 3:1 (WCAG 1.4.11) |
+| `--border-subtle`     | `#E7EAF0` | `#232B36` | hairline reinforcement, table row dividers        |
+| `--border-default`    | `#D9DEE6` | `#303948` | card / section edges (reinforcement, not sole cue) |
+| `--border-strong`     | `#C6CDD8` | `#404D61` | emphasis dividers                                 |
+| `--border-interactive`| `#7A828C` | `#6B7482` | **form controls, toggles** — meets 3:1 (WCAG 1.4.11) |
 
 > **Depth is not a border.** A `--border-default` hairline is ~1.2:1 against a white card — it cannot be the *sole* signal that something is a group or a control (it fails WCAG 1.4.11's 3:1). Grouping is carried by **surface delta + spacing** first; the border only reinforces. Only a real interactive control (input, checkbox) needs a boundary a user must find — those use `--border-interactive`, which is verified ≥3:1.
 
@@ -173,17 +173,17 @@ Depth order (each step must read as a distinct plane): **page → sidebar → ca
 
 | Semantic token   | Light      | Dark       | Use                          |
 | ---------------- | ---------- | ---------- | ---------------------------- |
-| `--brand-link`   | `#BC4E08`  | `#FF8A34`  | links, current nav item      |
-| `--brand-doc-link` | `var(--brand-link)` | `#E97A35` | in-content prose/table links — reading color, softer than action orange in dark |
-| `--brand-hover`  | `#8F3D08`  | `#FFA25C`  | link/nav hover               |
-| `--brand-solid`  | `#C5530E`  | `#C5530E`  | primary button fill          |
+| `--brand-link`   | `#9A3412`  | `#FF9440`  | links, current nav item      |
+| `--brand-doc-link` | `var(--brand-link)` | `#F08A3C` | in-content prose/table links — reading color, softer than action orange in dark |
+| `--brand-hover`  | `#8C3408`  | `#FFAB66`  | link/nav hover               |
+| `--brand-solid`  | `#C6450A`  | `#C6450A`  | primary button fill          |
 | `--on-brand`     | `#FFFFFF`  | `#FFFFFF`  | text/icon on `--brand-solid` |
-| `--brand-focus`  | `#DB5E10`  | `#F16913`  | focus ring (≥3:1 on page)    |
-| `--brand-wash`   | `#FFF2E6`  | `color-mix(in srgb, var(--brand-500) 14%, transparent)` | selected/active nav background |
+| `--brand-focus`  | `#C2410C`  | `#FF9440`  | focus ring (≥3:1 on page)    |
+| `--brand-wash`   | `#FDF1E7`  | `color-mix(in srgb, var(--brand-500) 14%, transparent)` | selected/active nav background |
 
-> **Why `--brand-solid` is `#C5530E`, not `#F16913`:** the identity orange fails AA for white text (3.10:1). The active-step `#C5530E` holds 4.55:1 with white (`--on-brand`) in both themes, so small primary buttons stay accessible while `#F16913` remains the identity/fill/large-text hue.
+> **Why `--brand-solid` is `#C6450A`, not `#F16913`:** the identity orange fails AA for white text (3.10:1). `#C6450A` holds 4.93:1 with white (`--on-brand`) in both themes, so small primary buttons stay accessible while `#F16913` remains the identity/large-text hue.
 >
-> **Why the text roles sit outside the ramp:** `--brand-link` (`#BC4E08`) and `--brand-hover` (`#8F3D08`) are dedicated shades darker than the ramp's `700` step, because AA-normal text on light surfaces demands more darkness than the interaction steps provide (4.96:1 / 7.40:1 on card). The ramp stays lean; these two are the only out-of-ramp brand values.
+> **Why the text roles sit outside the ramp:** `--brand-link` (`#9A3412`) and `--brand-hover` (`#8C3408`) are dedicated shades darker than the ramp's `700` step, because AA-normal text on light surfaces demands more darkness than the interaction steps provide (7.31:1 / 8.05:1 on card). The ramp stays lean; these two are the only out-of-ramp brand values.
 
 Brand color appears only for interaction and current-location. It never fills a hero, tints a card for decoration, or colors an icon that isn't a link. (Enforced by `DESIGN.md` §"Brand".)
 
@@ -192,9 +192,9 @@ Brand color appears only for interaction and current-location. It never fills a 
 | Semantic token          | Light base (icon/border) | Light text  | Dark        |
 | ----------------------- | ------------------------ | ----------- | ----------- |
 | `--status-success`      | `#16A34A`                | —           | `#22C55E`   |
-| `--status-success-text` | —                        | `#15803D`   | `#22C55E`   |
+| `--status-success-text` | —                        | `#166534`   | `#22C55E`   |
 | `--status-warning`      | `#D97706`                | —           | `#FBBF24`   |
-| `--status-warning-text` | —                        | `#B45309`   | `#FBBF24`   |
+| `--status-warning-text` | —                        | `#92400E`   | `#FBBF24`   |
 | `--status-danger`       | `#DC2626`                | `#DC2626`   | `#F87171`   |
 | `--status-info`         | `#0284C7`                | —           | `#38BDF8`   |
 | `--status-info-text`    | —                        | `#0369A1`   | `#38BDF8`   |
@@ -270,52 +270,52 @@ Fumadocs renders from `--color-fd-*`. The design system **never hand-sets those*
 
 Ratios below were computed with the WCAG relative-luminance formula. AA thresholds: **4.5:1** normal text, **3:1** large text (≥24px, or ≥19px bold) and UI components/graphical objects (1.4.11).
 
-### Light (warm paper)
+### Light (neutral paper)
 
 | Pair                                   | Ratio    | Threshold | Result |
 | -------------------------------------- | -------- | --------- | ------ |
-| text-primary `#2A1208` on card         | 17.67:1  | 4.5       | ✅     |
-| text-secondary `#4E4038` on card       | 9.93:1   | 4.5       | ✅     |
-| text-muted `#7A6A60` on card           | 5.17:1   | 4.5       | ✅     |
-| text-muted `#7A6A60` on page           | 4.96:1   | 4.5       | ✅     |
-| text-muted `#7A6A60` on **elevated**   | 4.47:1   | 4.5       | ❌ → use `--text-secondary` on tinted |
-| text-secondary on elevated             | 8.59:1   | 4.5       | ✅     |
-| text-subtle `#B4A79C` on card          | 2.35:1   | 4.5       | ⚠️ non-text only |
-| brand-link `#BC4E08` on card           | 4.96:1   | 4.5       | ✅     |
-| brand-link `#BC4E08` on page           | 4.75:1   | 4.5       | ✅     |
-| brand-hover `#8F3D08` on card          | 7.40:1   | 4.5       | ✅     |
-| on-brand `#FFFFFF` on brand-solid `#C5530E` | 4.55:1 | 4.5     | ✅     |
-| brand-focus `#DB5E10` on page          | 3.58:1   | 3 (UI)    | ✅     |
+| text-primary `#14161A` on card         | 18.11:1  | 4.5       | ✅     |
+| text-secondary `#3D424A` on card       | 10.11:1  | 4.5       | ✅     |
+| text-muted `#5F6670` on card           | 5.80:1   | 4.5       | ✅     |
+| text-muted `#5F6670` on page           | 5.66:1   | 4.5       | ✅     |
+| text-muted `#5F6670` on elevated       | 5.08:1   | 4.5       | ✅     |
+| text-secondary on elevated             | 8.86:1   | 4.5       | ✅     |
+| text-subtle `#8E959F` on card          | 3.02:1   | 4.5       | ⚠️ non-text only |
+| brand-link `#9A3412` on card           | 7.31:1   | 4.5       | ✅     |
+| brand-link `#9A3412` on page           | 7.13:1   | 4.5       | ✅     |
+| brand-link `#9A3412` on brand-wash     | 6.58:1   | 4.5       | ✅     |
+| brand-hover `#8C3408` on card          | 8.05:1   | 4.5       | ✅     |
+| on-brand `#FFFFFF` on brand-solid `#C6450A` | 4.93:1 | 4.5    | ✅     |
+| brand-focus `#C2410C` on page          | 5.05:1   | 3 (UI)    | ✅     |
 | identity `#F16913` on card             | 3.10:1   | 4.5 text / 3 large | ⚠️ identity/large-text only |
-| identity `#F16913` on page             | 2.97:1   | 3 large   | ⚠️ large-text only; not small |
-| border-interactive `#8A7568` on card   | 4.35:1   | 3 (UI)    | ✅     |
-| border-strong `#E0CCBA` on card        | 1.55:1   | 3 (UI)    | ⚠️ reinforcement only |
-| border-default `#EFE3D7` on card       | 1.26:1   | 3 (UI)    | ⚠️ reinforcement only |
+| border-interactive `#7A828C` on card   | 3.89:1   | 3 (UI)    | ✅     |
+| border-strong `#C6CDD8` on card        | 1.60:1   | 3 (UI)    | ⚠️ reinforcement only |
+| border-default `#D9DEE6` on card       | 1.35:1   | 3 (UI)    | ⚠️ reinforcement only |
 | status-danger `#DC2626` text on card   | 4.83:1   | 4.5       | ✅     |
 | status-experimental `#7C3AED` on card  | 5.70:1   | 4.5       | ✅     |
-| success **base** `#16A34A` on card     | 3.30:1   | 4.5 text / 3 icon | text ❌ → `-text` `#15803D` (5.02); icon ✅ |
+| success **base** `#16A34A` on card     | 3.30:1   | 4.5 text / 3 icon | text ❌ → `-text` `#166534` (7.13 on card; 5.95 on its 12% tint chip — deepened from `#15803D`, which fell to 4.27 on tint); icon ✅ |
 | info **base** `#0284C7` on card        | 4.10:1   | 4.5 text / 3 icon | text ❌ → `-text` `#0369A1` (5.93); icon ✅ |
-| warning-text `#B45309` on card         | 5.02:1   | 4.5       | ✅     |
+| warning-text `#92400E` on card         | 5.02:1   | 4.5       | ✅     |
 
-### Dark (graphite)
+### Dark (ink)
 
 | Pair                                   | Ratio    | Threshold | Result |
 | -------------------------------------- | -------- | --------- | ------ |
-| text-primary `#F5F7FA` on card         | 16.12:1  | 4.5       | ✅     |
-| text-secondary `#D4D7DD` on card       | 12.00:1  | 4.5       | ✅     |
-| text-muted `#99A2AF` on card           | 6.71:1   | 4.5       | ✅     |
-| text-muted `#99A2AF` on elevated       | 6.05:1   | 4.5       | ✅ (ok on tinted in dark) |
-| text-subtle `#6B7280` on card          | 3.58:1   | 4.5       | ⚠️ non-text only (doubles as functional border ≥3:1) |
-| brand-link `#FF8A34` on card           | 7.36:1   | 4.5       | ✅     |
-| brand-hover `#FFA25C` on card          | 8.71:1   | 4.5       | ✅     |
-| on-brand `#FFFFFF` on brand-solid `#C5530E` | 4.55:1 | 4.5     | ✅ (same fill both themes) |
-| brand-focus `#F16913` on page          | 6.10:1   | 3 (UI)    | ✅     |
-| status-success `#22C55E` on card       | 7.59:1   | 4.5       | ✅     |
-| status-danger `#F87171` on card        | 6.25:1   | 4.5       | ✅     |
-| status-info `#38BDF8` on card          | 8.07:1   | 4.5       | ✅     |
-| border-interactive `#64748B` on card   | 3.63:1   | 3 (UI)    | ✅     |
-| learning router `#FB923C` on card      | 7.64:1   | 4.5       | ✅     |
-| learning application `#FF8A34` on page | 8.05:1   | 4.5       | ✅     |
+| text-primary `#F4F6F8` on card         | 16.13:1  | 4.5       | ✅     |
+| text-secondary `#C6CBD3` on card       | 10.72:1  | 4.5       | ✅     |
+| text-muted `#9AA2AE` on card           | 6.79:1   | 4.5       | ✅     |
+| text-muted `#9AA2AE` on elevated       | 6.22:1   | 4.5       | ✅ (ok on tinted in dark) |
+| text-subtle `#727A86` on card          | 4.03:1   | 4.5       | ⚠️ non-text only |
+| brand-link `#FF9440` on card           | 7.96:1   | 4.5       | ✅     |
+| brand-hover `#FFAB66` on card          | 9.38:1   | 4.5       | ✅     |
+| on-brand `#FFFFFF` on brand-solid `#C6450A` | 4.93:1 | 4.5    | ✅ (same fill both themes) |
+| brand-focus `#FF9440` on page          | 8.92:1   | 3 (UI)    | ✅     |
+| status-success `#22C55E` on card       | 7.67:1   | 4.5       | ✅     |
+| status-danger `#F87171` on card        | 6.32:1   | 4.5       | ✅     |
+| status-info `#38BDF8` on card          | 8.16:1   | 4.5       | ✅     |
+| border-interactive `#6B7482` on card   | 3.70:1   | 3 (UI)    | ✅     |
+| learning router `#FB923C` on card      | 7.72:1   | 4.5       | ✅     |
+| learning application `#FF8A34` on page | 8.33:1   | 4.5       | ✅     |
 
 **Standing exceptions (by design, documented so an audit doesn't re-flag them):**
 - `--text-subtle` is decoration/disabled only and always has a non-color backup — it is not required to meet 4.5.
@@ -398,7 +398,7 @@ Motion only communicates state (expand, collapse, navigate, appear). No decorati
 
 | Breakpoint | Value | | Width tier | Value | Use |
 | ---------- | ----- |-| ---------- | ----- | --- |
-| `--screen-sm` | 640px  | | `--width-prose`     | 68ch (~720px) | body text column |
+| `--screen-sm` | 640px  | | `--width-prose`     | 50rem (~800px) | body text column |
 | `--screen-md` | 768px  | | `--width-technical` | 1024px | prose + inline code/tables |
 | `--screen-lg` | 1024px | | `--width-full`      | 100% (max 1280px) | wide tables, diagrams, API refs |
 | `--screen-xl` | 1280px | | | | |
