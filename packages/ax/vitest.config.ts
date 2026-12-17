@@ -8,5 +8,8 @@ export default defineConfig({
     minWorkers: 1,
     maxWorkers: 2,
     include: ['src/**/*.test.ts', 'src/**/__tests__/**/*.test.ts'],
+    coverage: {
+      exclude: ['**/__tests__/**', '**/*.test.ts'],
+    },
   },
 });

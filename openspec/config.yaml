@@ -1,363 +1,340 @@
 # NextRush OpenSpec project configuration.
-#
-# Workflow: built-in `spec-driven`.
-# Artifacts: proposal -> specs/design -> tasks -> apply -> archive.
-#
-# Current OpenSpec project configuration:
-# - `context` is injected into artifact creation, apply, and archive.
-# - `rules` add guidance to the matching artifact.
-# - `operations.apply/archive.guidance` adds guidance to those operations.
-# - The built-in `spec-driven` schema owns artifact structure and dependencies.
-#
-# Configuration contract:
-# - `context:` is shared project context for artifact generation.
-# - `rules:` keys must match the built-in artifact IDs exactly:
-#   `proposal`, `specs`, `design`, `tasks`.
-# - This file adds NextRush-specific guidance. Generic OpenSpec syntax,
-#   delta headers, artifact dependencies, and task tracking remain owned
-#   by the built-in `spec-driven` schema.
-#
-# Authority:
-# - AGENTS.md: engineering constitution.
-# - openspec/README.md: capability ownership and OpenSpec governance.
-# - openspec/specs/: living behavioral contracts.
-# - docs/RFC/ and docs/adr/: durable architectural decisions.
+# Built-in schema owns artifact structure; this file sets project-specific standards.
 
 schema: spec-driven
 
-# ── Shared project context ────────────────────────────────────────────────────
 context: |
-  This context applies across artifact creation, implementation (apply), and
-  archive. Keep artifact-specific instructions in `rules` and execution-specific
-  guidance in `operations`.
+  PROJECT AND AUTHORITY
+  NextRush is a TypeScript-first, ESM-only HTTP framework in a pnpm/Turborepo
+  monorepo. Node.js support and every other runtime/package capability MUST be
+  verified from the current repository documentation and source; never infer
+  support from package names or assume runtime parity.
 
-  PROJECT
-  NextRush is a TypeScript-first, ESM-only, modular Node.js HTTP framework in a
-  pnpm/Turborepo monorepo. Node.js support starts at >=22.0.0. The framework
-  also contains runtime adapters and integrations for other supported runtimes.
-  Verify the currently supported runtime matrix in repository documentation;
-  do not assume every package works identically on every runtime.
+  Follow repository-root AGENTS.md as the engineering constitution and
+  openspec/README.md as the capability ownership and governance authority.
+  Treat openspec/specs/ as the living observable contract. Read relevant RFCs,
+  ADRs, source, tests, package manifests, scripts, and runtime conformance
+  evidence before making claims. If source, tests, specs, or an approved
+  decision disagree, expose the conflict and resolve it explicitly; never
+  silently choose whichever interpretation makes implementation easier.
+  Verify every referenced path, command, option, and tool version before use.
 
-  ENGINEERING AUTHORITY
-  - Follow the repository-root AGENTS.md as the engineering constitution.
-  - Follow openspec/README.md for capability ownership and OpenSpec governance.
-  - Treat openspec/specs/ as the living source of intended observable behavior.
-  - Inspect source, tests, package manifests, architecture docs, RFCs, and ADRs
-    before making claims about current implementation.
-  - When implementation and specification disagree, identify the discrepancy
-    and resolve it explicitly; do not silently treat either as correct.
-  - Verify referenced paths and commands exist before relying on them.
-  - Use the repository's existing templates, scripts, skills, and conventions.
+  ENGINEERING INVARIANTS
+  Correctness, security, public API compatibility, data integrity, resource
+  ownership, and declared runtime portability are hard constraints. Performance
+  does not excuse weakening them. Preserve dependency direction and package
+  boundaries. Keep portable contracts separate from runtime-specific code; use
+  explicit capabilities and adapters rather than scattered runtime-name checks.
+  Distinguish guaranteed parity, documented capability differences, and
+  UNMEASURED targets. Apply RFC/ADR and semver gates from AGENTS.md and
+  openspec/README.md. Durable architectural rationale belongs in approved
+  docs/RFC/ or docs/adr/ records, not only in a proposal or archived change.
+
+  PROBLEM-FIRST / FAILURE-FIRST ENGINEERING
+  Do not begin by imagining an implementation or by writing easy tests. First
+  establish the real problem, affected consumer, current observable contract,
+  execution path, evidence, and failure impact. For meaningful changes, reason
+  like the on-call maintainer after a production incident: assume the change
+  shipped and a real application broke, then work backwards to the trigger,
+  interacting state, propagation path, blast radius, detection, containment,
+  and recovery. Inspect repository regressions, issue history, tests, runtime
+  contracts, and credible external reports where relevant. Label facts,
+  measurements, inferences, and hypotheses separately. Never invent incidents,
+  competitor failures, or generic risk lists.
+
+  SCENARIO QUALITY BAR
+  Scenarios are executable descriptions of real situations, not examples added
+  to satisfy a count. For each non-trivial behavior change, identify the real
+  actor, initial state, execution path, trigger sequence, interacting conditions,
+  and observable outcome. Include realistic composite behavior (two or more
+  relevant conditions or state transitions interacting) and the highest-value
+  failure/adversarial paths. Consider boundary values, malformed or hostile
+  inputs, ordering, repeated operations, retries and duplicate effects,
+  concurrency, cancellation/timeouts, partial failure, resource exhaustion,
+  lifecycle, cleanup, and runtime differences only where the contract makes
+  them relevant. For each dimension not applicable, give a short reason.
+  Complexity must come from a credible production interaction, never from
+  combining unrelated conditions. A simple contract may have simple scenarios,
+  but the agent must explain why no meaningful interaction or failure case
+  exists. Every scenario must be falsifiable and state what a consumer can
+  observe; "works", "handles correctly", and "does not crash" are insufficient.
+
+  TEST QUALITY / ANTI-GAMING BAR
+  A green test suite, coverage percentage, test count, test name, or completed
+  checkbox is not proof by itself. A test earns confidence only when it runs
+  the relevant real boundary, has realistic setup, uses an independent oracle
+  where needed, asserts the promised observable contract, and fails for the
+  target defect. Prefer real framework/application paths; mock only genuine
+  external boundaries, never the component whose behavior is under test.
+  Assert meaningful outputs, state transitions, ordering, side effects, error
+  propagation, isolation, resource bounds, and cleanup as applicable. Reject
+  vacuous/status-only assertions, broad catches, arbitrary sleeps, accidental
+  order dependencies, and snapshots as sole evidence. Avoid tests that merely
+  restate implementation details or pass regardless of the intended behavior.
+
+  For regressions and fixes, use RED -> GREEN -> REFACTOR -> ATTACK: demonstrate
+  the test fails against the unfixed behavior for the intended reason, fix the
+  smallest cause without weakening the assertion, then challenge the test with
+  a plausible reintroduced defect or mutation. Use property/fuzz/differential/
+  state-machine testing when the input or state space warrants it, following
+  AGENTS.md and the repository's existing tools. Do not demand expensive
+  mutation testing for every trivial change; do demand evidence that critical
+  tests detect the defect they claim to guard. Never hide failures by deleting,
+  skipping, weakening, quarantining, or loosening tests or thresholds. A blocked
+  RED run or unavailable test must be disclosed with its reason and alternate
+  evidence; it is not a pass.
+
+  TASK QUALITY BAR
+  A task is a real, reviewable engineering work unit, not a vague intention.
+  Every meaningful implementation task must name its concrete deliverable or
+  affected surface, the behavior/risk it addresses, its dependency/order, and
+  observable completion evidence. Test tasks must identify the scenario or
+  defect they protect, the real execution boundary, the assertions that prove
+  it, and the command or test target. Use repository-confirmed paths and
+  commands; mark proposed paths as planned rather than pretending they exist.
+  Reject filler tasks such as "add tests", "improve quality", "handle edge
+  cases", or "implement logic" unless they are made concrete. Do not inflate
+  tasks into meaningless micro-steps or hide several unrelated changes in one
+  oversized task. Do not invent an arbitrary number of tests or scenarios.
+
+  REVIEW AND EVIDENCE
+  Separate implementation from verification. The implementer must not certify
+  its own work as independently reviewed. Use a fresh-context reviewer, a
+  separate agent/reviewer, or a human maintainer when available; if not
+  available, label the review as self-review and disclose that limitation.
+  The reviewer challenges the problem framing, requirements, scenarios, test
+  setup, assertions, plausible regressions, compatibility, and failure recovery.
+  Scores or self-ratings are diagnostic only: no score, average, green badge,
+  or completed task can override a failed or missing mandatory evidence gate.
+
+  Use existing repository test, conformance, profiling, allocation, and
+  benchmark infrastructure before adding tooling. For performance claims,
+  record workload, baseline, runtime/tool versions, warm-up, repeated samples,
+  variance/noise, measurement limits, and end-to-end impact. A microbenchmark
+  explains a mechanism; it does not prove application-level benefit. Report
+  exact commands and actual pass/fail/skip counts. NOT_RUN, SKIPPED, UNKNOWN,
+  UNAVAILABLE, and UNMEASURED are never equivalent to PASS. Never claim a test,
+  command, review, benchmark, or validation ran unless it actually did.
 
   SPEC GOVERNANCE
-  The capability specs describe durable framework responsibilities, not
-  individual changes, optimizations, packages, or temporary implementation
-  details. Prefer modifying an existing capability over creating a new one.
-  Discover the current capability inventory with `openspec list --specs` and
-  consult openspec/README.md for ownership. Do not maintain a second hard-coded
-  capability registry in this file.
-  Create a new capability only when a genuinely new, durable responsibility
-  has no suitable existing owner. Explain why existing capabilities cannot
-  own it. Capability names must describe durable responsibilities, never
-  change-shaped names such as `router-fastpath`, `*-trim`, or `*-cleanup`.
-  Every new capability must have a meaningful Purpose, not a generated stub.
-  Do not create spec deltas for changes that do not alter externally observable
-  behavior. Do not invent requirements merely to make a change look complete.
+  Capability specs describe durable responsibilities, not changes, packages,
+  optimizations, or temporary implementation details. Discover ownership with
+  `openspec list --specs` and openspec/README.md. Prefer modifying an existing
+  capability. Create a new one only when a genuinely new durable responsibility
+  has no suitable owner; explain why and give it a meaningful Purpose. Do not
+  create spec deltas for internal-only changes that do not alter observable
+  behavior. Preserve existing requirement blocks when modifying them and avoid
+  duplicate contracts across capabilities.
 
-  ARCHIVE AND DURABLE DECISIONS
-  Follow the archive and retention policy in openspec/README.md and AGENTS.md.
-  Treat changes/archive/ according to the repository's configured retention
-  policy; do not use archived changes as the current source of truth.
-  Git history records shipped changes. Durable architectural rationale belongs
-  in approved docs/RFC/ or docs/adr/ records, not only in an archived change.
-  Capture required durable decisions before archiving.
-
-  ARCHITECTURE AND COMPATIBILITY
-  Correctness, security, public API compatibility, and runtime portability are
-  hard constraints. Performance improvements do not justify weakening them.
-  Preserve package dependency direction and keep optional capabilities out of
-  foundational entrypoints unless explicitly justified.
-  Keep portable contracts separate from runtime-specific implementation.
-  Use capability negotiation and adapter contracts where the architecture
-  requires them; do not scatter runtime-name checks through portable code.
-  State real runtime differences rather than promising parity without evidence.
-  Apply the RFC gates in AGENTS.md and openspec/README.md. In particular,
-  changes to packages, capabilities, public APIs/types/Context, routing,
-  middleware, DI, adapters, runtime contracts, or breaking behavior may require
-  an approved RFC before implementation. Follow the repository's actual policy.
-  Breaking public changes need explicit compatibility analysis, migration
-  guidance, and release/semver treatment.
-
-  SYSTEMS-LEVEL ENGINEERING
-  Follow AGENTS.md performance and systems-engineering guidance. For changes
-  where relevant, reason from the complete execution path and investigate the
-  layers that can materially affect the workload:
-  - algorithmic complexity, data structures, lookup and dispatch behavior;
-  - allocation rate, object lifetime/escape, retention, and garbage collection;
-  - JIT/compiler behavior, inlining, object shapes, and deoptimizations;
-  - CPU work, branches, instruction cost, and cache locality/pointer chasing;
-  - working-set size, memory access patterns, virtual memory, pages, and TLB;
-  - event-loop work, async boundaries, scheduling, and context switches;
-  - syscalls, network and filesystem I/O, buffering, and backpressure.
-  Do not mechanically discuss every layer for every change. Explain why a
-  layer matters or why it is not relevant. Distinguish source-confirmed facts,
-  measurements, and hypotheses. Do not imply TypeScript directly controls
-  physical cache lines, memory banks, registers, or kernel scheduling.
-  Small improvements, including around 1%, can be valuable when repeatable,
-  above measurement noise, and relevant to real workloads. Never accept a
-  noisy benchmark as proof.
-
-  EVIDENCE AND VERIFICATION
-  Prefer repository evidence over assumptions. Use the existing test,
-  conformance, profiling, allocation, and benchmark infrastructure before
-  inventing new tooling. Benchmark claims need a defined workload, baseline,
-  runtime/tool versions, warm-up, repeated measurements, variance/noise
-  assessment, and a clear statement of what the result proves and does not
-  prove. A microbenchmark can isolate a mechanism; it does not replace
-  end-to-end evidence. Report unavailable hardware counters or environmental
-  controls honestly. Never claim a command, test, benchmark, or validation ran
-  unless it actually ran and passed.
-
-# ── Artifact-specific rules ───────────────────────────────────────────────────
 rules:
-  # proposal: problem, motivation, scope, affected capabilities, impact.
   proposal:
     - >
-      Before choosing capabilities, run `openspec list --specs` and consult
-      openspec/README.md. Read the relevant existing living specs and inspect
-      the affected source/tests. Use the actual capability names and ownership;
-      do not infer capability names from package names or archived changes.
+      Establish the problem before proposing a solution. Inspect the relevant
+      living specs, source, tests, consumers, package boundaries, runtime
+      matrix, and prior regressions. State who is affected, the current failure
+      or limitation, observable impact, reproduction/evidence, and what remains
+      unknown. Separate SOURCE facts, OBSERVED results, MEASURED results,
+      INFERENCES, and HYPOTHESES; never present a hypothesis as a defect.
     - >
-      Explain the concrete problem, who or what is affected, why the change
-      matters, and the evidence available (reproduction, issue, profile,
-      benchmark, compatibility gap, or user-facing consequence). Separate
-      confirmed facts from assumptions and unknowns.
+      Define scope, non-goals, affected capabilities, packages, public surfaces,
+      runtimes, compatibility and release impact. Choose capabilities by
+      behavioral ownership, not by implementation package. Do not invent a new
+      capability or a spec delta for an internal-only refactor. Identify durable
+      decisions that require an approved RFC/ADR before implementation.
     - >
-      Keep the proposal focused on Why, What Changes, Capabilities, and Impact.
-      State scope and non-goals. Identify affected packages, public surfaces,
-      runtimes, and integrations where relevant. Put implementation details
-      in design.md and implementation breakdown in tasks.md.
-    - >
-      List an existing capability under Modified Capabilities only when its
-      externally observable contract changes. Leave New Capabilities empty
-      unless a genuinely new durable responsibility is justified against the
-      existing capability registry. For internal-only changes, do not invent
-      behavioral spec changes.
-    - >
-      Mark breaking behavior explicitly. Identify affected exports, public
-      types, Context, routing, middleware order, DI, adapter/runtime contracts,
-      and migration/release implications as applicable. Apply the RFC gate
-      from AGENTS.md and openspec/README.md before implementation.
-    - >
-      Identify durable architectural decisions that need an RFC/ADR. Do not
-      treat the change proposal or eventual archive as a substitute for an
-      approved durable decision record.
+      Complete a failure-oriented pre-mortem for every meaningful behavior,
+      security, lifecycle, concurrency, runtime, or architecture change. Work
+      backwards from a plausible production failure. List only evidence-backed
+      high-value failure modes with trigger, interacting conditions, impact,
+      propagation, detection/containment/recovery, and the proposed scenario or
+      verification that will expose each one. Inspect repository regressions
+      and compatibility evidence; do not invent incidents or generic risk
+      lists. Keep the status quo as an explicit alternative.
 
-  # specs: observable contracts, not implementation documentation.
   specs:
     - >
-      Write deltas against the actual existing capability spec. Preserve the
-      built-in delta headers: ADDED, MODIFIED, REMOVED, and RENAMED
-      Requirements. Do not create a new capability folder for a change unless
-      the durable-capability exception in the shared context is satisfied.
+      Write delta requirements against the correct existing capability and use
+      the built-in ADDED, MODIFIED, REMOVED, or RENAMED headers exactly. Every
+      requirement describes an externally observable contract using SHALL or
+      MUST. Keep private classes, data structures, algorithms, and package
+      implementation choices in design.md, not in behavioral requirements.
     - >
-      Requirements describe externally observable behavior and guarantees for
-      framework users, downstream packages, and runtime integrations. Specify
-      relevant inputs, outputs, ordering, errors, lifecycle, cancellation,
-      limits, security properties, and portability. Keep internal class names,
-      private functions, data structures, and implementation choices in
-      design.md, not behavioral requirements.
+      Every requirement MUST contain at least one correctly formed
+      `#### Scenario:` with a concrete GIVEN/WHEN/THEN flow (GIVEN when needed,
+      WHEN for the trigger, THEN for the observable outcome). For every
+      non-trivial requirement, include at least one realistic composite scenario
+      where two or more relevant conditions/state transitions interact, plus
+      the most important failure or adversarial scenario. Do not substitute
+      several trivial happy paths for one meaningful interaction. If the
+      contract is genuinely simple, explain why a composite or failure scenario
+      would be artificial and identify the strongest meaningful boundary case.
     - >
-      Every Requirement must have at least one scenario using exactly
-      `#### Scenario:`. Scenarios must state a meaningful trigger using WHEN
-      (and GIVEN when needed) and an observable THEN outcome. Do not use
-      three-hash headings or bullet points as scenario substitutes.
+      Scenarios MUST describe actor/consumer context, initial state, relevant
+      inputs, trigger sequence, and observable outcomes. State response details,
+      ordering, side effects, state isolation, error propagation, resource
+      behavior, cleanup, and recovery when relevant. Challenge each scenario by
+      asking how a production application could still break while the ordinary
+      request succeeds. Do not write generic, speculative, unsupported, or
+      implementation-coupled scenarios merely to look sophisticated.
     - >
-      For MODIFIED requirements, copy the complete existing requirement block
-      from the living spec, including all scenarios, then edit it. Use ADDED
-      for a genuinely new concern rather than partially rewriting an existing
-      requirement. Avoid duplicate or overlapping requirements.
-    - >
-      REMOVED requirements must explain Reason and Migration. RENAMED
-      requirements must use the exact FROM/TO markers required by the schema.
-      Keep requirement titles unique within a capability.
-    - >
-      Write normative, testable contracts using SHALL or MUST. Avoid vague
-      terms such as fast, efficient, seamless, or should unless they are
-      explicitly defined and measurable.
-    - >
-      Preserve existing capability Purpose sections. A new capability must
-      have a meaningful Purpose that explains its durable responsibility.
-      Never create a TBD or archive-generated placeholder Purpose.
+      For MODIFIED requirements, copy the complete current requirement block,
+      including all existing scenarios, before editing it. Use ADDED for a new
+      concern rather than partially rewriting an existing contract. REMOVED
+      requirements must state Reason and Migration; RENAMED requirements must
+      use the schema's exact FROM/TO markers. Keep titles unique and avoid
+      overlapping or duplicate requirements across capabilities.
 
-  # design: engineering decisions, execution path, risks, evidence.
   design:
     - >
-      Follow the built-in schema's criteria for whether design.md is required.
-      Include it for changes with meaningful architectural, cross-package,
-      runtime, compatibility, security, lifecycle, data-structure, or
-      performance implications. Omit it for genuinely trivial changes.
+      Trace the actual affected execution path from entry to externally visible
+      result and teardown. Identify package ownership and dependency direction;
+      explain why the change belongs at the chosen layer. State invariants,
+      data/state ownership, error boundaries, concurrency model, resource
+      limits, and runtime capability assumptions that materially affect the
+      design. Do not describe unrelated layers or speculate about hardware.
     - >
-      Trace the actual affected execution path using source code and tests.
-      For HTTP changes, consider the relevant portions of startup/registration,
-      adapter entry, core dispatch, routing, middleware, handler execution,
-      response construction/emission, error handling, and teardown. Do not
-      describe stages that the change does not touch. Identify package
-      ownership and dependency direction, and explain why the change belongs
-      at the selected layer.
+      Compare the chosen design with the status quo and credible alternatives,
+      including the simplest viable option. Explain trade-offs, failure modes,
+      rejected options, compatibility effects, migration/rollback, observability,
+      and unresolved decisions. Link durable RFCs/ADRs instead of duplicating
+      their rationale. Resolve architecture questions that could change the
+      contract before creating implementation tasks.
     - >
-      Explain the proposed design and its invariants. Compare credible
-      alternatives, including the simplest viable option. State why the chosen
-      approach is preferable and identify rejected alternatives and their
-      costs. Link governing RFCs/ADRs instead of copying their full content.
+      Include a compact risk-ranked failure analysis for meaningful changes.
+      For each high-priority failure mode record trigger, preconditions and
+      interacting state, propagation/blast radius, severity/likelihood,
+      detection, containment, recovery, and the requirement/scenario/test that
+      should catch it. Build a risk-based scenario matrix covering relevant
+      normal, boundary, invalid/untrusted input, ordering/state interaction,
+      concurrency, retries/duplicates, timeout/cancellation, partial failure,
+      resource exhaustion, startup/shutdown, cleanup, and runtime differences.
+      Mark irrelevant dimensions N/A with a reason; never pad the matrix.
     - >
-      For performance-sensitive changes, identify the target workload, metric,
-      baseline, suspected bottleneck, and evidence. Analyze the relevant
-      algorithmic, allocation/GC, JIT, CPU, cache-locality, memory/TLB,
-      event-loop/scheduling, syscall, I/O, and backpressure layers. Separate
-      measured facts from hypotheses; do not speculate about hardware behavior
-      without evidence. Explain why omitted layers are not material.
+      Before task breakdown, map every important scenario to its intended test
+      layer, real component boundary, realistic fixture, independent oracle,
+      observable assertions, and expected failure signal. Choose unit, contract,
+      integration, end-to-end, property/fuzz/differential, lifecycle/concurrency,
+      security, resource, and runtime-conformance tests by risk. Use the real
+      application/framework path for dispatch, routing, middleware, adapter,
+      streaming, and lifecycle contracts where unit-only tests could miss
+      integration behavior.
     - >
-      Performance validation should use the existing apps/benchmark harness
-      where applicable. Run parity validation before timing when comparable
-      HTTP responses are required. The benchmark package is named
-      `nextrush-benchmark`; from the repository root the parity command is
-      `pnpm --filter nextrush-benchmark bench:validate`. Use repeated,
-      controlled A/B measurements and CPU pinning where supported. Record
-      environment, runtime/tool versions, warm-up, run count, spread/variance,
-      and limitations. Do not present a single noisy run as proof.
-    - >
-      For runtime or adapter changes, define the portable contract, affected
-      runtime/capability matrix, fallback or unsupported behavior, and
-      conformance expectations. Distinguish guaranteed parity from deliberate
-      capability differences.
-    - >
-      For security, lifecycle, and resource-sensitive changes, analyze trust
-      boundaries, malformed/untrusted input, resource exhaustion, fail-open
-      versus fail-closed behavior, concurrency/reentrancy, cancellation,
-      timeout, partial writes, ownership, cleanup, and failure recovery where
-      applicable.
-    - >
-      State risks, trade-offs, compatibility effects, observability needs, and
-      rollback or migration considerations. Resolve questions that could
-      materially change the requirements or architecture before creating
-      implementation tasks.
+      For performance-sensitive work, define workload, baseline, target metric,
+      suspected bottleneck, end-to-end outcome, and existing harness. Record
+      versions, environment, warm-up, repetitions, spread/variance, and limits.
+      Use parity before timing where comparable behavior is required. A small
+      improvement is valid only when repeatable, above noise, and useful to the
+      declared workload. Keep runtime-specific results separate; do not claim
+      parity or performance on unmeasured targets.
 
-  # tasks: executable implementation plan with observable completion evidence.
   tasks:
     - >
-      Every task must be a checkbox in the built-in tracked format:
+      Preserve the built-in tracked format exactly: every task is a checkbox
       `- [ ] X.Y <description>` under a numbered `## <n>. <group>` heading.
-      Preserve the schema's exact task syntax because apply uses it for
-      progress tracking.
+      Order tasks by dependency and implementation sequence. Keep each task
+      independently reviewable without creating artificial micro-tasks or
+      oversized mixed-scope tasks.
     - >
-      Organize tasks in dependency order and coherent implementation slices.
-      Keep each task focused and independently reviewable. Avoid both
-      meaningless micro-tasks and oversized tasks that hide several unrelated
-      changes.
+      Every meaningful task MUST name a concrete deliverable/surface, the
+      behavior or risk addressed, relevant dependencies, and completion
+      evidence. A test task MUST identify the scenario/defect, intended real
+      execution boundary, meaningful assertions, and actual or planned test
+      target. A production task MUST name the implementation slice and the
+      focused verification that protects it. Do not use vague filler such as
+      "add tests", "handle edge cases", "improve performance", or "implement
+      logic" without making the deliverable and proof explicit.
     - >
-      Use RED -> GREEN -> REFACTOR for behavior changes where practical:
-      establish a failing regression test before changing production behavior.
-      Do not force TDD steps onto docs-only or metadata-only changes; use
-      appropriate validation such as schema, parser, type, or link checks.
+      Plan tests from the approved scenario matrix, not from the easiest code
+      path. Cover the realistic application path and the high-risk interactions
+      and failures identified in design.md. Map each important requirement and
+      scenario to concrete test names/paths or another explicit verification
+      artifact. Identify tests that must fail before a fix (RED), pass after it
+      (GREEN), and be challenged with a plausible reintroduced defect (ATTACK).
+      Do not invent existing paths or commands; mark new paths as planned.
     - >
-      Every task must state or clearly imply completion evidence: the test,
-      type check, build, conformance command, benchmark, documentation review,
-      or other observable result that demonstrates it is complete. Use real
-      package scripts and commands verified in the repository; never invent
-      commands.
+      Use RED -> GREEN -> REFACTOR -> ATTACK for behavior changes where
+      practical. For fixed defects, a new regression test MUST be observed
+      failing against the unfixed behavior for the intended reason. Challenge
+      critical tests with a realistic defect/mutation, property-based or
+      differential oracle where appropriate, and verify the test fails for the
+      right reason. If an exact RED or attack run cannot be performed, document
+      the blocker and alternate evidence; never silently count it as passed.
     - >
-      Select test layers based on risk: unit, boundary/negative, property or
-      fuzz, integration, lifecycle/concurrency, public type/export,
-      generated-project, and runtime-conformance tests as applicable. Cover
-      error paths, cancellation, cleanup, and resource bounds when the
-      changed contract requires them.
-    - >
-      When adapter or portable runtime behavior changes, include conformance
-      tasks for every affected supported runtime through
-      `packages/adapters/conformance`. Test common behavior and explicitly
-      test documented capability differences.
-    - >
-      Include relevant lint, strict type-check, build, and test gates for the
-      affected packages. Preserve the repository's existing per-package
-      coverage thresholds and exclusions; inspect scripts/check-coverage.ts
-      rather than weakening thresholds or widening exclusions to make a
-      change pass. Run broader repository verification when the scope warrants
-      it, and report checks that could not be run.
-    - >
-      For performance changes, include correctness/parity tests and measured
-      before/after evidence from the existing harness where applicable.
-      Add a regression guard when the metric is stable and the guard is
-      justified. Retain small improvements when repeatable and above noise;
-      reject unsupported or correctness-regressing wins.
-    - >
-      If a published package's behavior or public surface changes, include
-      the required Changeset, release notes, migration documentation, and
-      semver treatment. Do not add release artifacts for private tooling or
-      documentation-only changes unless repository policy requires them.
-    - >
-      Do not mark a task complete until its stated verification actually ran
-      and passed. Never report planned work as completed work.
+      Select verification by risk: relevant unit/integration/e2e tests, boundary
+      and negative cases, property/fuzz tests, lifecycle/concurrency tests,
+      security/resource tests, public type/export checks, generated-project
+      checks, and every affected runtime's conformance suite. Preserve existing
+      coverage thresholds and exclusions. For performance work include parity
+      and measured before/after evidence. Include lint, typecheck, build,
+      Changeset, migration, and release notes when the affected surface requires
+      them. Every task remains incomplete until its evidence actually passes.
 
-
-# ── Operation-specific guidance ────────────────────────────────────────────────
-# These instructions guide execution; they do not change the built-in schema's
-# artifact graph, templates, or validation rules.
 operations:
   apply:
     guidance:
       - >
-        Before implementation, inspect the working tree and relevant diffs.
-        Read the approved proposal, specs, design, tasks, applicable AGENTS.md,
-        package guidance, source, tests, and governing RFC/ADR. Preserve
-        unrelated user changes; never reset, overwrite, or clean up unrelated work.
+        Before editing, inspect the worktree and relevant diffs. Read the
+        approved proposal/specs/design/tasks, AGENTS.md, package guidance,
+        source, tests, and governing RFC/ADR. Preserve unrelated user changes.
+        Treat approved tasks as the scope boundary. If implementation evidence
+        contradicts a requirement or design, stop and reconcile the artifacts;
+        never silently drift the plan.
       - >
-        Treat tasks.md as the approved implementation plan. Work in dependency
-        order and keep task checkboxes accurate. Do not silently broaden scope.
-        If implementation evidence contradicts a requirement or design decision,
-        stop and reconcile the change artifacts before proceeding.
+        Implement in dependency order, beginning with the highest-risk
+        regression or adversarial scenario where practical. For each behavior
+        change, establish the real failing signal before the fix, implement the
+        smallest valid change, preserve the assertion strength, then attack the
+        test with a plausible reintroduced defect. Do not weaken tests, remove
+        coverage, or add broad mocks to manufacture green.
       - >
-        Implement in coherent, reviewable slices. Add or update regression tests
-        with the implementation they protect. Prefer failing-test-first for
-        behavior changes; use appropriate schema/parser/type checks for
-        documentation and configuration changes.
+        Before completing a task, review the test itself: setup reaches the real
+        boundary; the intended condition is actually triggered; assertions prove
+        the observable contract; plausible regression makes the test fail; and
+        relevant errors, isolation, cleanup, and recovery are checked. Check
+        that tests/fuzzers actually execute and are not skipped. A test that
+        passes for the wrong reason is a failed task.
       - >
-        Run the verification relevant to each task before marking it complete.
-        Use actual repository scripts and report exact commands and outcomes.
-        Never claim a test, type-check, build, conformance run, or benchmark
-        passed unless it was executed successfully.
+        Run the exact focused verification after each coherent task, then the
+        wider package/repository gates justified by impact. Run conformance for
+        every affected supported runtime. Report exact commands, runtime/tool
+        versions, pass/fail/skip counts, and limitations. Do not mark a task
+        complete based on a planned command, cached assumption, test name, or
+        aggregate green badge.
       - >
-        For adapter/runtime changes, run the applicable conformance checks for
-        every affected supported runtime. For performance changes, establish
-        the baseline, validate parity where applicable, change one meaningful
-        variable at a time, and use controlled repeated measurements. Preserve
-        correctness, security, compatibility, and portability over speed.
-      - >
-        Update proposal, specs, design, or tasks when approved scope, observable
-        behavior, architecture, or implementation sequence materially changes.
-        Record newly discovered risks and explain deviations rather than letting
-        the implementation drift silently.
+        Use a separate fresh-context reviewer, another agent, or a human
+        maintainer for adversarial review when available. The implementer must
+        not claim independent verification of its own work. If no independent
+        reviewer is available, record self-review honestly and keep the work
+        unverified where the repository's gates require independent review.
+        Update artifacts when the approved scope, contract, design, risk, or
+        task sequence materially changes.
 
   archive:
     guidance:
       - >
-        Do not archive merely because code has been written. Confirm all tracked
-        tasks are complete and their stated verification has actually run.
-        Clearly disclose blocked, skipped, or unavailable checks.
+        Do not archive because code was merely written or checkboxes were
+        completed. Verify every tracked task against its stated evidence and
+        compare the shipped implementation with every changed requirement and
+        scenario. Inspect test setup, real execution path, assertions, failure
+        signal, and relevant recovery/cleanup; scenario count and coverage alone
+        are insufficient.
       - >
-        Compare the shipped implementation against every delta requirement and
-        scenario. Check for missing behavior, accidental removals, duplicated
-        requirements, incorrect capability ownership, and consistency between
-        the implementation and the resulting living specs.
+        Perform a final adversarial gap review: missing interactions, boundary
+        behavior, security assumptions, runtime differences, error propagation,
+        duplicate effects, concurrency, cancellation, partial failure, resource
+        bounds, cleanup, and undocumented behavior. Mark dimensions N/A only
+        with a defensible reason. Record any scenario that could not be
+        automated and the alternative evidence. Do not conceal skipped,
+        unavailable, or blocked checks.
       - >
-        Synchronize only the intended capability specs. Preserve existing
-        capability boundaries and meaningful Purpose sections. Do not create
-        change-shaped capabilities or modify unrelated living specs.
-      - >
-        Before archiving, ensure durable architectural decisions are captured
-        in the required approved RFC/ADR records. An archived change is not a
-        substitute for a durable architecture decision.
+        Synchronize only the intended durable capability specs. Preserve
+        capability ownership and Purpose sections; detect dropped, duplicated,
+        weakened, or unshipped requirements. Capture required approved RFC/ADR,
+        Changeset, migration, and documentation before archive. Archived changes
+        are history, not the current source of behavioral truth.
       - >
         Review the final diff and report what shipped, exact verification
-        results, release/Changeset implications, known limitations, and any
-        unresolved maintainer decision.
+        commands/results and counts, evidence references, release/semver impact,
+        known limitations, unresolved decisions, and the independent-review
+        status. Never report planned work as completed or use a score to
+        override missing evidence.

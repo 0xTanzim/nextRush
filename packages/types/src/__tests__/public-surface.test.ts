@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as typesApi from '../index';
+import * as symbolsApi from '../symbols';
 
 import {
   AX_CAPTURE,
@@ -246,6 +247,10 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
+    expect(Object.keys(symbolsApi).length).toBeGreaterThanOrEqual(20);
+    for (const val of Object.values(symbolsApi)) {
+      expect(typeof val).toBe('symbol');
+    }
     expectTypeOf<'QUERY'>().toExtend<HttpMethod>();
     expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
     expectTypeOf<Router['query']>().toBeFunction();
