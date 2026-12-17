@@ -856,3 +856,32 @@ NextRush `Application` registration, boot, and compilation now use a single type
 - **Security & contracts:** Local `pnpm security:codeql` (`javascript-security-extended`) scanned `765/765` JS/TS files and `6/6` GitHub Actions files with **0 alerts**. Independent `se-security-reviewer` (`SEC-001` `%2f` dot-segment & `SEC-002` empty/invalid CIDR suffix fixes) and `se-contract-checker` both returned `VERDICT: PASS`.
 - **Directional `dev-check`:** Node (`inproc.nextrush.us` `0.536 us/req`, `cold.n1000.vs_hono` `0.92`, `PASS 5 / FAIL 0`); Bun (`inproc.nextrush.us` `2.008 us/req`, `inproc.nextrush.vs_hono` `0.95`, `inproc.nextrush.vs_hono.h12` `0.87`, `FAIL 0`).
 
+---
+
+## 14 — Shared Extraction & Architecture Cleanup (`@nextrush/shared`, `@nextrush/observe`, `@nextrush/ax`)
+
+**Branch:** `feat/phase5b-openapi-class-router`  
+**Scope:** Waves **W0 → W6** (local commits only; no push).
+
+### 1. What shipped
+
+1. **`@nextrush/shared`:** Tree-shakeable domain subpaths (`executor`, `settle`, `error`, `http`, `time`, `encoding`, `net`, `text`, `schema`) extracted from `@nextrush/types`; types package locked to tokens + symbols only with permanent `validate:architecture-boundaries` gates.
+2. **Helper dedupe:** CORS/helmet HTAB path via `hasCtlChar(..., true)`; AX helpers renamed to avoid false-duplicate collisions; unused workspace dependency edges removed.
+3. **`@nextrush/observe`:** Meta-package owns `observe()` / `ObserveModule`, wraps telemetry + otel + profiler; deleted `nextrush/observe` shim; acyclic DAG (`telemetry` ← `otel` ← `observe`).
+4. **`@nextrush/ax`:** Agent Experience engine extracted from `@nextrush/core` (~4.9k LOC); `nextrush/ax` remains an optional peer re-export; core ships request-pipeline only.
+5. **Conformance:** `suite.ts` split into `scenarios/{request,response,streaming,security,query,telemetry}.ts`; architecture-boundaries registered in `pnpm verify`.
+
+### 2. Measured evidence (this session)
+
+- Architecture boundaries: GREEN (`types-purity`, unused deps, duplicates, layer direction).
+- Bundle gate: GREEN (router-leaf / di-leaf / edge-core-router / node-root / edge-adapter / class-di within budgets; core leaf lighter after AX extraction).
+- Package suites: `@nextrush/telemetry` 177 tests, `@nextrush/observe` 101, `@nextrush/otel` 76, `@nextrush/ax` 101, `@nextrush/core` 641 — all passing after extraction.
+- Deferred: internal modular split of `telemetry.ts` (~1.7k LOC) kept bounded after observe move.
+
+### 3. Commits
+
+- W0–W3: shared extraction + helper dedupe (`9fa843a7` … `c4da784e`)
+- W4: `@nextrush/observe` (`361e0c80`)
+- W5: `@nextrush/ax` (`cb275837`)
+- W6: conformance split + permanent gates + this journey entry
+
