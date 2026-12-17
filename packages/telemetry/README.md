@@ -5,7 +5,7 @@ Runtime-independent, web-standards-first observability for NextRush (Node.js, Bu
 ## Installation
 
 ```bash
-pnpm add @nextrush/telemetry
+pnpm add @nextrush/observe
 # Optional: enable OTLP export (Traces, Metrics, Logs) to Aspire, SigNoz, HyperDX, Sentry, Grafana, Jaeger, Datadog
 pnpm add @nextrush/otel
 ```

@@ -77,7 +77,7 @@
     },
     {
       "name": "@nextrush/ax",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "responsibility": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
       "entrypoints": [
         "."
@@ -290,7 +290,7 @@
     },
     {
       "name": "@nextrush/observe",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "responsibility": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
       "entrypoints": [
         ".",
@@ -381,7 +381,7 @@
     },
     {
       "name": "@nextrush/shared",
-      "version": "0.0.0",
+      "version": "1.0.0",
       "responsibility": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
       "entrypoints": [
         ".",
@@ -393,6 +393,7 @@
         "./schema",
         "./settle",
         "./text",
+        "./thenable",
         "./time"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/shared"

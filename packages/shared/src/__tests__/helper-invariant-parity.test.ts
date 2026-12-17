@@ -98,7 +98,7 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('documents HTAB divergence between types.hasCtlChar and cors/helmet local copies', () => {
+  it('documents HTAB divergence between shared.hasCtlChar and cors/helmet allowHtab copies', () => {
     expect(hasCtlChar('\t')).toBe(true);
     expect(corsHelmetHasCtlChar('\t')).toBe(false);
 

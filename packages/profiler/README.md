@@ -23,7 +23,7 @@ npm install @nextrush/profiler
 <summary>Other package managers</summary>
 
 ```bash
-pnpm add @nextrush/profiler
+pnpm add @nextrush/observe @nextrush/profiler
 ```
 
 ```bash

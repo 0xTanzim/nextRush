@@ -12,6 +12,7 @@ export default defineConfig({
     'src/net.ts',
     'src/text.ts',
     'src/schema.ts',
+    'src/thenable.ts',
   ],
   format: ['esm'],
   dts: true,

@@ -5,7 +5,7 @@ import {
   type InstanceVisitor,
 } from '@nextrush/di';
 import { type TelemetryObserver } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared';
+import { isThenable } from '@nextrush/shared/thenable';
 import {
   OBSERVE_RUN_SYNC_SPAN_KEY,
   OBSERVE_SAMPLED_CHECK_KEY,

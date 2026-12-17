@@ -1,5 +1,15 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as sharedApi from '../index';
+import * as sharedEncodingApi from '../encoding';
+import * as sharedErrorApi from '../error';
+import * as sharedExecutorApi from '../executor';
+import * as sharedHttpApi from '../http';
+import * as sharedNetApi from '../net';
+import * as sharedSchemaApi from '../schema';
+import * as sharedSettleApi from '../settle';
+import * as sharedTextApi from '../text';
+import * as sharedThenableApi from '../thenable';
+import * as sharedTimeApi from '../time';
 import type {
   CompileStageOptions,
   ComposedMiddleware,
@@ -42,7 +52,6 @@ describe('Public API surface (runtime exports)', () => {
       'invokeTerminalStep',
       'invokeUnrolledStep',
       'isBodylessMethod',
-      'isForbiddenProtoKey',
       'isIpInCidr',
       'isMiddleware',
       'isNodeReadable',
@@ -74,6 +83,88 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
+  });
+
+  it('exports exactly the intended @nextrush/shared/executor runtime symbols', () => {
+    expect(Object.keys(sharedExecutorApi).sort()).toEqual(
+      [
+        'MULTIPLE_NEXT_MESSAGE',
+        'appendStagesWithAfter',
+        'classifyStageKind',
+        'compileSlotWithPrefix',
+        'compileStageExecutor',
+        'compose',
+        'composePipeline',
+        'createCursorMiddlewareRunner',
+        'createEmptyMiddlewareRunner',
+        'createFourMiddlewareRunner',
+        'createSingleMiddlewareRunner',
+        'createThreeMiddlewareRunner',
+        'createTwoMiddlewareRunner',
+        'emitDoubleResponseWarning',
+        'flattenMiddleware',
+        'invokeEntryStep',
+        'invokeTerminalStep',
+        'invokeUnrolledStep',
+        'isMiddleware',
+        'rejectMultipleNext',
+        'rejectSyncError',
+        'resetRouteMiss404',
+        'stageToMiddleware',
+        'tagStage',
+        'toStageIR',
+        'wrapMountedExecutor',
+      ].sort(),
+    );
+  });
+
+  it('locks every published domain subpath runtime surface', () => {
+    expect(Object.keys(sharedSettleApi).sort()).toEqual(
+      ['RESOLVED_PROMISE', 'settleHandlerReturn'].sort(),
+    );
+    expect(Object.keys(sharedErrorApi).sort()).toEqual(
+      ['describeThrown', 'toError'].sort(),
+    );
+    expect(Object.keys(sharedHttpApi).sort()).toEqual(
+      ['hdrBit', 'isBodylessMethod', 'methodToId'].sort(),
+    );
+    expect(Object.keys(sharedTimeApi).sort()).toEqual(['monotonicNowMs']);
+    expect(Object.keys(sharedEncodingApi).sort()).toEqual(
+      ['createHmacKeyCache', 'fromBase64Url', 'toBase64', 'toBase64Url'].sort(),
+    );
+    expect(Object.keys(sharedNetApi).sort()).toEqual(
+      [
+        'isIpInCidr',
+        'isPrivateOrMetadataHost',
+        'isValidIpv4',
+        'isValidIpv6',
+        'parseIpv4Int',
+        'parseIpv6Groups',
+      ].sort(),
+    );
+    expect(Object.keys(sharedTextApi).sort()).toEqual(
+      [
+        'escapeHtml',
+        'formatBytes',
+        'hasControlChar',
+        'hasCtlChar',
+        'hasDotSegment',
+        'isNodeReadable',
+        'isValidUuid',
+        'isWildcardShadowing',
+        'normalizeExplainPath',
+        'parseSizeLimit',
+        'utf8ByteLength',
+      ].sort(),
+    );
+    expect(Object.keys(sharedSchemaApi).sort()).toEqual(
+      [
+        'formatStandardIssuePath',
+        'formatStandardIssues',
+        'runStandardSchemaSyncOrAsync',
+      ].sort(),
+    );
+    expect(Object.keys(sharedThenableApi).sort()).toEqual(['isThenable']);
   });
 });
 

@@ -54,17 +54,16 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
   const getControlRevertTimer = input.getControlRevertTimer;
   const setControlRevertTimer = input.setControlRevertTimer;
 
-  if (endpointsOpt !== false) {
-    const authOpts: EndpointAuthOptions | undefined =
-      endpointsOpt === 'dev' ? { environment } : { environment, ...endpointsOpt };
-    const shouldAutoMount =
-      endpointsOpt === 'dev'
-        ? !isProd
-        : !isProd ||
-          typeof endpointsOpt.authorize === 'function' ||
-          endpointsOpt.allowUnauthenticatedInProduction === true;
+  const authOpts: EndpointAuthOptions | undefined =
+    endpointsOpt === 'dev' ? { environment } : { environment, ...endpointsOpt };
+  const shouldAutoMount =
+    endpointsOpt === 'dev'
+      ? !isProd
+      : !isProd ||
+        typeof endpointsOpt.authorize === 'function' ||
+        endpointsOpt.allowUnauthenticatedInProduction === true;
 
-    if (shouldAutoMount) {
+  if (shouldAutoMount) {
       let mounted = false;
       (obsRec as unknown as { mountEndpoints?: (app: unknown) => void }).mountEndpoints = (
         rawApp: unknown
@@ -212,18 +211,40 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               );
               return;
             }
-            const rawBody = ctx.body;
+            let rawBody: unknown = ctx.body;
+            if (rawBody === undefined && typeof ctx.readBody === 'function') {
+              try {
+                rawBody = await ctx.readBody();
+              } catch {
+                rawBody = undefined;
+              }
+            }
+            if (rawBody === undefined && typeof ctx.bodySource.json === 'function') {
+              try {
+                rawBody = await ctx.bodySource.json();
+              } catch {
+                rawBody = undefined;
+              }
+            }
             let bodyObj: Record<string, unknown> | undefined;
-            if (typeof rawBody === 'object' && rawBody !== null) {
+            if (Array.isArray(rawBody)) {
+              bodyObj = undefined;
+            } else if (typeof rawBody === 'object' && rawBody !== null) {
               bodyObj = rawBody as Record<string, unknown>;
             } else if (typeof rawBody === 'string') {
-              try {
-                bodyObj = JSON.parse(rawBody) as Record<string, unknown>;
-              } catch {
+              const trimmed = rawBody.trim();
+              if (trimmed.length === 0) {
                 bodyObj = undefined;
+              } else {
+                try {
+                  const parsed: unknown = JSON.parse(trimmed);
+                  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+                    bodyObj = parsed as Record<string, unknown>;
+                  }
+                } catch {
+                  bodyObj = undefined;
+                }
               }
-            } else if (typeof ctx.json === 'function' && rawBody === undefined) {
-              bodyObj = {};
             }
             if (bodyObj === undefined) {
               ctx.status = 400;
@@ -276,8 +297,10 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             const rawTtl = typeof bodyObj.ttlMs === 'number' && Number.isFinite(bodyObj.ttlMs) ? bodyObj.ttlMs : 60_000;
             const ttlMs = Math.max(1_000, Math.min(300_000, Math.floor(rawTtl)));
 
-            const revertSample = sampleRatio ?? (isProd ? 0.05 : 1);
-            const revertSlowMs = opts.slowMs ?? 500;
+            const revertSample =
+              sampleRatio ?? opts.advanced?.sampling?.ratio ?? (isProd ? 0.05 : 1);
+            const revertSlowMs =
+              opts.slowMs ?? opts.advanced?.sampling?.slowRequestThresholdMs ?? 500;
 
             internal.configure({
               ...(nextSample !== undefined ? { sample: nextSample } : {}),
@@ -332,6 +355,5 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
           }
         }
       };
-    }
   }
 }

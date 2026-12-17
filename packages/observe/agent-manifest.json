@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/observe",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
   "source": "packages/observe",
   "entrypoints": [

@@ -415,13 +415,23 @@ ctx.state; // Share data between middleware
 | Package                  | Description                          |
 | ------------------------ | ------------------------------------ |
 | `@nextrush/core`         | Application & middleware composition |
-| `@nextrush/ax`           | Agent Experience: model, doctor, trace, benchmark |
 | `@nextrush/router`       | High-performance segment trie router   |
 | `@nextrush/adapter-node` | Node.js HTTP adapter                 |
 | `@nextrush/types`        | Shared TypeScript types              |
 | `@nextrush/errors`       | HTTP error classes                   |
+| `@nextrush/shared`       | Shared helpers (text, schema, executor leaf) |
 | `@nextrush/runtime`      | Runtime detection & cross-runtime abstractions (ships with `@nextrush/adapter-node`) |
 | `@nextrush/stream`       | Response streaming — SSE, NDJSON, built for AI/agentic apps (ships with `@nextrush/adapter-node`; add as a direct dependency only to import its API yourself) |
+
+### Optional peers of `nextrush` (install when needed)
+
+| Package              | Description |
+| -------------------- | ----------- |
+| `@nextrush/ax`       | Agent Experience: model, doctor, trace, benchmark (`nextrush/ax`) |
+| `@nextrush/class`    | Decorators, modules, guards (`nextrush/class`) |
+| `@nextrush/di`       | Dependency injection |
+| `@nextrush/cls`      | Async context / CLS (`nextrush/cls`) |
+| `@nextrush/observe`  | Application observability (`observe()`, not a `nextrush` peer — install directly) |
 
 ### Runtime Adapters (install for non-Node targets)
 

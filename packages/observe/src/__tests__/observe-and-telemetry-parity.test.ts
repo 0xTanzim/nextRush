@@ -8,15 +8,8 @@ describe('observe() global handle registration & observer.emitLog', () => {
     const g = globalThis as Record<symbol, unknown>;
     const before = g[OBSERVE_HANDLE_KEY];
 
-    const appLike = {
-      use() {
-        return this;
-      },
-      onClose() {},
-    };
-
-    const handle = observe(appLike as never, {
-      serviceName: 'global-handle-test',
+    const handle = observe({
+      service: 'global-handle-test',
       endpoints: false,
       sample: 1,
     });

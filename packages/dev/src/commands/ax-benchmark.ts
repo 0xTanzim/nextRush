@@ -141,7 +141,7 @@ async function runFreshProcessRepetitions(
       ok: false,
       error: cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export aggregateProcessRuns()', {
         status: 500,
-        fix: 'Upgrade @nextrush/core.',
+        fix: 'Upgrade @nextrush/ax.',
       }),
     };
   }
@@ -392,7 +392,7 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
           'benchmark',
           cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export aggregateProcessRuns()', {
             status: 500,
-            fix: 'Upgrade @nextrush/core.',
+            fix: 'Upgrade @nextrush/ax.',
           }),
         );
       }
@@ -464,7 +464,7 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
         'benchmark',
         cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export compareBenchmarks()', {
           status: 500,
-          fix: 'Upgrade @nextrush/core.',
+          fix: 'Upgrade @nextrush/ax.',
         }),
       );
     }

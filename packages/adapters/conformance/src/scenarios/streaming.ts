@@ -58,7 +58,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
           ctx.set('Content-Encoding', 'gzip');
           ctx.set('Vary', 'Accept-Encoding');
           ctx.set('X-Accept-Encoding', ctx.get('accept-encoding') ?? '');
-          ctx.send(emptyGzip, 200, 'application/octet-stream');
+          ctx.set('Content-Type', 'application/octet-stream');
+          ctx.send(emptyGzip, 200);
         });
       },
       {

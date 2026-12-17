@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanDirectory } from '../commands/build/cleanup.js';
 import { getCwd } from '../runtime/index.js';
 import { NODE_FS_PROMISES, NODE_PATH } from '../runtime/node-modules.js';

@@ -110,7 +110,6 @@ The remaining modules are deliberately small and single-purpose: `route-mount.ts
 ```text
 src/
 ├── index.ts                  # Public API barrel (exports only, no implementation)
-├── ax.ts                     # AX introspection barrel
 ├── application.ts            # Application class + createApp; PipelineSegment registration & public lifecycle
 ├── application-boot.ts       # Boot, extension lifecycle, rollback/reboot truncation, shutdown, fetch creation
 ├── application-pipeline.ts   # Default error delegation & pipeline state contract

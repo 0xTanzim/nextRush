@@ -21,6 +21,7 @@ import {
   type ObserveOptions,
   type SpanAttributes,
 } from './observe-handle';
+import { wrapObjectMethods } from './observe-wrap-object';
 
 function ObserveModuleHost(): void {
   return;
@@ -80,13 +81,15 @@ export function wrap<T extends (...args: never[]) => unknown>(fn: T, name?: stri
 export function wrap<T extends Record<string, unknown>>(namespace: string, target: T): T;
 export function wrap(first: unknown, second?: unknown): unknown {
   if (typeof first === 'string' && typeof second === 'object' && second !== null) {
-    const target = second as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(target)) {
-      const val = target[key];
-      out[key] = typeof val === 'function' ? wrap(val as (...args: never[]) => unknown, `${first}.${key}`) : val;
+    const handle = getActiveOrDefaultHandle();
+    if (handle !== undefined) {
+      return handle.wrap(first, second as Record<string, unknown>);
     }
-    return out;
+    return wrapObjectMethods(
+      second,
+      (fn, name) => wrap<(...args: never[]) => unknown>(fn, name),
+      first,
+    );
   }
   const fn = first as (...args: never[]) => unknown;
   const spanName = (second as string | undefined) ?? (fn.name || 'anonymous');

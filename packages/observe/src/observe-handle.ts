@@ -5,7 +5,7 @@ import type {
   RouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared';
+import { isThenable } from '@nextrush/shared/thenable';
 import {
   OBSERVE_HANDLE_KEY,
   OBSERVE_RUN_SYNC_SPAN_KEY,
@@ -57,6 +57,7 @@ import {
 
 import { isEphemeralIsolate, validateObserveConfig } from './observe-lifecycle';
 import { attachObserveEndpoints } from './observe-endpoints';
+import { wrapObjectMethods } from './observe-wrap-object';
 
 export type SpanAttributeKey =
   | 'db.system'
@@ -272,7 +273,7 @@ function parseKeyValuePairs(
   strictDecode = false,
 ): Record<string, string> | undefined {
   if (!raw || raw.trim().length === 0) return undefined;
-  const out: Record<string, string> = {};
+  const out = Object.create(null) as Record<string, string>;
   let count = 0;
   for (const part of raw.split(',')) {
     const eq = part.indexOf('=');
@@ -280,6 +281,7 @@ function parseKeyValuePairs(
     const k = part.slice(0, eq).trim();
     const rawVal = part.slice(eq + 1).trim();
     if (!k) continue;
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     let v = rawVal;
     if (decodeValues) {
       try {
@@ -296,7 +298,12 @@ function parseKeyValuePairs(
         v = rawVal;
       }
     }
-    out[k] = v;
+    Object.defineProperty(out, k, {
+      value: v,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
     count += 1;
   }
   return count > 0 ? out : undefined;
@@ -726,16 +733,25 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       readonly loadOtelApi?: () => Promise<unknown>;
     }
     const preloadedFactory = (
-      globalThis as unknown as Partial<Record<symbol, OtelModShape['createOtelSink']>>
+      globalThis as unknown as Partial<
+        Record<symbol, OtelModShape['createOtelSink'] | PromiseLike<OtelModShape>>
+      >
     )[OTEL_SINK_FACTORY_KEY];
     const otelSource: Promise<OtelModShape> =
       typeof preloadedFactory === 'function'
         ? Promise.resolve({ createOtelSink: preloadedFactory })
-        : (import('@nextrush/otel') as Promise<OtelModShape>);
+        : preloadedFactory != null && typeof preloadedFactory.then === 'function'
+          ? Promise.resolve(preloadedFactory)
+          : import('@nextrush/otel').then((mod) => mod as unknown as OtelModShape);
     otelReadyPromise = otelSource
       .then((otelMod) => {
         otelReadyPromise = undefined;
         bufferActive = false;
+        if (lifecycleCleaned) {
+          pendingSpans = [];
+          pendingLogs = [];
+          return;
+        }
         if (typeof otelMod.createOtelSink !== 'function') {
           pendingSpans = [];
           pendingLogs = [];
@@ -797,6 +813,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
         bufferActive = false;
         pendingSpans = [];
         pendingLogs = [];
+        if (lifecycleCleaned) return;
         const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
         const msg = describeThrownRecord(err).message;
         lastOtelInitError = code === 'ERR_MODULE_NOT_FOUND' ? 'OBSERVE_OTEL_PACKAGE_MISSING' : msg;
@@ -828,17 +845,11 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
   const wrapTarget = ((first: unknown, second?: unknown): unknown => {
     if (typeof first === 'string' && typeof second === 'object' && second !== null) {
-      const target = second as Record<string, unknown>;
-      const out: Record<string, unknown> = {};
-      for (const key of Object.keys(target)) {
-        const val = target[key];
-        if (typeof val === 'function') {
-          out[key] = wrapSingleFn(val as (...args: never[]) => unknown, `${first}.${key}`);
-        } else {
-          out[key] = val;
-        }
-      }
-      return out;
+      return wrapObjectMethods(
+        second,
+        (fn, name) => wrapSingleFn(fn, name),
+        first,
+      );
     }
     return wrapSingleFn(first as (...args: never[]) => unknown, second as string | undefined);
   }) as ObserveHandle['wrap'];
@@ -1294,6 +1305,9 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
           globalRec[OBSERVE_HANDLE_KEY] = prevGlobalObserveHandle;
         }
       }
+      if (getDefaultObserveHandle() === handle) {
+        setDefaultObserveHandle(undefined);
+      }
       await cleanupObserveLifecycle();
       await tel.shutdown();
     },
@@ -1318,23 +1332,25 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
   (handle as unknown as Record<symbol, unknown>)[OBSERVE_TRACER_CLASS_KEY] = Tracer;
 
-  attachObserveEndpoints({
-    endpointsOpt,
-    environment,
-    isProd,
-    serviceName,
-    sampleRatio,
-    opts,
-    tel,
-    internal,
-    handle,
-    obsRec,
-    logStreamListeners,
-    getControlRevertTimer: () => controlRevertTimer,
-    setControlRevertTimer: (t) => {
-      controlRevertTimer = t;
-    },
-  });
+  if (endpointsOpt !== false) {
+    attachObserveEndpoints({
+      endpointsOpt,
+      environment,
+      isProd,
+      serviceName,
+      sampleRatio,
+      opts,
+      tel,
+      internal,
+      handle,
+      obsRec,
+      logStreamListeners,
+      getControlRevertTimer: () => controlRevertTimer,
+      setControlRevertTimer: (t) => {
+        controlRevertTimer = t;
+      },
+    });
+  }
 
   setDefaultObserveHandle(handle);
   return handle;

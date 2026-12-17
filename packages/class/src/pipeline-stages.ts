@@ -1,5 +1,5 @@
 import { ForbiddenError } from '@nextrush/errors';
-import { isThenable } from '@nextrush/shared';
+import { isThenable } from '@nextrush/shared/thenable';
 import type {
   CompiledContainer,
   CompiledRoutePlan,

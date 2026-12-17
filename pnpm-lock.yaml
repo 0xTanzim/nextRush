@@ -586,9 +586,9 @@ importers:
       '@nextrush/di':
         specifier: workspace:*
         version: link:../../packages/di
-      '@nextrush/telemetry':
+      '@nextrush/observe':
         specifier: workspace:*
-        version: link:../../packages/telemetry
+        version: link:../../packages/observe
       '@nextrush/validation':
         specifier: workspace:*
         version: link:../../packages/middleware/validation
@@ -1685,6 +1685,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@nextrush/ax':
+        specifier: workspace:*
+        version: link:../ax
       '@nextrush/core':
         specifier: workspace:*
         version: link:../core
@@ -1755,6 +1758,9 @@ importers:
         specifier: workspace:^
         version: link:../types
     devDependencies:
+      '@nextrush/ax':
+        specifier: workspace:*
+        version: link:../ax
       '@nextrush/cls':
         specifier: workspace:*
         version: link:../cls

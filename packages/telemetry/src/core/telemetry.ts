@@ -534,7 +534,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     spanName: string,
     stage: string | undefined,
     durationMs: number,
-    kind: 'SERVER' | 'CLIENT' | 'INTERNAL',
+    kind: 'SERVER' | 'CLIENT' | 'INTERNAL' | 'PRODUCER' | 'CONSUMER',
   ): void => {
     if (!token) return;
     token.spanCount += 1;

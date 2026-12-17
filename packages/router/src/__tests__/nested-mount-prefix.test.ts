@@ -1,5 +1,5 @@
 import { createApp } from '@nextrush/core';
-import { trace } from '../../../ax/src/index';
+import { trace } from '@nextrush/ax';
 import type { Context, RouteHandler } from '@nextrush/types';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';

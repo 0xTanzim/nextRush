@@ -161,6 +161,28 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
     expect('schema' in spaceInName && spaceInName.schema === 'nextrush.error.v1').toBe(true);
   });
 
+  it('parseAxArgs rejects Unicode line separators and non-ByteString header values before Request construction', () => {
+    const lineSep = parseAxArgs(['/health', '--header', 'x-user: a\u2028b']);
+    expect('schema' in lineSep && lineSep.schema === 'nextrush.error.v1').toBe(true);
+
+    const paraSep = parseAxArgs(['/health', '--header', 'x-user: a\u2029b']);
+    expect('schema' in paraSep && paraSep.schema === 'nextrush.error.v1').toBe(true);
+
+    const nonByte = parseAxArgs(['/health', '--header', 'x-user: a\u0100b']);
+    expect('schema' in nonByte && nonByte.schema === 'nextrush.error.v1').toBe(true);
+  });
+
+  it('parseAxArgs accepts HTAB in header values and still rejects HTAB in header names', () => {
+    const withTabValue = parseAxArgs(['/health', '--header', 'x-note: a\tb']);
+    expect('schema' in withTabValue).toBe(false);
+    if (!('schema' in withTabValue)) {
+      expect(withTabValue.headers['x-note']).toBe('a\tb');
+    }
+
+    const tabInName = parseAxArgs(['/health', '--header', 'x\tnote: alice']);
+    expect('schema' in tabInName && tabInName.schema === 'nextrush.error.v1').toBe(true);
+  });
+
   it('Real AI-Agent E2E Workflow on examples/ax-sandbox: accurate middleware names, 400 schema, 401 culprit, and complete doctor', async () => {
     const sandboxDir = resolve(process.cwd(), '../../examples/ax-sandbox');
 

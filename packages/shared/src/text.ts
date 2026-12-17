@@ -75,7 +75,6 @@ export function hasDotSegment(path: string): boolean {
   return false;
 }
 
-
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -84,15 +83,6 @@ export function escapeHtml(value: string): string {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
-
-export function hasControlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const c = value.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) return true;
-  }
-  return false;
-}
-
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -148,11 +138,6 @@ export function formatBytes(bytes: number): string {
 }
 
 
-export function isForbiddenProtoKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
-}
-
-
 export function utf8ByteLength(text: string): number {
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
@@ -199,6 +184,10 @@ export function hasCtlChar(value: string, allowHtab = false): boolean {
     }
   }
   return false;
+}
+
+export function hasControlChar(value: string): boolean {
+  return hasCtlChar(value);
 }
 
 

@@ -8,6 +8,7 @@ Import the domain subpath you need:
 import { hasCtlChar } from '@nextrush/shared/text';
 import { compose } from '@nextrush/shared/executor';
 import { toError } from '@nextrush/shared/error';
+import { isThenable } from '@nextrush/shared/thenable';
 ```
 
 `@nextrush/types` remains types + pure data tokens only.

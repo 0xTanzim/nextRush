@@ -189,7 +189,7 @@ export interface SpanExportRecord {
   readonly parentSpanId?: string;
   readonly traceState?: string;
   readonly name: string;
-  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL';
+  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL' | 'PRODUCER' | 'CONSUMER';
   readonly startTimeMs: number;
   readonly durationMs: number;
   readonly statusCode: number;

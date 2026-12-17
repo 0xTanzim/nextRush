@@ -1,7 +1,7 @@
 {
   "schema": "nextrush.package-manifest.v1",
   "name": "@nextrush/ax",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
   "source": "packages/ax",
   "entrypoints": [

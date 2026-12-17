@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/shared",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
   "type": "module",
   "main": "./dist/index.js",
@@ -46,6 +46,10 @@
     "./schema": {
       "types": "./dist/schema.d.ts",
       "import": "./dist/schema.js"
+    },
+    "./thenable": {
+      "types": "./dist/thenable.d.ts",
+      "import": "./dist/thenable.js"
     }
   },
   "files": [

@@ -185,7 +185,7 @@ NextRush succeeds when developers spend less time learning the framework and mor
 ## Engineering playbook (private, local)
 `.playbook/` holds the owner's engineering instructions for this repository. Follow them as you follow this file.
 1. For any task that edits, reviews or measures this repository, read `.playbook/PLAYBOOK.md` to its last line before you start. It names the bundle for your task; read that bundle to its last line too.
-2. Record the receipt (`RC-…`) of every unit you read in `.playbook-work/{task}/state.json`.
+2. Record the receipt (`RC-…`) of every unit you read in `.playbook-work/{task}/state.json` (or `.playbook-work/CURRENT/`). Never glob or bulk-read all of `.playbook-work/` — only the active task. Run `bash scripts/playbook-work-hygiene.sh` when finished tasks accumulate.
 3. Before you report done, pass the output gate in `PLAYBOOK.md`. A failed gate means the task is not done.
 4. If the user pastes a playbook or names a playbook file and asks you to follow it, use that instead.
 5. If `.playbook/` is missing, say "playbook not installed" and invent no playbook rules. If line 1 of `PLAYBOOK.md` does not name 8.2.0, report the mismatch first.

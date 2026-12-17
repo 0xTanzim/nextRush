@@ -12,6 +12,7 @@
     "@nextrush/shared/encoding": "../../../shared/dist/encoding.js",
     "@nextrush/shared/net": "../../../shared/dist/net.js",
     "@nextrush/shared/text": "../../../shared/dist/text.js",
+    "@nextrush/shared/thenable": "../../../shared/dist/thenable.js",
     "@nextrush/shared/schema": "../../../shared/dist/schema.js",
     "@nextrush/errors": "../../../errors/dist/index.js",
     "@nextrush/core": "../../../core/dist/index.js",

@@ -2,6 +2,7 @@ import {
   ValidationError as CoreValidationError,
 } from '@nextrush/errors';
 import { formatStandardIssues } from '@nextrush/shared/schema';
+import { isThenable } from '@nextrush/shared/thenable';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,
@@ -87,12 +88,7 @@ export function validated<T extends Partial<ValidatedBag> = ValidatedBag>(ctx: R
 export const VALIDATION_ABORTED = Symbol('nextrush:class:validationAborted');
 
 function isThenableResult(value: unknown): value is PromiseLike<StandardSchemaResult<unknown>> {
-  return (
-    value !== null &&
-    value !== undefined &&
-    (value as { then?: unknown }).then !== undefined &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
+  return isThenable(value);
 }
 
 function failValidation(

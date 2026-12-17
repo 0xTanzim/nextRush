@@ -5,7 +5,7 @@ import type {
   Token,
 } from '@nextrush/di';
 import { StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared';
+import { isThenable } from '@nextrush/shared/thenable';
 import { tagStage } from '@nextrush/shared/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
@@ -358,6 +358,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             });
           }
           ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+          return;
         };
         tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
         stagesOut.push(guardStage);

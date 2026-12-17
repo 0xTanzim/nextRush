@@ -132,7 +132,7 @@ feedback
 .internal/
 playbook/
 .playbook-work/
-isolate-0x1b894000-1931796-v8.log
+isolate-*.log
 
 # Turborepo
 .turbo

@@ -184,7 +184,7 @@ async function runBenchmarkOp(
       ok: false,
       error: cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export benchmark()', {
         status: 500,
-        fix: 'Upgrade @nextrush/core to a version exporting benchmark().',
+        fix: 'Upgrade @nextrush/ax to a version exporting benchmark().',
       }),
     };
   }

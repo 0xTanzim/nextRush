@@ -25,7 +25,7 @@ NextRush.
 ## Installation
 
 ```bash
-pnpm add @nextrush/otel @nextrush/telemetry
+pnpm add @nextrush/observe @nextrush/otel
 ```
 
 Optional peer dependency for 3rd-party OTel instrumentation parenting:

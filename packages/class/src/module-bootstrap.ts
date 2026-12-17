@@ -512,6 +512,16 @@ export function registerModule<TApp extends AppLike>(
   rootModule: ModuleInput,
   options: RegisterOptions = {},
 ): RegisteredApplication<TApp> {
+  const pendingAsyncObserve = findObserveAsyncFactoryInModule(rootModule);
+  if (pendingAsyncObserve !== undefined) {
+    throw new ClassError(
+      'ObserveModule.forRootAsync(...) requires registerModuleAsync, not registerModule.',
+      'CLASS_OBSERVE_ASYNC_REQUIRES_ASYNC_REGISTER',
+      {
+        fix: 'Use `await registerModuleAsync(app, AppModule)` when importing ObserveModule.forRootAsync({ inject, useFactory }).',
+      },
+    );
+  }
   const modHandle = findObserveHandleInModule(rootModule);
   if (modHandle !== undefined) {
     attachObserveHandleToApp(app, modHandle);

@@ -273,7 +273,7 @@ export async function serve(
       if (newOptions?.loadShedding !== undefined || newOptions?.timeout !== undefined) {
         delete reloadOptions.routes;
       }
-      server.reload(reloadOptions as Parameters<typeof server.reload>[0]);
+      server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
     },
   };
 }

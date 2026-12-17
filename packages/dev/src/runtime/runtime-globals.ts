@@ -40,7 +40,11 @@ export interface DenoGlobal {
   statSync(path: string): DenoFileInfo;
   readTextFile(path: string): Promise<string>;
   readTextFileSync(path: string): string;
-  writeTextFile(path: string, content: string): Promise<void>;
+  writeTextFile(
+    path: string,
+    content: string,
+    options?: { readonly createNew?: boolean; readonly mode?: number },
+  ): Promise<void>;
   mkdir(path: string, options?: { readonly recursive?: boolean }): Promise<void>;
   rename(oldPath: string, newPath: string): Promise<void>;
   remove(path: string): Promise<void>;

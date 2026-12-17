@@ -1,0 +1,9 @@
+# Private playbook scratch — do not bulk-index.
+.playbook-work/**
+!.playbook-work/README.md
+!.playbook-work/CURRENT
+!.playbook-work/CURRENT/**
+
+isolate-*.log
+.codeql-local/
+.turbo/

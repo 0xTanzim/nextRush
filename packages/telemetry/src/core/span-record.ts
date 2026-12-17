@@ -1,5 +1,5 @@
 import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared';
+import { isThenable } from '@nextrush/shared/thenable';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {
@@ -176,7 +176,7 @@ export interface SpanRecordBuildInput {
   readonly parentSpanId?: string;
   readonly traceState?: string;
   readonly name: string;
-  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL';
+  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL' | 'PRODUCER' | 'CONSUMER';
   readonly startTimeMs: number;
   readonly durationMs: number;
   readonly statusCode: number;

@@ -5,7 +5,7 @@ description: 'Zero-dependency hybrid OTLP Protobuf/JSON wire codec, HTTP transpo
 keywords: [nextrush, otel, opentelemetry, otlp, protobuf, reference]
 ---
 
-`@nextrush/otel` exports traces, metrics, and correlated logs over OTLP (`http/protobuf` and `http/json`) with zero third-party runtime dependencies. When installed alongside `@nextrush/telemetry`, `observe()` loads and wires it automatically.
+`@nextrush/otel` exports traces, metrics, and correlated logs over OTLP (`http/protobuf` and `http/json`) with zero third-party runtime dependencies. When installed alongside `@nextrush/observe`, `observe()` loads and wires it automatically.
 
 Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/ARCHITECTURE.md)
 
@@ -13,7 +13,7 @@ Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/RE
 
 ## Installation
 
-<PackageInstall packages={['@nextrush/otel', '@nextrush/telemetry']} />
+<PackageInstall packages={['@nextrush/observe', '@nextrush/otel']} />
 
 ## Recommended Usage (`@nextrush/observe`)
 

@@ -656,7 +656,7 @@ The WARN lines are host CPU-governor warnings (`powersave` with Turbo Boost acti
 
 ### Known Gaps
 
-- **Trace execution-order hops.** Core `trace()` still returns `hops: []` (`packages/core/src/ax/runtime.ts`). Logs are captured, but the middleware-to-handler order is not yet reported. This belongs to Wave 5 and is open.
+- **Trace execution-order hops.** `@nextrush/ax` `trace()` still returns `hops: []` (`packages/ax/src/runtime.ts`). Logs are captured, but the middleware-to-handler order is not yet reported. This belongs to Wave 5 and is open.
 - **`--help` text.** `--help` prints a plain-text usage block on every command. The always-JSON contract covers data output, not usage text. This is a deliberate choice that needs a maintainer decision.
 - **`doctor --env` command label.** Its envelope `command` is `doctor --env`, while other commands use bare names. Tests assert the current label.
 - **Module inspect loads twice.** `inspect` on a `@Module` entry loads it once for resolution and again for the legacy payload.

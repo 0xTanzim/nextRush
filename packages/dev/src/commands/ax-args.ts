@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { hasControlChar, hasCtlChar } from '@nextrush/shared/text';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 
 export const HTTP_METHODS: readonly string[] = [
@@ -150,20 +151,22 @@ function splitMethodPair(item: string): string[] {
 const FORBIDDEN_HEADER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const RFC_HEADER_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
-function hasControlChar(value: string): boolean {
+function isHttpByteString(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (value.charCodeAt(i) > 0xff) return false;
   }
-  return false;
+  return true;
 }
 
 function parseHeader(raw: string): readonly [string, string] | undefined {
-  if (hasControlChar(raw)) return undefined;
+  if (!isHttpByteString(raw)) return undefined;
   const separator = raw.indexOf(':');
   if (separator <= 0) return undefined;
-  const rawName = raw.slice(0, separator).trim();
+  const nameRegion = raw.slice(0, separator);
+  if (hasControlChar(nameRegion)) return undefined;
+  const rawName = nameRegion.trim();
   const rawValue = raw.slice(separator + 1).trim();
+  if (hasCtlChar(rawValue, true)) return undefined;
   if (!RFC_HEADER_TOKEN_RE.test(rawName)) return undefined;
   const name = rawName.toLowerCase();
   if (name.length === 0 || FORBIDDEN_HEADER_KEYS.has(name)) return undefined;
@@ -174,7 +177,7 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   const queue = [...args];
   const rawPositionals: string[] = [];
   const values = new Map<string, string>();
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = Object.create(null) as Record<string, string>;
   const exclude: string[] = [];
   const flags = new Set<string>();
 

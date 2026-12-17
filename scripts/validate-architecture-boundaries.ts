@@ -8,7 +8,8 @@ export type ArchitectureRule =
   | 'types-purity'
   | 'no-unused-workspace-deps'
   | 'no-duplicate-helpers'
-  | 'layer-direction';
+  | 'layer-direction'
+  | 'no-workspace-cycles';
 
 export interface ArchitectureViolation {
   readonly rule: ArchitectureRule;
@@ -65,7 +66,10 @@ const TYPES_TOKEN_ALLOWLIST = new Set<string>([
 const DUPLICATE_HELPER_NAMES = [
   'describeThrown',
   'toError',
+  'escapeHtml',
+  'hasControlChar',
   'hasCtlChar',
+  'isForbiddenProtoKey',
   'isWildcardShadowing',
   'normalizeExplainPath',
   'serializeCookie',
@@ -74,6 +78,8 @@ const DUPLICATE_HELPER_NAMES = [
 const DUPLICATE_HELPER_ALLOWLIST = new Set<string>([
   // Express-compat serializer intentionally diverges (signed-cookie API surface).
   'packages/interop/express-bridge/src/cookie-serialize.ts::serializeCookie',
+  // Template compiler also escapes backtick for JS/template contexts.
+  'packages/middleware/template/src/compiler.ts::escapeHtml',
 ]);
 
 const LAYER_ADAPTER_DIRS = [
@@ -372,12 +378,74 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
   return violations;
 }
 
+export function checkWorkspaceCycles(repoRoot: string): ArchitectureViolation[] {
+  const packages = findWorkspacePackages(repoRoot);
+  const byName = new Map(packages.map((p) => [p.name, p]));
+  const adj = new Map<string, string[]>();
+
+  for (const p of packages) {
+    const deps = new Set<string>();
+    for (const field of [
+      'dependencies',
+      'devDependencies',
+      'optionalDependencies',
+      'peerDependencies',
+    ] as const) {
+      const block = p.pkg[field];
+      if (block === null || typeof block !== 'object') continue;
+      for (const name of Object.keys(block as Record<string, unknown>)) {
+        if (byName.has(name)) deps.add(name);
+      }
+    }
+    adj.set(p.name, [...deps]);
+  }
+
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const stack: string[] = [];
+  const violations: ArchitectureViolation[] = [];
+  const reported = new Set<string>();
+
+  const dfs = (node: string): void => {
+    if (visited.has(node)) return;
+    if (visiting.has(node)) {
+      const start = stack.indexOf(node);
+      const cycle = start >= 0 ? [...stack.slice(start), node] : [node, node];
+      const key = cycle.slice(0, -1).sort().join('>');
+      if (!reported.has(key)) {
+        reported.add(key);
+        const pkg = byName.get(node);
+        violations.push({
+          rule: 'no-workspace-cycles',
+          file: pkg !== undefined ? `${pkg.dir}/package.json` : 'packages/',
+          detail: `Workspace dependency cycle (deps+devDeps+peers): ${cycle.join(' -> ')}`,
+        });
+      }
+      return;
+    }
+    visiting.add(node);
+    stack.push(node);
+    for (const next of adj.get(node) ?? []) {
+      dfs(next);
+    }
+    stack.pop();
+    visiting.delete(node);
+    visited.add(node);
+  };
+
+  for (const name of adj.keys()) {
+    dfs(name);
+  }
+  return violations;
+}
+
 export function validateArchitectureBoundaries(repoRoot: string): ArchitectureViolation[] {
   return [
     ...checkTypesPurity(repoRoot),
     ...checkUnusedWorkspaceDeps(repoRoot),
     ...checkDuplicateHelpers(repoRoot),
     ...checkLayerDirection(repoRoot),
+    ...checkWorkspaceCycles(repoRoot),
   ];
 }
 
@@ -385,7 +453,9 @@ function main(): void {
   const repoRoot = path.resolve(import.meta.dirname, '..');
   const violations = validateArchitectureBoundaries(repoRoot);
   if (violations.length === 0) {
-    console.log('architecture boundaries OK (types purity, unused deps, duplicates, layer direction).');
+    console.log(
+      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles).',
+    );
     return;
   }
   for (const v of violations) {

@@ -55,6 +55,18 @@ describe('parseOtelEnv option matrix', () => {
     expect(parsed.resourceAttributes).toBeUndefined();
     }
     {
+    const parsed = parseOtelEnv(
+      envReader({
+        OTEL_EXPORTER_OTLP_HEADERS: '__proto__=polluted,constructor=x,good=ok',
+        OTEL_RESOURCE_ATTRIBUTES: 'prototype=nope,service.name=demo',
+      }),
+    );
+    expect(parsed.headers).toEqual({ good: 'ok' });
+    expect(Object.getPrototypeOf(parsed.headers)).toBeNull();
+    expect(parsed.resourceAttributes).toEqual({ 'service.name': 'demo' });
+    expect(Object.getPrototypeOf(parsed.resourceAttributes)).toBeNull();
+    }
+    {
     expect(parseOtelEnv(envReader({ OTEL_TRACES_SAMPLER: 'always_on' })).sampleRatio).toBe(1);
     expect(parseOtelEnv(envReader({ OTEL_TRACES_SAMPLER: 'parentbased_always_on' })).sampleRatio).toBe(1);
     expect(parseOtelEnv(envReader({ OTEL_TRACES_SAMPLER: 'always_off' })).sampleRatio).toBe(0);
@@ -644,7 +656,13 @@ describe('telemetry endpoint mount matrix', () => {
     expect(agent.status).toBe(200);
     expect(((await agent.json()) as { recentTraces: unknown[] }).recentTraces).toEqual([]);
 
-    const control = await app.fetch(new Request('http://localhost/_nextrush/control', { method: 'POST' }));
+    const control = await app.fetch(
+      new Request('http://localhost/_nextrush/control', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sample: 1 }),
+      }),
+    );
     expect(control.status).toBe(200);
     expect(((await control.json()) as { applied: boolean }).applied).toBe(true);
 
@@ -760,8 +778,8 @@ describe('telemetry endpoint mount matrix', () => {
 
     hasOverride = false;
     const empty = await post();
-    expect(empty.status).toBe(200);
-    expect(await empty.json()).toEqual({ applied: true, expiresInMs: 60_000 });
+    expect(empty.status).toBe(400);
+    expect(((await empty.json()) as { code: string }).code).toBe('TELEMETRY_INVALID_CONFIG');
 
     await app.close();
   });

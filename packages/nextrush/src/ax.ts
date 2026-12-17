@@ -1,4 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
+import { describeMissingAxPeerError } from './ax-peer-guard.js';
 
 type AxModule = typeof import('@nextrush/ax');
 
@@ -7,10 +8,13 @@ let ax: AxModule;
 try {
   ax = await import('@nextrush/ax');
 } catch (err) {
-  throw new NextRushError(
-    '[AX_PEER_MISSING] `nextrush/ax` requires `@nextrush/ax`. Install it with `pnpm add @nextrush/ax`.',
-    { code: 'AX_PEER_MISSING', status: 500, cause: err },
-  );
+  const guardedMessage = describeMissingAxPeerError(err);
+  if (guardedMessage === null) throw err;
+  throw new NextRushError(guardedMessage, {
+    code: 'AX_PEER_MISSING',
+    status: 500,
+    cause: err,
+  });
 }
 
 export const CAPABILITIES = ax.CAPABILITIES;

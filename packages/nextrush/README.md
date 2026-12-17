@@ -24,8 +24,8 @@
 ## Highlights
 
 - [x] **Zero runtime dependencies on the functional path** - `createApp`/`createRouter`/`listen` pull in no third-party package
-- [x] **`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, and `@nextrush/telemetry` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
-- [x] **ESM-only**, tree-shakable; `nextrush/class` and `nextrush/cls` are peer-guarded subpaths (zero `reflect-metadata`); observability lives in `@nextrush/observe`
+- [x] **`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, `@nextrush/ax`, and `@nextrush/adapter-nextjs` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
+- [x] **ESM-only**, tree-shakable; `nextrush/class`, `nextrush/cls`, and `nextrush/ax` are peer-guarded subpaths (zero `reflect-metadata`); observability lives in `@nextrush/observe`
 - **Bundle:** the functional entry re-exports five workspace packages with no added weight of its own
 
 <details>

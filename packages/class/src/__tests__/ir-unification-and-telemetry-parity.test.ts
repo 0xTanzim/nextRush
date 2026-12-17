@@ -203,7 +203,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
   it('traces request-scoped service methods when observe().middleware() is attached AFTER registerControllers()', async () => {
     const spans: SpanExportRecord[] = [];
     const obs = observe({
-      serviceName: 'late-req-service',
+      service: 'late-req-service',
       sinks: [{ onSpan: (s) => spans.push(s) }],
       endpoints: false,
     });
@@ -274,7 +274,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     }
 
     const obs = observe({
-      serviceName: 'late-filter-svc',
+      service: 'late-filter-svc',
       sinks: [{ onSpan: (s) => spans.push(s) }],
       traceServices: { exclude: [ExcludedReqService] },
       endpoints: false,

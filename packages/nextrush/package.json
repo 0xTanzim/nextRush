@@ -84,6 +84,7 @@
     "access": "public"
   },
   "sideEffects": [
+    "./dist/ax.js",
     "./dist/class.js",
     "./dist/cls.js"
   ],
