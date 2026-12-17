@@ -1,12 +1,13 @@
 'use client';
 
 import { AskAiTrigger } from '@/components/ask-ai-trigger';
+import { GitHubIcon } from '@/components/icons/github-icon';
 import { Logo } from '@/components/logo';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/cn';
 import { useSearchContext } from 'fumadocs-ui/contexts/search';
 import { SidebarTrigger } from 'fumadocs-ui/layouts/docs/slots/sidebar';
-import { ChevronDown, GitFork, Menu, Moon, Search, Sun } from 'lucide-react';
+import { ChevronDown, Menu, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -18,6 +19,17 @@ function subscribeNoop() {
 
 function useIsMounted(): boolean {
   return useSyncExternalStore(subscribeNoop, () => true, () => false);
+}
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-page)]';
+
+function useIsMac(): boolean {
+  return useSyncExternalStore(
+    subscribeNoop,
+    () => /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent),
+    () => false,
+  );
 }
 
 const NAV_LINKS = [
@@ -41,13 +53,17 @@ function isActive(pathname: string, href: string): boolean {
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
   const mounted = useIsMounted();
+  const isDark = mounted && resolvedTheme === 'dark';
 
   return (
     <button
       type="button"
-      onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-      aria-label="Toggle theme"
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+      className={cn(
+        'inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground',
+        FOCUS_RING
+      )}
     >
       {mounted && resolvedTheme === 'dark' ? (
         <Sun className="size-4" aria-hidden />
@@ -67,14 +83,15 @@ function MobileNavMenu({ pathname, version }: { pathname: string; version: strin
       <PopoverTrigger
         aria-label="Open site navigation"
         className={cn(
-          'inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-fd-border bg-fd-card px-2.5 text-sm font-medium text-fd-foreground shadow-xs transition-colors hover:bg-fd-accent lg:hidden'
+          'inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-fd-border bg-fd-card px-2.5 text-sm font-medium text-fd-foreground shadow-xs transition-colors hover:bg-fd-accent lg:hidden',
+          FOCUS_RING
         )}
       >
         <Menu className="size-4 text-fd-muted-foreground sm:hidden" aria-hidden />
         <span className="hidden max-w-[7.5rem] truncate sm:inline">{activeLabel}</span>
         <ChevronDown className="size-3.5 text-fd-muted-foreground" aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-56 p-1.5">
+      <PopoverContent align="end" aria-label="Site navigation" className="w-56 p-1.5">
         <div className="flex flex-col gap-0.5">
           {NAV_LINKS.map((link) => {
             const active = isActive(pathname, link.href);
@@ -82,11 +99,13 @@ function MobileNavMenu({ pathname, version }: { pathname: string; version: strin
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={active ? 'page' : undefined}
                 className={cn(
                   'flex min-h-10 items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
                   active
                     ? 'bg-fd-primary/10 text-fd-primary'
-                    : 'text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-foreground'
+                    : 'text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-foreground',
+                  FOCUS_RING
                 )}
               >
                 <span>{link.text}</span>
@@ -103,13 +122,40 @@ function MobileNavMenu({ pathname, version }: { pathname: string; version: strin
           href="https://github.com/0xTanzim/nextrush"
           target="_blank"
           rel="noreferrer"
-          className="mt-1 flex min-h-10 items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground sm:hidden"
+          className={cn(
+            'mt-1 flex min-h-10 items-center gap-2 rounded-md px-2.5 py-2 text-sm font-medium text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground sm:hidden',
+            FOCUS_RING
+          )}
         >
-          <GitFork className="size-4" aria-hidden />
+          <GitHubIcon className="size-4" />
           GitHub
         </Link>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function SkipToContent({ pathname }: { pathname: string }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    const main = document.getElementById('nd-home-layout');
+    if (!main) {
+      ref.current?.setAttribute('hidden', '');
+      return;
+    }
+    main.setAttribute('tabindex', '-1');
+    ref.current?.removeAttribute('hidden');
+  }, [pathname]);
+
+  return (
+    <a
+      ref={ref}
+      href="#nd-home-layout"
+      className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-1.5 focus:z-50 focus:rounded-md focus:border focus:border-fd-border focus:bg-[var(--surface-card)] focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-fd-foreground focus:shadow-home focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-page)]"
+    >
+      Skip to content
+    </a>
   );
 }
 
@@ -141,6 +187,7 @@ export function SiteHeader({ version }: { version: string }) {
     }
   }, [searchOpen]);
   const isDocsRoute = pathname.startsWith('/docs');
+  const isMac = useIsMac();
 
   return (
     <header
@@ -148,15 +195,19 @@ export function SiteHeader({ version }: { version: string }) {
         '[grid-area:header] sticky top-0 z-40',
 
         'flex h-[var(--fd-nav-height)] w-full items-center gap-2 sm:gap-3',
-        'overflow-x-hidden border-b border-fd-border/70 bg-[var(--surface-page)]',
+        'overflow-x-clip border-b border-fd-border/70 bg-[var(--surface-page)]',
         'px-3 sm:px-4 lg:px-5'
       )}
     >
+      {!isDocsRoute ? <SkipToContent pathname={pathname} /> : null}
 
       <div className="flex shrink-0 items-center justify-start gap-1 sm:gap-1.5">
         {isDocsRoute ? (
           <SidebarTrigger
-            className="-ms-1 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground lg:hidden"
+            className={cn(
+              '-ms-1 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground md:hidden',
+              FOCUS_RING
+            )}
             aria-label="Open documentation sidebar"
           >
             <Menu className="size-5" aria-hidden />
@@ -166,7 +217,11 @@ export function SiteHeader({ version }: { version: string }) {
         <Link
           href="/"
           aria-label="NextRush home"
-          className="inline-flex shrink-0 items-center gap-2 rounded-lg px-0.5 py-1 text-fd-foreground transition-colors hover:bg-fd-accent sm:px-1"
+          className={cn(
+            'inline-flex shrink-0 items-center gap-2 rounded-lg px-0.5 py-1 text-fd-foreground transition-colors hover:bg-fd-accent sm:px-1',
+            isDocsRoute && 'md:hidden',
+            FOCUS_RING
+          )}
         >
           <Logo className="size-5 shrink-0" aria-hidden />
 
@@ -183,7 +238,12 @@ export function SiteHeader({ version }: { version: string }) {
 
       <nav
         aria-label="Site navigation"
-        className="hidden h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 lg:flex"
+        className={cn(
+          'hidden h-full items-stretch gap-0.5 lg:flex',
+          isDocsRoute
+            ? 'min-w-0 flex-1 justify-center'
+            : 'absolute left-1/2 top-0 -translate-x-1/2'
+        )}
       >
         {NAV_LINKS.map((link) => {
           const active = isActive(pathname, link.href);
@@ -191,11 +251,13 @@ export function SiteHeader({ version }: { version: string }) {
             <Link
               key={link.href}
               href={link.href}
+              aria-current={active ? 'page' : undefined}
               className={cn(
                 'relative inline-flex shrink-0 items-center whitespace-nowrap px-2 text-sm font-medium transition-colors xl:px-3',
                 active
                   ? 'text-fd-primary'
-                  : 'text-fd-muted-foreground hover:text-fd-foreground'
+                  : 'text-fd-muted-foreground hover:text-fd-foreground',
+                FOCUS_RING
               )}
             >
               {link.text}
@@ -210,7 +272,11 @@ export function SiteHeader({ version }: { version: string }) {
         })}
       </nav>
 
-      <div className="min-w-0 flex-1 lg:hidden" aria-hidden />
+      {isDocsRoute ? (
+        <div className="min-w-0 flex-1 lg:hidden" aria-hidden />
+      ) : (
+        <div className="min-w-0 flex-1" aria-hidden />
+      )}
 
       <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-1.5">
         <button
@@ -225,13 +291,14 @@ export function SiteHeader({ version }: { version: string }) {
             'inline-flex h-9 items-center gap-1.5 rounded-lg border border-fd-border bg-fd-card',
             'px-2 text-sm text-fd-muted-foreground shadow-xs transition-colors',
             'hover:border-fd-foreground/25 hover:text-fd-foreground',
-            'sm:px-2.5'
+            'sm:px-2.5',
+            FOCUS_RING
           )}
         >
           <Search className="size-4 shrink-0" aria-hidden />
           <span className="hidden md:inline">Search</span>
           <kbd className="pointer-events-none hidden select-none items-center gap-0.5 rounded border border-fd-border bg-fd-muted/50 px-1 font-mono text-[0.65rem] text-fd-muted-foreground xl:inline-flex">
-            ⌘K
+            {isMac ? '⌘K' : 'Ctrl K'}
           </kbd>
         </button>
 
@@ -240,15 +307,18 @@ export function SiteHeader({ version }: { version: string }) {
           target="_blank"
           rel="noreferrer"
           aria-label="GitHub"
-          className="hidden size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground sm:inline-flex"
+          className={cn(
+            'hidden size-9 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground sm:inline-flex',
+            FOCUS_RING
+          )}
         >
-          <GitFork className="size-4" aria-hidden />
+          <GitHubIcon className="size-4" />
         </Link>
 
         <ThemeToggle />
         <AskAiTrigger open={askOpen} onOpenChange={setAskOpen} />
 
-        <span className="hidden h-9 shrink-0 items-center rounded-lg border border-fd-border px-2 font-mono text-xs font-medium text-fd-muted-foreground min-[1440px]:inline-flex">
+        <span className="hidden shrink-0 items-center pl-1 font-mono text-xs font-medium text-fd-muted-foreground min-[1280px]:inline-flex">
           v{version}
         </span>
 

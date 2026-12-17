@@ -40,7 +40,7 @@ test.describe('Getting started — layout and UX', () => {
     await page.goto('/docs/getting-started/installation');
 
     const cta = page.getByRole('link', { name: 'Use this →' });
-    const themeToggle = page.getByRole('button', { name: 'Toggle theme' }).first();
+    const themeToggle = page.getByRole('button', { name: /theme/i }).first();
 
     for (const theme of ['dark', 'light']) {
       const isDark = await page.locator('html').evaluate((html) => html.classList.contains('dark'));

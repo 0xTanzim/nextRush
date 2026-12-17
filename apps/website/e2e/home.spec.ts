@@ -22,6 +22,23 @@ test.describe('Homepage adoption and navigation', () => {
     expect(box?.height).toBeGreaterThanOrEqual(24);
   });
 
+  test('skip link bypasses the header and the active nav item is announced', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#nd-home-layout')).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('Tab');
+    const firstLabel = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    expect(firstLabel).toBe('Skip to content');
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#nd-home-layout')).toBeFocused();
+
+    await page.goto('/packages');
+    const nav = page.getByRole('navigation', { name: 'Site navigation' });
+    await expect(nav.getByRole('link', { name: 'Packages' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Documentation' })).not.toHaveAttribute('aria-current', 'page');
+  });
+
   test('announces the selected package manager', async ({ page }) => {
     await page.goto('/');
 
