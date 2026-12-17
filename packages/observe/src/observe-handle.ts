@@ -7,9 +7,7 @@ import type {
 } from '@nextrush/types';
 import { isThenable } from '@nextrush/shared';
 import {
-  OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_HANDLE_KEY,
-  OBSERVE_MODULE_HANDLE_KEY,
   OBSERVE_RUN_SYNC_SPAN_KEY,
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
@@ -18,7 +16,6 @@ import {
 } from '@nextrush/types/symbols';
 
 import {
-  assertEndpointAuth,
   computeErrorFingerprint,
   createTelemetry,
   createTracedFetch,
@@ -27,7 +24,6 @@ import {
   generateSpanId,
   generateTraceId,
   getActiveSpanRef,
-  getAmbientObserveHandle,
   getTelemetryInternal,
   incrementSampledTraceCount,
   isProductionEnvironment,

@@ -16,7 +16,6 @@ import {
   getDefaultObserveHandle,
   NOOP_SPAN,
   observe,
-  Tracer,
   type ObserveContextInput,
   type ObserveHandle,
   type ObserveOptions,
