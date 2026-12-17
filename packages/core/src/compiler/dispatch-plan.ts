@@ -152,10 +152,15 @@ function publishPathFallback(
   if (!strict && next.length > 1 && next.charCodeAt(next.length - 1) === 0x2f) {
     next = next.slice(0, -1);
   }
-  if (valueNext !== next) {
+  {
     const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
-    carrier._canonicalValuePath = valueNext;
-    carrier._canonicalForPath = next;
+    if (valueNext !== next) {
+      carrier._canonicalValuePath = valueNext;
+      carrier._canonicalForPath = next;
+    } else {
+      carrier._canonicalValuePath = undefined;
+      carrier._canonicalForPath = undefined;
+    }
   }
   if (ctx.path !== next) {
     (ctx as { path: string }).path = next;

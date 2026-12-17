@@ -328,6 +328,8 @@ export class NodeContext implements AdapterContext {
     this._abortCtrl = undefined;
     this._raw = undefined;
     this._originalPath = undefined;
+    (this as { _canonicalValuePath?: string })._canonicalValuePath = undefined;
+    (this as { _canonicalForPath?: string })._canonicalForPath = undefined;
     this._headersOverride = undefined;
     this._telCarrier = undefined;
     this._telStreamObs = undefined;

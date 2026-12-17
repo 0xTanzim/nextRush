@@ -122,7 +122,7 @@ export class StreamController {
   }
 
   onPull(): void {
-    this._resolvePull();
+    this._resolveOnePull();
   }
 
   setOnFirstWrite(fn: (() => void) | null): void {
@@ -203,7 +203,7 @@ export class StreamController {
       this._listenerAttached = false;
       this._baseSignal.removeEventListener('abort', this._onAbort);
     }
-    this._resolvePull();
+    this._resolveAllPulls();
     return true;
   }
 
@@ -391,7 +391,7 @@ export class StreamController {
     if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
       this._signalCtrl.abort(this._baseSignal.reason);
     }
-    this._resolvePull();
+    this._resolveAllPulls();
     const callbacks = this._abortCallbacks;
     this._abortCallbacks = [];
     for (const cb of callbacks) {
@@ -404,7 +404,12 @@ export class StreamController {
     if (hasTelErr) throw telErr;
   };
 
-  private _resolvePull(): void {
+  private _resolveOnePull(): void {
+    const resolve = this._pullWaiters.shift();
+    if (resolve !== undefined) resolve();
+  }
+
+  private _resolveAllPulls(): void {
     const waiters = this._pullWaiters;
     if (waiters.length === 0) return;
     this._pullWaiters = [];

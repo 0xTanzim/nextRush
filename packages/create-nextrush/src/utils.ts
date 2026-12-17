@@ -1,5 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { PACKAGE_NAME_REGEX } from './constants.js';
 import { ScaffoldError } from './errors.js';
@@ -13,6 +13,20 @@ export function validateProjectName(name: string): string | undefined {
   return undefined;
 }
 
+function isErrnoException(err: unknown): err is NodeJS.ErrnoException {
+  return err !== null && typeof err === 'object' && 'code' in err;
+}
+
+function assertInsideBase(realPath: string, realBase: string, realBasePrefix: string, relativePath: string): void {
+  if (realPath !== realBase && !realPath.startsWith(realBasePrefix)) {
+    throw new ScaffoldError(
+      'SCAFFOLD_SYMLINK_ESCAPE',
+      `Scaffold directory symlink escapes target directory: ${relativePath}`,
+      { status: 400 },
+    );
+  }
+}
+
 export function writeFiles(targetDir: string, files: FileMap): void {
   const absDir = resolve(targetDir);
   mkdirSync(absDir, { recursive: true });
@@ -22,38 +36,60 @@ export function writeFiles(targetDir: string, files: FileMap): void {
   for (const [relativePath, content] of files) {
     const filePath = resolve(absDir, relativePath);
     const rel = relative(absDir, filePath);
-    if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       throw new ScaffoldError(
         'SCAFFOLD_PATH_ESCAPE',
         `Scaffold file path escapes target directory: ${relativePath}`,
         { status: 400 },
       );
     }
-    const dir = dirname(filePath);
-    mkdirSync(dir, { recursive: true });
-    const realDir = realpathSync(dir);
-    if (realDir !== realBase && !realDir.startsWith(realBasePrefix)) {
-      throw new ScaffoldError(
-        'SCAFFOLD_SYMLINK_ESCAPE',
-        `Scaffold directory symlink escapes target directory: ${relativePath}`,
-        { status: 400 },
-      );
+
+    const segments = rel.split(sep);
+    let cursor = absDir;
+    for (let i = 0; i < segments.length - 1; i++) {
+      cursor = join(cursor, segments[i]!);
+      try {
+        const st = lstatSync(cursor);
+        if (st.isSymbolicLink()) {
+          assertInsideBase(realpathSync(cursor), realBase, realBasePrefix, relativePath);
+        } else if (!st.isDirectory()) {
+          throw new ScaffoldError(
+            'SCAFFOLD_PATH_ESCAPE',
+            `Scaffold path component is not a directory: ${relativePath}`,
+            { status: 400 },
+          );
+        }
+      } catch (err: unknown) {
+        if (!isErrnoException(err) || err.code !== 'ENOENT') throw err;
+        mkdirSync(cursor);
+        assertInsideBase(realpathSync(cursor), realBase, realBasePrefix, relativePath);
+      }
     }
-    if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
-      throw new ScaffoldError(
-        'SCAFFOLD_SYMLINK_OVERWRITE',
-        `Scaffold refuses to overwrite symlink target: ${relativePath}`,
-        { status: 400 },
-      );
+
+    try {
+      if (lstatSync(filePath).isSymbolicLink()) {
+        throw new ScaffoldError(
+          'SCAFFOLD_SYMLINK_OVERWRITE',
+          `Scaffold refuses to overwrite symlink target: ${relativePath}`,
+          { status: 400 },
+        );
+      }
+    } catch (err: unknown) {
+      if (!isErrnoException(err) || err.code !== 'ENOENT') throw err;
     }
+
     writeFileSync(filePath, content, 'utf-8');
   }
 }
 
 export function isDirectoryEmpty(dir: string): boolean {
-  if (!existsSync(dir)) return true;
-  const entries = readdirSync(dir);
-  return entries.length === 0;
+  try {
+    const entries = readdirSync(dir);
+    return entries.length === 0;
+  } catch (err: unknown) {
+    if (isErrnoException(err) && err.code === 'ENOENT') return true;
+    throw err;
+  }
 }
 
 export function getInstallArgv(pm: PackageManager): readonly [string, ...string[]] {

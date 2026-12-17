@@ -109,4 +109,12 @@ describe('template unquoted attribute escaping', () => {
       expect(inner).not.toMatch(/[\s=<>"'`/]/);
     }
   });
+
+  it('marks interpolations after a block that ends in an unquoted attribute context', () => {
+    const tpl = compile('<div {{#if flag}}data-x={{/if}}{{val}}>');
+    const taken = tpl.render({ flag: true, val: 'a onerror=alert(1)' });
+    expect(taken).not.toMatch(/\sonerror=/i);
+    expect(taken).toContain('&#32;');
+    expect(taken).toContain('&#61;');
+  });
 });

@@ -111,6 +111,19 @@ function advanceAttrState(text: string, state: number): number {
   return s;
 }
 
+function attrStateDangerRank(state: number): number {
+  if (state === ATTR_UNQUOTED) return 3;
+  if (state === ATTR_AFTER_EQ) return 2;
+  if (state === ATTR_DQUOTE || state === ATTR_SQUOTE || state === ATTR_NAME || state === ATTR_TAG_WS) {
+    return 1;
+  }
+  return 0;
+}
+
+function mergeAttrBranchStates(bodyEnd: number, inverseEnd: number): number {
+  return attrStateDangerRank(bodyEnd) >= attrStateDangerRank(inverseEnd) ? bodyEnd : inverseEnd;
+}
+
 function collectUnquotedAttrNodes(
   nodes: readonly ASTNode[],
   unquoted: WeakSet<VariableNode>,
@@ -127,8 +140,9 @@ function collectUnquotedAttrNodes(
       }
     } else if (node.type === 'block') {
       const bodyEnd = collectUnquotedAttrNodes(node.body, unquoted, state);
-      const invEnd = node.inverse.length > 0 ? collectUnquotedAttrNodes(node.inverse, unquoted, state) : bodyEnd;
-      state = invEnd;
+      const invEnd =
+        node.inverse.length > 0 ? collectUnquotedAttrNodes(node.inverse, unquoted, state) : bodyEnd;
+      state = mergeAttrBranchStates(bodyEnd, invEnd);
     }
   }
   return state;

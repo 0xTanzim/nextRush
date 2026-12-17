@@ -171,7 +171,13 @@ export function createPrefixMount(
     const state = ctx.state as Record<symbol, unknown>;
     const outerOriginal = state[ORIGINAL_PATH];
     const outerPrefix = state[ROUTE_PREFIX];
-    if (!isRoot) {
+    if (isRoot) {
+      if (hasOuterValue && outerValuePath !== currentPath) {
+        (ctx as { path: string }).path = outerValuePath;
+        carrier._canonicalValuePath = undefined;
+        carrier._canonicalForPath = undefined;
+      }
+    } else {
       if (hasOuterValue) {
         const adjustedValuePath = resolveMountedPath(outerValuePath, normalizedPrefix, routableOrMatcher);
         if (adjustedValuePath !== undefined && adjustedValuePath !== adjustedPath) {

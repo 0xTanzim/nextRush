@@ -294,10 +294,15 @@ export function createCompiledMatcher(
             ? cleanPath.replace(/\/{2,}/g, '/') || '/'
             : cleanPath
           : canonical.valuePath;
-      if (rawValuePath !== canonical.path) {
+      {
         const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
-        carrier._canonicalValuePath = rawValuePath;
-        carrier._canonicalForPath = canonical.path;
+        if (rawValuePath !== canonical.path) {
+          carrier._canonicalValuePath = rawValuePath;
+          carrier._canonicalForPath = canonical.path;
+        } else {
+          carrier._canonicalValuePath = undefined;
+          carrier._canonicalForPath = undefined;
+        }
       }
       if (ctx.path !== canonical.path) {
         (ctx as { path: string }).path = canonical.path;

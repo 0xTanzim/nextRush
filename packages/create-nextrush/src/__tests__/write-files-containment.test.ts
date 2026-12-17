@@ -45,4 +45,23 @@ describe('writeFiles containment and symlink defense (NR-RT-021)', () => {
     writeFiles(target, files);
     expect(readFileSync(join(target, 'app/hello.txt'), 'utf8')).toBe('ok');
   });
+
+  it('rejects dangling symlinks without creating the outside target', () => {
+    const dangling = join(target, 'dangling.txt');
+    const missingOutside = join(outside, 'never-created.txt');
+    symlinkSync(missingOutside, dangling);
+    expect(() => writeFiles(target, new Map([['dangling.txt', 'evil']]))).toThrow(/symlink/i);
+    expect(() => readFileSync(missingOutside, 'utf8')).toThrow();
+  });
+
+  it('allows in-target filenames that start with dots but are not parent escapes', () => {
+    writeFiles(target, new Map([['..env.local', 'secret=1']]));
+    expect(readFileSync(join(target, '..env.local'), 'utf8')).toBe('secret=1');
+  });
+
+  it('does not create directories outside target via a planted directory symlink before rejection', () => {
+    const planted = join(outside, 'planted-nested');
+    expect(() => writeFiles(target, new Map([['src/nested/deep.ts', 'evil']]))).toThrow(/symlink|outside/i);
+    expect(() => readFileSync(join(planted, 'deep.ts'), 'utf8')).toThrow();
+  });
 });
