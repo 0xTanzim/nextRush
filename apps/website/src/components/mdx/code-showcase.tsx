@@ -10,7 +10,7 @@ const TK = {
   num: 'text-[var(--code-number)]',
   blue: 'text-[var(--brand-link)]',
   purple: 'text-[var(--learning-middleware)]',
-  green: 'text-[var(--status-success)]',
+  green: 'text-[var(--status-success-text)]',
   cyan: 'text-[#057088] dark:text-[var(--learning-context)]',
 };
 
@@ -26,7 +26,7 @@ router.get('/', (ctx) => {
 app.route('/', router);
 await listen(app, 8080);`;
 
-const NOTE_COLORS = ['var(--brand-link)', 'var(--learning-middleware)', 'var(--status-success)'];
+const NOTE_COLORS = ['var(--brand-link)', 'var(--learning-middleware)', 'var(--status-success-text)'];
 const BADGES = ['\u2460', '\u2461', '\u2462'];
 
 type Row = { h: ReactNode; note?: string; badge?: number };
@@ -139,11 +139,6 @@ export function CodeShowcase() {
     <figure className="code-showcase not-prose">
       <div className="code-showcase__window">
         <div className="code-showcase__header">
-          <div className="flex items-center gap-2" aria-hidden="true">
-            <span className="size-3 rounded-full bg-[var(--danger)]" />
-            <span className="size-3 rounded-full bg-[var(--warning)]" />
-            <span className="size-3 rounded-full bg-[var(--success)]" />
-          </div>
           <span className="code-showcase__title">src/index.ts</span>
           <span className="code-showcase__copy">
             <CopyButton code={code} label="Copy code example" />
@@ -180,11 +175,11 @@ export function CodeShowcase() {
           <span className={TK.p} aria-hidden="true">
             &darr;
           </span>
-          <span className="font-semibold text-[var(--success)]">GET /</span>
+          <span className="font-semibold text-[color-mix(in_srgb,var(--status-success-text)_88%,black)]">GET /</span>
           <span className={TK.p} aria-hidden="true">
             &nbsp;&rarr;&nbsp;
           </span>
-          <span className="rounded bg-[var(--success)]/15 px-1.5 py-0.5 text-xs font-semibold text-[var(--success)]">
+          <span className="rounded bg-[color-mix(in_srgb,var(--status-success)_16%,var(--surface-card))] px-1.5 py-0.5 text-xs font-semibold text-[color-mix(in_srgb,var(--status-success-text)_88%,black)]">
             200 OK
           </span>
           <span className="font-medium text-[var(--code-variable)]">{'{ "message": "Hello NextRush!" }'}</span>
@@ -193,12 +188,12 @@ export function CodeShowcase() {
 
       <figcaption className="code-showcase__caption">
         <span>No decorators</span>
-        <span className="code-showcase__dot">&middot;</span>
+        <span className="code-showcase__dot" aria-hidden="true">/</span>
         <span>No configuration</span>
-        <span className="code-showcase__dot">&middot;</span>
+        <span className="code-showcase__dot" aria-hidden="true">/</span>
         <span>One route</span>
-        <span className="code-showcase__dot">&middot;</span>
-        <span>Node &middot; Bun &middot; Deno &middot; Edge &middot; Serverless</span>
+        <span className="code-showcase__dot" aria-hidden="true">/</span>
+        <span>Node / Bun / Deno / Edge / Serverless</span>
         <span className="code-showcase__run">
           <OpenInStackBlitz
             title="NextRush — first API"

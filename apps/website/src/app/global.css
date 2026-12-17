@@ -53,21 +53,23 @@
   --neutral-900: #0f172a;
   --neutral-950: #020617;
 
-  /* Ink -- dark-theme surface steps (graphite, warmer than pure slate;
-     TOKENS.md 3.3) */
-  --ink-page: #0d1117;
-  --ink-sidebar: #111827;
-  --ink-card: #161b22;
-  --ink-elevated: #1b2432;
-  --ink-code: #0a0f1c;
+  --ink-page: #0a0c0f;
+  --ink-sidebar: #0e1116;
+  --ink-card: #151a21;
+  --ink-elevated: #1b222c;
+  --ink-code: #10141b;
+  --editor-fg: #d7dee8;
+  --editor-muted: #8b949e;
+  --editor-accent: #61afef;
+  --editor-icon: #aeb9c9;
 
   /* Status hues -- base (icon/border, >=3:1) + text (>=4.5:1 on white);
      dark uses lighter tints (TOKENS.md 3.4, verified in TOKENS.md 7). */
   --hue-success-base: #16a34a;
-  --hue-success-text: #15803d;
+  --hue-success-text: #166534;
   --hue-success-dark: #22c55e;
   --hue-warning-base: #d97706;
-  --hue-warning-text: #b45309;
+  --hue-warning-text: #92400e;
   --hue-warning-dark: #fbbf24;
   --hue-danger-base: #dc2626;
   --hue-danger-dark: #f87171;
@@ -104,30 +106,28 @@
    --border-subtle/-default -- are documented there, not silent). Author
    component CSS against THESE tokens, never the Foundation layer. */
 .light {
-  /* Canvas: near-white paper. Hierarchy comes from cards + sparse soft bands,
-     not full-width page/band stripes (homepage surface-hierarchy pass). */
-  --surface-page: #fffcf8;
-  --surface-sidebar: #fffcf9;
-  --surface-card: var(--neutral-0);
-  --surface-elevated: #f7ede1;
-  --surface-code: #fbf3ea;
+  --surface-page: #fcfcfd;
+  --surface-sidebar: #eff1f5;
+  --surface-card: #ffffff;
+  --surface-elevated: #eef0f4;
+  --surface-code: #f3f5f8;
 
-  --ds-text-primary: #2a1208;
-  --ds-text-secondary: #4e4038;
-  --ds-text-muted: #7a6a60;
-  --ds-text-subtle: #b4a79c;
+  --ds-text-primary: #14161a;
+  --ds-text-secondary: #3d424a;
+  --ds-text-muted: #5f6670;
+  --ds-text-subtle: #8e959f;
 
-  --border-subtle: #f6ebdd;
-  --border-default: #efe3d7;
-  --border-strong: #e0ccba;
-  --border-interactive: #8a7568;
+  --border-subtle: #e7eaf0;
+  --border-default: #d9dee6;
+  --border-strong: #c6cdd8;
+  --border-interactive: #7a828c;
 
-  --brand-link: #bc4e08;
-  --brand-hover: #8f3d08;
-  --brand-solid: #c5530e;
+  --brand-link: #9a3412;
+  --brand-hover: #8c3408;
+  --brand-solid: #c6450a;
   --on-brand: #ffffff;
-  --brand-focus: #db5e10;
-  --brand-wash: var(--brand-50);
+  --brand-focus: #c2410c;
+  --brand-wash: #fdf1e7;
 
   --status-success: var(--hue-success-base);
   --status-success-text: var(--hue-success-text);
@@ -146,35 +146,27 @@
   --learning-extension: var(--hue-learning-extension-light);
   --learning-di: var(--hue-learning-di-light);
 
-  /* Non-action accent: soft brand for decoration that should NOT compete with
-     primary CTAs (section accent lines, icon rings, eyebrow labels). Saturated
-     --brand-link is reserved for actions/links; --accent-soft stays a tint so
-     blue stops meaning "important" by accident (feedback start1.md #9). */
   --accent-soft: var(--brand-300);
 
-  /* Soft band — rare full-width wash (Architecture). Barely off-canvas. */
-  --surface-band-soft: #fcf5ed;
+  --surface-band-soft: #f8f9fb;
+  --surface-band: #eef0f4;
+  --surface-footer: #eef0f4;
+  --surface-feature: #f8f9fb;
+  --surface-table-head: #f1f3f7;
 
-  /* Warmer band — Packages ecosystem. Still subtle, not a "stripe". */
-  --surface-band: #faf3ea;
+  --brand-doc-link: #9a3412;
 
-  /* Page end — documentation closes here. */
-  --surface-footer: #f2e7d8;
-
-  /* Feature / special containers (DocHero, callout panels) — between pure
-     white cards and paper canvas so long-form pages gain a third layer
-     without zebra-striping every section (docs reading-experience pass). */
-  --surface-feature: #fff9f3;
-
-  /* Table header wash — slightly warmer than card body so thead reads as a
-     real layer (not white-on-white). */
-  --surface-table-head: #faf2ea;
-
-  /* In-content documentation links. Same family as --brand-link but reserved
-     for prose/tables so dense link columns don't compete with primary CTAs
-     (buttons stay --brand-solid / full orange). Light already uses a darker
-     AA link; keep it. */
-  --brand-doc-link: var(--brand-link);
+  --grad-card-top: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-card) 86%, white) 0%,
+    var(--surface-card) 52%,
+    color-mix(in srgb, var(--surface-elevated) 42%, var(--surface-card)) 100%
+  );
+  --grad-hero-wash: radial-gradient(
+    ellipse 90% 130% at 88% -25%,
+    color-mix(in srgb, var(--brand-500) 10%, transparent),
+    transparent 58%
+  );
 }
 
 .dark {
@@ -184,21 +176,21 @@
   --surface-elevated: var(--ink-elevated);
   --surface-code: var(--ink-code);
 
-  --ds-text-primary: #f5f7fa;
-  --ds-text-secondary: #d4d7dd;
-  --ds-text-muted: #99a2af;
-  --ds-text-subtle: #6b7280;
+  --ds-text-primary: #f4f6f8;
+  --ds-text-secondary: #c6cbd3;
+  --ds-text-muted: #9aa2ae;
+  --ds-text-subtle: #727a86;
 
-  --border-subtle: #273142;
-  --border-default: #303b4c;
-  --border-strong: #3a4a63;
-  --border-interactive: #64748b;
+  --border-subtle: #232b36;
+  --border-default: #303948;
+  --border-strong: #404d61;
+  --border-interactive: #6b7482;
 
-  --brand-link: #ff8a34;
-  --brand-hover: #ffa25c;
-  --brand-solid: #c5530e;
+  --brand-link: #ff9440;
+  --brand-hover: #ffab66;
+  --brand-solid: #c6450a;
   --on-brand: #ffffff;
-  --brand-focus: #f16913;
+  --brand-focus: #ff9440;
   --brand-wash: color-mix(in srgb, var(--brand-500) 14%, transparent);
 
   --status-success: var(--hue-success-dark);
@@ -218,36 +210,64 @@
   --learning-extension: var(--hue-learning-extension-dark);
   --learning-di: var(--hue-learning-di-dark);
 
-  /* Non-action accent decoration: in dark mode the softer orange reads as a
-     translucent wash against card surfaces rather than a saturated call
-     (feedback start1.md #9 — reserve saturated brand for actions). */
   --accent-soft: var(--brand-300);
 
-  /* Soft / warm bands — ~2–3% off page, used sparingly (not every other section). */
-  --surface-band-soft: #101620;
-  --surface-band: #121a26;
+  --surface-band-soft: #0d1015;
+  --surface-band: #10141b;
+  --surface-footer: #080a0c;
+  --surface-feature: #161b22;
+  --surface-table-head: #171d26;
 
-  /* Page end — deeper than page so footer terminates the scroll. */
-  --surface-footer: var(--ink-code);
+  --brand-doc-link: #f08a3c;
 
-  /* Feature surfaces — barely warmer than card, for DocHero / special panels. */
-  --surface-feature: color-mix(in srgb, var(--brand-500) 5%, var(--surface-card));
-
-  /* Table header — tiny brand wash (GitHub-style). Almost invisible, but
-     large tables stop feeling flat. */
-  --surface-table-head: color-mix(in srgb, var(--brand-500) 5%, transparent);
-
-  /* Softer than full brand orange for dense prose/table links so orange
-     doesn't win attention inside comparison tables (e.g. Node.js / Bun / Edge).
-     Primary buttons remain --brand-solid. */
-  --brand-doc-link: #e97a35;
+  --grad-card-top: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-card) 97%, white) 0%,
+    var(--surface-card) 55%,
+    color-mix(in srgb, var(--surface-elevated) 18%, var(--surface-card)) 100%
+  );
+  --grad-hero-wash: radial-gradient(
+    ellipse 90% 130% at 88% -25%,
+    color-mix(in srgb, var(--brand-500) 13%, transparent),
+    transparent 58%
+  );
 }
 
-/* Tailwind v4 alias bridge (design.md 3): `inline` keeps these reactive to
-   the live custom property per theme, so `bg-surface-card` etc. switch with
-   .light/.dark instead of freezing a build-time value. Not consumed by any
-   component yet in Phase 1 -- available for Phase 3 migrations. */
+/* Geometry and typography scale */
+:root {
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 1rem;
+  --text-body: 1.0625rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.625rem;
+  --text-3xl: 2rem;
+  --text-display: clamp(2.25rem, 3.4vw, 2.875rem);
+
+  --leading-body: 1.72;
+  --leading-heading: 1.2;
+  --tracking-heading: -0.018em;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  --width-prose: 50rem;
+  --width-content: 52rem;
+  --width-technical: 62rem;
+  --width-nav: 17.5rem;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+}
+
+/* Tailwind v4 alias bridge */
 @theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, monospace;
   --color-surface-page: var(--surface-page);
   --color-surface-sidebar: var(--surface-sidebar);
   --color-surface-card: var(--surface-card);
@@ -275,39 +295,19 @@
 
 /* Dark theme — Ink-blue-black palette with depth and visible layering */
 .dark {
-  --bg-base: #0c0f17;
-  --bg-card: #151923;
-  --bg-hover: #1c2030;
-  --bg-border: #2a2f3e;
+  --bg-base: #0a0c0f;
+  --bg-card: #151a21;
+  --bg-hover: #1b222c;
+  --bg-border: #303948;
 
   --text-primary: var(--ds-text-primary);
-  /* Phase 3 of docs-design-system-rollout: --text-secondary now aliases the
-     Semantic layer's --ds-text-secondary (TOKENS.md 4.2) instead of its own
-     #94a3b8. That is a deliberate, verified change, not a silent regression:
-     the old value (11.34:1 -> now vs the prior pairing) was numerically
-     identical to this file's own --text-muted, leaving dark mode with only
-     3 distinguishable text steps instead of 4. The new value keeps AA (see
-     TOKENS.md 7) and restores the 4-step ramp primary/secondary/muted/subtle
-     was always meant to be. */
   --text-secondary: var(--ds-text-secondary);
-  /* Numerically identical to --ds-text-muted already; aliased in Phase 3 so
-     the value has one source instead of two hardcoded copies. WCAG AA
-     verified in TOKENS.md 7 (6.57:1 on card). */
   --text-muted: var(--ds-text-muted);
-  /* --text-subtle sits between --text-muted and --bg-border: a 5th neutral
-     step for chrome that needs to read as present but not readable (dividers
-     between grouped items, disabled-state text) without collapsing into the
-     border color. Distinct step count matters more than the exact hex here —
-     these four (primary/secondary/muted/subtle) plus --bg-border give a real
-     ramp instead of two grays doing five jobs. Aliased to --ds-text-subtle in
-     Phase 3 (same value, one source). */
   --text-subtle: var(--ds-text-subtle);
-  --text-subtle: #64748b;
 
-  /* Code block chrome */
-  --code-bg: #0d1117;
-  --code-bg-header: #141820;
-  --code-border: #1e2433;
+  --code-bg: #10141b;
+  --code-bg-header: #171d26;
+  --code-border: #252d38;
 
   /* Syntax highlighting tokens (dark) */
   --code-keyword: #c084fc;
@@ -344,38 +344,28 @@
 
 /* Light theme — Clean, crisp Stripe/Vercel inspired */
 .light {
-  --bg-base: #fafbfc;
+  --bg-base: #fcfcfd;
   --bg-card: #ffffff;
-  --bg-hover: #f1f4f8;
-  --bg-border: #dde2eb;
+  --bg-hover: #eef0f4;
+  --bg-border: #d9dee6;
 
   --text-primary: var(--ds-text-primary);
-  /* Phase 3: aliases --ds-text-secondary (was #475569, 10.35:1 on card either
-     way — both AA-safe; #334155 is the TOKENS.md-verified value, kept as the
-     one source instead of two close-but-different hardcoded hex). */
   --text-secondary: var(--ds-text-secondary);
-  /* WCAG AA fix (T22 launch hardening): was #94a3b8 (2.47-2.56:1 vs both light
-     backgrounds, badly fails 4.5:1) — confirmed via lighthouse a11y audit +
-     relative-luminance calc. #64748b clears 4.59-4.76:1. Aliased to
-     --ds-text-muted in Phase 3 (identical value, one source). */
   --text-muted: var(--ds-text-muted);
-  /* See dark theme's --text-subtle comment — same 5th ramp step, light value.
-     Aliased to --ds-text-subtle in Phase 3 (identical value, one source). */
   --text-subtle: var(--ds-text-subtle);
 
-  /* Code block chrome (light) */
-  --code-bg: #f8fafc;
-  --code-bg-header: #f1f5f9;
-  --code-border: #e2e8f0;
+  --code-bg: #f3f5f8;
+  --code-bg-header: #eceff4;
+  --code-border: #d9dee6;
 
   /* Syntax highlighting tokens (light) */
   --code-keyword: #7c3aed;
   --code-function: #2563eb;
-  --code-string: #0d9488;
+  --code-string: #0f766e;
   --code-variable: #1e293b;
-  --code-property: #0891b2;
-  --code-number: #d97706;
-  --code-punctuation: #64748b;
+  --code-property: #0e7490;
+  --code-number: #b45309;
+  --code-punctuation: #5f6670;
   --code-operator: #7c3aed;
 
   /* Fumadocs color overrides — derived from the Semantic layer (Phase 2). See
@@ -437,32 +427,34 @@ kbd {
 /* Button styles */
 .btn-primary {
   background: var(--brand-solid);
-  color: white;
-  font-weight: 600;
-  padding: 0.625rem 1.5rem;
-  border-radius: 0.5rem;
-  transition: all 0.2s ease-in-out;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  color: var(--on-brand);
+  font-weight: 560;
+  padding: 0.625rem 1.4rem;
+  border-radius: var(--radius-md);
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .btn-primary:hover {
-  box-shadow: 0 4px 16px rgba(197, 83, 14, 0.35);
-  transform: translateY(-1px);
+  background: var(--brand-hover);
 }
 
 .btn-outline {
-  background: var(--bg-card);
-  color: var(--text-primary);
+  background: transparent;
+  color: var(--ds-text-primary);
   font-weight: 500;
-  padding: 0.625rem 1.5rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--bg-border);
-  transition: all 0.2s ease-in-out;
+  padding: 0.625rem 1.4rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
 }
 
 .btn-outline:hover {
-  border-color: var(--text-muted);
-  background: var(--bg-hover);
+  border-color: var(--border-interactive);
+  background: var(--surface-elevated);
 }
 
 /* ============================================
@@ -502,7 +494,7 @@ kbd {
   border: 1px solid var(--code-border);
   border-radius: 0.75rem;
   background: var(--code-bg);
-  box-shadow: 0 16px 40px -24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 10px 28px -18px rgb(0 0 0 / 0.22);
 }
 .code-showcase__header {
   display: flex;
@@ -520,6 +512,18 @@ kbd {
 .code-showcase__copy {
   margin-left: auto;
 }
+.mermaid-diagram svg {
+  display: block;
+  margin-inline: auto;
+  max-width: min(42rem, 100%);
+  height: auto;
+}
+
+.code-showcase__pre code {
+  display: block;
+  min-width: max-content;
+}
+
 .code-showcase__pre {
   margin: 0;
   padding: 0.75rem 0.5rem;
@@ -539,8 +543,7 @@ kbd {
   width: 2.75ch;
   padding-right: 0.75rem;
   text-align: right;
-  color: var(--code-punctuation);
-  opacity: 0.5;
+  color: var(--ds-text-muted);
   user-select: none;
 }
 .code-showcase__line-text {
@@ -595,7 +598,7 @@ kbd {
   font-size: 0.82rem;
 }
 .code-showcase__dot {
-  color: var(--text-subtle);
+  color: var(--ds-text-muted);
 }
 .code-showcase__run {
   margin-left: auto;
@@ -629,8 +632,7 @@ kbd {
 .doc-metrics__meta {
   margin: 0;
   font-size: 0.7rem;
-  color: var(--text-subtle);
-  opacity: 0.75;
+  color: var(--text-muted);
 }
 
 /* Viewport reveal (Reveal component) — SSR/no-JS safe fade/slide-in */
@@ -664,6 +666,10 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-fade-in {
+    animation: none;
+  }
   .reveal--ready {
     opacity: 1;
     transform: none;
@@ -703,7 +709,7 @@ kbd {
   gap: 0.5rem;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--text-subtle);
+  color: var(--text-muted);
 }
 .step-tracker__step:not(:last-child)::after {
   content: '';
@@ -730,8 +736,8 @@ kbd {
   color: var(--text-primary);
 }
 .step-tracker__step.is-current .step-tracker__mark {
-  background: var(--brand-link);
-  border-color: var(--brand-link);
+  background: var(--brand-solid);
+  border-color: var(--brand-solid);
   color: #fff;
 }
 .step-tracker__step.is-done {
@@ -740,7 +746,7 @@ kbd {
 .step-tracker__step.is-done .step-tracker__mark {
   background: color-mix(in srgb, var(--success) 16%, var(--color-fd-card));
   border-color: color-mix(in srgb, var(--success) 45%, var(--color-fd-border));
-  color: var(--success);
+  color: var(--status-success-text);
 }
 
 /* Verify payoff panel — big "🎉 Installation complete" card */
@@ -880,6 +886,18 @@ kbd {
 
 /* Homepage elevated card — premium via warm border + almost invisible top wash
    (not heavier shadows). Final visual freeze pass. */
+.shadow-home {
+  box-shadow: 0 12px 36px -16px rgb(0 0 0 / 0.18);
+}
+
+.dark .shadow-home {
+  box-shadow: 0 12px 40px -16px rgb(0 0 0 / 0.5);
+}
+
+.shadow-home-selected {
+  box-shadow: 0 12px 40px -16px color-mix(in srgb, var(--brand-link) 35%, transparent);
+}
+
 .home-card {
   background: linear-gradient(
     180deg,
@@ -914,89 +932,75 @@ kbd {
   box-shadow: none;
 }
 
-/* Dark mode sidebar — graphite surfaces, derived from Semantic tokens
-   (never hand-set --color-fd-*; TOKENS.md §6). */
-.dark #nd-docs-layout aside {
+#nd-docs-layout aside {
   --color-fd-muted: var(--surface-sidebar);
-  --color-fd-secondary: var(--ink-elevated);
+  --color-fd-secondary: var(--surface-elevated);
   --color-fd-muted-foreground: var(--ds-text-muted);
+  background: linear-gradient(
+    180deg,
+    var(--surface-sidebar) 0%,
+    color-mix(in srgb, var(--surface-sidebar) 64%, var(--surface-page)) 100%
+  );
+  border-inline-end: 1px solid var(--border-default);
 }
 
-/* ============================================
-   Sidebar polish (feedback side.md + side2.md)
-   ============================================
-   CORRECTION: the previous round scoped to `#nd-sidebar` — an ID that does
-   NOT exist in Fumadocs (the layout root is `#nd-docs-layout`, per
-   container.js line 17). That CSS was a silent no-op. The sidebar lives in an
-   `<aside>` within `#nd-docs-layout`, so `#nd-docs-layout aside` is the
-   correct, stable scope.  Separators render as `<p>` (base.js SidebarSeparator);
-   folder labels carry `data-folder-label` (collapse-preserving-folder.tsx).
-
-   feedback side.md:  #5 spacing  #7 active  #8 arrows  #9 labels
-   feedback side2.md: #3 nesting  #4 groups  #7 density  #8 rotate  #9 border  #10 hierarchy
- */
-
-/* Top-level list: breathing room between categories (side2 #7) */
 #nd-docs-layout aside nav > ul {
-  gap: 4px;
+  gap: 1px;
 }
 
-/* Active item: 3px left accent border (side2 #9). Fumadocs marks the current
-   page with data-active="true"; add a bold left accent on top of the blue pill. */
-#nd-docs-layout aside [data-active="true"] {
-  position: relative;
+#nd-docs-layout aside nav a,
+#nd-docs-layout aside nav button {
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  line-height: 1.4;
 }
-#nd-docs-layout aside [data-active="true"]::before {
+
+#nd-docs-layout aside [data-active='true'] {
+  position: relative;
+  background: var(--brand-wash);
+  color: var(--ds-text-primary);
+  font-weight: 500;
+}
+
+#nd-docs-layout aside [data-active='true']::before {
   content: '';
   position: absolute;
-  inset-block: 20%;
-  inset-inline-start: 2px;
-  width: 3px;
-  border-radius: 9999px;
+  inset-block: 22%;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 1px;
   background: var(--brand-link);
   z-index: 1;
 }
 
-/* Expand arrows: smooth chevron rotation on open/close (side2 #8). Fumadocs'
-   collapsible folders flip data-state; rotate the trigger's chevron so
-   open = down, closed = right, with a 200ms transition. */
 #nd-docs-layout aside [data-state] button[data-icon] svg {
-  transition: transform 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
-#nd-docs-layout aside [data-state="closed"] button[data-icon] svg {
+
+#nd-docs-layout aside [data-state='closed'] button[data-icon] svg {
   transform: rotate(-90deg);
 }
 
-/* Section labels: `---Label---` separators render as <p> elements (the only
-   <p> inside the sidebar nav). We now use bare `---` (no label) for invisible
-   grouping — just a visual gap between sections, no text. If a labeled
-   separator is ever re-introduced, style it as a quiet muted header. Empty
-   <p> separators get a clean small gap (no padding/margin bloat). */
 #nd-docs-layout aside nav p:empty {
   padding: 0;
   margin: 0;
-  height: 0.5rem;
+  height: 0.75rem;
 }
+
 #nd-docs-layout aside nav p:not(:empty) {
-  font-size: 0.7rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--text-muted, hsla(220, 8%, 45%, 0.85));
-  padding-top: 0.6rem;
-  padding-bottom: 0.1rem;
-  margin-bottom: 0.1rem;
-}
-.dark #nd-docs-layout aside nav p:not(:empty) {
-  color: hsla(220, 12%, 62%, 0.75);
-}
-
-/* Hierarchy: category (folder) labels dominate children (side2 #3, #10).
-   `data-folder-label` marks the folder's own link/trigger (the category name).
-   Leaf items inherit normal weight (400) so the parent always dominates. */
-#nd-docs-layout aside [data-folder-label] {
+  margin-top: 1.4rem;
+  padding-bottom: 0.35rem;
+  font-size: 0.6875rem;
   font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ds-text-muted);
 }
 
+#nd-docs-layout aside [data-folder-label] {
+  font-weight: 500;
+  color: var(--ds-text-secondary);
+}
 
 /* Light mode clean off-white background */
 .light {
@@ -1022,88 +1026,419 @@ kbd {
   isolation: isolate;
 }
 
+@media (min-width: 1024px) {
+  #nd-docs-layout {
+    --fd-sidebar-width: 212px !important;
+    --fd-sidebar-col: 212px !important;
+  }
+}
+
+@media (min-width: 1280px) and (max-width: 1439.98px) {
+  #nd-toc {
+    display: none;
+  }
+
+  #nd-docs-layout {
+    --fd-toc-width: 0px !important;
+    --fd-toc-popover-height: 2.75rem !important;
+  }
+
+  #nd-docs-layout div[class*='grid-area:toc-popover'] {
+    display: block;
+  }
+}
+
+@media (min-width: 1440px) {
+  #nd-docs-layout {
+    --fd-toc-width: 208px !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  #nd-page {
+    padding-inline: 1.5rem;
+  }
+}
+
+#nd-page {
+  width: 100%;
+  max-width: 68rem;
+}
+
+#nd-page h1 {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.prose {
+  max-width: var(--width-prose);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--ds-text-secondary);
+  letter-spacing: -0.003em;
+}
+
+.prose :where(p, li):not(.not-prose *) {
+  text-wrap: pretty;
+}
+
+.prose :where(p) {
+  margin-block: 1.15em;
+}
+
+.prose :where(strong) {
+  color: var(--ds-text-primary);
+  font-weight: 600;
+}
+
+.prose :where(h1, h2, h3, h4) {
+  color: var(--ds-text-primary);
+  letter-spacing: var(--tracking-heading);
+  text-wrap: balance;
+}
+
 .prose :where(h2, h3) {
   scroll-margin-top: 6rem;
 }
 
 .prose :where(h2) {
   position: relative;
-  padding-bottom: 0.45rem;
+  margin-block: 3.25rem 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
-.prose :where(h2)::after {
-  /* Flat, single-hue marker (Phase 2): DESIGN.md bans decorative gradient
-     rules on docs surfaces; a flat --brand-link bar keeps the same visual
-     landmark without the gradient. */
+.prose :where(h2)::before {
   content: '';
   position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 4rem;
-  height: 2px;
-  border-radius: 9999px;
+  inset-inline-start: -1.05rem;
+  top: 0.34em;
+  width: 2px;
+  height: 1.05em;
+  border-radius: 1px;
   background: var(--brand-link);
 }
 
+@media (max-width: 640px) {
+  .prose :where(h2)::before {
+    display: none;
+  }
+}
+
+.prose :where(h3) {
+  margin-block: 2.25rem 0.75rem;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.prose :where(h4) {
+  margin-block: 1.75rem 0.5rem;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.prose :where(ul, ol) {
+  margin-block: 1.1em;
+  padding-inline-start: 1.35em;
+}
+
+.prose :where(li) {
+  margin-block: 0.45em;
+}
+
+.prose :where(ul) > li::marker {
+  color: var(--ds-text-subtle);
+}
+
+.prose :where(ol) > li::marker {
+  color: var(--ds-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .prose :where(blockquote) {
-  border-left-color: var(--brand-link);
-  border-radius: 0 0.75rem 0.75rem 0;
-  background: color-mix(in srgb, var(--color-fd-muted) 48%, transparent);
-  padding: 0.85rem 1rem;
+  margin-block: 1.75em;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.1rem 0 0.1rem 1.15rem;
+  color: var(--ds-text-muted);
+  font-style: normal;
+}
+
+.prose :where(p, li) code {
+  overflow-wrap: anywhere;
+  padding-block: 0.04em;
+}
+
+.prose td code {
+  white-space: nowrap;
+}
+
+.prose :where(h1, h2, h3, h4) {
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 639px) {
+  .prose table {
+    min-width: 480px;
+  }
+
+  .type-table-scroll {
+    mask-image: linear-gradient(90deg, black 78%, transparent 100%);
+  }
+  .mm-flow {
+    mask-image: linear-gradient(90deg, black 78%, transparent 100%);
+  }
+}
+
+@media (max-width: 639px) {
+  .fd-scroll-container,
+  .prose div.relative.overflow-auto,
+  [role='tabpanel'] pre,
+  .code-showcase__pre {
+    mask-image: linear-gradient(90deg, black 78%, transparent 100%);
+  }
+  .terminal-tabs {
+    flex-wrap: wrap;
+  }
+  .terminal-tabs > [role='tab'] {
+    flex: 1 1 30%;
+  }
+  .code-showcase__note {
+    display: none;
+  }
+  [role='tabpanel'] pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-right: 2.75rem;
+  }
+  .fd-scroll-container pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    width: auto;
+    min-width: 0;
+  }
+  .code-showcase__line-text {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .code-showcase__pre code {
+    min-width: 0;
+  }
 }
 
 .prose :where(hr) {
-  /* Flat rule (Phase 2): was a gradient fade; DESIGN.md bans decorative
-     gradients on docs surfaces. --border-strong is the emphasis-divider
-     token (TOKENS.md 4.3). */
   border: 0;
   height: 1px;
-  background: var(--border-strong);
+  margin-block: 3rem;
+  background: var(--border-default);
+}
+
+.prose :where(.not-prose) :where(h2, h3, h4, p, ul, ol, blockquote),
+.prose :where(h2, h3, h4, p, ul, ol, blockquote).not-prose {
+  margin-block: 0;
+}
+
+.prose :where(.doc-hero) :where(p) {
+  margin-block: 0 0.7rem;
+}
+
+.prose :where(.doc-hero) :where(p):last-child {
+  margin-bottom: 0;
+}
+
+.prose :where(.doc-hero) :where(h1, h2, h3, h4) {
+  margin-block: 0 0.5rem;
+  font-size: var(--text-xl);
+  line-height: 1.35;
+}
+
+.prose :where(a[data-card]:not([href^='#'])) {
+  position: relative;
+  border-radius: var(--radius-md);
+  border-color: var(--border-default);
+  background: var(--surface-card);
+  padding: 1.1rem 1.25rem;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.prose :where(a[data-card]:not([href^='#'])):hover {
+  border-color: color-mix(in srgb, var(--brand-500) 45%, var(--border-default));
+  background: var(--surface-card);
+  box-shadow: 0 10px 24px -16px rgba(10, 12, 15, 0.35);
+}
+
+.prose :where(a[data-card]:not([href^='#'])):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.prose :where(a[data-card]:not([href^='#']))::after {
+  content: '→';
+  position: absolute;
+  right: 0.8rem;
+  bottom: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--brand-wash);
+  color: var(--brand-link);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.prose :where(a[data-card]:not([href^='#'])):hover::after,
+.prose :where(a[data-card]:not([href^='#'])):focus-visible::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .prose :where(a[data-card]:not([href^='#'])) {
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      background var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  .prose :where(a[data-card]:not([href^='#'])):hover {
+    transform: translateY(-1px);
+  }
+
+  .prose :where(a[data-card]:not([href^='#']))::after {
+    transform: translateX(-4px);
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  .prose :where(a[data-card]:not([href^='#'])):hover::after,
+  .prose :where(a[data-card]:not([href^='#'])):focus-visible::after {
+    transform: translateX(0);
+  }
+}
+
+.next-steps {
+  counter-reset: nextstep;
+}
+
+.prose .next-steps :where(a[data-card]:not([href^='#'])) {
+  counter-increment: nextstep;
+}
+
+.prose .next-steps :where(a[data-card]:not([href^='#']))::before {
+  content: counter(nextstep, decimal-leading-zero);
+  position: absolute;
+  top: 0.85rem;
+  right: 1rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  color: color-mix(in srgb, var(--brand-500) 55%, transparent);
+  pointer-events: none;
+}
+
+.prose :where(a[data-card]:not([href^='#'])) :where(h3) {
+  margin-block: 0 0.35rem;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+}
+
+.prose :where(a[data-card]:not([href^='#'])) :where(p) {
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--ds-text-muted);
 }
 
 /* ============================================
    Code Block Enhancements
    ============================================ */
 
-/* Code block container */
-[data-rehype-pretty-code-figure] {
-  margin: 1.5rem 0;
+figure.shiki {
+  margin: 1.75rem 0;
+  background: var(--ink-code);
+  border: 1px solid color-mix(in srgb, var(--neutral-0) 10%, var(--ink-code));
+  border-radius: 0.9rem;
+  box-shadow: 0 18px 40px -24px rgba(10, 12, 15, 0.5);
 }
 
-[data-rehype-pretty-code-figure] pre {
-  background: var(--bg-card) !important;
-  border: 1px solid var(--bg-border);
-  border-radius: 0.75rem;
-  padding: 1rem;
+figure.shiki pre {
+  background: transparent;
+  font-size: 0.85rem;
+  line-height: 1.75;
 }
 
-/* Light mode: code blocks need crisp borders */
-.light [data-rehype-pretty-code-figure] pre {
-  border-color: var(--code-border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+.light .shiki code span {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
 }
 
-/* Code title/filename */
-[data-rehype-pretty-code-title] {
-  background: var(--bg-hover);
-  border: 1px solid var(--bg-border);
-  border-bottom: none;
-  border-radius: 0.75rem 0.75rem 0 0;
-  padding: 0.5rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-secondary);
-  font-family: 'JetBrains Mono', monospace;
+figure.shiki > div:first-child:has(button) {
+  height: auto;
+  padding: 0.55rem 1rem;
+  background: color-mix(in srgb, var(--neutral-0) 7%, var(--ink-code));
+  border-bottom-color: color-mix(in srgb, var(--neutral-0) 13%, var(--ink-code));
+  color: var(--editor-fg);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
 }
 
-[data-rehype-pretty-code-title] + pre {
-  border-radius: 0 0 0.75rem 0.75rem;
+figure.shiki > div:first-child:has(button)::before {
+  content: '';
+  width: 3.1rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  flex-shrink: 0;
+  background-image:
+    radial-gradient(circle, #d96a63 0.3rem, transparent 0.35rem),
+    radial-gradient(circle, #d9a84e 0.3rem, transparent 0.35rem),
+    radial-gradient(circle, #5da271 0.3rem, transparent 0.35rem);
+  background-size: 1rem 0.7rem;
+  background-repeat: no-repeat;
+  background-position:
+    0 50%,
+    1.05rem 50%,
+    2.1rem 50%;
 }
 
-/* Line highlighting */
+figure.shiki button {
+  color: var(--editor-icon);
+  background: transparent;
+  border-radius: 0.375rem;
+}
+
+figure.shiki button:hover {
+  color: var(--neutral-0);
+  background: color-mix(in srgb, var(--neutral-0) 10%, transparent);
+}
+
+figure.shiki > div.absolute:has(button) {
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  border: none;
+}
+
 [data-highlighted-line] {
-  background: rgba(59, 130, 246, 0.15);
-  border-left: 2px solid var(--brand-link);
+  background: color-mix(in srgb, var(--brand-500) 16%, transparent);
+  border-left: 2px solid var(--brand-solid);
   margin: 0 -1rem;
   padding: 0 1rem;
 }
@@ -1115,9 +1450,8 @@ kbd {
   }
 }
 
-/* Word highlighting */
 [data-highlighted-chars] {
-  background: rgba(139, 92, 246, 0.3);
+  background: color-mix(in srgb, var(--brand-500) 32%, transparent);
   border-radius: 0.25rem;
   padding: 0.125rem 0.25rem;
 }
@@ -1129,7 +1463,6 @@ kbd {
    in-table links use --brand-doc-link (softer than action brand in dark). */
 
 .prose table {
-  display: block;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
@@ -1140,22 +1473,26 @@ kbd {
 }
 
 .prose :where(thead th) {
-  background: var(--surface-table-head);
-  border-bottom: 1px solid var(--color-fd-border);
-  padding: 0.625rem 0.75rem;
+  background: transparent;
+  border-bottom: 1px solid var(--border-strong);
+  padding: 0.6rem 0.85rem;
   text-align: left;
-  font-weight: 600;
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
+  font-weight: 500;
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-primary);
+  color: var(--ds-text-muted);
 }
 
 .prose :where(tbody td) {
-  border-bottom: 1px solid var(--color-fd-border);
-  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.7rem 0.85rem;
   vertical-align: top;
-  color: var(--text-secondary);
+  color: var(--ds-text-secondary);
+}
+
+.prose :where(tbody tr:hover) {
+  background: color-mix(in srgb, var(--surface-elevated) 55%, transparent);
 }
 
 .prose :where(tbody tr:last-child td) {
@@ -1173,10 +1510,15 @@ kbd {
    text color — otherwise every section title turns orange. */
 .prose :where(a):not(.primary-cta__button):not(.path-cta__button):not([class*='doc-hero__cta']) {
   color: var(--brand-doc-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--brand-doc-link) 32%, transparent);
+  text-underline-offset: 0.2em;
 }
 
 .prose :where(a):not(.primary-cta__button):not(.path-cta__button):not([class*='doc-hero__cta']):hover {
   color: var(--brand-hover);
+  text-decoration-color: currentColor;
 }
 
 /* Primary path CTA: prose links use the reading-link color above, so this
@@ -1200,13 +1542,33 @@ kbd {
   outline-offset: 2px;
 }
 
-.prose :where(h1, h2, h3, h4, h5, h6) a {
+.prose :where(h1, h2, h3, h4) > a {
+  padding: 0;
+}
+
+.prose :where(h1, h2, h3, h4, h5, h6) a:not(.primary-cta__button):not(.path-cta__button):not([class*='doc-hero__cta']) {
   color: inherit;
   text-decoration: none;
 }
 
-.prose :where(h1, h2, h3, h4, h5, h6) a:hover {
+.prose :where(h1, h2, h3, h4, h5, h6) a:not(.primary-cta__button):not(.path-cta__button):not([class*='doc-hero__cta']):hover {
   color: inherit;
+}
+
+.prose a:has(h3, h4, p, ul, ol, section, div, span):not(.primary-cta__button):not(.path-cta__button):not([class*='doc-hero__cta']) {
+  text-decoration: none;
+}
+
+.prose a:has(h3, h4, p, ul, ol, section) :where(h3, h4) {
+  color: var(--ds-text-primary);
+}
+
+.prose a:has(h3, h4, p, ul, ol, section) :where(p) {
+  color: var(--ds-text-muted);
+}
+
+.light .prose div.rounded-xl.border.bg-fd-card a:not(.path-cta__button):not(.primary-cta__button):not([class*='doc-hero__cta']) {
+  color: color-mix(in srgb, var(--brand-doc-link) 88%, black);
 }
 
 .prose :where(table a) {
@@ -1225,6 +1587,87 @@ kbd {
 /* ============================================
    Callout Styles
    ============================================ */
+
+.prose details:not(.mistake) summary::after {
+  content: 'Expand';
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--brand-doc-link);
+}
+.prose details:not(.mistake)[open] summary::after {
+  content: 'Collapse';
+}
+
+.mistake summary {
+  list-style: none;
+}
+.mistake summary::-webkit-details-marker {
+  display: none;
+}
+.mistake__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+.mistake__symptom {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.mistake__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--brand-doc-link);
+}
+.mistake__toggle::after {
+  content: 'Expand';
+}
+.mistake[open] .mistake__toggle::after {
+  content: 'Collapse';
+}
+.mistake__toggle svg {
+  transition: transform 0.18s ease;
+}
+.mistake[open] .mistake__toggle svg {
+  transform: rotate(180deg);
+}
+.mistake__body {
+  padding: 0 1.1rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+}
+.mistake__body p {
+  margin: 0;
+}
+.mistake__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.mistake[data-severity='warn'] {
+  border-left: 3px solid var(--status-warning-text);
+}
+.mistake[data-severity='error'] {
+  border-left: 3px solid var(--status-danger);
+}
+.mistake[data-severity='info'] {
+  border-left: 3px solid var(--brand-doc-link);
+}
 
 .callout-tip {
   border-left-color: var(--success) !important;
@@ -1362,80 +1805,40 @@ aside [data-radix-scroll-area-viewport] a:has(+ div) {
   max-width: min(1020px, 100%);
 }
 
-/*
- * The TOC column starts in the same grid row as the sticky header, so its
- * own top padding is the only lever that visually separates "On this page"
- * from the navbar (feedback/toc.md: the TOC's heading landed at the same
- * height as Search/Ask AI/version, reading as if page-local navigation
- * belonged to global navigation). 64px gives it clear, intentional
- * breathing room; the previous 24px had trimmed too far solving a
- * different problem (title-to-content spacing) and reintroduced this one.
- */
 [class*='[grid-area:toc]'],
 #nd-toc {
-  padding-top: 4rem;
+  padding-top: 3.5rem;
 }
 
-/*
- * Fumadocs renders the TOC heading as a plain h3 with muted, unweighted text
- * (`text-sm text-fd-muted-foreground`), which is a big part of why it read
- * as low-emphasis chrome rather than the document's own section heading
- * (feedback/toc.md: "everything has almost equal emphasis"). Bumping weight
- * and color and adding room below it gives the TOC one clear entry point.
- *
- * Light vs dark diverge on purpose (docs reading-experience pass):
- * - Light: TOC was disappearing into washed paper — stronger title + active.
- * - Dark: TOC felt like a second layout — quieter until hovered/active.
- */
 [class*='[grid-area:toc]'] > h3,
 #toc-title {
-  color: var(--color-fd-foreground);
+  margin-bottom: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 600;
-  margin-bottom: 0.85rem;
-}
-
-.light [class*='[grid-area:toc]'] > h3,
-.light #toc-title {
-  color: var(--ds-text-primary);
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-
-.dark [class*='[grid-area:toc]'] > h3,
-.dark #toc-title {
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   color: var(--ds-text-muted);
-  font-weight: 500;
 }
 
-/* TOC items: light gets clearer weight + active; dark stays calm chrome. */
-.light #nd-toc a,
-.light [class*='[grid-area:toc]'] a {
-  font-weight: 450;
-  padding-block: 0.3rem;
+#nd-toc a,
+[class*='[grid-area:toc]'] a {
+  padding-block: 0.28rem;
   line-height: 1.45;
-}
-
-.light #nd-toc a[data-active='true'],
-.light [class*='[grid-area:toc]'] a[data-active='true'] {
-  font-weight: 600;
-  color: var(--brand-link);
-}
-
-.dark #nd-toc a,
-.dark [class*='[grid-area:toc]'] a {
-  color: var(--ds-text-muted);
+  font-size: 0.8125rem;
   font-weight: 400;
+  color: var(--ds-text-muted);
+  transition: color var(--duration-fast) var(--ease-out);
 }
 
-.dark #nd-toc a[data-active='true'],
-.dark [class*='[grid-area:toc]'] a[data-active='true'] {
-  color: color-mix(in srgb, var(--brand-doc-link) 88%, var(--ds-text-secondary));
+#nd-toc a:hover,
+[class*='[grid-area:toc]'] a:hover {
+  color: var(--ds-text-primary);
+}
+
+#nd-toc a[data-active='true'],
+[class*='[grid-area:toc]'] a[data-active='true'] {
+  color: var(--ds-text-primary);
   font-weight: 500;
-}
-
-.dark #nd-toc a:hover,
-.dark [class*='[grid-area:toc]'] a:hover {
-  color: var(--ds-text-secondary);
 }
 
 /* Deeper, more separated neutral levels for --color-fd-muted-foreground: no
@@ -1716,7 +2119,7 @@ aside [data-radix-scroll-area-viewport] a:has(+ div) {
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 9999px;
-  background: var(--brand-link);
+  background: var(--brand-solid);
   color: #fff;
   font-size: 0.95rem;
   font-weight: 700;
@@ -2102,7 +2505,7 @@ a.primary-cta__button:focus-visible {
   white-space: nowrap;
   background: color-mix(in srgb, var(--color-fd-muted) 35%, var(--color-fd-card));
   color: var(--text-secondary);
-  border: 1px solid transparent;
+  border: 1px solid var(--border-default);
   text-decoration: none;
   transition:
     color 0.15s ease,
@@ -2111,6 +2514,21 @@ a.primary-cta__button:focus-visible {
     transform 0.15s ease,
     box-shadow 0.15s ease;
 }
+.mm-flow:has(> .mm-flow__stop[data-concept]) > .mm-flow__stop:not([data-concept]) {
+  background: color-mix(in srgb, var(--color-fd-muted) 22%, transparent);
+  border-color: var(--border-default);
+  color: var(--ds-text-secondary);
+  font-weight: 500;
+}
+
+.doc-hero .mm-flow__stop {
+  padding-inline: 0.7rem;
+  font-size: 0.8125rem;
+}
+.doc-hero .mm-flow__connector {
+  width: 1rem;
+}
+
 .mm-flow > .mm-flow__stop[data-concept] {
   background: color-mix(in srgb, var(--mm-accent, var(--learning-application)) 12%, var(--color-fd-card));
   border-color: color-mix(in srgb, var(--mm-accent, var(--learning-application)) 55%, var(--color-fd-border));
@@ -2144,24 +2562,20 @@ a.primary-cta__button:focus-visible {
 .mm-flow > .mm-flow__connector {
   display: inline-flex;
   align-self: center;
-  width: 1.25rem;
+  width: 1.5rem;
   height: 1.5px;
   margin: 0 0.25rem;
-  background: var(--text-subtle);
+  background: var(--ds-text-muted);
   border-radius: 9999px;
 }
+
 @media (max-width: 640px) {
-  /* On phones the diagram collapses to a vertical lane so each stop stays
-     legible without horizontal scroll; connectors rotate 90deg. */
   .mm-flow {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.4rem;
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
-  .mm-flow > .mm-flow__connector {
-    width: 1.5px;
-    height: 0.75rem;
-    margin: 0 0 0 1.1rem;
+  .mm-flow > * {
+    flex-shrink: 0;
   }
 }
 
@@ -2175,21 +2589,14 @@ a.primary-cta__button:focus-visible {
    adding a border to every component. `.section-gap-major` is the breathing
    room those same boundaries need (start1.md #4: large gaps create chapters). */
 .section-band {
-  background: var(--surface-band);
-  /* Negative horizontal+top margins break the .fd-container max-width so the
-     wash spans the whole viewport width while text inside stays aligned; the
-     matching bottom margin restores vertical rhythm. */
-  margin: 2rem calc(50% - 50vw);
-  padding: 2rem calc(50vw - 50%);
+  border-top: 1px solid var(--border-subtle);
+  margin: 2.5rem 0 0;
+  padding: 2rem 0 0;
 }
 @media (max-width: 1024px) {
-  /* Below the Fumadocs sidebar layout, the page is already full-width enough
-     that bleeding out further would cost too much; still apply the wash, just
-     within the normal page boxes. */
   .section-band {
-    margin: 2rem 0;
-    padding: 2rem 1.25rem;
-    border-radius: 1rem;
+    margin: 2.5rem 0 0;
+    padding: 2rem 0 0;
   }
 }
 .section-gap-major {
@@ -2220,55 +2627,656 @@ a.primary-cta__button:focus-visible {
    primary CTA only (start1.md #9 — blue is overused and is no longer
    meaningful as "do this"). Secondary uses a bordered ghost rather than a
    second colored fill, so the hierarchy is unambiguous. */
-/* DocHero — feature surface (third elevation step on light canvas).
-   Cards stay pure white; hero/special panels use --surface-feature so the
-   page gains depth without striping every section. */
+.doc-hero {
+  border-radius: var(--radius-lg);
+  border-color: var(--border-default);
+  background: var(--grad-hero-wash), var(--grad-card-top), var(--surface-card);
+  box-shadow: none;
+}
+
+.doc-hero {
+  border-color: var(--border-strong);
+}
+
+.light .doc-hero,
+.dark .doc-hero {
+  background: var(--grad-hero-wash), var(--grad-card-top), var(--surface-card);
+  box-shadow: none;
+}
+
 .light .doc-hero {
-  background: linear-gradient(
-    180deg,
-    var(--surface-card) 0%,
-    var(--surface-feature) 100%
-  );
-  border-color: color-mix(in srgb, var(--brand-link) 8%, var(--border-default));
-  box-shadow: 0 1px 0 color-mix(in srgb, white 55%, transparent) inset;
+  border-color: var(--border-strong);
 }
 
 .dark .doc-hero {
+  border-color: var(--border-default);
+}
+
+.doc-hero {
+  overflow: hidden;
+}
+
+.doc-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
   background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-card) 100%, white 4%) 0%,
-    var(--surface-feature) 100%
+    90deg,
+    var(--brand-solid),
+    color-mix(in srgb, var(--brand-solid) 35%, transparent) 55%,
+    transparent 82%
   );
 }
 
-/* Shared docs card elevation (opt-in). Same language as homepage .home-card:
-   warm 1px border + almost invisible top wash — not heavier shadows.
-   Prefer this over one-off bg-fd-card/40 washes so light mode gains depth
-   without a global selector fighting intentional brand-wash cards. */
-.docs-card {
-  background: linear-gradient(
-    180deg,
-    var(--surface-card) 0%,
-    color-mix(in srgb, var(--surface-feature) 55%, var(--surface-card)) 100%
+.doc-hero::after {
+  content: '';
+  position: absolute;
+  width: 26rem;
+  height: 13rem;
+  top: -7.5rem;
+  right: -4rem;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--brand-500) 15%, transparent),
+    transparent
   );
-  border: 1px solid color-mix(in srgb, var(--brand-link) 7%, var(--border-default));
-  box-shadow: 0 1px 0 color-mix(in srgb, white 50%, transparent) inset;
+  pointer-events: none;
+}
+
+.page-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 1.35rem;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-default);
+  border-radius: 0.9rem;
+  overflow: hidden;
+  background: var(--border-default);
+}
+
+.page-meta__cell {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  background: var(--surface-card);
+}
+
+.page-meta__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--brand-500) 12%, transparent);
+  color: var(--brand-link);
+}
+
+.page-meta__icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.page-meta__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-meta__value {
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ds-text-primary);
+}
+
+.page-meta__label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ds-text-muted);
+}
+
+@media (min-width: 640px) {
+  .page-meta {
+    grid-template-columns: repeat(var(--page-meta-cols, 4), minmax(0, 1fr));
+  }
+}
+
+.doc-checklist {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1.25rem 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.doc-checklist li {
+  position: relative;
+  margin: 0;
+  padding: 0.6rem 1rem 0.6rem 3rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.8rem;
+  background: var(--surface-card);
+  line-height: 1.55;
+}
+
+.doc-checklist li::marker {
+  content: none;
+}
+
+.doc-checklist li::before {
+  content: '✓';
+  position: absolute;
+  left: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--status-success) 16%, transparent);
+  color: var(--status-success-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.takeaway-list {
+  display: grid;
+  gap: 0.75rem;
+  counter-reset: takeaway;
+  margin: 1.5rem 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.takeaway-item {
+  counter-increment: takeaway;
+  position: relative;
+  margin: 0;
+  padding: 1.05rem 1.1rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.9rem;
+  background: var(--grad-card-top), var(--surface-card);
+  overflow: hidden;
+}
+
+.takeaway-item::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(
+    var(--brand-solid),
+    color-mix(in srgb, var(--brand-solid) 18%, transparent)
+  );
+}
+
+.takeaway-item::after {
+  content: counter(takeaway, decimal-leading-zero);
+  position: absolute;
+  top: 0.5rem;
+  right: 0.8rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1;
+  color: color-mix(in srgb, var(--brand-500) 30%, transparent);
+}
+
+.takeaway-item__title {
+  display: block;
+  margin-bottom: 0.4rem;
+  padding-right: 2.4rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ds-text-primary);
+}
+
+.takeaway-item__body {
+  font-size: 0.925rem;
+  line-height: 1.6;
+  color: var(--ds-text-secondary);
+}
+
+.takeaway-item__body p {
+  margin: 0;
+}
+
+.takeaway-item__body code {
+  padding: 0.08em 0.35em;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  background: var(--surface-elevated);
+  font-size: 0.85em;
+}
+
+@media (min-width: 768px) {
+  .takeaway-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.runtime-table {
+  margin: 1.5rem 0;
+  border: 1px solid var(--border-default);
+  border-radius: 0.9rem;
+  background: var(--surface-card);
+  overflow: hidden;
+}
+
+.runtime-table__scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.runtime-table__scroll:focus-visible,
+.runtime-table__scroll:focus {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
+
+@media (max-width: 1149.98px) {
+  .runtime-table__scroll {
+    mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent 100%);
+  }
+}
+
+.runtime-table table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.runtime-table table.decision-table {
+  min-width: 30rem;
+}
+
+.runtime-table th,
+.runtime-table td {
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+  color: var(--ds-text-secondary);
+}
+
+.runtime-table thead th {
+  background: var(--surface-table-head);
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ds-text-primary);
+}
+
+.runtime-table tbody th[scope='row'] {
+  position: sticky;
+  left: 0;
+  min-width: 9.5rem;
+  background: var(--surface-card);
+  font-weight: 600;
+  color: var(--ds-text-primary);
+}
+
+.runtime-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--surface-elevated) 45%, transparent);
+}
+
+.runtime-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--brand-500) 7%, transparent);
+}
+
+.runtime-table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.runtime-table__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.rt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.12rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.rt-chip--success {
+  color: var(--status-success-text);
+  background: color-mix(in srgb, var(--status-success) 14%, transparent);
+}
+
+.rt-chip--warning {
+  color: var(--status-warning-text);
+  background: color-mix(in srgb, var(--status-warning) 14%, transparent);
+}
+
+.rt-chip--muted {
+  color: var(--ds-text-muted);
+  background: color-mix(in srgb, var(--ds-text-muted) 12%, transparent);
+}
+
+.rt-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.78rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  padding: 0.1rem 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+.decision-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--border-default);
+  background: var(--surface-elevated);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem 0.3rem 0.4rem;
+  font-weight: 600;
+  color: var(--ds-text-primary);
+  text-decoration: none;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.decision-pick:hover {
+  border-color: color-mix(in srgb, var(--brand-500) 55%, var(--border-default));
+  color: var(--brand-link);
+}
+
+.decision-pick:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.decision-pick__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.runtime-cards {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1.5rem 0;
+}
+
+@media (min-width: 640px) {
+  .runtime-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.runtime-card {
+  position: relative;
+  display: block;
+  border: 1px solid var(--border-default);
+  border-radius: 0.9rem;
+  background: var(--grad-card-top), var(--surface-card);
+  padding: 1.05rem 1.15rem;
+  text-decoration: none;
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.runtime-card:hover {
+  border-color: color-mix(in srgb, var(--brand-500) 45%, var(--border-default));
+  box-shadow: 0 10px 24px -16px rgba(10, 12, 15, 0.35);
+}
+
+.runtime-card:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.runtime-card::after {
+  content: '→';
+  position: absolute;
+  right: 0.8rem;
+  bottom: 0.8rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--brand-wash);
+  color: var(--brand-link);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.runtime-card:hover::after,
+.runtime-card:focus-visible::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .runtime-card {
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  .runtime-card:hover {
+    transform: translateY(-1px);
+  }
+
+  .runtime-card::after {
+    transform: translateX(-4px);
+    transition:
+      opacity var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  .runtime-card:hover::after,
+  .runtime-card:focus-visible::after {
+    transform: translateX(0);
+  }
+}
+
+.runtime-card--default {
+  border-color: color-mix(in srgb, var(--brand-500) 55%, var(--border-default));
+  background: color-mix(in srgb, var(--brand-500) 13%, var(--surface-card));
+}
+
+.runtime-card__badge {
+  position: absolute;
+  top: -0.55rem;
+  right: 0.9rem;
+  background: var(--brand-solid);
+  color: var(--on-brand);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 0.18rem 0.6rem;
+  line-height: 1.3;
+}
+
+.runtime-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.35rem;
+}
+
+.runtime-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.runtime-card__name {
+  display: block;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--ds-text-primary);
+}
+
+.runtime-card__tagline {
+  display: block;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--ds-text-muted);
+}
+
+.runtime-card__row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--ds-text-secondary);
+}
+
+.runtime-card__row svg {
+  flex-shrink: 0;
+  margin-top: 0.18rem;
+}
+
+.runtime-card__row strong {
+  font-weight: 600;
+  color: var(--ds-text-primary);
+}
+
+.pitfall-cards {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1.5rem 0;
+}
+
+@media (min-width: 768px) {
+  .pitfall-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.pitfall-card {
+  display: flex;
+  gap: 0.75rem;
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--status-warning-text);
+  border-radius: 0.8rem;
+  background: var(--surface-card);
+  padding: 0.95rem 1.05rem;
+}
+
+.pitfall-card h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--ds-text-primary);
+}
+
+.pitfall-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--status-warning) 16%, transparent);
+  color: var(--status-warning-text);
+}
+
+.pitfall-card__body {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--ds-text-secondary);
+}
+
+.pitfall-card__body p {
+  margin: 0;
+}
+
+.pitfall-card__body code {
+  padding: 0.08em 0.35em;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.375rem;
+  background: var(--surface-elevated);
+  font-size: 0.85em;
+}
+
+.docs-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--grad-card-top);
+  box-shadow: none;
 }
 
 .dark .docs-card {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-card) 100%, white 4%) 0%,
-    var(--surface-card) 100%
-  );
-  border-color: color-mix(in srgb, var(--brand-link) 9%, var(--border-default));
-  box-shadow: 0 1px 0 color-mix(in srgb, white 4%, transparent) inset;
+  border-color: var(--border-default);
+  background: var(--grad-card-top);
+  box-shadow: none;
 }
 
 /* Fumadocs default table shell — lift off paper + warm border */
-.light .prose div.relative.overflow-auto {
-  background: linear-gradient(180deg, #ffffff 0%, #fffdfb 100%);
-  border-color: color-mix(in srgb, var(--brand-link) 7%, var(--border-default));
+.prose div.relative.overflow-auto {
+  background: var(--grad-card-top);
+  border-color: var(--border-default);
+}
+
+@media (min-width: 768px) {
+  .prose > div.relative.overflow-auto,
+  .prose > [data-rehype-pretty-code-figure],
+  .prose > .runtime-table {
+    width: min(64rem, calc(100vw - 6rem));
+  }
+}
+@media (min-width: 1024px) {
+  .prose > div.relative.overflow-auto,
+  .prose > [data-rehype-pretty-code-figure],
+  .prose > .runtime-table {
+    width: min(64rem, calc(100vw - var(--fd-sidebar-col, 212px) - var(--fd-toc-width, 0px) - 3rem));
+  }
 }
 
 .doc-hero__cta--primary,
@@ -2427,7 +3435,7 @@ a.doc-hero__cta--secondary:focus-visible {
 }
 .act-nav__link:hover .act-nav__n,
 .act-nav__link:focus-visible .act-nav__n {
-  background: var(--brand-link);
+  background: var(--brand-solid);
   color: var(--on-brand);
 }
 @media (min-width: 1024px) {
@@ -2838,7 +3846,6 @@ a.doc-hero__cta--secondary:focus-visible {
     transition: none;
   }
 }
-
 /* Docs-platform additions merged from feature branch (scoped classes + token aliases). */
 :root {
   --status-danger-text: #991b1b;

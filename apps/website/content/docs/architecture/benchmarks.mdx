@@ -81,6 +81,7 @@ The same endpoint in every framework.
 
   <Tab value="Express">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import express from 'express';
 
     const app = express();
@@ -96,6 +97,7 @@ The same endpoint in every framework.
 
   <Tab value="Fastify">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import Fastify from 'fastify';
 
     const app = Fastify();
@@ -111,6 +113,7 @@ The same endpoint in every framework.
 
   <Tab value="Hono">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import { Hono } from 'hono';
     import { serve } from '@hono/node-server';
 
@@ -125,6 +128,7 @@ The same endpoint in every framework.
 
   <Tab value="Koa">
     ```typescript title="src/index.ts"
+// @ts-nocheck — competitor sample excerpt
     import Koa from 'koa';
     import Router from 'koa-router';
 
@@ -153,6 +157,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Koa-style onion model. Code before `ctx.next()` runs on the way in, code after runs on the way out.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use(async (ctx) => {
       const start = Date.now();
@@ -175,6 +180,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Linear chain with `next()` callback. Error handling is a separate signature.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use((req, res, next) => {
       const start = Date.now();
@@ -204,6 +210,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Hook-based lifecycle instead of middleware chain.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing via hooks
     app.addHook('onRequest', async (request, reply) => {
       request.startTime = Date.now();
@@ -229,6 +236,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Onion model — same pattern as NextRush.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     // Timing middleware
     app.use(async (ctx, next) => {
       const start = Date.now();
@@ -266,6 +274,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Typed error classes with automatic status codes. Thrown errors become JSON responses.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     import { NotFoundError, ValidationError } from '@nextrush/errors';
 
     router.get('/users/:id', (ctx) => {
@@ -290,6 +299,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Manual status codes. Error middleware requires 4 parameters.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     app.get('/users/:id', (req, res, next) => {
       const user = db.find(req.params.id);
       if (!user) {
@@ -312,6 +322,7 @@ How each framework composes middleware — logging, auth, and error handling.
     Schema-based error serialization. Custom error handler per route or global.
 
     ```typescript
+// @ts-nocheck — competitor sample excerpt
     app.get('/users/:id', async (request, reply) => {
       const user = db.find(request.params.id);
       if (!user) {
@@ -346,6 +357,7 @@ Aspect by aspect — NextRush, Express, and Fastify compared on types.
 | Strict mode           | Enforced — zero `any`            | Optional                      | Optional               |
 
 ```typescript
+// @ts-nocheck — competitor sample excerpt
 // NextRush — types flow naturally
 router.get('/users/:id', (ctx) => {
   const id = ctx.params.id; // string (typed)

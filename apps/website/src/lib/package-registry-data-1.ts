@@ -73,7 +73,7 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Class Runtime',
     type: 'Core',
     status: 'Stable',
-    summary: 'Zero-dependency, zero-reflection boot-compiled dependency injection container.',
+    summary: 'Connects your classes and services together, with nothing extra to install.',
     sinceVersion: '3.1.0',
   },
   {
@@ -81,7 +81,7 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Class Runtime',
     type: 'Extension',
     status: 'Stable',
-    summary: 'Zero-bubbling AsyncLocalStorage ambient request context for singleton services.',
+    summary: 'Keeps per-request data separate, even when requests run at the same time.',
     sinceVersion: '1.0.0',
   },
   {
@@ -114,7 +114,7 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Security',
     type: 'Middleware',
     status: 'Stable',
-    summary: 'CSRF protection via the signed double-submit cookie pattern with HMAC-SHA256.',
+    summary: 'Stops cross-site request forgery with signed cookies.',
     sinceVersion: '1.0.0',
   },
   {
@@ -122,7 +122,7 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Security',
     type: 'Middleware',
     status: 'Stable',
-    summary: 'Rate limiting middleware with token-bucket and sliding-window algorithms.',
+    summary: 'Limits how many requests a client can make in a given window.',
     sinceVersion: '1.0.0',
   },
   {

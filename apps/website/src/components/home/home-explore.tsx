@@ -83,12 +83,12 @@ export function HomeExplore() {
                   href={step.href}
                   className={
                     isPrimary
-                      ? 'home-card group relative rounded-2xl p-6 ring-1 ring-[var(--brand-link)]/30 shadow-[0_12px_40px_-16px_var(--brand-link)] md:scale-[1.02]'
+                      ? 'home-card group relative rounded-2xl p-6 ring-1 ring-[var(--brand-link)]/30 shadow-home-selected md:scale-[1.02]'
                       : 'home-card group rounded-2xl p-6'
                   }
                 >
                   {isPrimary && (
-                    <span className="absolute -top-3 left-6 rounded-full bg-[var(--brand-link)] px-2.5 py-0.5 text-xs font-semibold text-white">
+                    <span className="absolute -top-3 left-6 rounded-full bg-[var(--brand-solid)] px-2.5 py-0.5 text-xs font-semibold text-white">
                       Start here
                     </span>
                   )}

@@ -27,7 +27,7 @@ export function SkillsSidebarPromo() {
   if (dismissed) return null;
 
   return (
-    <div className="relative mb-3 rounded-xl border border-[color-mix(in_srgb,var(--color-fd-border)_90%,transparent)] bg-[color-mix(in_srgb,var(--color-fd-muted)_45%,var(--color-fd-card))] p-3 pe-8 shadow-[inset_0_1px_0_0_hsla(220,20%,100%,0.04)]">
+    <div className="relative mb-3 border-t border-[var(--border-subtle)] pt-3 pe-8">
       <button
         type="button"
         onClick={() => {
@@ -35,7 +35,7 @@ export function SkillsSidebarPromo() {
           window.dispatchEvent(new Event(DISMISS_EVENT));
         }}
         aria-label="Dismiss Agent skills promo"
-        className="absolute right-2 top-2 rounded-md p-1 text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
+        className="absolute right-1.5 top-1.5 inline-flex size-6 items-center justify-center rounded-md text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground"
       >
         <X className="size-3.5" aria-hidden />
       </button>

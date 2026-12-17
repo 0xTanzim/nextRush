@@ -51,7 +51,7 @@ export function Principles() {
             return (
               <div
                 key={principle.title}
-                className="home-card flex flex-col rounded-xl p-6 text-left transition-shadow hover:shadow-[0_10px_28px_-16px_rgba(0,0,0,0.12)]"
+                className="home-card flex flex-col rounded-xl p-6 text-left transition-shadow hover:shadow-home"
               >
                 <div
                   className="mb-4 inline-flex size-9 items-center justify-center rounded-lg"

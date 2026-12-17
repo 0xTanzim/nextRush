@@ -20,10 +20,15 @@ export function TypeTable({ title, types }: TypeTableProps) {
           <h4 className="font-semibold text-[var(--text-primary)]">{title}</h4>
         </div>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="type-table-scroll overflow-x-auto">
+        <table className="w-full min-w-[560px] table-fixed text-sm">
+          <colgroup>
+            <col style={{ width: '24%' }} />
+            <col style={{ width: '32%' }} />
+            <col style={{ width: '44%' }} />
+          </colgroup>
           <thead>
-            <tr className="bg-[var(--bg-card)]">
+            <tr className="bg-[var(--surface-table-head)]">
               <th className="px-4 py-3 text-left font-semibold text-[var(--text-primary)] border-b border-[var(--bg-border)]">
                 Property
               </th>
@@ -39,7 +44,7 @@ export function TypeTable({ title, types }: TypeTableProps) {
             {entries.map(([name, def], index) => (
               <tr
                 key={name}
-                className={index % 2 === 0 ? 'bg-[var(--bg-base)]' : 'bg-[var(--bg-card)]/50'}
+                className={index % 2 === 0 ? '' : 'bg-[color-mix(in_srgb,var(--surface-elevated)_55%,transparent)]'}
               >
                 <td className="px-4 py-3 border-b border-[var(--bg-border)]">
                   <code className="font-mono text-[#057088] dark:text-[var(--learning-context)]">

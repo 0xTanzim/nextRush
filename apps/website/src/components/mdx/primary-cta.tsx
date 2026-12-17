@@ -18,14 +18,14 @@ export function PrimaryCTA({ href, children, label, hint, external }: PrimaryCTA
   return (
     <div className="primary-cta not-prose my-8 flex flex-col items-center gap-2 text-center">
       {label ? (
-        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-[var(--text-subtle)]">
+        <p className="text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
           {label}
         </p>
       ) : null}
       <a
         href={href}
         {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-        className="primary-cta__button group inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-base font-semibold shadow-lg shadow-[color-mix(in_srgb,var(--brand-solid)_30%,transparent)] transition-all hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--brand-solid)_40%,transparent)]"
+        className="primary-cta__button btn-primary group inline-flex items-center gap-2 text-base"
       >
         <span>{children}</span>
         <ArrowRight
