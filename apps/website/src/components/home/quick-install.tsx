@@ -98,7 +98,7 @@ export function QuickInstall() {
                     <span
                       className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
                         step.verify
-                          ? 'bg-[var(--success)]/15 text-[var(--success)]'
+                          ? 'bg-[var(--status-success)]/15 text-[var(--status-success-text)]'
                           : 'bg-[var(--brand-link)]/15 text-[var(--brand-link)]'
                       }`}
                     >
@@ -108,7 +108,7 @@ export function QuickInstall() {
                       <p className="mb-0.5 text-xs font-medium uppercase tracking-wide text-fd-muted-foreground">
                         {step.label}
                       </p>
-                      <code className="block overflow-x-auto font-mono text-sm text-[var(--code-property)]">
+                      <code className="block whitespace-pre-wrap break-words font-mono text-sm text-[var(--code-property)]">
                         <span className="text-fd-muted-foreground">$ </span>
                         {step.command}
                       </code>
@@ -120,7 +120,7 @@ export function QuickInstall() {
                       aria-label={`Copy ${step.label} command`}
                     >
                       {copiedStep === step.number ? (
-                        <Check className="size-4 text-[var(--success)]" aria-hidden="true" />
+                        <Check className="size-4 text-[var(--status-success-text)]" aria-hidden="true" />
                       ) : (
                         <Copy className="size-4" aria-hidden="true" />
                       )}
@@ -141,7 +141,7 @@ export function QuickInstall() {
               ))}
             </div>
             <div className="flex items-center gap-2 border-t border-[var(--code-border)] bg-[var(--code-bg-header)] px-4 py-2.5 text-xs text-fd-muted-foreground">
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--success)]" />
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--status-success)]" />
               <span>
                 Listening on <span className="font-mono text-[var(--code-property)]">http://localhost:8080</span>
               </span>

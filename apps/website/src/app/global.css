@@ -570,6 +570,40 @@ kbd {
 .code-showcase__line {
   transition: background 0.15s ease;
 }
+
+.playground-code.code-showcase__pre {
+  mask-image: none;
+}
+
+.playground-code .code-showcase__line {
+  align-items: flex-start;
+}
+
+.playground-code .code-showcase__line:hover {
+  background: transparent;
+}
+
+.playground-code .code-showcase__line-text {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: visible;
+}
+
+@media (max-width: 639px) {
+  .playground-code.code-showcase__pre {
+    mask-image: none;
+  }
+
+  .playground-code .code-showcase__line-text {
+    min-width: 0;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  .playground-code.code-showcase__pre code {
+    min-width: max-content;
+  }
+}
 .code-showcase__line:hover {
   background: color-mix(in srgb, var(--brand-link) 7%, transparent);
 }

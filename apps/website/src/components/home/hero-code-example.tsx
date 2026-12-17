@@ -3,6 +3,7 @@
 import { CopyButton } from '@/components/copy-button';
 import { ChevronDown, FileCode, Play, RotateCcw, Terminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 
 interface PlaygroundExample {
   id: string;
@@ -234,6 +235,13 @@ export function HeroCodeExample() {
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [menuPlacement, setMenuPlacement] = useState<{
+    left: number;
+    width: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  }>({ left: 0, width: 304, top: 0, maxHeight: 380 });
 
   const frameRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -252,6 +260,22 @@ export function HeroCodeExample() {
     () => example.source.split('\n').map((line) => tokenize(line)),
     [example.source],
   );
+
+  const computeMenuPlacement = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(Math.max(rect.width, 240), vw - 16);
+    const left = Math.min(Math.max(rect.right - width, 8), vw - width - 8);
+    const spaceBelow = vh - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const above = spaceBelow < 360 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(140, Math.min(380, above ? spaceAbove : spaceBelow));
+    return above
+      ? { left, width, bottom: vh - rect.top + 6, maxHeight }
+      : { left, width, top: rect.bottom + 6, maxHeight };
+  };
 
   const clearTimers = () => {
     for (const t of timers.current) window.clearTimeout(t);
@@ -310,19 +334,48 @@ export function HeroCodeExample() {
 
   useEffect(() => {
     if (!menuOpen) return;
-    listRef.current?.focus();
+    listRef.current?.focus({ preventScroll: true });
+    const list = listRef.current;
+    const option = document.getElementById(`example-option-${examples[activeIndex].id}`);
+    if (list && option) {
+      const listRect = list.getBoundingClientRect();
+      const optionRect = option.getBoundingClientRect();
+      if (optionRect.bottom > listRect.bottom) list.scrollTop += optionRect.bottom - listRect.bottom;
+      else if (optionRect.top < listRect.top) list.scrollTop -= listRect.top - optionRect.top;
+    }
     const onPointerDown = (event: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        !(listRef.current && listRef.current.contains(target))
+      ) {
         setMenuOpen(false);
       }
     };
+    const reposition = () => {
+      const placement = computeMenuPlacement();
+      if (placement) setMenuPlacement(placement);
+    };
     document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [menuOpen]);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen, activeIndex]);
 
   const selectExample = (index: number) => {
     const next = examples[index];
     clearTimers();
+    setRuns((prev) => {
+      const current = prev[selectedId];
+      if (!current || (current.phase !== 'typing' && current.phase !== 'waiting')) return prev;
+      return { ...prev, [selectedId]: INITIAL_RUN };
+    });
     setSelectedId(next.id);
     setMenuOpen(false);
     setActiveIndex(index);
@@ -357,9 +410,19 @@ export function HeroCodeExample() {
         setMenuOpen(false);
         buttonRef.current?.focus();
         break;
-      case 'Tab':
+      case 'Tab': {
+        event.preventDefault();
         setMenuOpen(false);
+        if (event.shiftKey) {
+          buttonRef.current?.focus();
+        } else {
+          const copyButton = frameRef.current?.querySelector<HTMLButtonElement>(
+            'button[aria-label="Copy code example"]',
+          );
+          (copyButton ?? buttonRef.current)?.focus();
+        }
         break;
+      }
       default:
         break;
     }
@@ -372,23 +435,23 @@ export function HeroCodeExample() {
 
   return (
     <div ref={frameRef} className="w-full animate-fade-up motion-reduce:animate-none animate-delay-500">
-      <div className="group relative overflow-hidden rounded-[12px] border border-[var(--code-border)] bg-[var(--code-bg)] shadow-home">
-        <div className="flex flex-wrap items-center gap-3 border-b border-[var(--code-border)] px-4 py-3 sm:px-5">
+      <div role="group" aria-labelledby="playground-title" className="group relative overflow-hidden rounded-[12px] border border-[var(--code-border)] bg-[var(--code-bg)] shadow-home">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--code-border)] px-4 py-3 sm:gap-3 sm:px-5">
           <span
             aria-hidden="true"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--brand-500)_14%,transparent)] text-[var(--brand-500)]"
+            className="flex size-[36px] shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--brand-500)_14%,transparent)] text-[var(--brand-500)]"
           >
             <Terminal className="size-[18px]" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[0.9375rem] font-semibold leading-tight text-fd-foreground">
+          <span className="min-w-[140px] flex-1">
+            <span id="playground-title" className="block break-words text-[0.9375rem] font-semibold leading-tight text-fd-foreground">
               NextRush Playground
             </span>
-            <span className="mt-0.5 block truncate text-[0.8125rem] leading-tight text-fd-muted-foreground">
+            <span className="mt-0.5 block text-[0.8125rem] leading-tight text-fd-muted-foreground">
               {example.description}
             </span>
           </span>
-          <div ref={menuRef} className="relative shrink-0">
+          <div ref={menuRef} className="relative w-full shrink-0 sm:w-auto">
             <button
               ref={buttonRef}
               type="button"
@@ -396,55 +459,75 @@ export function HeroCodeExample() {
               aria-expanded={menuOpen}
               aria-label={`Example: ${example.title}`}
               onClick={() => {
+                const opening = !menuOpen;
+                if (opening) {
+                  const placement = computeMenuPlacement();
+                  if (placement) setMenuPlacement(placement);
+                }
                 setActiveIndex(examples.findIndex((e) => e.id === selectedId));
-                setMenuOpen((o) => !o);
+                setMenuOpen(opening);
               }}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--code-border)] bg-[var(--code-bg-header)] px-2.5 text-xs font-semibold text-fd-foreground transition-colors hover:border-[var(--brand-500)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--code-border)] bg-[var(--code-bg-header)] px-2.5 py-1 text-xs font-semibold text-fd-foreground transition-colors hover:border-[var(--brand-500)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring max-sm:w-full max-sm:justify-between"
             >
-              <span className="max-w-[9.5rem] truncate">{example.title}</span>
-              <ChevronDown className={`size-3.5 transition-transform ${menuOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              <span className="min-w-0 flex-1 break-words text-left">{example.title}</span>
+              <ChevronDown
+                className={`size-3.5 transition-transform motion-reduce:transition-none ${menuOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
             </button>
-            {menuOpen ? (
-              <ul
-                ref={listRef}
-                role="listbox"
-                aria-label="Choose an example"
-                tabIndex={-1}
-                aria-activedescendant={`example-option-${examples[activeIndex].id}`}
-                onKeyDown={onMenuKeyDown}
-                className="absolute right-0 top-[calc(100%+6px)] z-20 w-[min(19rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] p-1 shadow-home focus:outline-none"
-              >
-                {examples.map((item, index) => (
-                  <li
-                    key={item.id}
-                    id={`example-option-${item.id}`}
-                    role="option"
-                    aria-selected={item.id === selectedId}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => selectExample(index)}
-                    className={`cursor-pointer rounded-lg px-3 py-2 ${
-                      index === activeIndex
-                        ? 'bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)]'
-                        : ''
-                    }`}
+            {menuOpen && typeof document !== 'undefined'
+              ? createPortal(
+                  <ul
+                    ref={listRef}
+                    role="listbox"
+                    aria-label="Choose an example"
+                    tabIndex={0}
+                    aria-activedescendant={`example-option-${examples[activeIndex].id}`}
+                    onKeyDown={onMenuKeyDown}
+                    style={{
+                      position: 'fixed',
+                      left: menuPlacement.left,
+                      width: menuPlacement.width,
+                      maxHeight: menuPlacement.maxHeight,
+                      ...(menuPlacement.top !== undefined
+                        ? { top: menuPlacement.top }
+                        : { bottom: menuPlacement.bottom }),
+                    }}
+                    className="z-50 overflow-y-auto rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] p-1 shadow-home focus:outline-none"
                   >
-                    <span className="flex items-baseline gap-2">
-                      <span className="font-mono text-[0.7rem] text-fd-muted-foreground">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="text-[0.8125rem] font-semibold text-fd-foreground">{item.title}</span>
-                    </span>
-                    <span className="mt-0.5 block pl-[1.85rem] text-xs leading-snug text-fd-muted-foreground">
-                      {item.description}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+                    {examples.map((item, index) => (
+                      <li
+                        key={item.id}
+                        id={`example-option-${item.id}`}
+                        role="option"
+                        aria-selected={item.id === selectedId}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => selectExample(index)}
+                        className={`cursor-pointer rounded-lg px-3 py-2 ${
+                          index === activeIndex
+                            ? 'bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)]'
+                            : ''
+                        }`}
+                      >
+                        <span className="flex items-baseline gap-2">
+                          <span className="font-mono text-[0.7rem] text-fd-muted-foreground">
+                            {String(index + 1).padStart(2, '0')}
+                          </span>
+                          <span className="text-[0.8125rem] font-semibold text-fd-foreground">{item.title}</span>
+                        </span>
+                        <span className="mt-0.5 block pl-[1.85rem] text-xs leading-snug text-fd-muted-foreground">
+                          {item.description}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>,
+                  document.body,
+                )
+              : null}
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--code-border)] bg-[var(--code-bg-header)] px-3 py-2 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2 text-left">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--code-border)] bg-[var(--code-bg-header)] px-3 py-2 sm:gap-3 sm:px-4">
+          <div className="flex flex-1 items-center gap-2 text-left">
             <span
               aria-hidden="true"
               className="inline-flex h-5 shrink-0 items-center rounded bg-[color-mix(in_srgb,var(--brand-500)_16%,transparent)] px-1.5 font-mono text-[0.65rem] font-bold leading-none text-[var(--brand-link)]"
@@ -452,15 +535,12 @@ export function HeroCodeExample() {
               TS
             </span>
             <FileCode className="size-3.5 shrink-0 text-[var(--code-punctuation)]" aria-hidden="true" />
-            <span className="truncate font-mono text-[0.8rem] leading-none text-[var(--code-punctuation)]">
+            <span className="shrink-0 whitespace-nowrap font-mono text-[0.8rem] leading-none text-[var(--code-punctuation)]">
               {example.filename}
             </span>
-            <span className="hidden shrink-0 font-mono text-[0.8rem] leading-none text-fd-muted-foreground sm:inline" aria-hidden="true">
-              TypeScript
-            </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="inline-flex rounded-md focus-within:ring-2 focus-within:ring-fd-ring [&>button]:focus:outline-none">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+            <span className="inline-flex rounded-md has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-fd-ring [&>button]:focus:outline-none">
               <CopyButton code={example.source} label="Copy code example" />
             </span>
             <button
@@ -469,8 +549,7 @@ export function HeroCodeExample() {
                 if (!running) run(example.id);
               }}
               aria-disabled={running || undefined}
-              aria-label={done ? 'Run the example again' : 'Run the example'}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--brand-solid)] px-3 text-xs font-semibold text-white transition-colors motion-reduce:transition-none hover:bg-[var(--brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--code-bg-header)] aria-disabled:cursor-wait aria-disabled:opacity-60"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-[var(--brand-solid)] px-3 text-xs font-semibold text-[var(--on-brand)] transition-colors motion-reduce:transition-none hover:bg-[var(--brand-solid-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--code-bg-header)] aria-disabled:cursor-wait aria-disabled:opacity-60"
             >
               {done ? <RotateCcw className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
               {running ? 'Running…' : done ? 'Run again' : 'Run example'}
@@ -479,7 +558,12 @@ export function HeroCodeExample() {
         </div>
 
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- tabindex=0 keeps the scrollable region keyboard-operable (WCAG 2.1.1); removing it would strand overflow content for keyboard users */}
-        <pre className="code-showcase__pre text-left font-mono" tabIndex={0}>
+        <pre
+          role="group"
+          className="code-showcase__pre playground-code text-left font-mono"
+          tabIndex={0}
+          aria-label={`${example.title} code example`}
+        >
           <code>
             {lines.map((tokens, i) => (
               <span key={i} className="code-showcase__line">
@@ -505,9 +589,12 @@ export function HeroCodeExample() {
               aria-expanded={open}
               aria-controls={`response-body-${example.id}`}
               onClick={() => setOpenMap((prev) => ({ ...prev, [example.id]: !open }))}
-              className="inline-flex items-center gap-1.5 rounded font-sans text-[0.8125rem] font-semibold text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+              className="inline-flex items-center gap-1.5 rounded py-1 font-sans text-[0.8125rem] font-semibold text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
             >
-              <ChevronDown className={`size-3.5 transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden="true" />
+              <ChevronDown
+                className={`size-3.5 transition-transform motion-reduce:transition-none ${open ? '' : '-rotate-90'}`}
+                aria-hidden="true"
+              />
               Response
             </button>
             {done ? (
@@ -515,17 +602,23 @@ export function HeroCodeExample() {
                 {example.response.status} {example.response.statusText}
               </span>
             ) : null}
-            <span className="ml-auto text-[var(--code-punctuation)]">
-              {example.request.method} {example.request.path}
-            </span>
-            {done ? (
-              <span className="inline-flex rounded-md focus-within:ring-2 focus-within:ring-fd-ring [&>button]:focus:outline-none">
-                <CopyButton
-                  code={example.response.body.join('\n')}
-                  label="Copy response"
-                />
+            <span className="ml-auto flex items-center gap-2 text-[var(--code-punctuation)]">
+              <span>
+                {example.request.method} {example.request.path}
               </span>
-            ) : null}
+              {done ? (
+                <span className="inline-flex rounded-md has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-fd-ring [&>button]:focus:outline-none">
+                  <CopyButton
+                    code={[
+                      ...(example.response.headers ?? []),
+                      ...(example.response.headers?.length ? [''] : []),
+                      ...example.response.body,
+                    ].join('\n')}
+                    label="Copy response"
+                  />
+                </span>
+              ) : null}
+            </span>
           </div>
           <div
             id={`response-body-${example.id}`}
@@ -534,51 +627,55 @@ export function HeroCodeExample() {
           >
             <p
               aria-hidden="true"
-              className={`flex items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none ${
+              className={`flex items-start gap-2 transition-opacity duration-200 motion-reduce:transition-none ${
                 state.phase === 'idle' ? 'opacity-60' : 'opacity-100'
               }`}
             >
               <span className="text-[var(--code-punctuation)]">$</span>
-              <span className="text-[var(--code-variable)]">
+              <span className="min-w-0 break-words text-[var(--code-variable)]">
                 {state.phase === 'idle' ? 'Press Run example to execute' : state.typed}
                 {running ? (
                   <span className="ml-0.5 inline-block h-4 w-[7px] translate-y-0.5 animate-pulse bg-[var(--brand-link)] motion-reduce:animate-none" />
                 ) : null}
               </span>
             </p>
-            <div
-              className={`mt-2 transition-[opacity,transform] duration-300 motion-reduce:transition-none motion-reduce:transform-none ${
-                done ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0'
-              }`}
-            >
-              {example.response.headers?.length ? (
-                <div className="mb-2 space-y-0.5 text-[var(--code-punctuation)]">
-                  {example.response.headers.map((header) => (
-                    <span key={header} className="block">
-                      {header}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              <div
-                className={`rounded-md px-3 py-2 ${
-                  example.response.tone === 'danger'
-                    ? 'bg-[color-mix(in_srgb,var(--status-danger)_8%,transparent)]'
-                    : 'bg-[color-mix(in_srgb,var(--status-success)_8%,transparent)]'
-                }`}
-              >
-                {example.response.body.map((line, i) => (
-                  <span key={i} className="block">
-                    {tokenize(line).map((tok, j) => (
-                      <span key={j} className={TOKEN_CLASS[tok.kind] ?? ''}>
-                        {tok.text}
+            <div className="mt-2 min-h-[6.5rem]">
+              {done ? (
+                <>
+                  {example.response.headers?.length ? (
+                    <div className="mb-2 space-y-0.5 break-words text-[var(--code-punctuation)]">
+                      {example.response.headers.map((header) => (
+                        <span key={header} className="block">
+                          {header}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div
+                    className={`rounded-md px-3 py-2 ${
+                      example.response.tone === 'danger'
+                        ? 'bg-[color-mix(in_srgb,var(--status-danger)_8%,transparent)]'
+                        : 'bg-[color-mix(in_srgb,var(--status-success)_8%,transparent)]'
+                    }`}
+                  >
+                    {example.response.body.map((line, i) => (
+                      <span key={i} className="block break-words">
+                        {tokenize(line).map((tok, j) => (
+                          <span key={j} className={TOKEN_CLASS[tok.kind] ?? ''}>
+                            {tok.text}
+                          </span>
+                        ))}
                       </span>
                     ))}
-                  </span>
-                ))}
-              </div>
+                  </div>
+                </>
+              ) : state.phase === 'idle' ? (
+                <p className="font-sans text-xs leading-relaxed text-fd-muted-foreground">
+                  Response body appears here after the example runs.
+                </p>
+              ) : null}
             </div>
-            <p className="mt-2.5 font-sans text-[0.6875rem] leading-none text-fd-muted-foreground">
+            <p className="mt-2.5 font-sans text-xs leading-none text-fd-muted-foreground">
               Simulated in your browser
             </p>
           </div>
