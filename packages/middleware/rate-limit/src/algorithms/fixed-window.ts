@@ -13,7 +13,7 @@ export class FixedWindowAlgorithm implements Algorithm {
   ): RateLimitInfo {
     const now = Date.now();
     const windowStart = Math.floor(now / windowMs) * windowMs;
-    const windowKey = `${key}:${windowStart}`;
+    const windowKey = `${key}:${String(windowStart)}`;
 
     const entry = store.getSync(windowKey, now);
     let count: number;
@@ -64,7 +64,7 @@ export class FixedWindowAlgorithm implements Algorithm {
   ): Promise<RateLimitInfo> {
     const now = Date.now();
     const windowStart = Math.floor(now / windowMs) * windowMs;
-    const windowKey = `${key}:${windowStart}`;
+    const windowKey = `${key}:${String(windowStart)}`;
 
     const entry = await store.get(windowKey);
     let count: number;
@@ -112,7 +112,7 @@ export class FixedWindowAlgorithm implements Algorithm {
   ): Promise<RateLimitInfo> {
     const now = Date.now();
     const windowStart = Math.floor(now / windowMs) * windowMs;
-    const windowKey = `${key}:${windowStart}`;
+    const windowKey = `${key}:${String(windowStart)}`;
 
     const entry = await store.get(windowKey);
     const count = entry?.count ?? 0;

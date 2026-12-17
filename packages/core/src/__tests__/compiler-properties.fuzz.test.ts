@@ -11,13 +11,13 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { doctor } from '../ax';
-import { buildApplicationModel } from '../ax/model';
+import { doctor } from '../../../ax/src/index';
+import { buildApplicationModel } from '../../../ax/src/model';
 import {
   expandInlineContractEntries,
   isInlineRouteContract,
 } from '../compiler/inline-contract';
-import { compileStageExecutor } from '@nextrush/types/executor';
+import { compileStageExecutor } from '@nextrush/shared/executor';
 
 function routeIR(
   id: number,
@@ -500,20 +500,6 @@ describe('inline contract expansion — property oracle', () => {
     'visibility',
     'acceptQuery',
   ] as const;
-  const metadataKeyOf: Record<string, string> = {
-    body: 'bodySchema',
-    query: 'querySchema',
-    params: 'paramsSchema',
-    headers: 'headersSchema',
-    response: 'responseSchemas',
-    statusCode: 'statusCode',
-    summary: 'summary',
-    description: 'description',
-    tags: 'tags',
-    deprecated: 'deprecated',
-    visibility: 'visibility',
-    acceptQuery: 'acceptQuery',
-  };
   const contractValue: Record<string, unknown> = {
     body: stringSchema,
     query: stringSchema,
@@ -546,9 +532,23 @@ describe('inline contract expansion — property oracle', () => {
           return;
         }
         const marker = out[0] as unknown as Record<symbol, Record<string, unknown>>;
-        expect(Object.keys(marker[ROUTE_METADATA] as object).sort()).toEqual(
-          keys.map((k) => metadataKeyOf[k]!).sort()
-        );
+        const meta = marker[ROUTE_METADATA]!;
+        const expectedRequest: Record<string, unknown> = {};
+        if (keys.includes('body')) expectedRequest.body = contractValue.body;
+        if (keys.includes('query')) expectedRequest.query = contractValue.query;
+        if (keys.includes('params')) expectedRequest.params = contractValue.params;
+        if (keys.includes('headers')) expectedRequest.headers = contractValue.headers;
+        if (Object.keys(expectedRequest).length > 0) {
+          expect(meta.request).toEqual(expectedRequest);
+        } else {
+          expect(meta.request).toBeUndefined();
+        }
+        if (keys.includes('response')) {
+          expect(meta.responses).toEqual(contractValue.response);
+        }
+        for (const k of ['statusCode', 'summary', 'description', 'tags', 'deprecated', 'visibility', 'acceptQuery'] as const) {
+          if (keys.includes(k)) expect(meta[k]).toEqual(contractValue[k]);
+        }
         expect(out[out.length - 1]).toBe(handler);
       }),
       { numRuns: 200 }
@@ -891,7 +891,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
 });
 
 describe('doctor mixed mount ledgers — real-world case', () => {
-  it('flags errorHandler after a custom getRoutes mount even when a later baked mount carries the only sequence', () => {
+  it('flags errorHandler after an unbaked mount even when a later baked mount carries the only sequence', () => {
     const customChild = {
       compileRoutes: () => [],
       compileMatcher: () => segmentMatcher([]),
@@ -939,7 +939,6 @@ describe('compiled root mount and child route dedupe — real-world cases', () =
       compileRoutes: () => [],
       compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      getRoutes: () => [{ method: 'GET', path: '/x' }],
       [INSPECT_PROVIDER]: () => ({
         data: { caseSensitive: true, routes: [{ method: 'GET', path: '/x', state: 'declared' }] },
       }),
@@ -1015,16 +1014,11 @@ describe('matching-options mismatch mount — real-world case', () => {
 });
 
 describe('application branches — real-world cases', () => {
-  const COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
-  const MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
-  const OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
-
-  it('setTelemetryObserver invokes compiler and mount-endpoints hooks when present', async () => {
+  it('setTelemetryObserver invokes mount-endpoints hook when present', async () => {
     const app = createApp();
     let mountEndpointsCalls = 0;
     const observer = {
-      [COMPILER_KEY]: () => ({}),
-      [MOUNT_ENDPOINTS_KEY]: (target: unknown) => {
+      mountEndpoints: (target: unknown) => {
         mountEndpointsCalls++;
         expect(target).toBe(app);
       },
@@ -1054,17 +1048,15 @@ describe('application branches — real-world cases', () => {
     let firstMounts = 0;
     let secondMounts = 0;
     const mw1 = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
-      [OBSERVER_KEY]: {
-        [COMPILER_KEY]: () => ({}),
-        [MOUNT_ENDPOINTS_KEY]: () => {
+      telemetryObserver: {
+        mountEndpoints: () => {
           firstMounts++;
         },
       },
     }) as Middleware;
     const mw2 = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
-      [OBSERVER_KEY]: {
-        [COMPILER_KEY]: () => ({}),
-        [MOUNT_ENDPOINTS_KEY]: () => {
+      telemetryObserver: {
+        mountEndpoints: () => {
           secondMounts++;
         },
       },
@@ -1353,12 +1345,11 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
     expect(first.routes[0]?.path).toBe('/exotic');
   });
 
-  it('falls back to getRoutes() when no INSPECT provider exists', async () => {
+  it('falls back to compileRoutes() when no INSPECT provider exists', async () => {
     const child = {
-      compileRoutes: () => [],
+      compileRoutes: () => [routeIR(2, 'GET', '/legacy-routes', async () => undefined)],
       compileMatcher: () => segmentMatcher([]),
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      getRoutes: () => [{ method: 'GET', path: '/legacy-routes', middleware: [] }],
     };
     const main: Record<string, unknown> = {
       mount: () => main,
@@ -1372,23 +1363,14 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
     };
     const app = createApp({ router: main as never });
     app.route('/api', child as never);
-    const { buildApplicationModel: build } = await import('../ax/model');
+    const { buildApplicationModel: build } = await import('../../../ax/src/model');
     const model = build(app);
     expect(model.routes.map((r) => r.path)).toContain('/api/legacy-routes');
   });
 });
 
-describe('Compiled application IR modelHash and executeRoute parity', () => {
-  it('streaming modelHash matches reference FNV-1a digest and executeRoute handles dense and overflow IDs', async () => {
-    const refFnv1a = (input: string): string => {
-      let hash = 0x811c9dc5;
-      for (let i = 0; i < input.length; i++) {
-        hash ^= input.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193) >>> 0;
-      }
-      return hash.toString(16).padStart(8, '0');
-    };
-
+describe('Compiled application IR schema and executeRoute parity', () => {
+  it('stamps irSchemaVersion 1 without eager modelHash and executeRoute handles dense and overflow IDs', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(
@@ -1421,10 +1403,8 @@ describe('Compiled application IR modelHash and executeRoute parity', () => {
           const app = createApp({ router: fakeRouter(routes) as never });
           await app.ready();
           const compiled = app.compile();
-          const expectedHash = refFnv1a(
-            compiled.ir.routes.map((r) => `${r.method}:${r.pattern}:${String(r.caps)}`).join('|')
-          );
-          expect(compiled.ir.modelHash).toBe(expectedHash);
+          expect(compiled.ir.irSchemaVersion).toBe(1);
+          expect('modelHash' in compiled.ir).toBe(false);
 
           for (const r of compiled.ir.routes) {
             const ctx = {

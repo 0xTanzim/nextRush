@@ -9,10 +9,10 @@ import {
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/types';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';
 import type {
   BaseStreamWriter,
   BodyReaderCarrier,
@@ -311,15 +311,6 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   set [STREAM_OBSERVER_KEY](value: unknown) {
     this._resFlags |= RES_HAS_TELEMETRY;
     this._ensureCold()[15] = value;
-  }
-
-  get [TELEMETRY_CONTEXT_KEY](): unknown {
-    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[16] : undefined;
-  }
-
-  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
-    this._resFlags |= RES_HAS_TELEMETRY;
-    this._ensureCold()[16] = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {
@@ -825,6 +816,31 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     }
     const value = record[field.toLowerCase()];
     return Array.isArray(value) ? value[0] : value;
+  }
+
+  [SNAPSHOT_RESPONSE_HEADERS_KEY](): Record<string, string> {
+    const out = Object.create(null) as Record<string, string>;
+    const cold = this._cold;
+    if (cold !== undefined) {
+      const rec = cold[5];
+      if (rec !== undefined) {
+        if (typeof rec.contentType === 'string' && rec.contentType.length > 0) {
+          out['content-type'] = rec.contentType;
+        }
+        for (const [k, v] of rec.extraHeaders()) {
+          out[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
+        }
+        return out;
+      }
+      const fastHeaders = cold[13];
+      if (fastHeaders instanceof Headers) {
+        fastHeaders.forEach((v, k) => {
+          out[k.toLowerCase()] = v;
+        });
+        return out;
+      }
+    }
+    return out;
   }
 
   readBody<T = unknown>(): Promise<T> {

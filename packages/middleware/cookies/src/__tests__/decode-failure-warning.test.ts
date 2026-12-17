@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { cookies } from '../middleware';
-import { resetCookieDecodeWarning } from '../deprecation';
+import { resetCookieDecodeWarning } from '../decode-warning';
 
 function createMockContext(cookieHeader: string) {
   return {

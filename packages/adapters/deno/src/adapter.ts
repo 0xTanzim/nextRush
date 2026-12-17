@@ -32,10 +32,6 @@ export interface ServeOptions {
     key: string;
     ca?: string;
   };
-  /** @deprecated Use `tls: { cert, key }` instead. */
-  cert?: string;
-  /** @deprecated Use `tls: { cert, key }` instead. */
-  key?: string;
   shutdownTimeout?: number;
   timeout?: number;
   logger?: Logger;
@@ -55,7 +51,7 @@ export interface ServerInstance {
   finished: Promise<void>;
 }
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 export function createHandler(
   app: Application,
@@ -67,19 +63,7 @@ export function createHandler(
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => {
-      const t0 =
-        app.telemetryObserver !== undefined
-          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now()
-          : -1;
-      const ctx = createDenoContext(request, info, proxy);
-      if (t0 >= 0) {
-        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
-      }
-      return ctx;
-    },
+    makeContext: (request, info) => createDenoContext(request, info, proxy),
   });
 }
 
@@ -128,17 +112,13 @@ export async function serve(
     onListen,
     onError,
     tls,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still functional during deprecation window
-    cert,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still functional during deprecation window
-    key,
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     timeout = DEFAULT_TIMEOUT_MS,
     gracefulShutdown,
   } = options;
 
-  const effectiveCert = tls?.cert ?? cert;
-  const effectiveKey = tls?.key ?? key;
+  const effectiveCert = tls?.cert;
+  const effectiveKey = tls?.key;
 
   const host = options.host ?? '0.0.0.0';
 

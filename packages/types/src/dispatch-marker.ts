@@ -4,9 +4,6 @@ export interface DispatchMarkerCarrier {
   [DISPATCH_SETTLED_SYNC]?: boolean;
 }
 
-export const RESOLVED_PROMISE: Promise<void> = Promise.resolve();
-
 export const TRY_SKIP_UNCOMPRESSED: unique symbol = Symbol.for('nr.skipZ');
 
 export const SKIP_ON_BODYLESS: unique symbol = Symbol.for('nextrush.skipOnBodyless');
-

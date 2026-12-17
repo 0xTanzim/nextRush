@@ -12,7 +12,7 @@
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/di": "workspace:*",
-    "@nextrush/telemetry": "workspace:*",
+    "@nextrush/observe": "workspace:*",
     "@nextrush/validation": "workspace:*",
     "nextrush": "workspace:*"
   },

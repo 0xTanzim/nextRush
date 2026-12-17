@@ -38,7 +38,7 @@ export class TemplateEngine {
     const renderOptions = this.buildRenderOptions(options);
     let result = await template.renderAsync(data, renderOptions);
 
-    const layoutName = options.layout !== undefined ? options.layout : this.options.layout;
+    const layoutName = options.layout ?? this.options.layout;
     if (layoutName) {
       const layoutTemplate = await this.getTemplate(layoutName);
       const layoutData = { ...data, ...options.layoutData, body: result };
@@ -235,10 +235,17 @@ export class TemplateEngine {
 }
 
 function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
-  const root = options.root || (typeof process !== 'undefined' ? process.cwd() : '.');
-  const ext = options.ext?.startsWith('.') ? options.ext : `.${options.ext || 'html'}`;
-  const cache =
-    options.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const root =
+    options.root && options.root.length > 0
+      ? options.root
+      : typeof process !== 'undefined'
+        ? process.cwd()
+        : '.';
+  const ext = options.ext?.startsWith('.')
+    ? options.ext
+    : `.${options.ext && options.ext.length > 0 ? options.ext : 'html'}`;
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cache = options.cache ?? proc?.env.NODE_ENV === 'production';
   const layout = options.layout ?? null;
   const partialsDir = options.partialsDir ?? null;
 
@@ -291,47 +298,52 @@ export function createViewEngine(
   const cache = new Map<string, CompiledTemplate>();
   const opts = normalizeOptions(options);
 
-  return async (
+  return (
     filepath: string,
     data: TemplateData,
     callback: (err: Error | null, html?: string) => void
-  ): Promise<void> => {
-    try {
-      let template: CompiledTemplate;
+  ): void => {
+    void (async () => {
+      try {
+        let template: CompiledTemplate;
 
-      if (opts.cache && cache.has(filepath)) {
-        template = cache.get(filepath)!;
-      } else {
-        const source = await readFile(filepath, 'utf-8');
-        template = compile(source, opts.compile);
+        if (opts.cache && cache.has(filepath)) {
+          template = cache.get(filepath)!;
+        } else {
+          const source = await readFile(filepath, 'utf-8');
+          template = compile(source, opts.compile);
 
-        if (opts.cache) {
-          cache.set(filepath, template);
+          if (opts.cache) {
+            cache.set(filepath, template);
+          }
         }
+
+        const helpers: Record<string, HelperFn | ValueHelper> = {};
+        for (const [name, fn] of opts.helpers) {
+          helpers[name] = fn;
+        }
+
+        const partials: Record<string, string> = {};
+        for (const [name, source] of opts.partials) {
+          partials[name] = source;
+        }
+
+        let result = await template.renderAsync(data, { helpers, partials });
+
+        if (opts.layout) {
+          const layoutPath = resolve(dirname(filepath), `${opts.layout}${opts.ext}`);
+          const layoutSource = await readFile(layoutPath, 'utf-8');
+          const layoutTemplate = compile(layoutSource, opts.compile);
+          result = await layoutTemplate.renderAsync(
+            { ...data, body: result },
+            { helpers, partials }
+          );
+        }
+
+        callback(null, result);
+      } catch (err) {
+        callback(err as Error);
       }
-
-      const helpers: Record<string, HelperFn | ValueHelper> = {};
-      for (const [name, fn] of opts.helpers) {
-        helpers[name] = fn;
-      }
-
-      const partials: Record<string, string> = {};
-      for (const [name, source] of opts.partials) {
-        partials[name] = source;
-      }
-
-      let result = await template.renderAsync(data, { helpers, partials });
-
-      if (opts.layout) {
-        const layoutPath = resolve(dirname(filepath), `${opts.layout}${opts.ext}`);
-        const layoutSource = await readFile(layoutPath, 'utf-8');
-        const layoutTemplate = compile(layoutSource, opts.compile);
-        result = await layoutTemplate.renderAsync({ ...data, body: result }, { helpers, partials });
-      }
-
-      callback(null, result);
-    } catch (err) {
-      callback(err as Error);
-    }
+    })();
   };
 }

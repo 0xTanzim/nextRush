@@ -98,7 +98,7 @@ function fnv1a32Parts(parts: readonly string[]): string {
       hash ^= 0x7c;
       hash = Math.imul(hash, FNV_PRIME) >>> 0;
     }
-    const part = parts[p] as string;
+    const part = parts[p]!;
     for (let i = 0; i < part.length; i++) {
       hash ^= part.charCodeAt(i);
       hash = Math.imul(hash, FNV_PRIME) >>> 0;

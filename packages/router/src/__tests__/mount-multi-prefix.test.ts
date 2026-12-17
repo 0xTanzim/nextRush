@@ -104,7 +104,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       subRouter.get('/test', vi.fn());
 
       expect(() => router.mount([], subRouter)).toThrow();
-      expect(router.getRoutes().length).toBe(0);
+      expect(router.compileRoutes().length).toBe(0);
     });
   });
 
@@ -178,7 +178,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       router.mount(['/api', '/v1'], subRouter);
 
-      const routes = router.getRoutes();
+      const routes = router.compileRoutes().filter((r) => !r.autoHead);
       expect(routes.length).toBe(2);
 
       const matchApi = router.match('GET', '/api/test');
@@ -245,10 +245,10 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       router.mount(['/api', '/v1'], subRouter);
 
-      const routes = router.getRoutes();
+      const routes = router.compileRoutes().filter((r) => !r.autoHead);
       expect(routes.length).toBe(4);
 
-      const paths = routes.map((r) => `${r.method} ${r.path}`).sort();
+      const paths = routes.map((r) => `${r.method} ${r.pattern}`).sort();
       expect(paths).toEqual([
         'GET /api/a',
         'GET /v1/a',

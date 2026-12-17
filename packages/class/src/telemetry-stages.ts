@@ -1,18 +1,19 @@
+import { CLASS_OBSERVED_KEY, TELEMETRY_CARRIER_KEY, type PipelineStage, type StageStartOptions, type TelemetryObserver } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared/thenable';
+import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 import {
-  TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
-  type PipelineStage,
-  type StageStartOptions,
-  type TelemetryObserver,
-} from '@nextrush/types';
-import { LazyGuardContext } from './guard-context.js';
+  LazyGuardContext,
+} from './guard-context.js';
 import {
   DEFAULT_FORBIDDEN_BODY,
+  GuardForbiddenError,
+  collectMatchingFilters,
+  handleBuiltInOrRethrow,
   type CompiledFilter,
   type CompiledGuardEntry,
   type CompiledInterceptorEntry,
 } from './pipeline-stages.js';
-import { isPromiseLike } from './response-settler.js';
+import { combineWithPrimaryError, settlePlain } from './response-settler.js';
 import {
   METRIC_METADATA_KEY,
   NO_TRACE_METADATA_KEY,
@@ -39,6 +40,9 @@ interface ObservedClassRouteInput {
   readonly createSlots: () => unknown[];
   readonly disposeSlots: (slots: unknown[]) => void | Promise<void>;
   readonly fullCtxSlotId: number | undefined;
+  readonly shortCircuitErrors: boolean;
+  readonly needsErrorBoundary: boolean;
+  readonly runUnobserved?: (ctx: RouteContext) => unknown;
   readonly compileTimeObserver: TelemetryObserver;
 }
 
@@ -47,12 +51,12 @@ interface TelemetryCarrier {
   readonly token?: unknown;
 }
 
-const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
-
-function nowMs(): number {
-  return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
-    ? globalThis.performance.now()
-    : Date.now();
+function isTraceSampled(token: unknown): boolean {
+  const traceCtx =
+    token !== undefined
+      ? (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx
+      : undefined;
+  return traceCtx !== undefined ? (traceCtx.sampled ?? true) : true;
 }
 
 function tagClassObserved(handler: RouteHandler): RouteHandler {
@@ -65,18 +69,11 @@ function getActiveTelemetry(
   fallbackObserver: TelemetryObserver,
 ): { readonly observer: TelemetryObserver; readonly token: unknown } {
   const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
-  const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+  const carrier = rec[TELEMETRY_CARRIER_KEY];
   if (carrier?.observer !== undefined) {
     return { observer: carrier.observer, token: carrier.token };
   }
   return { observer: fallbackObserver, token: undefined };
-}
-
-function combineSuppressed(primary: unknown, disposal: unknown): unknown {
-  if (typeof SuppressedError === 'function') {
-    return new SuppressedError(disposal, primary, 'An error was suppressed during disposal');
-  }
-  return primary;
 }
 
 function runWithStage<T>(
@@ -96,7 +93,7 @@ function runWithStage<T>(
   }
   try {
     const res = fn();
-    if (isPromiseLike(res)) {
+    if (isThenable(res)) {
       return Promise.resolve(res).then(
         (val) => {
           observer.onStageEnd?.(token, stageToken);
@@ -133,6 +130,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     createSlots,
     disposeSlots,
     fullCtxSlotId,
+    shortCircuitErrors,
+    needsErrorBoundary,
+    runUnobserved,
     compileTimeObserver,
   } = input;
 
@@ -169,7 +169,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
   ) {
     return tagClassObserved((ctx: RouteContext): unknown => {
       const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
-      const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+      const carrier = rec[TELEMETRY_CARRIER_KEY];
       const hasCarrier = carrier?.observer !== undefined;
       const observer = carrier?.observer ?? compileTimeObserver;
       const token = hasCarrier ? carrier.token : undefined;
@@ -182,12 +182,11 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       const sampled =
         !noTrace &&
         (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
-        (token === undefined ||
-          (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled !== false);
+        isTraceSampled(token);
 
       if (!sampled && !hasMetric) {
         const raw = runAction(ctx, slots);
-        if (isPromiseLike(raw)) {
+        if (isThenable(raw)) {
           return Promise.resolve(raw).then((resolved) => settle(ctx, resolved));
         }
         return settle(ctx, raw);
@@ -199,7 +198,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         : undefined;
       try {
         const raw = runAction(ctx, slots);
-        if (isPromiseLike(raw)) {
+        if (isThenable(raw)) {
           return Promise.resolve(raw).then(
             (resolved) => {
               if (sampled) observer.onStageEnd?.(token, stageToken);
@@ -224,17 +223,16 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     });
   }
 
-  return tagClassObserved(async (ctx: RouteContext): Promise<unknown> => {
-    const { observer, token } = getActiveTelemetry(ctx, compileTimeObserver);
+  const runObservedPipeline = async (
+    ctx: RouteContext,
+    observer: TelemetryObserver,
+    token: unknown,
+    sampled: boolean,
+  ): Promise<unknown> => {
     const slots = needsSlotArray ? createSlots() : undefined;
     if (slots !== undefined && fullCtxSlotId !== undefined) {
       slots[fullCtxSlotId] = ctx;
     }
-    const sampled =
-      !noTrace &&
-      (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
-      (token === undefined ||
-        (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled !== false);
 
     const executePipeline = async (): Promise<unknown> => {
       if (compiledGuards.length > 0) {
@@ -252,7 +250,10 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
           }
         }
         if (!guardOk) {
-          return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+          if (shortCircuitErrors) {
+            return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+          }
+          throw new GuardForbiddenError();
         }
       }
 
@@ -314,6 +315,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
             observer.onStageEnd?.(token, beforeToken);
           }
           const inner = await dispatchInterceptors(idx + 1);
+          if (afterToken !== undefined) {
+            observer.onStageEnd?.(token, afterToken);
+          }
           afterToken = observer.onStageStart?.(token, 'class.interceptor.after', icName);
           return inner;
         };
@@ -366,7 +370,10 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
           await disposeSlots(slots);
         } catch (disposalErr: unknown) {
           if (hasPrimary) {
-            throw combineSuppressed(primary, disposalErr);
+            throw combineWithPrimaryError(primary, disposalErr);
+          }
+          if (ctx.responded && (!ctx.status || ctx.status < 400)) {
+            ctx.status = 500;
           }
           throw disposalErr;
         }
@@ -379,7 +386,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       } catch (disposalErr: unknown) {
         observer.onStageEnd?.(token, endToken, disposalErr);
         if (hasPrimary) {
-          throw combineSuppressed(primary, disposalErr);
+          throw combineWithPrimaryError(primary, disposalErr);
         }
         if (ctx.responded && (!ctx.status || ctx.status < 400)) {
           ctx.status = 500;
@@ -389,34 +396,38 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     };
 
     try {
-      const out = compiledMiddlewares.length > 0 ? await runWithMiddlewares(0) : await executePipeline();
+      const out =
+        compiledMiddlewares.length > 0
+          ? await settle(ctx, await runWithMiddlewares(0))
+          : await executePipeline();
       if (hasDisposers && slots !== undefined) {
         await runDisposal(false, undefined);
       }
       return out;
     } catch (err: unknown) {
-      if (compiledFilters.length > 0) {
+      if (needsErrorBoundary) {
         try {
-          const runFilters = async (): Promise<unknown> => {
-            for (const filter of compiledFilters) {
-              const matches =
-                filter.catchTypes.length === 0 ||
-                filter.catchTypes.some((Ctor) => err instanceof Ctor);
-              if (matches) {
-                return sampled
-                  ? await runWithStage(observer, token, 'class.filter', filter.name || controllerName, () =>
-                      filter.invoke(err, ctx, slots),
-                    )
-                  : await filter.invoke(err, ctx, slots);
-              }
+          const matched =
+            compiledFilters.length > 0 ? collectMatchingFilters(compiledFilters, err) : [];
+          let handledValue: unknown;
+          let wasHandled = false;
+          for (const filter of matched) {
+            const res = sampled
+              ? await runWithStage(observer, token, 'class.filter', filter.name || controllerName, () =>
+                  filter.invoke(err, ctx, slots),
+                )
+              : await filter.invoke(err, ctx, slots);
+            if (res !== undefined || ctx.responded) {
+              handledValue = await settlePlain(ctx, res);
+              wasHandled = true;
+              break;
             }
-            throw err;
-          };
-          const filtered = await runFilters();
+          }
+          const finalOut = wasHandled ? handledValue : await handleBuiltInOrRethrow(err, ctx);
           if (hasDisposers && slots !== undefined) {
             await runDisposal(false, undefined);
           }
-          return filtered;
+          return finalOut;
         } catch (filterErr: unknown) {
           if (hasDisposers && slots !== undefined) {
             await runDisposal(true, filterErr);
@@ -429,5 +440,20 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       }
       throw err;
     }
+  };
+
+  return tagClassObserved((ctx: RouteContext): unknown => {
+    const { observer, token } = getActiveTelemetry(ctx, compileTimeObserver);
+    const hasMetric = metricMeta !== undefined && observer.onMetricRecord !== undefined;
+    const sampled =
+      !noTrace &&
+      (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
+      isTraceSampled(token);
+
+    if (!sampled && !hasMetric && runUnobserved !== undefined) {
+      return runUnobserved(ctx);
+    }
+
+    return runObservedPipeline(ctx, observer, token, sampled);
   });
 }

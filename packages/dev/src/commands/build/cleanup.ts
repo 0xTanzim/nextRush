@@ -29,7 +29,14 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
   }
 
   const relative = path.relative(workingDir, resolvedDir);
-  if (relative === '' || relative.startsWith('..')) {
+  if (
+    relative === '' ||
+    path.isAbsolute(relative) ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    relative.startsWith('../') ||
+    relative.startsWith('..\\')
+  ) {
     throw new DevError(
       'DEV_CLEANUP_UNSAFE_PATH',
       `Refusing to clean outside cwd: ${resolvedDir}\n` +

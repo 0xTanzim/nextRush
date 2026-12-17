@@ -273,7 +273,7 @@ defineConformanceSuite(realDenoDriver);
 Deno.test('proof levels', () => {
   console.log(scenarioReport());
   const records = scenarioRecords();
-  expect(records.length).toBe(89);
+  expect(records.length).toBe(91);
   expect(records.every((r) => r.satisfied)).toBe(true);
   expect(records.every((r) => r.transport === 'socket')).toBe(true);
 });

@@ -1,7 +1,8 @@
+import { formatBytes } from '@nextrush/shared/text';
 import type { FormDataErrorCode } from './types.js';
 
-const V8Error = Error as ErrorConstructor & {
-  captureStackTrace?: (targetObject: object, constructorOpt?: Function) => void;
+const V8Error = Error as {
+  captureStackTrace?: (targetObject: object, constructorOpt?: object) => void;
 };
 
 /**
@@ -22,7 +23,7 @@ export class FormDataError extends Error {
     this.code = code;
     this.expose = status < 500;
 
-    if (V8Error.captureStackTrace) {
+    if (typeof V8Error.captureStackTrace === 'function') {
       V8Error.captureStackTrace(this, FormDataError);
     }
   }
@@ -53,7 +54,7 @@ export const Errors = {
 
   filesLimitExceeded(limit: number): FormDataError {
     return new FormDataError(
-      `Maximum number of files (${limit}) exceeded`,
+      `Maximum number of files (${String(limit)}) exceeded`,
       413,
       'FILES_LIMIT_EXCEEDED'
     );
@@ -61,7 +62,7 @@ export const Errors = {
 
   fieldsLimitExceeded(limit: number): FormDataError {
     return new FormDataError(
-      `Maximum number of fields (${limit}) exceeded`,
+      `Maximum number of fields (${String(limit)}) exceeded`,
       413,
       'FIELDS_LIMIT_EXCEEDED'
     );
@@ -69,7 +70,7 @@ export const Errors = {
 
   partsLimitExceeded(limit: number): FormDataError {
     return new FormDataError(
-      `Maximum number of parts (${limit}) exceeded`,
+      `Maximum number of parts (${String(limit)}) exceeded`,
       413,
       'PARTS_LIMIT_EXCEEDED'
     );
@@ -124,19 +125,16 @@ export const Errors = {
   },
 } as const;
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  const base = 1024;
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(base)), units.length - 1);
-  const value = bytes / Math.pow(base, exponent);
-  const unit = units[exponent] ?? 'B';
-  return `${value.toFixed(exponent === 0 ? 0 : 2)} ${unit}`;
-}
+
 
 /** Truncate and strip control characters from user-supplied strings for safe error messages */
 function safeDisplay(input: string, maxLen = 80): string {
-  const cleaned = input.replace(/[\x00-\x1f]/g, '');
+  let cleaned = '';
+  for (let i = 0; i < input.length; i++) {
+    if (input.charCodeAt(i) >= 0x20) {
+      cleaned += input.charAt(i);
+    }
+  }
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, maxLen)}...`;
 }

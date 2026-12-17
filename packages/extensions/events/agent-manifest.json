@@ -8,11 +8,10 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/errors": "workspace:^"
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
+  "peerDependencies": {},
   "engines": {
     "node": ">=24.0.0"
   },

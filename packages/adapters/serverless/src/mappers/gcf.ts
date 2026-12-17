@@ -39,7 +39,9 @@ function toRequest(event: GcfEvent): Request {
     }
     qs = params.toString();
   }
-  const url = `http://localhost${event.path ?? '/'}${qs === '' ? '' : `?${qs}`}`;
+  const basePath = event.path ?? '/';
+  const separator = basePath.includes('?') ? '&' : '?';
+  const url = `http://localhost${basePath}${qs === '' ? '' : `${separator}${qs}`}`;
 
   const headers = new Headers();
   const rawHeaders = event.headers;

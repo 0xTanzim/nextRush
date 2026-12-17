@@ -1,13 +1,11 @@
 import {
-  HTTP_METHODS,
   ROUTE_METADATA,
   type HttpMethod,
   type MetadataContribution,
   type Middleware,
   type ParamDescriptorIR,
-  type RouteDefinition,
   type RouteEntry,
-  type RouteMetadata,
+  type SourceOrigin,
 } from '@nextrush/types';
 import { RouterError } from './errors';
 import { constraintKey, parseParamSegment } from './param-constraints';
@@ -37,19 +35,11 @@ export interface RegistrationState {
   readonly staticRoutes: StaticRouteMap;
   readonly staticGet?: Map<string, HandlerEntry>;
   readonly staticPost?: Map<string, HandlerEntry>;
-  readonly routeDefinitions: RouteDefinition[];
   readonly routeIds?: RouteIdTable;
   maxDepth: number;
   version: number;
   dodTable?: unknown;
   hasUnsafeStaticKey?: boolean;
-  onRouteRegistered?: (
-    method: HttpMethod,
-    path: string,
-    middleware: readonly Middleware[],
-    metadata?: RouteMetadata,
-    mountPrefix?: string
-  ) => void;
 }
 
 export function normalizeRegistrationPath(path: string, prefix: string, strict: boolean): string {
@@ -114,15 +104,21 @@ function collectUriAliases(
 
 const EMPTY_MIDDLEWARE: Middleware[] = [];
 
+export interface RouteExtraMeta {
+  readonly origin?: SourceOrigin;
+  readonly groupPrefix?: string;
+  readonly isAnyMethod?: boolean;
+}
+
 export function addRoute(
   method: HttpMethod,
   normalized: string,
   entries: RouteEntry[],
   middleware: Middleware[],
   state: RegistrationState,
-  recordIntrospection = true,
   mountPrefix?: string,
-  mountOrdinal?: number
+  mountOrdinal?: number,
+  extra?: RouteExtraMeta
 ): boolean {
   let node = state.root;
   if (node.depthMask === -1) node.depthMask = 0;
@@ -132,6 +128,7 @@ export function addRoute(
   let isWildcard = false;
   let seenParams: Set<string> | undefined;
   let paramDescriptors: ParamDescriptorIR[] | undefined;
+  const ranks: number[] = [];
 
   const normLen = normalized.length;
   let pos = 0;
@@ -170,6 +167,7 @@ export function addRoute(
       (paramDescriptors ??= []).push(desc);
 
       if (parsed.constraint !== undefined) {
+        ranks.push(1);
         const cKey = constraintKey(parsed.constraint);
         const list = (node.constrainedParamChildren ??= []);
         let existing: TrieNode | undefined;
@@ -206,6 +204,7 @@ export function addRoute(
           node = existing;
         }
       } else {
+        ranks.push(2);
         if (!node.paramChild) {
           node.paramChild = createNode(part, NodeType.PARAM, 0);
           node.paramChild.paramName = paramName;
@@ -225,10 +224,12 @@ export function addRoute(
     } else if (part === '*') {
       hasParams = true;
       isWildcard = true;
+      ranks.push(3);
       node.wildcardChild ??= createNode('*', NodeType.WILDCARD, 0);
       ancestors.push((node = node.wildcardChild));
       break;
     } else {
+      ranks.push(0);
       const key = state.caseSensitive ? part : part.toLowerCase();
       let child = node.children.get(key);
       if (!child) {
@@ -344,10 +345,18 @@ export function addRoute(
     metadata: mergedMetadata,
     routeId,
     routePattern: normalized,
+    precedence: {
+      ranks,
+      routeId,
+      wildcard: isWildcard,
+    },
     mountPrefix,
     mountOrdinal,
     ...(paramDescriptors !== undefined ? { params: paramDescriptors } : {}),
     ...(isWildcard ? { isWildcard: true } : {}),
+    ...(extra?.origin !== undefined ? { origin: extra.origin } : {}),
+    ...(extra?.groupPrefix !== undefined ? { groupPrefix: extra.groupPrefix } : {}),
+    ...(extra?.isAnyMethod ? { isAnyMethod: true } : {}),
   };
 
   node.handlers.set(method, handlerEntry);
@@ -364,12 +373,18 @@ export function addRoute(
 
   let derivedHead: HandlerEntry | undefined;
   if (method === 'GET' && !node.handlers.has('HEAD')) {
+    const derivedRouteId = allocRouteId(state.routeIds, 'HEAD', normalized);
     derivedHead = {
       ...handlerEntry,
       autoHead: true,
       autoHeadSource: handlerEntry,
       metadata: undefined,
-      routeId: allocRouteId(state.routeIds, 'HEAD', normalized),
+      routeId: derivedRouteId,
+      precedence: {
+        ranks,
+        routeId: derivedRouteId,
+        wildcard: isWildcard,
+      },
     };
     node.handlers.set('HEAD', derivedHead);
   }
@@ -379,16 +394,6 @@ export function addRoute(
     collectUriAliases(staticKey, state.caseSensitive, (alias) => {
       setStaticWithOptionalHead(state, method, alias, handlerEntry, derivedHead);
     });
-  }
-
-  if (recordIntrospection) {
-    state.routeDefinitions.push({
-      key: `${method} ${normalized}`,
-      method,
-      path: normalized,
-      metadata: mergedMetadata,
-    });
-    state.onRouteRegistered?.(method, normalized, combinedMiddleware, mergedMetadata, mountPrefix);
   }
 
   return hasParams;
@@ -413,16 +418,4 @@ export function registerRedirect(
     addRoute('DELETE', from, [redirectHandler]);
     addRoute('QUERY', from, [redirectHandler]);
   }
-}
-
-export function pushAnyMethodDefinition(
-  routeDefinitions: RouteDefinition[],
-  normalized: string
-): void {
-  routeDefinitions.push({
-    key: `${HTTP_METHODS[0]} ${normalized}`,
-    method: HTTP_METHODS[0],
-    path: normalized,
-    isAnyMethod: true,
-  });
 }

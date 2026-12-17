@@ -792,14 +792,14 @@ The request handler returned by `createHandler()` in `@nextrush/adapter-bun` SHA
 - **THEN** client IP address resolution uses the native server object properties
 
 ### Requirement: Runtime environment detection re-exports on Web adapters
-`@nextrush/adapter-bun` SHALL export `isBun` and `isBunRuntime`, and `@nextrush/adapter-deno` SHALL export `isDeno` and `isDenoRuntime`, enabling consumer code and test runners to inspect the active execution environment prior to binding sockets.
+`@nextrush/adapter-bun` SHALL export `isBun`, and `@nextrush/adapter-deno` SHALL export `isDeno`, enabling consumer code and test runners to inspect the active execution environment prior to binding sockets.
 
 #### Scenario: Consumer checks Bun environment before starting server
-- **WHEN** a consumer calls `isBun()` or `isBunRuntime()` from `@nextrush/adapter-bun`
+- **WHEN** a consumer calls `isBun()` from `@nextrush/adapter-bun`
 - **THEN** it returns `true` when running on Bun and `false` otherwise
 
 #### Scenario: Consumer checks Deno environment before starting server
-- **WHEN** a consumer calls `isDeno()` or `isDenoRuntime()` from `@nextrush/adapter-deno`
+- **WHEN** a consumer calls `isDeno()` from `@nextrush/adapter-deno`
 - **THEN** it returns `true` when running on Deno and `false` otherwise
 
 ### Requirement: Universal Web Standards Fetch (`app.fetch`)

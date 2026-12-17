@@ -3,7 +3,7 @@
   "fences": [
     {
       "id": "pipeline-compose",
-      "file": "packages/types/src/executor/middleware.ts",
+      "file": "packages/shared/src/executor/middleware.ts",
       "symbols": ["composePipeline"],
       "invariant": "Unrolled len 0/1/2/3/N runners; no trace or ledger branches on the production path."
     },

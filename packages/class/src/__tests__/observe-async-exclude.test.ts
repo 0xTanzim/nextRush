@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { SpanExportRecord } from '../../../telemetry/src/index';
-import { ObserveModule } from '../../../telemetry/src/index';
-import { createApp } from '../../../core/src/index';
-import { createRouter } from '../../../router/src/index';
+import { ObserveModule, type SpanExportRecord } from '../../../observe/src/index.js';
+import { createApp } from '../../../core/src/index.js';
+import { createRouter } from '../../../router/src/index.js';
 import { Service } from '@nextrush/di';
-import { Controller, Get, Module, registerModuleAsync } from '../index';
+import { ClassError, Controller, Get, Module, registerModule, registerModuleAsync } from '../index';
 
 @Service()
 class ExcludedService {
@@ -86,5 +85,27 @@ describe('RFC-056 v3.1 Class ObserveModule.forRootAsync({ inject }) & traceServi
 
     expect(spans.some((s) => s.name === 'IncludedService.pong')).toBe(true);
     expect(spans.some((s) => s.name === 'ExcludedService.ping')).toBe(false);
+  });
+
+  it('rejects ObserveModule.forRootAsync({ inject }) under sync registerModule with an actionable fix', () => {
+    @Module({
+      imports: [
+        ObserveModule.forRootAsync({
+          inject: [Symbol('CFG')],
+          useFactory: () => ({ service: 'sync-misuse', endpoints: false, sample: 1 }),
+        }) as never,
+      ],
+    })
+    class BadAppModule {}
+
+    const app = createApp({ router: createRouter() });
+    expect(() => registerModule(app, BadAppModule)).toThrow(ClassError);
+    try {
+      registerModule(app, BadAppModule);
+    } catch (err) {
+      expect(err).toBeInstanceOf(ClassError);
+      expect((err as ClassError).code).toBe('CLASS_OBSERVE_ASYNC_REQUIRES_ASYNC_REGISTER');
+      expect((err as ClassError).fix).toMatch(/registerModuleAsync/);
+    }
   });
 });

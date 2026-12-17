@@ -6,7 +6,6 @@ import {
   type Context,
   type HttpMethod,
   type Middleware,
-  type RouteDefinition,
   type RouteEntry,
   type RouteHandler,
   type RouteMatch,
@@ -15,7 +14,7 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { classifyStageKind } from '@nextrush/types/executor';
+import { classifyStageKind } from '@nextrush/shared/executor';
 
 function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
   return {
@@ -132,9 +131,6 @@ function createStubRouter(): Router & {
     routes(): Middleware {
       return async () => {};
     },
-    getRoutes(): readonly RouteDefinition[] {
-      return [];
-    },
     match(): RouteMatch | null {
       return null;
     },
@@ -165,13 +161,18 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
       ctx.json({ created: ctx.body });
     };
 
+    const bodySchema = createBodySchema();
+    const querySchema = createStringSchema(1);
+    const responseSchema = createStringSchema(1);
+
     app.post(
       '/users',
       {
         summary: 'Create user',
         statusCode: 201,
-        body: createBodySchema(),
-        query: createStringSchema(1),
+        body: bodySchema,
+        query: querySchema,
+        response: { 201: responseSchema },
       },
       handler
     );
@@ -185,6 +186,13 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
     const metaMarker = entry.entries[0] as unknown as Record<symbol, Record<string, unknown>>;
     expect(metaMarker[ROUTE_METADATA]?.['summary']).toBe('Create user');
     expect(metaMarker[ROUTE_METADATA]?.['statusCode']).toBe(201);
+    expect(metaMarker[ROUTE_METADATA]?.['request']).toEqual({
+      body: bodySchema,
+      query: querySchema,
+    });
+    expect(metaMarker[ROUTE_METADATA]?.['responses']).toEqual({ 201: responseSchema });
+    expect(metaMarker[ROUTE_METADATA]?.['bodySchema']).toBeUndefined();
+    expect(metaMarker[ROUTE_METADATA]?.['responseSchemas']).toBeUndefined();
 
     const validateStage = entry.entries[1] as Middleware;
     expect(classifyStageKind(validateStage)).toBe(StageKind.VALIDATE);

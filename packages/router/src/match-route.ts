@@ -1,19 +1,15 @@
-import {
-  StageKind,
-  isBodylessMethod,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteMatch,
-  type StageIR,
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteMatch,
 } from '@nextrush/types';
-import { compileStageExecutor, toStageIR } from '@nextrush/types/executor';
-import { EMPTY_PARAMS } from './constants';
+import { createParam1, EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';
 import { hasDotSegment } from './canonicalize';
-import { collapseAndStrip, isProvablyLowerAscii, matchNodeIndexed, mayHaveDotSegment } from './matching';
+import { collapseAndStrip, decodeParam, isProvablyLowerAscii, mayHaveDotSegment } from './matching';
 import {
   buildDodTable,
   buildParams,
@@ -24,13 +20,62 @@ import {
   type DodRoute,
   type DodRouteTable,
 } from './dod-table';
-import type { WalkPool } from './walk-pool';
+import { matchNodeIndexedPooled, type WalkPool } from './walk-pool';
 import {
   methodToId,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
+
+function toRouteMatch(
+  entry: HandlerEntry,
+  params: Record<string, string>,
+  routerMiddleware: Middleware[]
+): RouteMatch {
+  return {
+    handler: entry.handler,
+    params,
+    middleware: routerMiddleware,
+    routeId: entry.routeId,
+    routePattern: entry.routePattern,
+  };
+}
+
+function resolveFromPoolInto(
+  root: TrieNode,
+  walkPath: string,
+  method: HttpMethod,
+  decode: boolean,
+  foldSegments: boolean,
+  walkPool: WalkPool | undefined,
+  ctx: Context,
+  segCount = -1,
+  strict = false
+): HandlerEntry | null {
+  const bindNames = walkPool ? walkPool.bindNames : [];
+  const bindValues = walkPool ? walkPool.bindValues : [];
+  if (walkPool) {
+    bindNames.length = 0;
+    bindValues.length = 0;
+  }
+  const entry = matchNodeIndexedPooled(
+    root,
+    walkPath,
+    1,
+    bindNames,
+    bindValues,
+    method,
+    decode,
+    foldSegments,
+    walkPool,
+    segCount,
+    strict
+  );
+  if (entry === null) return null;
+  ctx.params = buildParams(bindNames, undefined, bindValues);
+  return entry;
+}
 
 function resolveFromPool(
   root: TrieNode,
@@ -48,7 +93,7 @@ function resolveFromPool(
     bindNames.length = 0;
     bindValues.length = 0;
   }
-  const entry = matchNodeIndexed(
+  const entry = matchNodeIndexedPooled(
     root,
     walkPath,
     1,
@@ -75,8 +120,7 @@ export function matchRoute(
   decode: boolean,
   routerMiddleware: Middleware[],
   canonical?: CanonicalPaths,
-  walkPool?: WalkPool,
-  stateForExecutor?: MatchState
+  walkPool?: WalkPool
 ): RouteMatch | null {
   let lookupPath: string;
   let walkPath: string;
@@ -110,17 +154,7 @@ export function matchRoute(
         : lookupPath;
     const staticEntry = methodMap.get(staticKey);
     if (staticEntry) {
-      return {
-        handler: staticEntry.handler,
-        params: EMPTY_PARAMS,
-        middleware: routerMiddleware,
-        executor:
-          stateForExecutor !== undefined
-            ? getOrCompileMatchExecutor(stateForExecutor, staticEntry, method)
-            : undefined,
-        routeId: staticEntry.routeId,
-        routePattern: staticEntry.routePattern,
-      };
+      return toRouteMatch(staticEntry, EMPTY_PARAMS, routerMiddleware);
     }
   }
 
@@ -129,17 +163,7 @@ export function matchRoute(
   const resolved = resolveFromPool(root, walkPath, method, decode, foldSegments, walkPool, -1, strict);
   if (!resolved) return null;
 
-  return {
-    handler: resolved.entry.handler,
-    params: resolved.params,
-    middleware: routerMiddleware,
-    executor:
-      stateForExecutor !== undefined
-        ? getOrCompileMatchExecutor(stateForExecutor, resolved.entry, method)
-        : undefined,
-    routeId: resolved.entry.routeId,
-    routePattern: resolved.entry.routePattern,
-  };
+  return toRouteMatch(resolved.entry, resolved.params, routerMiddleware);
 }
 
 function probeDodBucket(
@@ -209,9 +233,23 @@ export function probeDodDispatch(
   flags: number,
   ctx: Context
 ): HandlerEntry | undefined {
-  if (segCount < 0) return DOD_FALLBACK;
   const dod = (state.dodTable ??= buildDodTable(state.root));
   const mId = methodToId(method);
+  const decodeVals = state.decode && (flags & 2) !== 0;
+  const prefixWildcardMap = mId >= 0 ? dod[4]?.[mId] : undefined;
+  if (prefixWildcardMap !== undefined && lookupPath.length > 1 && lookupPath.length === valuePath.length) {
+    const slash = lookupPath.indexOf('/', 1);
+    if (slash !== -1 && slash + 1 < lookupPath.length) {
+      const firstSeg = lookupPath.slice(1, slash);
+      const wcEntry = prefixWildcardMap.get(firstSeg);
+      if (wcEntry !== undefined) {
+        const rest = valuePath.slice(slash + 1);
+        ctx.params = createParam1('*', decodeVals ? decodeParam(rest, true) : rest);
+        return wcEntry;
+      }
+    }
+  }
+  if (segCount < 0) return DOD_FALLBACK;
   const bucket = mId >= 0 ? dod[3][mId]?.[segCount] : undefined;
   if (bucket === undefined) return dod[0] ? DOD_FALLBACK : undefined;
   const hit = probeDodBucket(
@@ -220,7 +258,7 @@ export function probeDodDispatch(
     segCount,
     lookupPath,
     valuePath,
-    state.decode && (flags & 2) !== 0,
+    decodeVals,
     ctx
   );
   if (
@@ -258,19 +296,17 @@ export function matchDynamicEntry(
   const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
   if (hit === undefined) return null;
   if (hit !== DOD_FALLBACK) return hit;
-  const resolved = resolveFromPool(
+  return resolveFromPoolInto(
     state.root,
     valuePath,
     method,
     state.decode && (flags & 2) !== 0,
     (flags & 1) !== 0,
     state.walkPool,
+    ctx,
     segCount,
     state.strict
   );
-  if (!resolved) return null;
-  ctx.params = resolved.params;
-  return resolved.entry;
 }
 
 export interface RouterCompiledSlot {
@@ -283,29 +319,6 @@ export interface CompiledRoutesCache {
   readonly matcher: CompiledMatcher;
   readonly slotsById: readonly (RouterCompiledSlot | undefined)[];
   readonly overflowByKey?: ReadonlyMap<string, RouterCompiledSlot>;
-}
-
-function getOrCompileMatchExecutor(
-  state: MatchState,
-  entry: HandlerEntry,
-  method: HttpMethod
-): (ctx: Context) => Promise<void> {
-  const cacheEntry = entry.autoHeadSource ?? entry;
-  const cache = (state.matchExecutorCache ??= new WeakMap());
-  const hit = cache.get(cacheEntry);
-  if (hit !== undefined && hit.version === state.version) return hit.exec;
-  const stages: StageIR[] = [];
-  let stageIdx = 0;
-  for (const fn of state.routerMiddleware) stages.push(toStageIR(fn, stageIdx++));
-  for (const fn of entry.middleware) stages.push(toStageIR(fn, stageIdx++));
-  stages.push({ kind: StageKind.HANDLER, name: entry.handler.name || 'handler', fn: entry.handler });
-  const exec = compileStageExecutor(stages, {
-    warnDoubleResponse: false,
-    isBodyless: isBodylessMethod(method),
-    mountPrefix: entry.mountPrefix,
-  });
-  cache.set(cacheEntry, { version: state.version, exec });
-  return exec;
 }
 
 export function resolveMatch(
@@ -326,8 +339,7 @@ export function resolveMatch(
     state.decode,
     state.routerMiddleware,
     canonical,
-    state.walkPool,
-    state
+    state.walkPool
   );
 }
 
@@ -346,5 +358,4 @@ export interface MatchState {
   hasUnsafeStaticKey?: boolean;
   version: number;
   compiledRoutesCache?: CompiledRoutesCache;
-  matchExecutorCache?: WeakMap<HandlerEntry, { readonly version: number; readonly exec: (ctx: Context) => Promise<void> }>;
 }

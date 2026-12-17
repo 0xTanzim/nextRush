@@ -1,4 +1,5 @@
 import { ForbiddenError } from '@nextrush/errors';
+import { isThenable } from '@nextrush/shared/thenable';
 import type {
   CompiledContainer,
   CompiledRoutePlan,
@@ -9,7 +10,6 @@ import { getCatchErrors } from './decorators.js';
 import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
 import type { PipelineFn } from './param-invoker.js';
 import {
-  isPromiseLike,
   settlePlain,
   type ErrorHandlerFn,
 } from './response-settler.js';
@@ -231,7 +231,7 @@ function finishGuardOutcome(
     if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
     throw new GuardForbiddenError();
   }
-  if (isPromiseLike(allowed)) {
+  if (isThenable(allowed)) {
     return continueGuardAsync1(
       allowed as PromiseLike<boolean>,
       ctx,
@@ -330,7 +330,7 @@ export function composeValidators(
           const res = v0(ctx);
           if (res !== undefined) {
             if (res === VALIDATION_ABORTED) return undefined;
-            if (isPromiseLike(res)) return continueValidatorAsync1(res, ctx, slots, nextStage);
+            if (isThenable(res)) return continueValidatorAsync1(res, ctx, slots, nextStage);
           }
           return nextStage(ctx, slots);
         }
@@ -338,7 +338,7 @@ export function composeValidators(
           const res = v0(ctx);
           if (res !== undefined) {
             if (res === VALIDATION_ABORTED) return undefined;
-            if (isPromiseLike(res)) return continueValidatorAsync1(res, ctx, undefined, nextStage);
+            if (isThenable(res)) return continueValidatorAsync1(res, ctx, undefined, nextStage);
           }
           return nextStage(ctx);
         };
@@ -362,7 +362,7 @@ export function composeValidators(
       const res = compiledValidators[i]!(ctx);
       if (res !== undefined) {
         if (res === VALIDATION_ABORTED) return undefined;
-        if (isPromiseLike(res)) return continueValidatorsAsync(i, res, ctx, slots);
+        if (isThenable(res)) return continueValidatorsAsync(i, res, ctx, slots);
       }
     }
     return nextStage(ctx, slots);
@@ -444,7 +444,7 @@ export function composeGuards(
         if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         throw new GuardForbiddenError();
       }
-      if (isPromiseLike(allowed)) {
+      if (isThenable(allowed)) {
         return continueGuardsAsync(i, allowed as PromiseLike<boolean>, guardCtx, ctx, slots);
       }
       if (!allowed) {
@@ -480,7 +480,7 @@ export function composeMiddlewares(
   return current;
 }
 
-function collectMatchingFilters(
+export function collectMatchingFilters(
   filters: readonly CompiledFilter[],
   error: unknown,
 ): CompiledFilter[] {
@@ -502,7 +502,7 @@ function collectMatchingFilters(
   return matched;
 }
 
-function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
+export function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
   if (error instanceof GuardForbiddenError) {
     return error.message === 'Forbidden'
       ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)
@@ -536,7 +536,7 @@ async function runFiltersAsync(
   }
   for (let i = startIndex + 1; i < matched.length; i++) {
     const res = matched[i]!.invoke(error, ctx, slots);
-    const val = isPromiseLike(res) ? await res : res;
+    const val = isThenable(res) ? await res : res;
     if (val !== undefined || (ctx as { responded: boolean }).responded) {
       return settlePlain(ctx, val);
     }
@@ -551,7 +551,7 @@ export function buildErrorHandler(compiledFilters: readonly CompiledFilter[]): E
       const matched = collectMatchingFilters(compiledFilters, error);
       for (let i = 0; i < matched.length; i++) {
         const filtered = matched[i]!.invoke(error, ctx, slots);
-        if (isPromiseLike(filtered)) {
+        if (isThenable(filtered)) {
           return runFiltersAsync(matched, i, filtered, error, ctx, slots);
         }
         if (filtered !== undefined || ctx.responded) {

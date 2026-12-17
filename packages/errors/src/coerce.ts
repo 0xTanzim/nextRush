@@ -1,4 +1,4 @@
-import { describeThrown, toError } from '@nextrush/types';
+import { describeThrown, toError } from '@nextrush/shared/error';
 
 export { describeThrown, toError };
 
@@ -82,8 +82,8 @@ function pushChainNode(
   try {
     if ('errors' in rec && Array.isArray(rec.errors)) {
       const list = rec.errors as unknown[];
-      for (let i = 0; i < list.length; i++) {
-        pushChainNode(list[i], 'aggregate', depth + 1, maxDepth, seen, out);
+      for (const item of list) {
+        pushChainNode(item, 'aggregate', depth + 1, maxDepth, seen, out);
       }
     }
   } catch {

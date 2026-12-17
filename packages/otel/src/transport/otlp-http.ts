@@ -72,86 +72,13 @@ function resolveSignalUrl(options: OtlpHttpTransportOptions, signal: TelemetrySi
   return `${base}/v1/${signal}`;
 }
 
-function parseIpv4(host: string): number | null {
-  const parts = host.split('.');
-  if (parts.length !== 4) return null;
-  let value = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (n < 0 || n > 255) return null;
-    value = (value << 8) | n;
-  }
-  return value >>> 0;
-}
-
-function isLoopbackIpv4(ip: number): boolean {
-  return (ip >>> 24) === 127;
-}
-
-function isBlockedPrivateIpv4(ip: number): boolean {
-  const first = ip >>> 24;
-  const second = (ip >>> 16) & 0xff;
-  if (first === 0) return true;
-  if (first === 10) return true;
-  if (first === 100 && second >= 64 && second <= 127) return true;
-  if (first === 169 && second === 254) return true;
-  if (first === 172 && second >= 16 && second <= 31) return true;
-  if (first === 192 && second === 168) return true;
-  return false;
-}
+import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
 
 function isBlockedHost(hostname: string, allowPrivateTargets: boolean): boolean {
-  const normalized = hostname.toLowerCase();
-  const bare = normalized.startsWith('[') && normalized.endsWith(']')
-    ? normalized.slice(1, -1)
-    : normalized;
-
-  if (bare === 'localhost' || bare === '::1') {
-    return false;
-  }
-
-  const ipv4 = parseIpv4(bare);
-  if (ipv4 !== null) {
-    if (isLoopbackIpv4(ipv4)) return false;
-    return !allowPrivateTargets && isBlockedPrivateIpv4(ipv4);
-  }
-
   if (allowPrivateTargets) {
     return false;
   }
-
-  if (bare === 'metadata.google.internal' || bare === 'metadata.goog') {
-    return true;
-  }
-
-  if (bare.includes(':')) {
-    if (bare === '::' || bare === '0:0:0:0:0:0:0:0') return true;
-    if (bare.startsWith('fe80:') || bare.startsWith('fe9') || bare.startsWith('fea') || bare.startsWith('feb')) {
-      return true;
-    }
-    if (bare.startsWith('fc') || bare.startsWith('fd')) {
-      return true;
-    }
-    if (bare.startsWith('::ffff:')) {
-      const mapped = bare.slice(7);
-      const mappedIpv4 = parseIpv4(mapped);
-      if (mappedIpv4 !== null) {
-        return !isLoopbackIpv4(mappedIpv4) && isBlockedPrivateIpv4(mappedIpv4);
-      }
-      const hexParts = mapped.split(':');
-      if (hexParts.length === 2) {
-        const hi = Number.parseInt(hexParts[0] ?? '', 16);
-        const lo = Number.parseInt(hexParts[1] ?? '', 16);
-        if (Number.isFinite(hi) && Number.isFinite(lo)) {
-          const combined = ((hi << 16) | lo) >>> 0;
-          return !isLoopbackIpv4(combined) && isBlockedPrivateIpv4(combined);
-        }
-      }
-    }
-  }
-
-  return false;
+  return isPrivateOrMetadataHost(hostname, { allowLoopback: true });
 }
 
 function validateOtlpTargetUrl(rawUrl: string, allowPrivateTargets: boolean): URL {

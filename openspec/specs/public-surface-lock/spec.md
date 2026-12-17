@@ -115,34 +115,34 @@ Package surface-lock tests for `@nextrush/types`, `@nextrush/router`, `@nextrush
 - **THEN** the locked runtime and type export lists match the updated public API exactly
 
 ### Requirement: Public surface locks for observability packages and additive exports
-`@nextrush/telemetry`, `@nextrush/otel`, and `@nextrush/profiler` SHALL each ship a `public-surface.test.ts` locking runtime `Object.keys()` and compile-time type tuples, `@nextrush/types` and `@nextrush/class` / `nextrush/class` surface locks SHALL include their additive telemetry exports (`RuntimeCapabilities` flags, `TelemetryObserver`, `Span`, `Metric`), and the removed `@nextrush/timer` surface lock SHALL be deleted.
+`@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`, and `@nextrush/observe` SHALL each ship a `public-surface.test.ts` locking runtime `Object.keys()` and compile-time type tuples, `@nextrush/types` and `@nextrush/class` / `nextrush/class` surface locks SHALL include their additive telemetry exports (`RuntimeCapabilities` flags, `TelemetryObserver`, `Span`, `Metric`), and the removed `@nextrush/timer` surface lock SHALL be deleted.
 
 #### Scenario: Surface lock tests enforce exact exported symbols
-- **GIVEN** the built exports of `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`, `@nextrush/types`, `@nextrush/class`, and `nextrush/class`
+- **GIVEN** the built exports of `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`, `@nextrush/observe`, `@nextrush/types`, `@nextrush/class`, and `nextrush/class`
 - **WHEN** `public-surface.test.ts` runs across those packages
 - **THEN** every runtime export and public type tuple SHALL match the locked surface exactly
 
-### Requirement: Surface locks cover AX protocol symbols, contracts, and ./ax subpaths
-`@nextrush/types` `public-surface.test.ts` SHALL lock its AX runtime protocol symbols (`NEXTRUSH_ERROR_BRAND`, `MIDDLEWARE_META`, `INSPECT_PROVIDER`, `DOCTOR_PROVIDER`, `AX_CAPTURE`) and compile-time AX contract types, and every package adding a `./ax` subpath (`@nextrush/router`, `@nextrush/di`, `@nextrush/core`, `nextrush`) SHALL lock that subpath's runtime and type exports alongside its root `.` barrel.
+### Requirement: Surface locks cover AX protocol symbols, contracts, and AX entrypoints
+`@nextrush/types` `public-surface.test.ts` SHALL lock its AX runtime protocol symbols (`NEXTRUSH_ERROR_BRAND`, `MIDDLEWARE_META`, `INSPECT_PROVIDER`, `DOCTOR_PROVIDER`, `AX_CAPTURE`) and compile-time AX contract types; package-local `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`) and the standalone `@nextrush/ax` / `nextrush/ax` entrypoints SHALL lock their runtime and type exports alongside root `.` barrels.
 
 #### Scenario: Unintended AX export drift fails surface-lock suites
-- **GIVEN** the public barrels and `./ax` subpaths of `@nextrush/types`, `@nextrush/router`, `@nextrush/di`, `@nextrush/core`, and `nextrush`
+- **GIVEN** the public barrels and AX entrypoints of `@nextrush/types`, `@nextrush/router`, `@nextrush/di`, `@nextrush/ax`, and `nextrush`
 - **WHEN** `public-surface.test.ts` runs across those packages
 - **THEN** runtime `Object.keys()` and compile-time type tuples SHALL match the locked surface lists exactly
 
-### Requirement: `@nextrush/types/executor` subpath export and `@nextrush/core` re-export continuity are locked and bundle-isolated
+### Requirement: `@nextrush/shared/executor` subpath export and `@nextrush/core` re-export continuity are locked and bundle-isolated
 
-`@nextrush/types` SHALL expose a dedicated `"./executor"` subpath export whose runtime and type surfaces are locked alongside its root `.` barrel, `@nextrush/core` MUST continue exporting all existing middleware and stage-executor symbols verbatim without breaking changes, and packaging MUST prevent executor code from bleeding into `di-leaf` or duplicating shared root helpers across multi-entry builds.
+`@nextrush/shared` SHALL expose a dedicated `"./executor"` subpath export whose runtime and type surfaces are locked alongside its root `.` barrel, `@nextrush/core` MUST continue exporting all existing middleware and stage-executor symbols verbatim without breaking changes, and packaging MUST prevent executor code from bleeding into `di-leaf` or duplicating shared root helpers across multi-entry builds.
 
 #### Scenario: Surface-lock tests and package export validators enforce exact root and `./executor` exports alongside `@nextrush/core` continuity
-- **GIVEN** the built ESM bundles, TypeScript declarations, and `package.json` `exports` maps of `@nextrush/types` and `@nextrush/core`
+- **GIVEN** the built ESM bundles, TypeScript declarations, and `package.json` `exports` maps of `@nextrush/shared` and `@nextrush/core`
 - **WHEN** public-surface lock tests and package-export validators (`publint` and `attw`) execute
-- **THEN** `@nextrush/types` locks both its root `.` primitives (`isThenable`, shared protocol symbols, and canonical helpers) and its `"./executor"` subpath (`compose`, `composePipeline`, `flattenMiddleware`, `isMiddleware`, `compileStageExecutor`, `compileSlotWithPrefix`, `wrapMountedExecutor`, `resetRouteMiss404`, `classifyStageKind`, `tagStage`, `toStageIR`, `rejectMultipleNext`, `rejectSyncError`, `MULTIPLE_NEXT_MESSAGE`, and associated types), and `@nextrush/core` retains every pre-existing executor and middleware export verbatim
+- **THEN** `@nextrush/shared` locks both its root `.` primitives and its `"./executor"` subpath (`compose`, `composePipeline`, `flattenMiddleware`, `isMiddleware`, `compileStageExecutor`, `compileSlotWithPrefix`, `wrapMountedExecutor`, `resetRouteMiss404`, `classifyStageKind`, `tagStage`, `toStageIR`, `rejectMultipleNext`, `rejectSyncError`, `MULTIPLE_NEXT_MESSAGE`, and associated types), and `@nextrush/core` retains every pre-existing executor and middleware export verbatim
 
-#### Scenario: Multi-entry `@nextrush/types` packaging isolates `di-leaf` and prevents duplicate shared helper chunks
-- **GIVEN** a production build of `@nextrush/types` consumed by `@nextrush/di` (root `.` only), `@nextrush/router` (root `.` + `./executor`), and `@nextrush/core` (root `.` + `./executor`)
+#### Scenario: Multi-entry `@nextrush/shared` packaging isolates `di-leaf` and prevents duplicate shared helper chunks
+- **GIVEN** a production build of `@nextrush/shared` consumed by `@nextrush/di` (root `.` only via `@nextrush/types`), `@nextrush/router` (root `.` + `@nextrush/shared/executor`), and `@nextrush/core` (root `.` + `@nextrush/shared/executor`)
 - **WHEN** bundle-size validation builds and inspects `di-leaf`, `router-leaf`, `edge-core-router`, and `node-root`
-- **THEN** `di-leaf` contains zero executor code from `@nextrush/types/executor`, shared root helpers are not duplicated into both entry chunks when a consumer imports both `.` and `./executor`, and every measured bundle target stays within its declared budget
+- **THEN** `di-leaf` contains zero executor code from `@nextrush/shared/executor`, shared root helpers are not duplicated into both entry chunks when a consumer imports both `.` and `./executor`, and every measured bundle target stays within its declared budget
 
 ### Requirement: v5 native-pipeline contract removals and required `Router` compile methods are locked with zero leaf bundle growth
 

@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
 
 import {
   CORRELATION_HEADER,
@@ -18,8 +19,8 @@ import type {
 } from './types';
 import { defaultValidator, isValidUuid, validateId } from './validation';
 
-const NATIVE_RANDOM_UUID =
-  typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID : undefined;
+const HAS_NATIVE_RANDOM_UUID =
+  typeof globalThis.crypto.randomUUID === 'function';
 
 const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -35,7 +36,7 @@ function isTrustedHeaderName(name: string): boolean {
   return low !== 'content-type' && low !== 'content-length' && low !== 'set-cookie';
 }
 
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
 
 class RequestIdConfigError extends Error {
   readonly code: string;
@@ -93,7 +94,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   validateStateKey(stateKey);
 
   const isDefaultGen = generator === defaultGenerator;
-  if (isDefaultGen && typeof globalThis.crypto?.randomUUID !== 'function') {
+  if (isDefaultGen && !HAS_NATIVE_RANDOM_UUID) {
     throw new RequestIdConfigError(
       'REQUEST_ID_MISSING_GENERATOR',
       '[@nextrush/request-id] crypto.randomUUID is not available in this runtime. ' +
@@ -102,7 +103,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   }
 
   const canSkipGenValidation =
-    isDefaultGen && maxLength >= 36 && NATIVE_RANDOM_UUID !== undefined;
+    isDefaultGen && maxLength >= 36 && HAS_NATIVE_RANDOM_UUID;
   const isDefaultValidator = validator === defaultValidator && maxLength >= 36;
   const headerLower = trustIncoming ? header.toLowerCase() : '';
   const canBatchHeader = exposeHeader && isTrustedHeaderName(header);
@@ -123,7 +124,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   };
 
   const nextId = (): string => {
-    if (canSkipGenValidation && globalThis.crypto.randomUUID === NATIVE_RANDOM_UUID) {
+    if (canSkipGenValidation) {
       return globalThis.crypto.randomUUID();
     }
     const generated = generator();
@@ -140,43 +141,41 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
 
   if (!trustIncoming) {
     if (!exposeHeader) {
-      return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+      return tag((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
         ctx.state[stateKey] = nextId();
-        return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-      }) as unknown as NextrushMiddleware);
+      return next ? next() : ctx.next();
+    });
+  }
+  return tag((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+    const id = nextId();
+    ctx.state[stateKey] = id;
+    setRequestIdHeader(ctx, id);
+    return next ? next() : ctx.next();
+  });
+}
+
+return tag((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+  let id: string | undefined;
+  const incoming = ctx.get(headerLower);
+  if (incoming !== undefined && incoming !== '') {
+    const isValid = isDefaultValidator
+      ? isValidUuid(incoming)
+      : validateId(incoming, maxLength) && validator(incoming);
+    if (isValid) {
+      id = incoming;
     }
-    return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
-      const id = nextId();
-      ctx.state[stateKey] = id;
-      setRequestIdHeader(ctx, id);
-      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-    }) as unknown as NextrushMiddleware);
   }
 
-  return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
-    let id: string | undefined;
-    const incoming = ctx.get(headerLower);
-    if (incoming !== undefined && incoming !== '') {
-      const isValid = isDefaultValidator
-        ? isValidUuid(incoming)
-        : validateId(incoming, maxLength) && validator(incoming);
-      if (isValid) {
-        id = incoming;
-      }
-    }
+  id ??= nextId();
 
-    if (id === undefined) {
-      id = nextId();
-    }
+  ctx.state[stateKey] = id;
 
-    ctx.state[stateKey] = id;
+  if (exposeHeader) {
+    setRequestIdHeader(ctx, id);
+  }
 
-    if (exposeHeader) {
-      setRequestIdHeader(ctx, id);
-    }
-
-    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-  }) as unknown as NextrushMiddleware);
+  return next ? next() : ctx.next();
+});
 }
 
 export function correlationId(options: CorrelationIdOptions = {}): NextrushMiddleware {

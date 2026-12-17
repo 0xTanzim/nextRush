@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.23.0",
-  "description": "NextRush v4 — minimal, modular TypeScript HTTP stack for Node.js and other runtimes",
+  "description": "NextRush v5 \u2014 minimal, modular TypeScript HTTP stack for Node.js and other runtimes",
   "engines": {
     "node": ">=24.0.0"
   },
@@ -16,9 +16,9 @@
     "test:watch": "turbo run test:watch",
     "test:coverage": "turbo run test:coverage",
     "lint": "turbo run lint --continue && pnpm --filter website lint",
-    "lint:fix": "oxlint packages/adapters/{bun,conformance,deno,edge,nextjs,node,serverless}/src packages/{class,core,create-nextrush,dev,di,otel,profiler,router,runtime,stream,telemetry,testing,types}/src packages/extensions/events/src packages/interop/express-bridge/src packages/middleware/{cookies,csrf,openapi,validation}/src --fix --ignore-pattern '**/__tests__/**' && oxlint apps/website --fix",
+    "lint:fix": "oxlint packages/adapters/{bun,conformance,deno,edge,nextjs,node,serverless}/src packages/{ax,class,core,create-nextrush,dev,di,observe,otel,profiler,router,runtime,shared,stream,telemetry,testing,types}/src packages/extensions/events/src packages/interop/express-bridge/src packages/middleware/{cookies,csrf,openapi,validation}/src --fix --ignore-pattern '**/__tests__/**' && oxlint apps/website --fix",
     "typecheck": "turbo run typecheck",
-    "verify": "turbo run verify && pnpm lint && pnpm validate:bins && pnpm validate:esm-only && pnpm validate:manifest-composition && pnpm validate:package-registry && pnpm validate:lint-rules && pnpm validate:build-plugins && pnpm validate:doc-links && pnpm validate:bundle-size && pnpm validate:ax-errors && pnpm validate:security-hygiene && pnpm test:scripts && pnpm artifacts:ax:check && pnpm check:coverage",
+    "verify": "turbo run verify && pnpm lint && pnpm validate:bins && pnpm validate:esm-only && pnpm validate:manifest-composition && pnpm validate:package-registry && pnpm validate:lint-rules && pnpm validate:build-plugins && pnpm validate:doc-links && pnpm validate:bundle-size && pnpm validate:hot-path-fences && pnpm validate:v5-invariants && pnpm validate:architecture-boundaries && pnpm validate:ax-errors && pnpm validate:security-hygiene && pnpm docs:sync:check && pnpm validate:clean-checkout && pnpm test:scripts && pnpm artifacts:ax:check && pnpm check:coverage",
     "gate:prepush": "bash scripts/prepush-gate.sh",
     "gate:install-hooks": "husky",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
@@ -40,6 +40,7 @@
     "validate:doc-links": "bun scripts/verify-doc-links.ts",
     "validate:build-plugins": "node --test \"tools/tsdown/*.test.mjs\"",
     "validate:changeset-baselines": "bun scripts/validate-changeset-baselines.ts",
+    "validate:clean-checkout": "bun scripts/validate-clean-checkout.ts",
     "verify:release-state": "bun scripts/verify-release-state.ts",
     "check:coverage": "bun scripts/check-coverage.ts",
     "changeset": "changeset",
@@ -55,7 +56,9 @@
     "bench:compare": "pnpm --filter nextrush-benchmark bench:compare",
     "bench:quick": "pnpm --filter nextrush-benchmark bench:quick",
     "validate:hot-path-fences": "bun scripts/validate-hot-path-fences.ts",
+    "validate:v5-invariants": "bun scripts/validate-v5-invariants.ts",
     "validate:security-hygiene": "bun scripts/validate-security-hygiene.ts",
+    "validate:architecture-boundaries": "bun scripts/validate-architecture-boundaries.ts",
     "test:scripts": "bun test scripts/__tests__/*.test.ts",
     "security:codeql": "bun scripts/security-codeql.ts"
   },

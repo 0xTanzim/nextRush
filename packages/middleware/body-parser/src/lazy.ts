@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/shared/error';
 import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
 
 import type { BodyParserContext } from './types.js';
@@ -10,7 +11,7 @@ export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): voi
 
   let promise: Promise<unknown> | undefined;
   let settled = false;
-  let failure: unknown;
+  let failure: Error | undefined;
   let failed = false;
 
   const reader: DeferredBodyReader = {
@@ -19,7 +20,7 @@ export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): voi
       if (ctx.body !== undefined) {
         return Promise.resolve(ctx.body) as Promise<T>;
       }
-      if (failed) return Promise.reject(failure);
+      if (failed) return Promise.reject(failure ?? new Error('Body read failed'));
       if (promise !== undefined) return promise as Promise<T>;
 
       const pending = read().then(
@@ -32,7 +33,7 @@ export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): voi
         },
         (err: unknown) => {
           failed = true;
-          failure = err;
+          failure = toError(err);
           throw err;
         }
       );

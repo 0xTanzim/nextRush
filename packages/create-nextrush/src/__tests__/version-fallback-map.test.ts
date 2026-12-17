@@ -27,6 +27,8 @@ describe('offline fallback map (task 2.3)', () => {
 
     expect(devFallback).not.toBe(nextrushFallback);
     expect(denoAdapterFallback).not.toBe(nextrushFallback);
+    expect(nextrushFallback).not.toBe('^5.0.0');
+    expect(devFallback).not.toBe('^5.0.0');
   });
 
   it('every fallback entry is itself a resolvable-shaped semver range', async () => {

@@ -141,7 +141,7 @@ describe('standalone routes mutation invalidation after capture', () => {
     expect(calls).toEqual([]);
   });
 
-  it('recompiles match executors after router middleware changes and clears them on reset', async () => {
+  it('recompiles standalone dispatch after router middleware changes and clears routes on reset', async () => {
     const calls: string[] = [];
     const router = createRouter();
     router.get('/ping', (ctx) => {
@@ -149,29 +149,31 @@ describe('standalone routes mutation invalidation after capture', () => {
       ctx.json({ pong: true });
     });
 
-    const before = router.match('GET', '/ping');
-    expect(before).not.toBeNull();
-    await before!.executor!(createCtx({ method: 'GET', path: '/ping' }));
+    const dispatch = router.routes();
+    await dispatch(createCtx({ method: 'GET', path: '/ping' }), async () => undefined);
     expect(calls).toEqual(['handler']);
 
     router.use(guard(calls));
     calls.length = 0;
-    const after = router.match('GET', '/ping');
-    await after!.executor!(createCtx({ method: 'GET', path: '/ping' }));
+    await dispatch(createCtx({ method: 'GET', path: '/ping' }), async () => undefined);
     expect(calls).toEqual(['guard', 'handler']);
 
     router.reset();
     expect(router.match('GET', '/ping')).toBeNull();
   });
 
-  it('shares one compiled executor between GET and derived HEAD matches', async () => {
+  it('dispatches GET and derived HEAD routes to the same GET handler through routes()', async () => {
     const router = createRouter();
-    router.get('/items', (ctx) => ctx.json({ items: [] }));
+    const calls: string[] = [];
+    router.get('/items', (ctx) => {
+      calls.push(ctx.method);
+      ctx.json({ items: [] });
+    });
 
-    const getMatch = router.match('GET', '/items');
-    const headMatch = router.match('HEAD', '/items');
-    expect(getMatch?.executor).toBeDefined();
-    expect(headMatch?.executor).toBe(getMatch?.executor);
+    const dispatch = router.routes();
+    await dispatch(createCtx({ method: 'GET', path: '/items' }), async () => undefined);
+    await dispatch(createCtx({ method: 'HEAD', path: '/items' }), async () => undefined);
+    expect(calls).toEqual(['GET', 'HEAD']);
   });
 
   it('dispatches through a matcher that omits dense route-id lookup by falling back to match', async () => {

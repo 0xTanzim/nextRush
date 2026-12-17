@@ -1,23 +1,10 @@
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  type CompiledApp,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { StageKind, type CompiledApp, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 import { createMockContext } from './_shared/create-mock-context';
-
-const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 
 interface DoubleRouteSpec {
   id: number;
@@ -78,7 +65,13 @@ function createCompiledRouterDouble(
     method: spec.method,
     pattern: spec.pattern,
     handler: spec.handler,
-    staticSegments: spec.pattern === '/' ? [] : spec.pattern.slice(1).split('/'),
+    staticSegments:
+      spec.pattern === '/'
+        ? []
+        : spec.pattern
+            .slice(1)
+            .split('/')
+            .map((seg) => (seg.startsWith(':') || seg === '*' ? null : seg)),
     params: spec.pattern.includes(':id') ? [{ name: 'id', segmentIndex: 1 }] : [],
     isWildcard: spec.pattern.endsWith('/*'),
     mountPrefix: spec.mountPrefix,
@@ -630,7 +623,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
       ]);
       const observerOnlyApp = createApp({ router: router2 });
       observerOnlyApp.setTelemetryObserver({
-        [TELEMETRY_RUN_IN_CONTEXT_KEY]: (_ctx: Context, fn: () => Promise<void>) => fn(),
+        runInContext: <T>(_token: unknown, fn: () => T) => fn(),
       } as unknown as TelemetryObserver);
       await observerOnlyApp.ready();
       const obsRes = await observerOnlyApp.fetch(new Request('http://localhost/ping'));

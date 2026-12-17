@@ -1,4 +1,5 @@
 import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import { isNodeReadable } from '@nextrush/shared/text';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';
@@ -68,7 +69,7 @@ async function getRequestBody(
   ctx: Context,
   maxBodySize: number
 ): Promise<ReadableStream<Uint8Array> | Uint8Array | undefined> {
-  if (ctx.bodySource && !ctx.bodySource.consumed) {
+  if (!ctx.bodySource.consumed) {
     if (typeof ctx.bodySource.buffer === 'function') {
       try {
         return await ctx.bodySource.buffer(maxBodySize);
@@ -104,11 +105,11 @@ async function getRequestBody(
     return undefined;
   }
 
-  if (ctx.raw?.req) {
+  if (ctx.raw.req) {
     const req = ctx.raw.req as unknown;
 
-    if (typeof req === 'object' && req !== null && 'body' in (req as object)) {
-      const body = (req as Record<string, unknown>)['body'];
+    if (typeof req === 'object' && req !== null && 'body' in (req)) {
+      const body = (req as Record<string, unknown>).body;
       if (isWebReadableStream(body)) {
         return body as ReadableStream<Uint8Array>;
       }
@@ -130,14 +131,6 @@ function isWebReadableStream(obj: unknown): boolean {
   );
 }
 
-function isNodeReadable(obj: unknown): boolean {
-  return (
-    obj !== null &&
-    typeof obj === 'object' &&
-    typeof (obj as Record<string, unknown>).pipe === 'function'
-  );
-}
-
 function readableToWebStream(readable: unknown): ReadableStream<Uint8Array> {
   const iterable = readable as AsyncIterable<Uint8Array>;
 
@@ -146,7 +139,7 @@ function readableToWebStream(readable: unknown): ReadableStream<Uint8Array> {
       try {
         for await (const chunk of iterable) {
           controller.enqueue(
-            chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk as ArrayBuffer)
+            chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
           );
         }
         controller.close();

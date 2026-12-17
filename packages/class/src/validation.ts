@@ -1,7 +1,8 @@
 import {
   ValidationError as CoreValidationError,
-  type ValidationIssue,
 } from '@nextrush/errors';
+import { formatStandardIssues } from '@nextrush/shared/schema';
+import { isThenable } from '@nextrush/shared/thenable';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,
@@ -21,26 +22,6 @@ const EMPTY_VALIDATED_BAG: Readonly<ValidatedBag> = Object.freeze({
   headers: undefined,
 });
 
-function formatStandardPath(
-  path: StandardSchemaIssue['path'],
-): string {
-  if (!path || path.length === 0) return '';
-  return path
-    .map((segment) =>
-      typeof segment === 'object' && 'key' in segment
-        ? String(segment.key)
-        : String(segment),
-    )
-    .join('.');
-}
-
-function toValidationIssues(issues: readonly StandardSchemaIssue[]): ValidationIssue[] {
-  return issues.map((issue) => ({
-    path: formatStandardPath(issue.path),
-    message: issue.message,
-  }));
-}
-
 export type ValidationTarget = 'body' | 'query' | 'params' | 'headers';
 
 export class ValidationError extends CoreValidationError {
@@ -54,7 +35,7 @@ export class ValidationError extends CoreValidationError {
   ) {
     const first = issues[0]?.message ?? 'Invalid input';
     super(
-      toValidationIssues(issues),
+      formatStandardIssues(issues),
       `Validation failed for ${target}: ${first}`,
       status,
     );
@@ -107,12 +88,7 @@ export function validated<T extends Partial<ValidatedBag> = ValidatedBag>(ctx: R
 export const VALIDATION_ABORTED = Symbol('nextrush:class:validationAborted');
 
 function isThenableResult(value: unknown): value is PromiseLike<StandardSchemaResult<unknown>> {
-  return (
-    value !== null &&
-    value !== undefined &&
-    (value as { then?: unknown }).then !== undefined &&
-    typeof (value as { then?: unknown }).then === 'function'
-  );
+  return isThenable(value);
 }
 
 function failValidation(

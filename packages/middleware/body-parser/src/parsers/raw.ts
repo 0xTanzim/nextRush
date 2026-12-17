@@ -1,4 +1,5 @@
-import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
+import { type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
   ALLOWED_RAW_KEYS,
@@ -52,7 +53,7 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
       return next ? next() : RESOLVED_PROMISE;
     });
 
-  const middleware = markSkipOnBodyless(((
+  const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -71,7 +72,7 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     }
 
     return deliver(ctx, next);
-  }) as unknown as Middleware);
+  });
 
   return { middleware, read, deliver };
 }

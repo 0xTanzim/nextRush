@@ -79,8 +79,8 @@ pnpm add @nextrush/di
 ```
 
 > [!NOTE]
-> Already using `nextrush`? `Service`, `Repository`, `container`, `createContainer`, and `inject`
-> are re-exported from [`nextrush/class`](../class) — `import { Service, container } from 'nextrush/class'`
+> Already using `nextrush`? `Service`, `Repository`, `createContainer`, and `inject`
+> are re-exported from [`nextrush/class`](../class) — `import { Service, createContainer } from 'nextrush/class'`
 > works without installing this directly. Install `@nextrush/di` when you need `@Config`,
 > `@Injectable`, `@Optional`, `delay`, the DI error classes, or the metadata readers.
 
@@ -91,7 +91,9 @@ pnpm add @nextrush/di
 ## Quick start
 
 ```ts
-import { Service, Repository, container } from '@nextrush/di';
+import { Service, Repository, createContainer } from '@nextrush/di';
+
+const container = createContainer();
 
 @Repository()
 class UserRepository {
@@ -215,8 +217,9 @@ class NotificationService {
 ### Register a value or a factory manually
 
 ```ts
-import { container } from '@nextrush/di';
+import { createContainer } from '@nextrush/di';
 
+const container = createContainer();
 container.register('CONFIG', { useValue: { port: 8080 } });
 container.register('CLOCK', { useFactory: () => new Date() });
 
@@ -244,8 +247,7 @@ The sealed public surface (ADR-0005), grouped by role.
 
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
-| `container` | `Container` | `3.0.0` | Stable ✅ | The default DI container instance. |
-| `createContainer` | `() => Container` | `3.0.0` | Stable ✅ | Create a fresh, isolated container (testing / scoping). |
+| `createContainer` | `() => Container` | `3.0.0` | Stable ✅ | Create a fresh, isolated container (app-scoped / testing). |
 | `Service` | `(options?: ServiceOptions) => ClassDecorator` | `3.0.0` | Stable ✅ | Mark a class injectable (singleton by default). |
 | `Repository` | `(options?: ServiceOptions) => ClassDecorator` | `3.0.0` | Stable ✅ | Same as `Service`, semantically a data-access class. |
 | `Config` | `(options?: ConfigOptions) => ClassDecorator` | `3.0.0` | Stable ✅ | Mark a configuration holder — always a singleton. |
@@ -373,12 +375,12 @@ Yes. The package is pure Web-standard ESM with zero runtime dependencies and zer
 ```text
                 zero runtime deps    @nextrush/types  (contracts, types only)
 @nextrush/di -------------------->
-                re-exported by       @nextrush/class  (Service, Repository, CONTAINER, container, createContainer, inject)
+                re-exported by       @nextrush/class  (Service, Repository, CONTAINER, createContainer, inject)
                 used by              @nextrush/class  (compiles controllers, guards, interceptors, filters)
 ```
 
 - **Depends on:** none at runtime (`@nextrush/types` for compile-time types).
-- **Re-exported by:** [`nextrush/class`](../class) — `Service`, `Repository`, `container`, `createContainer`, `inject`, and the `Container` type reach users through the class runtime.
+- **Re-exported by:** [`nextrush/class`](../class) — `Service`, `Repository`, `createContainer`, `inject`, and the `Container` type reach users through the class runtime.
 - **Used by:** [`@nextrush/class`](../class) — resolves controllers, guards, interceptors, and exception filters from the container, and drives request scope.
 - **Alternative:** none within NextRush — this is the framework's DI container.
 

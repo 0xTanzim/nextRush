@@ -6,7 +6,8 @@ import { securityWarning } from './security.js';
 import type { CorsOptions, OriginValidator } from './types.js';
 
 export function simpleCors(): Middleware {
-  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  if (proc?.env.NODE_ENV === 'production') {
     securityWarning(
       'simpleCors() is not recommended for production. ' +
         'Consider using cors() with explicit origin configuration.'

@@ -24,13 +24,13 @@ export class MemoryStore implements RateLimitStore {
     if (!disableCleanup && cleanupInterval > 0) {
       this.cleanupTimer = setInterval(() => {
         this.cleanup().catch((error: unknown) => {
-          if (typeof globalThis.console?.error === 'function') {
+          if (typeof globalThis.console.error === 'function') {
             globalThis.console.error('[@nextrush/rate-limit] MemoryStore cleanup error:', error);
           }
         });
       }, cleanupInterval);
 
-      if (this.cleanupTimer.unref) {
+      if (typeof (this.cleanupTimer as { unref?: unknown }).unref === 'function') {
         this.cleanupTimer.unref();
       }
     }

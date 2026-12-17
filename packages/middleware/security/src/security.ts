@@ -6,14 +6,8 @@ import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
 import { composeSecurityAudits } from './audit.js';
-import {
-  MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  SECURITY_AUDIT,
-  type Context,
-  type Middleware,
-  type Next,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, SECURITY_AUDIT, type Context, type Middleware, type Next } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export interface SecurityPresetOptions {
   helmet?: HelmetOptions;

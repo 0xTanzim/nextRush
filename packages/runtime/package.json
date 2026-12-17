@@ -29,7 +29,8 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/types": "workspace:*",
+    "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:node",

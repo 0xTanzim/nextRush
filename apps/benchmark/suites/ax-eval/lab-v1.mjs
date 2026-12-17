@@ -30,8 +30,8 @@ const [{ createApp }, { createRouter }, { errorHandler, notFoundHandler, NextRus
     loadPkg('packages/di/dist/index.js'),
     loadPkg('packages/di/dist/ax.js'),
     loadPkg('packages/router/dist/ax.js'),
-    loadPkg('packages/telemetry/dist/index.js'),
-    loadPkg('packages/core/dist/ax.js'),
+    loadPkg('packages/observe/dist/index.js'),
+    loadPkg('packages/ax/dist/index.js'),
   ]);
 const { inspectContainer, doctorContainer } = diAx;
 const { inspectRouter, explainRoute, doctorRouter } = routerAx;

@@ -1,7 +1,15 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as nextrushApi from '../index';
+import * as nextrushAxApi from '../ax';
 import { Application, ContentType, HttpStatus, ERROR_CODES, codeForStatus, HttpError, NextRushError, BadRequestError, BadGatewayError, ConflictError, ForbiddenError, GatewayTimeoutError, InternalServerError, MethodNotAllowedError, NotFoundError, NotImplementedError, ServiceUnavailableError, TooManyRequestsError, UnauthorizedError, UnprocessableEntityError, ValidationError, acceptQuery, createError, errorHandler, isHttpError, notFoundHandler, Router, compose, createApp, createRouter, endpoint, createHandler, listen, serve } from '../index';
-import type { ApplicationOptions, ComposedMiddleware, RouterOptions, ServeOptions, ServerInstance, ErrorHandlerOptions, HttpErrorOptions, ValidationIssue, Context, Extension, ExtensionContext, HttpMethod, HttpStatusCode, Middleware, Next, RouteHandler, RouteDefinition, RouteMetadata, Runtime, UniversalFetchHandler, UniversalFetchOptions, UniversalWebContext } from '../index';
+import type { ApplicationOptions, ComposedMiddleware, RouterOptions, ServeOptions, ServerInstance, ErrorHandlerOptions, HttpErrorOptions, ValidationIssue, Context, Extension, ExtensionContext, HttpMethod, HttpStatusCode, Middleware, Next, RouteHandler, RouteMetadata, Runtime, UniversalFetchHandler, UniversalFetchOptions, UniversalWebContext } from '../index';
+import type {
+  AppOverrides,
+  BatchOptions,
+  CompiledIRDiagnostic,
+  SnapshotReport,
+  TraceOptions,
+} from '../ax';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -80,6 +88,33 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof createError).toBe('function');
     expect(typeof errorHandler).toBe('function');
   });
+
+  it('exports exactly the intended nextrush/ax runtime symbols', () => {
+    expect(Object.keys(nextrushAxApi).sort()).toEqual(
+      [
+        'CAPABILITIES',
+        'CookieJar',
+        'aggregateProcessRuns',
+        'batch',
+        'benchmark',
+        'buildApplicationModel',
+        'compareBenchmarks',
+        'computeModelHash',
+        'context',
+        'createReceipt',
+        'doctor',
+        'explain',
+        'inspect',
+        'inspectCompiledIR',
+        'middleware',
+        'snapshot',
+        'trace',
+        'tree',
+        'validateBenchmarkReport',
+        'withOverrides',
+      ].sort(),
+    );
+  });
 });
 
 describe('Public API surface (type-only exports)', () => {
@@ -101,7 +136,6 @@ describe('Public API surface (type-only exports)', () => {
       Middleware,
       Next,
       RouteHandler,
-      RouteDefinition,
       RouteMetadata,
       Runtime,
       UniversalFetchHandler,
@@ -109,5 +143,16 @@ describe('Public API surface (type-only exports)', () => {
       UniversalWebContext,
     ];
     expectTypeOf<Surface>().not.toBeNever();
+  });
+
+  it('the nextrush/ax type-only surface stays importable from the ax entry', () => {
+    type AxSurface = [
+      AppOverrides,
+      BatchOptions,
+      CompiledIRDiagnostic,
+      SnapshotReport,
+      TraceOptions,
+    ];
+    expectTypeOf<AxSurface>().not.toBeNever();
   });
 });

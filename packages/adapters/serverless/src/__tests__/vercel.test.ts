@@ -452,4 +452,44 @@ describe('Standalone vs Serverless Environment Detection', () => {
     const server = await handler.listenIfStandalone({ port: 3000 });
     expect(server).toBeUndefined();
   });
+
+  it('prevents X-Forwarded-Host path/query injection and malformed header crashes', async () => {
+    const injectedReq = createMockReq({
+      method: 'GET',
+      url: '/public',
+      headers: {
+        host: 'example.com',
+        'x-forwarded-proto': 'https',
+        'x-forwarded-host': 'attacker.com/admin?x=',
+      },
+    });
+    const parsedInjected = toVercelWebRequest(injectedReq);
+    expect(new URL(parsedInjected.url).pathname).toBe('/public');
+    expect(new URL(parsedInjected.url).hostname).toBe('example.com');
+
+    const malformedReq = createMockReq({
+      method: 'GET',
+      url: '/public',
+      headers: {
+        'x-forwarded-proto': '123bad',
+        'x-forwarded-host': 'bad host name',
+      },
+    });
+    const parsedMalformed = toVercelWebRequest(malformedReq);
+    expect(new URL(parsedMalformed.url).pathname).toBe('/public');
+
+    const app = createApp();
+    app.use((ctx) => ctx.json({ path: ctx.path }));
+    const handler = createVercelHandler(app);
+    const res = createMockRes();
+    await expect(handler(malformedReq, res)).resolves.toBeUndefined();
+    expect(res.ended).toBe(true);
+    expect(res.statusCode).toBe(200);
+
+    const badUrlReq = createMockReq({ method: 'GET', url: 'http://[::1' });
+    const badRes = createMockRes();
+    await expect(handler(badUrlReq, badRes)).resolves.toBeUndefined();
+    expect(badRes.statusCode).toBe(400);
+    expect(badRes.ended).toBe(true);
+  });
 });

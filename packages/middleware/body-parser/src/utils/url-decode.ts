@@ -28,7 +28,7 @@ export function safeDecodeURIComponent(str: string): string {
 
 function extractBracketParts(cleanKey: string, maxBrackets: number, isArrayPush: boolean): string[] {
   const firstOpen = cleanKey.indexOf('[');
-  if (firstOpen === -1 && cleanKey.indexOf(']') === -1) {
+  if (firstOpen === -1 && !cleanKey.includes(']')) {
     return cleanKey.length > 0 ? [cleanKey] : [];
   }
   const parts: string[] = [];
@@ -108,7 +108,7 @@ export function setNestedValue(
       }
       const nextPart = parts[i + 1];
       const isNextNumeric = nextPart !== undefined && isAsciiDigits(nextPart);
-      const existing = current[index];
+      const existing = (current as unknown[])[index];
       if (typeof existing !== 'object' || existing === null) {
         current[index] = isNextNumeric ? [] : createUrlEncodedBag();
       }
@@ -142,7 +142,7 @@ export function setNestedValue(
     const index = Number(lastPart);
     if (index >= 0 && index < 1000) {
       if (isArrayPush) {
-        const existing = current[index];
+        const existing = (current as unknown[])[index];
         if (Array.isArray(existing)) {
           existing.push(value);
         } else {

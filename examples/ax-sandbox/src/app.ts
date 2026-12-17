@@ -7,7 +7,7 @@ import {
 } from 'nextrush';
 import { bodyParser } from '@nextrush/body-parser';
 import { registerModuleAsync, type RegisteredApplication } from 'nextrush/class';
-import { observe, type ObserveHandle } from '@nextrush/telemetry';
+import { observe, type ObserveHandle } from '@nextrush/observe';
 import { validate } from '@nextrush/validation';
 import { requestTraceMiddleware, requireAdmin, requireAuth } from './middleware.js';
 import { AuditStore } from './modules/audit.module.js';

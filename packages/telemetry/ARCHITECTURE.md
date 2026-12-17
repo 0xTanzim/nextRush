@@ -19,7 +19,7 @@
 
 ## 1. Purpose and system context
 
-`@nextrush/telemetry` separates **hot-path request observation** from **wire serialization and export** (`@nextrush/otel`) and **runtime-specific profiling** (`@nextrush/profiler`). Keeping the root entrypoint (`.`) 100% free of `node:*` imports allows the same telemetry core to run on bare Web/Edge isolates (`workerd`) while opting into `AsyncLocalStorage`, `node:diagnostics_channel`, or `worker_threads` + `SharedArrayBuffer` only via dedicated subpaths.
+`@nextrush/telemetry` separates **hot-path request observation** from **wire serialization and export** (`@nextrush/otel`) and **runtime-specific profiling** (`@nextrush/profiler`). The ergonomic `observe()` / `ObserveModule` entrypoint lives in `@nextrush/observe` (meta-package wrapping telemetry + otel + profiler). Keeping the root entrypoint (`.`) 100% free of `node:*` imports allows the same telemetry core to run on bare Web/Edge isolates (`workerd`) while opting into `AsyncLocalStorage`, `node:diagnostics_channel`, or `worker_threads` + `SharedArrayBuffer` only via dedicated subpaths.
 
 ```mermaid
 flowchart TB

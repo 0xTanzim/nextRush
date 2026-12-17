@@ -1,6 +1,6 @@
 # @nextrush/openapi — Architecture
 
-> Internal design of the OpenAPI document generator — how route metadata flows from `router.getRoutes()` through vendor-dispatched schema conversion into a cached OpenAPI 3.1 document, and why the generator is a pure function decoupled from the router and the request hot path.
+> Internal design of the OpenAPI document generator — how route metadata flows from `router.compileRoutes()` through vendor-dispatched schema conversion into a cached OpenAPI 3.1 document, and why the generator is a pure function decoupled from the router and the request hot path.
 
 ## At a glance
 
@@ -20,7 +20,7 @@
 
 **This package owns:**
 
-- ✓ Transforming a `RouteDefinition[]` into an OpenAPI 3.1 document (`generateDocument()`) — a pure function, no I/O
+- ✓ Transforming a `CompiledRouteIR[]` into an OpenAPI 3.1 document (`generateDocument()`) — a pure function, no I/O
 - ✓ Serving the generated document as JSON at a configurable path, and caching it after the first generation
 - ✓ Serving a minimal Swagger UI HTML page at a second configurable path
 - ✓ Dispatching Standard Schema → JSON Schema conversion by vendor, with a safe untyped fallback and a user-override escape hatch
@@ -28,7 +28,7 @@
 
 **This package does NOT own:**
 
-- ✗ Collecting `RouteDefinition`s from registered routes → `@nextrush/router` (this package only calls `router.getRoutes()`)
+- ✗ Collecting `CompiledRouteIR`s from registered routes → `@nextrush/router` (this package only calls `router.compileRoutes()`)
 - ✗ Populating a route's `request`/`responses` schemas → `@nextrush/validation`'s `validate()` and `endpoint()` (from `@nextrush/router`) write to `RouteMetadata`; this package only reads it
 - ✗ Actually validating requests or responses against those schemas → `@nextrush/validation`
 - ✗ Implementing a universal Standard Schema → JSON Schema converter → no such thing exists; this package vendor-dispatches to each library's own converter or accepts a user-supplied one
@@ -49,7 +49,7 @@ Must remain:
 
 - **Runtime-independent** — zero `node:*` imports; the only runtime-conditional branch is the optional dynamic `import()` for a converter package, which is Web-standard (`import()`) and degrades safely on any runtime where the target module can't be resolved
 - **Zero-dependency at the `dependencies` level** — only `@nextrush/types`; `zod`/`@valibot/to-json-schema` are never declared as dependencies, only conditionally imported at runtime if the consuming application happens to have them installed
-- **A pure generator decoupled from the router** — `generateDocument()` takes `RouteDefinition[]` directly, not a `Router`; the middleware (`middleware.ts`) is the only module that couples the generator to a live router via `router.getRoutes()`
+- **A pure generator decoupled from the router** — `generateDocument()` takes `CompiledRouteIR[]` directly, not a `Router`; the middleware (`middleware.ts`) is the only module that couples the generator to a live router via `router.compileRoutes()`
 - **Never fail generation on an unconvertible schema** — every schema-conversion path (vendor dispatch, dynamic import, the converter call itself) is wrapped so an unknown vendor or a missing package degrades to `{}`, never a thrown error
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005), locked by `__tests__/public-surface.test.ts`
 
@@ -62,7 +62,7 @@ flowchart TB
     class --> adapters["adapter-node / bun / deno / edge"] --> middleware["middleware / extensions"]
     THIS["@nextrush/openapi — this package"]:::here
     middleware --> THIS
-    router -.->|"getRoutes() read at request time,\nnot a build-time import"| THIS
+    router -.->|"compileRoutes() read at request time,\nnot a build-time import"| THIS
     classDef here fill:#2563eb,color:#fff,stroke:#1e40af;
 ```
 
@@ -70,7 +70,7 @@ flowchart TB
 > Imports flow **downward only**. `@nextrush/openapi` imports types from `@nextrush/types` and
 > MUST NOT be imported by `types`, `errors`, `core`, `router`, `class`, or any adapter
 > (project-rules §1). Its relationship to `@nextrush/router` is deliberately a *runtime* data
-> read (`options.router.getRoutes()`, typed via `Pick<Router, 'getRoutes'>`) rather than a
+> read (`options.router.compileRoutes()`, typed via `Pick<Router, 'compileRoutes'>`) rather than a
 > package-level import of `@nextrush/router` — `types.ts` imports the `Router` type from
 > `@nextrush/types`, not from `@nextrush/router` itself.
 
@@ -82,13 +82,13 @@ flowchart TB
 
 ## Overview
 
-`@nextrush/openapi` has two halves that meet at one seam: a pure generator (`generate.ts`) that turns a `RouteDefinition[]` into an OpenAPI 3.1 document, and a thin middleware (`middleware.ts`) that supplies that generator with a live router's routes, caches the result, and serves both the JSON document and a Swagger UI page. The seam is `options.router.getRoutes()` — everywhere else, the generator has no idea a router, an HTTP request, or a network exists.
+`@nextrush/openapi` has two halves that meet at one seam: a pure generator (`generate.ts`) that turns a `CompiledRouteIR[]` into an OpenAPI 3.1 document, and a thin middleware (`middleware.ts`) that supplies that generator with a live router's routes, caches the result, and serves both the JSON document and a Swagger UI page. The seam is `options.router.compileRoutes()` — everywhere else, the generator has no idea a router, an HTTP request, or a network exists.
 
-The organizing idea is that documentation is a *read*, not a *write*: this package never mutates a route, never wraps a handler, and never runs on any request path except the two it explicitly serves. Every fact in the generated document — a path parameter, a request body schema, a response shape — already exists on the route's `RouteDefinition` before this package ever looks at it, contributed by `validate()` and `endpoint()` at route-registration time. `generateDocument()`'s job is projection, not collection.
+The organizing idea is that documentation is a *read*, not a *write*: this package never mutates a route, never wraps a handler, and never runs on any request path except the two it explicitly serves. Every fact in the generated document — a path parameter, a request body schema, a response shape — already exists on the route's `CompiledRouteIR` before this package ever looks at it, contributed by `validate()` and `endpoint()` at route-registration time. `generateDocument()`'s job is projection, not collection.
 
 ### Design principles
 
-1. **The generator has no I/O and no router coupling.** Enforced by `generate.ts`'s own file header ("Pure transform: RouteDefinition[] -> OpenAPI 3.1 document. No I/O, no router coupling") and by its function signature: `generateDocument(routes: readonly RouteDefinition[], options)` takes a plain array, never a `Router` instance.
+1. **The generator has no I/O and no router coupling.** Enforced by `generate.ts`'s own file header ("Pure transform: CompiledRouteIR[] -> OpenAPI 3.1 document. No I/O, no router coupling") and by its function signature: `generateDocument(routes: readonly CompiledRouteIR[], options)` takes a plain array, never a `Router` instance.
 2. **Generation happens at most once per process.** `middleware.ts`'s `cached ??= await generateDocument(...)` is the only call site of `generateDocument` inside the middleware — the nullish-assignment operator guarantees the right-hand side only evaluates when `cached` is still `null`.
 3. **A schema that can't be converted degrades to `{}`, never an exception.** `defaultConvert()`'s `try`/`catch` wraps both the dynamic `import()` and the converter call; an unknown vendor short-circuits to `{}` before the `try` block is even entered. No code path in `generate.ts` or `json-schema.ts` propagates a conversion failure to the caller.
 4. **Cross-renderer metadata (`visibility`, `exclude`) is enforced once, at the top of the routes loop** — `generateDocument()`'s `for (const route of routes)` loop's first two lines are `if (route.metadata?.visibility === 'internal') continue;` and `if (isExcluded(...)) continue;`, before any schema conversion or path building runs for that route.
@@ -102,7 +102,7 @@ src/
 ├── index.ts        # Public API barrel (exports only, no implementation)
 ├── types.ts        # OpenApiOptions, OpenApiInfo, OpenApiDocument, SchemaConverter
 ├── middleware.ts    # openapi() — the Middleware factory: caching, path routing, docs UI dispatch
-├── generate.ts      # generateDocument() — the pure RouteDefinition[] -> OpenAPI transform
+├── generate.ts      # generateDocument() — the pure CompiledRouteIR[] -> OpenAPI transform
 ├── json-schema.ts   # defaultConvert() — vendor-dispatch Standard Schema -> JSON Schema
 └── docs-ui.ts        # swaggerUiHtml() — the Swagger UI HTML page template
 ```
@@ -159,7 +159,7 @@ route with a request body and one JSON-typed response:
 sequenceDiagram
     participant Client
     participant MW as openapi() middleware
-    participant Router as router.getRoutes()
+    participant Router as router.compileRoutes()
     participant Gen as generateDocument()
     participant Op as buildOperation() (per route)
     participant Conv as resolveConverter() / defaultConvert()
@@ -170,8 +170,8 @@ sequenceDiagram
     Client->>MW: GET /openapi.json
     MW->>MW: ctx.method === 'GET' && ctx.path === specPath?
     MW->>MW: cached ??= await generateDocument(...)
-    MW->>Router: router.getRoutes()
-    Router-->>MW: RouteDefinition[] (already fully populated —\nvalidate()/endpoint() ran at registration time)
+    MW->>Router: router.compileRoutes()
+    Router-->>MW: CompiledRouteIR[] (already fully populated —\nvalidate()/endpoint() ran at registration time)
     MW->>Gen: generateDocument(routes, options)
 
     loop for each route not excluded / not internal
@@ -214,7 +214,7 @@ The fact a reader would otherwise miss: **the `Router` box in this diagram is re
 | Owner | State it owns | Scope |
 | ----- | -------------- | ----- |
 | `cached` (closure inside `openapi()`) | The generated `OpenApiDocument`, or `null` before the first spec request | app (one value per `openapi()` call, written at most once, read on every subsequent matching request) |
-| `Router` (external, owned by `@nextrush/router`) | The live `RouteDefinition[]` this package reads via `getRoutes()` | app — this package never mutates it, and reads it exactly once (the moment `cached` transitions from `null`) |
+| `Router` (external, owned by `@nextrush/router`) | The live `CompiledRouteIR[]` this package reads via `compileRoutes()` | app — this package never mutates it, and reads it exactly once (the moment `cached` transitions from `null`) |
 | Local variables inside `generateDocument`/`buildOperation` (`paths`, `parameters`, `op`) | The in-progress document being assembled for one generation call | function-call scope — discarded once `generateDocument` returns |
 
 ## Concurrency & edge behaviour
@@ -239,7 +239,7 @@ The fact a reader would otherwise miss: **the `Router` box in this diagram is re
 Route registration code (trusted — the application's own route definitions and schemas)
    │
    ▼
-router.getRoutes() — a read-only projection of already-registered RouteDefinition[]   <- this package's only external read
+router.compileRoutes() — a read-only projection of already-registered CompiledRouteIR[]   <- this package's only external read
    │
    ▼
 generateDocument() — pure transform, never receives unvalidated client input
@@ -261,7 +261,7 @@ This package has an unusual trust profile: **no client-supplied request data eve
 **Forbidden (sealed):**
 
 - **Adding a hard dependency on any schema-converter library** — see Constraints and Non-goals; new vendor support must follow the existing dynamic-import, safe-fallback pattern in `json-schema.ts`, not a static `import`.
-- **Making `generateDocument()` accept a `Router` instead of `RouteDefinition[]`** — see Design principle 1; this would reintroduce the router coupling the pure-transform design deliberately avoids, and would make the generator harder to unit test and to reuse outside a live app (as `apps/website/scripts/generate-openapi.ts` already does, at build time, with no running server).
+- **Making `generateDocument()` accept a `Router` instead of `CompiledRouteIR[]`** — see Design principle 1; this would reintroduce the router coupling the pure-transform design deliberately avoids, and would make the generator harder to unit test and to reuse outside a live app (as `apps/website/scripts/generate-openapi.ts` already does, at build time, with no running server).
 - **Regenerating the document on every request** — see Design principle 2 and Engineering decisions; this is a deliberate performance/simplicity trade-off, not an oversight to "fix" with a cache-invalidation feature.
 
 ---
@@ -298,7 +298,7 @@ Rejected: this package's entire raison d'etre is projecting metadata that is sta
 ## Testing strategy
 
 - **Unit:** `generate.test.ts` covers path-parameter conversion, default/overridden `info`, `operationId` derivation, path/query/body parameter and requestBody construction, response building, `visibility`/`exclude` filtering, and the `isAnyMethod` expansion into all 7 verbs (8 under 3.2.0), the automatic 3.2.0 upgrade when a `QUERY` route exists, and the fail-fast error for a forced `openapiVersion: '3.1.0'`. `json-schema.test.ts` covers the real Zod vendor path and the unknown-vendor safe-fallback path. `docs-ui.test.ts` covers the two escaping contexts (HTML text vs. JS string literal) explicitly, including an XSS-shaped title input.
-- **Integration:** none beyond the unit suite is needed for this package's scope — `generateDocument()` is exercised directly with hand-built `RouteDefinition[]` rather than through a live router, matching Design principle 1 (no router coupling to test around).
+- **Integration:** none beyond the unit suite is needed for this package's scope — `generateDocument()` is exercised directly with hand-built `CompiledRouteIR[]` rather than through a live router, matching Design principle 1 (no router coupling to test around).
 - **Invariant tests:** the "never throws on an unconvertible schema" invariant is directly covered by `json-schema.test.ts`'s "returns `{}` for an unknown vendor (never throws)" case; the `isAnyMethod` expansion invariant has a dedicated test with an explicit rationale comment referencing the spec.md acceptance scenario it guards.
 - **Public-surface test:** `__tests__/public-surface.test.ts` asserts the exported runtime (`openapi`, `generateDocument`, `toOpenApiPath`, `extractPathParams`) and type-only surface stay in sync with the sealed surface (ADR-0005).
 - **Conformance / cross-adapter parity:** N/A directly — the package uses no runtime API in its own code; the docs-site build script (`apps/website/scripts/generate-openapi.ts`) additionally exercises `generateDocument()` end-to-end against real Zod 4 schemas as a build-time dogfooding check, not a formal conformance suite.
@@ -310,12 +310,12 @@ Rejected: this package's entire raison d'etre is projecting metadata that is sta
 - **May change without notice:** the internal `buildOperation`/`buildResponses`/`objectProps`/`propSchema` helpers in `generate.ts`, and `defaultConvert`'s internal dispatch table shape — as long as the observable conversion behavior per vendor is preserved.
 - **Changes only via RFC:** the "pure generator, no router coupling" architecture, the once-per-process caching model, and adding support for a new schema-library vendor (which should extend the existing dynamic-import pattern, not introduce a new loading mechanism).
 
-**Timeline:** 1.0 — initial release: OpenAPI 3.1 generation from `RouteDefinition[]`, Zod/Valibot/ArkType vendor dispatch, Swagger UI docs page, lazy-cached middleware. The `isAnyMethod` expansion (T016) shipped as part of 1.0, tracking the router's any-method route introspection change.
+**Timeline:** 1.0 — initial release: OpenAPI 3.1 generation from `CompiledRouteIR[]`, Zod/Valibot/ArkType vendor dispatch, Swagger UI docs page, lazy-cached middleware. The `isAnyMethod` expansion (T016) shipped as part of 1.0, tracking the router's any-method route introspection change.
 
 ## Contributor notes
 
 Before changing this package, read `packages/types/src/route-metadata.ts` for the full
-`RouteDefinition`/`RouteMetadata` contract this package renders — it is the single source of
+`CompiledRouteIR`/`RouteMetadata` contract this package renders — it is the single source of
 truth for what fields exist and what they mean, owned by `@nextrush/types`, not by this package.
 If you're adding support for a new schema-library vendor, follow the existing dynamic-import,
 try/catch, safe-`{}`-fallback pattern in `json-schema.ts`'s `FREE_FN_CONVERTERS` table rather than
@@ -337,7 +337,7 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
-- **Route Metadata System contract:** `packages/types/src/route-metadata.ts` (`RouteDefinition`, `RouteMetadata`, `ROUTE_METADATA` symbol)
+- **Route Metadata System contract:** `packages/types/src/route-metadata.ts` (`CompiledRouteIR`, `RouteMetadata`, `ROUTE_METADATA` symbol)
 - **Dogfooding consumer:** [`apps/website/scripts/generate-openapi.ts`](../../../apps/website/scripts/generate-openapi.ts) — the docs site's own build-time use of `generateDocument()`
 - **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/middleware/openapi`](https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/openapi)

@@ -1,0 +1,209 @@
+const DOT = 0x2e;
+const SLASH = 0x2f;
+const PERCENT = 0x25;
+const HEX_TWO = 0x32;
+const LOWER_E = 0x65;
+const UPPER_E = 0x45;
+
+function isDotComponent(path: string, start: number, end: number): boolean {
+  let dots = 0;
+  let i = start;
+
+  while (i < end) {
+    const code = path.charCodeAt(i);
+    if (code === DOT) {
+      dots++;
+      i++;
+      continue;
+    }
+    if (code === PERCENT && i + 3 <= end) {
+      const h1 = path.charCodeAt(i + 1) | 0x20;
+      const h2 = path.charCodeAt(i + 2) | 0x20;
+      if (h1 === HEX_TWO && (h2 === LOWER_E || h2 === UPPER_E)) {
+        dots++;
+        i += 3;
+        continue;
+      }
+      if ((h1 === HEX_TWO && h2 === 0x66) || (h1 === 0x35 && h2 === 0x63)) {
+        return dots === 1 || dots === 2;
+      }
+    }
+    return false;
+  }
+
+  return dots === 1 || dots === 2;
+}
+
+export function hasDotSegment(path: string): boolean {
+  const len = path.length;
+  let segStart = 0;
+
+  for (let i = 0; i <= len; i++) {
+    const code = i < len ? path.charCodeAt(i) : SLASH;
+    if (code === 0x00 || code === 0x5c) return true;
+    if (code === PERCENT && i + 2 < len) {
+      const h1 = path.charCodeAt(i + 1) | 0x20;
+      const h2 = path.charCodeAt(i + 2) | 0x20;
+      if (
+        (h1 === 0x30 && h2 === 0x30) ||
+        (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31)) ||
+        (h1 === 0x35 && h2 === 0x63)
+      ) {
+        return true;
+      }
+      if (h1 === 0x32 && h2 === 0x66) {
+        const segLen = i - segStart;
+        if (segLen !== 0) {
+          const first = path.charCodeAt(segStart);
+          if ((first === DOT || first === PERCENT) && isDotComponent(path, segStart, i)) return true;
+        }
+        segStart = i + 3;
+        i += 2;
+        continue;
+      }
+    }
+    if (code !== SLASH) continue;
+
+    const segLen = i - segStart;
+    if (segLen !== 0) {
+      const first = path.charCodeAt(segStart);
+      if ((first === DOT || first === PERCENT) && isDotComponent(path, segStart, i)) return true;
+    }
+    segStart = i + 1;
+  }
+
+  return false;
+}
+
+export function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
+
+const SIZE_LIMIT_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
+const SIZE_UNITS: Readonly<Record<string, number>> = {
+  b: 1,
+  kb: 1024,
+  mb: 1024 * 1024,
+  gb: 1024 * 1024 * 1024,
+};
+
+function badSizeLimit(limit: unknown, label: string): never {
+  // ax-allow: web-spec
+  throw new TypeError(
+    `Invalid ${label} size limit: ${String(limit)}. Expected finite non-negative number or b/kb/mb/gb string.`
+  );
+}
+
+export function parseSizeLimit(
+  limit: number | string | undefined,
+  defaultLimit: number,
+  label = 'nextrush'
+): number {
+  if (limit === undefined) return defaultLimit;
+  if (typeof limit === 'number') {
+    if (!Number.isFinite(limit) || limit < 0) badSizeLimit(limit, label);
+    return Math.floor(limit);
+  }
+  if (typeof limit !== 'string') badSizeLimit(limit, label);
+  const match = SIZE_LIMIT_RE.exec(limit.trim());
+  if (!match) badSizeLimit(limit, label);
+  const value = Number.parseFloat(match[1] ?? '0');
+  const multiplier = SIZE_UNITS[(match[2] ?? 'b').toLowerCase()];
+  if (!Number.isFinite(value) || multiplier === undefined) badSizeLimit(limit, label);
+  const bytes = Math.floor(value * multiplier);
+  if (!Number.isFinite(bytes) || bytes < 0) badSizeLimit(limit, label);
+  return bytes;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const base = 1024;
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(base)), units.length - 1);
+  const value = bytes / Math.pow(base, exponent);
+  const unit = units[exponent] ?? 'B';
+  return `${value.toFixed(exponent === 0 ? 0 : 2)} ${unit}`;
+}
+
+
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i++;
+          continue;
+        }
+      }
+      bytes += 3;
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export function isNodeReadable(
+  value: unknown
+): value is { pipe: (...args: unknown[]) => unknown } & AsyncIterable<unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { pipe?: unknown; [Symbol.asyncIterator]?: unknown };
+  return (
+    typeof candidate.pipe === 'function' &&
+    typeof candidate[Symbol.asyncIterator] === 'function'
+  );
+}
+
+
+export function hasCtlChar(value: string, allowHtab = false): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) {
+      if (allowHtab && c === 0x09) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasControlChar(value: string): boolean {
+  return hasCtlChar(value);
+}
+
+
+export function isWildcardShadowing(earlierPattern: string, laterPattern: string): boolean {
+  if (earlierPattern === laterPattern) return false;
+  const starIdx = earlierPattern.indexOf('*');
+  if (starIdx === -1) return false;
+  const prefix = earlierPattern.slice(0, starIdx);
+  return laterPattern.startsWith(prefix);
+}
+
+export function normalizeExplainPath(rawPath: string): string {
+  const qIdx = rawPath.indexOf('?');
+  const pathOnly = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
+  if (pathOnly === '' || pathOnly === '/') return '/';
+  const withSlash = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`;
+  return withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash;
+}
+

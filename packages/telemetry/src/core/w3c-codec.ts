@@ -1,4 +1,5 @@
 import type { Context } from '@nextrush/types';
+import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
 
 import { TelemetryConfigError } from './errors';
 import type { BaggagePolicy, TraceContext } from './types';
@@ -93,14 +94,6 @@ function checkLowerHexRange(str: string, start: number, end: number): number {
 
 function parseHexByte(str: string, index: number): number {
   return (HEX_LUT[str.charCodeAt(index)]! << 4) | HEX_LUT[str.charCodeAt(index + 1)]!;
-}
-
-function hasControlChars(str: string): boolean {
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) return true;
-  }
-  return false;
 }
 
 function isValidTcharKey(key: string): boolean {

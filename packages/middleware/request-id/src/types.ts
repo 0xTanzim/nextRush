@@ -1,11 +1,3 @@
-/**
- * @deprecated Use `Middleware` from `@nextrush/types` instead.
- */
-export type Middleware<TContext = unknown> = (
-  ctx: TContext,
-  next?: () => Promise<void>
-) => void | Promise<void>;
-
 export interface RequestIdContext {
   state: Record<string, unknown>;
   get: (name: string) => string | undefined;

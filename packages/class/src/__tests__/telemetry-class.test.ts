@@ -406,4 +406,39 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
       } as never),
     ).toThrow(ClassError);
   });
+
+  it('emits exactly one handler span per class route and plain route without double-wrapping under telemetry IR pass', async () => {
+    const spans: SpanExportRecord[] = [];
+    const tel = createTelemetry({
+      serviceName: 'class-single-observation-parity',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+      childStageSpans: 'all',
+    });
+
+    @Controller('/parity')
+    class ParityController {
+      @Get('/item')
+      getItem(): { ok: boolean } {
+        return { ok: true };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [ParityController]);
+    app.get('/plain', () => ({ plain: true }));
+    app.use(tel.middleware());
+    await app.ready();
+
+    spans.length = 0;
+    const classRes = await app.fetch(new Request('http://localhost/parity/item'));
+    expect(classRes.status).toBe(200);
+    expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(1);
+
+    spans.length = 0;
+    const plainRes = await app.fetch(new Request('http://localhost/plain'));
+    expect(plainRes.status).toBe(200);
+    expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(1);
+
+    await app.close();
+  });
 });

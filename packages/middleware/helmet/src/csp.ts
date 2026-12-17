@@ -210,7 +210,7 @@ export function buildCspWithNonce(
   options: CspWithNonceOptions,
   requestNonce?: string
 ): { cspOptions: ContentSecurityPolicyOptions; nonce: string | null } {
-  const { generateNonce: nonceConfig, nonceStateKey, ...cspOptions } = options;
+  const { generateNonce: nonceConfig, nonceStateKey: _nonceStateKey, ...cspOptions } = options;
 
   if (!nonceConfig) {
     return { cspOptions, nonce: null };

@@ -32,7 +32,14 @@ export function copyRoutes(
 ): void {
   for (const [method, entry] of node.handlers) {
     if (entry.autoHead) continue;
-    const path = prefix + '/' + segments.join('/');
+    const basePath = prefix + '/' + segments.join('/');
+    const path =
+      entry.routePattern.length > 1 &&
+      entry.routePattern.endsWith('/') &&
+      !entry.routePattern.endsWith('/*') &&
+      !basePath.endsWith('/')
+        ? basePath + '/'
+        : basePath;
     const combined =
       subRouterMiddleware.length > 0
         ? [...subRouterMiddleware, ...entry.middleware]

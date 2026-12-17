@@ -29,7 +29,13 @@ function createCompiledRouterDouble(specs: readonly DoubleRouteSpec[]): Router {
     method: (spec.method === 'ALL' ? 'GET' : spec.method) as HttpMethod,
     pattern: spec.pattern,
     handler: spec.handler,
-    staticSegments: spec.pattern === '/' ? [] : spec.pattern.slice(1).split('/'),
+    staticSegments:
+      spec.pattern === '/'
+        ? []
+        : spec.pattern
+            .slice(1)
+            .split('/')
+            .map((seg) => (seg.startsWith(':') || seg === '*' ? null : seg)),
     params: spec.pattern.includes(':id') ? [{ name: 'id', segmentIndex: 1 }] : [],
     isWildcard: spec.pattern.endsWith('/*'),
     autoHead: spec.autoHead === true,

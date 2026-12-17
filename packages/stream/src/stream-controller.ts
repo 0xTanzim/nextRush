@@ -1,19 +1,24 @@
-import type { TelemetryObserver } from '@nextrush/types';
+import { type TelemetryObserver } from '@nextrush/types';
+
+function toStreamWriteError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  if (typeof err === 'string') return new Error(err);
+  return new Error('Stream write failed', { cause: err });
+}
+import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
+import { monotonicNowMs } from '@nextrush/shared/time';
+import { utf8ByteLength } from '@nextrush/shared/text';
 import { StreamAbortedError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 const rejectAborted = (): Promise<never> => Promise.reject(new StreamAbortedError());
 
-function toError(err: unknown): Error {
-  if (err instanceof Error) return err;
-  return new Error(typeof err === 'string' ? err : 'Stream write failed');
-}
 const PREFER_ENCODE_SLAB = typeof (globalThis as { Bun?: unknown }).Bun === 'undefined';
 const SLAB_BYTES = 4096;
 const SLAB_MAX_TEXT_BYTES = 2048;
 
-export const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+export { STREAM_SINK_KEY };
 
 export interface StreamTelemetryBridge {
   readonly observer: TelemetryObserver;
@@ -23,17 +28,6 @@ export interface StreamTelemetryBridge {
   claimOwnership(): void;
   releaseOwnership?(): void;
   finalize?(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void;
-}
-
-function monotonicNowMs(): number {
-  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
-    return globalThis.performance.now();
-  }
-  return Date.now();
-}
-
-function utf8ByteLength(text: string): number {
-  return TEXT_ENCODER.encode(text).byteLength;
 }
 
 export interface StreamSink {
@@ -248,7 +242,7 @@ export class StreamController {
         return rejectAborted();
       }
       this._finishStream(true, err);
-      return Promise.reject(toError(err));
+      return Promise.reject(toStreamWriteError(err));
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {
@@ -277,7 +271,7 @@ export class StreamController {
         return rejectAborted();
       }
       this._finishStream(true, err);
-      return Promise.reject(toError(err));
+      return Promise.reject(toStreamWriteError(err));
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {

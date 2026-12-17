@@ -419,8 +419,19 @@ ctx.state; // Share data between middleware
 | `@nextrush/adapter-node` | Node.js HTTP adapter                 |
 | `@nextrush/types`        | Shared TypeScript types              |
 | `@nextrush/errors`       | HTTP error classes                   |
+| `@nextrush/shared`       | Shared helpers (text, schema, executor leaf) |
 | `@nextrush/runtime`      | Runtime detection & cross-runtime abstractions (ships with `@nextrush/adapter-node`) |
 | `@nextrush/stream`       | Response streaming — SSE, NDJSON, built for AI/agentic apps (ships with `@nextrush/adapter-node`; add as a direct dependency only to import its API yourself) |
+
+### Optional peers of `nextrush` (install when needed)
+
+| Package              | Description |
+| -------------------- | ----------- |
+| `@nextrush/ax`       | Agent Experience: model, doctor, trace, benchmark (`nextrush/ax`) |
+| `@nextrush/class`    | Decorators, modules, guards (`nextrush/class`) |
+| `@nextrush/di`       | Dependency injection |
+| `@nextrush/cls`      | Async context / CLS (`nextrush/cls`) |
+| `@nextrush/observe`  | Application observability (`observe()`, not a `nextrush` peer — install directly) |
 
 ### Runtime Adapters (install for non-Node targets)
 
@@ -462,7 +473,10 @@ Long-lived, stateful services — registered with `app.extend()`, booted at `app
 | `@nextrush/events`    | Type-safe event emitter (Extension) |
 | `@nextrush/websocket` | WebSocket support (factory + middleware) |
 | `@nextrush/cls`       | AsyncLocalStorage request-scoped context (`nextrush/cls`) |
-| `@nextrush/telemetry` | Structured observability, metrics & tracing (`nextrush/observe`) |
+| `@nextrush/observe` | Observability meta-package: `observe()`, OTLP + profiler wiring |
+| `@nextrush/telemetry` | L1 telemetry core (spans, metrics, W3C, timing) |
+| `@nextrush/otel` | OTLP export + OpenTelemetry bridge |
+| `@nextrush/profiler` | CPU/heap profiler + leak watchdog |
 | `@nextrush/express-bridge` | Mount Express middleware inside NextRush |
 
 ### Class-Based Development (install separately)

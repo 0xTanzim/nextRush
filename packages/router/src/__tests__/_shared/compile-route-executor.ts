@@ -1,5 +1,5 @@
 import { StageKind, type Context, type Middleware, type RouteHandler, type StageIR } from '@nextrush/types';
-import { compileStageExecutor } from '@nextrush/types/executor';
+import { compileStageExecutor } from '@nextrush/shared/executor';
 
 export function compileRouteExecutor(
   handler: RouteHandler,

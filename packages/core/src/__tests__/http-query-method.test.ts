@@ -79,7 +79,6 @@ function createFakeRouter(): Router {
       }
       await next();
     },
-    getRoutes: () => [],
     match: () => null,
     compileRoutes,
     compileMatcher,

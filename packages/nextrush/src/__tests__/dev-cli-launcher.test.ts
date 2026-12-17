@@ -22,10 +22,10 @@ describe('runDevCliLauncher — completion-aware delegation (issue #40)', () => 
     let asyncWorkDone = false;
     const cli = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<number | undefined>((resolve) => {
           setTimeout(() => {
             asyncWorkDone = true;
-            resolve();
+            resolve(undefined);
           }, 10);
         })
     );

@@ -23,46 +23,10 @@ import {
   UNINITIALIZED_COOKIES,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import {
-  BODY_READER,
-  DISPATCH_SETTLED_SYNC,
-  hdrBit,
-  INGRESS_TIME_KEY,
-  OUTGOING_RESPONSE,
-  RAW_ABORTED_KEY,
-  RAW_SIGNAL_KEY,
-  RESOLVED_PROMISE,
-  SET_TRUSTED_HEADERS,
-  STREAM_OBSERVER_KEY,
-  TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
-  TRY_SKIP_UNCOMPRESSED,
-  type AdapterContext,
-  type BaseStreamWriter,
-  type BodyReaderCarrier,
-  type BodySource,
-  type ContextState,
-  type CookieCapability,
-  type IncomingHeaders,
-  type HttpMethod,
-  type NDJSONStreamWriter,
-  type NodeStreamLike,
-  type OutgoingResponseHandle,
-  type PlatformId,
-  type ProxyTrust,
-  type QueryParams,
-  type RawHttp,
-  type ResponseBody,
-  type ResponseOptions,
-  type RouteParams,
-  type Runtime,
-  type SSEStreamOptions,
-  type SSEStreamWriter,
-  type StreamOptions,
-  type StreamRun,
-  type TextStreamWriter,
-  type WebStreamLike,
-} from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
@@ -74,8 +38,7 @@ const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
     (m) => (cachedNodeStreams = m as unknown as WebStreamRunners)
   ));
 
-const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
-export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
+export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
 
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
@@ -113,10 +76,10 @@ function failFastRead(state: FastBodyReadState, err: unknown): void {
   try {
     state.onReadError(err);
   } catch (mapped: unknown) {
-    state.reject(toError(mapped));
+    state.reject(toBodyReadError(mapped));
     return;
   }
-  state.reject(toError(err));
+  state.reject(toBodyReadError(err));
 }
 
 function onFastBodyAbort(this: IncomingWithFastState, err?: Error): void {
@@ -179,7 +142,7 @@ function onFastBodyEnd(this: IncomingWithFastState): void {
   }
 }
 
-function toError(err: unknown): Error {
+function toBodyReadError(err: unknown): Error {
   if (err instanceof Error) return err;
   return new Error(typeof err === 'string' ? err : 'Request body read failed');
 }
@@ -512,15 +475,6 @@ export class NodeContext implements AdapterContext {
     this._telStreamObs = value;
   }
 
-  get [TELEMETRY_CONTEXT_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telCtx : undefined;
-  }
-
-  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
-    this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telCtx = value;
-  }
-
   get [INGRESS_TIME_KEY](): number | undefined {
     if ((this._resFlags & NODE_RES_HAS_TELEMETRY) === 0) return undefined;
     return this._ingressMs >= 0 ? this._ingressMs : undefined;
@@ -590,7 +544,7 @@ export class NodeContext implements AdapterContext {
       try {
         onReadError(new BodyConsumedError());
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     const req = this._req;
@@ -606,14 +560,14 @@ export class NodeContext implements AdapterContext {
       try {
         onReadError(new BodyTooLargeError(limit, cl));
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     if (req.readableAborted || req.destroyed) {
       try {
         onReadError(new RequestAbortedError());
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     this._resFlags |= NODE_RES_BODY_CONSUMED;
@@ -624,7 +578,7 @@ export class NodeContext implements AdapterContext {
         try {
           onReadError(err);
         } catch (mapped: unknown) {
-          return Promise.reject(toError(mapped));
+          return Promise.reject(toBodyReadError(mapped));
         }
       }
     }

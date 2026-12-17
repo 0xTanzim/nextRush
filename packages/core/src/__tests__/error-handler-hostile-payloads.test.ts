@@ -1,4 +1,4 @@
-import type { Context } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY, type Context } from '@nextrush/types';
 import { createError } from '@nextrush/errors';
 import { describe, expect, it } from 'vitest';
 import { writeDefaultErrorResponse } from '../error-handler';
@@ -99,11 +99,11 @@ describe('default error responder hostile payloads', () => {
   });
 
   it('reads a direct or lazily materialized trace id into the error body', () => {
-    const telemetryKey = Symbol.for('nr.telemetryContext');
+    const telemetryKey = TELEMETRY_CARRIER_KEY;
     const direct = createError(400, 'Bad request');
     const directCtx = serializingContext();
     (directCtx.ctx as unknown as Record<PropertyKey, unknown>)[telemetryKey] = {
-      traceId: 'trace-direct',
+      token: { traceCtx: { traceId: 'trace-direct' } },
     };
     writeDefaultErrorResponse(direct, directCtx.ctx, { logger, isProduction: false });
     expect((directCtx.state.body as Record<string, unknown>).traceId).toBe('trace-direct');
@@ -111,7 +111,7 @@ describe('default error responder hostile payloads', () => {
     const lazy = createError(400, 'Bad request');
     const lazyCtx = serializingContext();
     (lazyCtx.ctx as unknown as Record<PropertyKey, unknown>)[telemetryKey] = {
-      materialize: () => ({ traceId: 'trace-lazy' }),
+      token: { traceCtx: { traceId: 'trace-lazy' } },
     };
     writeDefaultErrorResponse(lazy, lazyCtx.ctx, { logger, isProduction: false });
     expect((lazyCtx.state.body as Record<string, unknown>).traceId).toBe('trace-lazy');

@@ -24,8 +24,8 @@
 ## Highlights
 
 - [x] **Zero runtime dependencies on the functional path** - `createApp`/`createRouter`/`listen` pull in no third-party package
-- [x] **`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, and `@nextrush/telemetry` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
-- [x] **ESM-only**, tree-shakable; `nextrush/class`, `nextrush/cls`, and `nextrush/observe` are peer-guarded subpaths (zero `reflect-metadata`)
+- [x] **`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, `@nextrush/ax`, and `@nextrush/adapter-nextjs` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
+- [x] **ESM-only**, tree-shakable; `nextrush/class`, `nextrush/cls`, and `nextrush/ax` are peer-guarded subpaths (zero `reflect-metadata`); observability lives in `@nextrush/observe`
 - **Bundle:** the functional entry re-exports five workspace packages with no added weight of its own
 
 <details>
@@ -120,11 +120,11 @@ app.route('/', router);
 listen(app, 8080);
 ```
 
-Want traces, metrics, and OTLP export in one line? Install `@nextrush/telemetry` (and optionally `@nextrush/otel`) and pass `observe('my-api')` from `nextrush/observe`:
+Want traces, metrics, and OTLP export in one line? Install `@nextrush/observe` (wraps telemetry + otel + profiler) and pass `observe('my-api')`:
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 
 const app = createApp({ telemetry: observe('my-api') });
 ```
@@ -150,7 +150,7 @@ feature routers with `app.route(prefix, router)`.
 - **`ERROR_CODES` / `codeForStatus` / `ValidationError`** - the central error-code registry
 
 **Types & constants**
-- **`Context`, `Middleware`, `Next`, `Extension`, `ExtensionContext`, `RouteHandler`, `RouteDefinition`, `RouteMetadata`, `HttpMethod`** - the shared contracts every NextRush package builds on
+- **`Context`, `Middleware`, `Next`, `Extension`, `ExtensionContext`, `RouteHandler`, `CompiledRouteIR`, `RouteMetadata`, `HttpMethod`** - the shared contracts every NextRush package builds on
 - **`HttpStatus`, `ContentType`** - HTTP constants
 
 **Class-based (opt-in, via `nextrush/class`)**
@@ -346,7 +346,7 @@ The sealed public surface (ADR-0005), by entry point.
 | `type RouterOptions` | `@nextrush/router` | `3.0.0` | Stable [x] | Router configuration. |
 | `type ServeOptions`, `ServerInstance` | `@nextrush/adapter-node` | `3.0.0` | Stable [x] | Server-start contracts. |
 | `type ErrorHandlerOptions`, `HttpErrorOptions`, `ValidationIssue` | `@nextrush/errors` | `3.0.0` | Stable [x] | Error-handling contracts. |
-| `type Context`, `Extension`, `ExtensionContext`, `HttpMethod`, `HttpStatusCode`, `Middleware`, `Next`, `RouteHandler`, `RouteDefinition`, `RouteMetadata`, `Runtime` | `@nextrush/types` | `3.0.0` | Stable [x] | The shared contracts every NextRush package builds on. |
+| `type Context`, `Extension`, `ExtensionContext`, `HttpMethod`, `HttpStatusCode`, `Middleware`, `Next`, `RouteHandler`, `CompiledRouteIR`, `RouteMetadata`, `Runtime` | `@nextrush/types` | `3.0.0` | Stable [x] | The shared contracts every NextRush package builds on. |
 
 This runtime surface is locked by `src/__tests__/public-surface.test.ts`; if this table ever
 claims an export that test doesn't list, that's a documentation bug - please file an issue.
@@ -362,7 +362,7 @@ claims an export that test doesn't list, that's a documentation bug - please fil
 | `isOnInit`, `isOnRequestEnd`, `isOnShutdown`, `hasPrototypeOnRequestEnd` | `@nextrush/di` | `4.2.0` | Stable [x] | Lifecycle-hook type guards. |
 | `Module`, `getModuleMetadata`, `registerModule`, `defineController` | `@nextrush/class` | `4.2.0` | Stable [x] | Module composition, registration, and zero-decorator controller builder. |
 | `registerControllers` | `@nextrush/class` | `4.2.0` | Stable [x] | Synchronous registrar — mounts compiled controller routes into an `Application`. |
-| `CONTAINER`, `Config`, `container`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `4.2.0` | Stable [x] | Zero-dependency boot-compiled DI container surface. |
+| `CONTAINER`, `Config`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `4.2.0` | Stable [x] | Zero-dependency boot-compiled DI container surface. |
 | `type ClassProvider`, `CompileOptions`, `CompiledContainer`, `CompiledRoutePlan`, `ConfigOptions`, `Container`, `FactoryProvider`, `Provider`, `RequestScope`, `Scope`, `Token`, `ValueProvider` | `@nextrush/di` | `4.2.0` | Stable [x] | DI contracts. |
 | `type AppLike`, `ApplicationGraph`, `CanActivate`, `ControllerMetadata`, `ControllerOptions`, `CustomParamExtractor`, `ExceptionFilter`, `GuardContext`, `GuardFn`, `Interceptor`, `ModuleMetadata`, `ModuleOptions`, `ModuleProvider`, `ParamMetadata`, `RegisterOptions`, `RouteMetadata`, `RouteOptions`, `OnInit`, `OnRequestEnd`, `OnShutdown` | `@nextrush/class` | `4.2.0` | Stable [x] | Class-runtime contracts. |
 

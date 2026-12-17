@@ -20,7 +20,6 @@ try {
 export const CONTAINER = di.CONTAINER;
 export const CircularDependencyError = di.CircularDependencyError;
 export const Config = di.Config;
-export const container = di.container;
 export const createContainer = di.createContainer;
 export const createToken = di.createToken;
 export const delay = di.delay;

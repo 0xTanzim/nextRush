@@ -1,14 +1,15 @@
 import { NextRushError } from '@nextrush/errors';
-import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import {
+  ORIGINAL_PATH_KEY as ORIGINAL_PATH,
+  ROUTE_PREFIX_KEY as ROUTE_PREFIX,
+} from '@nextrush/types/symbols';
 import type { Routable } from './application-types';
-import { recordAppMount, type ApplicationMountRecord } from './ax-ledger';
 import { hasUnsafeDotSeg } from './compiler/router-options';
-import { rejectSyncError } from '@nextrush/types/executor';
+import { rejectSyncError } from '@nextrush/shared/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
-
-const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
-const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
 function restoreMountedContext(
   ctx: Context,
@@ -248,7 +249,6 @@ export interface MountedRouterEntry {
 export function mountRouterToEntries(
   path: string | readonly string[],
   router: Routable,
-  mountLedger?: ApplicationMountRecord[],
   nextSeq?: () => number
 ): MountedRouterEntry[] {
   if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
@@ -270,7 +270,7 @@ export function mountRouterToEntries(
       prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
     }
     for (const normalized of prefixes) {
-      entries.push(buildMountEntry(normalized, router, mountLedger, nextSeq));
+      entries.push(buildMountEntry(normalized, router, nextSeq));
     }
     return entries;
   }
@@ -281,7 +281,6 @@ export function mountRouterToEntries(
         assertValidPrefix(path, 'Route path prefix must be a string or array of strings')
       ),
       router,
-      mountLedger,
       nextSeq
     )
   );
@@ -291,19 +290,16 @@ export function mountRouterToEntries(
 function buildMountEntry(
   normalizedPrefix: string,
   router: Routable,
-  mountLedger: ApplicationMountRecord[] | undefined,
   nextSeq: (() => number) | undefined
 ): MountedRouterEntry {
   const rm = router.routes();
-  const middleware = createPrefixMount(normalizedPrefix, rm, router);
+  const mw = createPrefixMount(normalizedPrefix, rm, router);
+  const middleware = Object.assign(mw, {
+    [MIDDLEWARE_META]: {
+      name: `router:${normalizedPrefix}`,
+      category: 'routing',
+    },
+  });
   const seq = nextSeq !== undefined ? nextSeq() : 0;
-  if (mountLedger !== undefined) {
-    recordAppMount(
-      mountLedger,
-      normalizedPrefix,
-      router,
-      nextSeq !== undefined ? { seq } : undefined
-    );
-  }
   return { prefix: normalizedPrefix, middleware, seq };
 }

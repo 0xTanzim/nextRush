@@ -5,17 +5,6 @@ export const INVALID_NAME_CHARS = /[\x00-\x1F\x7F\s"(),/:;<=>?@[\\\]{}]/;
 
 export const CRLF_CHARS = /[\r\n]/;
 
-export const CHARS_TO_ENCODE = /[,;\s"\\]/;
-
-/* eslint-disable no-control-regex */
-export const DANGEROUS_PATTERNS = {
-  CRLF: /\r\n|\r|\n/,
-  CRLF_ENCODED: /%0[dD]%0[aA]|%0[dD]|%0[aA]/,
-  CONTROL_CHARS: /[\x00-\x1F\x7F]/,
-  NULL_BYTE: /\x00/,
-} as const;
-/* eslint-enable no-control-regex */
-
 export const SECURE_PREFIX = '__Secure-';
 
 export const HOST_PREFIX = '__Host-';
@@ -25,10 +14,6 @@ export const COOKIE_PREFIXES = {
   HOST: HOST_PREFIX,
 } as const;
 
-export const DEFAULT_PATH = '/';
-
-export const DEFAULT_SAME_SITE = 'lax';
-
 export const MAX_NAME_LENGTH = 256;
 
 export const MAX_VALUE_LENGTH = 4096;
@@ -36,23 +21,6 @@ export const MAX_VALUE_LENGTH = 4096;
 export const MAX_COOKIE_SIZE = 4096;
 
 export const MAX_COOKIES_PER_DOMAIN = 50;
-
-export const SECURE_DEFAULTS: CookieOptions = {
-  httpOnly: true,
-  secure: true,
-  sameSite: 'strict',
-  path: '/',
-} as const;
-
-/**
- * Default options for session cookies (browser session).
- */
-export const SESSION_DEFAULTS: CookieOptions = {
-  httpOnly: true,
-  secure: true,
-  sameSite: 'lax',
-  path: '/',
-} as const;
 
 /**
  * Default cookie options (secure by default).

@@ -7,6 +7,7 @@ import {
   type TelemetrySink,
   type TelemetrySnapshot,
 } from '@nextrush/telemetry';
+import { OTEL_SINK_FACTORY_KEY } from '@nextrush/types/symbols';
 import { otlpJsonCodec } from './codec/otlp-json';
 import { otlpProtobufCodec } from './codec/otlp-protobuf';
 import { OtelError } from './errors';
@@ -138,10 +139,13 @@ function isEphemeralRuntime(): boolean {
     readonly EdgeRuntime?: unknown;
     readonly WebSocketPair?: unknown;
     readonly navigator?: { readonly userAgent?: string };
-    readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
+    readonly process?: {
+      readonly env?: Readonly<Record<string, string | undefined>>;
+      readonly versions?: { readonly bun?: string };
+    };
     readonly Deno?: { readonly env?: { readonly get?: (key: string) => string | undefined } };
   };
-  if (g.EdgeRuntime !== undefined || g.WebSocketPair !== undefined) {
+  if (g.EdgeRuntime !== undefined || (g.WebSocketPair !== undefined && g.process?.versions?.bun === undefined)) {
     return true;
   }
   if (typeof g.navigator?.userAgent === 'string' && g.navigator.userAgent.includes('Cloudflare-Workers')) {
@@ -590,4 +594,4 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
   };
 }
 
-(globalThis as Record<symbol, unknown>)[Symbol.for('nr.otelSinkFactory')] ??= createOtelSink;
+(globalThis as Record<symbol, unknown>)[OTEL_SINK_FACTORY_KEY] ??= createOtelSink;

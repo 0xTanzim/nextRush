@@ -217,4 +217,34 @@ describe('bun adapter — lowered mounted path fidelity', () => {
     expect(await res.json()).toEqual({ path: '/api/items' });
   });
 
+  it('reload forwards tls and reusePort options to Bun server.reload', async () => {
+    const { serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    let reloadedWith: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve: () => ({
+        port: 3000,
+        hostname: '127.0.0.1',
+        stop: () => {},
+        reload: (opts: Record<string, unknown>) => {
+          reloadedWith = opts;
+        },
+      }),
+    };
+    try {
+      const instance = await serve(app, { port: 0, gracefulShutdown: false });
+      const tls = { cert: 'cert-pem', key: 'key-pem' };
+      instance.reload?.({ tls, reusePort: true });
+      expect(reloadedWith?.tls).toEqual(tls);
+      expect(reloadedWith?.reusePort).toBe(true);
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
+  });
 });

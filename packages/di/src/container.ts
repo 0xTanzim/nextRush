@@ -183,7 +183,7 @@ class NextRushContainer implements Container {
     return {
       providerId: 'nextrush.di',
       pkg: '@nextrush/di',
-      version: '4.4.0',
+      version: '5.0.0',
       state: 'declared',
       data: {
         compiled: false,
@@ -358,5 +358,3 @@ export function registerClass<T>(
 ): Container {
   return target.register(ctor, { useClass: ctor }, options);
 }
-
-export const container: Container = createContainer();

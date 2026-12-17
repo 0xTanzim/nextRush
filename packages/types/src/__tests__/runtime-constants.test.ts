@@ -1,14 +1,11 @@
-import fc from 'fast-check';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
-  hdrBit,
-  methodToId,
   type CommonHttpMethod,
   type HttpMethod,
-} from '../index';
+} from '../index.js';
 
 describe('HTTP_METHODS', () => {
   it('is exactly the default-routing tuple, excluding TRACE and CONNECT', () => {
@@ -23,48 +20,6 @@ describe('HTTP_METHODS', () => {
     expectTypeOf<'CONNECT'>().toExtend<HttpMethod>();
     expectTypeOf<'TRACE'>().not.toExtend<CommonHttpMethod>();
     expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
-  });
-});
-
-describe('methodToId', () => {
-  it('maps every recognized method to a stable id and unknown methods to -1', () => {
-    expect(methodToId('GET')).toBe(0);
-    expect(methodToId('POST')).toBe(1);
-    expect(methodToId('PUT')).toBe(2);
-    expect(methodToId('DELETE')).toBe(3);
-    expect(methodToId('PATCH')).toBe(4);
-    expect(methodToId('HEAD')).toBe(5);
-    expect(methodToId('OPTIONS')).toBe(6);
-    expect(methodToId('CONNECT')).toBe(7);
-    expect(methodToId('TRACE')).toBe(8);
-    expect(methodToId('QUERY')).toBe(9);
-    expect(methodToId('get')).toBe(-1);
-    expect(methodToId('')).toBe(-1);
-    expect(methodToId('CUSTOM')).toBe(-1);
-  });
-
-  it('keeps method ids injective across the HttpMethod domain', () => {
-    const methods = [
-      'GET',
-      'POST',
-      'PUT',
-      'DELETE',
-      'PATCH',
-      'HEAD',
-      'OPTIONS',
-      'CONNECT',
-      'TRACE',
-      'QUERY',
-    ] as const;
-    const ids = methods.map((m) => methodToId(m));
-    expect(new Set(ids).size).toBe(methods.length);
-    fc.assert(
-      fc.property(fc.constantFrom(...methods), (method) => {
-        expect(methodToId(method)).toBeGreaterThanOrEqual(0);
-        expect(methodToId(method)).toBeLessThanOrEqual(9);
-      }),
-      { numRuns: 50 }
-    );
   });
 });
 
@@ -95,29 +50,5 @@ describe('HttpStatus and ContentType tables', () => {
       OCTET_STREAM: 'application/octet-stream',
     });
     expectTypeOf<typeof ContentType.JSON>().toEqualTypeOf<'application/json'>();
-  });
-});
-
-describe('hdrBit', () => {
-  it('always returns exactly one deterministic set bit, folding first-char ASCII case', () => {
-    fc.assert(
-      fc.property(fc.string({ maxLength: 64 }), (field) => {
-        const bit = hdrBit(field);
-        expect(Number.isInteger(bit)).toBe(true);
-        expect(bit).not.toBe(0);
-        expect(bit & (bit - 1)).toBe(0);
-        expect(hdrBit(field)).toBe(bit);
-      }),
-      { numRuns: 300 }
-    );
-    fc.assert(
-      fc.property(fc.string({ maxLength: 32 }), (rest) => {
-        expect(hdrBit(`A${rest}`)).toBe(hdrBit(`a${rest}`));
-      }),
-      { numRuns: 200 }
-    );
-    expect(hdrBit('8')).toBe(-2147483648);
-    expect(hdrBit('')).toBe(1);
-    expect(hdrBit('content-type')).not.toBe(0);
   });
 });

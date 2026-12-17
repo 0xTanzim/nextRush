@@ -73,6 +73,7 @@
     "@nextrush/router": "workspace:*",
     "@nextrush/runtime": "workspace:*",
     "@nextrush/static": "workspace:*",
+    "@nextrush/observe": "workspace:*",
     "@nextrush/telemetry": "workspace:*",
     "@nextrush/types": "workspace:*",
     "@nextrush/validation": "workspace:*",

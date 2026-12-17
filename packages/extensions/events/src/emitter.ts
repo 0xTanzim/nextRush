@@ -1,4 +1,5 @@
 import { toError } from '@nextrush/errors';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type {
     EventEmitterOptions,
     EventHandler,
@@ -12,7 +13,6 @@ import { DEFAULT_EMITTER_OPTIONS, MAX_EVENT_NAME_LENGTH } from './types';
 
 const WILDCARD = '*';
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 
 interface ObserveTraceHandle {
   trace?: <R>(

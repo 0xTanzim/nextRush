@@ -25,7 +25,7 @@ NextRush.
 ## Installation
 
 ```bash
-pnpm add @nextrush/otel @nextrush/telemetry
+pnpm add @nextrush/observe @nextrush/otel
 ```
 
 Optional peer dependency for 3rd-party OTel instrumentation parenting:
@@ -34,13 +34,13 @@ Optional peer dependency for 3rd-party OTel instrumentation parenting:
 pnpm add @opentelemetry/api
 ```
 
-## Recommended: Zero-Config with `nextrush/observe`
+## Recommended: Zero-Config with `@nextrush/observe`
 
-For most NextRush apps, you never call `@nextrush/otel` directly. Install `@nextrush/otel` alongside `@nextrush/telemetry` and `observe()` auto-detects it and exports Traces, Metrics, and Logs via `OTEL_EXPORTER_OTLP_ENDPOINT` or `exportTo`:
+For most NextRush apps, you never call `@nextrush/otel` directly. Install `@nextrush/observe` (or `@nextrush/otel` alongside it) and `observe()` exports Traces, Metrics, and Logs via `OTEL_EXPORTER_OTLP_ENDPOINT` or `exportTo`:
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 
 const app = createApp({
   telemetry: observe({ service: 'billing-api', exportTo: 'http://localhost:4318' }),

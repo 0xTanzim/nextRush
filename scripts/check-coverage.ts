@@ -28,7 +28,6 @@ const KNOWN_BELOW_THRESHOLD: ReadonlySet<string> = new Set([
   '@nextrush/openapi',
   '@nextrush/rate-limit',
   '@nextrush/template',
-  '@nextrush/cookies',
   '@nextrush/testing',
   'nextrush',
 ]);
@@ -130,10 +129,14 @@ async function runTurboCoverage(rootDir: string, packages: readonly PackageInfo[
   for (const pkg of packages) {
     await unlink(path.join(pkg.dir, 'coverage', 'coverage-summary.json')).catch(() => undefined);
   }
+  const turboArgs = ['exec', 'turbo', 'run', 'test:coverage', '--continue', '--output-logs=errors-only'];
+  if (packages.length < 40) {
+    for (const pkg of packages) turboArgs.push(`--filter=${pkg.name}`);
+  }
   try {
     await execFileAsync(
       'pnpm',
-      ['exec', 'turbo', 'run', 'test:coverage', '--continue', '--output-logs=errors-only'],
+      turboArgs,
       { cwd: rootDir, maxBuffer: 1024 * 1024 * 64 }
     );
   } catch {
@@ -164,7 +167,7 @@ async function checkPackage(pkg: PackageInfo): Promise<PackageResult> {
 
   if ('error' in outcome) {
     const excluded = KNOWN_BELOW_THRESHOLD.has(pkg.name);
-    return { name: pkg.name, dir: pkg.dir, totals: null, skipped: false, excluded, passed: excluded, error: outcome.error };
+    return { name: pkg.name, dir: pkg.dir, totals: null, skipped: false, excluded, passed: false, error: outcome.error };
   }
 
   const excluded = KNOWN_BELOW_THRESHOLD.has(pkg.name);
@@ -182,7 +185,15 @@ function formatResult(result: PackageResult): string {
 
 async function main(): Promise<void> {
   const repoRoot = process.cwd();
-  const packages = await discoverPackages(repoRoot);
+  const filterIdx = process.argv.indexOf('--filter');
+  const filterNames =
+    filterIdx !== -1 && process.argv[filterIdx + 1]
+      ? new Set(process.argv[filterIdx + 1]!.split(',').map((s) => s.trim()))
+      : undefined;
+  const discovered = await discoverPackages(repoRoot);
+  const packages = filterNames
+    ? discovered.filter((p) => filterNames.has(p.name))
+    : discovered;
 
   console.log(`Checking coverage for ${packages.length} packages (≥${LINE_THRESHOLD}% lines / ≥${BRANCH_THRESHOLD}% branches)...\n`);
 

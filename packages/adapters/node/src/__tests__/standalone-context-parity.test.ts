@@ -5,7 +5,6 @@ import {
   OUTGOING_RESPONSE,
   SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
-  TELEMETRY_CONTEXT_KEY,
 } from '@nextrush/types';
 import { NodeContext } from '../context';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';
@@ -58,12 +57,10 @@ describe('WS-2 standalone NodeContext parity across 19-slot contract table', () 
     expect(ctx._telActive).toBe(false);
     sym[TELEMETRY_CARRIER_KEY] = { c: 1 };
     sym[STREAM_OBSERVER_KEY] = { s: 2 };
-    sym[TELEMETRY_CONTEXT_KEY] = { t: 3 };
     sym[INGRESS_TIME_KEY] = 100.5;
     expect(ctx._telActive).toBe(true);
     expect(sym[TELEMETRY_CARRIER_KEY]).toEqual({ c: 1 });
     expect(sym[STREAM_OBSERVER_KEY]).toEqual({ s: 2 });
-    expect(sym[TELEMETRY_CONTEXT_KEY]).toEqual({ t: 3 });
     expect(sym[INGRESS_TIME_KEY]).toBe(100.5);
   });
 

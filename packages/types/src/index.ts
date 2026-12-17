@@ -2,8 +2,6 @@ export {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
-  isBodylessMethod,
-  methodToId,
   type CommonHttpMethod,
   type ContentTypeValue,
   type HttpMethod,
@@ -85,14 +83,14 @@ export {
   type ValueProvider,
 } from './container';
 
-export { settleHandlerReturn } from './settle';
-
 export {
   RouteCaps,
   ROUTE_PATH_RESTORE_KEY,
   STAGE_KIND,
   StageKind,
+  CURRENT_IR_SCHEMA_VERSION,
   type AllowedMethodsResult,
+  type AppIntrospection,
   type CompiledApp,
   type CompiledAppIR,
   type CompiledMatcher,
@@ -102,6 +100,9 @@ export {
   type ExecutionTier,
   type GlobalStackStages,
   type InlineRouteContract,
+  type IrPass,
+  type IrPassContext,
+  type IrPassResult,
   type ParamConstraintIR,
   type ParamConstraintKind,
   type ParamDescriptorIR,
@@ -156,7 +157,6 @@ export {
 export {
   ROUTE_METADATA,
   type MetadataContribution,
-  type RouteDefinition,
   type RouteEntry,
   type RouteMetadata,
   type RouteMetaMarker,
@@ -177,20 +177,16 @@ export {
 
 export {
   DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
   SKIP_ON_BODYLESS,
   TRY_SKIP_UNCOMPRESSED,
   type DispatchMarkerCarrier,
 } from './dispatch-marker';
 
-export { describeThrown, toError } from './error-coercion';
-
-export { isThenable } from './thenable';
-
-export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
+export { SET_TRUSTED_HEADERS } from './trusted-headers';
 
 export {
   CAUGHT_ERROR_KEY,
+  CLASS_OBSERVED_KEY,
   DYNAMIC_OVERFLOW_ROUTE_ID,
   INGRESS_TIME_KEY,
   MIDDLEWARE_NAME_KEY,
@@ -199,7 +195,6 @@ export {
   RAW_SIGNAL_KEY,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   TIMED_OUT_KEY,
   UNMATCHED_ROUTE_ID,
   UNTRACEABLE_TRACE_ID,
@@ -253,6 +248,7 @@ export {
   type MemoryProbe,
   type MemoryProbeSample,
   type MiddlewareIdentity,
+  type MiddlewareMeta,
   type ModelHashes,
   type NextRushDiagnosticError,
   type NextRushErrorEnvelope,

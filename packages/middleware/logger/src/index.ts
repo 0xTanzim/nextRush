@@ -33,19 +33,10 @@ export {
 
 import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import {
-  MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
-  UNTRACEABLE_TRACE_ID,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 
-const LEGACY_TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
-const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 const REDACTED = '[REDACTED]';
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -110,13 +101,14 @@ function isSensitiveQueryValue(val: unknown): boolean {
 }
 
 function redactQuery(query: unknown): Record<string, unknown> {
-  if (typeof query !== 'object' || query === null) return {};
-  const out: Record<string, unknown> = {};
+  const out = Object.create(null) as Record<string, unknown>;
+  if (typeof query !== 'object' || query === null) return out;
   for (const [k, v] of Object.entries(query as Record<string, unknown>)) {
     if (isSensitiveQueryKey(k)) {
       out[k] = REDACTED;
     } else if (Array.isArray(v)) {
-      out[k] = v.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
+      const items: unknown[] = v;
+      out[k] = items.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
     } else if (isSensitiveQueryValue(v)) {
       out[k] = REDACTED;
     } else {
@@ -171,11 +163,6 @@ function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined 
     if (fromCarrier !== undefined) return fromCarrier;
   }
 
-  const fromContext =
-    correlationFromTraceLike(rec[TELEMETRY_CONTEXT_KEY]) ??
-    correlationFromTraceLike(rec[LEGACY_TELEMETRY_CONTEXT_KEY]);
-  if (fromContext !== undefined) return fromContext;
-
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
       | { logContext?: () => TraceCorrelationFields | undefined }
@@ -223,7 +210,8 @@ function forwardToTelemetryLogSink(
   err?: unknown,
 ): void {
   try {
-    const obs = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY] as
+    const carrier = (ctx as unknown as Partial<Record<symbol, { readonly observer?: unknown }>>)[TELEMETRY_CARRIER_KEY];
+    const obs = carrier?.observer as
       | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
       | undefined;
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
@@ -283,8 +271,8 @@ function generateCorrelationId(): string {
     const bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     let hex = '';
-    for (let i = 0; i < bytes.length; i++) {
-      hex += bytes[i]!.toString(16).padStart(2, '0');
+    for (const byte of bytes) {
+      hex += byte.toString(16).padStart(2, '0');
     }
     return hex;
   }
@@ -333,7 +321,7 @@ function attachLazyLogger(
 
 function hasQueryParams(ctx: Context): boolean {
   const url = ctx.url;
-  if (typeof url === 'string' && url.indexOf('?') === -1 && !Object.hasOwn(ctx, 'query')) {
+  if (typeof url === 'string' && !url.includes('?') && !Object.hasOwn(ctx, 'query')) {
     return false;
   }
   return Object.keys(ctx.query).length > 0;
@@ -362,7 +350,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       try {
         if (skip(ctx)) return next();
       } catch (err) {
-        return Promise.reject(err);
+        return Promise.reject(toError(err));
       }
     }
 
@@ -449,7 +437,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
 
     try {
       const res = next();
-      if (res !== undefined && typeof (res as Promise<void>).then === 'function') {
+      if (typeof (res as { then?: unknown } | undefined)?.then === 'function') {
         return res.then(
           () => {
             emitCompletion(undefined);
@@ -464,7 +452,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return RESOLVED_PROMISE;
     } catch (err) {
       emitCompletion(err);
-      return Promise.reject(err);
+      return Promise.reject(toError(err));
     }
   };
   Object.defineProperty(mw, MIDDLEWARE_META, {

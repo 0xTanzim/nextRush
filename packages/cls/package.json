@@ -31,16 +31,13 @@
     "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
-    "clean": "rm -rf dist .turbo"
+    "clean": "rm -rf dist .turbo",
+    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "peerDependencies": {
-    "@nextrush/class": "workspace:*",
     "@nextrush/di": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@nextrush/class": {
-      "optional": true
-    },
     "@nextrush/di": {
       "optional": true
     }

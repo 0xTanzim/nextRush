@@ -274,5 +274,14 @@ describe('Template Adapters', () => {
       const adapter = createAdapter('eta');
       expect(adapter.name).toBe('eta');
     });
+
+    it('rejects path traversal in renderFile across all adapters', async () => {
+      for (const name of ['builtin', 'ejs', 'handlebars', 'pug', 'nunjucks', 'eta'] as const) {
+        const adapter = createAdapter(name, { root: '/tmp/nextrush-views-test' });
+        await expect(adapter.renderFile('../../../etc/passwd', {})).rejects.toMatchObject({
+          code: 'TEMPLATE_PATH_TRAVERSAL',
+        });
+      }
+    });
   });
 });

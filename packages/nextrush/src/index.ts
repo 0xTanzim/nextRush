@@ -70,7 +70,6 @@ export type {
     Middleware,
     Next,
     RouteHandler,
-    RouteDefinition,
     RouteMetadata,
     Runtime,
     UniversalFetchHandler

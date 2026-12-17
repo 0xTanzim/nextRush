@@ -1,4 +1,5 @@
-import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
+import { type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
   ALLOWED_TEXT_KEYS,
@@ -92,7 +93,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     });
   };
 
-  const middleware = markSkipOnBodyless(((
+  const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -111,7 +112,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     }
 
     return deliver(ctx, contentType, next);
-  }) as unknown as Middleware);
+  });
 
   return { middleware, read, deliver };
 }

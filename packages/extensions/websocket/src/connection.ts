@@ -1,4 +1,5 @@
 import { toError } from '@nextrush/errors';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
 import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from './types';
@@ -6,7 +7,6 @@ import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from '
 const randomUUID = (): string => crypto.randomUUID();
 const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
-const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
 
 interface ObserveTraceHandle {
   trace?: <R>(
@@ -23,7 +23,7 @@ function getObserveHandle(): ObserveTraceHandle | undefined {
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
     if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle as ObserveTraceHandle;
+      return handle;
     }
   } catch {
     return undefined;
@@ -41,7 +41,7 @@ function toBytes(raw: unknown): Uint8Array {
 function decodeText(raw: unknown): string {
   if (typeof raw === 'string') return raw;
   if (HAS_BUFFER && globalThis.Buffer.isBuffer(raw)) {
-    return (raw as Buffer).toString('utf8');
+    return (raw).toString('utf8');
   }
   return TEXT_DECODER.decode(toBytes(raw));
 }
@@ -101,7 +101,7 @@ export class Connection implements WSConnection {
     this.id = randomUUID();
     this.url = request.url ?? '/';
     this.request = request;
-    this.ws = ws as WsInstance;
+    this.ws = ws;
     this.roomManager = roomManager;
     this.onErrorCallback = onError;
     this.traceContext = traceContext;
@@ -193,8 +193,7 @@ export class Connection implements WSConnection {
   on(event: 'message', handler: MessageHandler): void;
   on(event: 'close', handler: CloseHandler): void;
   on(event: 'error', handler: ErrorHandler): void;
-  on(event: 'ping', handler: PingPongHandler): void;
-  on(event: 'pong', handler: PingPongHandler): void;
+  on(event: 'ping' | 'pong', handler: PingPongHandler): void;
   on(
     event: 'message' | 'close' | 'error' | 'ping' | 'pong',
     handler: MessageHandler | CloseHandler | ErrorHandler | PingPongHandler,
@@ -204,7 +203,7 @@ export class Connection implements WSConnection {
       switch (event) {
         case 'message': {
           const listener = (ev: unknown): void => {
-            const data = (ev as { data?: unknown })?.data;
+            const data = (ev as { data?: unknown } | undefined)?.data;
             const payload = typeof data === 'string' ? data : toBinaryPayload(data);
             this.invokeMessageHandler(handler as MessageHandler, payload);
           };
@@ -226,7 +225,7 @@ export class Connection implements WSConnection {
         }
         case 'error': {
           const listener = (ev: unknown): void => {
-            const errVal = (ev as { error?: unknown })?.error ?? ev;
+            const errVal = (ev as { error?: unknown } | undefined)?.error ?? ev;
             (handler as ErrorHandler)(toError(errVal));
           };
           this.listenerMap.set(handler as (...args: unknown[]) => void, listener);

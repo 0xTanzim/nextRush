@@ -7,7 +7,7 @@ export interface DevCliModule {
   readonly cli: (
     argv?: string[],
     options?: { readonly packageVersion?: string; readonly cwd?: string },
-  ) => Promise<number | void | undefined> | number | void | undefined;
+  ) => Promise<number | undefined> | number | undefined;
 }
 
 export type LauncherPackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';

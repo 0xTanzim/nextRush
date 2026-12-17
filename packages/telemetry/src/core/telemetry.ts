@@ -1,12 +1,7 @@
-import {
-  CAUGHT_ERROR_KEY,
-  RESOLVED_PROMISE,
-  TELEMETRY_CARRIER_KEY,
-  type Context,
-  type GlobalStackStages,
-  type Middleware,
-  type RouteHandler,
-} from '@nextrush/types';
+import { CAUGHT_ERROR_KEY, TELEMETRY_CARRIER_KEY, type Context, type GlobalStackStages, type Middleware, type RouteHandler } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { ROUTE_PREFIX_KEY } from '@nextrush/types/symbols';
+import { monotonicNowMs } from '@nextrush/shared/time';
 
 import { CardinalityGuard } from './cardinality-guard';
 import { applyTelemetryIRPass } from './ir-pass';
@@ -19,19 +14,17 @@ import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
 import {
   buildSpanRecord,
-  describeThrown,
+  describeThrownRecord,
   executeWithSpan,
   executeWithSpanSync,
-  toError,
+  toSpanError,
   unwrapErrorChain,
   type ActiveSpanContextRef,
 } from './span-record';
-import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
+import { appendServerTimingHeader, formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
-  TELEMETRY_CONTEXT_KEY,
-  TELEMETRY_OBSERVER_KEY,
   UNMATCHED_ROUTE_ID,
   UNMATCHED_ROUTE_PATTERN,
   type ActiveSpan,
@@ -71,7 +64,6 @@ import {
   validateBaggagePolicy,
 } from './w3c-codec';
 
-const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
   traceId: '00000000000000000000000000000000',
@@ -146,7 +138,11 @@ export function isClsAvailable(): boolean {
   return sampledClsStore !== undefined;
 }
 
-export const TELEMETRY_INTERNAL_KEY = Symbol.for('nr.telemetryInternal');
+const TELEMETRY_INTERNAL_MAP = new WeakMap<object, TelemetryInternalApi>();
+
+export function getTelemetryInternal(tel: TelemetryInstance): TelemetryInternalApi | undefined {
+  return TELEMETRY_INTERNAL_MAP.get(tel);
+}
 
 let activeSampledTraceCount = 0;
 
@@ -181,7 +177,7 @@ export function runInAmbientSpanContext<R>(ref: ActiveSpanContextRef, fn: () => 
 }
 
 export function computeErrorFingerprint(error: unknown, routePattern = ''): string {
-  const described = describeThrown(error);
+  const described = describeThrownRecord(error);
   const firstFrame =
     typeof described.stack === 'string'
       ? (described.stack.split('\n')[1]?.trim() ?? '')
@@ -292,10 +288,6 @@ const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
-const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
-const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
-const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
-const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
 
 interface StageToken {
@@ -354,13 +346,6 @@ interface HistogramEntry {
   max: number;
 }
 
-function monotonicNowMs(): number {
-  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
-    return globalThis.performance.now();
-  }
-  return Date.now();
-}
-
 function detectClockClamped(): boolean {
   if (typeof globalThis.performance === 'undefined' || typeof globalThis.performance.now !== 'function') {
     return false;
@@ -402,7 +387,10 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   const slotsPerRoute = STATUS_CLASSES.length * tierNames.length;
   const totalSlots = maxRoutes * slotsPerRoute;
-  const bank = new HistogramBank({ slotCount: totalSlots });
+  const bank = new HistogramBank({
+    slotCount: totalSlots,
+    ...(options.bucketsMs !== undefined ? { bucketBoundsMs: options.bucketsMs } : {}),
+  });
   const hdr = options.enableHdrHistogram ? new HdrHistogram(options.hdrSignificantDigits ?? 2) : undefined;
 
   const cardinalityGuard = new CardinalityGuard({
@@ -443,7 +431,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const ignoreMatcher = compileIgnoreMatcher(options.ignore, (err) => {
     if (!ignoreWarned && !isProd) {
       ignoreWarned = true;
-      console.warn('[TELEMETRY_IGNORE_PREDICATE_ERROR]', describeThrown(err).message);
+      console.warn('[TELEMETRY_IGNORE_PREDICATE_ERROR]', describeThrownRecord(err).message);
     }
   });
   const maxSpansPerTrace = Math.max(1, Math.floor(options.limits?.maxSpansPerTrace ?? 128));
@@ -546,7 +534,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     spanName: string,
     stage: string | undefined,
     durationMs: number,
-    kind: 'SERVER' | 'CLIENT' | 'INTERNAL',
+    kind: 'SERVER' | 'CLIENT' | 'INTERNAL' | 'PRODUCER' | 'CONSUMER',
   ): void => {
     if (!token) return;
     token.spanCount += 1;
@@ -585,7 +573,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     const chain = unwrapErrorChain(error, 5);
     const events: SpanEventRecord[] = [];
     for (const node of chain) {
-      const described = describeThrown(node);
+      const described = describeThrownRecord(node);
       events.push({
         name: 'exception',
         timeMs,
@@ -624,7 +612,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if ((token.flags & TOK_ENDED) !== 0) {
       if (error !== undefined && (token.flags & TOK_IGNORED) === 0) {
         const now = Date.now();
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         const fp = computeErrorFingerprint(error, token.routePattern);
         const span = buildSpanRecord({
           traceId: token.traceCtx.traceId,
@@ -777,7 +765,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       let events: SpanEventRecord[] | undefined;
       if (error !== undefined) {
         hasUntrustedAttrs = true;
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         const fp = computeErrorFingerprint(error, token.routePattern);
         attrs['error.type'] = described.name;
         attrs['error.handled'] = false;
@@ -1106,7 +1094,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       };
       let events: SpanEventRecord[] | undefined;
       if (error !== undefined) {
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         attrs['error.type'] = described.name;
         attrs['exception.message'] = described.message;
         events = buildExceptionEvents(error, Date.now());
@@ -1170,31 +1158,26 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       if (!token) return;
       finalizeRequest(token, statusCode, reqBytes, resBytes, aborted, error);
     },
+    runInContext<T>(rawToken: unknown, run: () => T): T {
+      const token = rawToken as RequestToken | undefined;
+      if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
+        return run();
+      }
+      const ref = (token.clsRef ??= {
+        traceId: token.traceCtx.traceId,
+        spanId: token.traceCtx.spanId,
+        sampled: true,
+        ...(token.traceCtx.traceState !== undefined ? { traceState: token.traceCtx.traceState } : {}),
+        activeSpanIds: token.activeSpanIds,
+        ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
+        requestSeqId: token.requestSeqId,
+      });
+      return sampledClsStore.run(ref, run);
+    },
   };
 
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_RUN_IN_CONTEXT_KEY] = (
-    rawToken: unknown,
-    run: () => unknown,
-  ): unknown => {
-    const token = rawToken as RequestToken | undefined;
-    if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
-      return run();
-    }
-    const ref = (token.clsRef ??= {
-      traceId: token.traceCtx.traceId,
-      spanId: token.traceCtx.spanId,
-      sampled: true,
-      ...(token.traceCtx.traceState !== undefined ? { traceState: token.traceCtx.traceState } : {}),
-      activeSpanIds: token.activeSpanIds,
-      ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
-      requestSeqId: token.requestSeqId,
-    });
-    return sampledClsStore.run(ref, run);
-  };
-
-  const runInContextHook = (
-    observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>
-  )[TELEMETRY_RUN_IN_CONTEXT_KEY];
+  const runInContextHook = <T>(rawToken: unknown, run: () => T): T =>
+    observer.runInContext ? observer.runInContext(rawToken, run) : run();
   const irPassConfig = Object.freeze({
     childStageSpansMode,
     serverTiming: options.serverTiming === true,
@@ -1227,7 +1210,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
-        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+        const carrier = rec[TELEMETRY_CARRIER_KEY];
         const managedByCore = carrier?.observer === observer && carrier.token !== undefined;
         const token = managedByCore
           ? carrier.token
@@ -1244,8 +1227,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           if (options.serverTiming && (token.flags & TOK_ENDED) === 0) {
             const dur = Math.max(0, monotonicNowMs() - token.startMs);
             const val = `${serviceTimingMetric};dur=${formatTimingMs(Math.round(dur * 100) / 100, 2)}`;
-            const existing = ctx.get('server-timing');
-            ctx.set('Server-Timing', existing ? `${existing}, ${val}` : val);
+            appendServerTimingHeader(ctx, val);
           }
           if (!managedByCore) {
             const clRaw = ctx.get('content-length');
@@ -1262,7 +1244,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         } catch (err) {
           ctx.status = ctx.status >= 400 ? ctx.status : 500;
           finish(false);
-          return Promise.reject(toError(err));
+          return Promise.reject(toSpanError(err));
         }
 
         if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
@@ -1282,9 +1264,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         );
       }) as unknown as Middleware;
 
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
+      Object.defineProperty(mw, 'telemetryObserver', {
+        value: observer,
+        enumerable: false,
+        configurable: true,
+      });
       return mw;
     },
 
@@ -1408,21 +1392,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       fn: (span: ActiveSpan) => T | Promise<T>,
       spanOptions?: SpanOptions,
     ): Promise<T> {
-      return executeWithSpan(name, fn, spanOptions, {
-        sinks,
-        redactor,
-        nowMs: monotonicNowMs,
-        captureSampledCpuTime: captureCpuTime,
-        readCpuTimeUs,
-        onSpan: (span) => {
-          traceStream.push(span, true);
-        },
-        onDrop: () => {
-          droppedSpans += 1;
-        },
-        getActiveContext: () => sampledClsStore?.get(),
-        runWithActiveSpan: (ref, run) => (sampledClsStore !== undefined ? sampledClsStore.run(ref, run) : run()),
-      });
+      return executeWithSpan(name, fn, spanOptions, makeWithSpanRuntime());
     },
 
     counter(name: string, _opts?: CustomMetricOptions): BoundedCounter {
@@ -1554,7 +1524,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
             if (!isProd) {
               console.warn(
                 `[TELEMETRY_SINK_SHUTDOWN_ERROR] Sink "${sink.id ?? 'anonymous'}" failed during shutdown:`,
-                describeThrown(err).message,
+                describeThrownRecord(err).message,
               );
             }
           } finally {
@@ -1647,7 +1617,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const tok = resolveActiveToken(active?.traceId);
       const route = tok?.routePattern ?? '';
       const fp = computeErrorFingerprint(error, route);
-      const described = describeThrown(error);
+      const described = describeThrownRecord(error);
       const now = Date.now();
       const safeTags = tags ? redactor.redactAttributes(tags) : undefined;
       if (typeof described.stack === 'string' && safeTags !== undefined) {
@@ -1727,9 +1697,30 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
   };
 
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
-  (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
+  observer.irPass = (inputIr, obs, stack) =>
+    optionsClosedIrPass(inputIr, obs, stack);
+  observer.shutdown = () => instance.shutdown();
+  observer.flush = () => instance.flush().then(() => undefined);
+  observer.mountEndpoints = () => undefined;
+  const LOG_SEVERITY_NUMBERS: Readonly<Record<string, number>> = {
+    DEBUG: 5,
+    INFO: 9,
+    WARN: 13,
+    ERROR: 17,
+  };
+  (observer as unknown as {
+    emitLog?: (level: string, message: string, attributes?: Record<string, string | number | boolean>) => void;
+  }).emitLog = (level, message, attributes) => {
+    const normalizedLevel = (level in LOG_SEVERITY_NUMBERS ? level : 'INFO') as CorrelatedLogRecord['severityText'];
+    internalApi.emitLog({
+      timeMs: Date.now(),
+      severityNumber: LOG_SEVERITY_NUMBERS[normalizedLevel] ?? 9,
+      severityText: normalizedLevel,
+      body: message,
+      ...(attributes !== undefined ? { attributes } : {}),
+    });
+  };
+  TELEMETRY_INTERNAL_MAP.set(instance, internalApi);
 
   return instance;
 }

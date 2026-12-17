@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
-  TELEMETRY_CONTEXT_KEY,
+  TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
   type Context,
   type TelemetryObserver,
@@ -26,7 +26,7 @@ function createMockContext(method: string, path: string, observer?: TelemetryObs
     text: vi.fn(),
   } as unknown as Context;
   if (observer !== undefined) {
-    (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CONTEXT_KEY] = {
+    (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
       observer,
       token: { reqId: 'req-1' },
     };

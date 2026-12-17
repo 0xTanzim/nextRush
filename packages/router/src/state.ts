@@ -1,4 +1,4 @@
-import type { Middleware, RouteDefinition, RouterOptions } from '@nextrush/types';
+import type { Middleware, RouterOptions } from '@nextrush/types';
 import type { HandlerEntry, StaticRouteMap, TrieNode } from './segment-trie';
 import type { RegistrationState } from './registration';
 import type { MatchState } from './match-route';
@@ -18,7 +18,6 @@ export function createRouterState(
   root: TrieNode,
   opts: Required<RouterOptions>,
   staticRoutes: StaticRouteMap,
-  routeDefinitions: RouteDefinition[],
   routerMiddleware: Middleware[]
 ): RegistrationState & MatchState {
   return {
@@ -26,7 +25,6 @@ export function createRouterState(
     staticRoutes,
     staticGet: new Map<string, HandlerEntry>(),
     staticPost: new Map<string, HandlerEntry>(),
-    routeDefinitions,
     hasParamRoutes: false,
     caseSensitive: opts.caseSensitive,
     strict: opts.strict,

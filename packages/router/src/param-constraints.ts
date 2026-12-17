@@ -105,7 +105,7 @@ export function compileParamConstraint(constraint: ParamConstraintIR): ParamCons
   return BUILTIN_VALIDATORS[constraint.kind];
 }
 
-const PARAM_NAME_PATTERN = /^(?:[$_]|\p{ID_Start})(?:[$_]|\p{ID_Continue}|\u200c|\u200d)*$/u;
+const PARAM_NAME_PATTERN = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
 export function isValidParamName(name: string): boolean {
   return PARAM_NAME_PATTERN.test(name);

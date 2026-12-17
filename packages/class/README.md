@@ -90,7 +90,7 @@ The class API is exposed through the `nextrush/class` subpath, so installing `ne
 
 > [!NOTE]
 > Already using `nextrush`? The whole class surface — decorators, `registerControllers`,
-> `registerModule`, and the re-exported DI (`Service`, `container`, …) — imports from
+> `registerModule`, and the re-exported DI (`Service`, `createContainer`, …) — imports from
 > `nextrush/class`. You do not install `@nextrush/class` separately.
 
 > [!NOTE]
@@ -338,7 +338,7 @@ class Database implements OnInit, OnShutdown {
 
 ## API overview
 
-The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `Repository`, `container`, `createContainer`, `inject`, `Container`) are re-exported from [`@nextrush/di`](../di) — see its docs for the container contract.
+The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `Repository`, `createContainer`, `inject`, `Container`) are re-exported from [`@nextrush/di`](../di) — see its docs for the container contract.
 
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
@@ -364,7 +364,7 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 | `ControllerRegistry` · `buildRoutes` | `class` / `(…) => BuiltRoute[]` | `3.0.0` | Stable ✅ | Lower-level registry + route builder. |
 | `isOnInit` · `isOnShutdown` · `isGuardClass` · `isModule` · `getModuleMetadata` | `(value) => boolean/meta` | `3.x` | Stable ✅ | Duck-typed lifecycle/guard/module detection. |
 | `ControllerError` · `ControllerResolutionError` · `DiscoveryError` · `GuardRejectionError` · `MissingParameterError` · `ParameterInjectionError` · `NoRoutesError` · `NotAControllerError` · `NotAModuleError` · `RouteRegistrationError` · `HttpError` | `class` | `3.0.0` | Stable ✅ | The class-runtime error hierarchy (4xx extend `@nextrush/errors`, 5xx are config errors). |
-| `Service` · `Repository` · `container` · `createContainer` · `inject` · `type Container` | — | `3.0.0` | Stable ✅ | Re-exported from [`@nextrush/di`](../di) (its docs are the DI reference). |
+| `Service` · `Repository` · `createContainer` · `inject` · `type Container` | — | `3.0.0` | Stable ✅ | Re-exported from [`@nextrush/di`](../di) (its docs are the DI reference). |
 | `type OnInit` · `OnShutdown` · `Guard` · `GuardFn` · `CanActivate` · `Interceptor` · `ExceptionFilter` · `ModuleOptions` · `ControllersOptions` · `BuiltRoute` · `DiagnosticsReport` · … | — | `3.x` | Stable ✅ | Public contracts for the surface above. |
 
 ## Options
@@ -467,7 +467,7 @@ It consolidates both (plus modules, request scope, and diagnostics) into one pac
 ```text
                  depends on         @nextrush/core · router · di · errors · types
 @nextrush/class ----------------->
-                 re-exports         @nextrush/di   (Service, Repository, CONTAINER, container, createContainer, inject)
+                 re-exports         @nextrush/di   (Service, Repository, CONTAINER, createContainer, inject)
                  exposed via        nextrush        (the `nextrush/class` subpath)
                  supersedes         @nextrush/decorators · @nextrush/controllers  (deprecated)
 ```

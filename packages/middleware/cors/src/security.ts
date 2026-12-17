@@ -165,7 +165,8 @@ export function securityWarning(
   details?: Record<string, unknown>,
   severity: SecuritySeverity = 'warn'
 ): void {
-  if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'production') {
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  if (proc?.env.NODE_ENV !== 'production') {
     const prefix = '[@nextrush/cors] SECURITY WARNING:';
     const fullMessage = `${prefix} ${message}`;
 

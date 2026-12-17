@@ -3,7 +3,7 @@ import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
 import {
   MIDDLEWARE_NAME_KEY,
-  TELEMETRY_CONTEXT_KEY,
+  TELEMETRY_CARRIER_KEY,
   type EndpointAuthOptions,
   type FetchLike,
   type LogCorrelation,
@@ -15,13 +15,16 @@ import { formatTraceparent, generateSpanId, generateTraceId, serializeBaggage } 
 
 export function getTraceContext(ctx: Context | undefined): TraceContext | undefined {
   if (!ctx) return undefined;
-  const rec = ctx as unknown as Record<symbol, TraceContext | undefined>;
-  const tc = rec[TELEMETRY_CONTEXT_KEY];
+  const rec = ctx as unknown as Record<symbol, { token?: { traceCtx?: TraceContext } } | undefined>;
+  const carrier = rec[TELEMETRY_CARRIER_KEY];
+  const tc = carrier?.token?.traceCtx;
   if (tc !== undefined) {
     const lazy = tc as unknown as { readonly materialize?: () => TraceContext };
     if (typeof lazy.materialize === 'function') {
       const materialized = lazy.materialize();
-      rec[TELEMETRY_CONTEXT_KEY] = materialized;
+      if (carrier?.token !== undefined) {
+        carrier.token.traceCtx = materialized;
+      }
       return materialized;
     }
   }
@@ -29,7 +32,17 @@ export function getTraceContext(ctx: Context | undefined): TraceContext | undefi
 }
 
 export function setTraceContext(ctx: Context, traceCtx: TraceContext): void {
-  (ctx as unknown as Record<symbol, TraceContext | undefined>)[TELEMETRY_CONTEXT_KEY] = traceCtx;
+  const rec = ctx as unknown as Record<symbol, { token?: { traceCtx?: TraceContext } } | undefined>;
+  const existing = rec[TELEMETRY_CARRIER_KEY];
+  if (existing !== undefined && typeof existing === 'object') {
+    if (existing.token !== undefined && typeof existing.token === 'object') {
+      existing.token.traceCtx = traceCtx;
+      return;
+    }
+    existing.token = { traceCtx };
+    return;
+  }
+  rec[TELEMETRY_CARRIER_KEY] = { token: { traceCtx } };
 }
 
 export function getLogCorrelation(ctx: Context | undefined): LogCorrelation | undefined {
@@ -79,35 +92,7 @@ export function injectTraceHeaders(
   return headers;
 }
 
-function isPrivateOrMetadataHost(rawHost: string | undefined): boolean {
-  if (!rawHost) return false;
-  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1).toLowerCase() : rawHost.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1' || host === '::') {
-    return true;
-  }
-  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('::ffff:127.') || host.startsWith('::ffff:169.254.') || host.startsWith('::ffff:10.') || host.startsWith('::ffff:192.168.')) {
-    return true;
-  }
-  const parts = host.split('.');
-  if (parts.length === 4) {
-    const a = Number(parts[0]);
-    const b = Number(parts[1]);
-    const c = Number(parts[2]);
-    const d = Number(parts[3]);
-    if (
-      Number.isInteger(a) && a >= 0 && a <= 255 &&
-      Number.isInteger(b) && b >= 0 && b <= 255 &&
-      Number.isInteger(c) && c >= 0 && c <= 255 &&
-      Number.isInteger(d) && d >= 0 && d <= 255
-    ) {
-      if (a === 127 || a === 10 || a === 0) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-    }
-  }
-  return false;
-}
+import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
   const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);

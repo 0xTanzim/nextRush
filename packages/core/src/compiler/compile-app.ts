@@ -1,19 +1,9 @@
-import {
-  RESOLVED_PROMISE,
-  ROUTE_PATH_RESTORE_KEY,
-  RouteCaps,
-  StageKind,
-  methodToId,
-  type CompiledApp,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type Context,
-  type GlobalStackStages,
-  type Router,
-  type StageIR,
-  type TelemetryEnvelopeHooks,
-  type TelemetryIRPassResult,
-} from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind, type CompiledApp, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type Router, type StageIR, type TelemetryEnvelopeHooks } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { methodToId } from '@nextrush/shared/http';
+import { CLASS_OBSERVE_PASS_KEY } from '@nextrush/types/symbols';
+import { PASS_REGISTRY, runIrPasses } from './pass-manager';
+import { verifyIR } from './verify-ir';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
@@ -26,7 +16,7 @@ import {
   compileStageExecutor,
   rejectSyncError,
   resetRouteMiss404,
-} from '@nextrush/types/executor';
+} from '@nextrush/shared/executor';
 import {
   buildSegmentStackModel,
   resolveRoutePreStages,
@@ -47,20 +37,9 @@ export interface CompilableApplication extends ApplicationPipelineState {
 
 const EMPTY_STAGE_LIST: readonly StageIR[] = [];
 
-function fnv1aFeed(hash: number, input: string): number {
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash;
-}
-
-function fnv1aFeedByte(hash: number, code: number): number {
-  return Math.imul(hash ^ code, 0x01000193) >>> 0;
-}
-
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;
+  readonly extraPasses?: readonly IrPass[];
 }
 
 export function compileApp(
@@ -84,7 +63,6 @@ export function compileApp(
   const hasPreStages =
     stackModel.rootPreStages.length > 0 ||
     stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
-  let modelHashAcc = 0x811c9dc5;
 
   for (let idx = 0; idx < rawCount; idx++) {
     const base = rawRoutes[idx]!;
@@ -128,13 +106,13 @@ export function compileApp(
   const fallbackStages = stackModel.fallbackStages;
 
   const rawIr: CompiledAppIR = {
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes: compiledRoutes,
     fallbackStages,
     hasTelemetry,
     isProduction: app.isProduction,
     strict: routerOpts?.strict === true,
     caseSensitive: routerOpts?.caseSensitive === true,
-    modelHash: '00000000',
   };
   const stackStagesInput: GlobalStackStages = {
     guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
@@ -142,22 +120,19 @@ export function compileApp(
     postStages: stackModel.postStages,
     fallbackStages: stackModel.fallbackStages,
   };
-  const telemetryIrPass = (
-    app._telemetryObserver as unknown as Partial<Record<symbol, unknown>> | undefined
-  )?.[Symbol.for('nr.telemetryIrPass')] as
-    | ((
-        input: CompiledAppIR,
-        obs: unknown,
-        stack?: GlobalStackStages
-      ) => TelemetryIRPassResult)
-    | undefined;
-  const passResult =
-    telemetryIrPass !== undefined
-      ? telemetryIrPass(rawIr, app._telemetryObserver, stackStagesInput)
-      : undefined;
-  let ir: CompiledAppIR = passResult?.ir ?? rawIr;
-  const envelopeHooks: TelemetryEnvelopeHooks | undefined = passResult?.envelopeHooks;
-  if (passResult?.stackStages !== undefined) {
+  const classPasses = (
+    app as unknown as Partial<Record<symbol, readonly IrPass[]>>
+  )[CLASS_OBSERVE_PASS_KEY];
+  const extraPasses = options?.extraPasses;
+  const passes =
+    (classPasses !== undefined && classPasses.length > 0) ||
+    (extraPasses !== undefined && extraPasses.length > 0)
+      ? [...PASS_REGISTRY, ...(classPasses ?? []), ...(extraPasses ?? [])]
+      : PASS_REGISTRY;
+  const passResult = runIrPasses(rawIr, passes, { app, stackStages: stackStagesInput });
+  const ir: CompiledAppIR = passResult.ir;
+  const envelopeHooks: TelemetryEnvelopeHooks | undefined = passResult.envelopeHooks;
+  if (passResult.stackStages !== stackStagesInput) {
     const wrapped = passResult.stackStages;
     stackModel = {
       ...stackModel,
@@ -172,22 +147,14 @@ export function compileApp(
     };
   }
 
-  modelHashAcc = 0x811c9dc5;
-  for (let idx = 0; idx < ir.routes.length; idx++) {
-    const compiled = ir.routes[idx]!;
-    if (idx > 0) modelHashAcc = fnv1aFeedByte(modelHashAcc, 0x7c);
-    modelHashAcc = fnv1aFeed(modelHashAcc, compiled.method);
-    modelHashAcc = fnv1aFeedByte(modelHashAcc, 0x3a);
-    modelHashAcc = fnv1aFeed(modelHashAcc, compiled.pattern);
-    modelHashAcc = fnv1aFeedByte(modelHashAcc, 0x3a);
-    modelHashAcc = fnv1aFeed(modelHashAcc, String(compiled.caps));
-  }
-  ir = { ...ir, modelHash: modelHashAcc.toString(16).padStart(8, '0') };
+  const postHasPreStages =
+    stackModel.rootPreStages.length > 0 ||
+    stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
 
   const observer = app._telemetryObserver;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
-    const routePreLen = hasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
+    const routePreLen = postHasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
     const isBodyless = isBodylessMethod(compiled.method);
     const baseStageOpts: { warnDoubleResponse: boolean; isBodyless: boolean; mountPrefix?: string } =
       {
@@ -313,9 +280,14 @@ export function compileApp(
   const syncDispatchSafe =
     !hasTelemetry &&
     !stackModel.hasGlobalFallback &&
-    !hasPreStages &&
+    ir.fallbackStages.length === 0 &&
+    !postHasPreStages &&
     !stackModel.hasUnbakedMounts &&
     app.router !== undefined;
+
+  if (!app.isProduction) {
+    verifyIR(ir, { syncDispatchSafe, hasGlobalFallback: stackModel.hasGlobalFallback });
+  }
 
   return {
     ir,

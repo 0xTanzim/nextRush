@@ -22,7 +22,7 @@ const META_BY_FW: Record<string, { short: string; role: 'baseline' | 'target' | 
   'hono-bun': { short: 'Hono (Bun)', role: 'comparison', color: '#D55E00' },
 };
 
-function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Record<string, any> } {
+function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Record<string, any> } | null {
   const flagIdx = argv.indexOf('--bench-dir');
   if (flagIdx !== -1 && argv[flagIdx + 1]) {
     const benchDir = resolve(REPO_ROOT, argv[flagIdx + 1]);
@@ -33,8 +33,78 @@ function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Re
     return { benchDir: DEFAULT_CLOUD_DIR, scoreboard: JSON.parse(raw) };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    return { benchDir: FALLBACK_DIR, scoreboard: JSON.parse(readFileSync(join(FALLBACK_DIR, 'scoreboard.json'), 'utf8')) };
   }
+  try {
+    const raw = readFileSync(join(FALLBACK_DIR, 'scoreboard.json'), 'utf8');
+    return { benchDir: FALLBACK_DIR, scoreboard: JSON.parse(raw) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    if (argv.includes('--check')) return null;
+    throw new Error(
+      `No benchmark scoreboard found at ${DEFAULT_CLOUD_DIR} or ${FALLBACK_DIR}. Run a benchmark or pass --bench-dir <path>.`,
+    );
+  }
+}
+
+function extractMarkedBlock(content: string, startMarker: string, endMarker: string, filePath: string): string {
+  const start = content.indexOf(startMarker);
+  const end = content.indexOf(endMarker);
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error(`Missing or invalid sync markers (${startMarker} .. ${endMarker}) in ${filePath}`);
+  }
+  const inner = content.slice(start + startMarker.length, end).trim();
+  if (inner.length === 0) {
+    throw new Error(`Empty sync block (${startMarker} .. ${endMarker}) in ${filePath}`);
+  }
+  return inner;
+}
+
+function assertBlockMatchesGeneratedData(
+  block: string,
+  filePath: string,
+  runId: string,
+  overallScore: Array<{ name: string; ratio: number; lo: number; hi: number }>,
+): void {
+  if (runId && !block.includes(runId)) {
+    throw new Error(`Stale sync block in ${filePath}: missing runId "${runId}" from benchmark-data.generated.json`);
+  }
+  for (const row of overallScore) {
+    const ratioText = row.ratio.toFixed(3);
+    const ciText = `${row.lo.toFixed(3)}–${row.hi.toFixed(3)}`;
+    if (!block.includes(row.name) || !block.includes(ratioText) || !block.includes(ciText)) {
+      throw new Error(
+        `Stale sync block in ${filePath}: mismatch for "${row.name}" (${ratioText}, ${ciText}) vs benchmark-data.generated.json`,
+      );
+    }
+  }
+}
+
+function verifyCommittedTargetsCleanCheckout(): void {
+  const dataPath = join(REPO_ROOT, 'apps/website/src/data/benchmark-data.generated.json');
+  const parsed = JSON.parse(readFileSync(dataPath, 'utf8')) as {
+    runMeta?: { runId?: string };
+    overallScore?: Array<{ name: string; ratio: number; lo: number; hi: number }>;
+  };
+  if (!Array.isArray(parsed.overallScore) || parsed.overallScore.length === 0) {
+    throw new Error(`Invalid or empty overallScore in ${dataPath}`);
+  }
+  const runId = parsed.runMeta?.runId ?? '';
+  const readmeBlock = extractMarkedBlock(
+    readFileSync(join(REPO_ROOT, 'README.md'), 'utf8'),
+    '<!-- SYNC:BENCHMARK:START -->',
+    '<!-- SYNC:BENCHMARK:END -->',
+    'README.md',
+  );
+  assertBlockMatchesGeneratedData(readmeBlock, 'README.md', runId, parsed.overallScore);
+
+  const mdxPath = 'apps/website/content/docs/getting-started/benchmarking.mdx';
+  const mdxBlock = extractMarkedBlock(
+    readFileSync(join(REPO_ROOT, mdxPath), 'utf8'),
+    '{/* SYNC:BENCHMARK:START */}',
+    '{/* SYNC:BENCHMARK:END */}',
+    mdxPath,
+  );
+  assertBlockMatchesGeneratedData(mdxBlock, mdxPath, runId, parsed.overallScore);
 }
 
 function replaceMarkedBlock(content: string, startMarker: string, endMarker: string, replacement: string, filePath: string): string {
@@ -53,7 +123,18 @@ function fmtInt(n: number): string {
 function main() {
   const argv = process.argv.slice(2);
   const checkOnly = argv.includes('--check');
-  const { benchDir, scoreboard } = loadBenchScoreboard(argv);
+  const loaded = loadBenchScoreboard(argv);
+  if (!loaded) {
+    try {
+      verifyCommittedTargetsCleanCheckout();
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
+    console.log('Docs sync check passed (clean checkout: no local benchmark results; committed targets & markers verified).');
+    return;
+  }
+  const { benchDir, scoreboard } = loaded;
   const results = JSON.parse(readFileSync(join(benchDir, 'results.json'), 'utf8'));
   const versions: Record<string, string> = results.configuration?.frameworkVersions ?? {};
   const sys = scoreboard.system ?? {};

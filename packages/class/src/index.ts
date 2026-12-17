@@ -12,7 +12,6 @@ export {
   Repository,
   Service,
   TeardownTimeoutError,
-  container,
   createContainer,
   createToken,
   delay,

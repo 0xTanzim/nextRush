@@ -136,22 +136,6 @@ export function normalizeDependencySpec(spec: DependencySpec): InjectionDescript
   };
 }
 
-function readLegacyDesignParamTypes(target: object): readonly unknown[] | undefined {
-  const reflectWithMetadata = Reflect as unknown as {
-    getOwnMetadata?: (key: string, target: object) => unknown;
-    getMetadata?: (key: string, target: object) => unknown;
-  };
-  if (typeof reflectWithMetadata.getOwnMetadata === 'function') {
-    const own = reflectWithMetadata.getOwnMetadata('design:paramtypes', target);
-    return Array.isArray(own) ? own : undefined;
-  }
-  if (typeof reflectWithMetadata.getMetadata === 'function') {
-    const paramTypes = reflectWithMetadata.getMetadata('design:paramtypes', target);
-    return Array.isArray(paramTypes) ? paramTypes : undefined;
-  }
-  return undefined;
-}
-
 function normalizeStaticInject(
   target: object,
   staticInject: readonly DependencySpec[],
@@ -176,12 +160,8 @@ function readOwnExplicitDependencies(target: Constructor): readonly InjectionDes
 
   const explicitTokens = explicitInjectStore.get(target);
   const optionalSet = optionalParamStore.get(target);
-  const designParamTypes = readLegacyDesignParamTypes(target);
 
   let maxIndex = -1;
-  if (designParamTypes && designParamTypes.length > 0) {
-    maxIndex = Math.max(maxIndex, designParamTypes.length - 1);
-  }
   if (explicitTokens) {
     for (const idx of explicitTokens.keys()) {
       if (idx > maxIndex) maxIndex = idx;
@@ -199,9 +179,7 @@ function readOwnExplicitDependencies(target: Constructor): readonly InjectionDes
 
   const descriptors: InjectionDescriptor[] = [];
   for (let i = 0; i <= maxIndex; i++) {
-    const explicit = explicitTokens?.get(i);
-    const reflected = designParamTypes?.[i];
-    const token = explicit ?? (isValidReflectedToken(reflected) ? reflected : undefined);
+    const token = explicitTokens?.get(i);
     const optional = Boolean(optionalSet?.has(i));
 
     if (token !== undefined) {
@@ -251,19 +229,3 @@ export function readDependencies(target: Constructor): readonly InjectionDescrip
 }
 
 const UNRESOLVED_OPTIONAL_TOKEN = Symbol('nextrush:di:unresolvedOptional');
-
-function isValidReflectedToken(value: unknown): value is Token {
-  if (typeof value !== 'function') return false;
-  if (
-    value === Object ||
-    value === String ||
-    value === Number ||
-    value === Boolean ||
-    value === Array ||
-    value === Function ||
-    value === Symbol
-  ) {
-    return false;
-  }
-  return true;
-}

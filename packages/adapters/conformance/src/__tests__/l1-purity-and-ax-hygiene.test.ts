@@ -7,6 +7,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..', '..');
 
 const L1_PORTABLE_DIRS = [
+  'packages/shared/src',
+  'packages/ax/src',
+  'packages/observe/src',
   'packages/core/src',
   'packages/router/src',
   'packages/stream/src',
@@ -22,6 +25,8 @@ const L1_PORTABLE_DIRS = [
 ] as const;
 
 const SYMBOL_SCAN_DIRS = [
+  'packages/ax/src',
+  'packages/observe/src',
   'packages/runtime/src',
   'packages/adapters/node/src',
   'packages/adapters/bun/src',
@@ -111,7 +116,7 @@ describe('Maintainer AX Gate: L1 purity & single-source contracts', () => {
     expect(violations, violations.join('\n')).toEqual([]);
   });
 
-  it('no package duplicates SET_TRUSTED_HEADERS (nr.th) or hdrBit() outside @nextrush/types', () => {
+  it('no package duplicates SET_TRUSTED_HEADERS (nr.th) or hdrBit() outside the shared owner', () => {
     const violations: string[] = [];
     for (const relDir of SYMBOL_SCAN_DIRS) {
       for (const file of collectTsFiles(join(repoRoot, relDir))) {

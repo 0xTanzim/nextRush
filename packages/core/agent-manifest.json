@@ -5,12 +5,12 @@
   "description": "Core functionality for NextRush framework - Application, Context, Middleware",
   "source": "packages/core",
   "entrypoints": [
-    ".",
-    "./ax"
+    "."
   ],
   "dependencies": {
     "@nextrush/errors": "workspace:*",
     "@nextrush/runtime": "workspace:*",
+    "@nextrush/shared": "workspace:*",
     "@nextrush/stream": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

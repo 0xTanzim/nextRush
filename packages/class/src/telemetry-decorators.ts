@@ -1,10 +1,16 @@
+import {
+  CLASS_METRIC_METADATA_KEY,
+  CLASS_NO_TRACE_METADATA_KEY,
+  CLASS_SPAN_METADATA_KEY,
+  PROVIDER_TELEMETRY_STAGE3_KEY,
+} from '@nextrush/types/symbols';
 import { SetMetadata } from './decorators.js';
 import type { DualClassAndMethodDecorator, Stage3DecoratorContextMeta } from './types.js';
 
-export const SPAN_METADATA_KEY = Symbol.for('nr.classSpan');
-export const METRIC_METADATA_KEY = Symbol.for('nr.classMetric');
-export const NO_TRACE_METADATA_KEY = Symbol.for('nr.classNoTrace');
-const PROVIDER_TELEMETRY_STAGE3_KEY = Symbol.for('nr.providerTelemetryStage3');
+export const SPAN_METADATA_KEY = CLASS_SPAN_METADATA_KEY;
+export const METRIC_METADATA_KEY = CLASS_METRIC_METADATA_KEY;
+export const NO_TRACE_METADATA_KEY = CLASS_NO_TRACE_METADATA_KEY;
+export { PROVIDER_TELEMETRY_STAGE3_KEY };
 
 export interface SpanDecoratorOptions {
   readonly kind?: 'INTERNAL' | 'SERVER' | 'CLIENT';

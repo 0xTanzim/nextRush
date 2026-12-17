@@ -24,7 +24,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "typecheck": "bun check --no-script",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "keywords": [
     "nextrush",
@@ -59,14 +60,6 @@
   "devDependencies": {
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling"
-  },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@nextrush/core": {
-      "optional": true
-    }
   },
   "publishConfig": {
     "access": "public"

@@ -237,56 +237,5 @@ describe('RFC-056 v3.1 Gap-Closure (@nextrush/otel)', () => {
     await failingSink.shutdown(500);
   });
 
-  it('awaits lazy @nextrush/otel load inside TELEMETRY_FLUSH_KEY so cold-start Edge/Serverless requests do not drop spans', async () => {
-    const { observe } = await import('../../../telemetry/src/index');
-    const { createApp } = await import('../../../core/src/index.js');
-    const { createRouter } = await import('../../../router/src/index.js');
 
-    let deliveredSpans = 0;
-    const server = http.createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => chunks.push(c));
-      req.on('end', () => {
-        if (req.url === '/v1/traces') {
-          const raw = Buffer.concat(chunks);
-          const body = req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw;
-          const payload = JSON.parse(body.toString('utf8')) as {
-            resourceSpans: Array<{ scopeSpans: Array<{ spans: unknown[] }> }>;
-          };
-          deliveredSpans += payload.resourceSpans[0]!.scopeSpans[0]!.spans.length;
-        }
-        res.statusCode = 200;
-        res.end('{}');
-      });
-    });
-
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const addr = server.address();
-    const port = typeof addr === 'object' && addr ? addr.port : 0;
-
-    try {
-      const obs = observe({
-        service: 'cold-edge-race',
-        sample: 1,
-        endpoints: false,
-        protocol: 'http/json',
-        exportTo: `http://127.0.0.1:${String(port)}`,
-      });
-      const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
-      app.get('/cold', () => ({ ok: true }));
-      await app.ready();
-
-      const res = await app.fetch(new Request('http://localhost/cold'));
-      expect(res.status).toBe(200);
-
-      const flushKey = Symbol.for('nr.telemetryFlush');
-      const flushFn = (obs.observer as unknown as Record<symbol, () => Promise<unknown>>)[flushKey];
-      await flushFn();
-
-      expect(deliveredSpans).toBeGreaterThanOrEqual(1);
-      await app.close();
-    } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  });
 });

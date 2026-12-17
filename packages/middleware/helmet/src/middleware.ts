@@ -1,4 +1,7 @@
-import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { hasCtlChar } from '@nextrush/shared/text';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
@@ -15,7 +18,7 @@ import { sanitizeHeaderValue, securityWarning, validateHstsOptions } from './val
 function buildHstsHeader(options: StrictTransportSecurityOptions): string {
   const { maxAge = DEFAULT_HSTS_MAX_AGE, includeSubDomains = true, preload = false } = options;
 
-  let value = `max-age=${Math.floor(maxAge)}`;
+  let value = `max-age=${String(Math.floor(maxAge))}`;
   if (includeSubDomains) value += '; includeSubDomains';
   if (preload) value += '; preload';
 
@@ -45,7 +48,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
 let cachedDefaultCspHeader: string | undefined;
 
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const CTL_RE = /[\x00-\x08\x0a-\x1f\x7f]/;
 
 type TrustedHeadersFn = (
   names: readonly string[],
@@ -58,7 +60,7 @@ function isTrustedStaticBatch(names: readonly string[], values: readonly string[
   for (let i = 0; i < names.length; i++) {
     const n = names[i]!;
     const v = values[i]!;
-    if (!TOKEN_RE.test(n) || CTL_RE.test(v)) return false;
+    if (!TOKEN_RE.test(n) || hasCtlChar(v, true)) return false;
     const low = n.toLowerCase();
     if (low === 'content-type' || low === 'content-length' || low === 'set-cookie') return false;
   }
@@ -155,11 +157,12 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     const value = Array.isArray(referrerPolicy) ? referrerPolicy.join(', ') : referrerPolicy;
     staticHeaders.push([HEADERS.REFERRER_POLICY, value]);
   }
-  if ('xssFilter' in options && options.xssFilter === false) {
-  } else if (xssFilter === true) {
-    staticHeaders.push([HEADERS.X_XSS_PROTECTION, '1; mode=block']);
-  } else {
-    staticHeaders.push([HEADERS.X_XSS_PROTECTION, '0']);
+  if (!('xssFilter' in options && options.xssFilter === false)) {
+    if (xssFilter) {
+      staticHeaders.push([HEADERS.X_XSS_PROTECTION, '1; mode=block']);
+    } else {
+      staticHeaders.push([HEADERS.X_XSS_PROTECTION, '0']);
+    }
   }
   if (ieNoOpen) {
     staticHeaders.push([HEADERS.X_DOWNLOAD_OPTIONS, 'noopen']);
@@ -184,7 +187,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
 
   if (deferredConfigError !== undefined) {
     const err = deferredConfigError;
-    return (() => Promise.reject(err)) as unknown as NexrushMiddleware;
+    return () => Promise.reject(err);
   }
 
   const headerCount = staticHeaders.length;
@@ -202,7 +205,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   let cachedTpl: Headers | undefined;
 
   if (hidePoweredBy) {
-    return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+    const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
       if (ctx.remove) {
         ctx.remove(HEADERS.X_POWERED_BY);
       }
@@ -212,6 +215,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
         ];
         if (batch !== undefined) {
           const tpl =
+            // capability-exempt: Bun-specific prebuilt Headers template fast path
             (ctx as unknown as { runtime?: string }).runtime === 'bun'
               ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
               : undefined;
@@ -224,6 +228,11 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
       }
       return next ? next() : RESOLVED_PROMISE;
     }) as unknown as NexrushMiddleware;
+    Object.defineProperty(mw, MIDDLEWARE_META, {
+      value: { name: 'helmet', category: 'security' },
+      enumerable: false,
+    });
+    return mw;
   }
 
   const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
@@ -233,6 +242,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
       ];
       if (batch !== undefined) {
         const tpl =
+          // capability-exempt: Bun-specific prebuilt Headers template fast path
           (ctx as unknown as { runtime?: string }).runtime === 'bun'
             ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
             : undefined;

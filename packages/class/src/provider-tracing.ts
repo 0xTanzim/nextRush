@@ -4,9 +4,15 @@ import {
   type InstanceDecoratorMeta,
   type InstanceVisitor,
 } from '@nextrush/di';
-import type { TelemetryObserver } from '@nextrush/types';
+import { type TelemetryObserver } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared/thenable';
+import {
+  OBSERVE_RUN_SYNC_SPAN_KEY,
+  OBSERVE_SAMPLED_CHECK_KEY,
+  OBSERVE_TRACE_SERVICES_KEY,
+} from '@nextrush/types/symbols';
+import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 import { getControllerMetadata } from './decorators.js';
-import { isPromiseLike } from './response-settler.js';
 import {
   getProviderTelemetryMetadata,
   type MethodTelemetryMeta,
@@ -28,10 +34,6 @@ const SKIPPED_METHODS = new Set<string>([
   'toString',
   'valueOf',
 ]);
-
-const OBSERVE_TRACE_SERVICES_KEY = Symbol.for('nr.observeTraceServices');
-const OBSERVE_SAMPLED_CHECK_KEY = Symbol.for('nr.observeIsSampled');
-const OBSERVE_RUN_SYNC_SPAN_KEY = Symbol.for('nr.observeRunSyncSpan');
 
 type SyncSpanRunner = <T>(
   name: string,
@@ -68,7 +70,7 @@ function matchesPattern(
   return false;
 }
 
-function shouldTraceConstructor(ctor: Constructor, option: TraceServicesOption): boolean {
+export function shouldTraceConstructor(ctor: Constructor, option: TraceServicesOption): boolean {
   if (option === false) return false;
   if (getControllerMetadata(ctor) !== undefined) return false;
 
@@ -113,12 +115,6 @@ function collectClassMethods(ctor: Constructor): readonly [string, (...args: unk
   return methods;
 }
 
-function nowMs(): number {
-  return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
-    ? globalThis.performance.now()
-    : Date.now();
-}
-
 function compileMethodWrappers(
   ctor: Constructor,
   observer: TelemetryObserver,
@@ -155,13 +151,17 @@ function compileMethodWrappers(
     };
     const metricKind = metricMeta?.options?.kind ?? 'histogram';
 
-    const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+    const wrapped = function (this: unknown): unknown {
       const hasMetric = metricMeta !== undefined && observer.onMetricRecord !== undefined;
       const sampled = isSampledFn !== undefined ? isSampledFn() : false;
 
       if (!sampled && !hasMetric) {
-        return Reflect.apply(origFn, this, args);
+        // oxlint-disable-next-line eslint/prefer-rest-params -- avoids per-call rest array allocation on unsampled fast path
+        return Reflect.apply(origFn, this, arguments as unknown as unknown[]);
       }
+
+      // oxlint-disable-next-line eslint/prefer-rest-params -- pairs with argument-forwarding fast path without extra slice unless active
+      const args = Array.prototype.slice.call(arguments) as unknown[];
 
       const start = hasMetric && metricKind === 'histogram' ? nowMs() : 0;
       const recordMetric = (): void => {
@@ -190,7 +190,7 @@ function compileMethodWrappers(
 
       try {
         const res = invoke();
-        if (isPromiseLike(res)) {
+        if (isThenable(res)) {
           return Promise.resolve(res).then(
             (val) => {
               recordMetric();

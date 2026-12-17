@@ -12,7 +12,6 @@ import {
   Repository,
   Service,
   TeardownTimeoutError,
-  container as globalCompatContainer,
   createContainer,
   delay,
   getServiceScope,
@@ -292,14 +291,13 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.deepEqual(root.resolveAll(PLUGIN), ['p1', 'p2']);
   });
 
-  it('never mutates global container from @Service/@Repository decorators', () => {
+  it('records @Service/@Repository metadata on the class without a global container', () => {
     @Repository({ scope: 'singleton' })
     class IsolatedRepo {}
 
     assert.equal(hasServiceMetadata(IsolatedRepo), true);
     assert.equal(getServiceType(IsolatedRepo), 'repository');
     assert.equal(getServiceScope(IsolatedRepo), 'singleton');
-    assert.equal(globalCompatContainer.isRegistered(IsolatedRepo), false);
   });
 
   it('enforces @Module({ exports }) visibility rules at boot time (0 ns hot-path cost)', () => {
@@ -376,12 +374,11 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
         err.code === 'DI_MISSING_METADATA' &&
         err.expectedParamCount === 1 &&
         err.message.includes('static readonly inject') &&
-        err.message.includes('@inject') &&
-        err.message.includes('reflect-metadata'),
+        err.message.includes('@inject'),
     );
   });
 
-  it('automatically supports classic emitDecoratorMetadata + Reflect.getMetadata when present', () => {
+  it('rejects unannotated constructors even when legacy Reflect.getMetadata is defined', () => {
     class ReflectedRepo {
       ok = true;
     }
@@ -402,8 +399,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       const c = createContainer();
       c.register(ReflectedRepo, { useClass: ReflectedRepo });
       c.register(ClassicService, { useClass: ClassicService });
-      const compiled = c.compile();
-      assert.equal(compiled.getSingleton(ClassicService).repo.ok, true);
+      assert.throws(() => c.compile(), MissingDependencyMetadataError);
     } finally {
       if (prev === undefined) delete reflectAny['getMetadata'];
       else reflectAny['getMetadata'] = prev;

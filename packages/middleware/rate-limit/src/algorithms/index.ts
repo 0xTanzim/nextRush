@@ -15,7 +15,7 @@ export const algorithms: Record<RateLimitAlgorithm, Algorithm> = {
 };
 
 export function getAlgorithm(name: RateLimitAlgorithm): Algorithm {
-  const algo = algorithms[name];
+  const algo = (algorithms as Partial<Record<RateLimitAlgorithm, Algorithm>>)[name];
   if (!algo) {
     throw new RateLimitConfigError(
       'RATE_LIMIT_UNKNOWN_ALGORITHM',

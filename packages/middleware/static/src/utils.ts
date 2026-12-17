@@ -74,7 +74,7 @@ export async function statSafe(
 }
 
 export function generateETag(stat: StatsLike): string {
-  const base = `${stat.size}-${stat.mtime.getTime()}`;
+  const base = `${String(stat.size)}-${String(stat.mtime.getTime())}`;
   let hash = 2166136261;
 
   for (let i = 0; i < base.length; i++) {
@@ -235,7 +235,7 @@ const MIME_TYPES: Record<string, string> = {
 
 export function getMimeType(filePath: string): string {
   const ext = extname(filePath).toLowerCase();
-  return MIME_TYPES[ext] || 'application/octet-stream';
+  return MIME_TYPES[ext] ?? 'application/octet-stream';
 }
 
 const SCRIPT_CAPABLE_EXTENSIONS = new Set(['.svg', '.html', '.htm', '.xhtml']);

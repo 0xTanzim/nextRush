@@ -1,25 +1,25 @@
 ---
 title: 'Observe & Telemetry'
-package: '@nextrush/telemetry'
+package: '@nextrush/observe'
 description: 'Zero-config observe(), ObserveModule, tracing helpers, bounded HDR metrics, and dev inspection endpoints.'
 keywords: [nextrush, observability, telemetry, observe, metrics, tracing, reference]
 ---
 
-`nextrush/observe` (backed by `@nextrush/telemetry`) is the primary observability entry point for NextRush. It provides zero-dependency W3C Trace Context propagation, bounded HDR latency histograms (`9.5 KiB` / `68.0 KiB`), PII redaction, cardinality guards, and optional OTLP export.
+`@nextrush/observe` (backed by `@nextrush/telemetry` + `@nextrush/otel` + `@nextrush/profiler`) is the primary observability entry point for NextRush. It provides W3C Trace Context propagation, bounded HDR latency histograms, PII redaction, cardinality guards, and optional OTLP export.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/telemetry/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/telemetry/ARCHITECTURE.md)
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md)
 
 ---
 
 ## Installation
 
-<PackageInstall packages={['@nextrush/telemetry']} />
+<PackageInstall packages={['@nextrush/observe']} />
 
 ## Minimal Usage
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from 'nextrush/observe';
+import { observe } from '@nextrush/observe';
 
 const app = createApp({ telemetry: observe('orders-api') });
 ```

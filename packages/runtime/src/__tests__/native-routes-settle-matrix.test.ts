@@ -1,10 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type Context,
-} from '@nextrush/types';
+import { StageKind, type CompiledApp, type CompiledRouteIR, type Context } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it, vi } from 'vitest';
 import { buildNativeRouteTable } from '../native-routes';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
@@ -66,7 +61,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'slot-matrix',
+        irSchemaVersion: 1,
       },
       matcher: {
         matchRouteId: matchRouteIdSpy,
@@ -126,7 +121,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'plain-matrix',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -209,7 +204,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
           isProduction: true,
           strict: false,
           caseSensitive: false,
-          modelHash: 'async-matrix',
+          irSchemaVersion: 1,
         },
         matcher: null,
         syncDispatchSafe: true,
@@ -300,7 +295,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'dot-native-check',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -384,7 +379,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'native-settle-edges',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -483,7 +478,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'direct-bypass-matrix',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -545,7 +540,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'sync-throw-deadline',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -612,7 +607,7 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        modelHash: 'mount-async-throw',
+        irSchemaVersion: 1,
       },
       matcher: null,
       syncDispatchSafe: true,

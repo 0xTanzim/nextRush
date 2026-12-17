@@ -8,6 +8,7 @@
     "."
   ],
   "dependencies": {
+    "@nextrush/shared": "workspace:*",
     "@nextrush/telemetry": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

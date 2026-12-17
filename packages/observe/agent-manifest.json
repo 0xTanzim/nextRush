@@ -1,0 +1,30 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/observe",
+  "version": "1.0.0",
+  "description": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
+  "source": "packages/observe",
+  "entrypoints": [
+    ".",
+    "./cls",
+    "./diagnostics",
+    "./otel",
+    "./profiler",
+    "./worker"
+  ],
+  "dependencies": {
+    "@nextrush/otel": "workspace:*",
+    "@nextrush/profiler": "workspace:*",
+    "@nextrush/shared": "workspace:*",
+    "@nextrush/telemetry": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

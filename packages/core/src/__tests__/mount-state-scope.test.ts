@@ -1,5 +1,5 @@
 import type { Context, Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import type { Routable } from '../application-types';

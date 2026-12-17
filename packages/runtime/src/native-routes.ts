@@ -1,12 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  ROUTE_PATH_RESTORE_KEY,
-  settleHandlerReturn,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type Context,
-  type RouteParams,
-} from '@nextrush/types';
+import { ROUTE_PATH_RESTORE_KEY, type CompiledApp, type CompiledRouteIR, type Context, type RouteParams } from '@nextrush/types';
+import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
@@ -137,13 +130,15 @@ function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): vo
         if (state.done) return;
         state.done = true;
         cancelSettleDeadline(state);
-        state.reject(handlerErr);
+        state.resolve(jsonErrorResponse(500, 'Internal Server Error'));
+        void handlerErr;
       }
     );
   } catch (handlerErr: unknown) {
     state.done = true;
     cancelSettleDeadline(state);
-    state.reject(handlerErr);
+    state.resolve(jsonErrorResponse(500, 'Internal Server Error'));
+    void handlerErr;
   }
 }
 
@@ -346,7 +341,11 @@ export function createNativeRouteHandler(
 
     const ctx = options.makeContext(req, server) as NativeContext;
     if (rawParams !== undefined) {
-      ctx.params = rawParams;
+      const safeParams = Object.create(null) as Record<string, string>;
+      for (const key of Object.keys(rawParams)) {
+        safeParams[key] = rawParams[key]!;
+      }
+      ctx.params = safeParams;
     }
 
     let outerPath: string | undefined;

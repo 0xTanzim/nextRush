@@ -1,16 +1,6 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
-import {
-  BODY_READER,
-  MIDDLEWARE_META,
-  ROUTE_METADATA,
-  isThenable,
-  type BodyReaderCarrier,
-  type Context,
-  type MetadataContribution,
-  type Middleware,
-  type Next,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { BODY_READER, MIDDLEWARE_META, ROUTE_METADATA, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared/thenable';
 import { runSchemaSyncOrAsync } from './run-schema.js';
 import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
 

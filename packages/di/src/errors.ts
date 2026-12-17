@@ -6,7 +6,7 @@ import {
 } from '@nextrush/types';
 import type { Token } from './types.js';
 
-export function describeThrown(value: unknown): string {
+function describeTokenValue(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'symbol') return value.toString();
   if (value === null) return 'null';
@@ -44,7 +44,7 @@ export function formatToken(token: unknown): string {
       return 'delay(<Unresolved>)';
     }
   }
-  return describeThrown(token);
+  return describeTokenValue(token);
 }
 
 export interface DIErrorOptions {
@@ -229,11 +229,10 @@ export class MissingDependencyMetadataError extends DIError {
     const message = [
       `Cannot infer constructor dependencies for ${targetName} (constructor expects ${String(expectedParamCount)} parameter(s), but 0 metadata entries were found).`,
       'Why this happened:',
-      '  TypeScript erases constructor parameter types at runtime unless explicit metadata or emitDecoratorMetadata + reflect-metadata is present.',
+      '  TypeScript erases constructor parameter types at runtime unless explicit injection metadata is provided.',
       'How to fix (pick any one):',
-      `  1. Add \`static readonly inject = [YourService] as const;\` on ${targetName} (recommended — works everywhere without reflect-metadata).`,
-      '  2. Add `@inject(YourService)` on each constructor parameter (works with `@` decorators without reflect-metadata).',
-      '  3. Enable `"emitDecoratorMetadata": true` in tsconfig.json and `import "reflect-metadata"` once at your app entry point.',
+      `  1. Add \`static readonly inject = [YourService] as const;\` on ${targetName} (recommended).`,
+      '  2. Add `@inject(YourService)` on each constructor parameter.',
     ].join('\n');
 
     super(message, 'DI_MISSING_METADATA', {

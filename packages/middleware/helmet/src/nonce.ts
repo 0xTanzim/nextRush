@@ -1,37 +1,8 @@
+import { toBase64 } from '@nextrush/shared/encoding';
 import { HelmetError } from './errors.js';
 import { isValidNonce } from './validation.js';
 
 const DEFAULT_NONCE_LENGTH = 16;
-
-function toBase64(bytes: Uint8Array): string {
-  const nativeToBase64 = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
-  if (typeof nativeToBase64 === 'function') {
-    return nativeToBase64.call(bytes);
-  }
-  if (typeof globalThis.btoa === 'function') {
-    const CHUNK = 8192;
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-    }
-    return btoa(binary);
-  }
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes).toString('base64');
-  }
-  const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  let result = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i]!;
-    const b = bytes[i + 1] ?? 0;
-    const c = bytes[i + 2] ?? 0;
-    result += CHARS[a >> 2];
-    result += CHARS[((a & 3) << 4) | (b >> 4)];
-    result += i + 1 < bytes.length ? CHARS[((b & 15) << 2) | (c >> 6)] : '=';
-    result += i + 2 < bytes.length ? CHARS[c & 63] : '=';
-  }
-  return result;
-}
 
 export function generateNonce(length: number = DEFAULT_NONCE_LENGTH): string {
   if (!Number.isInteger(length) || length < 1) {
@@ -64,7 +35,7 @@ export function createNonceProvider(length: number = DEFAULT_NONCE_LENGTH): () =
   }
   if (length < 16) {
     console.warn(
-      `[@nextrush/helmet] Nonce length ${length} is less than recommended minimum (16 bytes).`
+      `[@nextrush/helmet] Nonce length ${String(length)} is less than recommended minimum (16 bytes).`
     );
   }
 

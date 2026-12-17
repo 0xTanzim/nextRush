@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
-import { compose } from '@nextrush/types/executor';
-import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import { compose } from '@nextrush/shared/executor';
+import { type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { createMockContext } from './_shared/create-mock-context';
 
 function markResponded(ctx: Context): void {

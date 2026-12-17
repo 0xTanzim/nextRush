@@ -27,7 +27,6 @@ const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
   './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
   './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
   './nextjs': 'Next.js route handler adapter (`handle`).',
-  './observe': 'Observability: `observe()`, `Tracer`, metrics, and logging helpers.',
   './ax': 'Agent-experience engine: `CAPABILITIES`, `buildApplicationModel`, introspection queries, and the `trace`, `batch`, and `withOverrides` helpers. Not included in `.` bundles.',
 };
 
@@ -277,19 +276,19 @@ const DEPRECATION_MIGRATIONS: readonly DeprecationMigration[] = [
     note: 'Use createFetchHandler directly.',
   },
   {
-    package: '@nextrush/middleware-helmet',
+    package: '@nextrush/helmet',
     symbol: 'HelmetMiddleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',
   },
   {
-    package: '@nextrush/middleware-helmet',
+    package: '@nextrush/helmet',
     symbol: 'Middleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',
   },
   {
-    package: '@nextrush/middleware-request-id',
+    package: '@nextrush/request-id',
     symbol: 'Middleware',
     replacement: 'Middleware (@nextrush/types)',
     note: 'Use Middleware from @nextrush/types instead.',

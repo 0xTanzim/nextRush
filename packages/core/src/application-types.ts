@@ -93,5 +93,4 @@ export interface Routable {
    * `createPrefixMount` falls back to a literal prefix test when absent.
    */
   matchesMountPrefix?(path: string, prefix: string): string | undefined;
-  getRoutes?(): readonly { readonly path?: string; readonly pattern?: string }[];
 }

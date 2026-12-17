@@ -213,7 +213,7 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
       (ctx) => ctx.json({ ok: true }, 200)
     );
 
-    const defs = router.getRoutes();
+    const defs = router.compileRoutes();
     expect(defs[0]?.metadata?.acceptQuery).toEqual([
       'application/json',
       'application/graphql',
@@ -571,7 +571,7 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
     await routesMw(groupOkCtx, async () => {});
     expect(groupOkCtx.status).toBe(200);
 
-    const groupDef = root.getRoutes().find((r) => r.path === '/v2/search' && r.method === 'QUERY');
+    const groupDef = root.compileRoutes().find((r) => r.pattern === '/v2/search' && r.method === 'QUERY');
     expect(groupDef?.metadata?.summary).toBe('SQL query');
     expect(groupDef?.metadata?.acceptQuery).toEqual(['application/sql']);
   });

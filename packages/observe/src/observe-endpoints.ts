@@ -1,0 +1,359 @@
+import type { RouteHandler } from '@nextrush/types';
+import {
+  assertEndpointAuth,
+  type CorrelatedLogRecord,
+  type EndpointAuthOptions,
+  type TelemetryInstance,
+} from '@nextrush/telemetry';
+import { isEphemeralIsolate } from './observe-lifecycle';
+import type {
+  ObserveEndpointsOption,
+  ObserveHandle,
+  ObserveOptions,
+} from './observe-handle';
+
+export interface ObserveEndpointAttachInput {
+  readonly endpointsOpt: 'dev' | ObserveEndpointsOption;
+  readonly environment: string;
+  readonly isProd: boolean;
+  readonly serviceName: string;
+  readonly sampleRatio: number | undefined;
+  readonly opts: ObserveOptions;
+  readonly tel: TelemetryInstance;
+  readonly internal: {
+    recentTracesHandler(authOpts?: EndpointAuthOptions): RouteHandler;
+    traceByIdHandler(authOpts?: EndpointAuthOptions): RouteHandler;
+    isClsAvailable(): boolean;
+    configure(patch: {
+      sample?: number;
+      slowMs?: number;
+      paused?: boolean;
+    }): void;
+  };
+  readonly handle: ObserveHandle;
+  readonly obsRec: Record<symbol, unknown>;
+  readonly logStreamListeners: Set<(record: CorrelatedLogRecord) => void>;
+  readonly getControlRevertTimer: () => ReturnType<typeof setTimeout> | undefined;
+  readonly setControlRevertTimer: (timer: ReturnType<typeof setTimeout> | undefined) => void;
+}
+
+export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void {
+  const {
+    endpointsOpt,
+    environment,
+    isProd,
+    serviceName,
+    sampleRatio,
+    opts,
+    tel,
+    internal,
+    handle,
+    obsRec,
+    logStreamListeners,
+  } = input;
+  const getControlRevertTimer = input.getControlRevertTimer;
+  const setControlRevertTimer = input.setControlRevertTimer;
+
+  const authOpts: EndpointAuthOptions | undefined =
+    endpointsOpt === 'dev' ? { environment } : { environment, ...endpointsOpt };
+  const shouldAutoMount =
+    endpointsOpt === 'dev'
+      ? !isProd
+      : !isProd ||
+        typeof endpointsOpt.authorize === 'function' ||
+        endpointsOpt.allowUnauthenticatedInProduction === true;
+
+  if (shouldAutoMount) {
+      let mounted = false;
+      (obsRec as unknown as { mountEndpoints?: (app: unknown) => void }).mountEndpoints = (
+        rawApp: unknown
+      ): void => {
+        const app = rawApp as {
+          get?: (path: string, handler: RouteHandler) => unknown;
+          post?: (path: string, handler: RouteHandler) => unknown;
+        };
+        if (mounted || typeof app.get !== 'function') return;
+        mounted = true;
+        const mountMetrics = endpointsOpt === 'dev' || endpointsOpt.metrics !== false;
+        const mountTraces = endpointsOpt === 'dev' || endpointsOpt.traces !== false;
+        const mountedPaths: string[] = [];
+
+        const checkAuth = async (
+          ctx: import('@nextrush/types').Context,
+          guard?: (c: import('@nextrush/types').Context) => boolean | Promise<boolean>,
+        ): Promise<boolean> => {
+          const fn = guard ?? authOpts.authorize;
+          if (fn === undefined) return true;
+          const allowed = await fn(ctx);
+          if (!allowed) {
+            ctx.status = 403;
+            ctx.json(
+              {
+                schema: 'nextrush.error.v1',
+                code: 'TELEMETRY_FORBIDDEN',
+                message: 'Access to telemetry endpoint denied.',
+                fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
+                severity: 'error',
+                retryable: false,
+              },
+              403,
+            );
+            return false;
+          }
+          return true;
+        };
+
+        if (mountMetrics) {
+          app.get('/_nextrush/metrics', tel.metricsHandler(authOpts));
+          mountedPaths.push('/_nextrush/metrics');
+        }
+        if (mountTraces) {
+          app.get('/_nextrush/traces/stream', tel.traceStreamHandler(authOpts));
+          app.get('/_nextrush/traces/recent', internal.recentTracesHandler(authOpts));
+          app.get('/_nextrush/traces/:traceId', internal.traceByIdHandler(authOpts));
+          mountedPaths.push('/_nextrush/traces/stream', '/_nextrush/traces/recent', '/_nextrush/traces/:traceId');
+        }
+
+        assertEndpointAuth('/_nextrush/capabilities', authOpts);
+        assertEndpointAuth('/_nextrush/agent-report', authOpts);
+        assertEndpointAuth('/_nextrush/logs/stream', authOpts);
+
+        mountedPaths.push(
+          '/_nextrush/capabilities',
+          '/_nextrush/agent-report',
+          '/_nextrush/logs/stream',
+        );
+
+        app.get('/_nextrush/capabilities', async (ctx) => {
+          if (!(await checkAuth(ctx))) return;
+          ctx.json(
+            {
+              schema: 'nextrush.capabilities.v1',
+              service: serviceName,
+              environment,
+              ephemeralRuntime: isEphemeralIsolate(),
+              clsAvailable: internal.isClsAvailable(),
+              endpoints: mountedPaths,
+            },
+            200,
+          );
+        });
+
+        app.get('/_nextrush/agent-report', async (ctx) => {
+          if (!(await checkAuth(ctx))) return;
+          const maxBytesRaw = ctx.query.maxBytes;
+          const topRoutesRaw = ctx.query.topRoutes;
+          const includeSpansRaw = ctx.query.includeSpans;
+          const maxBytes = typeof maxBytesRaw === 'string' ? Number.parseInt(maxBytesRaw, 10) : undefined;
+          const topRoutes = typeof topRoutesRaw === 'string' ? Number.parseInt(topRoutesRaw, 10) : undefined;
+          const includeSpans = includeSpansRaw === 'false' ? false : true;
+          const report = handle.toAgentReport({
+            ...(maxBytes !== undefined && Number.isFinite(maxBytes) ? { maxBytes } : {}),
+            ...(topRoutes !== undefined && Number.isFinite(topRoutes) ? { topRoutes } : {}),
+            includeSpans,
+          });
+          ctx.json(report, 200);
+        });
+
+        app.get('/_nextrush/logs/stream', async (ctx) => {
+          if (!(await checkAuth(ctx))) return;
+          const encoder = new TextEncoder();
+          let listener: ((record: CorrelatedLogRecord) => void) | undefined;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              listener = (record: CorrelatedLogRecord): void => {
+                try {
+                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(record)}\n\n`));
+                } catch {
+                  if (listener) logStreamListeners.delete(listener);
+                }
+              };
+              logStreamListeners.add(listener);
+              controller.enqueue(encoder.encode(': connected\n\n'));
+            },
+            cancel() {
+              if (listener) {
+                logStreamListeners.delete(listener);
+                listener = undefined;
+              }
+            },
+          });
+          ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
+          ctx.set('Cache-Control', 'no-cache');
+          ctx.set('X-Content-Type-Options', 'nosniff');
+          await ctx.sendStream(stream);
+        });
+
+        if (typeof app.post === 'function') {
+          const controlGuard =
+            typeof endpointsOpt === 'object' ? endpointsOpt.authorizeControl ?? authOpts.authorize : authOpts.authorize;
+          assertEndpointAuth('/_nextrush/control', {
+            environment,
+            authorize: controlGuard,
+            allowUnauthenticatedInProduction:
+              typeof endpointsOpt === 'object' ? endpointsOpt.allowUnauthenticatedInProduction : undefined,
+          });
+          mountedPaths.push('/_nextrush/control');
+          app.post('/_nextrush/control', async (ctx) => {
+            if (!(await checkAuth(ctx, controlGuard))) return;
+            if (isEphemeralIsolate()) {
+              ctx.status = 409;
+              ctx.json(
+                {
+                  schema: 'nextrush.error.v1',
+                  code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
+                  message: 'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
+                  fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
+                  severity: 'error',
+                  retryable: false,
+                },
+                409,
+              );
+              return;
+            }
+            let rawBody: unknown = ctx.body;
+            if (rawBody === undefined && typeof ctx.readBody === 'function') {
+              try {
+                rawBody = await ctx.readBody();
+              } catch {
+                rawBody = undefined;
+              }
+            }
+            if (rawBody === undefined && typeof ctx.bodySource.json === 'function') {
+              try {
+                rawBody = await ctx.bodySource.json();
+              } catch {
+                rawBody = undefined;
+              }
+            }
+            let bodyObj: Record<string, unknown> | undefined;
+            if (Array.isArray(rawBody)) {
+              bodyObj = undefined;
+            } else if (typeof rawBody === 'object' && rawBody !== null) {
+              bodyObj = rawBody as Record<string, unknown>;
+            } else if (typeof rawBody === 'string') {
+              const trimmed = rawBody.trim();
+              if (trimmed.length === 0) {
+                bodyObj = undefined;
+              } else {
+                try {
+                  const parsed: unknown = JSON.parse(trimmed);
+                  if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+                    bodyObj = parsed as Record<string, unknown>;
+                  }
+                } catch {
+                  bodyObj = undefined;
+                }
+              }
+            }
+            if (bodyObj === undefined) {
+              ctx.status = 400;
+              ctx.json(
+                {
+                  schema: 'nextrush.error.v1',
+                  code: 'TELEMETRY_INVALID_CONFIG',
+                  message: 'Invalid JSON body for /_nextrush/control.',
+                  fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
+                  severity: 'error',
+                  retryable: false,
+                },
+                400,
+              );
+              return;
+            }
+            const nextSample = typeof bodyObj.sample === 'number' ? bodyObj.sample : undefined;
+            if (nextSample !== undefined && (!Number.isFinite(nextSample) || nextSample < 0 || nextSample > 1)) {
+              ctx.status = 400;
+              ctx.json(
+                {
+                  schema: 'nextrush.error.v1',
+                  code: 'TELEMETRY_INVALID_CONFIG',
+                  message: 'Invalid sample ratio in /_nextrush/control.',
+                  fix: 'Provide sample as a number in [0, 1].',
+                  severity: 'error',
+                  retryable: false,
+                },
+                400,
+              );
+              return;
+            }
+            const nextSlowMs = typeof bodyObj.slowMs === 'number' ? bodyObj.slowMs : undefined;
+            if (nextSlowMs !== undefined && (!Number.isFinite(nextSlowMs) || nextSlowMs < 0)) {
+              ctx.status = 400;
+              ctx.json(
+                {
+                  schema: 'nextrush.error.v1',
+                  code: 'TELEMETRY_INVALID_CONFIG',
+                  message: 'Invalid slowMs threshold in /_nextrush/control.',
+                  fix: 'Provide slowMs as a finite non-negative number.',
+                  severity: 'error',
+                  retryable: false,
+                },
+                400,
+              );
+              return;
+            }
+            const nextPaused = typeof bodyObj.paused === 'boolean' ? bodyObj.paused : undefined;
+            const rawTtl = typeof bodyObj.ttlMs === 'number' && Number.isFinite(bodyObj.ttlMs) ? bodyObj.ttlMs : 60_000;
+            const ttlMs = Math.max(1_000, Math.min(300_000, Math.floor(rawTtl)));
+
+            const revertSample =
+              sampleRatio ?? opts.advanced?.sampling?.ratio ?? (isProd ? 0.05 : 1);
+            const revertSlowMs =
+              opts.slowMs ?? opts.advanced?.sampling?.slowRequestThresholdMs ?? 500;
+
+            internal.configure({
+              ...(nextSample !== undefined ? { sample: nextSample } : {}),
+              ...(nextSlowMs !== undefined ? { slowMs: nextSlowMs } : {}),
+              ...(nextPaused !== undefined ? { paused: nextPaused } : {}),
+            });
+            const prevTimer = getControlRevertTimer();
+            if (prevTimer !== undefined) {
+              clearTimeout(prevTimer);
+            }
+            const nextTimer = setTimeout(() => {
+              setControlRevertTimer(undefined);
+              internal.configure({
+                sample: revertSample,
+                slowMs: revertSlowMs,
+                paused: false,
+              });
+            }, ttlMs);
+            setControlRevertTimer(nextTimer);
+            if (typeof nextTimer === 'object' && typeof (nextTimer as { unref?: () => void }).unref === 'function') {
+              (nextTimer as { unref: () => void }).unref();
+            }
+            handle.emitLog('WARN', 'nextrush.control.applied', {
+              'nextrush.control.ttl_ms': ttlMs,
+              ...(nextSample !== undefined ? { 'nextrush.control.sample': nextSample } : {}),
+              ...(nextPaused !== undefined ? { 'nextrush.control.paused': nextPaused } : {}),
+            });
+            ctx.json({ applied: true, expiresInMs: ttlMs }, 200);
+          });
+        }
+
+        if (typeof opts.profiler?.handler === 'function') {
+          const profileHandler = opts.profiler.handler(authOpts);
+          app.get('/_nextrush/profile', (ctx) => {
+            ctx.set('Allow', 'POST');
+            ctx.status = 405;
+            ctx.json(
+              {
+                schema: 'nextrush.error.v1',
+                code: 'TELEMETRY_METHOD_NOT_ALLOWED',
+                message: 'GET /_nextrush/profile is not allowed; profiling requires POST.',
+                fix: 'Send POST /_nextrush/profile with an optional JSON body.',
+                severity: 'error',
+                retryable: false,
+              },
+              405,
+            );
+          });
+          if (typeof app.post === 'function') {
+            app.post('/_nextrush/profile', profileHandler);
+            mountedPaths.push('/_nextrush/profile');
+          }
+        }
+      };
+  }
+}

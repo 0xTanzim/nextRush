@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '@nextrush/types/executor';
-import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
+import { compose } from '@nextrush/shared/executor';
+import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 function makeContext(): Context & DispatchMarkerCarrier {
   let _next: (() => Promise<void>) | undefined;

@@ -109,7 +109,8 @@ export function validateOptions(options: RateLimitOptions): void {
 }
 
 export function validateTieredOptions(options: TieredRateLimitOptions): void {
-  if (!options.tiers || typeof options.tiers !== 'object') {
+  const tiers: unknown = options.tiers;
+  if (!tiers || typeof tiers !== 'object') {
     throw new RateLimitValidationError('tiers must be an object');
   }
 
@@ -119,7 +120,8 @@ export function validateTieredOptions(options: TieredRateLimitOptions): void {
   }
 
   for (const [name, config] of Object.entries(options.tiers)) {
-    if (!config || typeof config !== 'object') {
+    const cfg: unknown = config;
+    if (!cfg || typeof cfg !== 'object') {
       throw new RateLimitValidationError(`Tier "${name}" must be an object`);
     }
 

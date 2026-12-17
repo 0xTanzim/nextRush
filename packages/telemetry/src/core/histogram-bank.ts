@@ -27,6 +27,7 @@ export interface HistogramSlotData {
 export interface HistogramBankOptions {
   readonly slotCount: number;
   readonly maxExemplars?: number;
+  readonly bucketBoundsMs?: readonly number[];
   readonly buffer?: ArrayBufferLike;
   readonly byteOffset?: number;
 }
@@ -67,9 +68,14 @@ export class HistogramBank {
   private readonly exemplarTimestamps: Float64Array;
   private readonly exemplarTraceIds: (string | undefined)[];
   private readonly exemplarSpanIds: (string | undefined)[];
+  private readonly customBoundsMs?: readonly number[];
   private exemplarCursor = 0;
 
   constructor(options: HistogramBankOptions) {
+    this.customBoundsMs =
+      options.bucketBoundsMs && options.bucketBoundsMs.length > 0
+        ? options.bucketBoundsMs
+        : undefined;
     const slotCount = Math.max(1, Math.floor(options.slotCount));
     this.slotCount = slotCount;
     this.byteLength = slotCount * HISTOGRAM_SLOT_BYTES;
@@ -115,7 +121,20 @@ export class HistogramBank {
       return;
     }
     const safeDuration = durationMs >= 0 && Number.isFinite(durationMs) ? durationMs : 0;
-    const bucket = bucketIndexForMs(safeDuration);
+    let bucket: number;
+    if (this.customBoundsMs !== undefined) {
+      const bounds = this.customBoundsMs;
+      const limit = Math.min(bounds.length, HISTOGRAM_BUCKET_COUNT) - 1;
+      bucket = limit;
+      for (let i = 0; i < limit; i++) {
+        if (safeDuration <= bounds[i]!) {
+          bucket = i;
+          break;
+        }
+      }
+    } else {
+      bucket = bucketIndexForMs(safeDuration);
+    }
     const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
 
     const bucketIdx = u32Base + bucket;

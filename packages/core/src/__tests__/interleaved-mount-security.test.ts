@@ -1,13 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteHandler,
-} from '@nextrush/types';
+import { StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import type { Routable } from '../application-types';

@@ -96,7 +96,7 @@ export async function parseMultipart(
   // RFC 2046 Section 5.1.1: boundary must not exceed 70 characters
   if (boundary.length > MAX_BOUNDARY_LENGTH) {
     throw Errors.parseError(
-      `Boundary exceeds RFC 2046 maximum of ${MAX_BOUNDARY_LENGTH} characters`
+      `Boundary exceeds RFC 2046 maximum of ${String(MAX_BOUNDARY_LENGTH)} characters`
     );
   }
 
@@ -129,7 +129,8 @@ export async function parseMultipart(
     cursor += 2;
   }
 
-  while (cursor < data.length) {
+  try {
+    while (cursor < data.length) {
     partCount++;
     if (partCount > limits.maxParts) {
       if (abortOnError) {
@@ -291,8 +292,12 @@ export async function parseMultipart(
       fields[name] = decoder.decode(partBody);
     }
 
-    cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
-    if (isFinal || nextBoundary === -1) break;
+      cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
+      if (isFinal || nextBoundary === -1) break;
+    }
+  } catch (err) {
+    await cleanupOnError(storageResults, storage);
+    throw err;
   }
 
   return { files, fields };
@@ -364,7 +369,7 @@ function parseContentDisposition(header: string): { name?: string; filename?: st
     if (nameMatch) name = nameMatch[1];
   }
 
-  if (header.indexOf('filename*=') === -1) {
+  if (!header.includes('filename*=')) {
     const fnStart = header.indexOf('filename="');
     if (fnStart !== -1 && (fnStart === 0 || header.charCodeAt(fnStart - 1) <= 0x20 || header.charCodeAt(fnStart - 1) === 0x3b)) {
       const valStart = fnStart + 10;
@@ -377,7 +382,7 @@ function parseContentDisposition(header: string): { name?: string; filename?: st
   }
 
   const filenameStarMatch = /\bfilename\*=(?:UTF-8''|utf-8'')([^\s;]+)/i.exec(header);
-  if (filenameStarMatch && filenameStarMatch[1]) {
+  if (filenameStarMatch?.[1]) {
     try {
       filename = decodeURIComponent(filenameStarMatch[1]);
     } catch {
@@ -447,7 +452,7 @@ async function streamToUint8Array(
   let totalLength = 0;
 
   try {
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       totalLength += value.length;

@@ -62,7 +62,7 @@ export type BunFetchHandler = (
   server?: ReturnType<typeof Bun.serve>
 ) => Response | Promise<Response>;
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 
 export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
@@ -74,26 +74,14 @@ export function createHandler(app: Application, options: HandlerOptions = {}): B
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
     makeContext: (request, server) => {
-      const t0 =
-        app.telemetryObserver !== undefined
-          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now()
-          : -1;
-      let ctx: BunContext;
       if (server === undefined) {
-        ctx = createBunContext(request, undefined, proxy);
-      } else {
-        if (server !== cachedServer) {
-          cachedServer = server;
-          cachedIpState = [proxy, server];
-        }
-        ctx = createBunContext(request, undefined, proxy, server, cachedIpState);
+        return createBunContext(request, undefined, proxy);
       }
-      if (t0 >= 0) {
-        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+      if (server !== cachedServer) {
+        cachedServer = server;
+        cachedIpState = [proxy, server];
       }
-      return ctx;
+      return createBunContext(request, undefined, proxy, server, cachedIpState);
     },
   });
 }
@@ -241,17 +229,19 @@ export async function serve(
     return jsonErrorResponse(500, 'Internal Server Error');
   };
 
+  if (options.loadShedding) {
+    shedder = createLoadShedder(options.loadShedding, (await import('node:os')).totalmem());
+  }
+
   let server: ReturnType<typeof Bun.serve>;
   try {
     server = Bun.serve(bunOptions);
   } catch (error: unknown) {
+    shedder?.stop();
     throw normalizeStartupError(error, { port, host });
   }
 
   app.start();
-  if (options.loadShedding) {
-    shedder = createLoadShedder(options.loadShedding, (await import('node:os')).totalmem());
-  }
 
   const actualPort = server.port ?? port;
   const actualHost = server.hostname ?? host;
@@ -269,10 +259,23 @@ export async function serve(
       drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, shedder?.stop)
     ),
     reload: (newOptions?: Partial<ServeOptions>) => {
-      server.reload({
+      const nextFetch = (req: Request, srv: unknown) =>
+        (bunOptions.fetch as (r: Request, s: unknown) => Response | Promise<Response>)(req, srv);
+      const reloadOptions: Record<string, unknown> = {
         ...bunOptions,
-        ...newOptions,
-      });
+        fetch: nextFetch,
+        ...(newOptions?.host !== undefined ? { hostname: newOptions.host } : {}),
+        ...(newOptions?.port !== undefined ? { port: newOptions.port } : {}),
+        ...(newOptions?.development !== undefined ? { development: newOptions.development } : {}),
+        ...(newOptions?.idleTimeout !== undefined ? { idleTimeout: newOptions.idleTimeout } : {}),
+        ...(newOptions?.maxRequestBodySize !== undefined ? { maxRequestBodySize: newOptions.maxRequestBodySize } : {}),
+        ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
+        ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
+      };
+      if (newOptions?.loadShedding !== undefined || newOptions?.timeout !== undefined) {
+        delete reloadOptions.routes;
+      }
+      server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
     },
   };
 }

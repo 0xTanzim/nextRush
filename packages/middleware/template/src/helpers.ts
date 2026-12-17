@@ -1,36 +1,51 @@
 import type { HelperFn, ValueHelper } from './template.types';
 
+function toStr(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  if (typeof value === 'symbol') return value.toString();
+  if (typeof value === 'object') {
+    return typeof (value as { toString?: unknown }).toString === 'function'
+      ? (value as { toString(): string }).toString()
+      : Object.prototype.toString.call(value);
+  }
+  return Function.prototype.toString.call(value);
+}
+
 export const upper: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  return String(value).toUpperCase();
+  return toStr(value).toUpperCase();
 };
 
 export const lower: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  return String(value).toLowerCase();
+  return toStr(value).toLowerCase();
 };
 
 export const capitalize: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const str = toStr(value);
   return str.charAt(0).toUpperCase() + str.slice(1);
 };
 
 export const titleCase: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  return String(value).replace(/\b\w/g, char => char.toUpperCase());
+  return toStr(value).replace(/\b\w/g, char => char.toUpperCase());
 };
 
 export const trim: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  return String(value).trim();
+  return toStr(value).trim();
 };
 
 export const truncate: ValueHelper = (value, length = 50, suffix = '...') => {
   if (value === null || value === undefined) return '';
-  const str = String(value);
-  const len = typeof length === 'number' ? length : parseInt(String(length), 10);
-  const suf = String(suffix);
+  const str = toStr(value);
+  const len = typeof length === 'number' ? length : parseInt(toStr(length), 10);
+  const suf = toStr(suffix);
 
   if (str.length <= len) return str;
 
@@ -40,19 +55,19 @@ export const truncate: ValueHelper = (value, length = 50, suffix = '...') => {
 
 export const replace: ValueHelper = (value, search, replacement = '') => {
   if (value === null || value === undefined) return '';
-  return String(value).split(String(search)).join(String(replacement));
+  return toStr(value).split(toStr(search)).join(toStr(replacement));
 };
 
 export const padStart: ValueHelper = (value, length = 0, char = ' ') => {
   if (value === null || value === undefined) return '';
-  const len = typeof length === 'number' ? length : parseInt(String(length), 10);
-  return String(value).padStart(len, String(char));
+  const len = typeof length === 'number' ? length : parseInt(toStr(length), 10);
+  return toStr(value).padStart(len, toStr(char));
 };
 
 export const padEnd: ValueHelper = (value, length = 0, char = ' ') => {
   if (value === null || value === undefined) return '';
-  const len = typeof length === 'number' ? length : parseInt(String(length), 10);
-  return String(value).padEnd(len, String(char));
+  const len = typeof length === 'number' ? length : parseInt(toStr(length), 10);
+  return toStr(value).padEnd(len, toStr(char));
 };
 
 function isHtmlTagStarter(code: number): boolean {
@@ -67,7 +82,7 @@ function isHtmlTagStarter(code: number): boolean {
 
 export const stripHtml: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const input = String(value);
+  const input = toStr(value);
   let out = '';
   let inTag = false;
   let quote = '';
@@ -106,117 +121,117 @@ export const stripHtml: ValueHelper = (value) => {
 
 export const split: ValueHelper = (value, separator = ',') => {
   if (value === null || value === undefined) return [];
-  return String(value).split(String(separator));
+  return toStr(value).split(toStr(separator));
 };
 
 export const join: ValueHelper = (value, separator = ', ') => {
   if (!Array.isArray(value)) return '';
-  return value.join(String(separator));
+  return value.join(toStr(separator));
 };
 
 export const reverse: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return [...value].reverse();
-  return String(value).split('').reverse().join('');
+  if (Array.isArray(value)) return [...(value as unknown[])].reverse();
+  return toStr(value).split('').reverse().join('');
 };
 
 export const length: ValueHelper = (value) => {
   if (value === null || value === undefined) return 0;
   if (Array.isArray(value)) return value.length;
-  return String(value).length;
+  return toStr(value).length;
 };
 
 export const formatNumber: ValueHelper = (value, locale = 'en-US') => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
-  return num.toLocaleString(String(locale));
+  return num.toLocaleString(toStr(locale));
 };
 
 export const currency: ValueHelper = (value, currencyCode = 'USD', locale = 'en-US') => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
-  return num.toLocaleString(String(locale), {
+  return num.toLocaleString(toStr(locale), {
     style: 'currency',
-    currency: String(currencyCode),
+    currency: toStr(currencyCode),
   });
 };
 
 export const percent: ValueHelper = (value, decimals = 0) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
-  const dec = typeof decimals === 'number' ? decimals : parseInt(String(decimals), 10);
+  const dec = typeof decimals === 'number' ? decimals : parseInt(toStr(decimals), 10);
   return (num * 100).toFixed(dec) + '%';
 };
 
 export const round: ValueHelper = (value, decimals = 0) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
-  const dec = typeof decimals === 'number' ? decimals : parseInt(String(decimals), 10);
+  const dec = typeof decimals === 'number' ? decimals : parseInt(toStr(decimals), 10);
   const factor = Math.pow(10, dec);
   return Math.round(num * factor) / factor;
 };
 
 export const floor: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
   return Math.floor(num);
 };
 
 export const ceil: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
   return Math.ceil(num);
 };
 
 export const abs: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
   if (isNaN(num)) return '';
   return Math.abs(num);
 };
 
 export const add: ValueHelper = (value, addend = 0) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
-  const add = typeof addend === 'number' ? addend : parseFloat(String(addend));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
+  const add = typeof addend === 'number' ? addend : parseFloat(toStr(addend));
   if (isNaN(num) || isNaN(add)) return '';
   return num + add;
 };
 
 export const subtract: ValueHelper = (value, subtrahend = 0) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
-  const sub = typeof subtrahend === 'number' ? subtrahend : parseFloat(String(subtrahend));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
+  const sub = typeof subtrahend === 'number' ? subtrahend : parseFloat(toStr(subtrahend));
   if (isNaN(num) || isNaN(sub)) return '';
   return num - sub;
 };
 
 export const multiply: ValueHelper = (value, multiplier = 1) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
-  const mul = typeof multiplier === 'number' ? multiplier : parseFloat(String(multiplier));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
+  const mul = typeof multiplier === 'number' ? multiplier : parseFloat(toStr(multiplier));
   if (isNaN(num) || isNaN(mul)) return '';
   return num * mul;
 };
 
 export const divide: ValueHelper = (value, divisor = 1) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
-  const div = typeof divisor === 'number' ? divisor : parseFloat(String(divisor));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
+  const div = typeof divisor === 'number' ? divisor : parseFloat(toStr(divisor));
   if (isNaN(num) || isNaN(div) || div === 0) return '';
   return num / div;
 };
 
 export const mod: ValueHelper = (value, divisor = 1) => {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'number' ? value : parseFloat(String(value));
-  const div = typeof divisor === 'number' ? divisor : parseFloat(String(divisor));
+  const num = typeof value === 'number' ? value : parseFloat(toStr(value));
+  const div = typeof divisor === 'number' ? divisor : parseFloat(toStr(divisor));
   if (isNaN(num) || isNaN(div) || div === 0) return '';
   return num % div;
 };
@@ -230,12 +245,12 @@ export const formatDate: ValueHelper = (value, format = 'YYYY-MM-DD') => {
   } else if (typeof value === 'number') {
     date = new Date(value);
   } else {
-    date = new Date(String(value));
+    date = new Date(toStr(value));
   }
 
   if (isNaN(date.getTime())) return '';
 
-  const fmt = String(format);
+  const fmt = toStr(format);
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
   const day = date.getDate();
@@ -267,7 +282,7 @@ export const timeAgo: ValueHelper = (value) => {
   } else if (typeof value === 'number') {
     date = new Date(value);
   } else {
-    date = new Date(String(value));
+    date = new Date(toStr(value));
   }
 
   if (isNaN(date.getTime())) return '';
@@ -275,11 +290,11 @@ export const timeAgo: ValueHelper = (value) => {
   const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
 
   if (seconds < 60) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} minutes ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hours ago`;
-  if (seconds < 2592000) return `${Math.floor(seconds / 86400)} days ago`;
-  if (seconds < 31536000) return `${Math.floor(seconds / 2592000)} months ago`;
-  return `${Math.floor(seconds / 31536000)} years ago`;
+  if (seconds < 3600) return `${String(Math.floor(seconds / 60))} minutes ago`;
+  if (seconds < 86400) return `${String(Math.floor(seconds / 3600))} hours ago`;
+  if (seconds < 2592000) return `${String(Math.floor(seconds / 86400))} days ago`;
+  if (seconds < 31536000) return `${String(Math.floor(seconds / 2592000))} months ago`;
+  return `${String(Math.floor(seconds / 31536000))} years ago`;
 };
 
 export const now: ValueHelper = () => {
@@ -288,7 +303,7 @@ export const now: ValueHelper = () => {
 
 export const year: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const date = value instanceof Date ? value : new Date(String(value));
+  const date = value instanceof Date ? value : new Date(toStr(value));
   if (isNaN(date.getTime())) return '';
   return date.getFullYear();
 };
@@ -298,14 +313,14 @@ export const year: ValueHelper = (value) => {
  */
 export const month: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const date = value instanceof Date ? value : new Date(String(value));
+  const date = value instanceof Date ? value : new Date(toStr(value));
   if (isNaN(date.getTime())) return '';
   return date.getMonth() + 1;
 };
 
 export const day: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  const date = value instanceof Date ? value : new Date(String(value));
+  const date = value instanceof Date ? value : new Date(toStr(value));
   if (isNaN(date.getTime())) return '';
   return date.getDate();
 };
@@ -322,25 +337,25 @@ export const last: ValueHelper = (value) => {
 
 export const at: ValueHelper = (value, index = 0) => {
   if (!Array.isArray(value)) return undefined;
-  const idx = typeof index === 'number' ? index : parseInt(String(index), 10);
+  const idx = typeof index === 'number' ? index : parseInt(toStr(index), 10);
   return value[idx];
 };
 
 export const slice: ValueHelper = (value, start = 0, end) => {
   if (!Array.isArray(value)) return [];
-  const startIdx = typeof start === 'number' ? start : parseInt(String(start), 10);
+  const startIdx = typeof start === 'number' ? start : parseInt(toStr(start), 10);
   const endIdx = end !== undefined
-    ? (typeof end === 'number' ? end : parseInt(String(end), 10))
+    ? (typeof end === 'number' ? end : parseInt(toStr(end), 10))
     : undefined;
-  return value.slice(startIdx, endIdx);
+  return (value as unknown[]).slice(startIdx, endIdx);
 };
 
 export const sort: ValueHelper = (value, key) => {
   if (!Array.isArray(value)) return [];
-  const arr = [...value];
+  const arr = [...(value as unknown[])];
 
   if (key) {
-    const k = String(key);
+    const k = toStr(key);
     return arr.sort((a, b) => {
       const aVal = a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : a;
       const bVal = b && typeof b === 'object' ? (b as Record<string, unknown>)[k] : b;
@@ -349,38 +364,38 @@ export const sort: ValueHelper = (value, key) => {
       if (aVal === null || aVal === undefined) return 1;
       if (bVal === null || bVal === undefined) return -1;
 
-      return String(aVal).localeCompare(String(bVal));
+      return toStr(aVal).localeCompare(toStr(bVal));
     });
   }
 
-  return arr.sort((a, b) => String(a).localeCompare(String(b)));
+  return arr.sort((a, b) => toStr(a).localeCompare(toStr(b)));
 };
 
 export const unique: ValueHelper = (value) => {
   if (!Array.isArray(value)) return [];
-  return [...new Set(value)];
+  return [...new Set(value as unknown[])];
 };
 
 export const compact: ValueHelper = (value) => {
   if (!Array.isArray(value)) return [];
-  return value.filter(Boolean);
+  return (value as unknown[]).filter(Boolean);
 };
 
 export const flatten: ValueHelper = (value, depth = 1) => {
   if (!Array.isArray(value)) return [];
-  const d = typeof depth === 'number' ? depth : parseInt(String(depth), 10);
-  return value.flat(d);
+  const d = typeof depth === 'number' ? depth : parseInt(toStr(depth), 10);
+  return (value as unknown[]).flat(d);
 };
 
 export const includes: ValueHelper = (value, item) => {
   if (Array.isArray(value)) return value.includes(item);
-  if (typeof value === 'string') return value.includes(String(item));
+  if (typeof value === 'string') return value.includes(toStr(item));
   return false;
 };
 
 export const indexOf: ValueHelper = (value, item) => {
   if (Array.isArray(value)) return value.indexOf(item);
-  if (typeof value === 'string') return value.indexOf(String(item));
+  if (typeof value === 'string') return value.indexOf(toStr(item));
   return -1;
 };
 
@@ -401,7 +416,7 @@ export const keys: ValueHelper = (value) => {
 
 export const values: ValueHelper = (value) => {
   if (value === null || value === undefined || typeof value !== 'object') return [];
-  return Object.values(value);
+  return Object.values(value as Record<string, unknown>);
 };
 
 export const entries: ValueHelper = (value) => {
@@ -409,10 +424,10 @@ export const entries: ValueHelper = (value) => {
   return Object.entries(value);
 };
 
-export const get: ValueHelper = (value, path, defaultValue = undefined) => {
+export const get: ValueHelper = (value, path, defaultValue) => {
   if (value === null || value === undefined) return defaultValue;
 
-  const parts = String(path).split('.');
+  const parts = toStr(path).split('.');
   let current: unknown = value;
 
   for (const part of parts) {
@@ -464,7 +479,7 @@ export const and: ValueHelper = (value, other) => {
 };
 
 export const or: ValueHelper = (value, other) => {
-  return Boolean(value || other);
+  return Boolean(value) || Boolean(other);
 };
 
 export const not: ValueHelper = (value) => {

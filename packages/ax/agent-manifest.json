@@ -1,0 +1,26 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/ax",
+  "version": "1.0.0",
+  "description": "Agent Experience engine: application model, doctor/explain, trace/batch, and benchmark",
+  "source": "packages/ax",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/core": "workspace:*",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "@nextrush/shared": "workspace:*",
+    "@nextrush/stream": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

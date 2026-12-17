@@ -170,7 +170,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 020 | [Framework composition integrity — functional/class install boundary, surface naming, manifest discipline](framework-composition/020-framework-composition-integrity.md) | Shipped — see ADR-0009 |
 | 057 | [NextRush AX-First Platform — Package-Native Framework Intelligence](framework-composition/057-ax-first-platform.md) | Approved — M-00 complete, M-01..M-10 in progress (see ADR-0042) |
 | 058 | [Compiled Application IR, Unified Dispatch, and Adapter-Aware Lowering](framework-composition/058-unified-dispatch-compiled-route-tables.md) | In Review (v0.4) — clean-break & contracts folded in (`DEC-02`/`DEC-03`), M-00 starting |
-| 059 | [Native Pipeline Segment Model, Required Router Compile Contract & Minimal IR Pass Manager](framework-composition/059-ir-pipeline-and-pass-manager.md) | In Review — Phase 4A (`feat/phase4a-native-pipeline`) active |
+| 059 | [Native Pipeline Segment Model, Required Router Compile Contract & Minimal IR Pass Manager](framework-composition/059-ir-pipeline-and-pass-manager.md) | In Review — M-4A merged (`15a5c986`); Phase 5 (5A–5F) planned |
 
 ### Scaffolding
 

@@ -8,7 +8,7 @@ import {
   createNoopTracer,
   observe,
   type SpanExportRecord,
-} from '../../../telemetry/src/index.js';
+} from '../../../observe/src/index.js';
 import { Controller, Get, Module, Param, UseGuard, UseInterceptor } from '../decorators';
 import { registerModule, registerModuleAsync } from '../module-bootstrap';
 import { Metric, NoTrace, Span } from '../telemetry-decorators';

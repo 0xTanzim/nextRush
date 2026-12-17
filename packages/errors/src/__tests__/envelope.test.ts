@@ -12,7 +12,7 @@ import {
   toOperatorErrorRecord,
 } from '../index';
 
-const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 
 function createCtx(traceId?: string): Context & { captured: unknown } {
   const ctx = {
@@ -29,7 +29,9 @@ function createCtx(traceId?: string): Context & { captured: unknown } {
     },
   };
   if (traceId !== undefined) {
-    (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CONTEXT_KEY] = { traceId };
+    (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
+      token: { traceCtx: { traceId } },
+    };
   }
   return ctx as unknown as Context & { captured: unknown };
 }

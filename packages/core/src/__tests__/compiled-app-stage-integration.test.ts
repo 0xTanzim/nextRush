@@ -7,7 +7,7 @@ import {
   type Context,
   type Middleware,
 } from '@nextrush/types';
-import { classifyStageKind, compileStageExecutor } from '@nextrush/types/executor';
+import { classifyStageKind, compileStageExecutor } from '@nextrush/shared/executor';
 import { createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 

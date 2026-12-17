@@ -45,36 +45,36 @@ describe('endpoint()', () => {
   });
 });
 
-describe('getRoutes()', () => {
+describe('compileRoutes() metadata and projection', () => {
   let router: Router;
   beforeEach(() => {
     router = createRouter();
   });
 
-  it('lists every registered route (static and param) with method, path, key', () => {
+  it('lists every registered route (static and param) with method and pattern', () => {
     router.get('/health', vi.fn());
     router.get('/users/:id', vi.fn());
     router.post('/users', vi.fn());
 
-    const routes = router.getRoutes();
-    const keys = routes.map((r) => r.key).sort();
+    const routes = router.compileRoutes().filter((r) => !r.autoHead);
+    const keys = routes.map((r) => `${r.method} ${r.pattern}`).sort();
     expect(keys).toEqual(['GET /health', 'GET /users/:id', 'POST /users']);
 
-    const byId = routes.find((r) => r.key === 'GET /users/:id');
+    const byId = routes.find((r) => `${r.method} ${r.pattern}` === 'GET /users/:id');
     expect(byId?.method).toBe('GET');
-    expect(byId?.path).toBe('/users/:id');
+    expect(byId?.pattern).toBe('/users/:id');
   });
 
-  it('yields a definition with no metadata for a bare route', () => {
+  it('yields a compiled route with no metadata for a bare route', () => {
     router.get('/hello', vi.fn());
-    const [route] = router.getRoutes();
-    expect(route?.key).toBe('GET /hello');
+    const [route] = router.compileRoutes().filter((r) => !r.autoHead);
+    expect(`${route?.method} ${route?.pattern}`).toBe('GET /hello');
     expect(route?.metadata).toBeUndefined();
   });
 
   it('captures endpoint() metadata on the route', () => {
     router.post('/users', endpoint({ summary: 'Create a user', tags: ['users'] }), vi.fn());
-    const [route] = router.getRoutes();
+    const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.summary).toBe('Create a user');
     expect(route?.metadata?.tags).toEqual(['users']);
   });
@@ -82,13 +82,13 @@ describe('getRoutes()', () => {
   it('captures a contributing middleware (validate-style) request schema', () => {
     const schema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
     router.post('/users', contributingMiddleware({ request: { body: schema } }), vi.fn());
-    const [route] = router.getRoutes();
+    const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.request?.body).toBe(schema);
   });
 
   it('returns a readonly snapshot', () => {
     router.get('/x', vi.fn());
-    const routes = router.getRoutes();
+    const routes = router.compileRoutes().filter((r) => !r.autoHead);
     expect(Array.isArray(routes)).toBe(true);
     expect(routes).toHaveLength(1);
   });
@@ -108,7 +108,7 @@ describe('contribution merge semantics', () => {
       endpoint({ summary: 'Create', responses: { 201: resSchema } }),
       vi.fn()
     );
-    const [route] = router.getRoutes();
+    const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.request?.body).toBe(bodySchema);
     expect(route?.metadata?.summary).toBe('Create');
     expect(route?.metadata?.responses?.[201]).toBe(resSchema);
@@ -122,7 +122,7 @@ describe('contribution merge semantics', () => {
       endpoint({ summary: 'second', tags: ['b'], responses: { 404: b } }),
       vi.fn()
     );
-    const [route] = router.getRoutes();
+    const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.summary).toBe('second');
     expect(route?.metadata?.tags).toEqual(['b']);
     expect(route?.metadata?.responses).toEqual({ 200: a, 404: b });
@@ -175,7 +175,7 @@ describe('mounted route metadata preservation', () => {
     sub.post('/register', contributingMiddleware({ request: { body: bodySchema } }), vi.fn());
     parent.mount('/auth', sub);
 
-    const row = parent.getRoutes().find((r) => r.key === 'POST /auth/register');
+    const row = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /auth/register');
     expect(row).toBeDefined();
     expect(row?.metadata?.request?.body).toBe(bodySchema);
   });
@@ -188,7 +188,7 @@ describe('mounted route metadata preservation', () => {
     );
     parent.mount('/auth', sub);
 
-    const row = parent.getRoutes().find((r) => r.key === 'POST /auth/register');
+    const row = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /auth/register');
     expect(row?.metadata?.summary).toBe('Register');
     expect(row?.metadata?.tags).toEqual(['auth']);
     expect(row?.metadata?.responses?.[201]).toBe(resSchema);
@@ -203,11 +203,11 @@ describe('mounted route metadata preservation', () => {
     );
     parent.mount('/api', sub);
 
-    const sourceRow = sub.getRoutes().find((r) => r.key === 'POST /users/:id');
-    const mountedRow = parent.getRoutes().find((r) => r.key === 'POST /api/users/:id');
+    const sourceRow = sub.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /users/:id');
+    const mountedRow = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /api/users/:id');
     expect(sourceRow).toBeDefined();
     expect(mountedRow).toBeDefined();
-    expect(mountedRow?.path).toBe('/api/users/:id');
+    expect(mountedRow?.pattern).toBe('/api/users/:id');
     expect(mountedRow?.metadata).toEqual(sourceRow?.metadata);
     expect(mountedRow?.metadata?.summary).toBe('Update user');
     expect(mountedRow?.metadata?.request?.body).toBe(bodySchema);
@@ -222,9 +222,9 @@ describe('mounted route metadata preservation', () => {
     );
     parent.mount('/auth', sub);
 
-    const rows = parent.getRoutes().filter((r) => r.path === '/auth/login');
+    const rows = parent.compileRoutes().filter((r) => r.pattern === '/auth/login' && !r.autoHead);
     expect(rows).toHaveLength(1);
-    const sourceRow = sub.getRoutes().find((r) => r.key === 'POST /login');
+    const sourceRow = sub.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /login');
     expect(rows[0]?.metadata).toEqual(sourceRow?.metadata);
   });
 
@@ -232,7 +232,7 @@ describe('mounted route metadata preservation', () => {
     sub.get('/ping', vi.fn());
     parent.mount('/ops', sub);
 
-    const row = parent.getRoutes().find((r) => r.key === 'GET /ops/ping');
+    const row = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'GET /ops/ping');
     expect(row).toBeDefined();
     expect(row?.metadata).toBeUndefined();
   });
@@ -245,9 +245,9 @@ describe('mounted route metadata preservation', () => {
     );
     parent.mount('/auth', sub);
 
-    const routes = parent.getRoutes();
-    expect(routes.find((r) => r.key === 'HEAD /auth/status')).toBeUndefined();
-    const getRow = routes.find((r) => r.key === 'GET /auth/status');
+    const routes = parent.compileRoutes().filter((r) => !r.autoHead);
+    expect(routes.find((r) => `${r.method} ${r.pattern}` === 'HEAD /auth/status')).toBeUndefined();
+    const getRow = routes.find((r) => `${r.method} ${r.pattern}` === 'GET /auth/status');
     expect(getRow?.metadata?.summary).toBe('Status');
   });
 
@@ -259,7 +259,7 @@ describe('mounted route metadata preservation', () => {
     );
     parent.mount('/auth', sub);
 
-    const routes = parent.getRoutes().filter((r) => r.path === '/auth/y');
+    const routes = parent.compileRoutes().filter((r) => r.pattern === '/auth/y');
     expect(routes.length).toBeGreaterThan(0);
     for (const row of routes) {
       expect(row.metadata?.summary).toBe('Any method');

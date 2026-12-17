@@ -1,4 +1,5 @@
-import { isBodylessMethod, SKIP_ON_BODYLESS, type Middleware } from '@nextrush/types';
+import { SKIP_ON_BODYLESS, type Middleware } from '@nextrush/types';
+import { isBodylessMethod } from '@nextrush/shared/http';
 
 export { isBodylessMethod, SKIP_ON_BODYLESS };
 

@@ -81,9 +81,9 @@ describe('nextrush/class real Application integration', () => {
     app.use(bodyParser({ lazy: true }));
     registerControllers(app as unknown as Parameters<typeof registerControllers>[0], [ItemController]);
 
-    const routes = app.router?.getRoutes() ?? [];
-    const listRoute = routes.find((r) => r.method === 'GET' && r.path === '/items');
-    expect(listRoute).toMatchObject({ method: 'GET', path: '/items' });
+    const routes = app.router?.compileRoutes() ?? [];
+    const listRoute = routes.find((r) => r.method === 'GET' && r.pattern === '/items');
+    expect(listRoute).toMatchObject({ method: 'GET', pattern: '/items' });
     expect(listRoute?.metadata?.summary).toBe('List items');
     expect(listRoute?.metadata?.tags).toEqual(['items']);
 

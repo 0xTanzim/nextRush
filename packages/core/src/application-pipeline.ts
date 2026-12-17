@@ -1,9 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  type Context,
-  type Logger,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { type Context, type Logger, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 

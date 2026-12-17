@@ -41,22 +41,14 @@ export async function loadCache(cacheFile: string): Promise<BuildCache | null> {
   }
 }
 
+import { writeFileAtomic } from './atomic-write.js';
+
 export async function saveCache(cacheFile: string, cache: BuildCache): Promise<void> {
-  const fs = await import(/* @vite-ignore */ 'node:fs/promises');
   const content = JSON.stringify(cache, null, 2);
-
-  const suffix = `${String(Date.now())}.${Math.random().toString(36).slice(2, 10)}`;
-  const tempPath = `${cacheFile}.${suffix}.tmp`;
-
   try {
-    await fs.writeFile(tempPath, content, 'utf-8');
-    await fs.rename(tempPath, cacheFile);
+    await writeFileAtomic(cacheFile, content);
   } catch {
-    try {
-      await fs.unlink(tempPath);
-    } catch {
-      void 0;
-    }
+    void 0;
   }
 }
 

@@ -54,19 +54,10 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
-    "@nextrush/errors": "workspace:^"
-  },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@nextrush/core": {
-      "optional": true
-    }
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
-    "@nextrush/core": "workspace:*",
-    "@nextrush/types": "workspace:*",
     "tsdown": "catalog:tooling"
   },
   "publishConfig": {

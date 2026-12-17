@@ -1,4 +1,5 @@
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+import { describeThrown } from '@nextrush/shared/error';
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
 
 export class HelmetError extends Error {
   readonly code: string;
@@ -23,16 +24,4 @@ export class HelmetError extends Error {
   }
 }
 
-export function describeThrown(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
-    return String(value);
-  }
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
-  try {
-    return Object.prototype.toString.call(value);
-  } catch {
-    return 'Non-Error value thrown';
-  }
-}
+export { describeThrown };

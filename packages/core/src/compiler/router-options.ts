@@ -5,6 +5,7 @@ import {
   type CompiledRouteIR,
   type Router,
 } from '@nextrush/types';
+import { hasDotSegment as hasUnsafeDotSeg } from '@nextrush/shared/text';
 
 export interface RouterMatchingOptions {
   readonly prefix?: string;
@@ -23,38 +24,7 @@ export function matchingOptionsOf(target: unknown): RouterMatchingOptions | unde
   return fragment?.data;
 }
 
-export function hasUnsafeDotSeg(rawPath: string): boolean {
-  for (let i = 0; i < rawPath.length; i++) {
-    const code = rawPath.charCodeAt(i);
-    if (code === 0x00 || code === 0x5c) return true;
-    if (code === 37 && i + 2 < rawPath.length) {
-      const h1 = rawPath.charCodeAt(i + 1) | 0x20;
-      const h2 = rawPath.charCodeAt(i + 2) | 0x20;
-      if (
-        (h1 === 0x30 && h2 === 0x30) ||
-        (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31)) ||
-        (h1 === 0x35 && h2 === 0x63)
-      ) {
-        return true;
-      }
-    }
-  }
-  for (const seg of rawPath.split('/')) {
-    if (seg === '.' || seg === '..') return true;
-    if (seg.includes('%')) {
-      try {
-        const d = decodeURIComponent(seg);
-        if (d.includes('\0') || d.includes('\\')) return true;
-        const firstSep = d.search(/[/\\]/);
-        const first = firstSep === -1 ? d : d.slice(0, firstSep);
-        if (first === '.' || first === '..') return true;
-      } catch {
-        continue;
-      }
-    }
-  }
-  return false;
-}
+export { hasUnsafeDotSeg };
 
 export function assertCompiledRoutes(value: unknown, site: string): readonly CompiledRouteIR[] {
   if (!Array.isArray(value)) {

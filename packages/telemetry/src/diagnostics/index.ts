@@ -3,10 +3,6 @@ import type { Context } from '@nextrush/types';
 
 import type { TelemetryObserver } from '../core/types';
 
-export const NEXTRUSH_REQUEST_CHANNEL = 'nextrush.http.request';
-export const NEXTRUSH_ROUTE_CHANNEL = 'nextrush.http.route';
-export const NEXTRUSH_STAGE_CHANNEL = 'nextrush.http.stage';
-
 export interface DiagnosticsRequestStartEvent {
   readonly ctx: Context;
   readonly startNs: number;
@@ -84,6 +80,12 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
         },
 
         onMetricRecord: inner.onMetricRecord?.bind(inner),
+        ...(inner.irPass ? { irPass: inner.irPass.bind(inner) } : {}),
+        ...(inner.shutdown ? { shutdown: inner.shutdown.bind(inner) } : {}),
+        ...(inner.flush ? { flush: inner.flush.bind(inner) } : {}),
+        ...(inner.mountEndpoints ? { mountEndpoints: inner.mountEndpoints.bind(inner) } : {}),
+        ...(inner.runInContext ? { runInContext: inner.runInContext.bind(inner) } : {}),
+        ...(inner.emitLog ? { emitLog: inner.emitLog.bind(inner) } : {}),
 
         onRequestEnd(
           token: unknown,

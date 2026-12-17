@@ -212,20 +212,20 @@ describe('CompiledSlot / CompiledMatcher / CompiledAppIR consumer composition', 
     >();
 
     const ir: CompiledAppIR = {
+      irSchemaVersion: 1,
       routes: [producerRoute],
       fallbackStages: [{ kind: StageKind.ONION, name: 'fallback', fn: middleware }],
       hasTelemetry: false,
       isProduction: true,
       strict: false,
       caseSensitive: true,
-      modelHash: '1a2b3c4d',
     };
     expect(ir.routes[0]).toBe(producerRoute);
-    expect(ir.modelHash).toBe('1a2b3c4d');
+    expect(ir.irSchemaVersion).toBe(1);
     expect(ir.caseSensitive).toBe(true);
-    // @ts-expect-error modelHash is required
-    const badIr: CompiledAppIR = { ...ir, modelHash: undefined };
-    expect(badIr.modelHash).toBeUndefined();
+    // @ts-expect-error irSchemaVersion is required
+    const badIr: CompiledAppIR = { ...ir, irSchemaVersion: undefined };
+    expect(badIr.irSchemaVersion).toBeUndefined();
   });
 });
 

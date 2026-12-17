@@ -11,8 +11,9 @@
  * @packageDocumentation
  */
 
+import { createHmacKeyCache } from '@nextrush/shared/encoding';
 import { SIGNATURE_SEPARATOR } from './constants.js';
-import { importHmacKey, toBase64Url, verifyHmac } from './signing-codec.js';
+import { toBase64Url, verifyHmac } from './signing-codec.js';
 import { buildSignedMessage, splitNewFormat } from './signing-message.js';
 
 /** Key rotation support - multiple secrets. */
@@ -42,35 +43,10 @@ export interface UnsignCookieOptions {
 const UTF8_ENCODER = new TextEncoder();
 
 /** Bounded cache to avoid re-importing the same secret on every operation. */
-const KEY_CACHE = new Map<string, CryptoKey | Promise<CryptoKey>>();
-const MAX_CACHED_KEYS = 10;
+const KEY_CACHE = createHmacKeyCache(10, 'SHA-256');
 
 function importKey(secret: string): CryptoKey | Promise<CryptoKey> {
-  const cached = KEY_CACHE.get(secret);
-  if (cached) return cached;
-
-  const pending = importHmacKey(secret).then(
-    (key) => {
-      if (KEY_CACHE.get(secret) === pending) {
-        KEY_CACHE.set(secret, key);
-      }
-      return key;
-    },
-    (err: unknown) => {
-      if (KEY_CACHE.get(secret) === pending) {
-        KEY_CACHE.delete(secret);
-      }
-      throw err;
-    }
-  );
-
-  if (KEY_CACHE.size >= MAX_CACHED_KEYS) {
-    const firstKey = KEY_CACHE.keys().next().value;
-    if (firstKey !== undefined) KEY_CACHE.delete(firstKey);
-  }
-
-  KEY_CACHE.set(secret, pending);
-  return pending;
+  return KEY_CACHE.getOrImport(secret);
 }
 
 /**

@@ -1,0 +1,107 @@
+{
+  "name": "@nextrush/observe",
+  "version": "1.0.0",
+  "description": "Observability meta-package: observe(), ObserveModule, wrapping telemetry + otel + profiler",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./otel": {
+      "workerd": {
+        "types": "./dist/otel.d.ts",
+        "import": "./dist/otel.js"
+      },
+      "edge-light": {
+        "types": "./dist/otel.d.ts",
+        "import": "./dist/otel.js"
+      },
+      "types": "./dist/otel.d.ts",
+      "import": "./dist/otel.js"
+    },
+    "./profiler": {
+      "workerd": {
+        "types": "./dist/profiler.d.ts",
+        "import": "./dist/profiler.js"
+      },
+      "edge-light": {
+        "types": "./dist/profiler.d.ts",
+        "import": "./dist/profiler.js"
+      },
+      "types": "./dist/profiler.d.ts",
+      "import": "./dist/profiler.js"
+    },
+    "./cls": {
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
+    },
+    "./diagnostics": {
+      "types": "./dist/diagnostics.d.ts",
+      "import": "./dist/diagnostics.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/otel": "workspace:*",
+    "@nextrush/profiler": "workspace:*",
+    "@nextrush/shared": "workspace:*",
+    "@nextrush/telemetry": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@types/node": "catalog:node",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
+  "license": "MIT",
+  "keywords": [
+    "nextrush",
+    "observe",
+    "observability",
+    "telemetry",
+    "otel",
+    "profiler"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/observe"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/observe#readme"
+}

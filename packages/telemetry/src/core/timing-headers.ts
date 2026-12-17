@@ -1,12 +1,8 @@
-import {
-  hdrBit,
-  RESOLVED_PROMISE,
-  SET_TRUSTED_HEADERS,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { SET_TRUSTED_HEADERS, type Context, type Middleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { TelemetryError } from './errors';
-import { describeThrown } from './span-record';
+import { describeThrownRecord } from './span-record';
 
 export type TimeGetter = () => number;
 
@@ -30,7 +26,6 @@ export interface ServerTimingOptions {
 
 const DEFAULT_HEADER = 'X-Response-Time';
 const SERVER_TIMING_HEADER = 'Server-Timing';
-const SERVER_TIMING_LOWER = 'server-timing';
 const DEFAULT_SUFFIX = 'ms';
 const DEFAULT_PRECISION = 2;
 const MAX_PRECISION = 6;
@@ -122,7 +117,7 @@ function runTimed(
     res = next ? next() : ctx.next();
   } catch (err) {
     record(ctx, start);
-    return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err).message));
+    return Promise.reject(err instanceof Error ? err : new Error(describeThrownRecord(err).message));
   }
   if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
     record(ctx, start);
@@ -183,6 +178,16 @@ export function responseTime(options: ResponseTimeOptions = {}): Middleware {
     runTimed(ctx, next, now(), recordTiming);
 }
 
+const SERVER_TIMING_ACCUM_KEY = Symbol('nr.serverTiming');
+
+export function appendServerTimingHeader(ctx: Context, entry: string): void {
+  const rec = ctx as unknown as Record<symbol, string | undefined>;
+  const existing = rec[SERVER_TIMING_ACCUM_KEY];
+  const combined = existing ? `${existing}, ${entry}` : entry;
+  rec[SERVER_TIMING_ACCUM_KEY] = combined;
+  ctx.set(SERVER_TIMING_HEADER, combined);
+}
+
 export function serverTiming(options: ServerTimingOptions = {}): Middleware {
   const {
     metric = DEFAULT_METRIC,
@@ -205,8 +210,7 @@ export function serverTiming(options: ServerTimingOptions = {}): Middleware {
         const rounded = roundDuration(duration, factor);
         ctx.state[stateKey] = rounded;
         const newValue = `${safeMetric};dur=${formatTimingMs(rounded, safePrecision)}${descPart}`;
-        const existing = ctx.get(SERVER_TIMING_LOWER);
-        ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
+        appendServerTimingHeader(ctx, newValue);
       }
     : (ctx: Context, start: number): void => {
         ctx.state[stateKey] = roundDuration(Math.max(0, now() - start), factor);

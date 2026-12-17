@@ -47,9 +47,7 @@ export class ValidationError extends NextRushError {
   toFlatObject(): Record<string, string> {
     const result: Record<string, string> = {};
     for (const issue of this.issues) {
-      if (!result[issue.path]) {
-        result[issue.path] = issue.message;
-      }
+      result[issue.path] ??= issue.message;
     }
     return result;
   }
@@ -58,7 +56,7 @@ export class ValidationError extends NextRushError {
     const issues = this.issues;
     const mapped = new Array<Record<string, unknown>>(issues.length);
     for (let i = 0; i < issues.length; i++) {
-      const issue = issues[i] as ValidationIssue;
+      const issue = issues[i]!;
       const out: Record<string, unknown> = { path: issue.path, message: issue.message };
       if (issue.rule !== undefined) out.rule = issue.rule;
       if (issue.expected !== undefined) out.expected = issue.expected;
@@ -102,8 +100,8 @@ export class TypeMismatchError extends ValidationError {
 export class RangeValidationError extends ValidationError {
   constructor(field: string, min?: number, max?: number, status = 400) {
     const parts: string[] = [];
-    if (min !== undefined) parts.push(`at least ${min}`);
-    if (max !== undefined) parts.push(`at most ${max}`);
+    if (min !== undefined) parts.push(`at least ${String(min)}`);
+    if (max !== undefined) parts.push(`at most ${String(max)}`);
     const message = `${field} must be ${parts.join(' and ')}`;
 
     super([{ path: field, message, rule: 'range', expected: { min, max } }], message, status);
@@ -113,8 +111,8 @@ export class RangeValidationError extends ValidationError {
 export class LengthError extends ValidationError {
   constructor(field: string, min?: number, max?: number, status = 400) {
     const parts: string[] = [];
-    if (min !== undefined) parts.push(`at least ${min} characters`);
-    if (max !== undefined) parts.push(`at most ${max} characters`);
+    if (min !== undefined) parts.push(`at least ${String(min)} characters`);
+    if (max !== undefined) parts.push(`at most ${String(max)} characters`);
     const message = `${field} must be ${parts.join(' and ')}`;
 
     super([{ path: field, message, rule: 'length', expected: { min, max } }], message, status);

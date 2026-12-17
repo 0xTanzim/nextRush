@@ -208,27 +208,22 @@ describe('@nextrush/di production hardening', () => {
     await expect(c.bootstrap()).rejects.toBeInstanceOf(CircularDependencyError);
   });
 
-  it('reads legacy design:paramtypes from getOwnMetadata and rejects non-array metadata', () => {
+  it('ignores legacy design:paramtypes and throws MissingDependencyMetadataError', () => {
     class Dep {
       readonly tag = 'dep';
     }
     class UsesOwnMetadata {
       constructor(readonly dep: Dep) {}
     }
-    class NonArrayMetadata {
-      constructor(readonly dep: Dep) {}
-    }
     const reflectAny = Reflect as unknown as Record<string, unknown>;
     const previousOwn = reflectAny.getOwnMetadata;
     reflectAny.getOwnMetadata = (key: string, target: unknown): unknown => {
       if (key === 'design:paramtypes' && target === UsesOwnMetadata) return [Dep];
-      if (key === 'design:paramtypes' && target === NonArrayMetadata) return 'corrupt';
       return undefined;
     };
 
     try {
-      expect(readDependencies(UsesOwnMetadata)).toEqual([{ token: Dep, optional: false }]);
-      expect(() => readDependencies(NonArrayMetadata)).toThrow(MissingDependencyMetadataError);
+      expect(() => readDependencies(UsesOwnMetadata)).toThrow(MissingDependencyMetadataError);
     } finally {
       if (previousOwn === undefined) delete reflectAny.getOwnMetadata;
       else reflectAny.getOwnMetadata = previousOwn;

@@ -21,6 +21,7 @@ This document is the single consolidated log of how NextRush changes from one ve
 | 09 — AX-First Platform Completion: Waves 7–10, Live OTLP Proof, and the Empirical Agent DX Lab | `feat/ax-first-platform` (Waves 7–10 + v3 parity): `validate:ax-errors`, `ax-sandbox` + 5 isolated `.tgz` tarball proofs, 30s live OTLP collector load proof (`256` conn, `22,488 RPS`), 4-runtime conformance (`Node/Bun/Deno/workerd`), 6-scenario × 6-profile Agent DX Lab (`180` runs, `anyNetDrag: false`), full `pnpm verify` + coverage gate | Verified (2026-12-10) |
 | 10 — IR Single-Engine Phase 3: Legacy Dispatch Twin Deletion | `feat/phase3-legacy-deletion`: executor extracted to `@nextrush/types/executor` (core re-exports verbatim), standalone `Router.routes()`/`match()` unified onto `CompiledMatcher` with `RouterState.version` snapshot invalidation, legacy router executor/dispatch + core pipeline compiler deleted, leaf primitives centralized with per-site error contracts preserved; bundles edge/node shrink, router-leaf +3.9 kB measured, 4-runtime conformance + independent validation/security/contract review | Verified (2026-12-16) |
 | 11 — IR Single-Engine Phase 4A: Native Pipeline Segment Model & Required Router Compile Contract | `feat/phase4a-native-pipeline`: RFC-059 authored; `structural-matcher.ts` (`405 L`), `compileUnbakedFallback()`, `ROUTER_DIRECT_DISPATCH`, `Application.syncDispatchSafe`, and boot mount-guard closures/symbols deleted; typed `PipelineSegment[]` + `mount-ownership.ts` + `NR_CORE_UNCOMPILABLE_ROUTER` fail-closed contract wired across `@nextrush/{types,router,core,runtime,adapter-node}`; `edge-core-router` & `node-root` shrink `-5,592 B` min (`0 B` `di-leaf` growth); full `pnpm verify`, 4-runtime conformance, 4 ATTACK mutations, CodeQL (`0` alerts) | Verified (2026-12-16) |
+| 12 — IR Single-Engine Phase 5A: Pass Manager, IR Invariant Verifier, Single-Owner Telemetry, & AX IR Trace Pass | `feat/phase5a-pass-manager-ax-ir`: Unified `TelemetryObserver` in `@nextrush/types` & deleted `TELEMETRY_CONTEXT_KEY` + `nr.telemetry*` symbols; added `irSchemaVersion: 1`, `PASS_REGISTRY`, `runIrPasses()`, & `verifyIR()` (`IR-INV-01..06`); deleted `RouteDefinition`, `Router.getRoutes()`, `ax-ledger.ts` (router & core), `_mwLedger`, `_mountLedger`, & `middleware-trace.ts`; migrated `@nextrush/openapi` onto `CompiledRouteIR[]`; added `AppIntrospection` (`app.introspect()`), `createAxTracePass`, & pure `computeModelHash(ir)`; full `pnpm verify`, 4-runtime conformance, & parity/startup gates green | Verified (2026-12-16) |
 
 ---
 
@@ -655,7 +656,7 @@ The WARN lines are host CPU-governor warnings (`powersave` with Turbo Boost acti
 
 ### Known Gaps
 
-- **Trace execution-order hops.** Core `trace()` still returns `hops: []` (`packages/core/src/ax/runtime.ts`). Logs are captured, but the middleware-to-handler order is not yet reported. This belongs to Wave 5 and is open.
+- **Trace execution-order hops.** `@nextrush/ax` `trace()` still returns `hops: []` (`packages/ax/src/runtime.ts`). Logs are captured, but the middleware-to-handler order is not yet reported. This belongs to Wave 5 and is open.
 - **`--help` text.** `--help` prints a plain-text usage block on every command. The always-JSON contract covers data output, not usage text. This is a deliberate choice that needs a maintainer decision.
 - **`doctor --env` command label.** Its envelope `command` is `doctor --env`, while other commands use bare names. Tests assert the current label.
 - **Module inspect loads twice.** `inspect` on a `@Module` entry loads it once for resolution and again for the legacy payload.
@@ -801,3 +802,86 @@ NextRush `Application` registration, boot, and compilation now use a single type
 ### 4. Next phase
 
 - Phase 4A leaves the Pass Manager (`PASS_REGISTRY`), `verifyIR` invariants (`INV-01`..`INV-06`), IR AX Trace Pass (deleting `middleware-trace.ts`), OpenAPI `PATH_PARAM_RE`, `@nextrush/class` StageIR, and residual cleanup for sequential Phase 4B, 4C, and 4D changes under the `v5.0.0` release freeze.
+
+---
+
+## 12 — IR Single-Engine Phase 5A: Pass Manager, IR Invariant Verifier, Single-Owner Telemetry, & AX IR Trace Pass
+
+**Branch:** `feat/phase5a-pass-manager-ax-ir`  
+**Scope:** OpenSpec change `ir-single-engine-phase5a-pass-manager-ax-ir`, completing Wave 5A of RFC-059 (`docs/RFC/framework-composition/059-ir-pipeline-and-pass-manager.md`) with zero legacy shims.
+
+---
+
+### 1. What shipped
+
+1. **Single-owner `TelemetryObserver` (`@nextrush/types`):** Consolidated `TelemetryObserver`, `TELEMETRY_CARRIER_KEY`, `CLASS_OBSERVED_KEY`, and `MiddlewareMeta` into `@nextrush/types`, adding typed optional hooks (`irPass`, `shutdown`, `flush`, `mountEndpoints`, `runInContext`, `emitLog`, `onMetricSnapshot`, `onProfile`). Deleted `TELEMETRY_CONTEXT_KEY` and all `nr.telemetry*` symbol backdoors across `telemetry`, `errors`, `class`, `logger`, `router`, `core`, `otel`, `runtime`, and adapters.
+2. **Pass Manager & Structural Verification (`@nextrush/core/compiler`):** Added `irSchemaVersion: 1` and `IrPass`/`IrPassContext`/`IrPassResult` to `@nextrush/types`, implemented `PASS_REGISTRY` and deterministic `runIrPasses()` (`NR_IR_SCHEMA_MISMATCH`, `NR_IR_PASS_FAILED`), and added dev/test `verifyIR()` (`IR-INV-01`..`IR-INV-06`, throwing `NR_IR_INVARIANT_VIOLATION` when `!app.isProduction`). Removed eager FNV hashing and `CompiledAppIR.modelHash`.
+3. **Zero-ledger Route & Boot Introspection (`@nextrush/router`, `@nextrush/core`, `@nextrush/openapi`):** Populated `origin`, `groupPrefix`, and `isAnyMethod` directly on `HandlerEntry` and `CompiledRouteIR`; embedded `meta`/`state` on `PipelineSegment[]`. Deleted `RouteDefinition`, `Router.getRoutes()`, `packages/router/src/ax-ledger.ts`, `packages/core/src/ax-ledger.ts`, `_mwLedger`, and `_mountLedger`. Migrated `@nextrush/openapi` and `apps/website/scripts/generate-openapi.ts` onto `CompiledRouteIR[]` / `compileRoutes()`.
+4. **AX IR Trace Pass & `AppIntrospection` (`@nextrush/core/ax`):** Added `AppIntrospection` and `app.introspect()`, implemented `createAxTracePass(sink)` (`order: 200`) and lazy `computeModelHash(ir)`, updated `executeTracedRequest` to compile via `compileApp(app, { runnerManagedErrors: true, extraPasses: [createAxTracePass(sink)] })` without mutating `app._compiledApp`, and deleted `packages/core/src/middleware-trace.ts`.
+
+---
+
+### 2. Measured evidence (Node v26.12.1, Bun 1.4.5, Deno 2.9.8)
+
+- **Monorepo verification (`pnpm verify`):** exit `0` across all 51 workspace packages (`validate:package-exports`, `validate:hot-path-fences`, `validate:bundle-size` [`router-leaf: 51.9 kB min`, `di-leaf: 39.3 kB min`, `edge-core-router: 156.3 kB min`, `node-root: 175.7 kB min`], `validate:security-hygiene`, `validate:ax-errors`, `validate:doc-links` 4,647 links / 629 files, `artifacts:ax:check`, `openspec validate --specs` 23/23, `check:coverage` pass; `@nextrush/core` 61/61 files, 739/739 tests).
+- **4-runtime conformance:** Node `772/772` (`15/15` files), Bun `101/101`, Deno `93/93`, Cloudflare `workerd` `25/25`.
+- **Parity, startup & directional dev-check:** `validate-parity.js` PASS (9 servers agree); `startup-hyperfine.mjs`: `nextrush-bun-n1000` **18.5 ms** (vs Hono `10.1 ms`, Elysia `21.0 ms`); `bench:dev:node` **PASS 24 / FAIL 0** (`cold.n25` **81.7 ms**, `cold.n1000` **105.2 ms**, directional 3s `wire.nextrush.rps` **40,820 rps** under `powersave`); `bench:dev:bun` **PASS 28 / FAIL 0** (directional 3s `wire.nextrush.rps` **77,140 rps** under `powersave`). Deno and `workerd` throughput remain `UNMEASURED`.
+
+
+---
+
+## 13 — Waves 5B–5E: Enterprise OpenAPI, `@nextrush/class` IR Unification, Router `static+DOD` Wildcards, Repo-Wide Deduplication & Zero-Legacy v5 Locks
+
+**Branch:** `feat/phase5b-openapi-class-router`  
+**Scope:** Waves **5B → 5C → 5D → 5E** (Wave **5F** v5 beta/release held).
+
+### 1. What shipped
+
+1. **Wave 5B (Enterprise OpenAPI, `@nextrush/class` IR & Router Cleanup):**
+   - Fixed `inline-contract.ts` metadata projection, upgraded `@nextrush/openapi` (zero core/router deps, IR-first paths, `ParamConstraintIR`, `$ref` schema deduplication, `QUERY` 3.2.0, Scalar/Swagger CSP + self-hosted `assetsBaseUrl`, zero-overhead `mountOpenApi`).
+   - Removed `box.handler` indirection and `buildFusedPlainHandler` in `@nextrush/class`, lowered slot-free stages to `StageIR`, fixed observed-vs-unobserved telemetry parity, and wired `CLASS_OBSERVE_PASS_KEY`.
+   - Deleted `RouteMatch.executor` and `MatchState.matchExecutorCache` in `@nextrush/router`, precomputed `PrecedenceKey`, eliminated `PARAM_NAME_PATTERN` ZWJ/ZWNJ ReDoS, and locked `staticRoutes` + `dod-table.ts` via Node/Bun micro-spike.
+2. **Wave 5C (Router Wildcard DOD, `Symbol.for` Consolidation & 10 Cross-Pkg Dedups):**
+   - Added precedence-safe unambiguous prefix-wildcard fast-path in `dod-table.ts` + eliminated `walk-pool.ts` per-call closure/object allocations and double constraint validation.
+   - Consolidated duplicated `Symbol.for(...)` keys into `@nextrush/types` / `@nextrush/types/symbols`, created `@nextrush/types/utils` for 10 cross-package Web-pure deduplications (dot-segment guard, strict `parseSizeLimit`/`formatBytes`, `createHmacKeyCache`, `Uint8Array` Base64/Base64URL, IP/CIDR, Standard Schema issue mapping, `escapeHtml`, `hasControlChar`), and deleted 6 dead constants in `@nextrush/cookies`.
+3. **Wave 5D & 5E (Zero-`@deprecated`, Zero-Legacy Shims, 42/42 Lint & Mechanical Gates):**
+   - Deleted all 7 `@deprecated` symbols, all 4 `no-deprecated` suppressions, and legacy shims (`createHandler`, flat Deno `cert`/`key`, `ServerAddress.hostname`, `legacyDevCli`, `isBunRuntime`/`isDenoRuntime`, `LEGACY_RATE_LIMIT_HEADERS`, `@nextrush/di` global `container` & `readLegacyDesignParamTypes`).
+   - Wired `oxlint` across all 42 packages, added `scripts/validate-v5-invariants.ts` into `pnpm verify`, added `@nextrush/adapter-edge` and `@nextrush/class` bundle caps, graduated `@nextrush/cookies` out of coverage exclusions (`97.65%` lines / `94.73%` branches), and fixed Bun Brotli capability probing in `@nextrush/compression`.
+
+### 2. Measured evidence
+
+- **Build, lint & mechanical gates:** `pnpm build` (51 packages), `pnpm lint` (`oxlint` across all packages + `website`), `pnpm validate:package-exports` (41 public packages via `publint` + `attw`), `pnpm validate:hot-path-fences`, `pnpm validate:v5-invariants`, `pnpm validate:bundle-size`, `pnpm validate:security-hygiene`, `pnpm docs:sync:check`, and `pnpm test:scripts` (`82 pass, 0 fail`) all exited `0`.
+- **Targeted package suites & typechecks:** `@nextrush/types` (`13/13` files, `101/101` tests), `@nextrush/router` (`50/50` files, `505/505` tests), `@nextrush/core` (`61/61` files, `741/741` tests), `@nextrush/helmet`, `@nextrush/rate-limit`, and `@nextrush/request-id` tests + typechecks all passed.
+- **4-runtime conformance:** Node (`@nextrush/adapter-conformance`, `15/15` files), Bun (`101/101`), Deno (`93/93`), and Cloudflare `workerd` (`25/25`) all passed.
+- **Security & contracts:** Local `pnpm security:codeql` (`javascript-security-extended`) scanned `765/765` JS/TS files and `6/6` GitHub Actions files with **0 alerts**. Independent `se-security-reviewer` (`SEC-001` `%2f` dot-segment & `SEC-002` empty/invalid CIDR suffix fixes) and `se-contract-checker` both returned `VERDICT: PASS`.
+- **Directional `dev-check`:** Node (`inproc.nextrush.us` `0.536 us/req`, `cold.n1000.vs_hono` `0.92`, `PASS 5 / FAIL 0`); Bun (`inproc.nextrush.us` `2.008 us/req`, `inproc.nextrush.vs_hono` `0.95`, `inproc.nextrush.vs_hono.h12` `0.87`, `FAIL 0`).
+
+---
+
+## 14 — Shared Extraction & Architecture Cleanup (`@nextrush/shared`, `@nextrush/observe`, `@nextrush/ax`)
+
+**Branch:** `feat/phase5b-openapi-class-router`  
+**Scope:** Waves **W0 → W6** (local commits only; no push).
+
+### 1. What shipped
+
+1. **`@nextrush/shared`:** Tree-shakeable domain subpaths (`executor`, `settle`, `error`, `http`, `time`, `encoding`, `net`, `text`, `schema`) extracted from `@nextrush/types`; types package locked to tokens + symbols only with permanent `validate:architecture-boundaries` gates.
+2. **Helper dedupe:** CORS/helmet HTAB path via `hasCtlChar(..., true)`; AX helpers renamed to avoid false-duplicate collisions; unused workspace dependency edges removed.
+3. **`@nextrush/observe`:** Meta-package owns `observe()` / `ObserveModule`, wraps telemetry + otel + profiler; deleted `nextrush/observe` shim; acyclic DAG (`telemetry` ← `otel` ← `observe`).
+4. **`@nextrush/ax`:** Agent Experience engine extracted from `@nextrush/core` (~4.9k LOC); `nextrush/ax` remains an optional peer re-export; core ships request-pipeline only.
+5. **Conformance:** `suite.ts` split into `scenarios/{request,response,streaming,security,query,telemetry}.ts`; architecture-boundaries registered in `pnpm verify`.
+
+### 2. Measured evidence (this session)
+
+- Architecture boundaries: GREEN (`types-purity`, unused deps, duplicates, layer direction).
+- Bundle gate: GREEN (router-leaf / di-leaf / edge-core-router / node-root / edge-adapter / class-di within budgets; core leaf lighter after AX extraction).
+- Package suites: `@nextrush/telemetry` 177 tests, `@nextrush/observe` 101, `@nextrush/otel` 76, `@nextrush/ax` 101, `@nextrush/core` 641 — all passing after extraction.
+- Deferred: internal modular split of `telemetry.ts` (~1.7k LOC) kept bounded after observe move.
+
+### 3. Commits
+
+- W0–W3: shared extraction + helper dedupe (`9fa843a7` … `c4da784e`)
+- W4: `@nextrush/observe` (`361e0c80`)
+- W5: `@nextrush/ax` (`cb275837`)
+- W6: conformance split + permanent gates + this journey entry
+

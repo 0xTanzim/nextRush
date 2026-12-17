@@ -1,15 +1,8 @@
 import { createApp } from '@nextrush/core';
-import { inspectCompiledIR } from '@nextrush/core/ax';
+import { inspectCompiledIR } from '@nextrush/ax';
 import { createRouter } from '@nextrush/router';
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  TELEMETRY_CARRIER_KEY,
-  type CompiledAppIR,
-  type Context,
-  type Middleware,
-  type StageIR,
-} from '@nextrush/types';
+import { StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type Context, type Middleware, type StageIR } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it, vi } from 'vitest';
 import { applyTelemetryIRPass } from '../core/ir-pass';
 import { createTelemetry, nameMiddleware, type SpanExportRecord } from '../index';
@@ -76,7 +69,9 @@ describe('compiled route telemetry parity', () => {
       ctx.json({ quiet: true });
     });
     await loudHashApp.ready();
-    expect(quietHashApp.compile().ir.modelHash).not.toBe(loudHashApp.compile().ir.modelHash);
+    expect(quietHashApp.compile().ir.routes[0]!.caps).not.toBe(
+      loudHashApp.compile().ir.routes[0]!.caps
+    );
 
     await Promise.all([app.close(), quietHashApp.close(), loudHashApp.close()]);
   });
@@ -223,7 +218,7 @@ describe('compiled route telemetry parity', () => {
       isProduction: true,
       strict: false,
       caseSensitive: false,
-      modelHash: '00000000',
+      irSchemaVersion: 1,
     } as unknown as CompiledAppIR;
     const pass = applyTelemetryIRPass(ir, observer);
     const wrapped = pass.ir.routes[0]!.stages[0]!.fn;
@@ -266,7 +261,7 @@ describe('compiled route telemetry parity', () => {
       isProduction: true,
       strict: false,
       caseSensitive: false,
-      modelHash: '00000000',
+      irSchemaVersion: 1,
     } as unknown as CompiledAppIR;
     const pass = applyTelemetryIRPass(ir, observer, {
       childStageSpansMode: 'all',

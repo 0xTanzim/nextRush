@@ -1,8 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import * as executorApi from '../executor';
 import * as typesApi from '../index';
-
-import type { CompileStageOptions, ComposeOptions, ComposedMiddleware } from '../executor';
+import * as symbolsApi from '../symbols';
 
 import {
   AX_CAPTURE,
@@ -16,7 +14,6 @@ import {
   MIDDLEWARE_NAME_KEY,
   NEXTRUSH_ERROR_BRAND,
   OUTGOING_RESPONSE,
-  RESOLVED_PROMISE,
   ROUTE_METADATA,
   ROUTE_PATH_RESTORE_KEY,
   SECURITY_AUDIT,
@@ -24,7 +21,6 @@ import {
   STAGE_KIND,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
-  TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
   UNTRACEABLE_TRACE_ID,
   RAW_ABORTED_KEY,
@@ -33,12 +29,6 @@ import {
   INGRESS_TIME_KEY,
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
-  methodToId,
-  hdrBit,
-  describeThrown,
-  isBodylessMethod,
-  isThenable,
-  toError,
   SKIP_ON_BODYLESS,
 } from '../index';
 
@@ -116,7 +106,6 @@ import type {
   ResponseHeaders,
   ResponseOptions,
   Route,
-  RouteDefinition,
   RouteEntry,
   RouteExplainReport,
   RouteHandler,
@@ -222,6 +211,7 @@ describe('Public API surface (runtime exports)', () => {
 
     const expectedRuntime = [
       'AX_CAPTURE',
+      'CURRENT_IR_SCHEMA_VERSION',
       'ContentType',
       'DOCTOR_PROVIDER',
       'HTTP_METHODS',
@@ -234,13 +224,11 @@ describe('Public API surface (runtime exports)', () => {
       'OUTGOING_RESPONSE',
       'SECURITY_AUDIT',
       'DISPATCH_SETTLED_SYNC',
-      'RESOLVED_PROMISE',
       'BODY_READER',
+      'CLASS_OBSERVED_KEY',
       'SET_TRUSTED_HEADERS',
-      'hdrBit',
       'UNMATCHED_ROUTE_ID',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
-      'TELEMETRY_CONTEXT_KEY',
       'TELEMETRY_CARRIER_KEY',
       'MIDDLEWARE_NAME_KEY',
       'STREAM_OBSERVER_KEY',
@@ -249,22 +237,20 @@ describe('Public API surface (runtime exports)', () => {
       'RAW_CLOSE_TARGET_KEY',
       'INGRESS_TIME_KEY',
       'UNTRACEABLE_TRACE_ID',
-      'methodToId',
       'RouteCaps',
       'STAGE_KIND',
       'StageKind',
-      'settleHandlerReturn',
       'CAUGHT_ERROR_KEY',
       'SKIP_ON_BODYLESS',
       'TIMED_OUT_KEY',
       'TRY_SKIP_UNCOMPRESSED',
-      'describeThrown',
-      'isBodylessMethod',
-      'isThenable',
-      'toError',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
+    expect(Object.keys(symbolsApi).length).toBeGreaterThanOrEqual(20);
+    for (const val of Object.values(symbolsApi)) {
+      expect(typeof val).toBe('symbol');
+    }
     expectTypeOf<'QUERY'>().toExtend<HttpMethod>();
     expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
     expectTypeOf<Router['query']>().toBeFunction();
@@ -272,24 +258,14 @@ describe('Public API surface (runtime exports)', () => {
     expect(ROUTE_METADATA).toBe(Symbol.for('nextrush.route.metadata'));
     expect(OUTGOING_RESPONSE).toBe(Symbol.for('nextrush.outgoing.response'));
     expect(DISPATCH_SETTLED_SYNC).toBe(Symbol.for('nextrush.dispatch.settledSync'));
-    expect(RESOLVED_PROMISE).toBeInstanceOf(Promise);
-    await expect(RESOLVED_PROMISE).resolves.toBeUndefined();
     expect(SECURITY_AUDIT).toBe(Symbol.for('nextrush.security.audit'));
     expect(BODY_READER).toBe(Symbol.for('@nextrush/body-reader'));
     expect(SET_TRUSTED_HEADERS).toBe(Symbol.for('nr.th'));
     expect(STAGE_KIND).toBe(Symbol.for('nextrush.stageKind'));
     expect(ROUTE_PATH_RESTORE_KEY).toBe(Symbol.for('nr.routePathRestore'));
-    expect(typeof hdrBit).toBe('function');
-    expect(typeof describeThrown).toBe('function');
-    expect(typeof isThenable).toBe('function');
-    expect(typeof toError).toBe('function');
-    expect(typeof isBodylessMethod).toBe('function');
-    expect(isBodylessMethod('GET')).toBe(true);
-    expect(isBodylessMethod('POST')).toBe(false);
     expect(SKIP_ON_BODYLESS).toBe(Symbol.for('nextrush.skipOnBodyless'));
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
-    expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));
     expect(TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
     expect(MIDDLEWARE_NAME_KEY).toBe(Symbol.for('nr.mwName'));
     expect(STREAM_OBSERVER_KEY).toBe(Symbol.for('nr.streamObs'));
@@ -304,10 +280,6 @@ describe('Public API surface (runtime exports)', () => {
     expectTypeOf<typesApi.Router['compileRoutes']>().toBeFunction();
     expectTypeOf<typesApi.Router['compileMatcher']>().toBeFunction();
     expect(UNTRACEABLE_TRACE_ID).toBe('00000000000000000000000000000000');
-    expect(methodToId('GET')).toBe(0);
-    expect(methodToId('HEAD')).toBe(5);
-    expect(methodToId('QUERY')).toBe(9);
-    expect(methodToId('NOPE')).toBe(-1);
     expect(NEXTRUSH_ERROR_BRAND).toBe(Symbol.for('nextrush.error.v1'));
     expect(MIDDLEWARE_META).toBe(Symbol.for('nextrush.middleware.meta'));
     expect(INSPECT_PROVIDER).toBe(Symbol.for('nextrush.inspect.provider'));
@@ -392,7 +364,6 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ResponseHeaders,
       ResponseOptions,
       Route,
-      RouteDefinition,
       RouteEntry,
       RouteExplainReport,
       RouteHandler,
@@ -495,43 +466,3 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
   });
 });
 
-describe('Public API surface (@nextrush/types/executor subpath)', () => {
-  it('exports exactly the intended runtime symbols', () => {
-    const expectedRuntime = [
-      'MULTIPLE_NEXT_MESSAGE',
-      'appendStagesWithAfter',
-      'classifyStageKind',
-      'compileSlotWithPrefix',
-      'compileStageExecutor',
-      'compose',
-      'composePipeline',
-      'createCursorMiddlewareRunner',
-      'createEmptyMiddlewareRunner',
-      'createFourMiddlewareRunner',
-      'createSingleMiddlewareRunner',
-      'createThreeMiddlewareRunner',
-      'createTwoMiddlewareRunner',
-      'emitDoubleResponseWarning',
-      'flattenMiddleware',
-      'invokeEntryStep',
-      'invokeTerminalStep',
-      'invokeUnrolledStep',
-      'isMiddleware',
-      'rejectMultipleNext',
-      'rejectSyncError',
-      'resetRouteMiss404',
-      'stageToMiddleware',
-      'tagStage',
-      'toStageIR',
-      'wrapMountedExecutor',
-    ].sort();
-
-    expect(Object.keys(executorApi).sort()).toEqual(expectedRuntime);
-    expect(typeof executorApi.compileStageExecutor).toBe('function');
-    expect(typeof executorApi.composePipeline).toBe('function');
-    expect(executorApi.MULTIPLE_NEXT_MESSAGE).toBe('next() called multiple times');
-    expectTypeOf<ComposeOptions>().toBeObject();
-    expectTypeOf<ComposedMiddleware>().toBeFunction();
-    expectTypeOf<CompileStageOptions>().toBeObject();
-  });
-});

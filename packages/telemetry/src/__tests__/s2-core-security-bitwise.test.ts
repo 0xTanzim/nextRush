@@ -22,9 +22,9 @@ import {
 } from '../core/w3c-codec';
 import {
   buildSpanRecord,
-  describeThrown,
+  describeThrownRecord,
   executeWithSpanSync,
-  toError,
+  toSpanError,
   unwrapErrorChain,
 } from '../core/span-record';
 import { createTraceStreamHub } from '../core/trace-stream';
@@ -264,18 +264,18 @@ describe('A7 + B3 + ERR-02/03: toError, unwrapErrorChain, monomorphic buildSpanR
         throw new Error('boom toString');
       },
     };
-    const e1 = toError(Symbol('sym'));
+    const e1 = toSpanError(Symbol('sym'));
     expect(e1).toBeInstanceOf(Error);
     expect(e1.message).toContain('sym');
 
-    const e2 = toError(nullProto);
+    const e2 = toSpanError(nullProto);
     expect(e2).toBeInstanceOf(Error);
     expect((e2 as Error & { code?: string; status?: number }).code).toBe('E_NULL');
     expect((e2 as Error & { status?: number }).status).toBe(502);
 
-    const e3 = toError(badToString);
+    const e3 = toSpanError(badToString);
     expect(e3).toBeInstanceOf(Error);
-    expect(describeThrown(badToString).message).toBe('[object Object]');
+    expect(describeThrownRecord(badToString).message).toBe('[object Object]');
   });
 
   it('unwraps SuppressedError, AggregateError, and .cause bounded to depth <= 5 with cycle detection', () => {

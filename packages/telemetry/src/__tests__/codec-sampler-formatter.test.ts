@@ -24,7 +24,7 @@ import {
   type TraceContext,
   type WithSpanRuntime,
 } from '../index';
-import { describeThrown, unwrapErrorChain } from '../core/span-record';
+import { describeThrownRecord, unwrapErrorChain } from '../core/span-record';
 import { traceIdRatioSample } from '../core/sampler';
 
 afterEach(() => {
@@ -321,21 +321,21 @@ describe('span-record building and exception handling', () => {
       [10n, 'bigint', '10'],
     ];
     for (const [input, name, message] of primitives) {
-      expect(describeThrown(input)).toEqual({ name, message });
+      expect(describeThrownRecord(input)).toEqual({ name, message });
     }
-    const fnDescribed = describeThrown(function named(): void {
+    const fnDescribed = describeThrownRecord(function named(): void {
       return;
     });
     expect(fnDescribed.name).toBe('function');
     expect(fnDescribed.message.startsWith('function named()')).toBe(true);
-    expect(describeThrown({ toString: () => 'custom' })).toEqual({
+    expect(describeThrownRecord({ toString: () => 'custom' })).toEqual({
       name: 'NonErrorObject',
       message: '[object Object]',
       stack: undefined,
       status: undefined,
       code: undefined,
     });
-    const errDescribed = describeThrown(new Error('e'));
+    const errDescribed = describeThrownRecord(new Error('e'));
     expect(errDescribed.name).toBe('Error');
     expect(errDescribed.message).toBe('e');
     expect(errDescribed.status).toBeUndefined();
@@ -592,7 +592,9 @@ describe('endpoints helpers and traced fetch', () => {
         return traceCtx();
       },
     };
-    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetry')] = lazy;
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryCarrier')] = {
+      token: { traceCtx: lazy },
+    };
     expect(getTraceContext(ctx)?.traceId).toHaveLength(32);
     expect(getTraceContext(ctx)?.traceId).toHaveLength(32);
     expect(calls).toBe(1);

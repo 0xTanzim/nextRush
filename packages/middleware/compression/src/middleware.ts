@@ -1,11 +1,5 @@
-import {
-  MIDDLEWARE_META,
-  OUTGOING_RESPONSE,
-  RESOLVED_PROMISE,
-  TRY_SKIP_UNCOMPRESSED,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   compress,
   compressBufferSyncIfFast,
@@ -26,7 +20,6 @@ import type {
   CompressionInfo,
   CompressionMiddleware as CompressionMiddlewareFn,
   CompressionOptions,
-  CompressionResult,
   ResolvedCompressionOptions,
 } from './types.js';
 
@@ -97,7 +90,7 @@ function bodyToBytes(body: OutgoingBody): Uint8Array {
     return body;
   }
 
-  if (typeof body === 'object' && body !== null) {
+  if (typeof body === 'object' && (body as unknown) !== null) {
     return TEXT_ENCODER.encode(JSON.stringify(body));
   }
 
@@ -148,16 +141,14 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     ctx.set('Content-Length', String(compressed.length));
 
     const state = ctx.state;
-    if (state) {
-      const compressedSize = compressed.length;
-      state.compression = {
-        encoding,
-        originalSize,
-        compressedSize,
-        ratio: originalSize > 0 ? compressedSize / originalSize : 1,
-        duration,
-      };
-    }
+    const compressedSize = compressed.length;
+    state.compression = {
+      encoding,
+      originalSize,
+      compressedSize,
+      ratio: originalSize > 0 ? compressedSize / originalSize : 1,
+      duration,
+    };
   }
 
   async function compressBodyAsync(
@@ -195,7 +186,7 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     const fastSkip = (ctx as { [TRY_SKIP_UNCOMPRESSED]?: (t: number) => boolean })[
       TRY_SKIP_UNCOMPRESSED
     ];
-    if (fastSkip !== undefined && fastSkip.call(ctx, threshold)) {
+    if (fastSkip?.call(ctx, threshold)) {
       return RESOLVED_PROMISE;
     }
 
@@ -339,7 +330,7 @@ export function brotli(
 }
 
 export function getCompressionInfo(ctx: Context): CompressionInfo | undefined {
-  return ctx.state?.compression as CompressionInfo | undefined;
+  return ctx.state.compression as CompressionInfo | undefined;
 }
 
 export function wasCompressed(ctx: Context): boolean {

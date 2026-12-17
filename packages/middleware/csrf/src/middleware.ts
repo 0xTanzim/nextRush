@@ -1,4 +1,4 @@
-import { MIDDLEWARE_META } from '@nextrush/types';
+import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -173,19 +173,22 @@ function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean 
 }
 
 
-function serializeCookie(name: string, value: string, options: ResolvedCookieOptions): string {
+function serializeCsrfCookie(name: string, value: string, options: ResolvedCookieOptions): string {
   let cookie = `${name}=${value}`;
 
   if (options.path) cookie += `; Path=${options.path}`;
   if (options.domain) cookie += `; Domain=${options.domain}`;
-  if (options.maxAge !== undefined) cookie += `; Max-Age=${String(options.maxAge)}`;
+  if (options.maxAge !== undefined && Number.isFinite(options.maxAge) && options.maxAge >= 0) {
+    cookie += `; Max-Age=${String(Math.floor(options.maxAge))}`;
+  }
   if (options.secure) cookie += '; Secure';
   if (options.httpOnly) cookie += '; HttpOnly';
   // sameSite is typed as 'strict' | 'lax' | 'none' after Required<>, but callers
   // may pass empty string via type assertion — guard at runtime for safety.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (options.sameSite) {
-    cookie += `; SameSite=${options.sameSite.charAt(0).toUpperCase() + options.sameSite.slice(1)}`;
+    const lower = options.sameSite.toLowerCase();
+    cookie += `; SameSite=${lower.charAt(0).toUpperCase() + lower.slice(1)}`;
   }
 
   return cookie;
@@ -213,7 +216,7 @@ interface ResolvedOptions {
   allowedOriginsSet: Set<string>;
 }
 
-const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
 
 class CsrfConfigError extends Error {
   readonly code: string;
@@ -408,7 +411,7 @@ class LazyCsrfContext implements CsrfContext {
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(this._ctx);
     const pending = generateToken(currentSecret, sessionId, resolved.tokenSize).then((token) => {
-      const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
+      const cookieValue = serializeCsrfCookie(resolved.cookie.name, token, resolved.cookie);
       this._ctx.set('Set-Cookie', cookieValue);
       this._cookieToken = token;
       return token;

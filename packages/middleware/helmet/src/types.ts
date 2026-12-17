@@ -1,11 +1,3 @@
-/**
- * @deprecated Use `Middleware` from `@nextrush/types` instead.
- */
-export type Middleware<TContext = unknown> = (
-  ctx: TContext,
-  next?: () => Promise<void>
-) => void | Promise<void>;
-
 export interface HelmetContext {
   method: string;
   path: string;
@@ -14,11 +6,6 @@ export interface HelmetContext {
   get?: (name: string) => string | undefined;
   remove?: (name: string) => void;
 }
-
-/**
- * @deprecated Use `Middleware` from `@nextrush/types` instead.
- */
-export type HelmetMiddleware = (ctx: HelmetContext, next?: () => Promise<void>) => Promise<void>;
 
 export type CspSourceValue =
   | "'self'"
@@ -42,7 +29,7 @@ export type CspSourceValue =
   | `wss://${string}`
   | `ws://${string}`
   | '*'
-  | string;
+  | (string & {});
 
 export type CspSandboxValue =
   | 'allow-downloads'
@@ -187,7 +174,7 @@ export type PermissionsPolicyFeature =
   | 'web-share'
   | 'xr-spatial-tracking';
 
-export type PermissionsPolicyAllowlist = 'self' | '*' | string;
+export type PermissionsPolicyAllowlist = 'self' | '*' | (string & {});
 
 export type PermissionsPolicyDirectives = Partial<
   Record<PermissionsPolicyFeature, PermissionsPolicyAllowlist[]>

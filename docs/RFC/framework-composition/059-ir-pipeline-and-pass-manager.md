@@ -4,7 +4,7 @@
 |---|---|
 | **RFC ID** | `RFC-059` |
 | **Template version** | `vNext` |
-| **Status** | `In Review` |
+| **Status** | `Implemented (Waves 5A–5E complete; Wave 5F v5 beta held)` |
 | **Profile** | `High-impact` |
 | **Created** | `2026-12-16` |
 | **Last updated** | `2026-12-16` |
@@ -15,8 +15,8 @@
 | **Group** | `Framework composition` |
 | **Affected packages** | `@nextrush/types`, `@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/telemetry`, `@nextrush/openapi`, `@nextrush/class`, `nextrush` |
 | **Change type** | `Architecture` |
-| **Compatibility impact** | `Breaking` (v5 zero-legacy major changes under `4A -> 4D` release freeze) |
-| **Implementation status** | `In progress (Phase 4A active)` |
+| **Compatibility impact** | `Breaking` (v5 zero-legacy major changes under `4A -> 5F` release freeze) |
+| **Implementation status** | `Implemented — Waves 5A–5E complete locally (unpushed); Wave 5F v5 beta held` |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
 | **Related** | `RFC-057, RFC-058` |
@@ -27,9 +27,9 @@
 
 ## Progress Tracker
 
-**Work progress:** `[███░░░░░░░░░░░░░░░░░]` **15% — Milestone M-4A in progress (`feat/phase4a-native-pipeline`)**
-**RFC status:** `In Review` · **Implementation:** `In progress (Phase 4A)` · **Updated:** `2026-12-16`
-**Current focus:** `M-4A`: Native `PipelineSegment[]`, required `Router` compile contract, boot mount-guard deletion, `CompiledApp.syncDispatchSafe`
+**Work progress:** `[████████████████████]` **100% of Waves 5A–5E implemented locally; Wave 5F (v5 beta/release) held**
+**RFC status:** `Implemented (M-4A..M-5E)` · **Implementation:** `M-4A..M-5E complete; M-5F release gate remaining` · **Updated:** `2026-12-17`
+**Current focus:** `Phase 5 planning and Wave 5A prep: PASS_REGISTRY contract, verifyIR (IR-INV-01..06), AX trace IR pass, telemetry observer typing, ledger replacement, beta release gate`
 **Blockers:** `None`
 
 ---
@@ -37,6 +37,7 @@
 ## 0. Revision History
 
 - **v0.1 — `2026-12-16`**: Initial Phase 4 unified RFC authored at `origin/main` `88794f36` (following merged Phases 1–3: PR #116, PR #117, PR #121). Defines Phase 4A–4D milestones under a single release freeze before cutting `v5.0.0`.
+- **v0.2 — `2026-12-16`**: M-4A merged into `origin/main` at `15a5c986` (PR #122). Independent plan audit added Phase 5 wave mapping (`5A–5F`), exact `IR-INV-01..06` definitions (renamed to avoid collision with RFC-055 telemetry `INV-01..06`), `PASS_REGISTRY`/`TelemetryObserver` hook contracts, ledger-replacement and class-telemetry scope, dead-code/dead-gate/de-duplication additions, conformance `WebSockets` disposition, beta prerelease gate, and corrected stale evidence statements. Audit record: `phase5_master_plan_audit.md` (private plan workspace).
 
 ---
 
@@ -74,7 +75,7 @@ This RFC consolidates Phase 4 (`4A -> 4D`) under one coherent architectural desi
 
 ### 2.2 Decision outcome
 
-- **Outcome:** `In Review — Phase 4A implementation active on feat/phase4a-native-pipeline`
+- **Outcome:** `In Review — M-4A merged (PR #122); Phase 5 waves 5A–5F planned (audit revision v0.2)`
 - **Decision owner:** `Project maintainer`
 - **Decision date:** `2026-12-16`
 
@@ -175,10 +176,12 @@ Registration (`use`, `route`, `setErrorHandler`) appends typed `PipelineSegment`
 
 ### 6.3 Scope of the proposal
 
-- **M-4A:** Native `PipelineSegment[]`, required `Router` compile contract, `structural-matcher.ts` & boot-guard deletion, `CompiledApp.syncDispatchSafe`.
-- **M-4B:** Flat `PASS_REGISTRY`, typed `TelemetryObserver`, `irSchemaVersion`, dev/test `verifyIR`, AX IR Trace Pass (delete `middleware-trace.ts`), lazy `computeModelHash(ir)`.
-- **M-4C:** OpenAPI constrained/optional/wildcard path generation, `@nextrush/class` settler alignment & StageIR spike, router trie-walk spike.
-- **M-4D:** Residual symbol/helper deduplication, delete `RouteMatch.executor` and all 7 `@deprecated` APIs, lift release freeze for `v5.0.0`.
+- **M-4A:** Native `PipelineSegment[]`, required `Router` compile contract, `structural-matcher.ts` & boot-guard deletion, `CompiledApp.syncDispatchSafe`. **Done and merged (`15a5c986`).**
+- **M-4B / Wave 5A:** Flat `PASS_REGISTRY`, single-owner typed `TelemetryObserver` + typed hooks (`irPass`, `shutdown`, `flush`, `mountEndpoints`), `irSchemaVersion`, dev/test `verifyIR` (`IR-INV-01..06`), AX IR Trace Pass (delete `middleware-trace.ts`), lazy `computeModelHash(ir)`, IR metadata fields (`origin`, `groupPrefix`, `isAnyMethod`), complete ledger replacement (including `_mwLedger`, `_mountLedger`, router `mounts`/`groups`, `inspectRouter`/`doctorRouter`), `getRoutes()` zero-storage projection, typed `AppIntrospection`, class telemetry boundary.
+- **M-4C / Wave 5B:** 5B-1 OpenAPI constrained/optional/wildcard path generation from `CompiledRouteIR | RouteDefinition` + `openapi({ app })`; 5B-2 `@nextrush/class` settler-fulfil alignment & StageIR/spike, router trie-walk vs DOD report-only spike (incl. `params-shape-gate.mjs` and AX consumers).
+- **M-4D / Wave 5D:** Residual symbol/helper deduplication across all packages (runtime/adapter/middleware/serverless/conformance/security-adjacent helpers), dead-code cleanup (cookies constants, telemetry diagnostics constants, website unused exports), delete `RouteMatch.executor` + WeakMap cache and all 7 `@deprecated` APIs, `4.4.0` source literals + mechanical version-parity gate, Deno import-map parity gate, dead-gate wiring, lift v5 source freeze.
+- **Wave 5E:** Release hardening — `Multipart`/`Compression` conformance graduation (+ explicit `WebSockets` disposition since it has no adapter implementation), `VERDICT_ELIGIBLE` ABAB X-Ray Node/Bun (Deno/`workerd` `UNMEASURED`), recalibrate both bundle-budget systems from final measured numbers, migration guide, documentation/RFC/AX artifact sync, changeset consolidation.
+- **Wave 5F (beta gate):** `changeset pre enter beta` on a release branch → `pnpm run version` (`5.0.0-beta.N`) → publish without `--tag`, verify `beta` dist-tag/conformance/generated artifacts/changeset coverage → beta feedback exit criteria → `changeset pre exit` + version → stable `v5.0.0`. See `apps/website/content/docs/architecture/release-handbook.mdx` for the repository's prerelease procedure.
 
 ### 6.4 Solution-space evaluation
 
@@ -220,6 +223,29 @@ No circular dependencies are introduced; `PipelineSegment` remains internal to `
 - **AI-3:** `CompiledApp.syncDispatchSafe` is `true` iff `!hasTelemetry && !hasGlobalFallback && !hasPreStages && !hasUnbakedMounts && app.router !== undefined`.
 - **AI-4:** Every mounted or root `Router` missing `compileRoutes` or `compileMatcher` throws `NextRushError` with `code === 'NR_CORE_UNCOMPILABLE_ROUTER'`.
 - **AI-5:** Zero non-test duplicate route matching logic exists in production `packages/*/src` outside `@nextrush/router`.
+- **AI-6:** One owner for each shared telemetry symbol/type: `@nextrush/types` owns `TelemetryObserver`, `PipelineStage`, `RouteTelemetryMeta`, `StageStartOptions`, and all telemetry protocol keys; `@nextrush/telemetry` re-exports and narrows only package-local options.
+- **AI-7:** `Application._segments` remains the single registration source of truth; AX/introspection/router projections and boot rollback/sealing derive from segments + compiled IR, not parallel write-only ledgers.
+
+### 7b. IR structural invariants (`IR-INV-01..06`)
+
+> These are distinct from RFC-055's telemetry `INV-01..06`; use `IR-INV-*` to avoid ID collision.
+
+- **IR-INV-01 (Stage coverage/order):** Every compiled route contains at least one `HANDLER` stage, its `handler` matches the `HANDLER` stage `fn`, and stage kinds follow the legal order (`ONION`/pre-stage kinds before `HANDLER`; `AFTER`/`FILTER` after). No route carries a duplicated synthetic stage reference.
+- **IR-INV-02 (Param/pattern consistency):** `params.length` equals the number of dynamic segments in `staticSegments`; each `ParamDescriptorIR.name`/`segmentIndex`/constraint matches its segment; `isWildcard` is true iff a wildcard segment exists; `pattern` matches the compiled segments and `mountPrefix`/`mountOrdinal` metadata.
+- **IR-INV-03 (Flags/tier consistency):** `caps` (`NEEDS_PARAMS`, `NEEDS_QUERY`, `NEEDS_HEADERS`, `NEEDS_COOKIES`, `NEEDS_BODY`, `NEEDS_STATE`, `NEEDS_SIGNAL`, `HAS_ONION_WRAPPER`, `HAS_ASYNC_STAGE`, `HAS_TELEMETRY`, `HAS_RESPONSE_SCHEMA`, `IS_CONSTANT_RESPONSE`) and `executionTier` agree with the route's stages and `hasTelemetry`.
+- **IR-INV-04 (Metadata projection):** Every route has a consistent `RouteDefinition` projection (`key`, `method`, `path`, `metadata`, `isAnyMethod`, `origin`, `groupPrefix` where recorded) equal to the segment/router registration semantics; `router.all()` yields one `isAnyMethod` definition and the expected compiled method routes.
+- **IR-INV-05 (Plan/slot bijection):** `CompiledDispatchPlan` slots cover every compiled route exactly once (and overflow routes map deterministically); `syncDispatchSafe` equals `!hasTelemetry && !hasGlobalFallback && !hasPreStages && !hasUnbakedMounts && app.router !== undefined`.
+- **IR-INV-06 (Purity/determinism):** Compiling the same segment sequence twice yields identical IR (modulo object identity), no pass mutates caller-owned inputs, and every validation (dev/test `verifyIR`) fails closed with an actionable `NextRushError` code instead of returning partial IR.
+
+**Gate:** each invariant has a mutation test that injects the violation, observes `verifyIR` RED, and passes after restoration; `verifyIR` is excluded from production bundles (`0 B` growth) and boot `n=1000` regresses `<= 0%`.
+
+### 7c. Pass manager and observer contract (5A LLD baseline)
+
+- **`PASS_REGISTRY`:** flat, ordered `readonly` array of named compile passes owned by `@nextrush/core` (or exported from `@nextrush/types/executor` if cross-package registration is required). Each pass has `{ id, order, phase, run(ir, ctx) -> passResult }`; ordering is ascending `order` then registration index; a pass failure throws `NextRushError`/fails closed at boot; passes may rewrite `ir`/stack stages or return `envelopeHooks`; the final IR is re-validated before `CompiledDispatchPlan` construction.
+- **`TelemetryObserver` typed hooks:** optional `irPass?(ir, observer, stack?)` (replacing `Symbol.for('nr.telemetryIrPass')`), `onShutdown?()`/`shutdown?(): Promise<void>` (replacing `nr.telemetryShutdown`), `flush?(): Promise<void>` (replacing `nr.telemetryFlush`), `mountEndpoints?(app)` (replacing `nr.telemetryMountEndpoints`), and context/read hooks for `TELEMETRY_CARRIER_KEY`/`TELEMETRY_CONTEXT_KEY`. Adapters, `Application`, `logger`, and `errors/trace-context` consume the typed interface; the only allowed compatibility shims are explicitly documented internal context keys (`TELEMETRY_CARRIER_KEY`, `TELEMETRY_CONTEXT_KEY`) until 5D.
+- **`irSchemaVersion`:** required integer on `CompiledAppIR`, starts at `1`; bump on any incompatible structural/field change; consumers (`telemetry` IR pass, AX trace pass, `inspectCompiledIR`, dev tools) declare supported versions and fail closed on mismatch; add a migration/normaliser seam for dev tools.
+- **`verifyIR`:** dev/test-only entry point (subpath or dev-gated export; production bundle `0 B`), runs every registered structural predicate + `IR-INV-01..06`, returns structured diagnostics with `NextRushError` codes; tree-shaken in production (`app.isProduction` or separate build entry).
+- **`AppIntrospection`:** typed read-only view replacing the 22 double-casts in `core/src/ax`; home `@nextrush/core/ax` (or internal core type re-exported), no new root-bundle growth.
 
 ---
 
@@ -227,8 +253,8 @@ No circular dependencies are introduced; `PipelineSegment` remains internal to `
 
 ### 8.1 Public API / contract
 
-- `@nextrush/types`: `Router.compileRoutes()` and `Router.compileMatcher()` are required methods; `ROUTER_DIRECT_DISPATCH` is removed; `CompiledApp.syncDispatchSafe: boolean` is retained.
-- `@nextrush/core`: `Application.syncDispatchSafe` getter is removed; `NR_CORE_UNCOMPILABLE_ROUTER` error code is emitted when passing a non-conforming router.
+- `@nextrush/types`: `Router.compileRoutes()` and `Router.compileMatcher()` are required methods; `ROUTER_DIRECT_DISPATCH` is removed; `CompiledApp.syncDispatchSafe: boolean` is retained. Phase 5 adds `CompiledAppIR.irSchemaVersion`, optional `CompiledRouteIR` metadata (`origin`, `groupPrefix`, `isAnyMethod`) and single-owner `TelemetryObserver` hooks; `CompiledAppIR.modelHash` and `CompiledIRDiagnostic.modelHash` are removed in 5A (lazy `computeModelHash(ir)` replaces them; migration note required). `RouteMatch.executor` is deleted in 5D.
+- `@nextrush/core`: `Application.syncDispatchSafe` getter is removed; `NR_CORE_UNCOMPILABLE_ROUTER` error code is emitted when passing a non-conforming router. Phase 5 adds `PASS_REGISTRY`, `verifyIR`, and the zero-storage `Router.getRoutes()`/AX projection; `middleware-trace.ts` and the parallel `ax-ledger.ts` storage are deleted.
 
 ### 8.2 Internal components and responsibilities
 
@@ -403,10 +429,13 @@ Execute sequentially from `4A` -> `4B` -> `4C` -> `4D` using strict `RED -> GREE
 
 | ID | Milestone | Scope | Exit Evidence | Status |
 | --- | --- | --- | --- | --- |
-| `M-4A` | Native Pipeline Segment Model & Guard Deletion | OpenSpec `ir-single-engine-phase4a-native-pipeline` | Golden oracle + 4-runtime conformance + CodeQL + bundle shrink | `In progress` |
-| `M-4B` | Pass Manager, `verifyIR` & AX IR Trace Pass | `PASS_REGISTRY`, `TelemetryObserver`, `verifyIR`, delete `middleware-trace.ts` | Parity + invariants tests + IR trace pass | `Planned` |
-| `M-4C` | OpenAPI, `@nextrush/class` & Router Spikes | `openapi` path formatting + `class` settler + trie spike | Contract + benchmark gates | `Planned` |
-| `M-4D` | Residual Dedup, `@deprecated` Deletion & `v5.0.0` | Remove `RouteMatch.executor`, 7 deprecated APIs, lift freeze | Final release readiness + migration guide | `Planned` |
+| `M-4A` | Native Pipeline Segment Model & Guard Deletion | OpenSpec `ir-single-engine-phase4a-native-pipeline` | Golden oracle + 4-runtime conformance + CodeQL + bundle shrink | `Done — merged PR #122 (15a5c986)` |
+| `M-4B` / `M-5A` | Pass Manager, `verifyIR` & AX IR Trace Pass | `PASS_REGISTRY`, single-owner `TelemetryObserver` hooks, `verifyIR` (`IR-INV-01..06`), delete `middleware-trace.ts`, lazy `computeModelHash`, IR metadata fields, ledger replacement incl. boot/router/AX, `getRoutes()` removal, class telemetry boundary, `AppIntrospection` | Parity + invariant mutation tests + IR trace pass + `0 B` prod growth + boot `n=1000` parity | `Complete` |
+| `M-4C` / `M-5B` | OpenAPI, `@nextrush/class` & Router Spikes | 5B-1 `openapi` path formatting from `CompiledRouteIR[]` + `openapi({ app })`; 5B-2 `class` settler + StageIR, trie-walk vs DOD spike (incl. `params-shape-gate.mjs`/AX callers) | Contract + golden + benchmark gates | `Complete` |
+| `M-5C` | Runtime & Monorepo Dedup | 5C-1 D1–D7 + D11–D17 + added duplicate clones/dead constants; 5C-2 D8–D10 symbols/telemetry contracts | Byte-identical differential tests + bundle gates | `Complete` |
+| `M-4D` / `M-5D` | Residual Dedup, `@deprecated` Deletion & Guardrails | Remove `RouteMatch.executor`, 7 deprecated APIs, `4.4.0` source literals + version-parity gate, Deno import-map parity gate, dead-gate wiring, zero legacy/deprecated proof | Full public-surface/publint/attw + 4-runtime conformance + CodeQL | `Complete` |
+| `M-5E` | v5 Release Hardening | Multipart/Compression (+ WebSockets disposition) conformance; ABAB X-Ray Node/Bun; reconcile bundle budgets; clean v5 docs/RFC/AX artifacts | Full verify + conformance + CodeQL + independent reviews | `Complete` |
+| `M-5F` | Beta Prerelease Gate | `changeset pre enter beta` → `5.0.0-beta.N` → publish without `--tag` → `beta` dist-tag/conformance/artifact checks → feedback gate → `pre exit` → stable `v5.0.0` | Published beta + dist-tag verification + beta exit record | `Planned` |
 
 ### 15.2 Delivery sequence
 
@@ -446,16 +475,22 @@ Revert `feat/phase4a-native-pipeline` cleanly if an unrecoverable defect arises 
 ## 17. Future Work
 
 Items tracked for subsequent `4B -> 4D` OpenSpec changes and post-v5 hardening:
-- Signed-cookie context binding & strict `NR_CONFORMANCE_SECRET` hardening (`4D` / follow-on security RFC track).
-- Signed route/manifest verification (`4B`/`4D` diagnostics pipeline).
-- OpenAPI constrained/optional/wildcard path generation & `@nextrush/class` StageIR lowering (`4C`).
-- Residual helper/symbol deduplication and deleting remaining `@deprecated` exports (`4D`).
+- Signed-cookie context binding & strict `NR_CONFORMANCE_SECRET` hardening (`5D` / follow-on security RFC track).
+- Signed route/manifest verification (`5A`/`5D` diagnostics pipeline).
+- OpenAPI constrained/optional/wildcard path generation & `@nextrush/class` StageIR lowering (`5B`).
+- Residual helper/symbol deduplication, dead-code cleanup, dead-gate wiring and deleting remaining `@deprecated` exports (`5C`/`5D`).
+- Beta prerelease (`5.0.0-beta.N`) publish and feedback gate before stable `v5.0.0` (`5F`).
 
 ---
 
 ## 18. Open Questions
 
-None open blocking `M-4A`; pass-manager ordering nuances and `verifyIR` invariant edge cases will be finalized inside `M-4B`.
+Audit revision v0.2 leaves these owner decisions open before `/opsx-propose` for 5A (none block read-only audit work):
+- Q-5A-1: Confirm beta timing — `5.0.0-beta.0` after 5D or after 5E? Confirm changeset coverage strategy for non-fixed packages and `ignore` list for never-published packages.
+- Q-5A-2: Confirm `RouteDefinition` vs `CompiledRouteIR` projection shape (`origin`/`groupPrefix`/`isAnyMethod`) and `Router.getRoutes()` runtime immutability.
+- Q-5A-3: Confirm `@nextrush/types` as sole owner of `TelemetryObserver` + hooks and `verifyIR` placement/tree-shaking subpath.
+- Q-5A-4: Confirm wiring vs retiring `validate:hot-path-fences`, `validate:changeset-baselines`, and `docs:sync:check` gates.
+- Q-5A-5: Confirm class telemetry boundary (emit IR stages vs documented parity boundary) and dead-constant deletion.
 
 ---
 
@@ -463,6 +498,9 @@ None open blocking `M-4A`; pass-manager ordering nuances and `verifyIR` invarian
 
 - **DEC-4A-01:** Enforce `4A -> 4D` release freeze and delete in-scope 4A legacy code directly without temporary compatibility shims.
 - **DEC-4A-02:** Preserve `optionsDiffer` child router mounting as typed `unbaked-mount` pipeline segments while failing closed (`NR_CORE_UNCOMPILABLE_ROUTER`) on routers lacking `compileRoutes()` / `compileMatcher()`.
+- **DEC-5-01 (audit v0.2):** Phase 4B/4C/4D map onto Phase 5 waves `5A–5F`; M-4A is complete/merged; add beta prerelease gate `5F` before stable `v5.0.0`.
+- **DEC-5-02 (audit v0.2):** Use unique `IR-INV-01..06` identifiers (RFC-055 owns telemetry `INV-01..06`); each invariant requires a mutation test proving RED on injected violation.
+- **DEC-5-03 (audit v0.2):** Single-owner telemetry types/hooks in `@nextrush/types`; extend duplication/dead-code ledger with the audit findings (proto-key denylist, `isWildcardShadowing`, `hasControlChars`, `firstHeaderValue`, `isStage3Context`, header compare helper, template `resolvePath`, cookies dead constants, telemetry diagnostics dead constants, implicit `@nextrush/class/createParamDecorator` symbol).
 
 ---
 

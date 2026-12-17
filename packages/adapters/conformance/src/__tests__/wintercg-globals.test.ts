@@ -32,9 +32,9 @@ const FORBIDDEN_NODE_GLOBALS = ['process', 'Buffer', '__dirname', '__filename'] 
 
 const REQUEST_PATH_FILES = [
   'packages/core/src/application.ts',
-  'packages/types/src/executor/middleware.ts',
-  'packages/types/src/executor/middleware-fastpaths.ts',
-  'packages/types/src/executor/stage-executor.ts',
+  'packages/shared/src/executor/middleware.ts',
+  'packages/shared/src/executor/middleware-fastpaths.ts',
+  'packages/shared/src/executor/stage-executor.ts',
   'packages/core/src/error-handler.ts',
   'packages/core/src/route-mount.ts',
   'packages/core/src/errors.ts',

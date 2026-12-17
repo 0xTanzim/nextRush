@@ -16,17 +16,9 @@ export const DEFAULT_MAX_BODY_SIZE = 10 * 1024 * 1024;
 
 export const MAX_BOUNDARY_LENGTH = 70;
 
-export const SIZE_UNITS: Readonly<Record<string, number>> = {
-  b: 1,
-  kb: 1024,
-  mb: 1024 * 1024,
-  gb: 1024 * 1024 * 1024,
-};
-
-export const SIZE_LIMIT_PATTERN = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
-
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+// oxlint-disable-next-line no-control-regex
 export const UNSAFE_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
 
 export const MAX_FILENAME_LENGTH = 255;

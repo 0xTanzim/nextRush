@@ -1,4 +1,4 @@
-import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
+import type { CompiledRouteIR, HttpMethod, RouteMetadata, StandardSchemaV1 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { extractPathParams, generateDocument, toOpenApiPath } from '../generate.js';
 import { openapi } from '../index.js';
@@ -15,9 +15,30 @@ function schemaWith(json: unknown): StandardSchemaV1 {
 const convert: SchemaConverter = (s) => (s as { __json?: unknown }).__json ?? {};
 
 function route(
-  def: Partial<RouteDefinition> & Pick<RouteDefinition, 'method' | 'path'>
-): RouteDefinition {
-  return { key: `${def.method} ${def.path}`, ...def };
+  def: {
+    method: HttpMethod;
+    path: string;
+    metadata?: RouteMetadata;
+    isAnyMethod?: boolean;
+  }
+): CompiledRouteIR {
+  const handler = () => undefined;
+  return {
+    id: 2,
+    method: def.method,
+    pattern: def.path,
+    staticSegments: [],
+    params: [],
+    isWildcard: false,
+    allowHeader: def.method,
+    caps: 0,
+    executionTier: 'route-first-lean',
+    stages: [],
+    handler,
+    autoHead: false,
+    ...(def.metadata !== undefined ? { metadata: def.metadata } : {}),
+    ...(def.isAnyMethod !== undefined ? { isAnyMethod: def.isAnyMethod } : {}),
+  };
 }
 
 describe('toOpenApiPath / extractPathParams', () => {
@@ -306,7 +327,7 @@ describe('generateDocument', () => {
   it('serves OpenAPI 3.2.0 end-to-end through openapi({ router, openapiVersion: "3.2.0" })', async () => {
     const mw = openapi({
       router: {
-        getRoutes: () => [route({ method: 'GET', path: '/health' })],
+        compileRoutes: () => [route({ method: 'GET', path: '/health' })],
       },
       openapiVersion: '3.2.0',
     });

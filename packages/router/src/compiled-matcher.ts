@@ -13,8 +13,7 @@ import {
   type ParamDescriptorIR,
   type StageIR,
 } from '@nextrush/types';
-import type { RouteRegistrationRecord } from './ax-ledger';
-import { toStageIR } from '@nextrush/types/executor';
+import { toStageIR } from '@nextrush/shared/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
   canonicalizePath,
@@ -54,8 +53,7 @@ function buildMiddlewareStages(
 
 export function buildCompiledRoutes(
   root: TrieNode,
-  routerMiddleware: readonly Middleware[],
-  _registrations?: readonly RouteRegistrationRecord[]
+  routerMiddleware: readonly Middleware[]
 ): CompiledRouteIR[] {
   const routes: CompiledRouteIR[] = [];
   const baseRouterStages: StageIR[] = [];
@@ -124,6 +122,15 @@ export function buildCompiledRoutes(
         }
         if (entry.metadata !== undefined) {
           (route as { metadata?: CompiledRouteIR['metadata'] }).metadata = entry.metadata;
+        }
+        if (entry.origin !== undefined) {
+          (route as { origin?: CompiledRouteIR['origin'] }).origin = entry.origin;
+        }
+        if (entry.groupPrefix !== undefined) {
+          (route as { groupPrefix?: string }).groupPrefix = entry.groupPrefix;
+        }
+        if (entry.isAnyMethod) {
+          (route as { isAnyMethod?: boolean }).isAnyMethod = true;
         }
         routes.push(route);
       }

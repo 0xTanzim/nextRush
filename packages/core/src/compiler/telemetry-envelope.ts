@@ -1,18 +1,6 @@
-import {
-  CAUGHT_ERROR_KEY,
-  INGRESS_TIME_KEY,
-  RAW_ABORTED_KEY,
-  RAW_CLOSE_TARGET_KEY,
-  RAW_SIGNAL_KEY,
-  RESOLVED_PROMISE,
-  STREAM_OBSERVER_KEY,
-  TELEMETRY_CARRIER_KEY,
-  TIMED_OUT_KEY,
-  type Context,
-  type TelemetryCarrier,
-  type TelemetryEnvelopeHooks,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { CAUGHT_ERROR_KEY, INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, type Context, type TelemetryCarrier, type TelemetryEnvelopeHooks, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
@@ -157,13 +145,6 @@ function readReqContentLength(ctx: Context): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-function nowMs(): number {
-  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
-    return globalThis.performance.now();
-  }
-  return Date.now();
-}
-
 function acquireCarrier(
   observer: TelemetryObserver,
   token: unknown,
@@ -185,6 +166,7 @@ function acquireCarrier(
 function releaseCarrier(carrier: TelemetryCarrierImpl): void {
   if (carrier.owned || carrier.abortedInFlight || !carrier.finalized) return;
   carrier.token = undefined;
+  carrier.observer = undefined as unknown as TelemetryObserver;
   if (BRIDGE_POOL.length < BRIDGE_POOL_CAP) {
     BRIDGE_POOL.push(carrier);
   }
@@ -224,13 +206,12 @@ export function createTelemetryEnvelope(
         carrier.attachDisconnect(ctx);
       }
 
-      const run = (): unknown => inner(ctx);
       let res: unknown;
       try {
         res =
           sampled && typeof hooks?.runInContext === 'function'
-            ? hooks.runInContext(token, run)
-            : run();
+            ? hooks.runInContext(token, () => inner(ctx))
+            : inner(ctx);
       } catch (err: unknown) {
         try {
           if (!carrier.owned) carrier.finalize(false, err);

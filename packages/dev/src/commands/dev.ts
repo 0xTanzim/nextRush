@@ -1,5 +1,4 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI runtime-specific dev-server spawn; platform optimization */
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     buildDevArgs,
@@ -105,7 +104,7 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
     PORT: String(port),
     NODE_ENV: 'development',
     NODE_COMPILE_CACHE:
-      process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), 'nextrush-node-compile-cache'),
+      process.env.NODE_COMPILE_CACHE ?? join(cwd, 'node_modules', '.cache', 'nextrush-node-compile'),
     ...options.env,
   };
 

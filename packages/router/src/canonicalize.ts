@@ -1,3 +1,4 @@
+import { hasDotSegment } from '@nextrush/shared/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {
@@ -12,9 +13,6 @@ export interface CanonicalPathResult extends CanonicalPaths {
 const DOT = 0x2e;
 const SLASH = 0x2f;
 const PERCENT = 0x25;
-const HEX_TWO = 0x32;
-const LOWER_E = 0x65;
-const UPPER_E = 0x45;
 
 export const MAX_FAST_SEGMENTS = 32;
 
@@ -99,64 +97,7 @@ export function splitCanonicalSegments(path: string): number {
   return -1;
 }
 
-function isDotComponent(path: string, start: number, end: number): boolean {
-  let dots = 0;
-  let i = start;
-
-  while (i < end) {
-    const code = path.charCodeAt(i);
-    if (code === DOT) {
-      dots++;
-      i++;
-      continue;
-    }
-    if (code === PERCENT && i + 3 <= end) {
-      const h1 = path.charCodeAt(i + 1) | 0x20;
-      const h2 = path.charCodeAt(i + 2) | 0x20;
-      if (h1 === HEX_TWO && (h2 === LOWER_E || h2 === UPPER_E)) {
-        dots++;
-        i += 3;
-        continue;
-      }
-      if ((h1 === HEX_TWO && h2 === 0x66) || (h1 === 0x35 && h2 === 0x63)) {
-        return dots === 1 || dots === 2;
-      }
-    }
-    return false;
-  }
-
-  return dots === 1 || dots === 2;
-}
-
-export function hasDotSegment(path: string): boolean {
-  const len = path.length;
-  let segStart = 0;
-
-  for (let i = 0; i <= len; i++) {
-    const code = i < len ? path.charCodeAt(i) : SLASH;
-    if (code === 0x00 || code === 0x5c) return true;
-    if (code === PERCENT && i + 2 < len) {
-      const h1 = path.charCodeAt(i + 1) | 0x20;
-      const h2 = path.charCodeAt(i + 2);
-      if (
-        (h1 === 0x30 && h2 === 0x30) ||
-        (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31)) ||
-        (h1 === 0x35 && (h2 === 0x63 || h2 === 0x43))
-      )
-        return true;
-    }
-    if (code !== SLASH) continue;
-
-    const segLen = i - segStart;
-    if (segLen !== 0) {
-      const first = path.charCodeAt(segStart);
-      if ((first === DOT || first === PERCENT) && isDotComponent(path, segStart, i)) return true;
-    }
-    segStart = i + 1;
-  }
-
-  return false;
-}
+export { hasDotSegment };
 
 let memoTarget: string | undefined = undefined;
 let memoCaseSensitive = false;

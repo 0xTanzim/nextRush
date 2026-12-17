@@ -68,6 +68,8 @@ const TESTED_FEATURES: ReadonlySet<Feature> = new Set([
   'Cookies',
   'Streaming',
   'SSE',
+  'Multipart',
+  'Compression',
   'AbortSignal',
   'Shutdown',
   'Timeouts',

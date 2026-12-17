@@ -1,5 +1,6 @@
 import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { ProxyTrust } from '@nextrush/types';
+import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 
 let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
 const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
@@ -7,7 +8,7 @@ const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
     (m) => (cachedBunStreams = m as unknown as WebStreamRunners)
   ));
 
-const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+
 const BUN_TEXT_ENCODER = new TextEncoder();
 const BUN_RESOLVED_VOID: Promise<void> = Promise.resolve();
 

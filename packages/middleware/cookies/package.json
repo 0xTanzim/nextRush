@@ -53,7 +53,8 @@
   "dependencies": {
     "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

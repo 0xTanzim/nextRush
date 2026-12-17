@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RESOLVED_PROMISE, type Context } from '@nextrush/types';
+import { type Context } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   BadRequestError,
   InternalServerError,

@@ -1,4 +1,5 @@
-import { hdrBit, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
 import { LEGACY_HEADERS, STANDARD_HEADERS } from '../constants';
 import type { RateLimitInfo } from '../types';
 
@@ -47,7 +48,7 @@ export function createRateLimitHeaderWriter(options: {
     options;
   const windowSec = Math.ceil(windowMs / 1000);
   const defaultLimitStr = fastIntStr(defaultLimit);
-  const defaultPolicyStr = `${defaultLimitStr};w=${windowSec}`;
+  const defaultPolicyStr = `${defaultLimitStr};w=${String(windowSec)}`;
 
   const batchNames: string[] = [];
   if (legacyHeaders) {
@@ -60,8 +61,8 @@ export function createRateLimitHeaderWriter(options: {
     batchNames.push(STANDARD_HEADERS.POLICY);
   }
   let batchMask = 0;
-  for (let i = 0; i < batchNames.length; i++) {
-    batchMask |= hdrBit(batchNames[i]!);
+  for (const name of batchNames) {
+    batchMask |= hdrBit(name);
   }
 
   return (
@@ -88,7 +89,7 @@ export function createRateLimitHeaderWriter(options: {
         values.push(limitStr, remStr, fastIntStr(resetIn));
       }
       if (draftIetfHeaders) {
-        values.push(limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`);
+        values.push(limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${String(windowSec)}`);
       }
       batch.call(ctx, batchNames, values, batchMask);
     } else {
@@ -107,7 +108,7 @@ export function createRateLimitHeaderWriter(options: {
       if (draftIetfHeaders) {
         ctx.set(
           STANDARD_HEADERS.POLICY,
-          limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`
+          limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${String(windowSec)}`
         );
       }
     }
@@ -158,7 +159,7 @@ export function setRateLimitHeaders(
 
   if (draftIetfHeaders) {
     const windowSec = Math.ceil(windowMs / 1000);
-    ctx.set(STANDARD_HEADERS.POLICY, `${limitStr};w=${windowSec}`);
+    ctx.set(STANDARD_HEADERS.POLICY, `${limitStr};w=${String(windowSec)}`);
   }
 
   if (includeRetryAfter && !info.allowed) {

@@ -1,8 +1,8 @@
-import { isThenable, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared/thenable';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {
-  TELEMETRY_CONTEXT_KEY,
   type ActiveSpan,
   type SpanEventRecord,
   type SpanExportRecord,
@@ -56,7 +56,7 @@ function safeToString(err: unknown): string {
   }
 }
 
-export function describeThrown(err: unknown): DescribedThrown {
+export function describeThrownRecord(err: unknown): DescribedThrown {
   if (err instanceof Error) {
     const name = safeReadStringProp(err, 'name') ?? 'Error';
     const message = safeReadStringProp(err, 'message') ?? safeToString(err);
@@ -79,9 +79,9 @@ export function describeThrown(err: unknown): DescribedThrown {
   };
 }
 
-export function toError(err: unknown): Error {
+export function toSpanError(err: unknown): Error {
   if (err instanceof Error) return err;
-  const described = describeThrown(err);
+  const described = describeThrownRecord(err);
   let cause: unknown;
   if (typeof err === 'object' && err !== null) {
     try {
@@ -116,7 +116,7 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
       if (seen.has(node)) continue;
       seen.add(node);
     }
-    out.push(toError(node));
+    out.push(toSpanError(node));
     if (current.depth >= cap) continue;
 
     if (typeof node === 'object') {
@@ -176,7 +176,7 @@ export interface SpanRecordBuildInput {
   readonly parentSpanId?: string;
   readonly traceState?: string;
   readonly name: string;
-  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL';
+  readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL' | 'PRODUCER' | 'CONSUMER';
   readonly startTimeMs: number;
   readonly durationMs: number;
   readonly statusCode: number;
@@ -290,7 +290,7 @@ export function executeWithSpanSync<T>(
   let activeStack: string[] | undefined;
   if (ctx !== undefined) {
     const rec = ctx as unknown as Partial<Record<symbol, { readonly token?: { activeSpanIds?: string[] } }>>;
-    const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+    const carrier = rec[TELEMETRY_CARRIER_KEY];
     activeStack = carrier?.token?.activeSpanIds;
   } else if (ambientParent?.activeSpanIds !== undefined) {
     activeStack = ambientParent.activeSpanIds;
@@ -381,7 +381,7 @@ export function executeWithSpanSync<T>(
     },
     recordException(err) {
       hasError = true;
-      const primary = describeThrown(err);
+      const primary = describeThrownRecord(err);
       const safePrimaryMsg = runtime.redactor ? scrubSecretString(primary.message) : primary.message;
       setBoundedAttr('error.type', primary.name);
       setBoundedAttr('exception.message', safePrimaryMsg);
@@ -477,6 +477,12 @@ export function executeWithSpanSync<T>(
               traceId,
               spanId,
               sampled,
+              ...(ambientParent?.requestSeqId !== undefined
+                ? { requestSeqId: ambientParent.requestSeqId }
+                : {}),
+              ...(ambientParent?.activeSpanIds !== undefined
+                ? { activeSpanIds: ambientParent.activeSpanIds }
+                : {}),
               ...(traceState !== undefined ? { traceState } : {}),
               ...(ambientParent?.observeHandle !== undefined
                 ? { observeHandle: ambientParent.observeHandle }

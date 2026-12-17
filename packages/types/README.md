@@ -108,7 +108,7 @@ export const requestId: Middleware = async (ctx: Context, next) => {
 
 `Middleware` is imported with `import type` (it's erased at build); `HttpStatus` is a real value, so it's a plain `import`. That split — types versus the handful of runtime constants — is the whole shape of this package.
 
-The subpath `@nextrush/types/executor` carries the shared middleware and stage executor (`compose`, `composePipeline`, `compileStageExecutor`, `toStageIR`, `tagStage`, `classifyStageKind`, `resetRouteMiss404`, and the fastpath runners) for packages that execute pipelines without depending on `@nextrush/core`. Importing the root entry never pulls executor code, so leaf consumers stay small.
+Runtime helpers (executor, settle, encoding, net, text, schema, error coercion) live in `@nextrush/shared` domain subpaths. This package stays types + pure data tokens only.
 
 ## Capabilities
 
@@ -120,7 +120,7 @@ The subpath `@nextrush/types/executor` carries the shared middleware and stage e
 
 **Framework contracts**
 - **Router** — `Router`, `Route`, `RouteMatch`, `RouterOptions`, `RoutePattern`, `RouteParam`
-- **Route metadata** — `RouteDefinition`, `RouteMetadata`, `RouteEntry`, and the `ROUTE_METADATA` contribution symbol (the source of truth for OpenAPI and future renderers)
+- **Route metadata** — `CompiledRouteIR`, `RouteMetadata`, `RouteEntry`, and the `ROUTE_METADATA` contribution symbol (the source of truth for OpenAPI and future renderers)
 - **Dependency injection** — `Container`, `Provider`, `Scope`, `Token`, `ServiceOptions` (the contract `@nextrush/di` implements)
 - **Extensions** — `Extension`, `ExtensionContext`, `ExtensionHost` (the rare long-lived-service model)
 - **Adapters** — `ServerAdapter`, `FetchAdapter`, `AdapterContext`, `FetchContext`, `ServerAddress`, `ServerHandle`
@@ -265,7 +265,7 @@ Grouped by the module that owns them (all `import type`).
 | **Context** (`context.ts`) | `Context` · `ContextOptions` · `ContextState` · `RouteParams` · `QueryParams` · `Middleware` · `Next` · `RouteHandler` |
 | **HTTP** (`http.ts`) | `HttpMethod` · `CommonHttpMethod` · `HttpStatusCode` · `ContentTypeValue` · `IncomingHeaders` · `OutgoingHeaders` · `ParsedBody` · `ResponseBody` · `ResponseHeaders` · `ResponseOptions` · `RawHttp` · `NodeStreamLike` · `WebStreamLike` |
 | **Router** (`router.ts`) | `Router` · `Route` · `RouteMatch` · `RouterOptions` · `RoutePattern` · `RouteParam` |
-| **Route metadata** (`route-metadata.ts`) | `RouteDefinition` · `RouteMetadata` · `RouteEntry` · `RouteMetaMarker` · `MetadataContribution` |
+| **Route metadata** (`route-metadata.ts`) | `RouteMetadata` · `RouteEntry` · `RouteMetaMarker` · `MetadataContribution` |
 | **DI** (`container.ts`) | `Container` · `Provider` · `ClassProvider` · `FactoryProvider` · `ValueProvider` · `Constructor` · `Token` · `Scope` · `ServiceOptions` · `RegisterOptions` |
 | **Extensions** (`extension.ts`) | `Extension` · `ExtensionContext` · `ExtensionHost` |
 | **Adapters** (`adapter.ts`, `adapter-context.ts`) | `ServerAdapter` · `FetchAdapter` · `FetchHandler` · `HandlerOptions` · `FetchHandlerOptions` · `ServerAddress` · `ServerHandle` · `AdapterContext` · `FetchContext` · `AdapterContextFactory` |

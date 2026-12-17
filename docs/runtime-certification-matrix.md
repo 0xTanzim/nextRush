@@ -35,13 +35,13 @@ Legend: ✅ full (executed assertion) · ⚠️ partial (different model) · �
 | Streaming | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | AbortSignal | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ |
 | Cookies | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Multipart | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 |
+| Multipart | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | SSE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Compression | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 |
+| Compression | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebSockets | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 | 🔷 |
 | Shutdown | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ |
 | Timeouts | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Coverage** | **70%** | **70%** | **70%** | **66.7%** | **61.1%** | **66.7%** |
+| **Coverage** | **90%** | **90%** | **90%** | **88.9%** | **83.3%** | **88.9%** |
 
 ## Notes
 

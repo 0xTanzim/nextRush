@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../router';
-import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
-  type Context,
-  type DispatchMarkerCarrier,
-} from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 function createMockContext(overrides: Partial<Context> = {}): Context & DispatchMarkerCarrier {
   const headers: Record<string, string> = {};

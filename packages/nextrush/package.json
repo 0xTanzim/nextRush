@@ -23,10 +23,6 @@
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
     },
-    "./observe": {
-      "types": "./dist/observe.d.ts",
-      "import": "./dist/observe.js"
-    },
     "./ax": {
       "types": "./dist/ax.d.ts",
       "import": "./dist/ax.js"
@@ -50,7 +46,8 @@
     "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot"
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "keywords": [
     "framework",
@@ -87,6 +84,7 @@
     "access": "public"
   },
   "sideEffects": [
+    "./dist/ax.js",
     "./dist/class.js",
     "./dist/cls.js"
   ],
@@ -99,13 +97,16 @@
   },
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
+    "@nextrush/ax": "workspace:^",
     "@nextrush/class": "workspace:^",
     "@nextrush/cls": "workspace:^",
-    "@nextrush/di": "workspace:^",
-    "@nextrush/telemetry": "workspace:^"
+    "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
+      "optional": true
+    },
+    "@nextrush/ax": {
       "optional": true
     },
     "@nextrush/class": {
@@ -116,21 +117,17 @@
     },
     "@nextrush/di": {
       "optional": true
-    },
-    "@nextrush/telemetry": {
-      "optional": true
     }
   },
   "devDependencies": {
     "@nextrush/adapter-nextjs": "workspace:*",
+    "@nextrush/ax": "workspace:*",
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
-    "@nextrush/compression": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
-    "@nextrush/telemetry": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

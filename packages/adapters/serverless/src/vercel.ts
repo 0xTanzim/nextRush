@@ -15,6 +15,21 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
   return Array.isArray(value) ? value[0] : value;
 }
 
+function sanitizeProto(raw: string | undefined): 'http' | 'https' {
+  if (!raw) return 'https';
+  const lower = raw.trim().toLowerCase();
+  return lower === 'http' || lower === 'https' ? lower : 'https';
+}
+
+const VALID_AUTHORITY_RE =
+  /^(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::\d{1,5})?$/;
+
+function sanitizeHost(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  return VALID_AUTHORITY_RE.test(trimmed) ? trimmed : undefined;
+}
+
 export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
   const method = (req.method ?? 'GET').toUpperCase();
   const headers = new Headers();
@@ -30,10 +45,10 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
     }
   }
 
-  const proto = firstHeaderValue(rawHeaders['x-forwarded-proto']) ?? 'https';
+  const proto = sanitizeProto(firstHeaderValue(rawHeaders['x-forwarded-proto']));
   const host =
-    firstHeaderValue(rawHeaders['x-forwarded-host']) ??
-    firstHeaderValue(rawHeaders.host) ??
+    sanitizeHost(firstHeaderValue(rawHeaders['x-forwarded-host'])) ??
+    sanitizeHost(firstHeaderValue(rawHeaders.host)) ??
     'localhost';
   const rawUrl = req.url ?? '/';
   const href =
@@ -211,7 +226,14 @@ export async function listenIfStandalone(
 
   const http = await import('node:http');
   const server = http.createServer((req, res) => {
-    void handler(req, res);
+    void Promise.resolve(handler(req, res)).catch(() => {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.end('Internal Server Error');
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
   });
   return new Promise((resolve) => {
     server.listen(port, host, () => {
@@ -248,7 +270,15 @@ export function createVercelHandler(
     arg2?: unknown
   ): Promise<Response | undefined> => {
     if (isNodeInvocation(arg1, arg2)) {
-      const webReq = toVercelWebRequest(arg1 as VercelIncomingMessageLike);
+      let webReq: Request;
+      try {
+        webReq = toVercelWebRequest(arg1 as VercelIncomingMessageLike);
+      } catch {
+        arg2.statusCode = 400;
+        arg2.setHeader('content-type', 'application/json');
+        arg2.end(JSON.stringify({ error: 'Bad Request' }));
+        return undefined;
+      }
       let trackedTasks: Promise<unknown>[] | undefined;
       const executionContext: EdgeExecutionContext = {
         waitUntil(promise: Promise<unknown>): void {

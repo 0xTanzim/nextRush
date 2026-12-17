@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import { TemplateError } from '../errors';
+import { assertRealTemplatePath, resolveSafeTemplatePath } from './safe-path';
 import type {
     AdapterConfig,
     AdapterRenderOptions,
@@ -53,8 +54,8 @@ async function loadEta(): Promise<EtaModule> {
 export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled =
-    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
 
   let eta: EtaInstance | null = null;
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {
@@ -77,6 +78,7 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
   }
 
   function resolvePath(filename: string): string {
+    resolveSafeTemplatePath(root, ext, filename);
     const hasExt = extname(filename).length > 0;
     return hasExt ? filename : `${filename}${ext}`;
   }
@@ -118,8 +120,10 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
       data: TemplateData = {},
       options: AdapterRenderOptions = {}
     ): Promise<string> {
-      const etaInstance = await getEta();
+      const safeFullPath = resolveSafeTemplatePath(root, ext, filename);
       const templatePath = resolvePath(filename);
+      const etaInstance = await getEta();
+      await assertRealTemplatePath(root, safeFullPath, filename);
 
       let html = await etaInstance.renderFileAsync(templatePath, { ...data, ...customHelpers });
 

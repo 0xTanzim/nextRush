@@ -1,6 +1,6 @@
 import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
 import { codeForStatus } from './codes';
-import { unwrapErrorChain } from './coerce';
+import { describeThrown, unwrapErrorChain } from './coerce';
 
 export type ErrorSeverity = 'fatal' | 'error' | 'warn' | 'info';
 
@@ -18,15 +18,24 @@ interface HydrateOptions {
   docs?: string;
 }
 
-const V8Error = Error as ErrorConstructor & {
-  captureStackTrace?: (targetObject: object, constructorOpt?: Function) => void;
+const V8Error = Error as {
+  captureStackTrace?: (targetObject: object, constructorOpt?: object) => void;
 };
 
 const MAX_CAUSE_DEPTH = 5;
 
 function serializeCause(cause: unknown, seen: Set<unknown>, depth: number): unknown {
   if (cause === undefined || cause === null || depth >= MAX_CAUSE_DEPTH) return undefined;
-  if (typeof cause !== 'object') return { message: String(cause) };
+  if (
+    typeof cause === 'string' ||
+    typeof cause === 'number' ||
+    typeof cause === 'boolean' ||
+    typeof cause === 'bigint'
+  ) {
+    return { message: describeThrown(cause) };
+  }
+  if (typeof cause === 'symbol') return { message: cause.toString() };
+  if (typeof cause !== 'object') return { message: Function.prototype.toString.call(cause) };
   if (seen.has(cause)) return undefined;
   seen.add(cause);
 
@@ -121,10 +130,8 @@ export class NextRushError extends Error {
     this.docs = options.docs;
 
     if (skipStack) {
-      if (this.stack === undefined) {
-        this.stack = `${this.name}: ${message}`;
-      }
-    } else if (V8Error.captureStackTrace) {
+      this.stack ??= `${this.name}: ${message}`;
+    } else if (typeof V8Error.captureStackTrace === 'function') {
       V8Error.captureStackTrace(this, this.constructor);
     }
   }
@@ -261,7 +268,7 @@ const HTTP_STATUS_MESSAGES: Record<number, string> = {
 };
 
 export function getHttpStatusMessage(status: number): string {
-  return HTTP_STATUS_MESSAGES[status] ?? `HTTP Error ${status}`;
+  return HTTP_STATUS_MESSAGES[status] ?? `HTTP Error ${String(status)}`;
 }
 
 export class HttpError extends NextRushError {

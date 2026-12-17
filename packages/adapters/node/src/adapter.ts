@@ -1,4 +1,6 @@
 import type { Application, Logger } from '@nextrush/core';
+import { toError } from '@nextrush/errors';
+import { monotonicNowMs } from '@nextrush/shared/time';
 import {
   createBootGate,
   createLoadShedder,
@@ -13,15 +15,8 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  AX_CAPTURE,
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
-  type AdapterContextFactory,
-  type DispatchMarkerCarrier,
-  type HandlerOptions,
-  type ServerAdapter,
-} from '@nextrush/types';
+import { AX_CAPTURE, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type AdapterContextFactory, type DispatchMarkerCarrier, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   type IncomingMessage,
   type Server,
@@ -256,13 +251,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
   };
 }
 
-const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 
-function monotonicNowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
 
 function createNodeHandler(
   app: Application,
@@ -312,7 +301,19 @@ function createNodeHandler(
     if (hasTelemetry) {
       (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
     }
-    const handlerPromise = handler(ctx);
+    let handlerPromise: Promise<void>;
+    try {
+      handlerPromise = handler(ctx);
+    } catch (err: unknown) {
+      settleAsync(
+        ctx,
+        res,
+        Promise.reject(toError(err)),
+        timeout,
+        disableHandlerTimeoutRace,
+      );
+      return;
+    }
     if (
       handlerPromise === RESOLVED_PROMISE &&
       (syncDispatchSafe ||

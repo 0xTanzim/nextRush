@@ -1,3 +1,4 @@
+import { hasControlChar } from '@nextrush/shared/text';
 import {
   BOOLEAN_CSP_DIRECTIVES,
   CSP_FORBIDDEN_CHARS,
@@ -11,7 +12,7 @@ import { HelmetError } from './errors.js';
 import type { CspDirectiveName, StrictTransportSecurityOptions } from './types.js';
 
 export function sanitizeHeaderValue(value: string): string {
-  if (/[\x00-\x1f\x7f]/.test(value)) {
+  if (hasControlChar(value)) {
     throw new HelmetError(
       'HELMET_INVALID_HEADER_VALUE',
       `[@nextrush/helmet] Security Error: Header value contains control characters. ` +
@@ -92,8 +93,8 @@ export function validateHstsOptions(options: StrictTransportSecurityOptions): Hs
   if (preload) {
     if (maxAge < MIN_HSTS_PRELOAD_MAX_AGE) {
       result.warnings.push(
-        `HSTS preload requires max-age of at least ${MIN_HSTS_PRELOAD_MAX_AGE} seconds (1 year). ` +
-          `Current: ${maxAge} seconds.`
+        `HSTS preload requires max-age of at least ${String(MIN_HSTS_PRELOAD_MAX_AGE)} seconds (1 year). ` +
+          `Current: ${String(maxAge)} seconds.`
       );
     }
 
@@ -106,7 +107,8 @@ export function validateHstsOptions(options: StrictTransportSecurityOptions): Hs
 }
 
 export function securityWarning(message: string, details?: Record<string, unknown>): void {
-  if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'production') {
+  const proc = typeof process !== 'undefined' ? process : undefined;
+  if (proc?.env.NODE_ENV !== 'production') {
     const fullMessage = `[@nextrush/helmet] SECURITY WARNING: ${message}`;
     if (details) {
       console.warn(fullMessage, details);

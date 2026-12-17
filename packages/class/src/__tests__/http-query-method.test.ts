@@ -140,8 +140,8 @@ describe('HTTP QUERY decorators (@HttpQuery & @AcceptQuery) in @nextrush/class',
     const app = createMockApp();
     registerControllers(app, [SearchController]);
 
-    const defs = app.router.getRoutes();
-    const queryRoute = defs.find((d) => d.method === 'QUERY' && d.path === '/api/tenants/:tenantId/search');
+    const defs = app.router.compileRoutes();
+    const queryRoute = defs.find((d) => d.method === 'QUERY' && d.pattern === '/api/tenants/:tenantId/search');
     expect(queryRoute?.metadata?.acceptQuery).toEqual([
       'application/json',
       'application/vnd.search+json',

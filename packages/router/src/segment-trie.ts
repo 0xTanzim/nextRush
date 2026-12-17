@@ -5,8 +5,9 @@ import type {
   ParamDescriptorIR,
   RouteHandler,
   RouteMetadata,
+  SourceOrigin,
 } from '@nextrush/types';
-import type { ParamConstraintValidator } from './param-constraints';
+import { parseParamSegment, type ParamConstraintValidator } from './param-constraints';
 
 export const NodeType = {
   STATIC: 0,
@@ -19,7 +20,7 @@ export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 export const BIT_WILDCARD = 1 << 28;
 export const BIT_DEEP = 1 << 29;
 
-export { methodToId } from '@nextrush/types';
+export { methodToId } from '@nextrush/shared/http';
 
 export interface TrieNode {
   segment: string;
@@ -38,6 +39,12 @@ export interface TrieNode {
   depthMask?: number;
 }
 
+export interface PrecedenceKey {
+  readonly ranks: readonly number[];
+  readonly routeId: number;
+  readonly wildcard: boolean;
+}
+
 export interface HandlerEntry {
   handler: RouteHandler;
   middleware: Middleware[];
@@ -46,10 +53,14 @@ export interface HandlerEntry {
   metadata?: RouteMetadata;
   routeId: number;
   routePattern: string;
+  precedence?: PrecedenceKey;
   mountPrefix: string | undefined;
   mountOrdinal: number | undefined;
   params?: readonly ParamDescriptorIR[];
   isWildcard?: boolean;
+  origin?: SourceOrigin;
+  groupPrefix?: string;
+  isAnyMethod?: boolean;
 }
 
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
@@ -88,11 +99,11 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
 
   for (const part of parts) {
     if (part.startsWith(':')) {
-      const paramName = part.slice(1);
+      const parsed = parseParamSegment(part, path);
       segments.push({
         segment: part,
         type: NodeType.PARAM,
-        paramName,
+        paramName: parsed.name,
       });
     } else if (part === '*') {
       segments.push({

@@ -1,51 +1,13 @@
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
 import { isValidClientIp } from './headers';
 
-const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-const HEX4_RE = /^[\da-fA-F]{1,4}$/;
 const IPV4_MAPPED_PREFIX = /^::ffff:/i;
 
 function normalizeForCidr(ip: string): string {
   return ip.replace(IPV4_MAPPED_PREFIX, '');
 }
 
-export function parseIpv4Int(value: string): number | undefined {
-  const m = IPV4_RE.exec(value);
-  if (!m) return undefined;
-  const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
-  return (a | b | c | d) > 255 ? undefined : ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
-}
-
-/** Parse IPv6 (including `::` compression and trailing IPv4) into 8 16-bit groups. */
-export function parseIpv6Groups(ip: string): number[] | undefined {
-  const halves = ip.split('::');
-  if (halves.length > 2) return undefined;
-  const head = halves[0] ? halves[0].split(':') : [];
-  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : undefined;
-  const parts = tail ? head.concat(tail) : ip.split(':');
-  const last = parts[parts.length - 1];
-  const hasDot = last?.includes('.') ?? false;
-  const v4 = hasDot ? parseIpv4Int(last!) : undefined;
-  if (hasDot && v4 === undefined) return undefined;
-  if (tail && v4 !== undefined && head.length > 0 && tail.length === 0) return undefined;
-  const slots = parts.length + (v4 !== undefined ? 1 : 0);
-  if (tail ? slots > 7 : slots !== 8) return undefined;
-  const out: number[] = [];
-  const pushPart = (p: string, isLast: boolean): boolean => {
-    if (isLast && v4 !== undefined) {
-      out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
-      return true;
-    }
-    if (!HEX4_RE.test(p)) return false;
-    out.push(Number.parseInt(p, 16));
-    return true;
-  };
-  for (let i = 0; i < head.length; i++) if (!pushPart(head[i]!, !tail && i === head.length - 1)) return undefined;
-  if (tail) {
-    for (let k = 8 - slots; k > 0; k--) out.push(0);
-    for (let i = 0; i < tail.length; i++) if (!pushPart(tail[i]!, i === tail.length - 1)) return undefined;
-  }
-  return out.length === 8 ? out : undefined;
-}
+export { parseIpv4Int, parseIpv6Groups };
 
 const MAX_XFF_HOPS = 128;
 
