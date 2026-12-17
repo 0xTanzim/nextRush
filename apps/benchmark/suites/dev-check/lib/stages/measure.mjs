@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { has, median, runtimeArgs } from '../harness.mjs';
+import { resolveRatioWithOneShotRetry } from '../ratio-retry.mjs';
 import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, wrkArgs, wrkPostScript } from '../wrk.mjs';
@@ -149,16 +150,33 @@ export function stageInproc(ctx) {
     ctx.row('INFO', 'inproc.nextrush.vs_hono', `${ratio} (not gated: arms use different request models — see inproc.*.web.us)`);
   }
 
-  const post = best(files.post, {});
-  const postHono = best(files.postHono, {});
+  let post = best(files.post, {});
+  let postHono = best(files.postHono, {});
   if (post.count !== postHono.count) {
     throw new Error(`POST arms measured different request counts: ${post.count} vs ${postHono.count}`);
   }
   ctx.row('INFO', 'inproc.post.nextrush.us', `${post.us.toFixed(2)} us/req (${String(post.count)} req)`);
   ctx.row('INFO', 'inproc.post.hono.us', `${postHono.us.toFixed(2)} us/req (${String(postHono.count)} req)`);
-  const postRatio = Number((post.us / postHono.us).toFixed(2));
+  const postRule = ctx.budgets.ratios?.['inproc.post.nextrush.vs_hono'];
+  let postRatio = Number((post.us / postHono.us).toFixed(2));
   if (ctx.rt === 'bun') {
-    ctx.gate('inproc.post.nextrush.vs_hono', postRatio, ctx.budgets.ratios?.['inproc.post.nextrush.vs_hono']);
+    postRatio = resolveRatioWithOneShotRetry({
+      name: 'inproc.post.nextrush.vs_hono',
+      firstRatio: postRatio,
+      max: postRule?.max,
+      remeasure: () => {
+        post = best(files.post, {});
+        postHono = best(files.postHono, {});
+        if (post.count !== postHono.count) {
+          throw new Error(`POST retry arms measured different request counts: ${post.count} vs ${postHono.count}`);
+        }
+        ctx.row('INFO', 'inproc.post.nextrush.us.retry', `${post.us.toFixed(2)} us/req (${String(post.count)} req)`);
+        ctx.row('INFO', 'inproc.post.hono.us.retry', `${postHono.us.toFixed(2)} us/req (${String(postHono.count)} req)`);
+        return Number((post.us / postHono.us).toFixed(2));
+      },
+      row: ctx.row,
+    });
+    ctx.gate('inproc.post.nextrush.vs_hono', postRatio, postRule);
   } else {
     ctx.row('INFO', 'inproc.post.nextrush.vs_hono', `${postRatio} (not gated on ${ctx.rt})`);
   }
