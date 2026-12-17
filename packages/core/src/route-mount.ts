@@ -152,9 +152,17 @@ export function createPrefixMount(
       ctx.status = 400;
       return RESOLVED_PROMISE;
     }
+    const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+    const outerValuePath = carrier._canonicalValuePath;
+    const outerForPath = carrier._canonicalForPath;
+    const hasOuterValue = outerForPath === currentPath && outerValuePath !== undefined;
     const adjustedPath = isRoot
       ? currentPath
-      : resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
+      : resolveMountedPath(
+          hasOuterValue ? outerValuePath : currentPath,
+          normalizedPrefix,
+          routableOrMatcher
+        );
     if (adjustedPath === undefined) return next();
 
     const outerCtxOriginalPath = ctx.originalPath;
@@ -164,8 +172,15 @@ export function createPrefixMount(
     const outerOriginal = state[ORIGINAL_PATH];
     const outerPrefix = state[ROUTE_PREFIX];
     if (!isRoot) {
+      if (hasOuterValue) {
+        const adjustedValuePath = resolveMountedPath(outerValuePath, normalizedPrefix, routableOrMatcher);
+        if (adjustedValuePath !== undefined && adjustedValuePath !== adjustedPath) {
+          carrier._canonicalValuePath = adjustedValuePath;
+          carrier._canonicalForPath = adjustedPath;
+        }
+      }
       (ctx as { path: string }).path = adjustedPath;
-      state[ORIGINAL_PATH] = currentPath;
+      state[ORIGINAL_PATH] = hasOuterValue ? outerValuePath : currentPath;
       state[ROUTE_PREFIX] = normalizedPrefix;
     }
 
@@ -173,6 +188,8 @@ export function createPrefixMount(
     let childParams: Record<string, string> | undefined;
     let childOriginalPath: string | undefined;
     const fullRestore = (): void => {
+      carrier._canonicalValuePath = outerValuePath;
+      carrier._canonicalForPath = outerForPath;
       restoreMountedContext(
         ctx,
         currentPath,
@@ -184,6 +201,8 @@ export function createPrefixMount(
       );
     };
     const hitRestore = (): void => {
+      carrier._canonicalValuePath = outerValuePath;
+      carrier._canonicalForPath = outerForPath;
       restoreMountedHitContext(ctx, currentPath, outerCtxOriginalPath, state, outerOriginal, outerPrefix);
     };
 

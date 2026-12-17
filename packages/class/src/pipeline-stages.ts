@@ -212,7 +212,7 @@ function continueGuardAsync1(
   shortCircuitForbidden: boolean,
 ): PromiseLike<unknown> {
   return pending.then((ok) => {
-    if (!ok) {
+    if ((ok as unknown) !== true) {
       if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
       throw new GuardForbiddenError();
     }
@@ -240,7 +240,7 @@ function finishGuardOutcome(
       shortCircuitForbidden,
     );
   }
-  if (!allowed) {
+  if (allowed !== true) {
     if (shortCircuitForbidden) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
     throw new GuardForbiddenError();
   }
@@ -422,12 +422,12 @@ export function composeGuards(
     ctx: RouteContext,
     slots?: unknown[],
   ): Promise<unknown> => {
-    if (!(await pending)) {
+    if (((await pending) as unknown) !== true) {
       if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
       throw new GuardForbiddenError();
     }
     for (let i = startIdx + 1; i < guardLen; i++) {
-      if (!(await compiledGuards[i]!.fn(guardCtx, slots, ctx))) {
+      if (((await compiledGuards[i]!.fn(guardCtx, slots, ctx)) as unknown) !== true) {
         if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         throw new GuardForbiddenError();
       }
@@ -447,10 +447,8 @@ export function composeGuards(
       if (isThenable(allowed)) {
         return continueGuardsAsync(i, allowed as PromiseLike<boolean>, guardCtx, ctx, slots);
       }
-      if (!allowed) {
-        if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
-        throw new GuardForbiddenError();
-      }
+      if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+      throw new GuardForbiddenError();
     }
     return nextStage(ctx, slots);
   };

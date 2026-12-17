@@ -1,8 +1,11 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
 import type { MemoryStore } from '../stores';
+import { createKeyLock } from '../utils/key-lock';
 
 export class TokenBucketAlgorithm implements Algorithm {
   readonly name = 'token-bucket' as const;
+  private readonly lock = createKeyLock();
+
 
   /** @internal */
   consumeSync(
@@ -80,60 +83,62 @@ export class TokenBucketAlgorithm implements Algorithm {
     store: RateLimitStore,
     burstLimit?: number
   ): Promise<RateLimitInfo> {
-    const now = Date.now();
-    const maxTokens = burstLimit ?? limit;
-    const refillRate = limit / windowMs;
+    return this.lock.runExclusive(key, async () => {
+      const now = Date.now();
+      const maxTokens = burstLimit ?? limit;
+      const refillRate = limit / windowMs;
 
-    const entry = await store.get(key);
+      const entry = await store.get(key);
 
-    let tokens: number;
-    let windowStart: number;
+      let tokens: number;
+      let windowStart: number;
 
-    if (!entry) {
-      tokens = maxTokens - 1;
-      windowStart = now;
-    } else {
-      const elapsed = now - (entry.lastUpdate ?? entry.windowStart);
-      const refilled = elapsed * refillRate;
-      const currentTokens = entry.tokens ?? maxTokens;
-
-      tokens = Math.min(maxTokens, currentTokens + refilled) - 1;
-      windowStart = entry.windowStart;
-
-      if (now - windowStart >= windowMs) {
+      if (!entry) {
+        tokens = maxTokens - 1;
         windowStart = now;
+      } else {
+        const elapsed = now - (entry.lastUpdate ?? entry.windowStart);
+        const refilled = elapsed * refillRate;
+        const currentTokens = entry.tokens ?? maxTokens;
+
+        tokens = Math.min(maxTokens, currentTokens + refilled) - 1;
+        windowStart = entry.windowStart;
+
+        if (now - windowStart >= windowMs) {
+          windowStart = now;
+        }
       }
-    }
 
-    const allowed = tokens >= 0;
+      const allowed = tokens >= 0;
 
-    if (!allowed) {
-      tokens = entry?.tokens ?? 0;
-    }
+      if (!allowed) {
+        tokens = entry?.tokens ?? 0;
+      }
 
-    await store.set(
-      key,
-      {
-        count: limit - Math.floor(Math.max(0, tokens)),
-        windowStart,
-        lastUpdate: now,
-        tokens: Math.max(0, tokens),
-      },
-      windowMs * 2
-    );
+      await store.set(
+        key,
+        {
+          count: limit - Math.floor(Math.max(0, tokens)),
+          windowStart,
+          lastUpdate: now,
+          tokens: Math.max(0, tokens),
+        },
+        windowMs * 2
+      );
 
-    const resetTime = Math.ceil((windowStart + windowMs) / 1000);
-    const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+      const resetTime = Math.ceil((windowStart + windowMs) / 1000);
+      const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
 
-    return {
-      allowed,
-      limit,
-      remaining: Math.floor(Math.max(0, tokens)),
-      resetTime,
-      resetIn,
-      key,
-      current: limit - Math.floor(Math.max(0, tokens)),
-    };
+      return {
+        allowed,
+        limit,
+        remaining: Math.floor(Math.max(0, tokens)),
+        resetTime,
+        resetIn,
+        key,
+        current: limit - Math.floor(Math.max(0, tokens)),
+      };
+    });
   }
 
   async peek(

@@ -17,6 +17,9 @@ interface NodeRes {
   [key: string]: unknown;
 }
 
+const GET_RES_HEADER = Symbol.for('nextrush.getResponseHeader');
+const REMOVE_RES_HEADER = Symbol.for('nextrush.removeResponseHeader');
+
 interface ResponseProxyDeps {
   ctx: Context;
   rawRes: NodeRes;
@@ -74,10 +77,20 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     ctx.set(field, value as string | number | string[]);
     return holder.value;
   };
-  const resGetHeader = (field: string): unknown =>
-    typeof rawRes.getHeader === 'function' ? rawRes.getHeader(field) : ctx.get(field);
+  const resGetHeader = (field: string): unknown => {
+    const getter = (ctx as unknown as Record<symbol, ((f: string) => unknown) | undefined>)[GET_RES_HEADER];
+    if (typeof getter === 'function') {
+      return getter.call(ctx, field);
+    }
+    return typeof rawRes.getHeader === 'function' ? rawRes.getHeader(field) : ctx.get(field);
+  };
   const resRemoveHeader = (field: string): unknown => {
-    rawRes.removeHeader?.(field);
+    const remover = (ctx as unknown as Record<symbol, ((f: string) => void) | undefined>)[REMOVE_RES_HEADER];
+    if (typeof remover === 'function') {
+      remover.call(ctx, field);
+    } else {
+      rawRes.removeHeader?.(field);
+    }
     return holder.value;
   };
   const resSend = (body: ResponseBody): unknown => {

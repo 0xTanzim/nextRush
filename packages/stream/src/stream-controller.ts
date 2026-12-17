@@ -50,7 +50,7 @@ export class StreamController {
   private _heartbeatEmit: (() => Promise<void>) | null = null;
   private _heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private _lastWriteMs = 0;
-  private _pullResolve: (() => void) | null = null;
+  private _pullWaiters: (() => void)[] = [];
   private _abortCallbacks: (() => void)[] = [];
   private _slab: Uint8Array | null = null;
   private _slabOffset = 0;
@@ -405,9 +405,10 @@ export class StreamController {
   };
 
   private _resolvePull(): void {
-    const resolve = this._pullResolve;
-    if (resolve) {
-      this._pullResolve = null;
+    const waiters = this._pullWaiters;
+    if (waiters.length === 0) return;
+    this._pullWaiters = [];
+    for (const resolve of waiters) {
       resolve();
     }
   }
@@ -415,7 +416,7 @@ export class StreamController {
   private _waitForPull(): Promise<void> {
     this._attachBaseListener();
     return new Promise<void>((resolve) => {
-      this._pullResolve = resolve;
+      this._pullWaiters.push(resolve);
     });
   }
 }

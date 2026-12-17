@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { PACKAGE_NAME_REGEX } from './constants.js';
 import type { FileMap, PackageManager } from './types.js';
@@ -14,11 +14,25 @@ export function validateProjectName(name: string): string | undefined {
 
 export function writeFiles(targetDir: string, files: FileMap): void {
   const absDir = resolve(targetDir);
+  mkdirSync(absDir, { recursive: true });
+  const realBase = realpathSync(absDir);
+  const realBasePrefix = realBase.endsWith(sep) ? realBase : `${realBase}${sep}`;
 
   for (const [relativePath, content] of files) {
-    const filePath = join(absDir, relativePath);
+    const filePath = resolve(absDir, relativePath);
+    const rel = relative(absDir, filePath);
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+      throw new Error(`Scaffold file path escapes target directory: ${relativePath}`);
+    }
     const dir = dirname(filePath);
     mkdirSync(dir, { recursive: true });
+    const realDir = realpathSync(dir);
+    if (realDir !== realBase && !realDir.startsWith(realBasePrefix)) {
+      throw new Error(`Scaffold directory symlink escapes target directory: ${relativePath}`);
+    }
+    if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
+      throw new Error(`Scaffold refuses to overwrite symlink target: ${relativePath}`);
+    }
     writeFileSync(filePath, content, 'utf-8');
   }
 }

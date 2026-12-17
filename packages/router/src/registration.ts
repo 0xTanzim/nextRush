@@ -221,7 +221,26 @@ export function addRoute(
         }
         node = node.paramChild;
       }
+    } else if (part === '**') {
+      throw new RouterError(
+        `Invalid double-star wildcard "**" in route pattern "${normalized}".`,
+        {
+          code: 'NR_RTR_INVALID_WILDCARD',
+          fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${normalized.replace(/\/\*\*.*$/, '/*')}".`,
+          details: { path: normalized, segment: part },
+        }
+      );
     } else if (part === '*') {
+      if (pos < normLen) {
+        throw new RouterError(
+          `Wildcard "*" must be the final segment in route pattern "${normalized}".`,
+          {
+            code: 'NR_RTR_INVALID_WILDCARD',
+            fix: `Replace mid-pattern "*" with a named parameter (e.g. ":segment") or move "*" to the end of "${normalized}".`,
+            details: { path: normalized, segmentIndex: segIdx },
+          }
+        );
+      }
       hasParams = true;
       isWildcard = true;
       ranks.push(3);

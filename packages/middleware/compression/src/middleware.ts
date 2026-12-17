@@ -97,15 +97,43 @@ function bodyToBytes(body: OutgoingBody): Uint8Array {
   return new Uint8Array(0);
 }
 
-function applyBreachMitigation(ctx: Context): void {
-  let paddingLength: number;
+function randomPadLength(max: number): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     const buf = new Uint8Array(1);
     crypto.getRandomValues(buf);
-    paddingLength = buf[0]! + 1;
-  } else {
-    paddingLength = Math.floor(Math.random() * 256) + 1;
+    return (buf[0]! % max) + 1;
   }
+  return Math.floor(Math.random() * max) + 1;
+}
+
+function padGzipBody(compressed: Uint8Array): Uint8Array {
+  const padLen = randomPadLength(64);
+  const memberLen = 21 + padLen;
+  const out = new Uint8Array(compressed.length + memberLen);
+  out.set(compressed, 0);
+  let p = compressed.length;
+  out[p++] = 0x1f;
+  out[p++] = 0x8b;
+  out[p++] = 0x08;
+  out[p++] = 0x10; // FLG.FCOMMENT
+  out[p++] = 0;
+  out[p++] = 0;
+  out[p++] = 0;
+  out[p++] = 0;
+  out[p++] = 0;
+  out[p++] = 0xff;
+  for (let i = 0; i < padLen; i++) {
+    out[p++] = 0x78;
+  }
+  out[p++] = 0x00; // FCOMMENT terminator
+  out[p++] = 0x03; // Empty fixed-Huffman deflate block (BFINAL=1, BTYPE=01, EOB)
+  out[p++] = 0x00;
+  // CRC32 (4 bytes) + ISIZE (4 bytes) are already 0 in Uint8Array
+  return out;
+}
+
+function applyBreachMitigation(ctx: Context): void {
+  const paddingLength = randomPadLength(256);
   ctx.set('X-Pad', 'x'.repeat(paddingLength));
 }
 
@@ -132,16 +160,20 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       ctx.set('Vary', `${vary}, ${VARY_HEADER}`);
     }
 
+    let finalBytes = compressed;
     if (opts.breachMitigation) {
       applyBreachMitigation(ctx);
+      if (encoding === 'gzip') {
+        finalBytes = padGzipBody(compressed);
+      }
     }
 
-    if (record !== undefined) record.setBody(compressed);
-    else outgoing!.replaceBody(compressed);
-    ctx.set('Content-Length', String(compressed.length));
+    if (record !== undefined) record.setBody(finalBytes);
+    else outgoing!.replaceBody(finalBytes);
+    ctx.set('Content-Length', String(finalBytes.length));
 
     const state = ctx.state;
-    const compressedSize = compressed.length;
+    const compressedSize = finalBytes.length;
     state.compression = {
       encoding,
       originalSize,

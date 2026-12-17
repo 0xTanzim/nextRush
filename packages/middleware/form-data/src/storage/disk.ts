@@ -1,6 +1,6 @@
 import { createWriteStream } from 'node:fs';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
+import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -25,19 +25,45 @@ export class DiskStorage implements StorageStrategy {
     this.filenameFn = options.filename ?? ((info) => DiskStorage.defaultFilename(info));
   }
 
-  private resolveTargetPath(info: FileInfo): string {
+  private async resolveSafeTargetPath(info: FileInfo): Promise<string> {
     const filename = this.filenameFn(info);
     const resolved = resolve(this.dest, filename);
     if (resolved === this.dest || !resolved.startsWith(this.destPrefix)) {
       throw Errors.storageError('Path traversal detected in generated filename');
     }
+
+    const realDest = await realpath(this.dest);
+    const realDestPrefix = realDest.endsWith(sep) ? realDest : `${realDest}${sep}`;
+
+    const parent = dirname(resolved);
+    let realParent: string;
+    try {
+      realParent = await realpath(parent);
+    } catch {
+      throw Errors.storageError('Target directory does not exist');
+    }
+    if (realParent !== realDest && !realParent.startsWith(realDestPrefix)) {
+      throw Errors.storageError('Symlink escape detected in target directory');
+    }
+
+    try {
+      const targetStat = await lstat(resolved);
+      if (targetStat.isSymbolicLink()) {
+        throw Errors.storageError('Symlink target file is not permitted');
+      }
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+
     return resolved;
   }
 
   async [HANDLE_BUFFER](data: Uint8Array, info: FileInfo): Promise<StorageResult> {
     await this.ensureDir();
 
-    const resolved = this.resolveTargetPath(info);
+    const resolved = await this.resolveSafeTargetPath(info);
 
     try {
       await writeFile(resolved, data);
@@ -53,7 +79,7 @@ export class DiskStorage implements StorageStrategy {
   async handle(stream: ReadableStream<Uint8Array>, info: FileInfo): Promise<StorageResult> {
     await this.ensureDir();
 
-    const resolved = this.resolveTargetPath(info);
+    const resolved = await this.resolveSafeTargetPath(info);
 
     let size = 0;
 

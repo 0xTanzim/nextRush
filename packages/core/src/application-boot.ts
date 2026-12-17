@@ -1,14 +1,16 @@
 import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
-import type {
-  Container,
-  Extension,
-  ExtensionContext,
-  ExtensionHost,
-  Logger,
-  Router,
-  SecurityAuditCheck,
-  UniversalFetchHandler,
+import {
+  SECURITY_AUDIT,
+  type CompiledRouteIR,
+  type Container,
+  type Extension,
+  type ExtensionContext,
+  type ExtensionHost,
+  type Logger,
+  type Router,
+  type SecurityAuditCheck,
+  type UniversalFetchHandler,
 } from '@nextrush/types';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
@@ -73,16 +75,55 @@ function applyApplicationDecoration(
   target.decorations.add(name);
 }
 
-function runSecurityAudits(target: ApplicationBootTarget): void {
-  for (const audit of target.securityAudits) {
-    const verdict = audit();
-    if (verdict.level === 'throw') {
-      throw new NextRushError(`[security-boundaries] ${verdict.message}`, {
-        code: 'SECURITY_BOUNDARY_VIOLATION',
-      });
+function applySecurityVerdict(
+  target: ApplicationBootTarget,
+  audit: SecurityAuditCheck,
+  seen: Set<SecurityAuditCheck>
+): void {
+  if (seen.has(audit)) return;
+  seen.add(audit);
+  const verdict = audit();
+  if (verdict.level === 'throw') {
+    throw new NextRushError(`[security-boundaries] ${verdict.message}`, {
+      code: 'SECURITY_BOUNDARY_VIOLATION',
+    });
+  }
+  if (verdict.level === 'warn') {
+    target.logger.warn(`[security-boundaries] ${verdict.message}`);
+  }
+}
+
+function auditCompiledRoutes(
+  target: ApplicationBootTarget,
+  routes: readonly CompiledRouteIR[] | undefined,
+  seen: Set<SecurityAuditCheck>
+): void {
+  if (routes === undefined) return;
+  for (const route of routes) {
+    for (const stage of route.stages) {
+      const fn = stage.fn as unknown as Record<symbol, unknown> | undefined;
+      const audit = fn?.[SECURITY_AUDIT] as SecurityAuditCheck | undefined;
+      if (typeof audit === 'function') {
+        applySecurityVerdict(target, audit, seen);
+      }
     }
-    if (verdict.level === 'warn') {
-      target.logger.warn(`[security-boundaries] ${verdict.message}`);
+  }
+}
+
+function runSecurityAudits(target: ApplicationBootTarget): void {
+  const seen = new Set<SecurityAuditCheck>();
+  for (const audit of target.securityAudits) {
+    applySecurityVerdict(target, audit, seen);
+  }
+  if (target.router !== undefined && typeof target.router.compileRoutes === 'function') {
+    auditCompiledRoutes(target, target.router.compileRoutes(), seen);
+  }
+  for (const seg of target._segments) {
+    if (seg.kind === 'unbaked-mount') {
+      const subRouter = seg.router as { compileRoutes?: () => readonly CompiledRouteIR[] } | undefined;
+      if (subRouter !== undefined && typeof subRouter.compileRoutes === 'function') {
+        auditCompiledRoutes(target, subRouter.compileRoutes(), seen);
+      }
     }
   }
 }

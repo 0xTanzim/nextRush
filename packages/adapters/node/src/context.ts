@@ -1168,6 +1168,23 @@ export class NodeContext implements AdapterContext {
     this._setFastHeader(field, value);
   }
 
+  [Symbol.for('nextrush.getResponseHeader')](field: string): string | number | string[] | undefined {
+    const rec =
+      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    if (rec !== undefined) {
+      const val = rec.getHeader(field);
+      if (val !== undefined) return val;
+    }
+    return this._res.getHeader(field);
+  }
+
+  [Symbol.for('nextrush.removeResponseHeader')](field: string): void {
+    const rec =
+      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    rec?.removeHeader(field);
+    this._res.removeHeader(field);
+  }
+
   get(field: string): string | undefined {
     const override = this._headersOverride;
     if (override !== undefined) {

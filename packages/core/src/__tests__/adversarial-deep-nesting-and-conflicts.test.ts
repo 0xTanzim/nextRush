@@ -112,7 +112,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
             await dispatch(ctx);
 
             expect(ctx.json).toHaveBeenCalledWith({ ok: true, scopedPath: '/action' });
-            expect(ctx.path).toBe(fullPath);
+            expect(ctx.path).toBe(fullPath.toLowerCase());
           }
         }
       }

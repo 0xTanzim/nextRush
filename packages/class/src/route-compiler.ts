@@ -93,11 +93,11 @@ function finishGuardPlainAsync(
 ): unknown {
   if (isThenable(allowed)) {
     return (allowed as PromiseLike<boolean>).then((ok) => {
-      if (!ok) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+      if ((ok as unknown) !== true) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
       return finishPlain(ctx, runDirect(ctx, slots));
     });
   }
-  if (!allowed) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+  if (allowed !== true) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
   return finishPlain(ctx, runDirect(ctx, slots));
 }
 
@@ -354,7 +354,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           if (allowed === true) return;
           if (isThenable(allowed)) {
             return (allowed as PromiseLike<boolean>).then((ok) => {
-              if (!ok) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+              if ((ok as unknown) !== true) ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
             });
           }
           ctx.json(DEFAULT_FORBIDDEN_BODY, 403);

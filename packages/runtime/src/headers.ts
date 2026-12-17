@@ -194,6 +194,11 @@ export interface ClientIpOptions {
   /**
    * When true, consult Cloudflare's `cf-connecting-ip` before the standard
    * proxy headers. Set by the edge adapter.
+   *
+   * @security Only safe when traffic arrives exclusively through Cloudflare
+   * (which overwrites `cf-connecting-ip`) or when `trust` is an explicit
+   * Cloudflare IP/CIDR allowlist. With numeric `trust` behind non-Cloudflare
+   * proxies, clients can spoof `cf-connecting-ip`.
    */
   cloudflare?: boolean;
 }

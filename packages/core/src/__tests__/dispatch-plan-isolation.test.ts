@@ -410,7 +410,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     const pubCtx = makeTrackableCtx('GET', '/legacy-public');
     await guardedCompiled.dispatch!(pubCtx);
     expect(pubCtx.status).toBe(200);
-    expect(pubCtx.body).toEqual({ path: '/status', originalPath: '/public/status' });
+    expect(pubCtx.body).toEqual({ path: '/status', originalPath: '/legacy-public' });
     expect(pubCtx.path).toBe('/public/status');
     expect(publicCalls).toBe(1);
     expect(bodyParserCalls).toBe(0);

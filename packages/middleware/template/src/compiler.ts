@@ -40,6 +40,100 @@ function escapeHtml(str: string): string {
   return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
 }
 
+const UNQUOTED_ATTR_ENTITIES: Record<string, string> = {
+  ...HTML_ENTITIES,
+  ' ': '&#32;',
+  '\t': '&#9;',
+  '\n': '&#10;',
+  '\r': '&#13;',
+  '\f': '&#12;',
+  '=': '&#61;',
+  '/': '&#47;',
+};
+
+const UNQUOTED_ATTR_ESCAPE_REGEX = /[&<>"'` \t\n\r\f=/]/g;
+
+function escapeUnquotedAttr(str: string): string {
+  return str.replace(UNQUOTED_ATTR_ESCAPE_REGEX, char => UNQUOTED_ATTR_ENTITIES[char] ?? char);
+}
+
+const ATTR_TEXT = 0;
+const ATTR_TAG_WS = 1;
+const ATTR_NAME = 2;
+const ATTR_AFTER_EQ = 3;
+const ATTR_DQUOTE = 4;
+const ATTR_SQUOTE = 5;
+const ATTR_UNQUOTED = 6;
+
+function isAsciiWs(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d || code === 0x0c;
+}
+
+function advanceAttrState(text: string, state: number): number {
+  let s = state;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (s === ATTR_TEXT) {
+      if (c === 0x3c && i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if ((next >= 0x41 && next <= 0x5a) || (next >= 0x61 && next <= 0x7a)) {
+          s = ATTR_TAG_WS;
+          i++;
+          while (i + 1 < text.length) {
+            const nc = text.charCodeAt(i + 1);
+            if (isAsciiWs(nc) || nc === 0x3e || nc === 0x2f) break;
+            i++;
+          }
+        }
+      }
+    } else if (s === ATTR_TAG_WS) {
+      if (c === 0x3e) s = ATTR_TEXT;
+      else if (c === 0x3d) s = ATTR_AFTER_EQ;
+      else if (!isAsciiWs(c) && c !== 0x2f) s = ATTR_NAME;
+    } else if (s === ATTR_NAME) {
+      if (c === 0x3e) s = ATTR_TEXT;
+      else if (c === 0x3d) s = ATTR_AFTER_EQ;
+      else if (isAsciiWs(c)) s = ATTR_TAG_WS;
+    } else if (s === ATTR_AFTER_EQ) {
+      if (c === 0x22) s = ATTR_DQUOTE;
+      else if (c === 0x27) s = ATTR_SQUOTE;
+      else if (c === 0x3e) s = ATTR_TEXT;
+      else if (!isAsciiWs(c)) s = ATTR_UNQUOTED;
+    } else if (s === ATTR_DQUOTE) {
+      if (c === 0x22) s = ATTR_TAG_WS;
+    } else if (s === ATTR_SQUOTE) {
+      if (c === 0x27) s = ATTR_TAG_WS;
+    } else if (s === ATTR_UNQUOTED) {
+      if (c === 0x3e) s = ATTR_TEXT;
+      else if (isAsciiWs(c)) s = ATTR_TAG_WS;
+    }
+  }
+  return s;
+}
+
+function collectUnquotedAttrNodes(
+  nodes: readonly ASTNode[],
+  unquoted: WeakSet<VariableNode>,
+  initialState = ATTR_TEXT
+): number {
+  let state = initialState;
+  for (const node of nodes) {
+    if (node.type === 'text') {
+      state = advanceAttrState(node.value, state);
+    } else if (node.type === 'variable') {
+      if (state === ATTR_AFTER_EQ || state === ATTR_UNQUOTED) {
+        unquoted.add(node);
+        state = ATTR_UNQUOTED;
+      }
+    } else if (node.type === 'block') {
+      const bodyEnd = collectUnquotedAttrNodes(node.body, unquoted, state);
+      const invEnd = node.inverse.length > 0 ? collectUnquotedAttrNodes(node.inverse, unquoted, state) : bodyEnd;
+      state = invEnd;
+    }
+  }
+  return state;
+}
+
 const BLOCKED_PROPERTIES = new Set([
   '__proto__',
   'constructor',
@@ -54,32 +148,29 @@ function isSafeProperty(name: string): boolean {
   return !BLOCKED_PROPERTIES.has(name);
 }
 
+function readOwnDataProperty(obj: unknown, key: string): unknown {
+  if (!obj || typeof obj !== 'object') return undefined;
+  if (!isSafeProperty(key)) return undefined;
+  const desc = Object.getOwnPropertyDescriptor(obj, key);
+  return desc !== undefined && 'value' in desc ? desc.value : undefined;
+}
+
 function getNestedValue(obj: unknown, path: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
 
   if (!path.includes('.')) {
-    if (!isSafeProperty(path)) return undefined;
-    if (path in (obj as Record<string, unknown>)) {
-      return (obj as Record<string, unknown>)[path];
-    }
-    return Array.isArray(obj) && /^\d+$/.test(path) ? obj[+path] : undefined;
+    return readOwnDataProperty(obj, path);
   }
 
   const parts = path.split('.');
   let current: unknown = obj;
 
   for (const part of parts) {
-    if (!isSafeProperty(part)) {
+    if (current === null || current === undefined || typeof current !== 'object') {
       return undefined;
     }
-
-    if (current === null || current === undefined) return undefined;
-
-    if (typeof current === 'object' && part in (current as Record<string, unknown>)) {
-      current = (current as Record<string, unknown>)[part];
-    } else if (Array.isArray(current) && /^\d+$/.test(part)) {
-      current = current[+part];
-    } else {
+    current = readOwnDataProperty(current, part);
+    if (current === undefined) {
       return undefined;
     }
   }
@@ -93,9 +184,7 @@ function resolveValue(
   root: Record<string, unknown>
 ): unknown {
   if (name === 'this' || name === '.') {
-    // When iterating over primitives, toObject wraps them as { this: value }
-    // so we return data.this if it exists, otherwise the whole data object
-    return 'this' in data ? data.this : data;
+    return Object.hasOwn(data, 'this') ? readOwnDataProperty(data, 'this') : data;
   }
 
   if (name.startsWith('@root.')) {
@@ -103,7 +192,7 @@ function resolveValue(
   }
 
   if (name.startsWith('@')) {
-    return data[name];
+    return readOwnDataProperty(data, name);
   }
 
   const value = getNestedValue(data, name);
@@ -198,6 +287,7 @@ interface RenderContext {
   options: Required<CompileOptions>;
   renderOptions: RenderOptions;
   depth: number;
+  unquotedNodes: WeakSet<VariableNode>;
 }
 
 function renderNode(node: ASTNode, ctx: RenderContext): string {
@@ -256,7 +346,8 @@ function toDisplayString(val: unknown): string {
       ? (val as { toString(): string }).toString()
       : Object.prototype.toString.call(val);
   }
-  return Function.prototype.toString.call(val);
+  if (typeof val === 'function') return '';
+  return String(val);
 }
 
 function renderVariable(node: VariableNode, ctx: RenderContext): string {
@@ -274,7 +365,8 @@ function renderVariable(node: VariableNode, ctx: RenderContext): string {
   }
 
   const str = toDisplayString(value);
-  return node.escaped && ctx.options.escape ? escapeHtml(str) : str;
+  if (!node.escaped || !ctx.options.escape) return str;
+  return ctx.unquotedNodes.has(node) ? escapeUnquotedAttr(str) : escapeHtml(str);
 }
 
 async function renderVariableAsync(node: VariableNode, ctx: RenderContext): Promise<string> {
@@ -292,7 +384,8 @@ async function renderVariableAsync(node: VariableNode, ctx: RenderContext): Prom
   }
 
   const str = toDisplayString(value);
-  return node.escaped && ctx.options.escape ? escapeHtml(str) : str;
+  if (!node.escaped || !ctx.options.escape) return str;
+  return ctx.unquotedNodes.has(node) ? escapeUnquotedAttr(str) : escapeHtml(str);
 }
 
 function renderRaw(node: { name: string; helpers: HelperCall[] }, ctx: RenderContext): string {
@@ -690,6 +783,8 @@ function toObject(value: unknown): Record<string, unknown> {
 export function compile(source: string, options: CompileOptions = {}): CompiledTemplate {
   const opts: Required<CompileOptions> = { ...DEFAULT_COMPILE_OPTIONS, ...options };
   const ast = parse(source, opts);
+  const unquotedNodes = new WeakSet<VariableNode>();
+  collectUnquotedAttrNodes(ast.body, unquotedNodes);
 
   const baseHelpers = createHelperRegistry();
   for (const [name, fn] of Object.entries(opts.helpers)) {
@@ -730,6 +825,7 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
       options: opts,
       renderOptions,
       depth: renderOptions._depth ?? 0,
+      unquotedNodes,
     };
   };
 

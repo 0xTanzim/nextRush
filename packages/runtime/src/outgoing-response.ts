@@ -173,6 +173,17 @@ export class OutgoingResponse {
     return this._headers?.has(field) ?? false;
   }
 
+  /** Remove a recorded header field, case-insensitively. */
+  removeHeader(field: string): boolean {
+    if ((this._flags & F_FLUSHED) !== 0) return false;
+    if (isContentTypeField(field)) {
+      this._contentType = undefined;
+      return true;
+    }
+    this._headers?.remove(field);
+    return true;
+  }
+
   /** Every recorded `Set-Cookie` value, in write order. */
   getSetCookie(): string[] {
     return this._headers?.getAll('set-cookie') ?? [];

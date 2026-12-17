@@ -1,4 +1,4 @@
-import { DISPATCH_SETTLED_SYNC, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type Middleware } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, SECURITY_AUDIT, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type Middleware, type SecurityAuditCheck } from '@nextrush/types';
 import { RESOLVED_PROMISE as RESOLVED } from '@nextrush/shared/settle';
 import { isBodylessMethod } from '@nextrush/shared/http';
 import { compileStageExecutor, rejectMultipleNext, resetRouteMiss404 } from '@nextrush/shared/executor';
@@ -135,6 +135,29 @@ function createDispatchMiddleware(state: MatchState, matcherOverride?: CompiledM
     const slot = slotForRoute(cache, method, hit.route);
     return slot !== undefined ? dispatchSlot(ctx, slot, method) : finishRouteMiss(ctx, next);
   };
+
+  Object.defineProperty(routesMiddleware, SECURITY_AUDIT, {
+    value: () => {
+      const routes = buildCompiledRoutes(state.root, state.routerMiddleware);
+      let firstWarn: { level: 'warn'; message: string } | undefined;
+      const seen = new Set<SecurityAuditCheck>();
+      for (const route of routes) {
+        for (const stage of route.stages) {
+          const audit = (stage.fn as unknown as Record<symbol, unknown>)[SECURITY_AUDIT] as
+            | SecurityAuditCheck
+            | undefined;
+          if (typeof audit === 'function' && !seen.has(audit)) {
+            seen.add(audit);
+            const verdict = audit();
+            if (verdict.level === 'throw') return verdict;
+            if (verdict.level === 'warn' && firstWarn === undefined) firstWarn = verdict;
+          }
+        }
+      }
+      return firstWarn ?? { level: 'ok' as const };
+    },
+    enumerable: false,
+  });
 
   return routesMiddleware;
 }

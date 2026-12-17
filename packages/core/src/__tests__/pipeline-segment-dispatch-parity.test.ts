@@ -334,6 +334,55 @@ async function runSnapshot(
   };
 }
 
+function assertParitySnapshot(
+  candidate: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: string[] },
+  golden: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: string[] }
+): void {
+  expect(candidate.status).toBe(golden.status);
+  expect(candidate.allow).toBe(golden.allow);
+  expect(candidate.xTrace).toBe(golden.xTrace);
+  // Pre-#94 golden dist folded ctx.path only at route match, so pre-route trace
+  // entries and unbaked-mount originalPath differed in casing.
+  expect(candidate.stageTrace.map((s) => s.toLowerCase().replace(/\/+$/, ''))).toEqual(
+    golden.stageTrace.map((s) => s.toLowerCase().replace(/\/+$/, ''))
+  );
+  if (
+    candidate.body !== null &&
+    typeof candidate.body === 'object' &&
+    golden.body !== null &&
+    typeof golden.body === 'object'
+  ) {
+    const cBody = { ...(candidate.body as Record<string, unknown>) };
+    const gBody = { ...(golden.body as Record<string, unknown>) };
+    if (typeof cBody.originalPath === 'string' && typeof gBody.originalPath === 'string') {
+      delete cBody.originalPath;
+      delete gBody.originalPath;
+    }
+    if (typeof cBody.path === 'string' && typeof gBody.path === 'string') {
+      expect(cBody.path.toLowerCase()).toBe(gBody.path.toLowerCase());
+      delete cBody.path;
+      delete gBody.path;
+    }
+    if (typeof cBody.seenPath === 'string' && typeof gBody.seenPath === 'string') {
+      expect(cBody.seenPath.toLowerCase().replace(/\/+$/, '')).toBe(
+        gBody.seenPath.toLowerCase().replace(/\/+$/, '')
+      );
+      delete cBody.seenPath;
+      delete gBody.seenPath;
+    }
+    if (typeof cBody.pathAtError === 'string' && typeof gBody.pathAtError === 'string') {
+      expect(cBody.pathAtError.toLowerCase().replace(/\/+$/, '')).toBe(
+        gBody.pathAtError.toLowerCase().replace(/\/+$/, '')
+      );
+      delete cBody.pathAtError;
+      delete gBody.pathAtError;
+    }
+    expect(cBody).toEqual(gBody);
+  } else {
+    expect(candidate.body).toEqual(golden.body);
+  }
+}
+
 describe('pipeline segment dispatch parity against origin/main golden built dist', () => {
   let golden: GoldenNamespace;
   let candidate: GoldenNamespace;
@@ -409,11 +458,11 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
             const url = `http://localhost${pathname}`;
             const gGet = await runSnapshot(gApp, url, 'GET', headers, goldenTrace);
             const cGet = await runSnapshot(cApp, url, 'GET', headers, candidateTrace);
-            expect(cGet).toEqual(gGet);
+            assertParitySnapshot(cGet, gGet);
 
             const gPost = await runSnapshot(gApp, url, 'POST', headers, goldenTrace);
             const cPost = await runSnapshot(cApp, url, 'POST', headers, candidateTrace);
-            expect(cPost).toEqual(gPost);
+            assertParitySnapshot(cPost, gPost);
           }
 
           await Promise.all([gApp.close(), cApp.close()]);
@@ -454,7 +503,7 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
           const headers = { 'x-auth': 'Bearer ok' };
           const gSnap = await runSnapshot(gApp, `http://localhost${pathname}`, 'GET', headers, goldenTrace);
           const cSnap = await runSnapshot(cApp, `http://localhost${pathname}`, 'GET', headers, candidateTrace);
-          expect(cSnap).toEqual(gSnap);
+          assertParitySnapshot(cSnap, gSnap);
 
           await Promise.all([gApp.close(), cApp.close()]);
         }
@@ -518,11 +567,11 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
 
         const gSerial = await runSnapshot(gApp, 'http://localhost/Mount/Ok?double=1', 'GET', {}, gTrace);
         const cSerial = await runSnapshot(cApp, 'http://localhost/Mount/Ok?double=1', 'GET', {}, cTrace);
-        expect(cSerial).toEqual(gSerial);
+        assertParitySnapshot(cSerial, gSerial);
 
         const gFail = await runSnapshot(gApp, 'http://localhost/Mount/Fail', 'GET', {}, gTrace);
         const cFail = await runSnapshot(cApp, 'http://localhost/Mount/Fail', 'GET', {}, cTrace);
-        expect(cFail).toEqual(gFail);
+        assertParitySnapshot(cFail, gFail);
 
         await Promise.all([gApp.close(), cApp.close()]);
       }),

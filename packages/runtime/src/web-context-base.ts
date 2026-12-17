@@ -803,6 +803,24 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._setFastHeader(cold ?? this._ensureCold(), field, value);
   }
 
+  [Symbol.for('nextrush.getResponseHeader')](field: string): string | undefined {
+    const cold = this._cold;
+    if (cold?.[5] !== undefined) {
+      return (cold[5] as OutgoingResponse).getHeader(field);
+    }
+    const fast = cold?.[13] as Headers | undefined;
+    return fast?.get(field) ?? undefined;
+  }
+
+  [Symbol.for('nextrush.removeResponseHeader')](field: string): void {
+    const cold = this._cold;
+    if (cold?.[5] !== undefined) {
+      (cold[5] as OutgoingResponse).removeHeader(field);
+    }
+    const fast = cold?.[13] as Headers | undefined;
+    fast?.delete(field);
+  }
+
   /** Read one incoming header directly unless the record was already materialized. */
   get(field: string): string | undefined {
     const record = this._cold?.[1];
