@@ -1,8 +1,4 @@
-import {
-  type Context,
-  type Middleware,
-  type Next,
-} from '../index';
+import type { Context, Middleware, Next } from '@nextrush/types';
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,

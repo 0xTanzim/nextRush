@@ -12,7 +12,7 @@
 | **Depended on by** | `@nextrush/errors`, `core`, `router`, `runtime`, `di`, `class`, every adapter and middleware, and the `nextrush` meta package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 23 files · 2,206 LOC · largest `ax.ts` 647 LOC (type declarations); `context.ts` 313 LOC |
-| **On the request hot path?** | **No** — compile-time contracts; runtime artifacts are 26 guarded values (constants, symbols, two functions) |
+| **On the request hot path?** | **No** — compile-time contracts; runtime artifacts are pure data tokens (constants/symbols only). Callable helpers live in `@nextrush/shared`. |
 | **Runtime coupling** | None — no `node:*`, no runtime globals; stream types are structural |
 | **State model** | Stateless — type declarations plus immutable constant/symbol values |
 
@@ -29,7 +29,7 @@
 
 **This package does NOT own:**
 
-- ✗ Any **behavior** — it declares shapes; the implementations live in `core`, `router`, `di`, `class`, `stream`, adapters
+- ✗ Any **behavior** — it declares shapes; callable helpers live in `@nextrush/shared`, and implementations live in `core`, `router`, `di`, `class`, `stream`, adapters
 - ✗ The **`Context` implementation** — concrete context classes live in the adapters (`@nextrush/adapter-*`)
 - ✗ The **DI container implementation** — `@nextrush/di` implements the `Container` contract
 - ✗ **HTTP error classes** — `@nextrush/errors` owns the `HttpError` hierarchy (and depends on this package)

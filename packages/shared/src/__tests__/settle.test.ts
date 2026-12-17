@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { settleHandlerReturn } from '../settle';
-import type { Context } from '../context';
+import { settleHandlerReturn } from '../settle.js';
+import type { Context } from '@nextrush/types';
 
 class FakeCtx {
   responded = false;

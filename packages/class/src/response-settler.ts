@@ -1,4 +1,6 @@
-import { isThenable, settleHandlerReturn, type Context } from '@nextrush/types';
+import { type Context } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
+import { settleHandlerReturn } from '@nextrush/shared/settle';
 import type { RedirectMetadata, RouteContext } from './types.js';
 
 const HAS_WEB_RESPONSE = typeof Response !== 'undefined';

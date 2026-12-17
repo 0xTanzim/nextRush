@@ -1,4 +1,6 @@
-import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';

@@ -1,6 +1,6 @@
 import type { ValidationIssue } from '@nextrush/errors';
 import type { StandardSchemaIssue } from '@nextrush/types';
-import { formatStandardIssuePath, formatStandardIssues } from '@nextrush/types/utils';
+import { formatStandardIssuePath, formatStandardIssues } from '@nextrush/shared/schema';
 
 export function joinPath(
   prefix: string,

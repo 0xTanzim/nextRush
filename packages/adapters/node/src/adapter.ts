@@ -1,5 +1,5 @@
 import type { Application, Logger } from '@nextrush/core';
-import { monotonicNowMs } from '@nextrush/types/utils';
+import { monotonicNowMs } from '@nextrush/shared/time';
 import {
   createBootGate,
   createLoadShedder,
@@ -14,16 +14,8 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  AX_CAPTURE,
-  DISPATCH_SETTLED_SYNC,
-  INGRESS_TIME_KEY,
-  RESOLVED_PROMISE,
-  type AdapterContextFactory,
-  type DispatchMarkerCarrier,
-  type HandlerOptions,
-  type ServerAdapter,
-} from '@nextrush/types';
+import { AX_CAPTURE, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type AdapterContextFactory, type DispatchMarkerCarrier, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   type IncomingMessage,
   type Server,

@@ -1,5 +1,6 @@
 import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
-import { hdrBit, type ProxyTrust, type ResponseOptions } from '@nextrush/types';
+import { type ProxyTrust, type ResponseOptions } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
 
 interface DenoConnInfo {
   remoteAddr?: { hostname: string };

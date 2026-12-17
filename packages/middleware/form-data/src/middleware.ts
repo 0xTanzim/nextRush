@@ -1,5 +1,5 @@
 import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
-import { isNodeReadable } from '@nextrush/types/utils';
+import { isNodeReadable } from '@nextrush/shared/text';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';

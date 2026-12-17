@@ -1,4 +1,4 @@
-import { hasDotSegment } from '@nextrush/types/utils';
+import { hasDotSegment } from '@nextrush/shared/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {

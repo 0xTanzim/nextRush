@@ -1,5 +1,5 @@
-import type { Context } from './context';
-import type { NodeStreamLike } from './http';
+import type { Context } from '@nextrush/types';
+import type { NodeStreamLike } from '@nextrush/types';
 
 type BinaryOrStream = Uint8Array | ArrayBuffer | ReadableStream | NodeStreamLike;
 
@@ -87,3 +87,5 @@ function isNodeReadable(value: unknown): value is NodeStreamLike {
     typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function'
   );
 }
+
+export const RESOLVED_PROMISE: Promise<void> = Promise.resolve();

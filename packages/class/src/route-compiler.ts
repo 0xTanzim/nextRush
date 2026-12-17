@@ -4,8 +4,9 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
-import { isThenable, StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
-import { tagStage } from '@nextrush/types/executor';
+import { StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
+import { tagStage } from '@nextrush/shared/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';

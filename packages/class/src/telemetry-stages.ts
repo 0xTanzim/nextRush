@@ -1,12 +1,6 @@
-import {
-  CLASS_OBSERVED_KEY,
-  isThenable,
-  TELEMETRY_CARRIER_KEY,
-  type PipelineStage,
-  type StageStartOptions,
-  type TelemetryObserver,
-} from '@nextrush/types';
-import { monotonicNowMs as nowMs } from '@nextrush/types/utils';
+import { CLASS_OBSERVED_KEY, TELEMETRY_CARRIER_KEY, type PipelineStage, type StageStartOptions, type TelemetryObserver } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
+import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 import {
   LazyGuardContext,
 } from './guard-context.js';

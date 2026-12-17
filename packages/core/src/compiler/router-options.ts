@@ -5,7 +5,7 @@ import {
   type CompiledRouteIR,
   type Router,
 } from '@nextrush/types';
-import { hasDotSegment as hasUnsafeDotSeg } from '@nextrush/types/utils';
+import { hasDotSegment as hasUnsafeDotSeg } from '@nextrush/shared/text';
 
 export interface RouterMatchingOptions {
   readonly prefix?: string;

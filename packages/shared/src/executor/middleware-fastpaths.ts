@@ -1,12 +1,12 @@
 import {
   DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE as RESOLVED,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
   type Next,
-} from '../index';
-import { toError } from '../error-coercion';
+} from '@nextrush/types';
+import { RESOLVED_PROMISE as RESOLVED } from '../settle.js';
+import { toError } from '../error.js';
 import type { ComposedMiddleware } from './middleware';
 
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';

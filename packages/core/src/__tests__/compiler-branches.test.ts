@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { isInlineRouteContract } from '../compiler/inline-contract';
-import { compileStageExecutor, tagStage } from '@nextrush/types/executor';
+import { compileStageExecutor, tagStage } from '@nextrush/shared/executor';
 
 function schemaOf<T>(
   check: (value: unknown) => value is T,

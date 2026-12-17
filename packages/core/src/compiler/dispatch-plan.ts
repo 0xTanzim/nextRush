@@ -1,20 +1,6 @@
-import {
-  DISPATCH_SETTLED_SYNC,
-  DYNAMIC_OVERFLOW_ROUTE_ID,
-  isBodylessMethod,
-  RESOLVED_PROMISE,
-  StageKind,
-  UNMATCHED_ROUTE_ID,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type CompiledRouteMatch,
-  type CompiledSlot,
-  type Context,
-  type DispatchMarkerCarrier,
-  type HttpMethod,
-  type Middleware,
-  type StageIR,
-} from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, StageKind, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type CompiledRouteMatch, type CompiledSlot, type Context, type DispatchMarkerCarrier, type HttpMethod, type Middleware, type StageIR } from '@nextrush/types';
+import { isBodylessMethod } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from './mount-ownership';
 import {
   appendStagesWithAfter,
@@ -23,7 +9,7 @@ import {
   composePipeline,
   rejectSyncError,
   resetRouteMiss404,
-} from '@nextrush/types/executor';
+} from '@nextrush/shared/executor';
 import { hasUnsafeDotSeg } from './router-options';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(

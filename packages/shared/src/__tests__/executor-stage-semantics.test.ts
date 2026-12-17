@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
-  RESOLVED_PROMISE,
   SKIP_ON_BODYLESS,
   STAGE_KIND,
   StageKind,
@@ -10,7 +9,8 @@ import {
   type DispatchMarkerCarrier,
   type Middleware,
   type StageIR,
-} from '../index';
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '../settle.js';
 import {
   MULTIPLE_NEXT_MESSAGE,
   appendStagesWithAfter,
@@ -28,7 +28,7 @@ import {
   tagStage,
   toStageIR,
   wrapMountedExecutor,
-} from '../executor';
+} from '../executor.js';
 
 function createCtx(method = 'GET', path = '/test'): Context {
   const headers = new Map<string, string>();

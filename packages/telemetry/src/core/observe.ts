@@ -5,7 +5,7 @@ import type {
   RouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
-import { isThenable } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
 import {
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_HANDLE_KEY,

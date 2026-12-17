@@ -1,13 +1,5 @@
-import {
-  CAUGHT_ERROR_KEY,
-  MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  SECURITY_AUDIT,
-  type Context,
-  type Middleware,
-  type Next,
-  type SecurityAuditVerdict,
-} from '@nextrush/types';
+import { CAUGHT_ERROR_KEY, MIDDLEWARE_META, SECURITY_AUDIT, type Context, type Middleware, type Next, type SecurityAuditVerdict } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { HttpError, NextRushError } from './base';
 import { getErrorStatus, toError } from './coerce';
 import { toErrorEnvelope } from './envelope';

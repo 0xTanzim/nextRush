@@ -8,7 +8,7 @@ import {
   type NextRushDiagnosticError,
   type NextRushErrorEnvelope,
 } from '@nextrush/types';
-import { hasControlChar as hasControlChars } from '@nextrush/types/utils';
+import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
 import { createRouterTypeError } from './errors';
 
 export interface AcceptQueryOptions {

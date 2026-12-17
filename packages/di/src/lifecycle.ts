@@ -1,5 +1,5 @@
 import { describeThrown, DIError } from './errors.js';
-import { isThenable } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
 import type { Constructor, OnInit, OnRequestEnd, OnShutdown, ShutdownOptions } from './types.js';
 
 const SYM_DISPOSE: typeof Symbol.dispose | undefined =

@@ -6,7 +6,8 @@ function toStreamWriteError(err: unknown): Error {
   return new Error('Stream write failed', { cause: err });
 }
 import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs, utf8ByteLength } from '@nextrush/types/utils';
+import { monotonicNowMs } from '@nextrush/shared/time';
+import { utf8ByteLength } from '@nextrush/shared/text';
 import { StreamAbortedError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();

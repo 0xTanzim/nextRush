@@ -1,14 +1,7 @@
-import {
-  CAUGHT_ERROR_KEY,
-  RESOLVED_PROMISE,
-  TELEMETRY_CARRIER_KEY,
-  type Context,
-  type GlobalStackStages,
-  type Middleware,
-  type RouteHandler,
-} from '@nextrush/types';
+import { CAUGHT_ERROR_KEY, TELEMETRY_CARRIER_KEY, type Context, type GlobalStackStages, type Middleware, type RouteHandler } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { ROUTE_PREFIX_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs } from '@nextrush/types/utils';
+import { monotonicNowMs } from '@nextrush/shared/time';
 
 import { CardinalityGuard } from './cardinality-guard';
 import { applyTelemetryIRPass } from './ir-pass';

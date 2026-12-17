@@ -92,7 +92,7 @@ export function injectTraceHeaders(
   return headers;
 }
 
-import { isPrivateOrMetadataHost } from '@nextrush/types/utils';
+import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
   const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { describeThrown, toError } from '../error-coercion.js';
-import { hasCtlChar, isWildcardShadowing, normalizeExplainPath } from '../utils.js';
+import { describeThrown, toError } from '../error.js';
+import { hasCtlChar, isWildcardShadowing, normalizeExplainPath } from '../text.js';
 
 const SEED = 0x4e525348;
 

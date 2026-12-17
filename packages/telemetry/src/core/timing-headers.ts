@@ -1,10 +1,6 @@
-import {
-  hdrBit,
-  RESOLVED_PROMISE,
-  SET_TRUSTED_HEADERS,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { SET_TRUSTED_HEADERS, type Context, type Middleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { TelemetryError } from './errors';
 import { describeThrown } from './span-record';
 

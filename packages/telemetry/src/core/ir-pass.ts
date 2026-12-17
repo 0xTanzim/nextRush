@@ -1,21 +1,5 @@
-import {
-  CLASS_OBSERVED_KEY,
-  MIDDLEWARE_META,
-  MIDDLEWARE_NAME_KEY,
-  RESOLVED_PROMISE,
-  RouteCaps,
-  StageKind,
-  TELEMETRY_CARRIER_KEY,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-  type StageIR,
-  type GlobalStackStages,
-  type TelemetryEnvelopeHooks,
-  type TelemetryIRPassResult,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export type { TelemetryIRPassResult };
 

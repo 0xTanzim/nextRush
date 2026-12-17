@@ -39,7 +39,8 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "peerDependencies": {
     "@nextrush/cls": "workspace:*"

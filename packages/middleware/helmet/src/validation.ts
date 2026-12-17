@@ -1,4 +1,4 @@
-import { hasControlChar } from '@nextrush/types/utils';
+import { hasControlChar } from '@nextrush/shared/text';
 import {
   BOOLEAN_CSP_DIRECTIVES,
   CSP_FORBIDDEN_CHARS,

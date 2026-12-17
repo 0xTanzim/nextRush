@@ -14,7 +14,7 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { classifyStageKind } from '@nextrush/types/executor';
+import { classifyStageKind } from '@nextrush/shared/executor';
 
 function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
   return {

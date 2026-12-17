@@ -72,7 +72,7 @@ function resolveSignalUrl(options: OtlpHttpTransportOptions, signal: TelemetrySi
   return `${base}/v1/${signal}`;
 }
 
-import { isPrivateOrMetadataHost } from '@nextrush/types/utils';
+import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
 
 function isBlockedHost(hostname: string, allowPrivateTargets: boolean): boolean {
   if (allowPrivateTargets) {

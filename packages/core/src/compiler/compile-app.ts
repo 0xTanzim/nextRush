@@ -1,20 +1,6 @@
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  RESOLVED_PROMISE,
-  ROUTE_PATH_RESTORE_KEY,
-  RouteCaps,
-  StageKind,
-  methodToId,
-  type CompiledApp,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type Context,
-  type GlobalStackStages,
-  type IrPass,
-  type Router,
-  type StageIR,
-  type TelemetryEnvelopeHooks,
-} from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind, type CompiledApp, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type Router, type StageIR, type TelemetryEnvelopeHooks } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { methodToId } from '@nextrush/shared/http';
 import { CLASS_OBSERVE_PASS_KEY } from '@nextrush/types/symbols';
 import { PASS_REGISTRY, runIrPasses } from './pass-manager';
 import { verifyIR } from './verify-ir';
@@ -30,7 +16,7 @@ import {
   compileStageExecutor,
   rejectSyncError,
   resetRouteMiss404,
-} from '@nextrush/types/executor';
+} from '@nextrush/shared/executor';
 import {
   buildSegmentStackModel,
   resolveRoutePreStages,

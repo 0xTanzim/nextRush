@@ -1,7 +1,7 @@
 import { ValidationError } from '@nextrush/errors';
 import { mapIssues } from './issues.js';
 import type { InferOutput, StandardSchemaV1 } from '@nextrush/types';
-import { runStandardSchemaSyncOrAsync } from '@nextrush/types/utils';
+import { runStandardSchemaSyncOrAsync } from '@nextrush/shared/schema';
 
 export function runSchemaSyncOrAsync<S extends StandardSchemaV1>(
   schema: S,

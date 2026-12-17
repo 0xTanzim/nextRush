@@ -1,7 +1,7 @@
 {
   "name": "@nextrush/security",
   "version": "1.0.2",
-  "description": "Composite secure-by-default preset for NextRush — helmet + strict cookies + CSRF + rate limit in one call",
+  "description": "Composite secure-by-default preset for NextRush \u2014 helmet + strict cookies + CSRF + rate limit in one call",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -33,7 +33,8 @@
     "@nextrush/csrf": "workspace:^",
     "@nextrush/helmet": "workspace:^",
     "@nextrush/rate-limit": "workspace:^",
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
     "@nextrush/adapter-node": "workspace:^",

@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, hdrBit, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
 
 import {
   CORRELATION_HEADER,

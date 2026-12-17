@@ -1,12 +1,5 @@
-import {
-  MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  ROUTE_METADATA,
-  type Context,
-  type Middleware,
-  type Next,
-  type RouteMetaMarker,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, ROUTE_METADATA, type Context, type Middleware, type Next, type RouteMetaMarker } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { renderDocsHtml } from './docs-ui.js';
 import {
   createRouteCompilerFromSource,

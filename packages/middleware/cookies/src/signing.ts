@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import { createHmacKeyCache } from '@nextrush/types/utils';
+import { createHmacKeyCache } from '@nextrush/shared/encoding';
 import { SIGNATURE_SEPARATOR } from './constants.js';
 import { toBase64Url, verifyHmac } from './signing-codec.js';
 import { buildSignedMessage, splitNewFormat } from './signing-message.js';

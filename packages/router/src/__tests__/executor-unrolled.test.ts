@@ -1,11 +1,5 @@
-import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
-  type Context,
-  type DispatchMarkerCarrier,
-  type Middleware,
-  type RouteHandler,
-} from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier, type Middleware, type RouteHandler } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';

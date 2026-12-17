@@ -1,16 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  type CompiledApp,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { StageKind, type CompiledApp, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';

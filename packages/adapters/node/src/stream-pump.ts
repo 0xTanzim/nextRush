@@ -1,5 +1,5 @@
 import { toError } from '@nextrush/errors';
-import { RESOLVED_PROMISE } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import type { ServerResponse } from 'node:http';
 
 function createStreamAbortedError(): Error {

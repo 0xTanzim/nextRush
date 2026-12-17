@@ -28,7 +28,8 @@
     "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

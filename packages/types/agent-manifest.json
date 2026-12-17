@@ -6,9 +6,7 @@
   "source": "packages/types",
   "entrypoints": [
     ".",
-    "./executor",
-    "./symbols",
-    "./utils"
+    "./symbols"
   ],
   "dependencies": {},
   "peerDependencies": {},

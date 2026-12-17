@@ -1,4 +1,5 @@
-import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
+import { type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
   ALLOWED_URLENCODED_KEYS,

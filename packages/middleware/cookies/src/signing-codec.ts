@@ -1,4 +1,4 @@
-import { fromBase64Url, toBase64Url } from '@nextrush/types/utils';
+import { fromBase64Url, toBase64Url } from '@nextrush/shared/encoding';
 import { HASH_ALGORITHM, HMAC_ALGORITHM } from './constants.js';
 
 const UTF8_ENCODER = new TextEncoder();

@@ -17,7 +17,7 @@ import {
   expandInlineContractEntries,
   isInlineRouteContract,
 } from '../compiler/inline-contract';
-import { compileStageExecutor } from '@nextrush/types/executor';
+import { compileStageExecutor } from '@nextrush/shared/executor';
 
 function routeIR(
   id: number,

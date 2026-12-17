@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { compose } from '@nextrush/types/executor';
-import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/types/executor';
-import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
-  type Context,
-  type DispatchMarkerCarrier,
-  type Middleware,
-} from '@nextrush/types';
+import { compose } from '@nextrush/shared/executor';
+import { MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
+import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { createMockContext } from './_shared/create-mock-context';
 
 function nextAwareContext(overrides: Partial<Context> = {}): Context {

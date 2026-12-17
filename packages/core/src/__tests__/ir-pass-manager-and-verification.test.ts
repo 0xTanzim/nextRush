@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  RESOLVED_PROMISE,
-  RouteCaps,
-  StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type IrPass,
-} from '@nextrush/types';
+import { RouteCaps, StageKind, type CompiledAppIR, type CompiledRouteIR, type IrPass } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';

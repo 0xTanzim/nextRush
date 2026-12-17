@@ -33,14 +33,8 @@ export {
 
 import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import {
-  MIDDLEWARE_META,
-  RESOLVED_PROMISE,
-  TELEMETRY_CARRIER_KEY,
-  UNTRACEABLE_TRACE_ID,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 
 const REDACTED = '[REDACTED]';

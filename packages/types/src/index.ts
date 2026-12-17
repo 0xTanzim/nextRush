@@ -2,8 +2,6 @@ export {
   ContentType,
   HTTP_METHODS,
   HttpStatus,
-  isBodylessMethod,
-  methodToId,
   type CommonHttpMethod,
   type ContentTypeValue,
   type HttpMethod,
@@ -84,8 +82,6 @@ export {
   type Token,
   type ValueProvider,
 } from './container';
-
-export { settleHandlerReturn } from './settle';
 
 export {
   RouteCaps,
@@ -181,17 +177,12 @@ export {
 
 export {
   DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
   SKIP_ON_BODYLESS,
   TRY_SKIP_UNCOMPRESSED,
   type DispatchMarkerCarrier,
 } from './dispatch-marker';
 
-export { describeThrown, toError } from './error-coercion';
-
-export { isThenable } from './thenable';
-
-export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
+export { SET_TRUSTED_HEADERS } from './trusted-headers';
 
 export {
   CAUGHT_ERROR_KEY,

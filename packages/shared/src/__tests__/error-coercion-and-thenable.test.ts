@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   CAUGHT_ERROR_KEY,
-  isThenable,
   TELEMETRY_CARRIER_KEY,
   TIMED_OUT_KEY,
-  toError,
   TRY_SKIP_UNCOMPRESSED,
-} from '../index';
+} from '@nextrush/types';
+import { isThenable } from '../thenable.js';
+import { toError } from '../error.js';
 
 describe('thenable detection accepts promises and thenables without throwing on hostile access', () => {
   it('detects native promises, plain thenables, and functions carrying a then method', () => {

@@ -36,7 +36,8 @@
   },
   "dependencies": {
     "@nextrush/telemetry": "workspace:^",
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0"
@@ -79,5 +80,7 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "sideEffects": ["./dist/index.js"]
+  "sideEffects": [
+    "./dist/index.js"
+  ]
 }

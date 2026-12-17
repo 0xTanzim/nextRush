@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
   ALLOWED_BODY_PARSER_KEYS,

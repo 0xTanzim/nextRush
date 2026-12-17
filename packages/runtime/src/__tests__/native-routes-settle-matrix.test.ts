@@ -1,10 +1,5 @@
-import {
-  RESOLVED_PROMISE,
-  StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type Context,
-} from '@nextrush/types';
+import { StageKind, type CompiledApp, type CompiledRouteIR, type Context } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it, vi } from 'vitest';
 import { buildNativeRouteTable } from '../native-routes';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';

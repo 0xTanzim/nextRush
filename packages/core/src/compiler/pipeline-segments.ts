@@ -6,7 +6,7 @@ import type {
   Router,
   StageIR,
 } from '@nextrush/types';
-import { toStageIR } from '@nextrush/types/executor';
+import { toStageIR } from '@nextrush/shared/executor';
 import { guardOwnsRoute, type GlobalStackModel, type MountSegmentPlan } from './dispatch-plan';
 import { assignMountOwnership, type MountGuardSpec } from './mount-ownership';
 

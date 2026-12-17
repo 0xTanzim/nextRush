@@ -1,20 +1,5 @@
-import {
-  INGRESS_TIME_KEY,
-  RAW_ABORTED_KEY,
-  RAW_CLOSE_TARGET_KEY,
-  RAW_SIGNAL_KEY,
-  RESOLVED_PROMISE,
-  RouteCaps,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, RouteCaps, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
 import { inspectCompiledIR } from '../ax/compiled-ir';

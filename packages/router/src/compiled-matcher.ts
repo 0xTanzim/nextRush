@@ -13,7 +13,7 @@ import {
   type ParamDescriptorIR,
   type StageIR,
 } from '@nextrush/types';
-import { toStageIR } from '@nextrush/types/executor';
+import { toStageIR } from '@nextrush/shared/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
   canonicalizePath,

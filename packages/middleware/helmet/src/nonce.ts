@@ -1,4 +1,4 @@
-import { toBase64 } from '@nextrush/types/utils';
+import { toBase64 } from '@nextrush/shared/encoding';
 import { HelmetError } from './errors.js';
 import { isValidNonce } from './validation.js';
 

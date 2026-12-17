@@ -1,7 +1,7 @@
 import {
   ValidationError as CoreValidationError,
 } from '@nextrush/errors';
-import { formatStandardIssues } from '@nextrush/types/utils';
+import { formatStandardIssues } from '@nextrush/shared/schema';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,

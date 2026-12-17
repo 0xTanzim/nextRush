@@ -1,11 +1,5 @@
-import {
-  MIDDLEWARE_META,
-  OUTGOING_RESPONSE,
-  RESOLVED_PROMISE,
-  TRY_SKIP_UNCOMPRESSED,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
+import { MIDDLEWARE_META, OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   compress,
   compressBufferSyncIfFast,

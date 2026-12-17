@@ -1,4 +1,5 @@
-import { isThenable, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
 import { getTraceContext } from './endpoints';
 import { scrubSecretString, type Redactor } from './redactor';
 import {

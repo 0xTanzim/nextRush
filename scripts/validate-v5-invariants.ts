@@ -27,6 +27,7 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
 
 const PORTABLE_DIRS: readonly string[] = [
   'packages/types/src',
+  'packages/shared/src',
   'packages/errors/src',
   'packages/di/src',
   'packages/class/src',

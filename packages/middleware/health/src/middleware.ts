@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
   DEFAULT_CHECK_TIMEOUT_MS,

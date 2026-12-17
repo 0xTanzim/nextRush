@@ -108,7 +108,7 @@ export const requestId: Middleware = async (ctx: Context, next) => {
 
 `Middleware` is imported with `import type` (it's erased at build); `HttpStatus` is a real value, so it's a plain `import`. That split — types versus the handful of runtime constants — is the whole shape of this package.
 
-The subpath `@nextrush/types/executor` carries the shared middleware and stage executor (`compose`, `composePipeline`, `compileStageExecutor`, `toStageIR`, `tagStage`, `classifyStageKind`, `resetRouteMiss404`, and the fastpath runners) for packages that execute pipelines without depending on `@nextrush/core`. Importing the root entry never pulls executor code, so leaf consumers stay small.
+Runtime helpers (executor, settle, encoding, net, text, schema, error coercion) live in `@nextrush/shared` domain subpaths. This package stays types + pure data tokens only.
 
 ## Capabilities
 

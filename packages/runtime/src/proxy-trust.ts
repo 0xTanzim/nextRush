@@ -1,4 +1,4 @@
-import { parseIpv4Int, parseIpv6Groups } from '@nextrush/types/utils';
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
 import { isValidClientIp } from './headers';
 
 const IPV4_MAPPED_PREFIX = /^::ffff:/i;

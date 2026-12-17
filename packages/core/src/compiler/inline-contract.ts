@@ -8,7 +8,7 @@ import {
   type RouteMetaMarker,
   type StandardSchemaV1,
 } from '@nextrush/types';
-import { tagStage } from '@nextrush/types/executor';
+import { tagStage } from '@nextrush/shared/executor';
 
 export function isInlineRouteContract(value: unknown): value is InlineRouteContract {
   if (typeof value !== 'object' || value === null) return false;

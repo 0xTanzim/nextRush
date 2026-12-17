@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { hasDotSegment, isIpInCidr, isValidIpv4, parseIpv4Int } from '../utils';
+import { hasDotSegment } from '../text.js';
+import { isIpInCidr, isValidIpv4, parseIpv4Int } from '../net.js';
 
 describe('Web-pure utils security invariants', () => {
   it('rejects dot segments preceded by encoded slashes (%2f / %2F) while allowing benign decoys', () => {

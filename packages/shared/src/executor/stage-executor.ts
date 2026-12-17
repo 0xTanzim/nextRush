@@ -1,19 +1,18 @@
 import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
-  RESOLVED_PROMISE,
   SKIP_ON_BODYLESS,
   STAGE_KIND,
   StageKind,
-  isThenable,
-  settleHandlerReturn,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
   type RouteHandler,
   type StageIR,
   type StageKindValue,
-} from '../index';
+} from '@nextrush/types';
+import { isThenable } from '../thenable.js';
+import { settleHandlerReturn, RESOLVED_PROMISE } from '../settle.js';
 import { composePipeline } from './middleware';
 import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
 

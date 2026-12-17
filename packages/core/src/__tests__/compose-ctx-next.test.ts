@@ -1,6 +1,6 @@
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '@nextrush/types/executor';
+import { compose } from '@nextrush/shared/executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 function nextAwareContext(overrides: Partial<Context> = {}): Context {

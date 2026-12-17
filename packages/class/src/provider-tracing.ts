@@ -4,13 +4,14 @@ import {
   type InstanceDecoratorMeta,
   type InstanceVisitor,
 } from '@nextrush/di';
-import { isThenable, type TelemetryObserver } from '@nextrush/types';
+import { type TelemetryObserver } from '@nextrush/types';
+import { isThenable } from '@nextrush/shared';
 import {
   OBSERVE_RUN_SYNC_SPAN_KEY,
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
 } from '@nextrush/types/symbols';
-import { monotonicNowMs as nowMs } from '@nextrush/types/utils';
+import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 import { getControllerMetadata } from './decorators.js';
 import {
   getProviderTelemetryMetadata,

@@ -1,4 +1,4 @@
-import { describeThrown, toError } from '@nextrush/types';
+import { describeThrown, toError } from '@nextrush/shared/error';
 
 export { describeThrown, toError };
 

@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { escapeHtml } from '@nextrush/types/utils';
+import { escapeHtml } from '@nextrush/shared/text';
 import type { OpenApiDocsUiPreset } from './types.js';
 
 const SWAGGER_CDN_BASE = 'https://unpkg.com/swagger-ui-dist@5.31.0';

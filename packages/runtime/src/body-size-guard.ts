@@ -29,4 +29,4 @@ export function exceedsUtf8Limit(text: string, limit: number): boolean {
   return scanUtf8Bytes(text, limit) > limit;
 }
 
-export { utf8ByteLength } from '@nextrush/types/utils';
+export { utf8ByteLength } from '@nextrush/shared/text';

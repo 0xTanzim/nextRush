@@ -1,4 +1,5 @@
-import { hdrBit, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
 import { LEGACY_HEADERS, STANDARD_HEADERS } from '../constants';
 import type { RateLimitInfo } from '../types';
 

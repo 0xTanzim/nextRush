@@ -31,7 +31,8 @@
     "@nextrush/errors": "workspace:^",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/stream": "workspace:^",
-    "@nextrush/types": "workspace:^"
+    "@nextrush/types": "workspace:^",
+    "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

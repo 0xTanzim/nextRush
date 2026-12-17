@@ -1,6 +1,8 @@
 import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { hdrBit, RESOLVED_PROMISE, SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
+import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
+import { hdrBit } from '@nextrush/shared/http';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   CORS_HEADERS,
   DEFAULT_ALLOWED_HEADERS,

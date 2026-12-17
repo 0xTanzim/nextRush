@@ -1,12 +1,6 @@
 import { gunzipSync } from 'node:zlib';
-import {
-  MIDDLEWARE_NAME_KEY,
-  RESOLVED_PROMISE,
-  STREAM_OBSERVER_KEY,
-  type Context,
-  type Middleware,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { MIDDLEWARE_NAME_KEY, STREAM_OBSERVER_KEY, type Context, type Middleware, type TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { applyTelemetryIRPass } from '../core/ir-pass';
