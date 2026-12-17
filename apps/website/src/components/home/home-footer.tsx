@@ -19,7 +19,7 @@ const footerColumns = [
       ['Framework overview', '/docs/getting-started/overview'],
       ['Guides', '/docs/guides'],
       ['API reference', '/docs/reference'],
-      ['Benchmarks', '/docs/performance'],
+      ['Benchmarks', '/docs/getting-started/benchmarking'],
       ['Blog', '/blog'],
     ],
   },

@@ -177,6 +177,7 @@ Depth order (each step must read as a distinct plane): **page → sidebar → ca
 | `--brand-doc-link` | `var(--brand-link)` | `#F08A3C` | in-content prose/table links — reading color, softer than action orange in dark |
 | `--brand-hover`  | `#8C3408`  | `#FFAB66`  | link/nav hover               |
 | `--brand-solid`  | `#C6450A`  | `#C6450A`  | primary button fill          |
+| `--brand-solid-hover` | `#A83A08` | `#A83A08` | primary button hover fill (6.41:1 with white) |
 | `--on-brand`     | `#FFFFFF`  | `#FFFFFF`  | text/icon on `--brand-solid` |
 | `--brand-focus`  | `#C2410C`  | `#FF9440`  | focus ring (≥3:1 on page)    |
 | `--brand-wash`   | `#FDF1E7`  | `color-mix(in srgb, var(--brand-500) 14%, transparent)` | selected/active nav background |

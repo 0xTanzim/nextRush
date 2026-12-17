@@ -3,45 +3,51 @@ import { RequestLifecycle } from '@/components/home/request-lifecycle';
 
 const features = [
   {
-    icon: Zap,
-    title: 'Segment-trie routing',
-    description: 'Route matching scales with URL segments rather than route count, while keeping application code explicit.',
-    colorVar: '--warning',
-    emphasis: true,
-  },
-  {
     icon: Shield,
     title: 'Typed request flow',
+    stage: 'Context',
     description: 'Context, routes, middleware, and errors share TypeScript contracts without loosening to `any`.',
     colorVar: '--brand-link',
     emphasis: true,
   },
   {
-    icon: Package,
-    title: 'Small core, optional modules',
-    description: 'Start with the functional core, then add middleware, streaming, or class-based composition when needed.',
-    colorVar: '--learning-middleware',
+    icon: Lock,
+    title: 'Security as composition',
+    stage: 'Middleware',
+    description: 'Add CORS, headers, CSRF protection, rate limits, and validation as intentional middleware choices.',
+    colorVar: '--danger',
     emphasis: true,
   },
   {
-    icon: Globe,
-    title: 'Web-standard adapters',
-    description: 'Write against Request, Response, streams, and AbortSignal; adapters carry runtime-specific details.',
-    colorVar: '--learning-context',
-    emphasis: false,
+    icon: Zap,
+    title: 'Segment-trie routing',
+    stage: 'Router',
+    description: 'Route matching scales with URL segments rather than route count, while keeping application code explicit.',
+    colorVar: '--warning',
+    emphasis: true,
   },
   {
     icon: Puzzle,
     title: 'Class runtime when it helps',
+    stage: 'Handler',
     description: 'Controllers, modules, request scopes, guards, and lifecycle hooks remain an opt-in path.',
     colorVar: '--status-success',
     emphasis: false,
   },
   {
-    icon: Lock,
-    title: 'Security as composition',
-    description: 'Add CORS, headers, CSRF protection, rate limits, and validation as intentional middleware choices.',
-    colorVar: '--danger',
+    icon: Globe,
+    title: 'Web-standard adapters',
+    stage: 'Response',
+    description: 'Write against Request, Response, streams, and AbortSignal; adapters carry runtime-specific details.',
+    colorVar: '--learning-context',
+    emphasis: false,
+  },
+  {
+    icon: Package,
+    title: 'Small core, optional modules',
+    stage: 'Application',
+    description: 'Start with the functional core, then add middleware, streaming, or class-based composition when needed.',
+    colorVar: '--learning-middleware',
     emphasis: false,
   },
 ] as const;
@@ -54,7 +60,7 @@ export function Features() {
 
         <div className="mx-auto mb-10 max-w-4xl home-card rounded-2xl px-4 py-6 sm:px-6">
           <p className="mb-4 text-center text-xs font-medium uppercase tracking-[0.1em] text-fd-muted-foreground/70">
-            Request lifecycle
+            How a request travels through NextRush
           </p>
           <RequestLifecycle />
         </div>
@@ -67,7 +73,8 @@ export function Features() {
             An explicit stack, not a magic box
           </h2>
           <p className="text-base font-medium text-fd-foreground/70 md:text-lg">
-            Keep the request path understandable and add capabilities only where they solve a real application need.
+            Each capability maps to one stage of the request path. Keep it understandable and add only where it solves a
+            real application need.
           </p>
         </div>
 
@@ -85,16 +92,21 @@ export function Features() {
                 }
                 style={{ '--feature-color': color } as React.CSSProperties}
               >
-                <div
-                  className={`mb-4 inline-flex items-center justify-center rounded-lg ${
-                    feature.emphasis ? 'size-11' : 'size-9'
-                  }`}
-                  style={{
-                    backgroundColor: `color-mix(in srgb, ${color} ${feature.emphasis ? 18 : 14}%, transparent)`,
-                    border: `1px solid color-mix(in srgb, ${color} ${feature.emphasis ? 26 : 20}%, transparent)`,
-                  }}
-                >
-                  <Icon className={feature.emphasis ? 'size-5' : 'size-4'} style={{ color }} aria-hidden="true" />
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <div
+                    className={`inline-flex items-center justify-center rounded-lg ${
+                      feature.emphasis ? 'size-11' : 'size-9'
+                    }`}
+                    style={{
+                      backgroundColor: `color-mix(in srgb, ${color} ${feature.emphasis ? 18 : 14}%, transparent)`,
+                      border: `1px solid color-mix(in srgb, ${color} ${feature.emphasis ? 26 : 20}%, transparent)`,
+                    }}
+                  >
+                    <Icon className={feature.emphasis ? 'size-5' : 'size-4'} style={{ color }} aria-hidden="true" />
+                  </div>
+                  <span className="rounded-md border border-fd-border bg-fd-card px-2 py-1 font-mono text-[0.65rem] font-medium uppercase tracking-wider text-fd-muted-foreground">
+                    {feature.stage}
+                  </span>
                 </div>
                 <h3
                   className={`mb-2 tracking-tight ${

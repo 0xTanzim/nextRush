@@ -47,14 +47,13 @@ export function AskAiTrigger({
       }}
     >
       <PopoverTrigger
-        title="Ask AI — real search over NextRush docs content, no fabricated answers"
         aria-label="Ask AI"
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-2 text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground cursor-pointer"
+        className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-page)] sm:px-2.5"
       >
         <Sparkles className="size-4 shrink-0" aria-hidden />
-        <span className="hidden text-xs font-medium min-[340px]:inline lg:hidden">Ask</span>
+        <span className="hidden text-xs font-medium min-[340px]:inline">Ask</span>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[22rem] p-3">
+      <PopoverContent align="end" aria-label="Ask AI search" className="w-[22rem] p-3">
         <p className="mb-3 text-xs text-fd-muted-foreground">
           Searches real NextRush docs content and returns the most relevant page excerpts.
         </p>
@@ -64,15 +63,21 @@ export function AskAiTrigger({
             ref={(el) => el?.focus()}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Ask a question about the docs"
             placeholder="How do I add authentication?"
             className="flex-1 rounded-md border border-fd-border bg-fd-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-fd-primary"
           />
           <button
             type="submit"
             disabled={loading || !query.trim()}
+            aria-label="Search docs"
             className="inline-flex items-center gap-1.5 rounded-md bg-fd-primary px-3 py-2 text-sm font-medium text-fd-primary-foreground disabled:opacity-50"
           >
-            {loading ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Search className="size-4" />}
+            {loading ? (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+            ) : (
+              <Search className="size-4" aria-hidden />
+            )}
           </button>
         </form>
 
@@ -90,7 +95,8 @@ export function AskAiTrigger({
                   href={`${basePath}${result.url}`}
                   className={cn(
                     'block rounded-lg border border-fd-border p-3 text-sm transition-colors',
-                    'hover:border-fd-primary hover:bg-fd-accent'
+                    'hover:border-fd-primary hover:bg-fd-accent',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-page)]'
                   )}
                 >
                   <div className="font-medium text-fd-foreground">{result.title}</div>

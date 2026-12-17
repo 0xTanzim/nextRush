@@ -50,6 +50,7 @@ const LIGHT_SEMANTIC: Record<string, string> = {
   '--brand-link': '#9A3412',
   '--brand-hover': '#8C3408',
   '--brand-solid': '#C6450A',
+  '--brand-solid-hover': '#A83A08',
   '--brand-focus': '#C2410C',
 };
 
@@ -70,6 +71,7 @@ const DARK_SEMANTIC: Record<string, string> = {
   '--brand-link': '#FF9440',
   '--brand-hover': '#FFAB66',
   '--brand-solid': '#C6450A',
+  '--brand-solid-hover': '#A83A08',
   '--brand-focus': '#FF9440',
 };
 

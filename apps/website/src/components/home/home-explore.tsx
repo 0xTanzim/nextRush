@@ -1,30 +1,33 @@
 import { ArrowRight, BookOpen, Layers, Rocket } from 'lucide-react';
 import Link from 'next/link';
-import { DOCS_GETTING_STARTED, DOCS_GETTING_STARTED_OVERVIEW } from '@/lib/docs-links';
+import { DOCS_GETTING_STARTED } from '@/lib/docs-links';
 
 const nextSteps = [
   {
     icon: Rocket,
-    title: 'Start with the mental model',
+    title: 'Understand the mental model',
     description: 'See how applications, routers, middleware, and adapters fit together before writing code.',
+    points: ['What NextRush is', 'The one request path', 'Install only what you need'],
     href: DOCS_GETTING_STARTED,
-    action: 'Read introduction',
+    action: 'Read the introduction',
     color: '--brand-link',
   },
   {
     icon: Layers,
     title: 'Explore the architecture',
-    description: 'Trace the request lifecycle, package boundaries, runtime support, and performance methodology.',
-    href: DOCS_GETTING_STARTED_OVERVIEW,
-    action: 'View framework map',
+    description: 'Trace how the framework works internally, from design principles to package boundaries.',
+    points: ['Design principles', 'Router and DI internals', 'Package hierarchy'],
+    href: '/docs/architecture',
+    action: 'Open the architecture',
     color: '--learning-context',
   },
   {
     icon: BookOpen,
-    title: 'Build from the docs',
-    description: 'Move from concepts to guides, recipes, and API reference when you know what you need.',
-    href: '/docs',
-    action: 'Browse documentation',
+    title: 'Start building an application',
+    description: 'Follow a complete Task API from an empty folder to a running server, step by step.',
+    points: ['Build a Task API', 'Routing, middleware, and context', 'Error handling along the way'],
+    href: '/docs/getting-started/quick-start',
+    action: 'Build your first API',
     color: '--learning-middleware',
   },
 ] as const;
@@ -32,6 +35,7 @@ const nextSteps = [
 const packageGroups = [
   {
     title: 'Core',
+    note: 'Required for every application. Start with nextrush.',
     packages: [
       ['nextrush', 'Functional HTTP core'],
       ['@nextrush/core', 'Application and Context'],
@@ -39,6 +43,7 @@ const packageGroups = [
   },
   {
     title: 'Class-based',
+    note: 'Opt in when controllers and decorators fit your domain.',
     packages: [
       ['@nextrush/class', 'Controllers, modules, and lifecycle'],
       ['@nextrush/di', 'Dependency injection'],
@@ -46,6 +51,7 @@ const packageGroups = [
   },
   {
     title: 'Capabilities',
+    note: 'Add only when the application needs them.',
     packages: [
       ['@nextrush/events', 'Typed application events'],
       ['@nextrush/stream', 'SSE and NDJSON responses'],
@@ -53,6 +59,7 @@ const packageGroups = [
   },
   {
     title: 'Tooling',
+    note: 'Used at scaffold, development, and build time.',
     packages: [
       ['create-nextrush', 'Project scaffolding'],
       ['@nextrush/dev', 'Development server and builds'],
@@ -83,8 +90,8 @@ export function HomeExplore() {
                   href={step.href}
                   className={
                     isPrimary
-                      ? 'home-card group relative rounded-2xl p-6 ring-1 ring-[var(--brand-link)]/30 shadow-home-selected md:scale-[1.02]'
-                      : 'home-card group rounded-2xl p-6'
+                      ? 'home-card group relative flex flex-col rounded-2xl p-6 ring-1 ring-[var(--brand-link)]/30 shadow-home-selected md:scale-[1.02]'
+                      : 'home-card group flex flex-col rounded-2xl p-6'
                   }
                 >
                   {isPrimary && (
@@ -102,8 +109,23 @@ export function HomeExplore() {
                     <Icon className="size-5" style={{ color: `var(${step.color})` }} aria-hidden="true" />
                   </span>
                   <h3 className="mb-2 text-xl font-semibold">{step.title}</h3>
-                  <p className="mb-5 text-fd-muted-foreground">{step.description}</p>
-                  <span className="inline-flex items-center gap-1 font-medium" style={{ color: `var(${step.color})` }}>
+                  <p className="mb-4 text-fd-muted-foreground">{step.description}</p>
+                  <ul className="mb-6 space-y-1.5">
+                    {step.points.map((point) => (
+                      <li key={point} className="flex items-start gap-2 text-sm text-fd-muted-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="mt-[0.45rem] size-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: `var(${step.color})` }}
+                        />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                  <span
+                    className="mt-auto inline-flex items-center gap-1 font-medium"
+                    style={{ color: `var(${step.color})` }}
+                  >
                     {step.action}
                     <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
                   </span>
@@ -157,7 +179,7 @@ export function HomeExplore() {
               {packageGroups.map((group, index) => (
                 <section
                   key={group.title}
-                  className={`home-card rounded-xl p-5 ${index === 0 ? 'ring-1 ring-[var(--brand-link)]/12' : ''}`}
+                  className={`home-card flex flex-col rounded-xl p-5 ${index === 0 ? 'ring-1 ring-[var(--brand-link)]/12' : ''}`}
                 >
                   <h3 className="mb-1 text-base font-semibold tracking-tight">{group.title}</h3>
                   <p className="mb-4 text-[11px] font-medium uppercase tracking-wider text-fd-muted-foreground/60">
@@ -172,7 +194,7 @@ export function HomeExplore() {
                           rel="noopener noreferrer"
                           className="group block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
                         >
-                          <span className="block font-mono text-sm font-semibold text-[#057088] dark:text-[var(--learning-context)] group-hover:underline">
+                          <span className="block font-mono text-sm font-semibold text-[var(--code-property)] group-hover:underline">
                             {name}
                           </span>
                           <span className="mt-1 block text-sm leading-relaxed text-fd-muted-foreground">
@@ -182,17 +204,44 @@ export function HomeExplore() {
                       </li>
                     ))}
                   </ul>
+                  <div className="mt-4 border-t border-fd-border pt-4">
+                    {index === 0 ? (
+                      <>
+                        <code className="block overflow-x-auto font-mono text-xs text-[var(--code-property)]">
+                          <span className="text-fd-muted-foreground">$ </span>pnpm add nextrush
+                        </code>
+                        <p className="mt-1.5 text-xs leading-relaxed text-fd-muted-foreground">
+                          Re-exports core, router, errors, types, and the Node adapter.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs leading-relaxed text-fd-muted-foreground">{group.note}</p>
+                    )}
+                  </div>
                 </section>
               ))}
             </div>
-            <div className="border-t border-[color-mix(in_srgb,var(--brand-link)_6%,var(--border-subtle))] px-5 py-4 text-center sm:px-6 lg:px-8 lg:text-left">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[color-mix(in_srgb,var(--brand-link)_6%,var(--border-subtle))] px-5 py-4 text-sm sm:px-6 lg:px-8">
+              <Link
+                href="/packages"
+                className="inline-flex items-center gap-1.5 font-medium text-fd-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+              >
+                Browse all packages
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/docs/architecture/package-hierarchy"
+                className="text-fd-muted-foreground underline-offset-4 transition-colors hover:text-fd-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+              >
+                Package hierarchy
+              </Link>
               <a
                 href="https://www.npmjs.com/~0xtanzim"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
+                className="inline-flex items-center gap-1.5 text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
               >
-                View all packages on npm
+                View on npm
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
             </div>

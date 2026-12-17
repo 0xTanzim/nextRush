@@ -29,7 +29,24 @@ function loadIndex(basePath: string): Promise<AskAiIndexEntry[]> {
   return indexPromise;
 }
 
-function buildExcerpt(content: string, query: string, radius = 220): string {
+function cleanMarkdown(content: string): string {
+  return content
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\|/g, ' ')
+    .replace(/-{3,}/g, ' ')
+    .replace(/[*_~>]/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildExcerpt(rawContent: string, query: string, radius = 220): string {
+  const content = cleanMarkdown(rawContent);
   const terms = query
     .toLowerCase()
     .split(/\s+/)
@@ -46,12 +63,22 @@ function buildExcerpt(content: string, query: string, radius = 220): string {
   }
 
   const center = matchIndex === -1 ? 0 : matchIndex;
-  const start = Math.max(0, center - radius / 2);
-  const end = Math.min(content.length, start + radius);
+  let start = Math.max(0, Math.floor(center - radius / 2));
+  let end = Math.min(content.length, start + radius);
+
+  if (start > 0) {
+    const nextSpace = content.indexOf(' ', start);
+    if (nextSpace !== -1 && nextSpace < center) start = nextSpace + 1;
+  }
+  if (end < content.length) {
+    const prevSpace = content.lastIndexOf(' ', end);
+    if (prevSpace > start) end = prevSpace;
+  }
+
   const prefix = start > 0 ? '…' : '';
   const suffix = end < content.length ? '…' : '';
 
-  return `${prefix}${content.slice(start, end).trim().replace(/\s+/g, ' ')}${suffix}`;
+  return `${prefix}${content.slice(start, end).trim()}${suffix}`;
 }
 
 const STOPWORDS = new Set([

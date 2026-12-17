@@ -5,8 +5,8 @@ test.describe('Homepage adoption and navigation', () => {
     await page.goto('/');
 
     await expect(page.locator('main')).toHaveCount(1);
-    await expect(page.getByRole('region', { name: 'Why NextRush' })).toBeVisible();
-    await expect(page.getByText('Zero runtime deps', { exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: /Build backend systems with explicit control/ })).toBeVisible();
+    await expect(page.getByText('Zero third-party runtime dependencies', { exact: true })).toBeVisible();
   });
 
   test('keeps the mobile home link named and comfortably tappable', async ({ page }) => {
@@ -20,6 +20,23 @@ test.describe('Homepage adoption and navigation', () => {
     const box = await homeLink.boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(24);
     expect(box?.height).toBeGreaterThanOrEqual(24);
+  });
+
+  test('skip link bypasses the header and the active nav item is announced', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#nd-home-layout')).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press('Tab');
+    const firstLabel = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    expect(firstLabel).toBe('Skip to content');
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#nd-home-layout')).toBeFocused();
+
+    await page.goto('/packages');
+    const nav = page.getByRole('navigation', { name: 'Site navigation' });
+    await expect(nav.getByRole('link', { name: 'Packages' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: 'Documentation' })).not.toHaveAttribute('aria-current', 'page');
   });
 
   test('announces the selected package manager', async ({ page }) => {

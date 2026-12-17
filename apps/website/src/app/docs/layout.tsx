@@ -58,6 +58,8 @@ export default function Layout({ children }: LayoutProps<'/docs'>) {
     <DocsLayout
       tree={source.getPageTree()}
       {...baseOptions()}
+      searchToggle={{ enabled: false }}
+      themeSwitch={{ enabled: false }}
       sidebar={{
         footer: <SidebarFooterLinks />,
         components: { Folder: CollapsePreservingFolder },

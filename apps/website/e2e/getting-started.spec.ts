@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.describe('Docs site smoke', () => {
   test('home and docs root load', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'NextRush' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Build backend systems with explicit control.' })).toBeVisible();
     await page.goto('/docs');
     await expect(page.getByRole('heading', { level: 1, name: 'NextRush Documentation' })).toBeVisible();
   });
@@ -40,7 +40,7 @@ test.describe('Getting started — layout and UX', () => {
     await page.goto('/docs/getting-started/installation');
 
     const cta = page.getByRole('link', { name: 'Use this →' });
-    const themeToggle = page.getByRole('button', { name: 'Toggle theme' }).first();
+    const themeToggle = page.getByRole('button', { name: /theme/i }).first();
 
     for (const theme of ['dark', 'light']) {
       const isDark = await page.locator('html').evaluate((html) => html.classList.contains('dark'));
