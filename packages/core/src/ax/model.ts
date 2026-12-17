@@ -382,7 +382,7 @@ function collectDoctorProviderChecks(target: unknown, label: string, out: Doctor
   }
 }
 
-function isWildcardShadowing(earlier: string, later: string): boolean {
+function isMountWildcardShadowing(earlier: string, later: string): boolean {
   if (!earlier.endsWith('/*') && earlier !== '/*') return false;
   const prefix = earlier === '/*' ? '/' : earlier.slice(0, -1);
   return later.startsWith(prefix) && later !== earlier;
@@ -529,7 +529,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
       if (!later) continue;
       if (
         (cur.method === later.method || cur.method === '*' || later.method === '*') &&
-        isWildcardShadowing(cur.path, later.path)
+        isMountWildcardShadowing(cur.path, later.path)
       ) {
         checks.push({
           id: `shadowed-${later.method}-${later.path}`,

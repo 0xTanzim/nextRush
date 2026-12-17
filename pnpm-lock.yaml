@@ -912,9 +912,6 @@ importers:
       '@nextrush/runtime':
         specifier: workspace:^
         version: link:../../runtime
-      '@nextrush/stream':
-        specifier: workspace:^
-        version: link:../../stream
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1030,6 +1027,9 @@ importers:
 
   packages/dev:
     dependencies:
+      '@nextrush/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@swc/core':
         specifier: ^1.16.22
         version: 1.16.22(@swc/helpers@0.5.23)
@@ -1420,9 +1420,6 @@ importers:
       '@nextrush/cookies':
         specifier: workspace:^
         version: link:../cookies
-      '@nextrush/core':
-        specifier: workspace:^
-        version: link:../../core
       '@nextrush/csrf':
         specifier: workspace:^
         version: link:../csrf
@@ -1454,9 +1451,6 @@ importers:
 
   packages/middleware/static:
     dependencies:
-      '@nextrush/core':
-        specifier: workspace:^
-        version: link:../../core
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types

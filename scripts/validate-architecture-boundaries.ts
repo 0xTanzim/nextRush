@@ -67,9 +67,8 @@ const DUPLICATE_HELPER_NAMES = [
 ] as const;
 
 const DUPLICATE_HELPER_ALLOWLIST = new Set<string>([
-  // telemetry keeps a structured record variant until W3 renames it.
-  'packages/telemetry/src/core/span-record.ts::describeThrown',
-  'packages/telemetry/src/core/span-record.ts::toError',
+  // Express-compat serializer intentionally diverges (signed-cookie API surface).
+  'packages/interop/express-bridge/src/cookie-serialize.ts::serializeCookie',
 ]);
 
 const LAYER_ADAPTER_DIRS = [

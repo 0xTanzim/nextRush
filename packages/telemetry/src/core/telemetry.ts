@@ -14,10 +14,10 @@ import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
 import {
   buildSpanRecord,
-  describeThrown,
+  describeThrownRecord,
   executeWithSpan,
   executeWithSpanSync,
-  toError,
+  toSpanError,
   unwrapErrorChain,
   type ActiveSpanContextRef,
 } from './span-record';
@@ -177,7 +177,7 @@ export function runInAmbientSpanContext<R>(ref: ActiveSpanContextRef, fn: () => 
 }
 
 export function computeErrorFingerprint(error: unknown, routePattern = ''): string {
-  const described = describeThrown(error);
+  const described = describeThrownRecord(error);
   const firstFrame =
     typeof described.stack === 'string'
       ? (described.stack.split('\n')[1]?.trim() ?? '')
@@ -431,7 +431,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const ignoreMatcher = compileIgnoreMatcher(options.ignore, (err) => {
     if (!ignoreWarned && !isProd) {
       ignoreWarned = true;
-      console.warn('[TELEMETRY_IGNORE_PREDICATE_ERROR]', describeThrown(err).message);
+      console.warn('[TELEMETRY_IGNORE_PREDICATE_ERROR]', describeThrownRecord(err).message);
     }
   });
   const maxSpansPerTrace = Math.max(1, Math.floor(options.limits?.maxSpansPerTrace ?? 128));
@@ -573,7 +573,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     const chain = unwrapErrorChain(error, 5);
     const events: SpanEventRecord[] = [];
     for (const node of chain) {
-      const described = describeThrown(node);
+      const described = describeThrownRecord(node);
       events.push({
         name: 'exception',
         timeMs,
@@ -612,7 +612,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if ((token.flags & TOK_ENDED) !== 0) {
       if (error !== undefined && (token.flags & TOK_IGNORED) === 0) {
         const now = Date.now();
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         const fp = computeErrorFingerprint(error, token.routePattern);
         const span = buildSpanRecord({
           traceId: token.traceCtx.traceId,
@@ -765,7 +765,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       let events: SpanEventRecord[] | undefined;
       if (error !== undefined) {
         hasUntrustedAttrs = true;
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         const fp = computeErrorFingerprint(error, token.routePattern);
         attrs['error.type'] = described.name;
         attrs['error.handled'] = false;
@@ -1094,7 +1094,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       };
       let events: SpanEventRecord[] | undefined;
       if (error !== undefined) {
-        const described = describeThrown(error);
+        const described = describeThrownRecord(error);
         attrs['error.type'] = described.name;
         attrs['exception.message'] = described.message;
         events = buildExceptionEvents(error, Date.now());
@@ -1244,7 +1244,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         } catch (err) {
           ctx.status = ctx.status >= 400 ? ctx.status : 500;
           finish(false);
-          return Promise.reject(toError(err));
+          return Promise.reject(toSpanError(err));
         }
 
         if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
@@ -1524,7 +1524,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
             if (!isProd) {
               console.warn(
                 `[TELEMETRY_SINK_SHUTDOWN_ERROR] Sink "${sink.id ?? 'anonymous'}" failed during shutdown:`,
-                describeThrown(err).message,
+                describeThrownRecord(err).message,
               );
             }
           } finally {
@@ -1617,7 +1617,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const tok = resolveActiveToken(active?.traceId);
       const route = tok?.routePattern ?? '';
       const fp = computeErrorFingerprint(error, route);
-      const described = describeThrown(error);
+      const described = describeThrownRecord(error);
       const now = Date.now();
       const safeTags = tags ? redactor.redactAttributes(tags) : undefined;
       if (typeof described.stack === 'string' && safeTags !== undefined) {

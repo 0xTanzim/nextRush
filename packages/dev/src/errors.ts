@@ -1,3 +1,4 @@
+import { describeThrown as sharedDescribeThrown } from '@nextrush/shared/error';
 const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');
 
 export class DevError extends Error {
@@ -32,10 +33,4 @@ export class DevError extends Error {
   }
 }
 
-export function describeThrown(value: unknown): string {
-  if (value instanceof Error) return value.message;
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  return 'Non-Error value thrown';
-}
+export { sharedDescribeThrown as describeThrown };

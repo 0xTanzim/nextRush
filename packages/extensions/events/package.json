@@ -56,14 +56,6 @@
   "dependencies": {
     "@nextrush/errors": "workspace:^"
   },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@nextrush/core": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@nextrush/core": "workspace:*",
     "@nextrush/types": "workspace:*",

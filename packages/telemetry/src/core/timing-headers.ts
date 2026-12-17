@@ -2,7 +2,7 @@ import { SET_TRUSTED_HEADERS, type Context, type Middleware } from '@nextrush/ty
 import { hdrBit } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { TelemetryError } from './errors';
-import { describeThrown } from './span-record';
+import { describeThrownRecord } from './span-record';
 
 export type TimeGetter = () => number;
 
@@ -117,7 +117,7 @@ function runTimed(
     res = next ? next() : ctx.next();
   } catch (err) {
     record(ctx, start);
-    return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err).message));
+    return Promise.reject(err instanceof Error ? err : new Error(describeThrownRecord(err).message));
   }
   if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
     record(ctx, start);

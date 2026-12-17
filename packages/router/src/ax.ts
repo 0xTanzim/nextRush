@@ -150,7 +150,7 @@ export function inspectRouter(router: Router): RouterInspection {
   };
 }
 
-function isWildcardShadowing(earlier: string, later: string): boolean {
+function isMountWildcardShadowing(earlier: string, later: string): boolean {
   if (!earlier.endsWith('/*') && earlier !== '/*') return false;
   const prefix = earlier === '/*' ? '/' : earlier.slice(0, -1);
   return later.startsWith(prefix) && later !== earlier;
@@ -204,7 +204,7 @@ function findDoublePrefixTarget(
   return undefined;
 }
 
-function normalizeExplainPath(rawPath: string): string {
+function normalizeAxExplainPath(rawPath: string): string {
   if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
     try {
       const parsed = new URL(rawPath).pathname;
@@ -241,7 +241,7 @@ export function explainRoute(
   rawPath: string
 ): RouteExplainReport {
   const upperMethod = method.toUpperCase() as HttpMethod;
-  const path = normalizeExplainPath(rawPath);
+  const path = normalizeAxExplainPath(rawPath);
   const ledger = readLedger(router);
   const directMatch = router.match(upperMethod, path);
 
@@ -394,7 +394,7 @@ export function doctorRouter(router: Router): DoctorReport {
       if (!later) continue;
       if (
         (earlier.method === later.method || earlier.method === '*' || later.method === '*') &&
-        isWildcardShadowing(earlier.path, later.path)
+        isMountWildcardShadowing(earlier.path, later.path)
       ) {
         checks.push({
           id: `shadowed-${later.method}-${later.path}`,

@@ -6,7 +6,7 @@ import {
 } from '@nextrush/types';
 import type { Token } from './types.js';
 
-export function describeThrown(value: unknown): string {
+function describeTokenValue(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'symbol') return value.toString();
   if (value === null) return 'null';
@@ -44,7 +44,7 @@ export function formatToken(token: unknown): string {
       return 'delay(<Unresolved>)';
     }
   }
-  return describeThrown(token);
+  return describeTokenValue(token);
 }
 
 export interface DIErrorOptions {

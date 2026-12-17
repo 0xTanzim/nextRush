@@ -29,7 +29,6 @@
   },
   "dependencies": {
     "@nextrush/cookies": "workspace:^",
-    "@nextrush/core": "workspace:^",
     "@nextrush/csrf": "workspace:^",
     "@nextrush/helmet": "workspace:^",
     "@nextrush/rate-limit": "workspace:^",

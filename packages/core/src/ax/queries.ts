@@ -342,7 +342,7 @@ function liveMatchApplication(
   return { anyLiveRouter };
 }
 
-function normalizeExplainPath(rawPath: string): string {
+function normalizeAxExplainPath(rawPath: string): string {
   if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
     try {
       const parsed = new URL(rawPath).pathname;
@@ -358,7 +358,7 @@ function normalizeExplainPath(rawPath: string): string {
 
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
-  const path = normalizeExplainPath(rawPath);
+  const path = normalizeAxExplainPath(rawPath);
   const model = buildApplicationModel(app);
   const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
 

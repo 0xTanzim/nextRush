@@ -173,7 +173,7 @@ function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean 
 }
 
 
-function serializeCookie(name: string, value: string, options: ResolvedCookieOptions): string {
+function serializeCsrfCookie(name: string, value: string, options: ResolvedCookieOptions): string {
   let cookie = `${name}=${value}`;
 
   if (options.path) cookie += `; Path=${options.path}`;
@@ -411,7 +411,7 @@ class LazyCsrfContext implements CsrfContext {
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(this._ctx);
     const pending = generateToken(currentSecret, sessionId, resolved.tokenSize).then((token) => {
-      const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
+      const cookieValue = serializeCsrfCookie(resolved.cookie.name, token, resolved.cookie);
       this._ctx.set('Set-Cookie', cookieValue);
       this._cookieToken = token;
       return token;

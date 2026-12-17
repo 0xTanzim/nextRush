@@ -76,10 +76,10 @@ function failFastRead(state: FastBodyReadState, err: unknown): void {
   try {
     state.onReadError(err);
   } catch (mapped: unknown) {
-    state.reject(toError(mapped));
+    state.reject(toBodyReadError(mapped));
     return;
   }
-  state.reject(toError(err));
+  state.reject(toBodyReadError(err));
 }
 
 function onFastBodyAbort(this: IncomingWithFastState, err?: Error): void {
@@ -142,7 +142,7 @@ function onFastBodyEnd(this: IncomingWithFastState): void {
   }
 }
 
-function toError(err: unknown): Error {
+function toBodyReadError(err: unknown): Error {
   if (err instanceof Error) return err;
   return new Error(typeof err === 'string' ? err : 'Request body read failed');
 }
@@ -544,7 +544,7 @@ export class NodeContext implements AdapterContext {
       try {
         onReadError(new BodyConsumedError());
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     const req = this._req;
@@ -560,14 +560,14 @@ export class NodeContext implements AdapterContext {
       try {
         onReadError(new BodyTooLargeError(limit, cl));
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     if (req.readableAborted || req.destroyed) {
       try {
         onReadError(new RequestAbortedError());
       } catch (mapped: unknown) {
-        return Promise.reject(toError(mapped));
+        return Promise.reject(toBodyReadError(mapped));
       }
     }
     this._resFlags |= NODE_RES_BODY_CONSUMED;
@@ -578,7 +578,7 @@ export class NodeContext implements AdapterContext {
         try {
           onReadError(err);
         } catch (mapped: unknown) {
-          return Promise.reject(toError(mapped));
+          return Promise.reject(toBodyReadError(mapped));
         }
       }
     }

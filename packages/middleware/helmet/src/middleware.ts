@@ -1,5 +1,6 @@
 import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
+import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
@@ -47,15 +48,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
 let cachedDefaultCspHeader: string | undefined;
 
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-function hasCtlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x08 || (code >= 0x0a && code <= 0x1f) || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 
 type TrustedHeadersFn = (
   names: readonly string[],
@@ -68,7 +60,7 @@ function isTrustedStaticBatch(names: readonly string[], values: readonly string[
   for (let i = 0; i < names.length; i++) {
     const n = names[i]!;
     const v = values[i]!;
-    if (!TOKEN_RE.test(n) || hasCtlChar(v)) return false;
+    if (!TOKEN_RE.test(n) || hasCtlChar(v, true)) return false;
     const low = n.toLowerCase();
     if (low === 'content-type' || low === 'content-length' || low === 'set-cookie') return false;
   }

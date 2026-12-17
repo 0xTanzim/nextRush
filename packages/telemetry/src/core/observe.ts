@@ -20,7 +20,7 @@ import {
 import { assertEndpointAuth, createTracedFetch } from './endpoints';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
 import type { ExemplarRecord } from './histogram-bank';
-import { describeThrown } from './span-record';
+import { describeThrownRecord } from './span-record';
 import {
   computeErrorFingerprint,
   createTelemetry,
@@ -873,7 +873,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
         pendingSpans = [];
         pendingLogs = [];
         const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
-        const msg = describeThrown(err).message;
+        const msg = describeThrownRecord(err).message;
         lastOtelInitError = code === 'ERR_MODULE_NOT_FOUND' ? 'OBSERVE_OTEL_PACKAGE_MISSING' : msg;
         opts.onError?.(err);
         if (!isProd && code === 'ERR_MODULE_NOT_FOUND') {

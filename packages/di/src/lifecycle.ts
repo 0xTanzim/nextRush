@@ -1,4 +1,4 @@
-import { describeThrown, DIError } from './errors.js';
+import { DIError } from './errors.js';
 import { isThenable } from '@nextrush/shared';
 import type { Constructor, OnInit, OnRequestEnd, OnShutdown, ShutdownOptions } from './types.js';
 
@@ -13,11 +13,18 @@ const NATIVE_IS_ERROR: ((value: unknown) => value is Error) | undefined =
     ? (Error as unknown as { isError: (value: unknown) => value is Error }).isError
     : undefined;
 
-function toError(err: unknown): Error {
+function toLifecycleError(err: unknown): Error {
   if (NATIVE_IS_ERROR !== undefined) {
-    return NATIVE_IS_ERROR(err) ? err : new Error(describeThrown(err));
+    if (NATIVE_IS_ERROR(err)) return err;
+  } else if (err instanceof Error) {
+    return err;
   }
-  return err instanceof Error ? err : new Error(describeThrown(err));
+  if (typeof err === 'string') return new Error(err);
+  try {
+    return new Error(Object.prototype.toString.call(err));
+  } catch {
+    return new Error('[UnprintableObject]');
+  }
 }
 
 export class TeardownTimeoutError extends DIError {
@@ -140,7 +147,7 @@ function finalizeDisposalErrors(
       ? errors[0]
       : new AggregateError(errors, `${String(errors.length)} request disposal hooks failed`);
   if (onDisposalError) {
-    onDisposalError(toError(combined));
+    onDisposalError(toLifecycleError(combined));
     return;
   }
   throw combined;
@@ -155,7 +162,7 @@ function finishSingleAsyncDisposal(
       await pending;
     } catch (err) {
       if (onDisposalError) {
-        onDisposalError(toError(err));
+        onDisposalError(toLifecycleError(err));
         return;
       }
       throw err;
@@ -168,7 +175,7 @@ function handleSingleSyncDisposalError(
   onDisposalError?: (error: Error) => void,
 ): undefined {
   if (onDisposalError) {
-    onDisposalError(toError(err));
+    onDisposalError(toLifecycleError(err));
     return undefined;
   }
   throw err;
@@ -567,7 +574,7 @@ export async function runShutdownHooks(
       try {
         await instance.onShutdown();
       } catch (err) {
-        errors.push(toError(err));
+        errors.push(toLifecycleError(err));
       }
       continue;
     }
@@ -584,7 +591,7 @@ export async function runShutdownHooks(
         }),
       ]);
     } catch (err) {
-      errors.push(toError(err));
+      errors.push(toLifecycleError(err));
     } finally {
       if (timerId !== undefined && typeof timers.clearTimeout === 'function') {
         timers.clearTimeout(timerId);

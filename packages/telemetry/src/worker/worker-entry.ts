@@ -1,4 +1,4 @@
-import { describeThrown } from '../core/span-record';
+import { describeThrownRecord } from '../core/span-record';
 /// <reference types="node" />
 import { gzipSync } from 'node:zlib';
 import { isMainThread, parentPort } from 'node:worker_threads';
@@ -266,7 +266,7 @@ export function createTelemetryWorkerRuntime(
                     timeoutMs,
                     false,
                   ).catch((err: unknown) => {
-                    errors.push(describeThrown(err).message);
+                    errors.push(describeThrownRecord(err).message);
                     return false;
                   })
                 : Promise.resolve(true),
@@ -332,7 +332,7 @@ if (!isMainThread && parentPort !== null) {
     runtime.handleMessage(msg).catch((err: unknown) => {
       port.postMessage({
         type: 'worker-error',
-        error: describeThrown(err).message,
+        error: describeThrownRecord(err).message,
       });
     });
   });

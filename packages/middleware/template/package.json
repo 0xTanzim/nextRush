@@ -56,7 +56,6 @@
     "vitest": "catalog:testing"
   },
   "peerDependencies": {
-    "@nextrush/core": "workspace:^",
     "ejs": "^3.0.0",
     "eta": "^3.0.0",
     "handlebars": "^4.0.0",
@@ -64,9 +63,6 @@
     "pug": "^3.0.0"
   },
   "peerDependenciesMeta": {
-    "@nextrush/core": {
-      "optional": true
-    },
     "ejs": {
       "optional": true
     },

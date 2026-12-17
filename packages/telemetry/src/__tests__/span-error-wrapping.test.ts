@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { toError, unwrapErrorChain } from '../core/span-record';
+import { toSpanError, unwrapErrorChain } from '../core/span-record';
 
 describe('span error wrapping preserves name, statusCode, and nested cause', () => {
   it('keeps the custom name, statusCode fallback, and nested cause from a structured throw', () => {
     const inner = new Error('inner root');
     const thrown = { name: 'CustomFault', message: 'span fail', statusCode: 503, cause: inner };
-    const wrapped = toError(thrown) as Error & { status?: unknown; code?: unknown };
+    const wrapped = toSpanError(thrown) as Error & { status?: unknown; code?: unknown };
     expect(wrapped).toBeInstanceOf(Error);
     expect(wrapped.name).toBe('CustomFault');
     expect(wrapped.message).toBe('span fail');
@@ -14,18 +14,18 @@ describe('span error wrapping preserves name, statusCode, and nested cause', () 
   });
 
   it('prefers an explicit status over statusCode when both are present', () => {
-    const wrapped = toError({ message: 'both', status: 418, statusCode: 503 }) as Error & {
+    const wrapped = toSpanError({ message: 'both', status: 418, statusCode: 503 }) as Error & {
       status?: unknown;
     };
     expect(wrapped.status).toBe(418);
   });
 
   it('describes primitive throws with their runtime type name', () => {
-    const fromString = toError('boom');
+    const fromString = toSpanError('boom');
     expect(fromString.name).toBe('string');
     expect(fromString.message).toBe('boom');
 
-    const fromNumber = toError(42);
+    const fromNumber = toSpanError(42);
     expect(fromNumber.name).toBe('number');
     expect(fromNumber.message).toBe('42');
   });
@@ -33,7 +33,7 @@ describe('span error wrapping preserves name, statusCode, and nested cause', () 
   it('passes Error instances through by identity without rewriting name or cause', () => {
     const inner = new Error('root');
     const original = new Error('outer', { cause: inner });
-    const wrapped = toError(original);
+    const wrapped = toSpanError(original);
     expect(wrapped).toBe(original);
     expect(wrapped.cause).toBe(inner);
   });
@@ -48,7 +48,7 @@ describe('span error wrapping preserves name, statusCode, and nested cause', () 
     });
     let wrapped: Error | undefined;
     expect(() => {
-      wrapped = toError(hostile);
+      wrapped = toSpanError(hostile);
     }).not.toThrow();
     expect(wrapped).toBeInstanceOf(Error);
   });
@@ -63,7 +63,7 @@ describe('span error wrapping preserves name, statusCode, and nested cause', () 
         },
       });
     }
-    expect(() => toError(hostile)).not.toThrow();
+    expect(() => toSpanError(hostile)).not.toThrow();
     expect(() => unwrapErrorChain(hostile)).not.toThrow();
   });
 });

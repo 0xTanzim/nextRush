@@ -1,5 +1,5 @@
 import { TelemetryError } from '../core/errors';
-import { describeThrown } from '../core/span-record';
+import { describeThrownRecord } from '../core/span-record';
 import { HISTOGRAM_SLOT_BYTES, HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
 import type { SpanExportRecord, TelemetrySink } from '../core/types';
 import {
@@ -94,7 +94,7 @@ export function createSharedTelemetryHub(
                   try {
                     sink.onSpan?.(span);
                   } catch (err: unknown) {
-                    errors.push(describeThrown(err).message);
+                    errors.push(describeThrownRecord(err).message);
                   }
                 }
               } else {
@@ -102,7 +102,7 @@ export function createSharedTelemetryHub(
               }
             }
           } catch (err: unknown) {
-            errors.push(describeThrown(err).message);
+            errors.push(describeThrownRecord(err).message);
           }
         });
         processed += drained;
@@ -245,7 +245,7 @@ export function createSharedTelemetryHub(
             sinks.map((sink) =>
               sink.flush
                 ? sink.flush(timeoutMs).then(() => true).catch((err: unknown) => {
-                    errors.push(describeThrown(err).message);
+                    errors.push(describeThrownRecord(err).message);
                     return false;
                   })
                 : Promise.resolve(true),

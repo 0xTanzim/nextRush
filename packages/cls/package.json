@@ -35,13 +35,9 @@
     "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "peerDependencies": {
-    "@nextrush/class": "workspace:*",
     "@nextrush/di": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@nextrush/class": {
-      "optional": true
-    },
     "@nextrush/di": {
       "optional": true
     }

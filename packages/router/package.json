@@ -40,14 +40,6 @@
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling"
   },
-  "peerDependencies": {
-    "@nextrush/core": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "@nextrush/core": {
-      "optional": true
-    }
-  },
   "keywords": [
     "nextrush",
     "router",

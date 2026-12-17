@@ -2,6 +2,7 @@ import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
+import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   CORS_HEADERS,
@@ -19,15 +20,6 @@ import {
   VARY_SLOT,
 } from './headers.js';
 
-function hasCtlChar(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x08 || (code >= 0x0a && code <= 0x1f) || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
@@ -127,7 +119,7 @@ export function cors(options: CorsOptions = {}): Middleware {
   const isReflectAllOrigin = allowedOrigin === true;
   const isStaticStringOrigin = typeof allowedOrigin === 'string' && !isWildcardOrigin;
   const staticBatchValues =
-    isStaticStringOrigin && !hasCtlChar(allowedOrigin) && allowedOrigin.trim() === allowedOrigin
+    isStaticStringOrigin && !hasCtlChar(allowedOrigin, true) && allowedOrigin.trim() === allowedOrigin
       ? (['Origin', allowedOrigin] as const)
       : undefined;
   const canBatchSimpleOrigin = !credentials && !normalizedExposedHeaders;

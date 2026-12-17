@@ -56,7 +56,7 @@ function safeToString(err: unknown): string {
   }
 }
 
-export function describeThrown(err: unknown): DescribedThrown {
+export function describeThrownRecord(err: unknown): DescribedThrown {
   if (err instanceof Error) {
     const name = safeReadStringProp(err, 'name') ?? 'Error';
     const message = safeReadStringProp(err, 'message') ?? safeToString(err);
@@ -79,9 +79,9 @@ export function describeThrown(err: unknown): DescribedThrown {
   };
 }
 
-export function toError(err: unknown): Error {
+export function toSpanError(err: unknown): Error {
   if (err instanceof Error) return err;
-  const described = describeThrown(err);
+  const described = describeThrownRecord(err);
   let cause: unknown;
   if (typeof err === 'object' && err !== null) {
     try {
@@ -116,7 +116,7 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
       if (seen.has(node)) continue;
       seen.add(node);
     }
-    out.push(toError(node));
+    out.push(toSpanError(node));
     if (current.depth >= cap) continue;
 
     if (typeof node === 'object') {
@@ -381,7 +381,7 @@ export function executeWithSpanSync<T>(
     },
     recordException(err) {
       hasError = true;
-      const primary = describeThrown(err);
+      const primary = describeThrownRecord(err);
       const safePrimaryMsg = runtime.redactor ? scrubSecretString(primary.message) : primary.message;
       setBoundedAttr('error.type', primary.name);
       setBoundedAttr('exception.message', safePrimaryMsg);
