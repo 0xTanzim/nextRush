@@ -35,15 +35,8 @@ export function normalizeIp(ip: string): string {
         return tail;
       }
     }
-    let cleanIpv6 = true;
-    for (let i = 0; i < len; i++) {
-      const c = ip.charCodeAt(i);
-      if (c === 0x5b || c === 0x5d || c === 0x25 || c === 0x2e || (c >= 0x41 && c <= 0x5a) || c <= 0x20) {
-        cleanIpv6 = false;
-        break;
-      }
-    }
-    if (cleanIpv6) return ip;
+    // Fast-path only clean IPv6 that is already compressed/non-expanded or handle via parseIpv6Groups
+    if (ip === '::1' || ip === '::') return ip;
   }
 
   let normalized = ip.trim();
@@ -65,21 +58,66 @@ export function normalizeIp(ip: string): string {
     normalized = ipv4Mapped[1];
   } else if (normalized.includes(':')) {
     const groups = parseIpv6Groups(normalized);
-    if (
-      groups?.[0] === 0 &&
-      groups[1] === 0 &&
-      groups[2] === 0 &&
-      groups[3] === 0 &&
-      groups[4] === 0 &&
-      groups[5] === 0xffff
-    ) {
-      const hi = groups[6] ?? 0;
-      const lo = groups[7] ?? 0;
-      return `${String((hi >>> 8) & 0xff)}.${String(hi & 0xff)}.${String((lo >>> 8) & 0xff)}.${String(lo & 0xff)}`;
+    if (groups !== undefined) {
+      if (
+        groups[0] === 0 &&
+        groups[1] === 0 &&
+        groups[2] === 0 &&
+        groups[3] === 0 &&
+        groups[4] === 0 &&
+        groups[5] === 0xffff
+      ) {
+        const hi = groups[6] ?? 0;
+        const lo = groups[7] ?? 0;
+        return `${String((hi >>> 8) & 0xff)}.${String(hi & 0xff)}.${String((lo >>> 8) & 0xff)}.${String(lo & 0xff)}`;
+      }
+      return formatIpv6Canonical(groups);
     }
   }
 
   return normalized.toLowerCase();
+}
+
+function formatIpv6Canonical(groups: readonly number[]): string {
+  let bestStart = -1;
+  let bestLen = 0;
+  let curStart = -1;
+  let curLen = 0;
+
+  for (let i = 0; i < 8; i++) {
+    if (groups[i] === 0) {
+      if (curStart === -1) curStart = i;
+      curLen++;
+      if (curLen > bestLen) {
+        bestStart = curStart;
+        bestLen = curLen;
+      }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+
+  if (bestLen < 2) {
+    let out = (groups[0] ?? 0).toString(16);
+    for (let i = 1; i < 8; i++) {
+      out += `:${(groups[i] ?? 0).toString(16)}`;
+    }
+    return out;
+  }
+
+  let out = '';
+  for (let i = 0; i < bestStart; i++) {
+    if (i > 0) out += ':';
+    out += (groups[i] ?? 0).toString(16);
+  }
+  out += '::';
+  const after = bestStart + bestLen;
+  for (let i = after; i < 8; i++) {
+    if (i > after) out += ':';
+    out += (groups[i] ?? 0).toString(16);
+  }
+  return out;
 }
 
 /**

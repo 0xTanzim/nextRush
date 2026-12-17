@@ -26,7 +26,11 @@ import {
 import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
+import {
+  GET_RESPONSE_HEADER_KEY,
+  REMOVE_RESPONSE_HEADER_KEY,
+  STREAM_SINK_KEY,
+} from '@nextrush/types/symbols';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
@@ -324,6 +328,8 @@ export class NodeContext implements AdapterContext {
     this._abortCtrl = undefined;
     this._raw = undefined;
     this._originalPath = undefined;
+    (this as { _canonicalValuePath?: string })._canonicalValuePath = undefined;
+    (this as { _canonicalForPath?: string })._canonicalForPath = undefined;
     this._headersOverride = undefined;
     this._telCarrier = undefined;
     this._telStreamObs = undefined;
@@ -1166,6 +1172,23 @@ export class NodeContext implements AdapterContext {
     }
     assertHeaderSafe(field, value);
     this._setFastHeader(field, value);
+  }
+
+  [GET_RESPONSE_HEADER_KEY](field: string): string | number | string[] | undefined {
+    const rec =
+      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    if (rec !== undefined) {
+      const val = rec.getHeader(field);
+      if (val !== undefined) return val;
+    }
+    return this._res.getHeader(field);
+  }
+
+  [REMOVE_RESPONSE_HEADER_KEY](field: string): void {
+    const rec =
+      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    rec?.removeHeader(field);
+    this._res.removeHeader(field);
   }
 
   get(field: string): string | undefined {

@@ -244,7 +244,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
                 g.fn(guardCtx, slots, ctx),
               )
             : await g.fn(guardCtx, slots, ctx);
-          if (!allowed) {
+          if ((allowed as unknown) !== true) {
             guardOk = false;
             break;
           }

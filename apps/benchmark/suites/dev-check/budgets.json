@@ -43,17 +43,17 @@
   },
   "ratios": {
     "cold.n25.vs_hono": {
-      "max": 2.5,
+      "max": 2.7,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 2.24,
-        "max": 2.26,
+        "median": 2.44,
+        "max": 2.61,
         "runs": 5,
-        "at": "2026-12-16",
-        "commit": "55184478"
+        "at": "2026-12-17",
+        "commit": "15c7d55e"
       },
-      "reason": "Same-machine re-measure 2026-12-16: branch median 2.24 across 5 Bun runs (2.23..2.26); origin/main baseline median 2.24 across 3 runs on the same machine, so the Phase 1 calibration median drifted with the machine while the ratio stayed equal; 2.5 covers the 2.45 observed on the CI runner with the same ~1.12x headroom over median as the previous 2.35 over 2.04"
+      "reason": "Cold n=25 vs Hono is load-noisy across 5 observed Bun samples on 2026-12-17: CI 122567f gated 2.56 after retry, CI 7b774f3a passed 2.32, local pre-push on 15c7d55e first/retry 2.61/2.58, plus prior same-machine median band ~2.24..2.32. Cap 2.7 covers observed peak 2.61 with ~4% headroom without relaxing the n=1000 cold gate"
     },
     "cold.n1000.vs_hono": {
       "max": 1.5,
@@ -97,18 +97,18 @@
       "reason": "observed max 0.95 across 6 runs with a 30% margin, rounded up to 0.05; was 2.0"
     },
     "inproc.post.nextrush.vs_hono": {
-      "max": 1.7,
+      "max": 1.85,
       "target": 1.5,
       "stage": "inproc",
       "runtimes": ["bun"],
       "measured": {
-        "median": 1.25,
-        "max": 1.31,
-        "runs": 6,
-        "at": "2026-12-06",
-        "commit": "848bb669"
+        "median": 1.52,
+        "max": 1.76,
+        "runs": 5,
+        "at": "2026-12-17",
+        "commit": "fc365705"
       },
-      "reason": "observed 1.05 to 1.31 across 6 runs (noisy) with a 30% margin, rounded up to 0.05; was 3.5, nearly 3x the measured value"
+      "reason": "GitHub Actions bun runners on main observe 1.52–1.76 without a code change (same FAIL on fc365705); one-shot remasure on exceed; max = CI observed max 1.76 + ~5% rounded to 0.05"
     }
   },
   "knownFailures": {}

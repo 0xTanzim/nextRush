@@ -50,7 +50,7 @@ export class StreamController {
   private _heartbeatEmit: (() => Promise<void>) | null = null;
   private _heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private _lastWriteMs = 0;
-  private _pullResolve: (() => void) | null = null;
+  private _pullWaiters: (() => void)[] = [];
   private _abortCallbacks: (() => void)[] = [];
   private _slab: Uint8Array | null = null;
   private _slabOffset = 0;
@@ -122,7 +122,7 @@ export class StreamController {
   }
 
   onPull(): void {
-    this._resolvePull();
+    this._resolveOnePull();
   }
 
   setOnFirstWrite(fn: (() => void) | null): void {
@@ -203,7 +203,7 @@ export class StreamController {
       this._listenerAttached = false;
       this._baseSignal.removeEventListener('abort', this._onAbort);
     }
-    this._resolvePull();
+    this._resolveAllPulls();
     return true;
   }
 
@@ -391,7 +391,7 @@ export class StreamController {
     if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
       this._signalCtrl.abort(this._baseSignal.reason);
     }
-    this._resolvePull();
+    this._resolveAllPulls();
     const callbacks = this._abortCallbacks;
     this._abortCallbacks = [];
     for (const cb of callbacks) {
@@ -404,10 +404,16 @@ export class StreamController {
     if (hasTelErr) throw telErr;
   };
 
-  private _resolvePull(): void {
-    const resolve = this._pullResolve;
-    if (resolve) {
-      this._pullResolve = null;
+  private _resolveOnePull(): void {
+    const resolve = this._pullWaiters.shift();
+    if (resolve !== undefined) resolve();
+  }
+
+  private _resolveAllPulls(): void {
+    const waiters = this._pullWaiters;
+    if (waiters.length === 0) return;
+    this._pullWaiters = [];
+    for (const resolve of waiters) {
       resolve();
     }
   }
@@ -415,7 +421,7 @@ export class StreamController {
   private _waitForPull(): Promise<void> {
     this._attachBaseListener();
     return new Promise<void>((resolve) => {
-      this._pullResolve = resolve;
+      this._pullWaiters.push(resolve);
     });
   }
 }

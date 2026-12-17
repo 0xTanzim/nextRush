@@ -255,6 +255,7 @@ export function compileApp(
     stackModel,
     warnDoubleResponse,
     caseSensitive: ir.caseSensitive,
+    strict: ir.strict,
     attachError,
   });
 

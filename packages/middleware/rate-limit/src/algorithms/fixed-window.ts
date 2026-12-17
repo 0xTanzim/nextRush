@@ -1,8 +1,11 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
 import type { MemoryStore } from '../stores';
+import { createKeyLock } from '../utils/key-lock';
 
 export class FixedWindowAlgorithm implements Algorithm {
   readonly name = 'fixed-window' as const;
+  private readonly lock = createKeyLock();
+
 
   /** @internal */
   consumeSync(
@@ -62,46 +65,48 @@ export class FixedWindowAlgorithm implements Algorithm {
     windowMs: number,
     store: RateLimitStore
   ): Promise<RateLimitInfo> {
-    const now = Date.now();
-    const windowStart = Math.floor(now / windowMs) * windowMs;
-    const windowKey = `${key}:${String(windowStart)}`;
+    return this.lock.runExclusive(key, async () => {
+      const now = Date.now();
+      const windowStart = Math.floor(now / windowMs) * windowMs;
+      const windowKey = `${key}:${String(windowStart)}`;
 
-    const entry = await store.get(windowKey);
-    let count: number;
+      const entry = await store.get(windowKey);
+      let count: number;
 
-    if (!entry || entry.windowStart !== windowStart) {
-      count = 1;
-    } else {
-      count = entry.count + 1;
-    }
+      if (!entry || entry.windowStart !== windowStart) {
+        count = 1;
+      } else {
+        count = entry.count + 1;
+      }
 
-    const allowed = count <= limit;
+      const allowed = count <= limit;
 
-    if (!allowed) {
-      count = entry?.count ?? limit;
-    }
+      if (!allowed) {
+        count = entry?.count ?? limit;
+      }
 
-    await store.set(
-      windowKey,
-      {
-        count,
-        windowStart,
-      },
-      windowMs
-    );
+      await store.set(
+        windowKey,
+        {
+          count,
+          windowStart,
+        },
+        windowMs
+      );
 
-    const resetTime = Math.ceil((windowStart + windowMs) / 1000);
-    const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+      const resetTime = Math.ceil((windowStart + windowMs) / 1000);
+      const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
 
-    return {
-      allowed,
-      limit,
-      remaining: Math.max(0, limit - count),
-      resetTime,
-      resetIn,
-      key,
-      current: count,
-    };
+      return {
+        allowed,
+        limit,
+        remaining: Math.max(0, limit - count),
+        resetTime,
+        resetIn,
+        key,
+        current: count,
+      };
+    });
   }
 
   async peek(

@@ -247,7 +247,71 @@ export class WebSocketServer {
     request: Request | IncomingMessage | { url?: string; headers?: Headers | Record<string, string | string[] | undefined> },
   ): void {
     const normalized = normalizeIncomingRequest(request);
-    const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host')) ?? '/';
+    const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host'));
+    if (path === null) {
+      ws.close(1008, 'Bad Request');
+      return;
+    }
+    if (!this.matchPath(path)) {
+      ws.close(1008, 'Not Found');
+      return;
+    }
+    if (!this.verifyOrigin(normalized)) {
+      ws.close(1008, 'Forbidden');
+      return;
+    }
+    if (
+      this.resolvedOptions.maxConnections > 0 &&
+      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
+    ) {
+      ws.close(1013, 'Service Unavailable');
+      return;
+    }
+    if (this.customCallbacks.verifyClient) {
+      let verified: boolean | Promise<boolean>;
+      try {
+        verified = this.customCallbacks.verifyClient(normalized);
+      } catch (err: unknown) {
+        this.reportError(undefined, err);
+        ws.close(1011, 'Internal Server Error');
+        return;
+      }
+      if (
+        typeof verified === 'object' &&
+        (verified as unknown) !== null &&
+        typeof (verified as PromiseLike<unknown>).then === 'function'
+      ) {
+        this.pendingConnections++;
+        void Promise.resolve(verified).then(
+          (ok) => {
+            this.pendingConnections--;
+            if (!ok) {
+              ws.close(1008, 'Unauthorized');
+              return;
+            }
+            if (
+              this.resolvedOptions.maxConnections > 0 &&
+              this.connections.size >= this.resolvedOptions.maxConnections
+            ) {
+              ws.close(1013, 'Service Unavailable');
+              return;
+            }
+            ws.accept?.();
+            this.onConnection(ws, normalized, path);
+          },
+          (err: unknown) => {
+            this.pendingConnections--;
+            this.reportError(undefined, err);
+            ws.close(1011, 'Internal Server Error');
+          },
+        );
+        return;
+      }
+      if (!verified) {
+        ws.close(1008, 'Unauthorized');
+        return;
+      }
+    }
     ws.accept?.();
     this.onConnection(ws, normalized, path);
   }
@@ -311,7 +375,8 @@ export class WebSocketServer {
     const pair = new WebSocketPairCtor();
     const client = pair[0];
     const server = pair[1];
-    this.handleWebSocket(server, request);
+    server.accept?.();
+    this.onConnection(server, normalized, path);
     return new Response(null, { status: 101, webSocket: client } as ResponseInit & { webSocket: unknown });
   }
 

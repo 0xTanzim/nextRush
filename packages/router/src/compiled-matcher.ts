@@ -189,7 +189,7 @@ export function createCompiledMatcher(
   const decode = state.decode;
 
   const syncOrig = (ctx: Context, cleanPath: string): void => {
-    if (ctx.originalPath !== cleanPath) {
+    if (ctx.originalPath === undefined || ctx.originalPath === ctx.path) {
       (ctx as { originalPath: string }).originalPath = cleanPath;
     }
   };
@@ -242,7 +242,11 @@ export function createCompiledMatcher(
       syncOrig(ctx, cleanPath);
       if (canonical.rejected) return null;
       const cPath = canonical.path;
-      const valuePath = canonical.valuePath;
+      const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+      const valuePath =
+        carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
+          ? carrier._canonicalValuePath
+          : canonical.valuePath;
       if (ctx.path !== cPath) (ctx as { path: string }).path = cPath;
       const staticKey =
         !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
@@ -256,13 +260,18 @@ export function createCompiledMatcher(
     const canonicalPath = cls === 2 ? cleanPath.toLowerCase() : cleanPath;
     if (cls === 2) (ctx as { path: string }).path = canonicalPath;
     syncOrig(ctx, cleanPath);
+    const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+    const valuePath =
+      carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
+        ? carrier._canonicalValuePath
+        : cleanPath;
     return lookupOrDynamic(
       method,
       canonicalPath,
-      cleanPath,
+      valuePath,
       canonicalPath,
       packed >>> 2,
-      cls === 2 ? 1 : 0,
+      (cls === 2 || valuePath !== canonicalPath ? 1 : 0) | (decode && valuePath.includes('%') ? 2 : 0),
       hasUnsafeStatic || cls === 2,
       ctx
     );
@@ -270,6 +279,36 @@ export function createCompiledMatcher(
 
   return {
     hasUnsafeStaticKey: hasUnsafeStatic,
+
+    publishCanonicalPath(ctx: Context): boolean {
+      const raw = ctx.path;
+      const cleanPath = stripQuery(raw);
+      if (ctx.originalPath === undefined || ctx.originalPath === ctx.path) {
+        (ctx as { originalPath: string }).originalPath = raw;
+      }
+      const canonical = canonicalizePath(cleanPath, caseSensitive, strict);
+      if (canonical.rejected) return false;
+      const rawValuePath =
+        !strict && cleanPath.length > 1 && cleanPath.charCodeAt(cleanPath.length - 1) === 0x2f
+          ? cleanPath.includes('//')
+            ? cleanPath.replace(/\/{2,}/g, '/') || '/'
+            : cleanPath
+          : canonical.valuePath;
+      {
+        const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+        if (rawValuePath !== canonical.path) {
+          carrier._canonicalValuePath = rawValuePath;
+          carrier._canonicalForPath = canonical.path;
+        } else {
+          carrier._canonicalValuePath = undefined;
+          carrier._canonicalForPath = undefined;
+        }
+      }
+      if (ctx.path !== canonical.path) {
+        (ctx as { path: string }).path = canonical.path;
+      }
+      return true;
+    },
 
     forEachStaticKey(cb: (method: HttpMethod, key: string, routeId: number) => void): void {
       for (const [method, methodMap] of staticRoutes) {

@@ -168,17 +168,12 @@ export async function parseMultipart(
     }
 
     const nextBoundary = scanner.indexOf(data, cursor);
-    let isFinal: boolean;
-    let partEnd: number;
-
     if (nextBoundary === -1) {
-      partEnd = data.length;
-      isFinal = true;
-    } else {
-      partEnd = nextBoundary;
-      const afterBoundary = nextBoundary + scanner.length;
-      isFinal = scanner.isFinalBoundary(data, afterBoundary);
+      throw Errors.parseError('Unexpected end of multipart body: missing closing boundary');
     }
+    const partEnd = nextBoundary;
+    const afterBoundary = nextBoundary + scanner.length;
+    const isFinal = scanner.isFinalBoundary(data, afterBoundary);
 
     const partBody = data.subarray(cursor, partEnd);
 

@@ -142,6 +142,7 @@ export interface CompiledMatcher {
   readonly hasUnsafeStaticKey?: boolean;
   match(method: HttpMethod, path: string): CompiledRouteMatch | null;
   matchRouteId?(method: HttpMethod, cleanPath: string, ctx: Context, skipCleanStatic?: boolean): number;
+  publishCanonicalPath?(ctx: Context): boolean;
   forEachStaticKey?(cb: (method: HttpMethod, key: string, routeId: number) => void): void;
   findAllowed(path: string): AllowedMethodsResult;
 }

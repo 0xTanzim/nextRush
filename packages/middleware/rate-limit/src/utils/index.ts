@@ -7,4 +7,5 @@ export {
   normalizeIp,
   parseCidr,
 } from './key-generator';
+export { createKeyLock, type KeyLock } from './key-lock';
 export { formatDuration, parseWindow } from './parse-window';

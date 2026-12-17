@@ -70,6 +70,7 @@ interface CompiledDispatchPlanInput {
   readonly stackModel: GlobalStackModel;
   readonly warnDoubleResponse: boolean;
   readonly caseSensitive?: boolean;
+  readonly strict?: boolean;
   readonly attachError: (pending: Promise<void>, ctx: Context) => Promise<void>;
 }
 
@@ -125,6 +126,48 @@ function markDotSegmentReject(ctx: Context): Promise<void> {
   return RESOLVED_PROMISE;
 }
 
+function publishPathFallback(
+  ctx: Context,
+  caseSensitive: boolean,
+  strict: boolean
+): boolean {
+  const raw = ctx.path;
+  if (typeof raw !== 'string') return true;
+  const queryIdx = raw.indexOf('?');
+  const pathOnly = queryIdx === -1 ? raw : raw.slice(0, queryIdx);
+  if (ctx.originalPath === undefined || ctx.originalPath === ctx.path) {
+    (ctx as { originalPath: string }).originalPath = raw;
+  }
+  if (hasUnsafeDotSeg(pathOnly)) {
+    return false;
+  }
+  let next = pathOnly.replace(/\/{2,}/g, '/') || '/';
+  const valueNext = next;
+  if (!caseSensitive) {
+    const lowered = next.toLowerCase();
+    if (lowered !== next) {
+      next = lowered;
+    }
+  }
+  if (!strict && next.length > 1 && next.charCodeAt(next.length - 1) === 0x2f) {
+    next = next.slice(0, -1);
+  }
+  {
+    const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+    if (valueNext !== next) {
+      carrier._canonicalValuePath = valueNext;
+      carrier._canonicalForPath = next;
+    } else {
+      carrier._canonicalValuePath = undefined;
+      carrier._canonicalForPath = undefined;
+    }
+  }
+  if (ctx.path !== next) {
+    (ctx as { path: string }).path = next;
+  }
+  return true;
+}
+
 export function buildCompiledDispatchPlan(
   input: CompiledDispatchPlanInput
 ): CompiledDispatchPlan {
@@ -134,6 +177,7 @@ export function buildCompiledDispatchPlan(
     stackModel,
     warnDoubleResponse,
     caseSensitive = false,
+    strict = false,
     attachError,
   } = input;
 
@@ -256,7 +300,7 @@ export function buildCompiledDispatchPlan(
       const res = resolveMatchOnly(method, path, matcher, caseSensitive);
       if (res.rejected) return DOT_REJECT_SENTINEL;
       if (res.hit === null) return undefined;
-      if (ctx.originalPath !== path) {
+      if (ctx.originalPath === ctx.path) {
         (ctx as { originalPath: string }).originalPath = path;
       }
       if (ctx.path !== res.canonicalPath) {
@@ -270,7 +314,12 @@ export function buildCompiledDispatchPlan(
       return baseSlotsById[id];
     }
     if (id === -3) {
-      const hit = matcher.match(method, path);
+      const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+      const matchPath =
+        carrier._canonicalForPath === path && carrier._canonicalValuePath !== undefined
+          ? carrier._canonicalValuePath
+          : path;
+      const hit = matcher.match(method, matchPath);
       if (hit === null) return undefined;
       (ctx as { params: Record<string, string> }).params = hit.params;
       return resolveOverflowOrDenseSlot(hit.route);
@@ -287,7 +336,7 @@ export function buildCompiledDispatchPlan(
     if (!hasUnsafeStatic) {
       const staticSlot = resolveStaticSlot(method, path);
       if (staticSlot !== undefined) {
-        if (ctx.originalPath !== path) {
+        if (ctx.originalPath === ctx.path) {
           (ctx as { originalPath: string }).originalPath = path;
         }
         ctx.params = EMPTY_PARAMS;
@@ -379,7 +428,7 @@ export function buildCompiledDispatchPlan(
           const staticSlot = resolveStaticSlot(method, path);
           if (staticSlot !== undefined) {
             if (guardOwnsRoute(assignment, staticSlot.route)) {
-              if (ctx.originalPath !== path) {
+              if (ctx.originalPath === ctx.path) {
                 (ctx as { originalPath: string }).originalPath = path;
               }
               ctx.params = EMPTY_PARAMS;
@@ -394,7 +443,7 @@ export function buildCompiledDispatchPlan(
             return markDotSegmentReject(ctx);
           }
           if (res.hit !== null && guardOwnsRoute(assignment, res.hit.route)) {
-            if (ctx.originalPath !== path) {
+            if (ctx.originalPath === ctx.path) {
               (ctx as { originalPath: string }).originalPath = path;
             }
             if (ctx.path !== res.canonicalPath) {
@@ -420,7 +469,12 @@ export function buildCompiledDispatchPlan(
               return execMatchedSlot(ctx, resolved);
             }
           } else if (id === -3) {
-            const hit = matcher.match(method, path);
+            const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+            const matchPath =
+              carrier._canonicalForPath === path && carrier._canonicalValuePath !== undefined
+                ? carrier._canonicalValuePath
+                : path;
+            const hit = matcher.match(method, matchPath);
             if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
               const resolved = resolveOverflowOrDenseSlot(hit.route);
               if (resolved !== undefined) {
@@ -458,19 +512,40 @@ export function buildCompiledDispatchPlan(
     stackModel.postStages
   );
 
-  let rawDispatch = fullDispatch;
+  const publish = matcher?.publishCanonicalPath?.bind(matcher);
+  const withPublishedPath = (
+    inner: (ctx: Context) => Promise<void>
+  ): ((ctx: Context) => Promise<void>) => {
+    return (ctx: Context): Promise<void> => {
+      const ok =
+        publish !== undefined
+          ? publish(ctx)
+          : matcher === null
+            ? publishPathFallback(ctx, caseSensitive, strict)
+            : true;
+      if (!ok) {
+        return markDotSegmentReject(ctx);
+      }
+      return inner(ctx);
+    };
+  };
+
+  let rawDispatch = withPublishedPath(fullDispatch);
   if (hasAnyBodylessSkip(stackModel)) {
     const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
       preStages: filterBodylessStages(seg.preStages),
       assignment: seg.assignment,
     }));
-    const bodylessDispatch = compileVariant(
-      bodylessGuards,
-      filterBodylessStages(stackModel.rootPreStages),
-      filterBodylessStages(stackModel.postStages)
+    const bodylessDispatch = withPublishedPath(
+      compileVariant(
+        bodylessGuards,
+        filterBodylessStages(stackModel.rootPreStages),
+        filterBodylessStages(stackModel.postStages)
+      )
     );
+    const publishedFull = rawDispatch;
     rawDispatch = (ctx: Context): Promise<void> =>
-      isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : fullDispatch(ctx);
+      isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : publishedFull(ctx);
   }
 
   const dispatchRaw = (ctx: Context): Promise<void> => {

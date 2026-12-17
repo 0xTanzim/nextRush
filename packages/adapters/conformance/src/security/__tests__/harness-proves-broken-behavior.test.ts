@@ -28,7 +28,7 @@ describe.each(primarySecurityDrivers())('security harness proves broken behavior
     expect(result.text()).not.toBe('10.0.0.5');
   });
 
-  it('SEC-02: a naive ctx.path.startsWith() guard never fires for a mixed-case request the router still dispatches', async () => {
+  it('SEC-02: a naive ctx.path.startsWith() guard fires for mixed-case requests the router also dispatches', async () => {
     const results = await securityScenario(
       {
         path: PATH_TARGET_VARIANTS.mixedCaseAdminUsers,
@@ -51,6 +51,6 @@ describe.each(primarySecurityDrivers())('security harness proves broken behavior
     );
 
     const [{ result }] = [results[0]!];
-    expect(result.text()).toBe('bypassed');
+    expect(result.text()).toBe('guarded');
   });
 });

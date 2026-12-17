@@ -54,14 +54,21 @@ function redactedNextRushEnvelope(error: NextRushError): NextRushErrorEnvelope {
 }
 
 function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): NextRushErrorEnvelope {
-  const failClosed = options.isProduction === true && error.status >= 500;
+  const isProd = options.isProduction === true;
+  const failClosed = isProd && error.status >= 500;
   if (!error.expose || failClosed) return redactedNextRushEnvelope(error);
-  return error.toJSON() as unknown as NextRushErrorEnvelope;
+  const json = error.toJSON();
+  if (isProd) {
+    delete json.cause;
+    delete json.causeChain;
+  }
+  return json as unknown as NextRushErrorEnvelope;
 }
 
-function plainEnvelope(error: Error, status: number): NextRushErrorEnvelope {
+function plainEnvelope(error: Error, status: number, options: ErrorEnvelopeOptions): NextRushErrorEnvelope {
   const expose = status < 500;
-  const causeChain = expose ? causeChainOf(error) : [];
+  const includeCauses = expose && options.isProduction !== true;
+  const causeChain = includeCauses ? causeChainOf(error) : [];
   const out: MutableEnvelope = {
     schema: SCHEMA,
     error: expose ? error.name : getHttpStatusMessage(status),
@@ -82,7 +89,7 @@ export function toErrorEnvelope(error: unknown, options: ErrorEnvelopeOptions = 
   const source = toError(error);
   const envelope = isNextRushError(source)
     ? nextRushEnvelope(source, options)
-    : plainEnvelope(source, getErrorStatus(source));
+    : plainEnvelope(source, getErrorStatus(source), options);
   return withTraceId(envelope, options.traceId);
 }
 

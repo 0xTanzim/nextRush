@@ -35,6 +35,20 @@ export async function statSafe(
   root?: string
 ): Promise<StatsLike | null> {
   try {
+    if (root !== undefined) {
+      let realRoot: string;
+      let realPath: string;
+      try {
+        realRoot = await fsp.realpath(root);
+        realPath = await fsp.realpath(path);
+      } catch {
+        return null;
+      }
+      if (realPath !== realRoot && !realPath.startsWith(realRoot + sep)) {
+        return null;
+      }
+    }
+
     const lstats = await fsp.lstat(path);
 
     if (lstats.isSymbolicLink()) {
@@ -43,13 +57,6 @@ export async function statSafe(
       }
 
       if (!root) {
-        return null;
-      }
-
-      const realPath = await fsp.realpath(path);
-      const normalizedRoot = resolve(root);
-
-      if (realPath !== normalizedRoot && !realPath.startsWith(normalizedRoot + sep)) {
         return null;
       }
 

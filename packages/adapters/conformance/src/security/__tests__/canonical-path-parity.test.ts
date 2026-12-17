@@ -53,6 +53,34 @@ describe.each(primarySecurityDrivers())(
 
       const [{ result }] = [results[0]!];
       expect(result.status).toBe(200);
+      expect(result.text()).toBe('guarded');
+    });
+
+    it('global path-prefix guards see slash and case variants the router accepts (NR-RT-001)', async () => {
+      for (const path of ['/ADMIN/users', '/Admin/Users', '//admin/users', '//admin//users']) {
+        const results = await securityScenario(
+          {
+            path,
+            configure: (app: Application) => {
+              app.use(async (ctx, next) => {
+                if (ctx.path.startsWith('/admin')) {
+                  ctx.status = 401;
+                  ctx.send('denied');
+                  return;
+                }
+                await next();
+              });
+              const admin = createRouter();
+              admin.get('/admin/users', (ctx) => ctx.send('SECRET'));
+              app.route('/', admin);
+            },
+          },
+          [driver]
+        );
+        const [{ result }] = [results[0]!];
+        expect(result.status).toBe(401);
+        expect(result.text()).toBe('denied');
+      }
     });
 
     it('rejects the literal dot-segment path /api/webhooks/../admin with 400 on Node; on Fetch-based adapters the WHATWG URL parser has already resolved it to /api/admin before the app runs (a 404 here, since /api/admin is unregistered) — never a silent dispatch to an unintended route', async () => {
