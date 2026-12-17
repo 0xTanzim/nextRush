@@ -806,7 +806,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   [Symbol.for('nextrush.getResponseHeader')](field: string): string | undefined {
     const cold = this._cold;
     if (cold?.[5] !== undefined) {
-      return (cold[5] as OutgoingResponse).getHeader(field);
+      return cold[5].getHeader(field);
     }
     const fast = cold?.[13] as Headers | undefined;
     return fast?.get(field) ?? undefined;
@@ -815,7 +815,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   [Symbol.for('nextrush.removeResponseHeader')](field: string): void {
     const cold = this._cold;
     if (cold?.[5] !== undefined) {
-      (cold[5] as OutgoingResponse).removeHeader(field);
+      cold[5].removeHeader(field);
     }
     const fast = cold?.[13] as Headers | undefined;
     fast?.delete(field);

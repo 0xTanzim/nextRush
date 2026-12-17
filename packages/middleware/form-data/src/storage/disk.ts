@@ -52,7 +52,7 @@ export class DiskStorage implements StorageStrategy {
         throw Errors.storageError('Symlink target file is not permitted');
       }
     } catch (err: unknown) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw err;
       }
     }

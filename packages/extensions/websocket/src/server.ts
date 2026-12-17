@@ -249,22 +249,22 @@ export class WebSocketServer {
     const normalized = normalizeIncomingRequest(request);
     const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host'));
     if (path === null) {
-      ws.close?.(1008, 'Bad Request');
+      ws.close(1008, 'Bad Request');
       return;
     }
     if (!this.matchPath(path)) {
-      ws.close?.(1008, 'Not Found');
+      ws.close(1008, 'Not Found');
       return;
     }
     if (!this.verifyOrigin(normalized)) {
-      ws.close?.(1008, 'Forbidden');
+      ws.close(1008, 'Forbidden');
       return;
     }
     if (
       this.resolvedOptions.maxConnections > 0 &&
       this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
     ) {
-      ws.close?.(1013, 'Service Unavailable');
+      ws.close(1013, 'Service Unavailable');
       return;
     }
     if (this.customCallbacks.verifyClient) {
@@ -273,7 +273,7 @@ export class WebSocketServer {
         verified = this.customCallbacks.verifyClient(normalized);
       } catch (err: unknown) {
         this.reportError(undefined, err);
-        ws.close?.(1011, 'Internal Server Error');
+        ws.close(1011, 'Internal Server Error');
         return;
       }
       if (
@@ -286,14 +286,14 @@ export class WebSocketServer {
           (ok) => {
             this.pendingConnections--;
             if (!ok) {
-              ws.close?.(1008, 'Unauthorized');
+              ws.close(1008, 'Unauthorized');
               return;
             }
             if (
               this.resolvedOptions.maxConnections > 0 &&
               this.connections.size >= this.resolvedOptions.maxConnections
             ) {
-              ws.close?.(1013, 'Service Unavailable');
+              ws.close(1013, 'Service Unavailable');
               return;
             }
             ws.accept?.();
@@ -302,13 +302,13 @@ export class WebSocketServer {
           (err: unknown) => {
             this.pendingConnections--;
             this.reportError(undefined, err);
-            ws.close?.(1011, 'Internal Server Error');
+            ws.close(1011, 'Internal Server Error');
           },
         );
         return;
       }
       if (!verified) {
-        ws.close?.(1008, 'Unauthorized');
+        ws.close(1008, 'Unauthorized');
         return;
       }
     }

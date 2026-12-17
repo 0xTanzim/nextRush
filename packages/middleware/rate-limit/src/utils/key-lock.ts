@@ -1,6 +1,6 @@
-export type KeyLock = {
+export interface KeyLock {
   runExclusive<T>(key: string, task: () => Promise<T>): Promise<T>;
-};
+}
 
 export function createKeyLock(): KeyLock {
   const tails = new Map<string, Promise<unknown>>();
@@ -14,7 +14,7 @@ export function createKeyLock(): KeyLock {
         if (tails.get(key) === curr) {
           tails.delete(key);
         }
-      }) as Promise<T>;
+      });
     },
   };
 }

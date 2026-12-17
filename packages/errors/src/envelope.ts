@@ -57,7 +57,7 @@ function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): 
   const isProd = options.isProduction === true;
   const failClosed = isProd && error.status >= 500;
   if (!error.expose || failClosed) return redactedNextRushEnvelope(error);
-  const json = error.toJSON() as Record<string, unknown>;
+  const json = error.toJSON();
   if (isProd) {
     delete json.cause;
     delete json.causeChain;
