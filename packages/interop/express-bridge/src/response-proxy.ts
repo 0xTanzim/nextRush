@@ -1,4 +1,5 @@
 import type { Context, ResponseBody } from '@nextrush/types';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { assertHeaderSafe } from '@nextrush/runtime';
 import { UnsupportedExpressApiError } from './errors';
 import { serializeCookie, type ExpressCookieOptions } from './cookie-serialize';
@@ -16,9 +17,6 @@ interface NodeRes {
   headersSent?: boolean;
   [key: string]: unknown;
 }
-
-const GET_RES_HEADER = Symbol.for('nextrush.getResponseHeader');
-const REMOVE_RES_HEADER = Symbol.for('nextrush.removeResponseHeader');
 
 interface ResponseProxyDeps {
   ctx: Context;
@@ -78,14 +76,18 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     return holder.value;
   };
   const resGetHeader = (field: string): unknown => {
-    const getter = (ctx as unknown as Record<symbol, ((f: string) => unknown) | undefined>)[GET_RES_HEADER];
+    const getter = (ctx as unknown as Record<symbol, ((f: string) => unknown) | undefined>)[
+      GET_RESPONSE_HEADER_KEY
+    ];
     if (typeof getter === 'function') {
       return getter.call(ctx, field);
     }
     return typeof rawRes.getHeader === 'function' ? rawRes.getHeader(field) : ctx.get(field);
   };
   const resRemoveHeader = (field: string): unknown => {
-    const remover = (ctx as unknown as Record<symbol, ((f: string) => void) | undefined>)[REMOVE_RES_HEADER];
+    const remover = (ctx as unknown as Record<symbol, ((f: string) => void) | undefined>)[
+      REMOVE_RESPONSE_HEADER_KEY
+    ];
     if (typeof remover === 'function') {
       remover.call(ctx, field);
     } else {

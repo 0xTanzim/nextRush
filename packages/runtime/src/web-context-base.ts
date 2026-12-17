@@ -12,7 +12,11 @@ import {
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
 } from '@nextrush/types';
-import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';
+import {
+  GET_RESPONSE_HEADER_KEY,
+  REMOVE_RESPONSE_HEADER_KEY,
+  SNAPSHOT_RESPONSE_HEADERS_KEY,
+} from '@nextrush/types/symbols';
 import type {
   BaseStreamWriter,
   BodyReaderCarrier,
@@ -803,7 +807,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._setFastHeader(cold ?? this._ensureCold(), field, value);
   }
 
-  [Symbol.for('nextrush.getResponseHeader')](field: string): string | undefined {
+  [GET_RESPONSE_HEADER_KEY](field: string): string | undefined {
     const cold = this._cold;
     if (cold?.[5] !== undefined) {
       return cold[5].getHeader(field);
@@ -812,7 +816,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return fast?.get(field) ?? undefined;
   }
 
-  [Symbol.for('nextrush.removeResponseHeader')](field: string): void {
+  [REMOVE_RESPONSE_HEADER_KEY](field: string): void {
     const cold = this._cold;
     if (cold?.[5] !== undefined) {
       cold[5].removeHeader(field);
