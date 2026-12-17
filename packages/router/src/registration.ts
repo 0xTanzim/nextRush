@@ -222,11 +222,15 @@ export function addRoute(
         node = node.paramChild;
       }
     } else if (part === '**') {
+      let suggestEnd = normalized.indexOf('**');
+      if (suggestEnd < 0) suggestEnd = normalized.length;
+      while (suggestEnd > 0 && normalized.charCodeAt(suggestEnd - 1) === 47) suggestEnd -= 1;
+      const suggestion = suggestEnd === 0 ? '/*' : `${normalized.slice(0, suggestEnd)}/*`;
       throw new RouterError(
         `Invalid double-star wildcard "**" in route pattern "${normalized}".`,
         {
           code: 'NR_RTR_INVALID_WILDCARD',
-          fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${normalized.replace(/\/\*\*.*$/, '/*')}".`,
+          fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${suggestion}".`,
           details: { path: normalized, segment: part },
         }
       );

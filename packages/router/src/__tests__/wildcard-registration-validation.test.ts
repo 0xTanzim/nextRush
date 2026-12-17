@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createRouter, RouterError } from '../index';
+import { RouterError } from '../errors';
+import { createRouter } from '../index';
 
 describe('wildcard registration validation (NR-RT-019)', () => {
   it('throws RouterError for non-terminal * in a route pattern', () => {
@@ -8,10 +9,22 @@ describe('wildcard registration validation (NR-RT-019)', () => {
     expect(() => router.get('/*/users', (ctx) => ctx.send('ok'))).toThrow(RouterError);
   });
 
-  it('throws RouterError for ** double-star wildcard', () => {
+  it('throws RouterError for ** double-star wildcard with a linear-time fix suggestion', () => {
     const router = createRouter();
     expect(() => router.get('/files/**', (ctx) => ctx.send('ok'))).toThrow(RouterError);
     expect(() => router.get('/**/users', (ctx) => ctx.send('ok'))).toThrow(RouterError);
+    let caught: unknown;
+    try {
+      router.get('/files/**/**/**', (ctx) => ctx.send('ok'));
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).toMatchObject({
+      name: 'RouterError',
+      code: 'NR_RTR_INVALID_WILDCARD',
+      fix: expect.stringContaining('/files/*'),
+    });
   });
 
   it('allows terminal * catch-all wildcard', () => {
