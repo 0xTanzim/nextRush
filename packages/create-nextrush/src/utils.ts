@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileS
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { PACKAGE_NAME_REGEX } from './constants.js';
+import { ScaffoldError } from './errors.js';
 import type { FileMap, PackageManager } from './types.js';
 
 export function validateProjectName(name: string): string | undefined {
@@ -22,16 +23,28 @@ export function writeFiles(targetDir: string, files: FileMap): void {
     const filePath = resolve(absDir, relativePath);
     const rel = relative(absDir, filePath);
     if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
-      throw new Error(`Scaffold file path escapes target directory: ${relativePath}`);
+      throw new ScaffoldError(
+        'SCAFFOLD_PATH_ESCAPE',
+        `Scaffold file path escapes target directory: ${relativePath}`,
+        { status: 400 },
+      );
     }
     const dir = dirname(filePath);
     mkdirSync(dir, { recursive: true });
     const realDir = realpathSync(dir);
     if (realDir !== realBase && !realDir.startsWith(realBasePrefix)) {
-      throw new Error(`Scaffold directory symlink escapes target directory: ${relativePath}`);
+      throw new ScaffoldError(
+        'SCAFFOLD_SYMLINK_ESCAPE',
+        `Scaffold directory symlink escapes target directory: ${relativePath}`,
+        { status: 400 },
+      );
     }
     if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
-      throw new Error(`Scaffold refuses to overwrite symlink target: ${relativePath}`);
+      throw new ScaffoldError(
+        'SCAFFOLD_SYMLINK_OVERWRITE',
+        `Scaffold refuses to overwrite symlink target: ${relativePath}`,
+        { status: 400 },
+      );
     }
     writeFileSync(filePath, content, 'utf-8');
   }
