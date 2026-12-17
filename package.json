@@ -57,6 +57,7 @@
     "validate:hot-path-fences": "bun scripts/validate-hot-path-fences.ts",
     "validate:v5-invariants": "bun scripts/validate-v5-invariants.ts",
     "validate:security-hygiene": "bun scripts/validate-security-hygiene.ts",
+    "validate:architecture-boundaries": "bun scripts/validate-architecture-boundaries.ts",
     "test:scripts": "bun test scripts/__tests__/*.test.ts",
     "security:codeql": "bun scripts/security-codeql.ts"
   },
