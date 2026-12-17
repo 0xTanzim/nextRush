@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import fc from 'fast-check';
 import type { Context, RouteHandler } from '@nextrush/types';
 import { createRouter } from '../router';
 
@@ -64,6 +65,41 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     await mw(makeCtx('/a%20b'));
     await mw(makeCtx('/a b'));
     expect(hits).toBe(2);
+  });
+
+  it('matches mixed literal-space and percent-escape static routes on encode and decode request forms', async () => {
+    const router = createRouter();
+    let hits = 0;
+    router.get('/a%20b c', (() => {
+      hits += 1;
+    }) as RouteHandler);
+
+    expect(router.match('GET', '/a%20b c')).not.toBeNull();
+    expect(router.match('GET', '/a%20b%20c')).not.toBeNull();
+    expect(router.match('GET', '/a b c')).not.toBeNull();
+
+    const mw = router.routes();
+    await mw(makeCtx('/a%20b c'));
+    await mw(makeCtx('/a%20b%20c'));
+    await mw(makeCtx('/a b c'));
+    expect(hits).toBe(3);
+
+    expect(router.matchesMountPrefix('/a%20b%20c/orders', '/a%20b c')).toBe('/orders');
+    expect(router.matchesMountPrefix('/a b c/orders', '/a%20b c')).toBe('/orders');
+  });
+
+  it('property: mixed space and percent-escape static keys always alias encode and decode forms', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z]{1,6}$/), (seg) => {
+        const router = createRouter();
+        const pattern = `/${seg}%20x y`;
+        router.get(pattern, (() => {}) as RouteHandler);
+        expect(router.match('GET', pattern)).not.toBeNull();
+        expect(router.match('GET', `/${seg}%20x%20y`)).not.toBeNull();
+        expect(router.match('GET', `/${seg} x y`)).not.toBeNull();
+      }),
+      { numRuns: 40 }
+    );
   });
 
   it('respects caseSensitive: true on non-ASCII static aliases without ASCII case folding', async () => {

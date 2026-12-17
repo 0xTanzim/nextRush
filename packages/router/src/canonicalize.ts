@@ -120,14 +120,30 @@ export function safeDecodeSegmentAlias(seg: string): string | undefined {
   }
 }
 
-export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
+function needsLiteralUriEncode(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
-    if (code > 0x7f || code === 0x20) {
-      const encoded = encodeURI(value);
-      return caseSensitive ? encoded : encoded.toLowerCase();
+    if (code > 0x7f || code === 0x20) return true;
+  }
+  return false;
+}
+
+function encodeLiteralUriSpecials(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code === 0x20) {
+      out += '%20';
+    } else if (code > 0x7f) {
+      out += encodeURI(ch);
+    } else {
+      out += ch;
     }
   }
+  return out;
+}
+
+function uriDecodeAlias(value: string, caseSensitive: boolean): string | undefined {
   if (!value.includes('%')) return undefined;
   const segs = value.split('/');
   let changed = false;
@@ -139,6 +155,33 @@ export function uriAliasFor(value: string, caseSensitive: boolean): string | und
     }
   }
   return changed ? segs.join('/') : undefined;
+}
+
+export function forEachUriAlias(
+  value: string,
+  caseSensitive: boolean,
+  onAlias: (alias: string) => void
+): void {
+  const seen = new Set<string>();
+  const emit = (alias: string | undefined): void => {
+    if (alias === undefined || alias === value || seen.has(alias)) return;
+    seen.add(alias);
+    onAlias(alias);
+  };
+
+  if (needsLiteralUriEncode(value)) {
+    const encoded = encodeLiteralUriSpecials(value);
+    emit(caseSensitive ? encoded : encoded.toLowerCase());
+  }
+  emit(uriDecodeAlias(value, caseSensitive));
+}
+
+export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
+  let first: string | undefined;
+  forEachUriAlias(value, caseSensitive, (alias) => {
+    if (first === undefined) first = alias;
+  });
+  return first;
 }
 
 export function canonicalizePath(
