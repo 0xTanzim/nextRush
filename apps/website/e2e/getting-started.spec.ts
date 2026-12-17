@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.describe('Docs site smoke', () => {
   test('home and docs root load', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'NextRush' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Build backend systems with explicit control.' })).toBeVisible();
     await page.goto('/docs');
     await expect(page.getByRole('heading', { level: 1, name: 'NextRush Documentation' })).toBeVisible();
   });
