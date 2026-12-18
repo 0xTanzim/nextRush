@@ -484,8 +484,8 @@ importers:
         specifier: 7.8.2
         version: 7.8.2
       workerd:
-        specifier: 1.20261011.1
-        version: 1.20261011.1
+        specifier: 1.20261214.1
+        version: 1.20261214.1
       zod:
         specifier: catalog:tooling
         version: 4.6.7
@@ -2002,8 +2002,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@cloudflare/workerd-darwin-64@1.20261011.1':
-    resolution: {integrity: sha512-YIYowxRY/YPiiknydQ7tIoBki4+hBFPmnQ/hvEK3wTcqRn68d6WUiviSV/GmyvvgNzbtWMKpfhIL4wh6tIUKtA==}
+  '@cloudflare/workerd-darwin-64@1.20261214.1':
+    resolution: {integrity: sha512-r7lR8Sn+VrgOr0X36XDZFejT/MLruvxraUrfH2U8Q2BgO7f3g02QgiF8BJ9LvE5NlfxP6+SooZdz1agf3lSTlw==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [darwin]
@@ -2014,8 +2014,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@cloudflare/workerd-darwin-arm64@1.20261011.1':
-    resolution: {integrity: sha512-ldpSne4R96GM6njY3cGP7W/RRzD5QpGbpo6bC/fDptm1a7lUv4L5IxZLxZAiXbSIEcVLSYS9UcOJ9an0Koc/xQ==}
+  '@cloudflare/workerd-darwin-arm64@1.20261214.1':
+    resolution: {integrity: sha512-2s7R0Snedtf0E19o5Sx+BzQvQKzJe9nZJHgCTjA9YEONCG9D1bcfNtkAhiZrVL8VocCQ4vOY5S1Gk09qvz/vAw==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [darwin]
@@ -2026,8 +2026,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@cloudflare/workerd-linux-64@1.20261011.1':
-    resolution: {integrity: sha512-lPPy9fhnYZe5yjRCz0BdZbo1HKHe90mywco32ciH9ThQ0mTd5s26vECTf/3CeN55eBhHT4s+YORmzkTa+ocQRw==}
+  '@cloudflare/workerd-linux-64@1.20261214.1':
+    resolution: {integrity: sha512-BJTWZXv4NZ82wkXSJUbrlqwUh6H7QoKzhhV5oCMtPI88FsfDsGcUS73N8r5WSAU4tmxRBYJLiERNy/PFPqUM7Q==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [linux]
@@ -2038,8 +2038,8 @@ packages:
     cpu: [arm64]
     os: [linux]
 
-  '@cloudflare/workerd-linux-arm64@1.20261011.1':
-    resolution: {integrity: sha512-ZEOBaPTl50eBxmrmt603XyzDM+FJaaAzFHJtY8Zmlw42njOkoYBjqcMfv2qMDD8EF/KlgCnQ7Zoirs+krUGIHQ==}
+  '@cloudflare/workerd-linux-arm64@1.20261214.1':
+    resolution: {integrity: sha512-J7Z4BzKFEeda8bUWHe18iTCGvO+9J2nEZYFVEd8v4dOsggbeZU/cqDQNlk4moDBqpIb3wAwD9AKVNGjmtgTWqQ==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [linux]
@@ -2050,8 +2050,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@cloudflare/workerd-windows-64@1.20261011.1':
-    resolution: {integrity: sha512-xbyGiMvChXWYOag76LlkIh+kTHNqAVbbT2qtaxylL++KvPUQK+IC1Ppcijkgt74MmNhaBpRQW/QRiGtTUJ58WQ==}
+  '@cloudflare/workerd-windows-64@1.20261214.1':
+    resolution: {integrity: sha512-OFDR89GWGxepOiiX3lD//ExCwRII2ItZVHHYSqhK92gShIgA7DFITu0QtjHTtuVwMgEQoaJNUkHu2KDMiHo+TQ==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
@@ -2895,6 +2895,7 @@ packages:
   '@koa/router@15.7.1':
     resolution: {integrity: sha512-dAMN3Sp/YBSSpaJ/Mgb2emPs4nPWnrKyfv+Zy22AQGBDC53gClhBwiyXdaC/ZPccMs7JWnzgIl1ungYyzyoScg==}
     engines: {node: '>= 20'}
+    deprecated: 'Security: before 15.7.2, middleware added with router.use() (such as an auth check) can be skipped by a router prefix, a route path, or the case or percent-encoding of a request, and a nested router ignores its host option. Upgrade to 15.7.2 or later: https://github.com/koajs/router/security/advisories'
     peerDependencies:
       koa: ^2.0.0 || ^3.0.0
 
@@ -5371,6 +5372,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -7874,8 +7876,8 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  workerd@1.20261011.1:
-    resolution: {integrity: sha512-pYT+iDZpcxuj1hDJa6NMDpjycmDFgFFT1oiMXJu4GeWOQgkd5/8HMQ+UH5/vAb/S1CVjdXtlerOiANuGJ40mrg==}
+  workerd@1.20261214.1:
+    resolution: {integrity: sha512-r3IRk2pS/BkihXHblQQRzB3XTBoK551zhhjGJ1TSxfrfY3Liqp9Hud3GJx6VsKgxvsM5zfIx/7nJQGB0naF9Zg==}
     engines: {node: '>=16'}
     hasBin: true
 
@@ -8197,31 +8199,31 @@ snapshots:
   '@cloudflare/workerd-darwin-64@1.20260801.1':
     optional: true
 
-  '@cloudflare/workerd-darwin-64@1.20261011.1':
+  '@cloudflare/workerd-darwin-64@1.20261214.1':
     optional: true
 
   '@cloudflare/workerd-darwin-arm64@1.20260801.1':
     optional: true
 
-  '@cloudflare/workerd-darwin-arm64@1.20261011.1':
+  '@cloudflare/workerd-darwin-arm64@1.20261214.1':
     optional: true
 
   '@cloudflare/workerd-linux-64@1.20260801.1':
     optional: true
 
-  '@cloudflare/workerd-linux-64@1.20261011.1':
+  '@cloudflare/workerd-linux-64@1.20261214.1':
     optional: true
 
   '@cloudflare/workerd-linux-arm64@1.20260801.1':
     optional: true
 
-  '@cloudflare/workerd-linux-arm64@1.20261011.1':
+  '@cloudflare/workerd-linux-arm64@1.20261214.1':
     optional: true
 
   '@cloudflare/workerd-windows-64@1.20260801.1':
     optional: true
 
-  '@cloudflare/workerd-windows-64@1.20261011.1':
+  '@cloudflare/workerd-windows-64@1.20261214.1':
     optional: true
 
   '@colors/colors@1.5.0':
@@ -13997,13 +13999,13 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20260801.1
       '@cloudflare/workerd-windows-64': 1.20260801.1
 
-  workerd@1.20261011.1:
+  workerd@1.20261214.1:
     optionalDependencies:
-      '@cloudflare/workerd-darwin-64': 1.20261011.1
-      '@cloudflare/workerd-darwin-arm64': 1.20261011.1
-      '@cloudflare/workerd-linux-64': 1.20261011.1
-      '@cloudflare/workerd-linux-arm64': 1.20261011.1
-      '@cloudflare/workerd-windows-64': 1.20261011.1
+      '@cloudflare/workerd-darwin-64': 1.20261214.1
+      '@cloudflare/workerd-darwin-arm64': 1.20261214.1
+      '@cloudflare/workerd-linux-64': 1.20261214.1
+      '@cloudflare/workerd-linux-arm64': 1.20261214.1
+      '@cloudflare/workerd-windows-64': 1.20261214.1
 
   wrap-ansi@7.0.0:
     dependencies:
