@@ -198,6 +198,54 @@ describe('WebSocketServer clientTimeout enforcement', () => {
     expect(silent.closed).toEqual({ code: 1001, reason: 'Connection timeout' });
   });
 
+  it('closes a connection when a pong arrives after its clientTimeout deadline has already elapsed', async () => {
+    vi.useFakeTimers();
+    const server = new WebSocketServer({
+      path: '/ws',
+      heartbeatInterval: 30,
+      clientTimeout: 35,
+    });
+    servers.push(server);
+    httpServers.push(await attachWithFakeClock(server));
+
+    const lagging = createFakeSocket({ autoPong: false });
+    injectConnection(server, lagging);
+
+    await vi.advanceTimersByTimeAsync(30);
+    expect(lagging.pings).toBe(1);
+    expect(lagging.closed).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(36);
+    lagging.emit('pong');
+    expect(lagging.closed).toEqual({ code: 1001, reason: 'Connection timeout' });
+    expect(server.getConnectionCount()).toBe(0);
+  });
+
+  it('ignores wall-clock jumps when computing heartbeat deadlines', async () => {
+    vi.useFakeTimers();
+    const server = new WebSocketServer({
+      path: '/ws',
+      heartbeatInterval: 30,
+      clientTimeout: 60,
+    });
+    servers.push(server);
+    httpServers.push(await attachWithFakeClock(server));
+
+    const conn = createFakeSocket({ autoPong: false });
+    injectConnection(server, conn);
+
+    await vi.advanceTimersByTimeAsync(30);
+    expect(conn.pings).toBe(1);
+
+    vi.setSystemTime(Date.now() + 60_000);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(conn.closed).toBeNull();
+
+    vi.setSystemTime(Date.now() - 120_000);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(conn.closed).toEqual({ code: 1001, reason: 'Connection timeout' });
+  });
+
   it('enforces clientTimeout bounds across arbitrary (heartbeatInterval, clientTimeout) pairs', async () => {
     await fc.assert(
       fc.asyncProperty(

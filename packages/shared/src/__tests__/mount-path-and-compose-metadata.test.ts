@@ -20,6 +20,8 @@ describe('resolveMountPathEquivalence', () => {
     expect(resolveMountPathEquivalence('/my api/items', '/my%20api', true)).toBe('/items');
     expect(resolveMountPathEquivalence('/caf%C3%A9/menu', '/café', true)).toBe('/menu');
     expect(resolveMountPathEquivalence('/caf%c3%a9/menu', '/café', false)).toBe('/menu');
+    expect(resolveMountPathEquivalence('/a%20b%20c/secret', '/a%20b c', true)).toBe('/secret');
+    expect(resolveMountPathEquivalence('/a%20b%20c/secret', '/a%20b%20c', true)).toBe('/secret');
   });
 
   it('rejects partial segment prefixes, malformed percent sequences, and encoded slashes', () => {
@@ -70,5 +72,27 @@ describe('compose owner and security audit metadata propagation', () => {
     const nestedThrow = compose([warnOnly, mwThrow]);
     const throwAudit = (nestedThrow as unknown as Record<symbol, SecurityAuditCheck>)[SECURITY_AUDIT];
     expect(throwAudit?.()).toEqual({ level: 'throw', message: 'fatal' });
+  });
+
+  it('runs each leaf security audit once across deeply nested compose() layers', () => {
+    let calls = 0;
+    const leaf: SecurityAuditCheck = () => {
+      calls += 1;
+      return { level: 'ok' };
+    };
+    const mw: Middleware = async (_ctx, next) => next();
+    Object.defineProperty(mw, SECURITY_AUDIT, { value: leaf });
+
+    let wrapped: Middleware = mw;
+    for (let i = 0; i < 6; i++) {
+      wrapped = compose([wrapped]);
+    }
+    const audits = (wrapped as unknown as Record<symbol, readonly SecurityAuditCheck[]>)[
+      SECURITY_AUDITS_KEY
+    ];
+    expect(audits).toHaveLength(1);
+    const run = (wrapped as unknown as Record<symbol, SecurityAuditCheck>)[SECURITY_AUDIT];
+    expect(run?.()).toEqual({ level: 'ok' });
+    expect(calls).toBe(1);
   });
 });

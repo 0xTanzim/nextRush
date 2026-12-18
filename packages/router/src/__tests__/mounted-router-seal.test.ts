@@ -120,4 +120,18 @@ describe('router.mount() claims the child router it copies', () => {
     expect(child.isSealed).toBe(false);
     expect(() => child.use(guard())).not.toThrow();
   });
+
+  it('does not retain an orphaned mount record when mounting an explicitly sealed child fails', async () => {
+    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/ok', vi.fn());
+    child.seal();
+
+    expect(() => root.mount('/api', child)).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    const snapshot = root[INSPECT_PROVIDER]().data as { mounts: readonly unknown[] };
+    expect(snapshot.mounts).toHaveLength(0);
+  });
 });

@@ -45,7 +45,7 @@ function selectEdgeIp(
     resolveClientIp((name) => request.headers.get(name) ?? undefined, {
       trust: proxy,
       directIp: peer,
-      cloudflare: true,
+      cloudflare: false,
     });
 }
 

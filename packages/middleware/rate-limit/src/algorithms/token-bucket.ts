@@ -45,6 +45,7 @@ export class TokenBucketAlgorithm implements Algorithm {
     const current = limit - Math.floor(clampedTokens);
     const expiresAt = now + windowMs * 2;
 
+    let admitted = true;
     if (existing !== undefined) {
       existing.count = current;
       existing.windowStart = windowStart;
@@ -52,7 +53,7 @@ export class TokenBucketAlgorithm implements Algorithm {
       existing.tokens = clampedTokens;
       existing.expiresAt = expiresAt;
     } else {
-      store.setSync(key, {
+      admitted = store.setSync(key, {
         count: current,
         windowStart,
         lastUpdate: now,
@@ -64,6 +65,18 @@ export class TokenBucketAlgorithm implements Algorithm {
     const remaining = Math.floor(clampedTokens);
     const resetTime = Math.ceil((windowStart + windowMs) / 1000);
     const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+    if (!admitted) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetTime,
+        resetIn,
+        key,
+        current: limit,
+      };
+    }
 
     return {
       allowed,
@@ -115,19 +128,34 @@ export class TokenBucketAlgorithm implements Algorithm {
         tokens = entry?.tokens ?? 0;
       }
 
-      await store.set(
-        key,
-        {
-          count: limit - Math.floor(Math.max(0, tokens)),
-          windowStart,
-          lastUpdate: now,
-          tokens: Math.max(0, tokens),
-        },
-        windowMs * 2
-      );
+      const nextEntry = {
+        count: limit - Math.floor(Math.max(0, tokens)),
+        windowStart,
+        lastUpdate: now,
+        tokens: Math.max(0, tokens),
+      };
+      const trySet = (store as { trySet?: (k: string, e: typeof nextEntry, ttl: number) => boolean }).trySet;
+      let admitted = true;
+      if (typeof trySet === 'function') {
+        admitted = trySet.call(store, key, nextEntry, windowMs * 2);
+      } else {
+        await store.set(key, nextEntry, windowMs * 2);
+      }
 
       const resetTime = Math.ceil((windowStart + windowMs) / 1000);
       const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+      if (!admitted) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetTime,
+          resetIn,
+          key,
+          current: limit,
+        };
+      }
 
       return {
         allowed,

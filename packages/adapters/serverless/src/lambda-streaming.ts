@@ -1,6 +1,11 @@
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
-import { collectResponseHeaders, v2ToRequest, type ApiGatewayV2Event } from './mappers/_v2';
+import {
+  collectResponseHeaders,
+  readV2PlatformSourceIp,
+  v2ToRequest,
+  type ApiGatewayV2Event,
+} from './mappers/_v2';
 import type { AppSource, ServerlessHandlerOptions } from './types';
 
 export interface LambdaResponseStream {
@@ -53,7 +58,11 @@ export function createLambdaStreamingHandler(
         (trackedTasks ??= []).push(promise);
       },
     };
-    const response = await engine(v2ToRequest(event), executionContext);
+    const response = await engine(
+      v2ToRequest(event),
+      executionContext,
+      readV2PlatformSourceIp(event)
+    );
     if (trackedTasks !== undefined && trackedTasks.length > 0) {
       await Promise.allSettled(trackedTasks);
     }

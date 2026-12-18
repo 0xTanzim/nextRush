@@ -156,6 +156,8 @@ function streamToResponse(
       if (!ctx.raw.res.headersSent) {
         ctx.status = status;
         ctx.raw.res.statusCode = status;
+        removeStagedHeader(ctx, 'Content-Length');
+        ctx.raw.res.removeHeader('content-length');
         ctx.raw.res.end();
       }
     };

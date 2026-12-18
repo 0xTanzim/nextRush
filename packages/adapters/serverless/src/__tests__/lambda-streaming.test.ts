@@ -64,6 +64,35 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
     expect(ended).toBe(true);
   });
 
+  it('passes platform sourceIp through to ctx.ip and resists spoofed proxy headers', async () => {
+    const chunks: string[] = [];
+    const responseStream: LambdaResponseStream = {
+      write: (c) => chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)),
+      end: () => {},
+    };
+
+    const app = createApp({ proxy: false });
+    app.use((ctx) => {
+      ctx.json({ ip: ctx.ip });
+    });
+
+    const handler = createLambdaStreamingHandler(app);
+    await handler(
+      {
+        version: '2.0',
+        rawPath: '/ip',
+        headers: {
+          'x-forwarded-for': '203.0.113.9',
+          'cf-connecting-ip': '203.0.113.9',
+        },
+        requestContext: { http: { method: 'GET', sourceIp: '198.51.100.42' } },
+      },
+      responseStream
+    );
+
+    expect(JSON.parse(chunks.join(''))).toEqual({ ip: '198.51.100.42' });
+  });
+
   it('works without the awslambda global (local/dev): writes straight to the stream', async () => {
     const chunks: string[] = [];
     const responseStream: LambdaResponseStream = {

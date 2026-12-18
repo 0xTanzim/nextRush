@@ -114,6 +114,16 @@ describe('serverless sourceIp authority over client-supplied X-Forwarded-For', (
       expect(await resolveIp(apigwV1, 1, v1Event({}, '<script>alert(1)</script>'))).toBe('');
     });
 
+    it('ignores client-supplied cf-connecting-ip when proxy is enabled on API Gateway v1', async () => {
+      const ip = await resolveIp(
+        apigwV1,
+        1,
+        v1Event({ 'cf-connecting-ip': SPOOFED }, PLATFORM)
+      );
+      expect(ip).toBe(PLATFORM);
+      expect(ip).not.toBe(SPOOFED);
+    });
+
     it('resolves an empty string when the event carries no sourceIp', async () => {
       expect(await resolveIp(apigwV1, false, v1Event({}, undefined))).toBe('');
       expect(await resolveIp(apigwV1, 1, v1Event({}, undefined))).toBe('');
@@ -171,6 +181,16 @@ describe('serverless sourceIp authority over client-supplied X-Forwarded-For', (
       it('does not trust a malformed sourceIp as the client address', async () => {
         expect(await resolveIp(mapper, false, v2Event({}, '<script>alert(1)</script>'))).toBe('');
         expect(await resolveIp(mapper, 1, v2Event({}, '<script>alert(1)</script>'))).toBe('');
+      });
+
+      it('ignores client-supplied cf-connecting-ip when proxy is enabled', async () => {
+        const ip = await resolveIp(
+          mapper,
+          1,
+          v2Event({ 'cf-connecting-ip': SPOOFED }, PLATFORM)
+        );
+        expect(ip).toBe(PLATFORM);
+        expect(ip).not.toBe(SPOOFED);
       });
 
       it('resolves an empty string when the event carries no sourceIp', async () => {

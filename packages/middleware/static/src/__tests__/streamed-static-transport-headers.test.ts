@@ -294,3 +294,94 @@ describe('a buffered static file is unchanged', () => {
     expect(second.body.toString('utf8')).toBe(SMALL_BODY);
   });
 });
+
+describe('streamed static error responses clear staged Content-Length before ending', () => {
+  it('removes Content-Length on stream error and timeout before ending empty response', async () => {
+    const { sendFile } = await import('../send-file');
+    const filePath = join(root, 'large.html');
+
+    for (const mode of ['error', 'timeout'] as const) {
+      const removed: string[] = [];
+      const resHeaders = new Map<string, string | number>();
+      let ended = false;
+      let statusCode = 200;
+      const closeListeners: Array<() => void> = [];
+      const rawRes = {
+        headersSent: false,
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        setHeader(name: string, val: string | number) {
+          resHeaders.set(name.toLowerCase(), val);
+        },
+        removeHeader(name: string) {
+          removed.push(name.toLowerCase());
+          resHeaders.delete(name.toLowerCase());
+        },
+        on(event: string, fn: () => void) {
+          if (event === 'close') closeListeners.push(fn);
+        },
+        end() {
+          ended = true;
+        },
+      };
+
+      const staged = new Map<string, string | number>();
+      const ctx = {
+        method: 'GET',
+        path: '/large.html',
+        url: '/large.html',
+        headers: {},
+        raw: { req: {}, res: rawRes },
+        status: 200,
+        set(field: string, val: string | number) {
+          staged.set(field.toLowerCase(), val);
+          return ctx;
+        },
+        [REMOVE_RESPONSE_HEADER_KEY](field: string) {
+          staged.delete(field.toLowerCase());
+        },
+        send(body?: unknown) {
+          for (const [k, v] of staged) rawRes.setHeader(k, v);
+          if (body instanceof Readable) {
+            body.pause();
+            if (mode === 'error') {
+              queueMicrotask(() => body.destroy(new Error('disk read fault')));
+            }
+          }
+        },
+      };
+
+      const stat = await fsp.stat(filePath);
+      await expect(
+        sendFile(ctx as never, filePath, stat, {
+          root,
+          index: ['index.html'],
+          dotfiles: 'ignore',
+          etag: true,
+          lastModified: true,
+          maxAge: 0,
+          immutable: false,
+          acceptRanges: true,
+          extensions: [],
+          fallthrough: true,
+          redirect: true,
+          cacheControl: true,
+          cacheControlValue: '',
+          highWaterMark: 1,
+          streamTimeout: mode === 'timeout' ? 15 : 5000,
+          untrusted: false,
+          xContentTypeOptions: true,
+        })
+      ).rejects.toThrow();
+
+      expect(ended).toBe(true);
+      expect(statusCode).toBe(mode === 'timeout' ? 504 : 500);
+      expect(removed).toContain('content-length');
+      expect(resHeaders.has('content-length')).toBe(false);
+    }
+  });
+});

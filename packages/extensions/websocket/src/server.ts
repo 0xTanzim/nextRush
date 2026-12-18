@@ -569,14 +569,26 @@ export class WebSocketServer {
     );
 
     const establish = (): void => {
-      this.connections.set(connection, { lastPongAt: Date.now(), pingSentAt: null });
+      const nowMs = (): number =>
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+      this.connections.set(connection, { lastPongAt: nowMs(), pingSentAt: null });
 
       connection.on('pong', () => {
         const state = this.connections.get(connection);
-        if (state) {
-          state.lastPongAt = Date.now();
-          state.pingSentAt = null;
+        if (!state) return;
+        const now = nowMs();
+        if (
+          state.pingSentAt !== null &&
+          now - state.pingSentAt >= this.resolvedOptions.clientTimeout
+        ) {
+          connection.close(1001, 'Connection timeout');
+          this.connections.delete(connection);
+          return;
         }
+        state.lastPongAt = now;
+        state.pingSentAt = null;
       });
 
       connection.on('close', (code: number, reason: string) => {
@@ -680,7 +692,10 @@ export class WebSocketServer {
     const tickInterval = Math.max(1, Math.min(heartbeatInterval, clientTimeout));
 
     this.heartbeatTimer = setInterval(() => {
-      const now = Date.now();
+      const now =
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
       for (const [conn, state] of this.connections) {
         const connection = conn as Connection;
 

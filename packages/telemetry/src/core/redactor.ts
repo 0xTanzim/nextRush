@@ -140,8 +140,12 @@ const VERSION_SLUG_RE = /^v[0-9]+(?:alpha|beta|rc)[0-9]+$/i;
 
 function isOpaqueCredentialShaped(value: string, minLength = OPAQUE_CREDENTIAL_MIN_LENGTH): boolean {
   if (value.length < minLength) return false;
-  const hasPadding = value.endsWith('=');
-  const core = hasPadding ? value.replace(/=+$/, '') : value;
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x3d) {
+    end -= 1;
+  }
+  const hasPadding = end < value.length;
+  const core = hasPadding ? value.slice(0, end) : value;
   if (core.length < minLength) return false;
   if (!OPAQUE_RUN_RE.test(core)) return false;
   if (HEX_TOKEN_RE.test(core)) return true;
@@ -208,11 +212,28 @@ function isOpaqueHeaderSecret(lowerName: string): boolean {
   return hasCredentialSegment(lowerName);
 }
 
+function safeDecodeUrlSegment(segment: string): string {
+  if (!segment.includes('%')) return segment;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function scrubUrlSegment(segment: string): string {
   if (segment.length === 0) return segment;
-  if (isOpaqueCredentialShaped(segment)) return REDACTED_VALUE;
-  const scrubbed = scrubSecretString(segment);
-  return scrubbed === REDACTED_VALUE ? REDACTED_VALUE : segment;
+  if (isOpaqueCredentialShaped(segment) || scrubSecretString(segment) === REDACTED_VALUE) {
+    return REDACTED_VALUE;
+  }
+  const decoded = safeDecodeUrlSegment(segment);
+  if (
+    decoded !== segment &&
+    (isOpaqueCredentialShaped(decoded) || scrubSecretString(decoded) === REDACTED_VALUE)
+  ) {
+    return REDACTED_VALUE;
+  }
+  return segment;
 }
 
 function scrubPathPortion(path: string): string {
@@ -266,8 +287,15 @@ export function scrubUrlCredentials(rawUrl: string): string {
   const atIdx = authority.lastIndexOf('@');
   if (atIdx !== -1) {
     const userinfo = authority.slice(0, atIdx);
-    const hasPassword = userinfo.includes(':');
-    if (hasPassword || isOpaqueCredentialShaped(userinfo, 4)) {
+    const decodedUserinfo = safeDecodeUrlSegment(userinfo);
+    const hasPassword = userinfo.includes(':') || decodedUserinfo.includes(':');
+    if (
+      hasPassword ||
+      isOpaqueCredentialShaped(userinfo, 4) ||
+      isOpaqueCredentialShaped(decodedUserinfo, 4) ||
+      scrubSecretString(userinfo) !== userinfo ||
+      (decodedUserinfo !== userinfo && scrubSecretString(decodedUserinfo) !== decodedUserinfo)
+    ) {
       out = `${out.slice(0, authorityStart)}${REDACTED_VALUE}@${authority.slice(atIdx + 1)}${out.slice(authorityEnd)}`;
       authorityEnd = authorityStart + REDACTED_VALUE.length + 1 + authority.length - atIdx - 1;
     }
@@ -404,6 +432,7 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
   const redactAttr = (key: string, value: unknown): AttributeValue | undefined => {
     const c0 = key.charCodeAt(0) | 0x20;
     const lowerKey = key.toLowerCase();
+    let allowOpaqueHeader = false;
 
     if (c0 === 0x68) {
       if (lowerKey.startsWith('http.request.header.') || lowerKey.startsWith('http.response.header.')) {
@@ -411,6 +440,10 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
         if (deniedSet.has(headerName)) {
           return REDACTED_VALUE;
         }
+        if (scrubSecrets && isOpaqueHeaderSecret(headerName)) {
+          return REDACTED_VALUE;
+        }
+        allowOpaqueHeader = OPAQUE_ALLOWED_HEADERS.has(headerName);
       }
       if (lowerKey === 'http.request.body' && value !== undefined) {
         return REDACTED_VALUE;
@@ -437,7 +470,7 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
       return REDACTED_VALUE;
     }
 
-    const allowOpaque = isAllowListedOpaqueKey(lowerKey);
+    const allowOpaque = allowOpaqueHeader || isAllowListedOpaqueKey(lowerKey);
 
     if (customRedact) {
       try {
@@ -474,7 +507,7 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
       }
       if (!scrubSecrets) return clampString(value);
       if (isOpaqueHeaderSecret(lowerName)) return REDACTED_VALUE;
-      return clampString(scrubSecretString(value));
+      return clampString(scrubSecretString(value, OPAQUE_ALLOWED_HEADERS.has(lowerName)));
     },
 
     redactHeaders(headers: Readonly<Record<string, string | undefined>>): Record<string, string> {
@@ -494,7 +527,9 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
           out[lower] = clampString(val);
           continue;
         }
-        out[lower] = isOpaqueHeaderSecret(lower) ? REDACTED_VALUE : clampString(scrubSecretString(val));
+        out[lower] = isOpaqueHeaderSecret(lower)
+          ? REDACTED_VALUE
+          : clampString(scrubSecretString(val, OPAQUE_ALLOWED_HEADERS.has(lower)));
       }
       return out;
     },

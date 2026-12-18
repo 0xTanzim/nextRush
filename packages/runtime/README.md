@@ -300,13 +300,14 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 
 | Option object | Used by | Key fields |
 | ------------- | ------- | ---------- |
-| `ClientIpOptions` | `resolveClientIp` | `trustProxy` (⚠️ security-sensitive) · `directIp` · `cloudflare?` |
-| `BodySourceOptions` | `createWebBodySource` | `limit` (bytes; defaults to `DEFAULT_BODY_LIMIT`) |
+| `ClientIpOptions` | `resolveClientIp` | `trust` (⚠️ security-sensitive) · `directIp` · `cloudflare?` |
+| `BodySourceOptions` | `createWebBodySource` | `limit` (bytes; defaults to `DEFAULT_BODY_LIMIT`) · `hardLimit?` |
 
 > [!WARNING]
-> `trustProxy` decides whether `x-forwarded-for` / `x-real-ip` are believed. Enable it **only** when
-> the process sits behind a proxy you control — otherwise a client can spoof its own IP. This is the
-> single security-relevant switch in the package.
+> `trust` (configured as `createApp({ proxy: ... })` at the application level) decides whether
+> `x-forwarded-for` / `x-real-ip` are believed. Enable it **only** when the process sits behind a
+> proxy you control — otherwise a client can spoof its own IP. This is the single security-relevant
+> switch in the package.
 
 ## Compatibility
 
@@ -349,7 +350,7 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 <details>
 <summary><strong><code>ctx.ip</code> is empty or wrong behind my proxy</strong></summary>
 
-**Cause:** `trustProxy` is `false` (the safe default), so proxy headers are ignored and `directIp` is returned; behind a proxy the socket address is the proxy, not the client. **Fix:** pass `trust` to the adapter/`resolveClientIp` **only** when you actually sit behind a trusted proxy, as a hop count (`trust: 1`) or a CIDR peer list (`trust: ['10.0.0.0/8']`). The precedence is then `cf-connecting-ip` → `x-forwarded-for[n]` → `x-real-ip`, each format-validated; a hop count stops at `directIp` instead of `x-real-ip`, because without peer authentication that header is client input.
+**Cause:** `createApp({ proxy })` / `resolveClientIp(..., { trust })` defaults to `false` (the safe default), so proxy headers are ignored and `directIp` is returned; behind a proxy the socket address is the proxy, not the client. **Fix:** configure `createApp({ proxy: 1 })` (or pass `trust` + `directIp` directly to `resolveClientIp`) **only** when you actually sit behind a trusted proxy, as a hop count (`proxy: 1` / `trust: 1`) or a CIDR peer list (`proxy: ['10.0.0.0/8']` / `trust: ['10.0.0.0/8']`). The precedence is then `cf-connecting-ip` (when Cloudflare trust is enabled) → `x-forwarded-for[n]` → `x-real-ip`, each format-validated; a hop count stops at `directIp` instead of `x-real-ip`, because without peer authentication that header is client input.
 
 </details>
 

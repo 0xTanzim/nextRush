@@ -160,10 +160,42 @@ describe('MemoryStore eviction never reclaims a live counter (RT-AUTH-3 / #140)'
       }
 
       expect(store.size).toBeLessThanOrEqual(5);
-      expect(statuses.every((status) => status === 200)).toBe(true);
+      expect(statuses.slice(0, 4).every((status) => status === 200)).toBe(true);
+      expect(statuses.slice(4).every((status) => status === 429)).toBe(true);
       expect(await hit(middleware, 'pinned')).toBe(429);
     } finally {
       await store.shutdown();
+    }
+  });
+
+  it('denies un-admitted overflow keys across all algorithms (sync and async) when store is saturated', async () => {
+    const { fixedWindow, slidingWindow, tokenBucket } = await import('../index');
+    for (const algorithm of [fixedWindow, slidingWindow, tokenBucket] as const) {
+      const syncStore = new MemoryStore({ maxEntries: 2, disableCleanup: true });
+      try {
+        expect(algorithm.consumeSync('k1', 2, 60_000, syncStore).allowed).toBe(true);
+        expect(algorithm.consumeSync('k2', 2, 60_000, syncStore).allowed).toBe(true);
+        for (let i = 0; i < 5; i++) {
+          const res = algorithm.consumeSync('overflow', 2, 60_000, syncStore);
+          expect(res.allowed).toBe(false);
+          expect(res.remaining).toBe(0);
+        }
+      } finally {
+        await syncStore.shutdown();
+      }
+
+      const asyncStore = new MemoryStore({ maxEntries: 2, disableCleanup: true });
+      try {
+        expect((await algorithm.consume('k1', 2, 60_000, asyncStore)).allowed).toBe(true);
+        expect((await algorithm.consume('k2', 2, 60_000, asyncStore)).allowed).toBe(true);
+        for (let i = 0; i < 5; i++) {
+          const res = await algorithm.consume('overflow', 2, 60_000, asyncStore);
+          expect(res.allowed).toBe(false);
+          expect(res.remaining).toBe(0);
+        }
+      } finally {
+        await asyncStore.shutdown();
+      }
     }
   });
 

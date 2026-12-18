@@ -235,7 +235,7 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   private wrapWithSizeLimit(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-    const limit = this._limit;
+    const limit = resolveBodyLimit(this._ceiling, this._limit);
     let totalBytes = 0;
 
     return stream.pipeThrough(
@@ -279,7 +279,7 @@ function parseJsonBodyText(text: string): unknown {
   return parsed;
 }
 
-async function readStreamBounded(
+export async function readStreamBounded(
   body: ReadableStream<Uint8Array>,
   limit: number
 ): Promise<Uint8Array> {
@@ -312,6 +312,17 @@ async function readStreamBounded(
     offset += chunk.byteLength;
   }
   return result;
+}
+
+export function readRequestTextBounded(request: Request, limit: number): Promise<string> {
+  const body = request.body;
+  if (body !== null && typeof (body as { getReader?: unknown }).getReader === 'function') {
+    return readStreamBounded(body, limit).then((bytes) => decodeTextBytes(bytes, 'utf-8'));
+  }
+  return request.text().then((text) => {
+    assertTextWithinUtf8Limit(text, limit);
+    return text;
+  });
 }
 
 export function emptyReadableStream(): ReadableStream<Uint8Array> {
@@ -360,9 +371,8 @@ export class WebBodySource extends AbstractBodySource {
     if (precheck !== undefined) return precheck;
 
     this._consumed = true;
-    return this.request.text().then(
+    return readRequestTextBounded(this.request, effectiveLimit).then(
       (text) => {
-        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
         this._cachedText = text;
         return transform !== undefined ? transform(text) : (text as unknown as T);
       },
@@ -378,12 +388,15 @@ export class WebBodySource extends AbstractBodySource {
     if (this.request.bodyUsed) {
       throw new BodyConsumedError();
     }
-    if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
-      const arrayBuffer = await this.request.arrayBuffer();
-      return new Uint8Array(arrayBuffer);
+    const body = this.request.body;
+    if (body !== null && typeof (body as { getReader?: unknown }).getReader === 'function') {
+      return readStreamBounded(body, limit);
     }
-
-    return readStreamBounded(this.request.body, limit);
+    const arrayBuffer = await this.request.arrayBuffer();
+    if (arrayBuffer.byteLength > limit) {
+      throw new BodyTooLargeError(limit, arrayBuffer.byteLength);
+    }
+    return new Uint8Array(arrayBuffer);
   }
 
   protected _stream(): ReadableStream<Uint8Array> {

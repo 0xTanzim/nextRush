@@ -10,6 +10,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   jsonErrorResponse,
   normalizeStartupError,
+  resolveBodyLimit,
   ServerStartError,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
@@ -112,7 +113,10 @@ export function buildBunNativeRoutes(
     'buildBunNativeRoutes',
     'maxRequestBodySize'
   );
-  const maxBodySize = app.options.maxBodySize ?? validatedRequestBodySize;
+  const maxBodySize =
+    validatedRequestBodySize !== undefined
+      ? resolveBodyLimit(app.options.maxBodySize, validatedRequestBodySize)
+      : app.options.maxBodySize;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -153,8 +157,11 @@ export async function serve(
   if (typeof axCapture === 'function') {
     return axCapture(app);
   }
-  const validatedRequestBodySize =
-    assertValidMaxBodySize(options.maxRequestBodySize, 'serve', 'maxRequestBodySize') ?? 1_048_576;
+  const explicitRequestBodySize = assertValidMaxBodySize(
+    options.maxRequestBodySize,
+    'serve',
+    'maxRequestBodySize'
+  );
   const {
     port = 8080,
     onListen,
@@ -168,7 +175,10 @@ export async function serve(
 
   const host = options.host ?? '0.0.0.0';
   const logger = options.logger ?? app.logger;
-  const maxBodySize = app.options.maxBodySize ?? validatedRequestBodySize;
+  const maxBodySize =
+    explicitRequestBodySize !== undefined
+      ? resolveBodyLimit(app.options.maxBodySize, explicitRequestBodySize)
+      : (app.options.maxBodySize ?? 1_048_576);
 
   await app.ready();
 
@@ -276,6 +286,11 @@ export async function serve(
     reload: (newOptions?: Partial<ServeOptions>) => {
       const nextFetch = (req: Request, srv: unknown) =>
         (bunOptions.fetch as (r: Request, s: unknown) => Response | Promise<Response>)(req, srv);
+      const reloadBodySize = assertValidMaxBodySize(
+        newOptions?.maxRequestBodySize,
+        'reload',
+        'maxRequestBodySize'
+      );
       const reloadOptions: Record<string, unknown> = {
         ...bunOptions,
         fetch: nextFetch,
@@ -283,14 +298,8 @@ export async function serve(
         ...(newOptions?.port !== undefined ? { port: newOptions.port } : {}),
         ...(newOptions?.development !== undefined ? { development: newOptions.development } : {}),
         ...(newOptions?.idleTimeout !== undefined ? { idleTimeout: newOptions.idleTimeout } : {}),
-        ...(newOptions?.maxRequestBodySize !== undefined
-          ? {
-              maxRequestBodySize: assertValidMaxBodySize(
-                newOptions.maxRequestBodySize,
-                'reload',
-                'maxRequestBodySize'
-              ),
-            }
+        ...(reloadBodySize !== undefined
+          ? { maxRequestBodySize: resolveBodyLimit(app.options.maxBodySize, reloadBodySize) }
           : {}),
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),

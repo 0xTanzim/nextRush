@@ -211,9 +211,18 @@ describe('opaque credential scrubbing properties', () => {
   });
 
   it('never emits a base64url or base32 opaque token containing A, -, or _ verbatim', () => {
+    const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
     fc.assert(
       fc.property(
-        fc.stringMatching(/^[A-Za-z0-9_-]{16,40}$/).filter((s) => /[0-9]/.test(s) && /[A-Za-z]/.test(s) && /[-_A]/.test(s)),
+        fc
+          .stringMatching(/^[A-Za-z0-9_-]{16,40}$/)
+          .filter(
+            (s) =>
+              /[0-9]/.test(s) &&
+              /[A-Za-z]/.test(s) &&
+              /[-_A]/.test(s) &&
+              !simpleSlugRe.test(s)
+          ),
         (token) => {
           return scrubSecretString(token) === REDACTED_VALUE;
         }
@@ -224,9 +233,12 @@ describe('opaque credential scrubbing properties', () => {
 
   it('never emits a credential-shaped path segment verbatim in redactUrl', () => {
     const r = createRedactor();
+    const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
     fc.assert(
       fc.property(
-        fc.stringMatching(/^[A-Za-z0-9_-]{20,40}$/).filter((s) => /[0-9]/.test(s) && /[A-Za-z]/.test(s)),
+        fc
+          .stringMatching(/^[A-Za-z0-9_-]{20,40}$/)
+          .filter((s) => /[0-9]/.test(s) && /[A-Za-z]/.test(s) && !simpleSlugRe.test(s)),
         (segment) => {
           const out = r.redactUrl(`https://api.example.com/reset/${segment}`);
           return !out.includes(segment);
@@ -234,6 +246,60 @@ describe('opaque credential scrubbing properties', () => {
       ),
       { numRuns: 200 }
     );
+  });
+
+  it('handles adversarial equals-padded inputs in linear time without ReDoS', () => {
+    const adversarial = `${'='.repeat(40_000)}x=`;
+    const started = performance.now();
+    const out = scrubSecretString(adversarial);
+    const elapsedMs = performance.now() - started;
+    expect(out).toBe(adversarial);
+    expect(elapsedMs).toBeLessThan(200);
+  });
+
+  it('redacts percent-encoded opaque and known-prefix credentials in URL path segments', () => {
+    const r = createRedactor();
+    const encodedHex = `%61${HEX32.slice(1)}`;
+    expect(r.redactUrl(`https://api.example.com/reset/${encodedHex}`)).toBe(
+      `https://api.example.com/reset/${REDACTED_VALUE}`
+    );
+    expect(r.redactUrl('https://api.example.com/keys/sk%5Flive%5F1234567890abcdef')).toBe(
+      `https://api.example.com/keys/${REDACTED_VALUE}`
+    );
+    expect(r.redactUrl('https://api.example.com/items/bad%ZZ')).toBe(
+      'https://api.example.com/items/bad%ZZ'
+    );
+  });
+
+  it('redacts username-only known-secret URL userinfo while keeping benign usernames', () => {
+    const r = createRedactor();
+    expect(r.redactUrl('https://sk_live_abcdefghijklmnop@api.example.com/v1')).toBe(
+      `https://${REDACTED_VALUE}@api.example.com/v1`
+    );
+    expect(r.redactUrl('https://eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig@api.example.com/v1')).toBe(
+      `https://${REDACTED_VALUE}@api.example.com/v1`
+    );
+    expect(r.redactUrl('https://AKIAIOSFODNN7EXAMPLE@api.example.com/v1')).toBe(
+      `https://${REDACTED_VALUE}@api.example.com/v1`
+    );
+    expect(r.redactUrl('https://alice@api.example.com/v1')).toBe('https://alice@api.example.com/v1');
+  });
+
+  it('preserves opaque IDs in allow-listed headers while still scrubbing known secrets', () => {
+    const r = createRedactor();
+    expect(r.redactHeader('x-request-id', HEX32)).toBe(HEX32);
+    expect(r.redactHeaders({ 'x-request-id': HEX32 })['x-request-id']).toBe(HEX32);
+    expect(r.redactAttributeValue('http.request.header.x-request-id', HEX32)).toBe(HEX32);
+    expect(
+      r.redactAttributeValue(
+        'http.request.header.traceparent',
+        '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+      )
+    ).toBe('00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01');
+    expect(r.redactHeader('x-request-id', 'sk_live_1234567890abcdef')).toBe(REDACTED_VALUE);
+    expect(
+      r.redactAttributeValue('http.request.header.x-request-id', 'sk_live_1234567890abcdef')
+    ).toBe(REDACTED_VALUE);
   });
 
   it('preserves benign prefix+number REST IDs in URL paths', () => {

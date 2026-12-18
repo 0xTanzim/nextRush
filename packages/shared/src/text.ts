@@ -228,16 +228,48 @@ function matchesSegmentPrefix(path: string, prefix: string): boolean {
   );
 }
 
+function isHexCharCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
+export function encodeLiteralUriSpecials(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i);
+    if (
+      code === 0x25 &&
+      i + 2 < value.length &&
+      isHexCharCode(value.charCodeAt(i + 1)) &&
+      isHexCharCode(value.charCodeAt(i + 2))
+    ) {
+      out += value.slice(i, i + 3);
+      i += 3;
+      continue;
+    }
+    if (code > 0x7f) {
+      const cp = value.codePointAt(i) ?? code;
+      out += encodeURI(String.fromCodePoint(cp));
+      i += cp > 0xffff ? 2 : 1;
+      continue;
+    }
+    out += encodeURI(value.charAt(i));
+    i += 1;
+  }
+  return out;
+}
+
 function encodeUriPathAlias(value: string): string | undefined {
-  let encoded: string | undefined;
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (code > 0x7f || code === 0x20) {
-      encoded = encodeURI(value);
-      break;
+      return encodeLiteralUriSpecials(value);
     }
   }
-  return encoded;
+  return undefined;
 }
 
 export function resolveMountPathEquivalence(

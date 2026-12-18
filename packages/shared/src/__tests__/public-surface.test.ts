@@ -38,6 +38,7 @@ describe('Public API surface (runtime exports)', () => {
       'createTwoMiddlewareRunner',
       'describeThrown',
       'emitDoubleResponseWarning',
+      'encodeLiteralUriSpecials',
       'escapeHtml',
       'flattenMiddleware',
       'formatBytes',
@@ -145,6 +146,7 @@ describe('Public API surface (runtime exports)', () => {
     );
     expect(Object.keys(sharedTextApi).sort()).toEqual(
       [
+        'encodeLiteralUriSpecials',
         'escapeHtml',
         'formatBytes',
         'hasControlChar',

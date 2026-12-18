@@ -43,14 +43,15 @@ function collectAudits(
 ): void {
   for (const fn of middleware) {
     const rec = fn as unknown as OwnerBearing;
-    const direct = rec[SECURITY_AUDIT];
-    if (typeof direct === 'function') into.add(direct as SecurityAuditCheck);
     const nested = rec[SECURITY_AUDITS_KEY];
     if (Array.isArray(nested)) {
       for (const check of nested) {
         if (typeof check === 'function') into.add(check as SecurityAuditCheck);
       }
+      continue;
     }
+    const direct = rec[SECURITY_AUDIT];
+    if (typeof direct === 'function') into.add(direct as SecurityAuditCheck);
   }
 }
 

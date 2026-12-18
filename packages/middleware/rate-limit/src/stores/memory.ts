@@ -78,6 +78,16 @@ export class MemoryStore implements RateLimitStore {
     return true;
   }
 
+  trySet(key: string, entry: StoreEntry, ttlMs: number): boolean {
+    const now = Date.now();
+    if (!this.admit(key, now)) return false;
+    this.entries.set(key, {
+      ...entry,
+      expiresAt: now + ttlMs,
+    });
+    return true;
+  }
+
   async get(key: string): Promise<StoreEntry | null> {
     const entry = this.entries.get(key);
 
@@ -93,12 +103,7 @@ export class MemoryStore implements RateLimitStore {
   }
 
   async set(key: string, entry: StoreEntry, ttlMs: number): Promise<void> {
-    if (!this.admit(key, Date.now())) return;
-
-    this.entries.set(key, {
-      ...entry,
-      expiresAt: Date.now() + ttlMs,
-    });
+    this.trySet(key, entry, ttlMs);
   }
 
   async increment(key: string, ttlMs: number): Promise<number> {
@@ -106,7 +111,7 @@ export class MemoryStore implements RateLimitStore {
     const entry = this.entries.get(key);
 
     if (!entry || now > entry.expiresAt) {
-      if (!this.admit(key, now)) return 0;
+      if (!this.admit(key, now)) return Number.POSITIVE_INFINITY;
 
       this.entries.set(key, {
         count: 1,

@@ -253,12 +253,12 @@ function forEachOwnedRouter(
 function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
   forEachOwnedRouter(target, (router) => {
     const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-      | (() => { seal: () => void; unseal: () => void })
+      | (() => { seal: (owner?: object) => void; unseal: (owner?: object) => void })
       | undefined;
     if (typeof control === 'function') {
       const api = control.call(router);
-      if (sealed) api.seal();
-      else api.unseal();
+      if (sealed) api.seal(target);
+      else api.unseal(target);
     } else if (sealed) {
       router.seal?.();
     }
