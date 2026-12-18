@@ -398,6 +398,105 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(shared.isSealed).toBe(false);
     expect(() => shared.reset()).not.toThrow();
   });
+
+  it('preserves middleware for unrelated routes after a partial app.route() failure', async () => {
+    const root = createRouter();
+    const existing = createRouter();
+    existing.get('/ping', (ctx) => ctx.json({ ok: true }));
+    root.mount('/existing', existing);
+
+    const app = createApp({ router: root });
+    root.get('/v2/items/:id', (ctx) => ctx.json({ existing: true }));
+
+    const child = createRouter();
+    child.get('/items/:itemId', (ctx) => ctx.json({ child: true }));
+
+    expect(() => app.route(['/v1', '/v2'], child)).toThrow();
+
+    app.use(async (ctx, next) => {
+      ctx.set('x-after-error', 'ran');
+      await next();
+    });
+
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/existing/ping'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-after-error')).toBe('ran');
+
+    await app.close();
+    expect(child.isSealed).toBe(false);
+  });
+
+  it('releases boot claims added by a resumed extension after close() cancelled boot', async () => {
+    const child = createRouter();
+    child.get('/late', (ctx) => ctx.json({ late: true }));
+
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    let runCount = 0;
+    const app = createApp({ router: createRouter() });
+    app.extend({
+      name: 'cancelled-boot-route',
+      async setup(a) {
+        runCount += 1;
+        if (runCount === 1) {
+          extensionStarted();
+          await gate;
+          a.route('/cancelled', child);
+        }
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    const closePromise = app.close();
+    resumeExtension();
+
+    await expect(bootPromise).rejects.toThrow();
+    await closePromise;
+
+    expect(child.isSealed).toBe(false);
+    expect(() => child.reset()).not.toThrow();
+
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/cancelled/late'));
+    expect(res.status).toBe(404);
+    await app.close();
+  });
+
+  it('releases baked child router claims during close() even when root.compileRoutes() throws', async () => {
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/items', (ctx) => ctx.json({ ok: true }));
+
+    const app = createApp({ router: root });
+    app.route('/api', child);
+    await app.ready();
+    expect(child.isSealed).toBe(true);
+
+    const origCompile = root.compileRoutes.bind(root);
+    root.compileRoutes = () => {
+      throw new Error('broken root compile');
+    };
+
+    try {
+      await app.close();
+    } catch {
+      expect(child.isSealed).toBe(false);
+    } finally {
+      root.compileRoutes = origCompile;
+    }
+
+    expect(child.isSealed).toBe(false);
+    expect(() => child.reset()).not.toThrow();
+  });
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {

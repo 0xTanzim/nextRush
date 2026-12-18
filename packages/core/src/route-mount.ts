@@ -313,15 +313,15 @@ export function diffRouterRoutes(
   return ordinalSet.size > 0 ? { patterns, ordinals: [...ordinalSet] } : { patterns };
 }
 
-export function hasRouterRouteDelta(
+export function tryDiffRouterRoutes(
   router: { compileRoutes(): unknown },
   before: ReadonlyMap<string, RouteSnapshotEntry>,
   op: string
-): boolean {
+): { patterns: string[]; ordinals?: number[] } | undefined {
   try {
-    return diffRouterRoutes(router, before, op).patterns.length > 0;
+    return diffRouterRoutes(router, before, op);
   } catch {
-    return true;
+    return undefined;
   }
 }
 
@@ -349,13 +349,21 @@ export function claimRoutedRouter(
 export function mountAsApp(
   router: Routable,
   path: string | readonly string[],
-  child: Routable
+  child: Routable,
+  owner: object
 ): void {
-  (router as unknown as { mount(p: string | readonly string[], r: Routable, app?: boolean): void }).mount(
-    path,
-    child,
-    true
-  );
+  const c = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { withMountOwner?: <T>(o: object, fn: () => T) => T })
+    | undefined;
+  const run = () => {
+    (router as unknown as { mount(p: string | readonly string[], r: Routable): void }).mount(
+      path,
+      child
+    );
+  };
+  const w = typeof c === 'function' ? c.call(router).withMountOwner : undefined;
+  if (typeof w === 'function') w(owner, run);
+  else run();
 }
 
 export function mountRouterToEntries(

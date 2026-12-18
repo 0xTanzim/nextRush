@@ -266,7 +266,11 @@ function encodeUriPathAlias(value: string): string | undefined {
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i);
     if (code > 0x7f || code === 0x20) {
-      return encodeLiteralUriSpecials(value);
+      try {
+        return encodeLiteralUriSpecials(value);
+      } catch {
+        return undefined;
+      }
     }
   }
   return undefined;

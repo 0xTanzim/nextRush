@@ -31,6 +31,11 @@ describe('resolveMountPathEquivalence', () => {
     expect(resolveMountPathEquivalence('/a%2Fb/items', '/a/b', true)).toBeUndefined();
     expect(resolveMountPathEquivalence('/a%5Cb/items', '/a\\b', true)).toBeUndefined();
   });
+
+  it('treats an unencodable unpaired-surrogate prefix as having no URI alias instead of throwing', () => {
+    expect(resolveMountPathEquivalence('/health', '/\uD800', true)).toBeUndefined();
+    expect(resolveMountPathEquivalence('/\uD800/ok', '/\uD800', true)).toBe('/ok');
+  });
 });
 
 describe('compose owner and security audit metadata propagation', () => {

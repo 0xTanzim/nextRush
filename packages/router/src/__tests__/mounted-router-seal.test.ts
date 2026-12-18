@@ -103,6 +103,20 @@ describe('router.mount() claims the child router it copies', () => {
     expect(child.isSealed).toBe(true);
   });
 
+  it('does not allow extra public Router.mount() arguments to bypass the standalone mount seal', () => {
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/items', vi.fn());
+
+    (root.mount as unknown as (p: string, r: typeof child, bypass: boolean) => void)(
+      '/api',
+      child,
+      true
+    );
+
+    expect(child.isSealed).toBe(true);
+  });
+
   it('keeps an unmounted sibling router mutable', () => {
     const root = createRouter();
     const mounted = createRouter();

@@ -20,10 +20,10 @@ import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
 import {
   diffRouterRoutes,
-  hasRouterRouteDelta,
   mountAsApp,
   releaseRoutedRouterClaim,
   snapshotRouterRoutes,
+  tryDiffRouterRoutes,
 } from './route-mount';
 import {
   FLAG_DRAINING,
@@ -187,10 +187,16 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
     if (seg?.kind !== 'baked-mount' || seg.applied === true) continue;
     const beforeRouteByKey = snapshotRouterRoutes(router, 'app.ready()');
     try {
-      mountAsApp(router, seg.mountPath, seg.router);
+      mountAsApp(router, seg.mountPath, seg.router, target);
     } catch (err) {
-      if (hasRouterRouteDelta(router, beforeRouteByKey, 'app.ready()')) {
-        target._segments[i] = { ...seg, applied: true };
+      const d = tryDiffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+      if (d === undefined || d.patterns.length > 0) {
+        target._segments[i] = {
+          ...seg,
+          applied: true,
+          patterns: d?.patterns ?? [],
+          ...(d?.ordinals !== undefined ? { ordinals: d.ordinals } : {}),
+        };
       }
       throw err;
     }
@@ -231,39 +237,56 @@ type SealMode = boolean;
 
 function forEachOwnedRouter(
   target: ApplicationBootTarget,
-  visit: (router: ProtocolRouter) => void
+  visit: (router: ProtocolRouter) => void,
+  swallow = false
 ): void {
   const seen = new Set<unknown>();
-  visitRouterTree(target.router, seen, visit);
+  const walk = (r: ProtocolRouter | undefined) => {
+    visitRouterTree(r, seen, visit, swallow);
+  };
   for (const seg of target._segments) {
     if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
-      visitRouterTree(seg.router, seen, visit);
+      walk(seg.router);
     } else if (seg.kind === 'stage') {
       const rec = seg.middleware as unknown as Record<symbol, unknown>;
-      visitRouterTree(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined, seen, visit);
+      walk(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
       const owners = rec[ROUTES_OWNERS_KEY];
-      if (Array.isArray(owners)) {
-        for (const owner of owners) {
-          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit);
-        }
-      }
+      if (Array.isArray(owners)) for (const o of owners) walk(o as ProtocolRouter | undefined);
     }
   }
+  walk(target.router);
 }
 
 function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
-  forEachOwnedRouter(target, (router) => {
-    const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-      | (() => { seal: (owner?: object) => void; unseal: (owner?: object) => void })
+  const done: ProtocolRouter[] = [];
+  const setSeal = (r: ProtocolRouter, s: boolean) => {
+    const c = (r as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+      | (() => { seal: (o?: object) => void; unseal: (o?: object) => void })
       | undefined;
-    if (typeof control === 'function') {
-      const api = control.call(router);
-      if (sealed) api.seal(target);
-      else api.unseal(target);
-    } else if (sealed) {
-      router.seal?.();
+    if (typeof c === 'function') {
+      const api = c.call(r);
+      if (s) {
+        api.seal(target);
+        done.push(r);
+      } else {
+        api.unseal(target);
+      }
+    } else if (s) {
+      r.seal?.();
     }
-  });
+  };
+  try {
+    forEachOwnedRouter(
+      target,
+      (r) => {
+        setSeal(r, sealed);
+      },
+      !sealed
+    );
+  } catch (err) {
+    if (sealed) for (const r of done) setSeal(r, false);
+    throw err;
+  }
 }
 
 function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
@@ -282,22 +305,34 @@ interface ProtocolRouter {
 function visitRouterTree(
   router: ProtocolRouter | undefined,
   seen: Set<unknown>,
-  visit: (owner: ProtocolRouter) => void
+  visit: (owner: ProtocolRouter) => void,
+  swallowCompileError = false
 ): void {
   if (router === undefined || seen.has(router)) return;
   seen.add(router);
   visit(router);
-  const routes = router.compileRoutes?.();
+  let routes: readonly CompiledRouteIR[] | undefined;
+  try {
+    routes = router.compileRoutes?.();
+  } catch (err) {
+    if (swallowCompileError) return;
+    throw err;
+  }
   if (routes === undefined) return;
   for (const route of routes) {
     for (const stage of route.stages) {
       const rec = stage.fn as unknown as Record<symbol, unknown> | undefined;
       if (rec === undefined) continue;
-      visitRouterTree(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined, seen, visit);
+      visitRouterTree(
+        rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined,
+        seen,
+        visit,
+        swallowCompileError
+      );
       const owners = rec[ROUTES_OWNERS_KEY];
       if (Array.isArray(owners)) {
         for (const owner of owners) {
-          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit);
+          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit, swallowCompileError);
         }
       }
     }
@@ -339,19 +374,19 @@ function poisonIfRouterResidue(
 
 function resetBootStacks(target: ApplicationBootTarget): void {
   const b = target._bootBaselines;
-  if (!b) return;
-  const tail = target._segments.splice(b[0] ?? target._segments.length);
+  const tail = b ? target._segments.splice(b[0] ?? target._segments.length) : target._segments;
   const retained: PipelineSegment[] = [];
-  for (const seg of tail) {
-    if (seg.kind !== 'baked-mount') continue;
-    if (seg.applied === true) {
-      retained.push(seg);
-    } else if (seg.claimedDuringBoot === true) {
-      for (const prefix of seg.prefixes) {
-        releaseRoutedRouterClaim(seg.router, target, prefix);
-      }
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const seg = tail[i];
+    if (seg?.kind !== 'baked-mount') continue;
+    if (b && seg.applied === true) {
+      retained.unshift(seg);
+    } else if (seg.claimedDuringBoot === true && seg.applied !== true) {
+      for (const prefix of seg.prefixes) releaseRoutedRouterClaim(seg.router, target, prefix);
+      if (!b) tail.splice(i, 1);
     }
   }
+  if (!b) return;
   bootStacks(target).forEach((s, i) => {
     const n = b[i] ?? s.length;
     if (s.length > n) s.length = n;

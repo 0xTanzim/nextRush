@@ -50,12 +50,12 @@ import {
 import {
   claimRoutedRouter,
   diffRouterRoutes,
-  hasRouterRouteDelta,
   mountAsApp,
   mountRouterToEntries,
   normalizeMountPrefix,
   releaseRoutedRouterClaim,
   snapshotRouterRoutes,
+  tryDiffRouterRoutes,
 } from './route-mount';
 
 export {
@@ -330,7 +330,7 @@ export class Application {
           seq,
         };
         try {
-          mountAsApp(this.router, path, router);
+          mountAsApp(this.router, path, router, this);
           const delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
           this._segments.push({
             ...baked,
@@ -338,8 +338,13 @@ export class Application {
             ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
           });
         } catch (err) {
-          if (hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
-            this._segments.push(baked);
+          const d = tryDiffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          if (d === undefined || d.patterns.length > 0) {
+            this._segments.push({
+              ...baked,
+              patterns: d?.patterns ?? [],
+              ...(d?.ordinals !== undefined ? { ordinals: d.ordinals } : {}),
+            });
           } else if (hasValidRawPaths) {
             for (const specPrefix of specPrefixes) {
               releaseRoutedRouterClaim(router, this, specPrefix);

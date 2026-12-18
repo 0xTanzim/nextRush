@@ -117,6 +117,8 @@ export class Router extends RoutableBase {
 
   private _mountOwners: Map<object, Map<string, number>> | undefined;
 
+  private _appMountOwner: object | undefined;
+
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
   private readonly state: RegistrationState & MatchState;
@@ -287,7 +289,7 @@ export class Router extends RoutableBase {
     return this;
   }
 
-  mount(path: string | readonly string[], router: Router, app = false): this {
+  mount(path: string | readonly string[], router: Router): this {
     this.assertMutable('router.mount()');
     if (!(router instanceof Router)) {
       throw createRouterTypeError('router.mount() requires a Router instance', {
@@ -310,7 +312,7 @@ export class Router extends RoutableBase {
       }
     };
     const mountOne = (normalized: string): void => {
-      this.mountRouter(normalized === '/' ? '' : normalized, router, app);
+      this.mountRouter(normalized === '/' ? '' : normalized, router);
     };
 
     if (Array.isArray(path)) {
@@ -334,7 +336,7 @@ export class Router extends RoutableBase {
     return this;
   }
 
-  private mountRouter(prefix: string, router: Router, app = false): void {
+  private mountRouter(prefix: string, router: Router): void {
     const differing: string[] = [];
     if (router.opts.caseSensitive !== this.opts.caseSensitive) differing.push('caseSensitive');
     if (router.opts.strict !== this.opts.strict) differing.push('strict');
@@ -353,7 +355,9 @@ export class Router extends RoutableBase {
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
     const prevSealMountPrefix = router._sealMountPrefix;
-    if (!app) router.claimForMount(displayPrefix);
+    if (this._appMountOwner === undefined || !router._mountOwners?.has(this._appMountOwner)) {
+      router.claimForMount(displayPrefix);
+    }
     let pushedMount = false;
     let copiedCount = 0;
     try {
@@ -454,6 +458,7 @@ export class Router extends RoutableBase {
     unseal: (owner?: object) => void;
     claimForMount: (prefix: string, operation?: string, owner?: object) => void;
     unclaimMount: (owner: object, prefix: string) => void;
+    withMountOwner: <T>(owner: object, fn: () => T) => T;
   } {
     return {
       seal: (owner?: object) => {
@@ -487,6 +492,15 @@ export class Router extends RoutableBase {
         }
         prefixes.delete(prefix);
         if (prefixes.size === 0) this._mountOwners?.delete(owner);
+      },
+      withMountOwner: <T>(owner: object, fn: () => T): T => {
+        const prev = this._appMountOwner;
+        this._appMountOwner = owner;
+        try {
+          return fn();
+        } finally {
+          this._appMountOwner = prev;
+        }
       },
     };
   }
