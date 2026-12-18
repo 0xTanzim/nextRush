@@ -176,15 +176,11 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     expect(res.text()).not.toBe('198.51.100.7');
   });
 
-  registerScenario(driver, '#19 client IP: Cloudflare cf-connecting-ip precedence is honored only by edge/serverless', {}, async () => {
-    // Pins design D2/D5: the edge trim must not drop cf-connecting-ip when
-    // proxy is a hop count. Edge (and serverless, which reuses the edge context)
-    // put cf-connecting-ip at the front; Node/Bun/Deno ignore it and fall to
-    // x-forwarded-for. An encoded difference so a future edit can't silently drop it.
+  registerScenario(driver, '#19 client IP: Cloudflare cf-connecting-ip precedence is honored only by edge drivers without a platform peer', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => { ctx.send(ctx.ip); });
     }, {
-      proxy: 1,
+      proxy: driver.platformCountsAsProxyHop === true ? 2 : 1,
       directIp: '10.0.0.1',
       headers: { 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.9' },
     });

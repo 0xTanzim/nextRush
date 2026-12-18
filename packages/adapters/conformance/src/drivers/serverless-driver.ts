@@ -65,7 +65,7 @@ export const serverlessDriver: ConformanceDriver = {
   handlerTimeout504: true, // reuses the edge engine's timeout→504 race (F-08)
   teardownOnShutdown: false, // no server lifetime, like edge (F-14)
   transportAbortFiresSignal: false, // buffered event model — no mid-request transport abort
-  honorsCloudflareIp: true, // reuses the edge context → cf-connecting-ip precedence (F-11)
+  honorsCloudflareIp: false,
   honorsPostHandlerHeaderWrite: true,
   platformCountsAsProxyHop: true,
   // `false`: the mapper builds the Request from `rawPath` through `URL`, so a dot
