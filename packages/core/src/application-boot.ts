@@ -354,7 +354,12 @@ function resetBootStacks(target: ApplicationBootTarget): void {
   const baselineSegmentCount = b[0] ?? target._segments.length;
   for (let i = baselineSegmentCount; i < target._segments.length; i++) {
     const seg = target._segments[i];
-    if (seg?.kind === 'baked-mount' && seg.claimedDuringBoot === true) {
+    if (
+      seg?.kind === 'baked-mount' &&
+      seg.claimedDuringBoot === true &&
+      seg.applied !== true &&
+      target._bootResiduePoisoned !== true
+    ) {
       unsealRoutedRouter(seg.router);
     }
   }

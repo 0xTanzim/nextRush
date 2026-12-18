@@ -332,15 +332,21 @@ export class Router extends RoutableBase {
     router.claimForMount(displayPrefix);
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
+    let copiedCount = 0;
     try {
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
+        copiedCount++;
       });
       this.state.version++;
     } catch (err) {
-      this.mounts.pop();
-      router._sealedBy = prevSealedBy;
-      router._sealMountPrefix = prevSealMountPrefix;
+      if (copiedCount === 0) {
+        this.mounts.pop();
+        router._sealedBy = prevSealedBy;
+        router._sealMountPrefix = prevSealMountPrefix;
+      } else {
+        this.state.version++;
+      }
       throw err;
     } finally {
       this.activeMountPrefix = prevMountPrefix;

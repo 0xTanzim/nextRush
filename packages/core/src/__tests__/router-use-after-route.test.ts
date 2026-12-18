@@ -260,6 +260,23 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(() => sub.reset()).not.toThrow();
   });
 
+  it('keeps the child router sealed when a multi-prefix app.route() fails after mounting an earlier prefix', async () => {
+    const root = createRouter();
+    root.get('/v2/users/:id', (ctx) => ctx.json({ existing: true }));
+    const app = createApp({ router: root });
+    const sub = createRouter();
+    sub.get('/users/:userId', (ctx) => ctx.json({ child: true }));
+
+    expect(() => app.route(['/v1', '/v2'], sub)).toThrow();
+    expect(sub.isSealed).toBe(true);
+    expect(() => sub.use(stampHeader('x-late', '1'))).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+
+    const res = await app.fetch(new Request('http://localhost/v1/users/42'));
+    expect(res.status).toBe(200);
+  });
+
   it('applies middleware registered before app.route() to the copied pipeline', async () => {
     const app = createApp({ router: createRouter() });
     const sub = createRouter();

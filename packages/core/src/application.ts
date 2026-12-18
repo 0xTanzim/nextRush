@@ -310,6 +310,17 @@ export class Application {
           seq,
         });
       } else {
+        const beforeRouteByKey = new Map(
+          assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
+            `${r.method} ${r.pattern}`,
+            {
+              mountOrdinal: r.mountOrdinal,
+              mountPrefix: r.mountPrefix,
+              autoHead: r.autoHead,
+              handler: r.handler,
+            },
+          ])
+        );
         const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
@@ -317,17 +328,6 @@ export class Application {
         let patterns: string[];
         const ordinalSet = new Set<number>();
         try {
-          const beforeRouteByKey = new Map(
-            assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
-              `${r.method} ${r.pattern}`,
-              {
-                mountOrdinal: r.mountOrdinal,
-                mountPrefix: r.mountPrefix,
-                autoHead: r.autoHead,
-                handler: r.handler,
-              },
-            ])
-          );
           this.router.mount(path, router);
           patterns = [];
           for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
@@ -345,7 +345,27 @@ export class Application {
             if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
           }
         } catch (err) {
-          if (!wasSealed) unsealRoutedRouter(router);
+          if (!wasSealed) {
+            let copiedAny = false;
+            try {
+              for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
+                const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
+                if (
+                  prev === undefined ||
+                  prev.mountOrdinal !== r.mountOrdinal ||
+                  prev.mountPrefix !== r.mountPrefix ||
+                  prev.autoHead !== r.autoHead ||
+                  prev.handler !== r.handler
+                ) {
+                  copiedAny = true;
+                  break;
+                }
+              }
+            } catch {
+              copiedAny = true;
+            }
+            if (!copiedAny) unsealRoutedRouter(router);
+          }
           throw err;
         }
         this._segments.push({

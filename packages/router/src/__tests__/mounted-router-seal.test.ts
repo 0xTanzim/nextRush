@@ -92,4 +92,32 @@ describe('router.mount() claims the child router it copies', () => {
     expect(() => loose.use(guard())).not.toThrow();
     expect(loose.isSealed).toBe(false);
   });
+
+  it('keeps the child router sealed when mount fails after partially copying routes onto the parent', () => {
+    const root = createRouter();
+    root.get('/api/users/:id', vi.fn());
+    const child = createRouter();
+    child.get('/ok', vi.fn());
+    child.get('/users/:userId', vi.fn());
+
+    expect(() => root.mount('/api', child)).toThrow();
+    expect(root.match('GET', '/api/ok')).not.toBeNull();
+    expect(child.isSealed).toBe(true);
+    expect(() => child.use(guard())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+  });
+
+  it('leaves the child router unsealed when mount fails before copying any route', () => {
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/ok', vi.fn());
+    root.seal();
+
+    expect(() => root.mount('/api', child)).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    expect(child.isSealed).toBe(false);
+    expect(() => child.use(guard())).not.toThrow();
+  });
 });
