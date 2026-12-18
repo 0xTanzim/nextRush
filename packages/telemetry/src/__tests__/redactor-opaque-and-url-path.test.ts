@@ -302,6 +302,15 @@ describe('opaque credential scrubbing properties', () => {
     ).toBe(REDACTED_VALUE);
   });
 
+  it('preserves ISO date and release-date slugs under non-sensitive attribute keys', () => {
+    const r = createRedactor();
+    expect(r.redactAttributeValue('deployment.release', 'release-2024-03-01')).toBe(
+      'release-2024-03-01'
+    );
+    expect(r.redactAttributeValue('build.date', '2026-12-18')).toBe('2026-12-18');
+    expect(r.redactAttributeValue('build.tag', 'v2-2026-12-18')).toBe('v2-2026-12-18');
+  });
+
   it('preserves benign prefix+number REST IDs in URL paths', () => {
     const r = createRedactor();
     fc.assert(

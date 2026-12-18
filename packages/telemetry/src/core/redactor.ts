@@ -137,6 +137,7 @@ const OPAQUE_RUN_RE = /^[A-Za-z0-9+_-]+$/;
 const HEX_TOKEN_RE = /^[0-9a-fA-F]{16,}$/;
 const SIMPLE_SLUG_RE = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
 const VERSION_SLUG_RE = /^v[0-9]+(?:alpha|beta|rc)[0-9]+$/i;
+const DATE_SLUG_RE = /^(?:[a-z][a-z0-9]{0,23}[-_])?[0-9]{4}-[0-9]{2}-[0-9]{2}$/i;
 
 function isOpaqueCredentialShaped(value: string, minLength = OPAQUE_CREDENTIAL_MIN_LENGTH): boolean {
   if (value.length < minLength) return false;
@@ -172,7 +173,9 @@ function isOpaqueCredentialShaped(value: string, minLength = OPAQUE_CREDENTIAL_M
 
   if (hasPadding && hasDigit && hasLetter) return true;
   if (!hasDigit || !hasLetter) return false;
-  if (SIMPLE_SLUG_RE.test(core) || VERSION_SLUG_RE.test(core)) return false;
+  if (SIMPLE_SLUG_RE.test(core) || VERSION_SLUG_RE.test(core) || DATE_SLUG_RE.test(core)) {
+    return false;
+  }
   return transitions >= 2 || core.length >= 16;
 }
 
