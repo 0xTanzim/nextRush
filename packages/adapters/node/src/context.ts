@@ -15,6 +15,7 @@ import {
   parseQueryRange,
   parseTargetInto,
   RequestAbortedError,
+  resolveBodyLimit,
   resolveClientIp,
   resolveResponseArgs,
   serializeJson,
@@ -155,6 +156,7 @@ type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
 export interface NodeContextOptions {
   proxy?: ProxyTrust;
+  maxBodySize?: number;
 }
 
 const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
@@ -292,6 +294,7 @@ export class NodeContext implements AdapterContext {
   declare private _telStreamObs: unknown;
   declare private _telCtx: unknown;
   declare private _ingressMs: number;
+  declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
 
@@ -336,6 +339,7 @@ export class NodeContext implements AdapterContext {
     this._telCtx = undefined;
     this._ingressMs = -1;
     this._settleDeadlineId = 0;
+    this._maxBodySize = options?.maxBodySize;
 
     const proxy = options?.proxy;
     if (proxy !== undefined && proxy !== false) {
@@ -441,7 +445,15 @@ export class NodeContext implements AdapterContext {
     if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
       return (this._bodySource = createNodeEmptyBodySource());
     }
-    const src = new NodeBodySource(this._req, undefined, this._res);
+    const maxBodySize = this._maxBodySize;
+    const src =
+      maxBodySize === undefined
+        ? new NodeBodySource(this._req, undefined, this._res)
+        : new NodeBodySource(
+            this._req,
+            { limit: maxBodySize, hardLimit: maxBodySize },
+            this._res
+          );
     if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
       src._markConsumed();
     }
@@ -553,6 +565,8 @@ export class NodeContext implements AdapterContext {
         return Promise.reject(toBodyReadError(mapped));
       }
     }
+    const maxBodySize = this._maxBodySize;
+    const effectiveLimit = resolveBodyLimit(maxBodySize, limit);
     const req = this._req;
     const rawCl = req.headers['content-length'];
     if (typeof rawCl !== 'string' || rawCl.length === 0) return undefined;
@@ -562,9 +576,9 @@ export class NodeContext implements AdapterContext {
       if (code < 0x30 || code > 0x39) return undefined;
       cl = cl * 10 + (code - 0x30);
     }
-    if (cl > limit) {
+    if (cl > effectiveLimit) {
       try {
-        onReadError(new BodyTooLargeError(limit, cl));
+        onReadError(new BodyTooLargeError(effectiveLimit, cl));
       } catch (mapped: unknown) {
         return Promise.reject(toBodyReadError(mapped));
       }
@@ -598,7 +612,7 @@ export class NodeContext implements AdapterContext {
       transform,
       onReadError,
       res,
-      limit,
+      limit: effectiveLimit,
       firstChunk: undefined,
       extraChunks: undefined,
       totalLength: 0,

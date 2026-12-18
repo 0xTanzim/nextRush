@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
@@ -5,17 +6,15 @@ import { WebSocketServer } from '../server.js';
 
 function createMockSocket() {
   const writes: string[] = [];
-  let destroyed = false;
-  const socket = {
+  const emitter = new EventEmitter();
+  const socket = Object.assign(emitter, {
     write(chunk: string) {
       writes.push(chunk);
       return true;
     },
-    destroy() {
-      destroyed = true;
-    },
-  } as unknown as Socket;
-  return { socket, writes, isDestroyed: () => destroyed };
+    destroy() {},
+  }) as unknown as Socket;
+  return { socket, writes };
 }
 
 function createFakeWs() {

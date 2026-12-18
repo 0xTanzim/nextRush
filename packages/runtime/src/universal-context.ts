@@ -60,6 +60,7 @@ export interface UniversalContextOptions {
   platform?: PlatformId;
   /** Concrete stream runners or lazy loader for ctx.stream(), ctx.sse(), ctx.ndjson(). */
   streamRunners?: WebStreamRunnersOrLoader;
+  maxBodySize?: number;
 }
 
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
@@ -157,7 +158,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     }
 
     const [runtime, defaultPlatform] = getRuntimePlatform();
-    super(request, '', runtime, options?.streamRunners ?? DEFAULT_STREAM_RUNNERS, options?.platform ?? defaultPlatform);
+    super(request, '', runtime, options?.streamRunners ?? DEFAULT_STREAM_RUNNERS, options?.platform ?? defaultPlatform, options?.maxBodySize);
 
     this.env = env;
     this.executionContext = executionContext;

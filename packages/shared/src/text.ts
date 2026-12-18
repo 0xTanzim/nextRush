@@ -199,6 +199,89 @@ export function isWildcardShadowing(earlierPattern: string, laterPattern: string
   return laterPattern.startsWith(prefix);
 }
 
+function safeDecodeSegments(value: string): string | undefined {
+  if (!value.includes('%')) return undefined;
+  const parts = value.split('/');
+  let changed = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (!part.includes('%')) continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(part);
+    } catch {
+      return undefined;
+    }
+    if (decoded.includes('/') || decoded.includes('\\')) return undefined;
+    if (decoded !== part) {
+      parts[i] = decoded;
+      changed = true;
+    }
+  }
+  return changed ? parts.join('/') : undefined;
+}
+
+function matchesSegmentPrefix(path: string, prefix: string): boolean {
+  return (
+    path.startsWith(prefix) &&
+    (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH)
+  );
+}
+
+function encodeUriPathAlias(value: string): string | undefined {
+  let encoded: string | undefined;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code > 0x7f || code === 0x20) {
+      encoded = encodeURI(value);
+      break;
+    }
+  }
+  return encoded;
+}
+
+export function resolveMountPathEquivalence(
+  path: string,
+  prefix: string,
+  caseSensitive: boolean
+): string | undefined {
+  const candidates: string[] = [prefix];
+  const encodedPrefix = encodeUriPathAlias(prefix);
+  if (encodedPrefix !== undefined) candidates.push(encodedPrefix);
+  const decodedPrefix = safeDecodeSegments(prefix);
+  if (decodedPrefix !== undefined) candidates.push(decodedPrefix);
+  if (!caseSensitive) {
+    const folded: string[] = [];
+    for (const candidate of candidates) {
+      const lower = candidate.toLowerCase();
+      if (lower !== candidate && !candidates.includes(lower)) folded.push(lower);
+    }
+    for (const lower of folded) candidates.push(lower);
+  }
+
+  const matchPath = caseSensitive ? path : path.toLowerCase();
+  let matched: string | undefined;
+  for (const candidate of candidates) {
+    if (matchesSegmentPrefix(matchPath, candidate)) {
+      matched = candidate;
+      break;
+    }
+  }
+  if (matched === undefined) return undefined;
+
+  let separators = 0;
+  for (let i = 0; i < matched.length; i++) {
+    if (matched.charCodeAt(i) === SLASH) separators += 1;
+  }
+  let idx = -1;
+  for (let n = 0; n <= separators; n++) {
+    idx = path.indexOf('/', idx + 1);
+    if (idx === -1) return '/';
+  }
+  const remainder = path.slice(idx);
+  return remainder === '' || remainder === '/' ? '/' : remainder;
+}
+
 export function normalizeExplainPath(rawPath: string): string {
   const qIdx = rawPath.indexOf('?');
   const pathOnly = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);

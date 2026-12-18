@@ -4,6 +4,7 @@ import {
   BodyTooLargeError,
   EmptyBodySource as RuntimeEmptyBodySource,
   RequestAbortedError,
+  resolveBodyLimit,
 } from '@nextrush/runtime';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -209,13 +210,14 @@ export class NodeBodySource extends AbstractBodySource {
     onReadError?: (err: unknown) => never,
     onDeclined?: () => Promise<T>
   ): Promise<T | undefined> {
-    const precheck = this._precheckTextWithin(limit, onReadError, onDeclined);
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit);
+    const precheck = this._precheckTextWithin(effectiveLimit, onReadError, onDeclined);
     if (precheck !== undefined) return precheck;
-    return this._readStream<T>(limit, true, transform, onReadError);
+    return this._readStream<T>(effectiveLimit, true, transform, onReadError);
   }
 
   protected override _stream(): NodeStreamLike {
-    const limit = this._limit;
+    const limit = resolveBodyLimit(this._ceiling, this._limit);
     let totalBytes = 0;
 
     return this.req.pipe(

@@ -37,13 +37,13 @@ describe('DenoContext', () => {
       expect(ctx.ip).toBe('10.0.0.2');
     });
 
-    it('should extract IP from x-real-ip header when proxy is a hop count', () => {
+    it('ignores a client-authored x-real-ip when the hop count cannot be satisfied', () => {
       const request = createMockRequest('http://localhost/', {
         headers: { 'x-real-ip': '172.16.0.1' },
       });
-      const ctx = new DenoContext(request, undefined, 1);
+      const ctx = new DenoContext(request, { remoteAddr: { hostname: DIRECT_IP } }, 1);
 
-      expect(ctx.ip).toBe('172.16.0.1');
+      expect(ctx.ip).toBe(DIRECT_IP);
     });
 
     it('should not trust proxy headers when proxy is false', () => {

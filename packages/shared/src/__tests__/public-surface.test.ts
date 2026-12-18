@@ -70,6 +70,7 @@ describe('Public API surface (runtime exports)', () => {
       'rejectMultipleNext',
       'rejectSyncError',
       'resetRouteMiss404',
+      'resolveMountPathEquivalence',
       'runStandardSchemaSyncOrAsync',
       'settleHandlerReturn',
       'stageToMiddleware',
@@ -154,6 +155,7 @@ describe('Public API surface (runtime exports)', () => {
         'isWildcardShadowing',
         'normalizeExplainPath',
         'parseSizeLimit',
+        'resolveMountPathEquivalence',
         'utf8ByteLength',
       ].sort(),
     );

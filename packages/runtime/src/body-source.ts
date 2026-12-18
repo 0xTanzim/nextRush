@@ -9,6 +9,10 @@ import { decodeTextBytes } from './text-decoder';
 const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
+export function resolveBodyLimit(configured: number | undefined, requested: number): number {
+  return configured === undefined ? requested : Math.min(configured, requested);
+}
+
 export class BodyConsumedError extends BadRequestError {
   constructor() {
     super('Body has already been consumed', { code: 'BODY_CONSUMED' });
@@ -61,6 +65,7 @@ export abstract class AbstractBodySource implements BodySource {
   private readonly _contentTypeValue: string | undefined;
 
   protected readonly _limit: number;
+  protected readonly _ceiling: number | undefined;
   protected readonly _encoding: Required<BodySourceOptions>['encoding'];
   protected _enforceJsonContentType = true;
 
@@ -78,6 +83,7 @@ export abstract class AbstractBodySource implements BodySource {
 
     this._contentTypeValue = contentType;
     this._limit = options.limit ?? DEFAULT_BODY_LIMIT;
+    this._ceiling = options.hardLimit;
     this._encoding = options.encoding ?? 'utf-8';
   }
 
@@ -114,7 +120,12 @@ export abstract class AbstractBodySource implements BodySource {
       const rej = Promise.reject(new BodyConsumedError());
       return onReadError !== undefined ? rej.then(undefined, onReadError) : rej;
     }
-    if (this._encoding !== 'utf-8' || this.contentLength === undefined || this.contentLength > limit) {
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit);
+    if (
+      this._encoding !== 'utf-8' ||
+      this.contentLength === undefined ||
+      this.contentLength > effectiveLimit
+    ) {
       return onDeclined !== undefined ? onDeclined() : RESOLVED_UNDEFINED;
     }
     return undefined;
@@ -129,7 +140,7 @@ export abstract class AbstractBodySource implements BodySource {
       return Promise.reject(new BodyConsumedError());
     }
 
-    const effectiveLimit = limit ?? this._limit;
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit ?? this._limit);
 
     if (this.contentLength !== undefined && this.contentLength > effectiveLimit) {
       return Promise.reject(this._oversizedError(effectiveLimit, this.contentLength));
@@ -174,8 +185,14 @@ export abstract class AbstractBodySource implements BodySource {
         ) => Promise<U | undefined>;
       }
     ).readTextMappedWithin;
-    if (typeof mapped === 'function' && this._encoding === 'utf-8' && this.contentLength !== undefined) {
-      return mapped.call(this, this._limit, parseJsonBodyText) as Promise<T>;
+    const effectiveLimit = resolveBodyLimit(this._ceiling, this._limit);
+    if (
+      typeof mapped === 'function' &&
+      this._encoding === 'utf-8' &&
+      this.contentLength !== undefined &&
+      this.contentLength <= effectiveLimit
+    ) {
+      return mapped.call(this, effectiveLimit, parseJsonBodyText) as Promise<T>;
     }
 
     return this.text().then(parseJsonBodyText) as Promise<T>;
@@ -323,13 +340,14 @@ export class WebBodySource extends AbstractBodySource {
     if (this.request.bodyUsed) {
       this._consumed = true;
     }
-    const precheck = this._precheckTextWithin(limit, onReadError, onDeclined);
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit);
+    const precheck = this._precheckTextWithin(effectiveLimit, onReadError, onDeclined);
     if (precheck !== undefined) return precheck;
 
     this._consumed = true;
     return this.request.text().then(
       (text) => {
-        assertTextWithinUtf8Limit(text, limit, onReadError);
+        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
         this._cachedText = text;
         return transform !== undefined ? transform(text) : (text as unknown as T);
       },

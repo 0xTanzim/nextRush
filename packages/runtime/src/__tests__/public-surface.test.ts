@@ -159,6 +159,7 @@ describe('Public API surface (runtime exports)', () => {
       'WebBodySource',
       'createEmptyBodySource',
       'createWebBodySource',
+      'resolveBodyLimit',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

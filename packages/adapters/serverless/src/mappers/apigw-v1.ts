@@ -1,6 +1,6 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
+import { appendPlatformHop, base64ToBytes, collectResponseHeaders, readPlatformSourceIp, readResponsePayload } from './_v2';
 
 export interface ApiGatewayV1Event {
   httpMethod: string;
@@ -108,9 +108,7 @@ function toRequest(event: ApiGatewayV1Event): Request {
     }
   }
 
-  if (!headers.has('x-forwarded-for') && event.requestContext?.identity?.sourceIp) {
-    headers.set('x-forwarded-for', event.requestContext.identity.sourceIp);
-  }
+  appendPlatformHop(headers, event.requestContext?.identity?.sourceIp);
 
   const bodilessMethod = method === 'GET' || method === 'HEAD';
   let body: BodyInit | undefined;
@@ -147,4 +145,5 @@ export const apigwV1: EventMapper<ApiGatewayV1Event, ApiGatewayV1Result> = {
   toRequest,
   fromResponse,
   detect: (event) => typeof event.httpMethod === 'string' && (event as { version?: string }).version !== '2.0',
+  platformSourceIp: (event) => readPlatformSourceIp(event.requestContext?.identity?.sourceIp),
 };

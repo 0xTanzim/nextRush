@@ -58,12 +58,13 @@ export function createHandler(
   options: HandlerOptions = {}
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
+  const maxBodySize = options.maxBodySize ?? app.options.maxBodySize;
 
   return createWebRunner(app, {
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => createDenoContext(request, info, proxy),
+    makeContext: (request, info) => createDenoContext(request, info, proxy, maxBodySize),
   });
 }
 
@@ -133,7 +134,11 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(app, { timeout, logger: options.logger });
+  const baseHandler = createHandler(app, {
+    timeout,
+    logger: options.logger,
+    maxBodySize: app.options.maxBodySize,
+  });
   const shedder = options.loadShedding
     ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
     : undefined;

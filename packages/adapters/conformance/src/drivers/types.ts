@@ -184,6 +184,8 @@ export interface ConformanceDriver {
    */
   readonly platformEnforcedBodyLimit?: boolean;
 
+  readonly platformCountsAsProxyHop?: boolean;
+
   /** Configure an app, dispatch one request, and return the normalized result. */
   dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult>;
 

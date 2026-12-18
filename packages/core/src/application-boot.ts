@@ -2,6 +2,8 @@ import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import {
   SECURITY_AUDIT,
+  ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
   type CompiledRouteIR,
   type Container,
   type Extension,
@@ -12,6 +14,7 @@ import {
   type SecurityAuditCheck,
   type UniversalFetchHandler,
 } from '@nextrush/types';
+import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
@@ -229,16 +232,52 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   if (target.isProduction) {
     runSecurityAudits(target);
   }
-  if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) !== 0) {
-    target.router.seal?.();
-    for (const seg of target._segments) {
-      if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
-        (seg.router as { seal?: () => unknown } | undefined)?.seal?.();
+  applyRouterSeal(target, true);
+  target._compiledApp = undefined;
+  target._flags |= FLAG_READY;
+}
+
+type SealMode = boolean;
+
+function forEachOwnedRouter(
+  target: ApplicationBootTarget,
+  visit: (router: ProtocolRouter | undefined) => void
+): void {
+  if (target.router !== undefined) {
+    visit(target.router);
+    sealRouteEntryOwners(target.router, visit);
+  }
+  for (const seg of target._segments) {
+    if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
+      visit(seg.router);
+      sealRouteEntryOwners(seg.router, visit);
+    } else if (seg.kind === 'stage') {
+      const rec = seg.middleware as unknown as Record<symbol, unknown>;
+      visit(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
+      const owners = rec[ROUTES_OWNERS_KEY];
+      if (Array.isArray(owners)) {
+        for (const owner of owners) visit(owner as ProtocolRouter | undefined);
       }
     }
   }
-  target._compiledApp = undefined;
-  target._flags |= FLAG_READY;
+}
+
+function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
+  const seen = new Set<unknown>();
+  forEachOwnedRouter(target, (router) => {
+    if (router === undefined || seen.has(router)) return;
+    seen.add(router);
+    const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+      | (() => { seal: () => void; unseal: () => void })
+      | undefined;
+    if (typeof control === 'function') {
+      const api = control.call(router);
+      if (sealed) api.seal();
+      else api.unseal();
+    } else if (sealed) {
+      router.seal?.();
+    }
+  });
 }
 
 function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
@@ -247,6 +286,30 @@ function bootStacks(target: ApplicationBootTarget): readonly { length: number }[
     target.securityAudits,
     target.teardownUnits,
   ];
+}
+
+interface ProtocolRouter {
+  readonly seal?: () => unknown;
+  readonly compileRoutes?: () => readonly CompiledRouteIR[];
+}
+
+function sealRouteEntryOwners(
+  router: ProtocolRouter | undefined,
+  visit: (owner: ProtocolRouter | undefined) => void
+): void {
+  const routes = router?.compileRoutes?.();
+  if (routes === undefined) return;
+  for (const route of routes) {
+    for (const stage of route.stages) {
+      const rec = stage.fn as unknown as Record<symbol, unknown> | undefined;
+      if (rec === undefined) continue;
+      visit(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
+      const owners = rec[ROUTES_OWNERS_KEY];
+      if (Array.isArray(owners)) {
+        for (const owner of owners) visit(owner as ProtocolRouter | undefined);
+      }
+    }
+  }
 }
 
 function saveBootBaselines(target: ApplicationBootTarget): void {
@@ -470,6 +533,8 @@ export async function runApplicationShutdown(
   target._closePromise = null;
   target._fetchRunner = undefined;
   target._compiledApp = undefined;
+
+  applyRouterSeal(target, false);
 
   markBootRouterResidueIfNeeded(target);
   resetBootStacks(target);

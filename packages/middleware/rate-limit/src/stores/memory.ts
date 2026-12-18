@@ -1,4 +1,8 @@
-import { DEFAULT_CLEANUP_INTERVAL, DEFAULT_MAX_ENTRIES } from '../constants';
+import {
+  DEFAULT_CLEANUP_INTERVAL,
+  DEFAULT_MAX_ENTRIES,
+  EVICTION_SWEEP_LIMIT,
+} from '../constants';
 import type { RateLimitStore, StoreEntry } from '../types';
 
 export interface MemoryStoreOptions {
@@ -36,13 +40,26 @@ export class MemoryStore implements RateLimitStore {
     }
   }
 
-  private evictOldestIfFull(key: string): void {
-    if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.entries.delete(oldestKey);
+  private admit(key: string, now: number): boolean {
+    if (this.entries.has(key)) return true;
+    if (this.entries.size < this.maxEntries) return true;
+    return this.reclaimExpired(now);
+  }
+
+  private reclaimExpired(now: number): boolean {
+    let examined = 0;
+
+    for (const [candidate, entry] of this.entries) {
+      if (now > entry.expiresAt) {
+        this.entries.delete(candidate);
+        if (this.entries.size < this.maxEntries) return true;
       }
+
+      examined += 1;
+      if (examined >= EVICTION_SWEEP_LIMIT) break;
     }
+
+    return this.entries.size < this.maxEntries;
   }
 
   getSync(key: string, now: number): (StoreEntry & { expiresAt: number }) | undefined {
@@ -55,9 +72,10 @@ export class MemoryStore implements RateLimitStore {
     return entry;
   }
 
-  setSync(key: string, entry: StoreEntry & { expiresAt: number }): void {
-    this.evictOldestIfFull(key);
+  setSync(key: string, entry: StoreEntry & { expiresAt: number }): boolean {
+    if (!this.admit(key, Date.now())) return false;
     this.entries.set(key, entry);
+    return true;
   }
 
   async get(key: string): Promise<StoreEntry | null> {
@@ -75,7 +93,7 @@ export class MemoryStore implements RateLimitStore {
   }
 
   async set(key: string, entry: StoreEntry, ttlMs: number): Promise<void> {
-    this.evictOldestIfFull(key);
+    if (!this.admit(key, Date.now())) return;
 
     this.entries.set(key, {
       ...entry,
@@ -88,7 +106,7 @@ export class MemoryStore implements RateLimitStore {
     const entry = this.entries.get(key);
 
     if (!entry || now > entry.expiresAt) {
-      this.evictOldestIfFull(key);
+      if (!this.admit(key, now)) return 0;
 
       this.entries.set(key, {
         count: 1,

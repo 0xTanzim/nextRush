@@ -42,11 +42,12 @@ import {
   FLAGS_FROZEN,
   NOOP_LOGGER,
   TeardownTimeoutError,
+  validateMaxBodySize,
   validateProxyTrust,
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToEntries, normalizeMountPrefix } from './route-mount';
+import { claimRoutedRouter, mountRouterToEntries, normalizeMountPrefix } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -114,11 +115,15 @@ export class Application {
 
   constructor(options: ApplicationOptions = {}) {
     const proxy = validateProxyTrust(options.proxy ?? false);
+    validateMaxBodySize(options.maxBodySize);
     this.options = {
       env: options.env ?? 'development',
       proxy,
       fetch: options.fetch,
     };
+    if (options.maxBodySize !== undefined) {
+      this.options.maxBodySize = options.maxBodySize;
+    }
     this.logger = options.logger ?? NOOP_LOGGER;
     if (options.router !== undefined) {
       assertCompilableRouter(options.router, 'createApp({ router })');
@@ -139,7 +144,6 @@ export class Application {
   get isProduction(): boolean {
     return this.options.env === 'production';
   }
-
   get isRunning(): boolean {
     return (this._flags & FLAG_RUNNING) !== 0;
   }
@@ -275,9 +279,10 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
-        normalizeMountPrefix(p as string)
-      );
+      const rawPaths = Array.isArray(path) ? path : [path];
+      const hasValidRawPaths =
+        rawPaths.length > 0 && rawPaths.every((p) => typeof p === 'string' && p.length > 0);
+      const specPrefixes = rawPaths.map((p) => normalizeMountPrefix(p as string));
       const seq = ++this._ledgerSeq;
       const mountState =
         typeof router === 'object' &&
@@ -285,6 +290,9 @@ export class Application {
           ? ('declared' as const)
           : ('unknown' as const);
       if (this._bootInProgress) {
+        if (hasValidRawPaths) {
+          for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
+        }
         this._segments.push({
           kind: 'baked-mount',
           prefixes: specPrefixes,
@@ -294,6 +302,9 @@ export class Application {
           seq,
         });
       } else {
+        if (hasValidRawPaths) {
+          for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
+        }
         const beforeRouteByKey = new Map(
           assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
             `${r.method} ${r.pattern}`,

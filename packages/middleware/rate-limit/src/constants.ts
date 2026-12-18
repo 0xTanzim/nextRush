@@ -18,6 +18,8 @@ export const DEFAULT_CLEANUP_INTERVAL = 60_000;
 
 export const DEFAULT_MAX_ENTRIES = 100_000;
 
+export const EVICTION_SWEEP_LIMIT = 64;
+
 export const INFO_CACHE_MAX = 10_000;
 
 export const DEFAULT_KEY_PREFIX = 'rl:';

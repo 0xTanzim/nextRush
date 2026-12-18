@@ -63,6 +63,7 @@ export interface WsInstance {
   pong?(data?: Buffer): void;
   on?(event: string, handler: (...args: unknown[]) => void): void;
   off?(event: string, handler: (...args: unknown[]) => void): void;
+  removeListener?(event: string, handler: (...args: unknown[]) => void): void;
   addEventListener?(type: string, listener: (event: unknown) => void): void;
   removeEventListener?(type: string, listener: (event: unknown) => void): void;
   accept?(): void;
@@ -72,6 +73,8 @@ type MessageHandler = (data: string | Buffer) => void | Promise<void>;
 type CloseHandler = (code: number, reason: string) => void;
 type ErrorHandler = (error: Error) => void;
 type PingPongHandler = (data: Buffer) => void;
+type RawListener = (...args: unknown[]) => void;
+type Binder = (listener: RawListener) => void;
 
 export interface ConnectionTraceContext {
   readonly traceId?: string;
@@ -89,7 +92,8 @@ export class Connection implements WSConnection {
   private readonly onErrorCallback?: (connection: WSConnection, error: Error) => void;
   private readonly traceContext?: ConnectionTraceContext;
   private readonly isEdgeSocket: boolean;
-  private readonly listenerMap = new WeakMap<(...args: unknown[]) => void, (event: unknown) => void>();
+  private readonly listenerMap = new Map<string, Map<RawListener, RawListener[]>>();
+  private readonly socketSupportsOff: boolean;
 
   constructor(
     ws: WsInstance | EdgeWebSocketLike,
@@ -106,6 +110,41 @@ export class Connection implements WSConnection {
     this.onErrorCallback = onError;
     this.traceContext = traceContext;
     this.isEdgeSocket = typeof this.ws.on !== 'function' && typeof this.ws.addEventListener === 'function';
+    this.socketSupportsOff = !this.isEdgeSocket && typeof this.ws.off === 'function';
+
+    if (this.isEdgeSocket) {
+      this.ws.addEventListener?.('close', this.handleSocketClosed);
+      return;
+    }
+
+    this.ws.on?.('close', this.handleSocketClosed);
+  }
+
+  private readonly handleSocketClosed = (): void => {
+    this.roomManager.leaveAll(this);
+    this.listenerMap.clear();
+  };
+
+  private bindRawListener(event: string, handler: RawListener, listener: RawListener): void {
+    let byHandler = this.listenerMap.get(event);
+    if (!byHandler) {
+      const created = new Map<RawListener, RawListener[]>();
+      this.listenerMap.set(event, created);
+      byHandler = created;
+    }
+    let wrappers = byHandler.get(handler);
+    if (!wrappers) {
+      const created: RawListener[] = [];
+      byHandler.set(handler, created);
+      wrappers = created;
+    }
+    wrappers.push(listener);
+
+    if (this.isEdgeSocket) {
+      this.ws.addEventListener?.(event, listener);
+      return;
+    }
+    this.ws.on?.(event, listener);
   }
 
   get isOpen(): boolean {
@@ -198,38 +237,34 @@ export class Connection implements WSConnection {
     event: 'message' | 'close' | 'error' | 'ping' | 'pong',
     handler: MessageHandler | CloseHandler | ErrorHandler | PingPongHandler,
   ): void {
+    const binder: Binder = (listener: RawListener): void => {
+      this.bindRawListener(event, handler as RawListener, listener);
+    };
+
     if (this.isEdgeSocket) {
-      const edgeWs = this.ws;
       switch (event) {
         case 'message': {
-          const listener = (ev: unknown): void => {
+          binder((ev: unknown): void => {
             const data = (ev as { data?: unknown } | undefined)?.data;
             const payload = typeof data === 'string' ? data : toBinaryPayload(data);
             this.invokeMessageHandler(handler as MessageHandler, payload);
-          };
-          this.listenerMap.set(handler as (...args: unknown[]) => void, listener);
-          edgeWs.addEventListener?.('message', listener);
+          });
           break;
         }
         case 'close': {
-          const listener = (ev: unknown): void => {
-            this.roomManager.leaveAll(this);
+          binder((ev: unknown): void => {
             const closeEv = ev as { code?: unknown; reason?: unknown } | undefined;
             const code = typeof closeEv?.code === 'number' ? closeEv.code : 1000;
             const reason = typeof closeEv?.reason === 'string' ? closeEv.reason : '';
             (handler as CloseHandler)(code, reason);
-          };
-          this.listenerMap.set(handler as (...args: unknown[]) => void, listener);
-          edgeWs.addEventListener?.('close', listener);
+          });
           break;
         }
         case 'error': {
-          const listener = (ev: unknown): void => {
+          binder((ev: unknown): void => {
             const errVal = (ev as { error?: unknown } | undefined)?.error ?? ev;
             (handler as ErrorHandler)(toError(errVal));
-          };
-          this.listenerMap.set(handler as (...args: unknown[]) => void, listener);
-          edgeWs.addEventListener?.('error', listener);
+          });
           break;
         }
         case 'ping':
@@ -241,34 +276,33 @@ export class Connection implements WSConnection {
 
     switch (event) {
       case 'message':
-        this.ws.on?.('message', (rawData: unknown, isBinary: unknown) => {
+        binder((rawData: unknown, isBinary: unknown): void => {
           const payload = isBinary ? toBinaryPayload(rawData) : decodeText(rawData);
           this.invokeMessageHandler(handler as MessageHandler, payload);
         });
         break;
 
       case 'close':
-        this.ws.on?.('close', (code: unknown, reason: unknown) => {
-          this.roomManager.leaveAll(this);
+        binder((code: unknown, reason: unknown): void => {
           const reasonStr = reason === undefined || reason === null ? '' : decodeText(reason);
           (handler as CloseHandler)(typeof code === 'number' ? code : 1000, reasonStr);
         });
         break;
 
       case 'error':
-        this.ws.on?.('error', (error: unknown) => {
+        binder((error: unknown): void => {
           (handler as ErrorHandler)(toError(error));
         });
         break;
 
       case 'ping':
-        this.ws.on?.('ping', (data: unknown) => {
+        binder((data: unknown): void => {
           (handler as PingPongHandler)(toBinaryPayload(data));
         });
         break;
 
       case 'pong':
-        this.ws.on?.('pong', (data: unknown) => {
+        binder((data: unknown): void => {
           (handler as PingPongHandler)(toBinaryPayload(data));
         });
         break;
@@ -276,12 +310,32 @@ export class Connection implements WSConnection {
   }
 
   off(event: string, handler: (...args: unknown[]) => void): void {
-    if (this.isEdgeSocket) {
-      const wrapped = this.listenerMap.get(handler) ?? handler;
-      this.ws.removeEventListener?.(event, wrapped);
+    const byHandler = this.listenerMap.get(event);
+    const wrappers = byHandler?.get(handler);
+    if (!byHandler || !wrappers || wrappers.length === 0) {
       return;
     }
-    this.ws.off?.(event, handler);
+
+    const listener = wrappers.pop();
+    if (listener === undefined) {
+      return;
+    }
+    if (wrappers.length === 0) {
+      byHandler.delete(handler);
+    }
+    if (byHandler.size === 0) {
+      this.listenerMap.delete(event);
+    }
+
+    if (this.isEdgeSocket) {
+      this.ws.removeEventListener?.(event, listener);
+      return;
+    }
+    if (this.socketSupportsOff) {
+      this.ws.off?.(event, listener);
+      return;
+    }
+    this.ws.removeListener?.(event, listener);
   }
 
   ping(data?: Buffer): void {

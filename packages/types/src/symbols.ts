@@ -30,3 +30,4 @@ export const APP_PIPELINE_SEGMENTS_KEY: unique symbol = Symbol.for('nextrush.app
 export const CONTEXT_COLD_SLOT_KEY: unique symbol = Symbol.for('nextrush.context.cold');
 export const CONTEXT_RESPONSE_HEADERS_KEY: unique symbol = Symbol.for('nextrush.context.responseHeaders');
 export const AX_OVERRIDES_USED_KEY: unique symbol = Symbol.for('nextrush.ax.overridesUsed');
+export const ROUTER_SEAL_CONTROL_KEY: unique symbol = Symbol.for('nextrush.router.sealControl');

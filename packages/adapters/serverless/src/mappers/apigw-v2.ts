@@ -1,5 +1,6 @@
 import type { EventMapper } from '../types';
 import {
+  readV2PlatformSourceIp,
   v2FromResponse,
   v2ToRequest,
   type ApiGatewayV2Event,
@@ -13,4 +14,5 @@ export const apigwV2: EventMapper<ApiGatewayV2Event, ApiGatewayV2Result> = {
   toRequest: (event) => v2ToRequest(event),
   fromResponse: (response) => v2FromResponse(response),
   detect: (event) => event.version === '2.0',
+  platformSourceIp: readV2PlatformSourceIp,
 };

@@ -58,6 +58,7 @@ export interface UniversalFetchOptions {
    * Optional custom stream runners or lazy loader.
    */
   streamRunners?: WebStreamRunnersOrLoader;
+  maxBodySize?: number;
 }
 
 /**
@@ -80,6 +81,8 @@ export function createUniversalFetchHandler(
     isProduction: options.isProduction ?? (app as { isProduction?: boolean }).isProduction,
     platform: options.platform,
     streamRunners: options.streamRunners,
+    maxBodySize:
+      options.maxBodySize ?? (app as { options?: { maxBodySize?: number } }).options?.maxBodySize,
   };
 
   return createWebRunner<UniversalWebContext, unknown>(app, {

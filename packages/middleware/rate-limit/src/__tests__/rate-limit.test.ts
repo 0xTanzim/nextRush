@@ -942,7 +942,7 @@ describe('Validation', () => {
 });
 
 describe('MemoryStore Max Entries', () => {
-  it('should evict oldest entry when max entries reached', async () => {
+  it('refuses a new key at the cap instead of evicting a live counter', async () => {
     const store = createMemoryStore({ maxEntries: 3, disableCleanup: true });
 
     await store.set('key1', { count: 1, windowStart: Date.now() }, 60000);
@@ -954,8 +954,25 @@ describe('MemoryStore Max Entries', () => {
     await store.set('key4', { count: 1, windowStart: Date.now() }, 60000);
 
     expect(store.size).toBe(3);
-    expect(await store.get('key1')).toBeNull();
-    expect(await store.get('key4')).not.toBeNull();
+    expect(await store.get('key1')).not.toBeNull();
+    expect(await store.get('key4')).toBeNull();
+
+    await store.shutdown();
+  });
+
+  it('reclaims an expired entry to admit a new key at the cap', async () => {
+    const store = createMemoryStore({ maxEntries: 2, disableCleanup: true });
+
+    await store.set('expired', { count: 1, windowStart: Date.now() }, 1);
+    await store.set('live', { count: 1, windowStart: Date.now() }, 60000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    await store.set('newcomer', { count: 1, windowStart: Date.now() }, 60000);
+
+    expect(store.size).toBe(2);
+    expect(await store.get('expired')).toBeNull();
+    expect(await store.get('live')).not.toBeNull();
+    expect(await store.get('newcomer')).not.toBeNull();
 
     await store.shutdown();
   });

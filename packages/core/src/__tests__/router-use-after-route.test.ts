@@ -1,0 +1,267 @@
+import type { Context, Middleware } from '@nextrush/types';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '../application';
+
+const LATE_MUTATORS = [
+  'use',
+  'get',
+  'post',
+  'put',
+  'patch',
+  'delete',
+  'all',
+  'query',
+  'head',
+  'mount',
+  'group',
+  'redirect',
+] as const;
+
+type LateMutator = (typeof LATE_MUTATORS)[number];
+
+function stampHeader(name: string, value: string): Middleware {
+  return (async (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    ctx.set(name, value);
+    await next();
+  }) as Middleware;
+}
+
+function mutate(router: ReturnType<typeof createRouter>, verb: LateMutator): void {
+  const noop = async (_ctx: Context, next: () => Promise<void>): Promise<void> => next();
+  const handler = (ctx: Context) => ctx.json({ ok: true });
+  switch (verb) {
+    case 'use':
+      router.use(noop);
+      return;
+    case 'mount':
+      router.mount('/nested', createRouter());
+      return;
+    case 'group':
+      router.group('/grouped', () => {
+        router.get('/inside', handler);
+      });
+      return;
+    case 'redirect':
+      router.redirect('/from', '/to');
+      return;
+    case 'all':
+      router.all('/any', handler);
+      return;
+    default:
+      router[verb]('/late', handler);
+  }
+}
+
+describe('a router claimed by app.route() rejects later registration', () => {
+  it('throws instead of dropping middleware registered after app.route()', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    let error: unknown;
+    try {
+      sub.use(stampHeader('x-late', 'yes'));
+    } catch (err: unknown) {
+      error = err;
+    }
+
+    expect(error).toMatchObject({ code: 'NR_APP_SEALED' });
+    expect(sub.isSealed).toBe(true);
+
+    const res = await app.fetch(new Request('http://localhost/api/x'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-late')).toBeNull();
+  });
+
+  it('throws instead of dropping a route registered after app.route()', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    expect(() => sub.get('/late', (ctx) => ctx.json({ late: true }))).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+
+    const res = await app.fetch(new Request('http://localhost/api/late'));
+    expect(res.status).toBe(404);
+  });
+
+  it('names the mount prefix that claimed the router and the order that avoids the drop', () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api/v1', sub);
+
+    let message = '';
+    let fix = '';
+    try {
+      sub.use(stampHeader('x-late', 'yes'));
+    } catch (err: unknown) {
+      const diagnostic = err as { message: string; fix?: string; details?: { operation?: string } };
+      message = diagnostic.message;
+      fix = diagnostic.fix ?? '';
+      expect(diagnostic.details?.operation).toBe('router.use()');
+    }
+
+    expect(message).toContain('"/api/v1"');
+    expect(message).toContain('sealed by its mount');
+    expect(fix).toContain("app.route(\"/api/v1\", router)");
+    expect(fix).toContain("router.mount(\"/api/v1\", router)");
+  });
+
+  it('throws for a nested mount under a router that a parent already mounted', () => {
+    const parent = createRouter();
+    const child = createRouter();
+    parent.mount('/child', child);
+
+    expect(() => child.mount('/grandchild', createRouter())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+  });
+
+  it('throws when a boot-time extension mutates a router another extension mounted', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    app.extend({
+      name: 'mounts',
+      setup: () => {
+        app.route('/api', sub);
+      },
+    });
+    let captured: unknown;
+    app.extend({
+      name: 'mutates',
+      setup: () => {
+        try {
+          sub.use(stampHeader('x-late', 'yes'));
+        } catch (err: unknown) {
+          captured = err;
+        }
+      },
+    });
+
+    await app.ready();
+
+    expect(captured).toMatchObject({ code: 'NR_APP_SEALED' });
+    const res = await app.fetch(new Request('http://localhost/api/x'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-late')).toBeNull();
+  });
+
+  it('applies middleware added after a prefix-isolated app.route() mount because the mount is live', async () => {
+    const app = createApp();
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    sub.use(stampHeader('x-late', 'yes'));
+
+    const res = await app.fetch(new Request('http://localhost/api/x'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-late')).toBe('yes');
+  });
+
+  it('reports app.route() as the operation when mounting an already-sealed router', async () => {
+    const first = createApp({ env: 'production' });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    first.use(sub.routes());
+    await first.ready();
+
+    const second = createApp({ router: createRouter() });
+    let caught: unknown;
+    try {
+      second.route('/api', sub);
+    } catch (err: unknown) {
+      caught = err;
+    }
+
+    expect(caught).toMatchObject({
+      code: 'NR_APP_SEALED',
+      details: expect.objectContaining({ operation: 'app.route()' }),
+    });
+    await first.close();
+  });
+
+  it('leaves the child router unsealed when app.route() fails with an invalid mount prefix', () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    expect(() => app.route(['/api', ''], sub)).toThrowError(
+      expect.objectContaining({ code: 'NR_RTR_INVALID_MOUNT_PREFIX' })
+    );
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.use(stampHeader('x-ok', '1'))).not.toThrow();
+  });
+
+  it('applies middleware registered before app.route() to the copied pipeline', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.use(stampHeader('x-early', 'yes'));
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    const res = await app.fetch(new Request('http://localhost/api/x'));
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-early')).toBe('yes');
+  });
+
+  it('leaves a router that was never mounted mutable', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    const loose = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    expect(() => loose.use(stampHeader('x-loose', 'yes'))).not.toThrow();
+    expect(loose.isSealed).toBe(false);
+  });
+
+  it('throws NR_APP_SEALED for every late registration verb on any mount prefix', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^\/[a-z]{1,8}(\/[a-z]{1,8})?$/),
+        fc.constantFrom(...LATE_MUTATORS),
+        (prefix, verb) => {
+          const app = createApp({ router: createRouter() });
+          const sub = createRouter();
+          sub.get('/x', (ctx) => ctx.json({ ok: true }));
+          app.route(prefix, sub);
+
+          let error: unknown;
+          try {
+            mutate(sub, verb);
+          } catch (err: unknown) {
+            error = err;
+          }
+
+          expect(error, `${verb} after app.route(${prefix}) must raise NR_APP_SEALED`).toMatchObject({
+            code: 'NR_APP_SEALED',
+          });
+        }
+      ),
+      { numRuns: 60 }
+    );
+  });
+
+  it('applies every registration verb issued before the mount', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...LATE_MUTATORS), (verb) => {
+        const app = createApp({ router: createRouter() });
+        const sub = createRouter();
+        mutate(sub, verb);
+        expect(() => app.route('/api', sub)).not.toThrow();
+        expect(sub.isSealed).toBe(true);
+      }),
+      { numRuns: LATE_MUTATORS.length }
+    );
+  });
+});

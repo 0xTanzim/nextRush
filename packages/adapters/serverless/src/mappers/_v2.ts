@@ -1,4 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
+import { isValidClientIp } from '@nextrush/runtime';
 
 export interface ApiGatewayV2Event {
   version?: string;
@@ -92,6 +93,31 @@ export async function readResponsePayload(
   return { body: bytesToBase64(bytes), isBase64Encoded: true };
 }
 
+export function readPlatformSourceIp(sourceIp: string | undefined): string {
+  if (sourceIp === undefined) return '';
+  return isValidClientIp(sourceIp) ?? '';
+}
+
+export function appendPlatformHop(headers: Headers, sourceIp: string | undefined): void {
+  const peer = readPlatformSourceIp(sourceIp);
+  if (peer === '') return;
+  const forwarded = headers.get('x-forwarded-for');
+  if (forwarded === null || forwarded.trim() === '') {
+    headers.set('x-forwarded-for', peer);
+    return;
+  }
+  const lastComma = forwarded.lastIndexOf(',');
+  if (forwarded.slice(lastComma + 1).trim() === peer) return;
+  headers.set('x-forwarded-for', `${forwarded}, ${peer}`);
+}
+
+export function readV2PlatformSourceIp(event: ApiGatewayV2Event): string {
+  const context = event.requestContext as
+    | { http?: { sourceIp?: string } | undefined }
+    | undefined;
+  return readPlatformSourceIp(context?.http?.sourceIp);
+}
+
 export function v2ToRequest(event: ApiGatewayV2Event): Request {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the type says non-optional, but this reads an untrusted external event that can violate its own type at runtime (see the guard below).
   const rawMethod = event.requestContext?.http?.method;
@@ -126,9 +152,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
       if (value !== undefined) headers.set(name, value);
     }
   }
-  if (!headers.has('x-forwarded-for') && event.requestContext.http.sourceIp) {
-    headers.set('x-forwarded-for', event.requestContext.http.sourceIp);
-  }
+  appendPlatformHop(headers, event.requestContext.http.sourceIp);
   if (event.cookies !== undefined && event.cookies.length > 0) {
     headers.set('cookie', event.cookies.join('; '));
   }

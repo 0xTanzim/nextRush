@@ -9,6 +9,7 @@ export interface EventMapper<Event, Result, Ctx = unknown> {
   toRequest(event: Event, platformCtx?: Ctx): Request;
   fromResponse(response: Response, event: Event): Result | Promise<Result>;
   detect?(event: Event): boolean;
+  platformSourceIp?(event: Event): string;
 }
 
 export interface ServerlessAdapterOptions<Event, Result, Ctx = unknown> {

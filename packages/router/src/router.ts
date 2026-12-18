@@ -1,6 +1,7 @@
 import {
   HTTP_METHODS,
   INSPECT_PROVIDER,
+  ROUTES_OWNER_KEY,
   type AXFragment,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -11,6 +12,7 @@ import {
   type RouterOptions,
   type SourceOrigin,
 } from '@nextrush/types';
+import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
@@ -107,9 +109,9 @@ export class Router extends RoutableBase {
 
   private hasParamRoutes = false;
 
+  private _sealedBy: 'mount' | 'explicit' | undefined;
 
-
-  private _frozen = false;
+  private _sealMountPrefix: string | undefined;
 
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
@@ -128,13 +130,32 @@ export class Router extends RoutableBase {
   }
 
   private assertMutable(operation: string): void {
-    if (this._frozen) {
+    const sealedBy = this._sealedBy;
+    if (sealedBy === 'mount') {
+      const prefix = this._sealMountPrefix ?? '/';
+      throw new RouterError(
+        `Cannot call ${operation}: this router was sealed by its mount at "${prefix}", and mounting copies routes eagerly.`,
+        {
+          code: 'NR_APP_SEALED',
+          fix: `Register every route, middleware, group, and nested mount on this router before app.route("${prefix}", router) / router.mount("${prefix}", router); mounting copies routes eagerly and would silently drop anything registered afterwards.`,
+          details: { operation, mountPrefix: prefix, sealedBy: 'mount' },
+        }
+      );
+    }
+    if (sealedBy === 'explicit') {
       throw new RouterError(`Cannot call ${operation} after the router has been sealed.`, {
         code: 'NR_APP_SEALED',
         fix: 'Register all routes, middleware, groups, and mounts before calling app.ready() / router.seal() or handling the first request.',
-        details: { operation },
+        details: { operation, sealedBy: 'explicit' },
       });
     }
+  }
+
+  private claimForMount(prefix: string, operation = 'router.mount()'): void {
+    if (this._sealedBy === 'mount') return;
+    this.assertMutable(operation);
+    this._sealedBy = 'mount';
+    this._sealMountPrefix = prefix;
   }
 
   private addRoute(
@@ -306,6 +327,7 @@ export class Router extends RoutableBase {
     });
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
+    router.claimForMount(displayPrefix);
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
@@ -334,7 +356,12 @@ export class Router extends RoutableBase {
   }
 
   routes(): Middleware {
-    return createCompiledRoutesMiddleware(this.state);
+    const middleware = createCompiledRoutesMiddleware(this.state);
+    Object.defineProperty(middleware, ROUTES_OWNER_KEY, {
+      value: this,
+      enumerable: false,
+    });
+    return middleware;
   }
 
   allowedMethods(): Middleware {
@@ -369,12 +396,31 @@ export class Router extends RoutableBase {
   }
 
   get isSealed(): boolean {
-    return this._frozen;
+    return this._sealedBy !== undefined;
   }
 
   seal(): this {
-    this._frozen = true;
+    this._sealedBy ??= 'explicit';
     return this;
+  }
+
+  [ROUTER_SEAL_CONTROL_KEY](): {
+    seal: () => void;
+    unseal: () => void;
+    claimForMount: (prefix: string, operation?: string) => void;
+  } {
+    return {
+      seal: () => {
+        this._sealedBy ??= 'explicit';
+      },
+      unseal: () => {
+        this._sealedBy = undefined;
+        this._sealMountPrefix = undefined;
+      },
+      claimForMount: (prefix: string, operation?: string) => {
+        this.claimForMount(prefix, operation);
+      },
+    };
   }
 
   compileRoutes(): readonly CompiledRouteIR[] {
@@ -386,6 +432,27 @@ export class Router extends RoutableBase {
   }
 
   reset(): void {
+    if (this._sealedBy === 'mount') {
+      const prefix = this._sealMountPrefix ?? '/';
+      throw new RouterError(
+        `Cannot call reset() on a router sealed by its mount at "${prefix}".`,
+        {
+          code: 'NR_APP_SEALED',
+          fix: `Reset this router before app.route("${prefix}", router) / router.mount("${prefix}", router); the mount already copied its routes, so resetting would leave the parent pipeline pointing at discarded registrations.`,
+          details: { operation: 'router.reset()', mountPrefix: prefix, sealedBy: 'mount' },
+        }
+      );
+    }
+    if (this._sealedBy === 'explicit') {
+      throw new RouterError(
+        'Cannot call reset() after the router has been sealed by the application boot.',
+        {
+          code: 'NR_APP_SEALED',
+          fix: 'Reset a router before app.ready()/the first request. A sealed router is already mounted in a live application; resetting it would silently drop routes and security middleware from the running pipeline.',
+          details: { operation: 'router.reset()', sealedBy: 'explicit' },
+        }
+      );
+    }
     clearNode(this.root);
     this.staticRoutes.clear();
     this.state.staticGet?.clear();
@@ -402,7 +469,6 @@ export class Router extends RoutableBase {
     this.state.version++;
     this.state.compiledRoutesCache = undefined;
     resetRouteIdTable(this.state.routeIds);
-    this._frozen = false;
   }
 
   [INSPECT_PROVIDER](): AXFragment {

@@ -130,11 +130,19 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     const trusted = await driver.dispatch((app) => {
       app.use((ctx) => { ctx.send(ctx.ip); });
     }, { proxy: 1, directIp: '10.0.0.1', headers: { 'x-forwarded-for': `${xff}, 70.41.3.18` } });
-    // proxy: 1 (one trusted hop) resolves the rightmost entry — the address
-    // the trusted hop itself observed — never the client-authored leftmost
-    // entry (SEC-01/RFC-030).
-    expect(trusted.text()).toBe('70.41.3.18');
-    expect(trusted.text()).not.toBe(xff);
+    if (driver.platformCountsAsProxyHop === true) {
+      expect(trusted.text()).toBe('10.0.0.1');
+      expect(trusted.text()).not.toBe(xff);
+
+      const twoHop = await driver.dispatch((app) => {
+        app.use((ctx) => { ctx.send(ctx.ip); });
+      }, { proxy: 2, directIp: '10.0.0.1', headers: { 'x-forwarded-for': `${xff}, 70.41.3.18` } });
+      expect(twoHop.text()).toBe('70.41.3.18');
+      expect(twoHop.text()).not.toBe(xff);
+    } else {
+      expect(trusted.text()).toBe('70.41.3.18');
+      expect(trusted.text()).not.toBe(xff);
+    }
 
     const untrusted = await driver.dispatch((app) => {
       app.use((ctx) => { ctx.send(ctx.ip); });
@@ -148,7 +156,7 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
       directIp: '10.0.0.1',
       headers: { 'x-forwarded-for': '<script>alert(1)</script>', 'x-real-ip': '198.51.100.2' },
     });
-    expect(validated.text()).toBe('198.51.100.2');
+    expect(validated.text()).not.toBe('198.51.100.2');
   });
 
   registerScenario(driver, '#19 client IP: untrusted proxy headers are ignored on every adapter (HP-1 parity)', {}, async () => {

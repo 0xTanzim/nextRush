@@ -14,13 +14,15 @@ export interface FetchHandlerOptions {
 
 export type FetchHandler = (
   request: Request,
-  ctx?: EdgeExecutionContext
+  ctx?: EdgeExecutionContext,
+  platformPeerIp?: string
 ) => Response | Promise<Response>;
 
 const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
-const REUSABLE_EDGE_EXTRAS: { executionContext?: EdgeExecutionContext; env?: unknown } = {
+const REUSABLE_EDGE_EXTRAS: EdgeExtras = {
   executionContext: undefined,
   env: undefined,
+  platformPeerIp: undefined,
 };
 
 type EdgeRun = (request: Request, extras: EdgeExtras) => Response | Promise<Response>;
@@ -54,20 +56,29 @@ export function createFetchHandler(
 ): FetchHandler {
   const resolver = createEdgeRunnerResolver(appSource, options);
 
-  return (request: Request, executionContext?: EdgeExecutionContext): Response | Promise<Response> => {
+  return (
+    request: Request,
+    executionContext?: EdgeExecutionContext,
+    platformPeerIp?: string
+  ): Response | Promise<Response> => {
     const cachedRun = resolver.syncRun();
     if (cachedRun !== undefined) {
-      if (executionContext === undefined) {
+      if (executionContext === undefined && platformPeerIp === undefined) {
         return cachedRun(request, EMPTY_EDGE_EXTRAS);
       }
       REUSABLE_EDGE_EXTRAS.executionContext = executionContext;
+      REUSABLE_EDGE_EXTRAS.platformPeerIp = platformPeerIp;
       try {
         return cachedRun(request, REUSABLE_EDGE_EXTRAS);
       } finally {
         REUSABLE_EDGE_EXTRAS.executionContext = undefined;
+        REUSABLE_EDGE_EXTRAS.platformPeerIp = undefined;
       }
     }
-    const extras = executionContext !== undefined ? { executionContext } : EMPTY_EDGE_EXTRAS;
+    const extras: EdgeExtras =
+      executionContext === undefined && platformPeerIp === undefined
+        ? EMPTY_EDGE_EXTRAS
+        : { executionContext, platformPeerIp };
     return resolver.runAsync(request, extras);
   };
 }
@@ -75,6 +86,7 @@ export function createFetchHandler(
 interface EdgeExtras {
   executionContext?: EdgeExecutionContext;
   env?: unknown;
+  platformPeerIp?: string;
 }
 
 
@@ -126,7 +138,9 @@ function createEdgeRunner(
         proxy,
         extras.env,
         app.isProduction,
-        options.platform
+        options.platform,
+        extras.platformPeerIp,
+        app.options.maxBodySize
       ),
     onError: options.onError,
   });

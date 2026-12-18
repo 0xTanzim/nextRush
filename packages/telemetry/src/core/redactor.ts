@@ -46,6 +46,77 @@ const SENSITIVE_KEY_SUBSTRINGS = [
 const AKIA_RE = /AKIA[0-9A-Z]{16}/;
 const URL_USERINFO_RE = /:\/\/[^/\s:@]+:[^/\s@]+@/g;
 
+const OPAQUE_CREDENTIAL_MIN_LENGTH = 7;
+const OPAQUE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  'trace_id',
+  'span_id',
+  'parent_span_id',
+  'trace_flags',
+  'trace_state',
+  'enduser.id',
+  'http.request.method',
+  'http.response.status_code',
+  'http.route',
+  'db.system',
+  'server.address',
+  'nextrush.event.schema',
+  'nextrush.tenant.tier',
+  'nextrush.error.fingerprint',
+  'error.type',
+  'error.handled',
+]);
+const OPAQUE_ALLOWED_KEY_SUFFIXES: readonly string[] = [
+  '.method',
+  '.name',
+  '.version',
+  '.type',
+  '.tier',
+  '.system',
+  '.schema',
+  '.address',
+  '.host',
+  '.port',
+  '.status_code',
+  '.kind',
+  '.model',
+  '.signal',
+];
+const OPAQUE_ALLOWED_HEADERS: ReadonlySet<string> = new Set([
+  'traceparent',
+  'tracestate',
+  'x-request-id',
+  'x-correlation-id',
+  'x-trace-id',
+  'x-amzn-trace-id',
+  'content-type',
+  'content-length',
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'host',
+  'connection',
+  'user-agent',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+]);
+const CREDENTIAL_KEY_SEGMENTS: ReadonlySet<string> = new Set([
+  'token',
+  'secret',
+  'secrets',
+  'key',
+  'keys',
+  'apikey',
+  'password',
+  'passwd',
+  'credential',
+  'credentials',
+  'auth',
+  'authorization',
+  'sig',
+  'signature',
+]);
+
 function looksLikeJwt(value: string): boolean {
   if (!value.startsWith('eyJ')) return false;
   const firstDot = value.indexOf('.');
@@ -62,6 +133,166 @@ function hasTokenSegment(lowerKey: string): boolean {
   );
 }
 
+const OPAQUE_RUN_RE = /^[A-Za-z0-9+_-]+$/;
+const HEX_TOKEN_RE = /^[0-9a-fA-F]{16,}$/;
+const SIMPLE_SLUG_RE = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
+const VERSION_SLUG_RE = /^v[0-9]+(?:alpha|beta|rc)[0-9]+$/i;
+
+function isOpaqueCredentialShaped(value: string, minLength = OPAQUE_CREDENTIAL_MIN_LENGTH): boolean {
+  if (value.length < minLength) return false;
+  const hasPadding = value.endsWith('=');
+  const core = hasPadding ? value.replace(/=+$/, '') : value;
+  if (core.length < minLength) return false;
+  if (!OPAQUE_RUN_RE.test(core)) return false;
+  if (HEX_TOKEN_RE.test(core)) return true;
+
+  let hasDigit = false;
+  let hasLetter = false;
+  let transitions = 0;
+  let prevKind = 0;
+  for (let i = 0; i < core.length; i++) {
+    const c = core.charCodeAt(i);
+    let kind = 0;
+    if (c >= 0x30 && c <= 0x39) {
+      hasDigit = true;
+      kind = 1;
+    } else if ((c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)) {
+      hasLetter = true;
+      kind = 2;
+    }
+    if (kind !== 0) {
+      if (prevKind !== 0 && prevKind !== kind) transitions++;
+      prevKind = kind;
+    }
+  }
+
+  if (hasPadding && hasDigit && hasLetter) return true;
+  if (!hasDigit || !hasLetter) return false;
+  if (SIMPLE_SLUG_RE.test(core) || VERSION_SLUG_RE.test(core)) return false;
+  return transitions >= 2 || core.length >= 16;
+}
+
+function isAllowListedOpaqueKey(lowerKey: string): boolean {
+  if (hasCredentialSegment(lowerKey)) return false;
+  if (OPAQUE_ALLOWED_KEYS.has(lowerKey)) return true;
+  for (const suffix of OPAQUE_ALLOWED_KEY_SUFFIXES) {
+    if (lowerKey.endsWith(suffix)) return true;
+  }
+  return false;
+}
+
+function hasCredentialSegment(lowerName: string): boolean {
+  const len = lowerName.length;
+  let start = 0;
+  for (let i = 0; i <= len; i++) {
+    if (i === len) {
+      if (i > start && CREDENTIAL_KEY_SEGMENTS.has(lowerName.slice(start, i))) return true;
+      break;
+    }
+    const c = lowerName.charCodeAt(i);
+    if (c === 0x2e || c === 0x5f || c === 0x2d) {
+      if (i > start && CREDENTIAL_KEY_SEGMENTS.has(lowerName.slice(start, i))) return true;
+      start = i + 1;
+    }
+  }
+  return false;
+}
+
+function isCredentialIntentKey(lowerKey: string): boolean {
+  if (isAllowListedOpaqueKey(lowerKey)) return false;
+  return hasCredentialSegment(lowerKey);
+}
+
+function isOpaqueHeaderSecret(lowerName: string): boolean {
+  if (OPAQUE_ALLOWED_HEADERS.has(lowerName)) return false;
+  return hasCredentialSegment(lowerName);
+}
+
+function scrubUrlSegment(segment: string): string {
+  if (segment.length === 0) return segment;
+  if (isOpaqueCredentialShaped(segment)) return REDACTED_VALUE;
+  const scrubbed = scrubSecretString(segment);
+  return scrubbed === REDACTED_VALUE ? REDACTED_VALUE : segment;
+}
+
+function scrubPathPortion(path: string): string {
+  if (!path.includes('/')) return scrubUrlSegment(path);
+  const segments = path.split('/');
+  let changed = false;
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i] ?? '';
+    const scrubbed = scrubUrlSegment(segment);
+    if (scrubbed !== segment) {
+      segments[i] = scrubbed;
+      changed = true;
+    }
+  }
+  return changed ? segments.join('/') : path;
+}
+
+export function scrubUrlCredentials(rawUrl: string): string {
+  let out = rawUrl;
+
+  const schemeIdx = out.indexOf('://');
+  let authorityStart = 0;
+  let authorityEnd = out.length;
+  if (schemeIdx === -1) {
+    let pathEnd = out.length;
+    for (let i = 0; i < out.length; i++) {
+      const c = out.charCodeAt(i);
+      if (c === 0x3f || c === 0x23) {
+        pathEnd = i;
+        break;
+      }
+    }
+    if (pathEnd > 0) {
+      const path = out.slice(0, pathEnd);
+      const scrubbedPath = scrubPathPortion(path);
+      if (scrubbedPath !== path) {
+        out = `${scrubbedPath}${out.slice(pathEnd)}`;
+      }
+    }
+    return out;
+  }
+  authorityStart = schemeIdx + 3;
+  for (let i = authorityStart; i < out.length; i++) {
+    const c = out.charCodeAt(i);
+    if (c === 0x2f || c === 0x3f || c === 0x23) {
+      authorityEnd = i;
+      break;
+    }
+  }
+  const authority = out.slice(authorityStart, authorityEnd);
+  const atIdx = authority.lastIndexOf('@');
+  if (atIdx !== -1) {
+    const userinfo = authority.slice(0, atIdx);
+    const hasPassword = userinfo.includes(':');
+    if (hasPassword || isOpaqueCredentialShaped(userinfo, 4)) {
+      out = `${out.slice(0, authorityStart)}${REDACTED_VALUE}@${authority.slice(atIdx + 1)}${out.slice(authorityEnd)}`;
+      authorityEnd = authorityStart + REDACTED_VALUE.length + 1 + authority.length - atIdx - 1;
+    }
+  }
+
+  let pathEnd = out.length;
+  for (let i = authorityEnd; i < out.length; i++) {
+    const c = out.charCodeAt(i);
+    if (c === 0x3f || c === 0x23) {
+      pathEnd = i;
+      break;
+    }
+  }
+
+  if (pathEnd > authorityEnd) {
+    const path = out.slice(authorityEnd, pathEnd);
+    const scrubbedPath = scrubPathPortion(path);
+    if (scrubbedPath !== path) {
+      out = `${out.slice(0, authorityEnd)}${scrubbedPath}${out.slice(pathEnd)}`;
+    }
+  }
+
+  return out;
+}
+
 function isSensitiveAttributeKey(lowerKey: string): boolean {
   if (hasTokenSegment(lowerKey)) return true;
   for (const substring of SENSITIVE_KEY_SUBSTRINGS) {
@@ -69,12 +300,12 @@ function isSensitiveAttributeKey(lowerKey: string): boolean {
       return true;
     }
   }
+  if (isCredentialIntentKey(lowerKey)) return true;
   return false;
 }
 
-export function scrubSecretString(value: string): string {
+export function scrubSecretString(value: string, skipOpaqueShape = false): string {
   const len = value.length;
-  if (len < 8) return value;
 
   let mask = 0;
   for (let i = 0; i < len; i++) {
@@ -87,8 +318,6 @@ export function scrubSecretString(value: string): string {
     else if (c === 0x3a) mask |= 32;
     else if (c === 0x40) mask |= 64;
   }
-
-  if (mask === 0) return value;
 
   let out = value;
 
@@ -130,15 +359,21 @@ export function scrubSecretString(value: string): string {
     if (basicIdx > 0) {
       return `${out.slice(0, basicIdx)}Basic ${REDACTED_VALUE}`;
     }
+  } else if (!skipOpaqueShape && (mask & 105) === 0 && isOpaqueCredentialShaped(out)) {
+    return REDACTED_VALUE;
   }
 
   return out;
 }
 
-function toAttributePrimitive(value: unknown, scrubSecrets: boolean): AttributeValue | undefined {
+function toAttributePrimitive(
+  value: unknown,
+  scrubSecrets: boolean,
+  skipOpaqueShape = false
+): AttributeValue | undefined {
   if (value === null || value === undefined) return undefined;
   if (typeof value === 'string') {
-    const safe = scrubSecrets ? scrubSecretString(value) : value;
+    const safe = scrubSecrets ? scrubSecretString(value, skipOpaqueShape) : value;
     return clampString(safe);
   }
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
@@ -148,7 +383,7 @@ function toAttributePrimitive(value: unknown, scrubSecrets: boolean): AttributeV
   }
   try {
     const serialized = JSON.stringify(value);
-    return clampString(scrubSecrets ? scrubSecretString(serialized) : serialized);
+    return clampString(scrubSecrets ? scrubSecretString(serialized, skipOpaqueShape) : serialized);
   } catch {
     return REDACTED_ERROR_VALUE;
   }
@@ -196,16 +431,25 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
     }
 
     if (isSensitiveAttributeKey(lowerKey)) {
+      if (typeof value === 'string' && /^Bearer\s+\S+$/i.test(value.trim())) {
+        return `Bearer ${REDACTED_VALUE}`;
+      }
       return REDACTED_VALUE;
     }
+
+    const allowOpaque = isAllowListedOpaqueKey(lowerKey);
 
     if (customRedact) {
       try {
         const result = customRedact(key, value);
-        return toAttributePrimitive(result, scrubSecrets);
+        return toAttributePrimitive(result, scrubSecrets, allowOpaque);
       } catch {
         return REDACTED_ERROR_VALUE;
       }
+    }
+
+    if (allowOpaque) {
+      return toAttributePrimitive(value, scrubSecrets, true);
     }
 
     return toAttributePrimitive(value, scrubSecrets);
@@ -217,17 +461,20 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
     },
 
     redactUrl(rawUrl: string): string {
-      if (captureQueryString) return clampString(rawUrl);
+      if (captureQueryString) return clampString(scrubSecrets ? scrubUrlCredentials(rawUrl) : rawUrl);
       const qIdx = rawUrl.indexOf('?');
-      if (qIdx === -1) return clampString(rawUrl);
-      return clampString(rawUrl.slice(0, qIdx));
+      const withoutQuery = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+      return clampString(scrubSecrets ? scrubUrlCredentials(withoutQuery) : withoutQuery);
     },
 
     redactHeader(name: string, value: string): string {
-      if (deniedSet.has(name.toLowerCase())) {
+      const lowerName = name.toLowerCase();
+      if (deniedSet.has(lowerName)) {
         return REDACTED_VALUE;
       }
-      return clampString(scrubSecrets ? scrubSecretString(value) : value);
+      if (!scrubSecrets) return clampString(value);
+      if (isOpaqueHeaderSecret(lowerName)) return REDACTED_VALUE;
+      return clampString(scrubSecretString(value));
     },
 
     redactHeaders(headers: Readonly<Record<string, string | undefined>>): Record<string, string> {
@@ -239,9 +486,15 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
         if (val === undefined) continue;
         const lower = key.toLowerCase();
         if (lower === '__proto__' || lower === 'constructor' || lower === 'prototype') continue;
-        out[lower] = deniedSet.has(lower)
-          ? REDACTED_VALUE
-          : clampString(scrubSecrets ? scrubSecretString(val) : val);
+        if (deniedSet.has(lower)) {
+          out[lower] = REDACTED_VALUE;
+          continue;
+        }
+        if (!scrubSecrets) {
+          out[lower] = clampString(val);
+          continue;
+        }
+        out[lower] = isOpaqueHeaderSecret(lower) ? REDACTED_VALUE : clampString(scrubSecretString(val));
       }
       return out;
     },

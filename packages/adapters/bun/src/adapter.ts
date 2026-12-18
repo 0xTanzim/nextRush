@@ -66,6 +66,7 @@ export type BunFetchHandler = (
 
 export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
+  const maxBodySize = options.maxBodySize ?? app.options.maxBodySize;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -75,13 +76,13 @@ export function createHandler(app: Application, options: HandlerOptions = {}): B
     logger: options.logger,
     makeContext: (request, server) => {
       if (server === undefined) {
-        return createBunContext(request, undefined, proxy);
+        return createBunContext(request, undefined, proxy, undefined, undefined, maxBodySize);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(request, undefined, proxy, server, cachedIpState);
+      return createBunContext(request, undefined, proxy, server, cachedIpState, maxBodySize);
     },
   });
 }
@@ -104,6 +105,7 @@ export function buildBunNativeRoutes(
   }
 
   const proxy = app.options.proxy ?? false;
+  const maxBodySize = app.options.maxBodySize ?? options.maxRequestBodySize;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -115,13 +117,13 @@ export function buildBunNativeRoutes(
     makeContext: (req, srv) => {
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
-        return createBunContext(req, undefined, proxy);
+        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(req, undefined, proxy, server, cachedIpState);
+      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize);
     },
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
@@ -158,6 +160,7 @@ export async function serve(
 
   const host = options.host ?? '0.0.0.0';
   const logger = options.logger ?? app.logger;
+  const maxBodySize = app.options.maxBodySize ?? maxRequestBodySize;
 
   await app.ready();
 
@@ -170,7 +173,11 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(app, { timeout, logger });
+  const baseHandler = createHandler(app, {
+    timeout,
+    logger,
+    maxBodySize: app.options.maxBodySize ?? maxRequestBodySize,
+  });
   let shedder: ReturnType<typeof createLoadShedder>;
   const fetchHandler: BunFetchHandler = options.loadShedding
     ? (req, srv) => {
@@ -211,7 +218,7 @@ export async function serve(
     };
   }
 
-  bunOptions.maxRequestBodySize = maxRequestBodySize;
+  bunOptions.maxRequestBodySize = maxBodySize;
   if (typeof options.idleTimeout === 'number') {
     (bunOptions as unknown as Record<string, unknown>).idleTimeout = options.idleTimeout;
   }

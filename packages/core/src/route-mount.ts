@@ -1,9 +1,11 @@
 import { NextRushError } from '@nextrush/errors';
 import { MIDDLEWARE_META, type Context, type Middleware } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import {
   ORIGINAL_PATH_KEY as ORIGINAL_PATH,
   ROUTE_PREFIX_KEY as ROUTE_PREFIX,
+  ROUTER_SEAL_CONTROL_KEY,
 } from '@nextrush/types/symbols';
 import type { Routable } from './application-types';
 import { hasUnsafeDotSeg } from './compiler/router-options';
@@ -116,15 +118,7 @@ function resolveMountedPath(
   const canonicalPath = currentPath.includes('//')
     ? currentPath.replace(/\/{2,}/g, '/')
     : currentPath;
-  const prefixLen = normalizedPrefix.length;
-  if (!canonicalPath.startsWith(normalizedPrefix)) return undefined;
-
-  const hasCharAfterPrefix = prefixLen < canonicalPath.length;
-  if (hasCharAfterPrefix && canonicalPath.charCodeAt(prefixLen) !== SLASH_CHAR_CODE) {
-    return undefined;
-  }
-
-  return canonicalPath.slice(prefixLen) || '/';
+  return resolveMountPathEquivalence(canonicalPath, normalizedPrefix, true);
 }
 
 export function normalizeMountPrefix(path: string): string {
@@ -269,6 +263,18 @@ export interface MountedRouterEntry {
   readonly prefix: string;
   readonly middleware: Middleware;
   readonly seq: number;
+}
+
+export function claimRoutedRouter(
+  prefix: string,
+  router: Routable,
+  operation = 'app.route()'
+): void {
+  const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { claimForMount?: (p: string, op?: string) => void })
+    | undefined;
+  if (typeof control !== 'function') return;
+  control.call(router).claimForMount?.(prefix, operation);
 }
 
 export function mountRouterToEntries(

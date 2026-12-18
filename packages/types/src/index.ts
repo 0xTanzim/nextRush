@@ -164,6 +164,9 @@ export {
 
 export {
   SECURITY_AUDIT,
+  SECURITY_AUDITS_KEY,
+  ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
   type AuditableMiddleware,
   type SecurityAuditCheck,
   type SecurityAudited,

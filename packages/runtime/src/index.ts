@@ -117,6 +117,7 @@ export {
   WebBodySource,
   createEmptyBodySource,
   createWebBodySource,
+  resolveBodyLimit,
 } from './body-source';
 
 

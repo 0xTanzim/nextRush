@@ -145,7 +145,10 @@ async function loadWsLibrary(): Promise<WsModule> {
 
 export class WebSocketServer {
   private wss: WsServerInstance | null = null;
-  private readonly connections = new Map<WSConnection, { isAlive: boolean }>();
+  private readonly connections = new Map<
+    WSConnection,
+    { lastPongAt: number; pingSentAt: number | null }
+  >();
   private readonly routes = new Map<string, WSHandler>();
   private readonly middlewares: WSMiddleware[] = [];
   private readonly roomManager: RoomManager;
@@ -168,7 +171,22 @@ export class WebSocketServer {
     this.resolvedOptions = {
       ...DEFAULT_WS_OPTIONS,
       ...options,
+      clientTimeout: options.clientTimeout ?? DEFAULT_WS_OPTIONS.clientTimeout,
     };
+    if (
+      typeof this.resolvedOptions.clientTimeout !== 'number' ||
+      !Number.isFinite(this.resolvedOptions.clientTimeout) ||
+      this.resolvedOptions.clientTimeout <= 0
+    ) {
+      throw new NextRushError(
+        `Invalid WebSocket clientTimeout: expected a positive finite number, received ${String(this.resolvedOptions.clientTimeout)}`,
+        {
+          status: 400,
+          code: 'WS_INVALID_OPTIONS',
+          fix: 'Pass a positive finite clientTimeout in milliseconds (e.g. clientTimeout: 60000).',
+        },
+      );
+    }
     let allowAll = false;
     const exact = new Set<string>();
     const regexes: RegExp[] = [];
@@ -416,11 +434,15 @@ export class WebSocketServer {
     this.pendingConnections += 1;
     let slotReleased = false;
     const releaseSlot = (): void => {
-      if (!slotReleased) {
-        slotReleased = true;
-        this.pendingConnections = Math.max(0, this.pendingConnections - 1);
-      }
+      if (slotReleased) return;
+      slotReleased = true;
+      socket.removeListener('close', releaseSlot);
+      socket.removeListener('error', releaseSlot);
+      this.pendingConnections = Math.max(0, this.pendingConnections - 1);
     };
+
+    socket.on('close', releaseSlot);
+    socket.on('error', releaseSlot);
 
     this.verifyClient(request)
       .then((allowed) => {
@@ -441,10 +463,17 @@ export class WebSocketServer {
           return;
         }
 
-        this.wss!.handleUpgrade(request, socket, head, (ws) => {
+        try {
+          this.wss!.handleUpgrade(request, socket, head, (ws) => {
+            releaseSlot();
+            this.onConnection(ws, request, path);
+          });
+        } catch (err: unknown) {
           releaseSlot();
-          this.onConnection(ws, request, path);
-        });
+          this.reportError(undefined, err);
+          socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
+          socket.destroy();
+        }
       })
       .catch((err: unknown) => {
         releaseSlot();
@@ -540,12 +569,13 @@ export class WebSocketServer {
     );
 
     const establish = (): void => {
-      this.connections.set(connection, { isAlive: true });
+      this.connections.set(connection, { lastPongAt: Date.now(), pingSentAt: null });
 
       connection.on('pong', () => {
         const state = this.connections.get(connection);
         if (state) {
-          state.isAlive = true;
+          state.lastPongAt = Date.now();
+          state.pingSentAt = null;
         }
       });
 
@@ -645,7 +675,12 @@ export class WebSocketServer {
   }
 
   private startHeartbeat(): void {
+    const heartbeatInterval = this.resolvedOptions.heartbeatInterval;
+    const clientTimeout = this.resolvedOptions.clientTimeout;
+    const tickInterval = Math.max(1, Math.min(heartbeatInterval, clientTimeout));
+
     this.heartbeatTimer = setInterval(() => {
+      const now = Date.now();
       for (const [conn, state] of this.connections) {
         const connection = conn as Connection;
 
@@ -654,16 +689,24 @@ export class WebSocketServer {
           continue;
         }
 
-        if (!state.isAlive) {
-          connection.close(1001, 'Connection timeout');
-          this.connections.delete(conn);
+        if (state.pingSentAt !== null) {
+          if (now - state.pingSentAt >= clientTimeout) {
+            connection.close(1001, 'Connection timeout');
+            this.connections.delete(conn);
+          }
           continue;
         }
 
-        state.isAlive = false;
-        connection.ping();
+        if (now - state.lastPongAt >= tickInterval) {
+          state.pingSentAt = now;
+          try {
+            connection.ping();
+          } catch (err: unknown) {
+            this.reportError(connection, err);
+          }
+        }
       }
-    }, this.resolvedOptions.heartbeatInterval);
+    }, tickInterval);
 
     (this.heartbeatTimer as unknown as { unref?: () => void }).unref?.();
   }

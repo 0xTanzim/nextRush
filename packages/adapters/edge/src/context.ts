@@ -5,6 +5,8 @@ import {
   drainTrackedPromises,
   EMPTY_WAIT_UNTIL_PROMISES,
   getEdgeClientIp,
+  isValidClientIp,
+  resolveClientIp,
   resolveGlobalWaitUntilContext,
   trackBackgroundPromise,
   WebContextBase,
@@ -29,6 +31,24 @@ const EDGE_PROD = 1 << 0;
 const EDGE_WAIT_WARNED = 1 << 1;
 const EDGE_IP_WARNED = 1 << 2;
 
+function selectEdgeIp(
+  request: Request,
+  proxy: ProxyTrust,
+  platformPeerIp: string | undefined
+): string | (() => string) {
+  const peer = isValidClientIp(platformPeerIp);
+  if (peer === undefined) {
+    return proxy !== false ? () => getEdgeClientIp(request, proxy) : '';
+  }
+  if (proxy === false) return peer;
+  return () =>
+    resolveClientIp((name) => request.headers.get(name) ?? undefined, {
+      trust: proxy,
+      directIp: peer,
+      cloudflare: true,
+    });
+}
+
 export class EdgeContext<Env = unknown> extends WebContextBase {
   declare readonly executionContext?: EdgeExecutionContext;
   declare readonly env?: Env;
@@ -42,7 +62,9 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     proxy: ProxyTrust = false,
     env?: Env,
     isProduction = true,
-    platform?: PlatformId
+    platform?: PlatformId,
+    platformPeerIp?: string,
+    maxBodySize?: number
   ) {
     if (Array.isArray(proxy)) {
       throw new NextRushError(
@@ -52,9 +74,16 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
         { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
       );
     }
-    const ip: string | (() => string) = proxy !== false ? () => getEdgeClientIp(request, proxy) : '';
+    const ip: string | (() => string) = selectEdgeIp(request, proxy, platformPeerIp);
 
-    super(request, ip, CACHED_EDGE_RUNTIME, EDGE_STREAMS, platform ?? CACHED_EDGE_PLATFORM);
+    super(
+      request,
+      ip,
+      CACHED_EDGE_RUNTIME,
+      EDGE_STREAMS,
+      platform ?? CACHED_EDGE_PLATFORM,
+      maxBodySize
+    );
 
     this.executionContext = executionContext;
     this.env = env;
@@ -127,7 +156,18 @@ export function createEdgeContext<Env = unknown>(
   proxy: ProxyTrust = false,
   env?: Env,
   isProduction = true,
-  platform?: PlatformId
+  platform?: PlatformId,
+  platformPeerIp?: string,
+  maxBodySize?: number
 ): EdgeContext<Env> {
-  return new EdgeContext<Env>(request, executionContext, proxy, env, isProduction, platform);
+  return new EdgeContext<Env>(
+    request,
+    executionContext,
+    proxy,
+    env,
+    isProduction,
+    platform,
+    platformPeerIp,
+    maxBodySize
+  );
 }
