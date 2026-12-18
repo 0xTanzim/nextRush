@@ -122,8 +122,31 @@ export class Connection implements WSConnection {
 
   private readonly handleSocketClosed = (): void => {
     this.roomManager.leaveAll(this);
+    this.detachAllListeners();
     this.listenerMap.clear();
   };
+
+  private detachAllListeners(): void {
+    for (const [event, byHandler] of this.listenerMap) {
+      for (const wrappers of byHandler.values()) {
+        for (const listener of wrappers) {
+          this.detachRawListener(event, listener);
+        }
+      }
+    }
+  }
+
+  private detachRawListener(event: string, listener: RawListener): void {
+    if (this.isEdgeSocket) {
+      this.ws.removeEventListener?.(event, listener);
+      return;
+    }
+    if (this.socketSupportsOff) {
+      this.ws.off?.(event, listener);
+      return;
+    }
+    this.ws.removeListener?.(event, listener);
+  }
 
   private bindRawListener(event: string, handler: RawListener, listener: RawListener): void {
     let byHandler = this.listenerMap.get(event);
@@ -327,15 +350,7 @@ export class Connection implements WSConnection {
       this.listenerMap.delete(event);
     }
 
-    if (this.isEdgeSocket) {
-      this.ws.removeEventListener?.(event, listener);
-      return;
-    }
-    if (this.socketSupportsOff) {
-      this.ws.off?.(event, listener);
-      return;
-    }
-    this.ws.removeListener?.(event, listener);
+    this.detachRawListener(event, listener);
   }
 
   ping(data?: Buffer): void {

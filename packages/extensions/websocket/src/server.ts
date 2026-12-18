@@ -218,7 +218,31 @@ export class WebSocketServer {
   }
 
   private reportError(connection: WSConnection | undefined, err: unknown): void {
-    this.customCallbacks.onError?.(connection!, toError(err));
+    const onError = this.customCallbacks.onError;
+    if (!onError) return;
+    (onError as (connection: WSConnection | undefined, error: Error) => void)(
+      connection,
+      toError(err),
+    );
+  }
+
+  private reportUpgradeError(path: string | null, code: string, err: unknown): void {
+    const cause = toError(err);
+    const reported =
+      cause instanceof NextRushError && cause.code === code
+        ? cause
+        : new NextRushError(
+            `[@nextrush/websocket] Upgrade failed${
+              path === null ? '' : ` for ${path}`
+            }: ${cause.message}`,
+            {
+              status: 500,
+              code,
+              cause: err,
+              fix: 'Inspect what the verifyClient hook or the upgrade socket threw for this path.',
+            },
+          );
+    this.reportError(undefined, reported);
   }
 
   on(path: string, handler: WSHandler): this {
@@ -433,23 +457,49 @@ export class WebSocketServer {
 
     this.pendingConnections += 1;
     let slotReleased = false;
+    let socketClosed = false;
+    let verifying = true;
     const releaseSlot = (): void => {
       if (slotReleased) return;
       slotReleased = true;
-      socket.removeListener('close', releaseSlot);
-      socket.removeListener('error', releaseSlot);
+      socket.removeListener('close', handleSocketClose);
+      socket.removeListener('error', handleSocketError);
       this.pendingConnections = Math.max(0, this.pendingConnections - 1);
     };
 
-    socket.on('close', releaseSlot);
-    socket.on('error', releaseSlot);
+    const handleSocketClose = (): void => {
+      if (slotReleased) return;
+      if (verifying) {
+        socketClosed = true;
+        return;
+      }
+      releaseSlot();
+    };
+
+    const handleSocketError = (err: unknown): void => {
+      if (slotReleased) return;
+      releaseSlot();
+      this.reportUpgradeError(path, 'WS_HANDSHAKE_SOCKET_ERROR', err);
+      socket.destroy();
+    };
+
+    socket.on('close', handleSocketClose);
+    socket.on('error', handleSocketError);
 
     this.verifyClient(request)
       .then((allowed) => {
+        verifying = false;
+        if (slotReleased) return;
+
         if (!allowed) {
           releaseSlot();
           socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
           socket.destroy();
+          return;
+        }
+
+        if (socketClosed) {
+          releaseSlot();
           return;
         }
 
@@ -470,14 +520,16 @@ export class WebSocketServer {
           });
         } catch (err: unknown) {
           releaseSlot();
-          this.reportError(undefined, err);
+          this.reportUpgradeError(path, 'WS_UPGRADE_FAILED', err);
           socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
           socket.destroy();
         }
       })
       .catch((err: unknown) => {
+        verifying = false;
+        if (slotReleased) return;
         releaseSlot();
-        this.reportError(undefined, err);
+        this.reportUpgradeError(path, 'WS_UPGRADE_FAILED', err);
         socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
         socket.destroy();
       });
