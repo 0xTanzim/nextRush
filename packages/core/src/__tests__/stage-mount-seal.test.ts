@@ -224,6 +224,76 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(() => sub.reset()).not.toThrow();
   });
 
+  it('keeps a router sealed by a standalone mount after boot rollback releases the app claim', async () => {
+    const app = createApp({ env: 'production', router: createRouter() });
+    const child = createRouter();
+    child.get('/items', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', child);
+    const parent = createRouter();
+    app.extend({
+      name: 'mounts-child-into-parent',
+      setup: () => {
+        parent.mount('/api', child);
+      },
+    });
+    app.extend({
+      name: 'fails-boot',
+      setup: () => {
+        throw new Error('boot aborted');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot aborted');
+    await app.close();
+
+    expect(parent.match('GET', '/api/items')).not.toBeNull();
+    expect(child.isSealed).toBe(true);
+    expect(() => child.use(async (_ctx, next) => next())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+  });
+
+  it('releases a partially copied app.route() claim on close() so reset() reuse succeeds', async () => {
+    const root = createRouter();
+    root.get('/v2/items', (ctx) => ctx.json({ ok: true }));
+    const app = createApp({ env: 'production', router: root });
+    const child = createRouter();
+    child.get('/items', (ctx) => ctx.json({ ok: true }));
+
+    expect(() => app.route(['/v1', '/v2'], child)).toThrow();
+    expect(root.match('GET', '/v1/items')).not.toBeNull();
+    expect(child.isSealed).toBe(true);
+    expect(() => child.reset()).toThrowError(expect.objectContaining({ code: 'NR_APP_SEALED' }));
+
+    await app.close();
+
+    expect(child.isSealed).toBe(false);
+    expect(() => child.reset()).not.toThrow();
+  });
+
+  it('releases a partially copied boot mount claim after boot rollback so reset() reuse succeeds', async () => {
+    const root = createRouter();
+    root.get('/v2/items', (ctx) => ctx.json({ ok: true }));
+    const app = createApp({ env: 'production', router: root });
+    const child = createRouter();
+    child.get('/items', (ctx) => ctx.json({ ok: true }));
+    app.extend({
+      name: 'mounts-child',
+      setup: () => {
+        app.route(['/v1', '/v2'], child);
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow();
+    expect(root.match('GET', '/v1/items')).not.toBeNull();
+    expect(child.isSealed).toBe(true);
+
+    await app.close();
+
+    expect(child.isSealed).toBe(false);
+    expect(() => child.reset()).not.toThrow();
+  });
+
   it('unseals an app.route()-mounted router when close() is called before ready()', async () => {
     const app = createApp({ env: 'production', router: createRouter() });
     const sub = createRouter();

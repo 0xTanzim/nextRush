@@ -346,6 +346,18 @@ export function claimRoutedRouter(
   control.call(router).claimForMount?.(prefix, operation, owner);
 }
 
+export function mountAsApp(
+  router: Routable,
+  path: string | readonly string[],
+  child: Routable
+): void {
+  (router as unknown as { mount(p: string | readonly string[], r: Routable, app?: boolean): void }).mount(
+    path,
+    child,
+    true
+  );
+}
+
 export function mountRouterToEntries(
   path: string | readonly string[],
   router: Routable,

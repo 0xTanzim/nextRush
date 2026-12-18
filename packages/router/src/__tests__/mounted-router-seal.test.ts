@@ -82,6 +82,27 @@ describe('router.mount() claims the child router it copies', () => {
     expect(child.isSealed).toBe(false);
   });
 
+  it('seals a router mounted directly even when an app already claimed the same prefix', () => {
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/items', vi.fn());
+    const control = (child as unknown as Record<symbol, () => { claimForMount: (p: string, op?: string, owner?: object) => void }>)[
+      Symbol.for('nextrush.router.sealControl')
+    ];
+    const appOwner = {};
+    control.call(child).claimForMount('/api', 'app.route()', appOwner);
+
+    root.mount('/api', child);
+
+    expect(root.match('GET', '/api/items')).not.toBeNull();
+    expect(child.isSealed).toBe(true);
+    expect(() => child.get('/late', (ctx: Context) => ctx.json({ ok: true }))).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    control.call(child).unseal(appOwner);
+    expect(child.isSealed).toBe(true);
+  });
+
   it('keeps an unmounted sibling router mutable', () => {
     const root = createRouter();
     const mounted = createRouter();

@@ -175,14 +175,6 @@ export class Router extends RoutableBase {
     this.assertNotExplicitlySealed(operation);
   }
 
-  private hasOwnerClaimForPrefix(prefix: string): boolean {
-    if (this._mountOwners === undefined) return false;
-    for (const prefixes of this._mountOwners.values()) {
-      if (prefixes.has(prefix)) return true;
-    }
-    return false;
-  }
-
   private claimForMount(prefix: string, operation = 'router.mount()', owner?: object): void {
     if (owner !== undefined) {
       this.assertNotExplicitlySealed(operation);
@@ -295,7 +287,7 @@ export class Router extends RoutableBase {
     return this;
   }
 
-  mount(path: string | readonly string[], router: Router): this {
+  mount(path: string | readonly string[], router: Router, app = false): this {
     this.assertMutable('router.mount()');
     if (!(router instanceof Router)) {
       throw createRouterTypeError('router.mount() requires a Router instance', {
@@ -318,7 +310,7 @@ export class Router extends RoutableBase {
       }
     };
     const mountOne = (normalized: string): void => {
-      this.mountRouter(normalized === '/' ? '' : normalized, router);
+      this.mountRouter(normalized === '/' ? '' : normalized, router, app);
     };
 
     if (Array.isArray(path)) {
@@ -342,7 +334,7 @@ export class Router extends RoutableBase {
     return this;
   }
 
-  private mountRouter(prefix: string, router: Router): void {
+  private mountRouter(prefix: string, router: Router, app = false): void {
     const differing: string[] = [];
     if (router.opts.caseSensitive !== this.opts.caseSensitive) differing.push('caseSensitive');
     if (router.opts.strict !== this.opts.strict) differing.push('strict');
@@ -361,9 +353,7 @@ export class Router extends RoutableBase {
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
     const prevSealMountPrefix = router._sealMountPrefix;
-    if (!router.hasOwnerClaimForPrefix(displayPrefix)) {
-      router.claimForMount(displayPrefix);
-    }
+    if (!app) router.claimForMount(displayPrefix);
     let pushedMount = false;
     let copiedCount = 0;
     try {

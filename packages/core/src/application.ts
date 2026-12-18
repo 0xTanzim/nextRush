@@ -51,6 +51,7 @@ import {
   claimRoutedRouter,
   diffRouterRoutes,
   hasRouterRouteDelta,
+  mountAsApp,
   mountRouterToEntries,
   normalizeMountPrefix,
   releaseRoutedRouterClaim,
@@ -319,29 +320,33 @@ export class Application {
             claimRoutedRouter(specPrefix, router, 'app.route()', this);
           }
         }
-        let delta: { patterns: string[]; ordinals?: number[] };
+        const baked = {
+          kind: 'baked-mount' as const,
+          prefixes: specPrefixes,
+          mountPath: path,
+          router,
+          state: mountState,
+          applied: true,
+          seq,
+        };
         try {
-          this.router.mount(path, router);
-          delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          mountAsApp(this.router, path, router);
+          const delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          this._segments.push({
+            ...baked,
+            patterns: delta.patterns,
+            ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
+          });
         } catch (err) {
-          if (hasValidRawPaths && !hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
+          if (hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
+            this._segments.push(baked);
+          } else if (hasValidRawPaths) {
             for (const specPrefix of specPrefixes) {
               releaseRoutedRouterClaim(router, this, specPrefix);
             }
           }
           throw err;
         }
-        this._segments.push({
-          kind: 'baked-mount',
-          prefixes: specPrefixes,
-          mountPath: path,
-          router,
-          state: mountState,
-          patterns: delta.patterns,
-          ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
-          applied: true,
-          seq,
-        });
       }
       return this;
     }

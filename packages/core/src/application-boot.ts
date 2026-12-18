@@ -21,6 +21,7 @@ import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-
 import {
   diffRouterRoutes,
   hasRouterRouteDelta,
+  mountAsApp,
   releaseRoutedRouterClaim,
   snapshotRouterRoutes,
 } from './route-mount';
@@ -186,7 +187,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
     if (seg?.kind !== 'baked-mount' || seg.applied === true) continue;
     const beforeRouteByKey = snapshotRouterRoutes(router, 'app.ready()');
     try {
-      router.mount(seg.mountPath, seg.router);
+      mountAsApp(router, seg.mountPath, seg.router);
     } catch (err) {
       if (hasRouterRouteDelta(router, beforeRouteByKey, 'app.ready()')) {
         target._segments[i] = { ...seg, applied: true };
@@ -339,14 +340,13 @@ function poisonIfRouterResidue(
 function resetBootStacks(target: ApplicationBootTarget): void {
   const b = target._bootBaselines;
   if (!b) return;
-  const baselineSegmentCount = b[0] ?? target._segments.length;
-  for (let i = baselineSegmentCount; i < target._segments.length; i++) {
-    const seg = target._segments[i];
-    if (
-      seg?.kind === 'baked-mount' &&
-      seg.claimedDuringBoot === true &&
-      seg.applied !== true
-    ) {
+  const tail = target._segments.splice(b[0] ?? target._segments.length);
+  const retained: PipelineSegment[] = [];
+  for (const seg of tail) {
+    if (seg.kind !== 'baked-mount') continue;
+    if (seg.applied === true) {
+      retained.push(seg);
+    } else if (seg.claimedDuringBoot === true) {
       for (const prefix of seg.prefixes) {
         releaseRoutedRouterClaim(seg.router, target, prefix);
       }
@@ -356,6 +356,7 @@ function resetBootStacks(target: ApplicationBootTarget): void {
     const n = b[i] ?? s.length;
     if (s.length > n) s.length = n;
   });
+  target._segments.push(...retained);
   target._bootBaselines = undefined;
   target._bootRouteBaseline = undefined;
 }
