@@ -1,7 +1,8 @@
 import type { Application, Logger } from '@nextrush/core';
-import { NextRushError, toError } from '@nextrush/errors';
+import { toError } from '@nextrush/errors';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import {
+  assertValidMaxBodySize,
   createBootGate,
   createLoadShedder,
   DeadlineScheduler,
@@ -248,17 +249,6 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 }
 
 
-
-function assertValidMaxBodySize(value: number | undefined, caller: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new NextRushError(
-      `${caller}({ maxBodySize: ${String(value)} }) is invalid: use a positive integer number of bytes`,
-      { code: 'INVALID_MAX_BODY_SIZE' }
-    );
-  }
-  return value;
-}
 
 function createNodeHandler(
   app: Application,

@@ -1,5 +1,6 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
+  assertValidMaxBodySize,
   buildNativeRouteTable,
   createLoadShedder,
   drainAndCloseServer,
@@ -66,7 +67,8 @@ export type BunFetchHandler = (
 
 export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
-  const maxBodySize = options.maxBodySize ?? app.options.maxBodySize;
+  const maxBodySize =
+    assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -105,7 +107,12 @@ export function buildBunNativeRoutes(
   }
 
   const proxy = app.options.proxy ?? false;
-  const maxBodySize = app.options.maxBodySize ?? options.maxRequestBodySize;
+  const validatedRequestBodySize = assertValidMaxBodySize(
+    options.maxRequestBodySize,
+    'buildBunNativeRoutes',
+    'maxRequestBodySize'
+  );
+  const maxBodySize = app.options.maxBodySize ?? validatedRequestBodySize;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -146,12 +153,13 @@ export async function serve(
   if (typeof axCapture === 'function') {
     return axCapture(app);
   }
+  const validatedRequestBodySize =
+    assertValidMaxBodySize(options.maxRequestBodySize, 'serve', 'maxRequestBodySize') ?? 1_048_576;
   const {
     port = 8080,
     onListen,
     onError,
     tls,
-    maxRequestBodySize = 1_048_576,
     timeout = DEFAULT_TIMEOUT_MS,
     development = false,
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -160,7 +168,7 @@ export async function serve(
 
   const host = options.host ?? '0.0.0.0';
   const logger = options.logger ?? app.logger;
-  const maxBodySize = app.options.maxBodySize ?? maxRequestBodySize;
+  const maxBodySize = app.options.maxBodySize ?? validatedRequestBodySize;
 
   await app.ready();
 
@@ -176,7 +184,7 @@ export async function serve(
   const baseHandler = createHandler(app, {
     timeout,
     logger,
-    maxBodySize: app.options.maxBodySize ?? maxRequestBodySize,
+    maxBodySize,
   });
   let shedder: ReturnType<typeof createLoadShedder>;
   const fetchHandler: BunFetchHandler = options.loadShedding
@@ -275,7 +283,15 @@ export async function serve(
         ...(newOptions?.port !== undefined ? { port: newOptions.port } : {}),
         ...(newOptions?.development !== undefined ? { development: newOptions.development } : {}),
         ...(newOptions?.idleTimeout !== undefined ? { idleTimeout: newOptions.idleTimeout } : {}),
-        ...(newOptions?.maxRequestBodySize !== undefined ? { maxRequestBodySize: newOptions.maxRequestBodySize } : {}),
+        ...(newOptions?.maxRequestBodySize !== undefined
+          ? {
+              maxRequestBodySize: assertValidMaxBodySize(
+                newOptions.maxRequestBodySize,
+                'reload',
+                'maxRequestBodySize'
+              ),
+            }
+          : {}),
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };

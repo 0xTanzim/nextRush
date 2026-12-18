@@ -247,4 +247,25 @@ describe('bun adapter — lowered mounted path fidelity', () => {
       }
     }
   });
+
+  it('rejects invalid maxBodySize in createHandler(), buildBunNativeRoutes(), and serve()', async () => {
+    const { buildBunNativeRoutes, serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/ping', (ctx) => ctx.json({ ok: true }));
+    await app.ready();
+    const compiled = app.compile();
+
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(() => createHandler(app, { maxBodySize: bad })).toThrowError(
+        expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
+      );
+      expect(() =>
+        buildBunNativeRoutes(app, compiled, { maxRequestBodySize: bad }, app.logger)
+      ).toThrowError(expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' }));
+      await expect(serve(app, { port: 0, maxRequestBodySize: bad })).rejects.toMatchObject({
+        code: 'INVALID_MAX_BODY_SIZE',
+      });
+    }
+  });
 });

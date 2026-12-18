@@ -1,4 +1,4 @@
-import { BadRequestError, PayloadTooLargeError, toError } from '@nextrush/errors';
+import { BadRequestError, NextRushError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
 
@@ -8,6 +8,21 @@ import { decodeTextBytes } from './text-decoder';
 
 const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
+
+export function assertValidMaxBodySize(
+  value: number | undefined,
+  caller: string,
+  optionName = 'maxBodySize'
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new NextRushError(
+      `${caller}({ ${optionName}: ${String(value)} }) is invalid: use a positive integer number of bytes`,
+      { code: 'INVALID_MAX_BODY_SIZE' }
+    );
+  }
+  return value;
+}
 
 export function resolveBodyLimit(configured: number | undefined, requested: number): number {
   return configured === undefined ? requested : Math.min(configured, requested);

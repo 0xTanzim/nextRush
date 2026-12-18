@@ -18,6 +18,7 @@ import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
+import { unsealRoutedRouter } from './route-mount';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -241,32 +242,28 @@ type SealMode = boolean;
 
 function forEachOwnedRouter(
   target: ApplicationBootTarget,
-  visit: (router: ProtocolRouter | undefined) => void
+  visit: (router: ProtocolRouter) => void
 ): void {
-  if (target.router !== undefined) {
-    visit(target.router);
-    sealRouteEntryOwners(target.router, visit);
-  }
+  const seen = new Set<unknown>();
+  visitRouterTree(target.router, seen, visit);
   for (const seg of target._segments) {
     if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
-      visit(seg.router);
-      sealRouteEntryOwners(seg.router, visit);
+      visitRouterTree(seg.router, seen, visit);
     } else if (seg.kind === 'stage') {
       const rec = seg.middleware as unknown as Record<symbol, unknown>;
-      visit(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
+      visitRouterTree(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined, seen, visit);
       const owners = rec[ROUTES_OWNERS_KEY];
       if (Array.isArray(owners)) {
-        for (const owner of owners) visit(owner as ProtocolRouter | undefined);
+        for (const owner of owners) {
+          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit);
+        }
       }
     }
   }
 }
 
 function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
-  const seen = new Set<unknown>();
   forEachOwnedRouter(target, (router) => {
-    if (router === undefined || seen.has(router)) return;
-    seen.add(router);
     const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
       | (() => { seal: () => void; unseal: () => void })
       | undefined;
@@ -293,20 +290,26 @@ interface ProtocolRouter {
   readonly compileRoutes?: () => readonly CompiledRouteIR[];
 }
 
-function sealRouteEntryOwners(
+function visitRouterTree(
   router: ProtocolRouter | undefined,
-  visit: (owner: ProtocolRouter | undefined) => void
+  seen: Set<unknown>,
+  visit: (owner: ProtocolRouter) => void
 ): void {
-  const routes = router?.compileRoutes?.();
+  if (router === undefined || seen.has(router)) return;
+  seen.add(router);
+  visit(router);
+  const routes = router.compileRoutes?.();
   if (routes === undefined) return;
   for (const route of routes) {
     for (const stage of route.stages) {
       const rec = stage.fn as unknown as Record<symbol, unknown> | undefined;
       if (rec === undefined) continue;
-      visit(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
+      visitRouterTree(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined, seen, visit);
       const owners = rec[ROUTES_OWNERS_KEY];
       if (Array.isArray(owners)) {
-        for (const owner of owners) visit(owner as ProtocolRouter | undefined);
+        for (const owner of owners) {
+          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit);
+        }
       }
     }
   }
@@ -348,6 +351,13 @@ function poisonIfRouterResidue(
 function resetBootStacks(target: ApplicationBootTarget): void {
   const b = target._bootBaselines;
   if (!b) return;
+  const baselineSegmentCount = b[0] ?? target._segments.length;
+  for (let i = baselineSegmentCount; i < target._segments.length; i++) {
+    const seg = target._segments[i];
+    if (seg?.kind === 'baked-mount' && seg.claimedDuringBoot === true) {
+      unsealRoutedRouter(seg.router);
+    }
+  }
   bootStacks(target).forEach((s, i) => {
     const n = b[i] ?? s.length;
     if (s.length > n) s.length = n;

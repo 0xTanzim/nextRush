@@ -265,6 +265,18 @@ export interface MountedRouterEntry {
   readonly seq: number;
 }
 
+export function isRoutedRouterSealed(router: Routable): boolean {
+  return (router as unknown as { isSealed?: boolean }).isSealed === true;
+}
+
+export function unsealRoutedRouter(router: Routable): void {
+  const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { unseal?: () => void })
+    | undefined;
+  if (typeof control !== 'function') return;
+  control.call(router).unseal?.();
+}
+
 export function claimRoutedRouter(
   prefix: string,
   router: Routable,

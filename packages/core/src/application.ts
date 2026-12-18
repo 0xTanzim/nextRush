@@ -47,7 +47,13 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { claimRoutedRouter, mountRouterToEntries, normalizeMountPrefix } from './route-mount';
+import {
+  claimRoutedRouter,
+  isRoutedRouterSealed,
+  mountRouterToEntries,
+  normalizeMountPrefix,
+  unsealRoutedRouter,
+} from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -290,6 +296,7 @@ export class Application {
           ? ('declared' as const)
           : ('unknown' as const);
       if (this._bootInProgress) {
+        const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
         }
@@ -299,39 +306,47 @@ export class Application {
           mountPath: path,
           router,
           state: mountState,
+          ...(hasValidRawPaths && !wasSealed ? { claimedDuringBoot: true } : {}),
           seq,
         });
       } else {
+        const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
         }
-        const beforeRouteByKey = new Map(
-          assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
-            `${r.method} ${r.pattern}`,
-            {
-              mountOrdinal: r.mountOrdinal,
-              mountPrefix: r.mountPrefix,
-              autoHead: r.autoHead,
-              handler: r.handler,
-            },
-          ])
-        );
-        this.router.mount(path, router);
-        const patterns: string[] = [];
+        let patterns: string[];
         const ordinalSet = new Set<number>();
-        for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
-          const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-          if (
-            prev !== undefined &&
-            prev.mountOrdinal === r.mountOrdinal &&
-            prev.mountPrefix === r.mountPrefix &&
-            prev.autoHead === r.autoHead &&
-            prev.handler === r.handler
-          ) {
-            continue;
+        try {
+          const beforeRouteByKey = new Map(
+            assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
+              `${r.method} ${r.pattern}`,
+              {
+                mountOrdinal: r.mountOrdinal,
+                mountPrefix: r.mountPrefix,
+                autoHead: r.autoHead,
+                handler: r.handler,
+              },
+            ])
+          );
+          this.router.mount(path, router);
+          patterns = [];
+          for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
+            const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
+            if (
+              prev !== undefined &&
+              prev.mountOrdinal === r.mountOrdinal &&
+              prev.mountPrefix === r.mountPrefix &&
+              prev.autoHead === r.autoHead &&
+              prev.handler === r.handler
+            ) {
+              continue;
+            }
+            patterns.push(`${r.method} ${r.pattern}`);
+            if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
           }
-          patterns.push(`${r.method} ${r.pattern}`);
-          if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+        } catch (err) {
+          if (!wasSealed) unsealRoutedRouter(router);
+          throw err;
         }
         this._segments.push({
           kind: 'baked-mount',

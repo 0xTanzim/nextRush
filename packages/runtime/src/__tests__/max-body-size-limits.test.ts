@@ -150,4 +150,18 @@ describe('maxBodySize is a ceiling for body-parser fast reads', () => {
       })
     ).resolves.toHaveLength(2048);
   });
+
+  it('rejects invalid maxBodySize values in createUniversalFetchHandler()', async () => {
+    const { createUniversalFetchHandler } = await import('../universal-runner');
+    const app = {
+      isReady: true,
+      ready: async () => {},
+      callback: () => async () => {},
+    };
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(() => createUniversalFetchHandler(app, { maxBodySize: bad })).toThrowError(
+        expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
+      );
+    }
+  });
 });

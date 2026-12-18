@@ -151,6 +151,7 @@ describe('Public API surface (runtime exports)', () => {
       'wireGracefulShutdown',
 
       'AbstractBodySource',
+      'assertValidMaxBodySize',
       'BodyConsumedError',
       'BodyTooLargeError',
       'RequestAbortedError',

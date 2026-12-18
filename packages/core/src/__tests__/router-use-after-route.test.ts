@@ -201,6 +201,65 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(() => sub.use(stampHeader('x-ok', '1'))).not.toThrow();
   });
 
+  it('leaves the child router unsealed when router.mount() throws during app.route()', () => {
+    const root = createRouter();
+    const originalMount = root.mount.bind(root);
+    root.mount = () => {
+      throw new Error('simulated mount failure');
+    };
+    const app = createApp({ router: root });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    expect(() => app.route('/api', sub)).toThrow('simulated mount failure');
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.use(stampHeader('x-retry', '1'))).not.toThrow();
+    expect(() => sub.reset()).not.toThrow();
+
+    root.mount = originalMount;
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+    expect(() => app.route('/api', sub)).not.toThrow();
+    expect(sub.isSealed).toBe(true);
+  });
+
+  it('unseals a child router claimed during a boot extension when boot subsequently fails', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    app.extend({
+      name: 'mounts-sub',
+      setup: () => {
+        app.route('/api', sub);
+      },
+    });
+    app.extend({
+      name: 'fails-boot',
+      setup: () => {
+        throw new Error('boot aborted');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot aborted');
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.use(stampHeader('x-after-rollback', '1'))).not.toThrow();
+    expect(() => sub.reset()).not.toThrow();
+  });
+
+  it('leaves the child router unsealed when router.mount() fails mid-copy on duplicate static conflict', () => {
+    const root = createRouter();
+    root.get('/api/x', (ctx) => ctx.json({ existing: true }));
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ child: true }));
+
+    root.seal();
+    expect(() => root.mount('/api', sub)).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.reset()).not.toThrow();
+  });
+
   it('applies middleware registered before app.route() to the copied pipeline', async () => {
     const app = createApp({ router: createRouter() });
     const sub = createRouter();

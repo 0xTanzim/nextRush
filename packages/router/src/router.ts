@@ -327,6 +327,8 @@ export class Router extends RoutableBase {
     });
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
+    const prevSealedBy = router._sealedBy;
+    const prevSealMountPrefix = router._sealMountPrefix;
     router.claimForMount(displayPrefix);
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
@@ -335,6 +337,11 @@ export class Router extends RoutableBase {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
       });
       this.state.version++;
+    } catch (err) {
+      this.mounts.pop();
+      router._sealedBy = prevSealedBy;
+      router._sealMountPrefix = prevSealMountPrefix;
+      throw err;
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;

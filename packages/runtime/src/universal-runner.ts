@@ -3,6 +3,7 @@ import type {
   ProxyTrust,
   UniversalFetchHandler,
 } from '@nextrush/types';
+import { assertValidMaxBodySize } from './body-source';
 import { UniversalWebContext } from './universal-context';
 import { createWebRunner, type WebRunnerApp } from './web-runner';
 import type { WebStreamRunnersOrLoader } from './web-context-base';
@@ -82,7 +83,8 @@ export function createUniversalFetchHandler(
     platform: options.platform,
     streamRunners: options.streamRunners,
     maxBodySize:
-      options.maxBodySize ?? (app as { options?: { maxBodySize?: number } }).options?.maxBodySize,
+      assertValidMaxBodySize(options.maxBodySize, 'createUniversalFetchHandler') ??
+      (app as { options?: { maxBodySize?: number } }).options?.maxBodySize,
   };
 
   return createWebRunner<UniversalWebContext, unknown>(app, {

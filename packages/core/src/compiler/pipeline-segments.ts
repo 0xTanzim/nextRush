@@ -27,6 +27,7 @@ export type PipelineSegment =
       readonly patterns?: readonly string[];
       readonly ordinals?: readonly number[];
       readonly applied?: boolean;
+      readonly claimedDuringBoot?: boolean;
       readonly seq: number;
     }
   | {

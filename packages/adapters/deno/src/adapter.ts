@@ -1,5 +1,6 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
+  assertValidMaxBodySize,
   createLoadShedder,
   createServiceUnavailableResponse,
   createWebRunner,
@@ -58,7 +59,8 @@ export function createHandler(
   options: HandlerOptions = {}
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
-  const maxBodySize = options.maxBodySize ?? app.options.maxBodySize;
+  const maxBodySize =
+    assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
 
   return createWebRunner(app, {
     label: 'deno',

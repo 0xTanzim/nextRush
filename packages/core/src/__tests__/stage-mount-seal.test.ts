@@ -130,6 +130,48 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(() => app.use(async (_ctx, next) => next())).not.toThrow();
     expect(() => app.get('/y', (ctx) => ctx.json({ y: true }))).not.toThrow();
   });
+
+  it('seals nested routers mounted via routes() inside a stage-mounted router', async () => {
+    const app = createApp({ env: 'production' });
+    const outer = createRouter();
+    const inner = createRouter();
+    inner.get('/leaf', (ctx) => ctx.json({ ok: true }));
+    outer.get('/leaf', inner.routes(), async (_ctx, next) => next());
+    app.use(outer.routes());
+
+    await app.ready();
+
+    expect(outer.isSealed).toBe(true);
+    expect(inner.isSealed).toBe(true);
+    expect(() => inner.use(async (_ctx, next) => next())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    expect(() => inner.get('/late', (ctx) => ctx.json({ late: true }))).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+  });
+
+  it('seals multi-level route-entry routers transitively on boot and unseals on close()', async () => {
+    const app = createApp({ env: 'production', router: createRouter() });
+    const mid = createRouter();
+    const leaf = createRouter();
+    leaf.get('/deep', (ctx) => ctx.json({ deep: true }));
+    mid.get('/deep', leaf.routes(), async (_ctx, next) => next());
+    app.get('/deep', mid.routes(), async (_ctx, next) => next());
+
+    await app.ready();
+
+    expect(mid.isSealed).toBe(true);
+    expect(leaf.isSealed).toBe(true);
+    expect(() => leaf.use(async (_ctx, next) => next())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+
+    await app.close();
+
+    expect(mid.isSealed).toBe(false);
+    expect(leaf.isSealed).toBe(false);
+  });
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {
