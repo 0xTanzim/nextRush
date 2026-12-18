@@ -345,7 +345,10 @@ export async function serve(
         delete reloadOptions.routes;
       }
       server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
-      if (reloadBodySize !== undefined) limitView.value = reloadBodySize;
+      if (reloadBodySize !== undefined) {
+        bunOptions.maxRequestBodySize = reloadBodySize;
+        limitView.value = reloadBodySize;
+      }
     },
   };
 }

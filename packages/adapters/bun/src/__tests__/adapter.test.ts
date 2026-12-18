@@ -369,6 +369,9 @@ describe('bun adapter — lowered mounted path fidelity', () => {
       expect((await fetchFn()(post(120)())).status).toBe(200);
       expect((await nativePost()!(post(120)())).status).toBe(200);
 
+      instance.reload({ port: 0 });
+      expect(reloadedWith?.maxRequestBodySize).toBe(128);
+
       instance.reload({ maxRequestBodySize: 4096 });
       expect(reloadedWith?.maxRequestBodySize).toBe(256);
       expect((await fetchFn()(post(300)())).status).toBe(413);
