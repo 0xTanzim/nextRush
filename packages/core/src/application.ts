@@ -51,11 +51,10 @@ import {
   claimRoutedRouter,
   diffRouterRoutes,
   hasRouterRouteDelta,
-  isRoutedRouterSealed,
   mountRouterToEntries,
   normalizeMountPrefix,
+  releaseRoutedRouterClaim,
   snapshotRouterRoutes,
-  unsealRoutedRouter,
 } from './route-mount';
 
 export {
@@ -299,7 +298,6 @@ export class Application {
           ? ('declared' as const)
           : ('unknown' as const);
       if (this._bootInProgress) {
-        const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) {
             claimRoutedRouter(specPrefix, router, 'app.route()', this);
@@ -311,12 +309,11 @@ export class Application {
           mountPath: path,
           router,
           state: mountState,
-          ...(hasValidRawPaths && !wasSealed ? { claimedDuringBoot: true } : {}),
+          ...(hasValidRawPaths ? { claimedDuringBoot: true } : {}),
           seq,
         });
       } else {
         const beforeRouteByKey = snapshotRouterRoutes(this.router, 'app.route()');
-        const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) {
             claimRoutedRouter(specPrefix, router, 'app.route()', this);
@@ -327,8 +324,10 @@ export class Application {
           this.router.mount(path, router);
           delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
         } catch (err) {
-          if (!wasSealed && !hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
-            unsealRoutedRouter(router, this);
+          if (hasValidRawPaths && !hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
+            for (const specPrefix of specPrefixes) {
+              releaseRoutedRouterClaim(router, this, specPrefix);
+            }
           }
           throw err;
         }

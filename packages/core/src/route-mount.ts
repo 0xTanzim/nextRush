@@ -325,21 +325,12 @@ export function hasRouterRouteDelta(
   }
 }
 
-export function isRoutedRouterSealed(router: Routable): boolean {
-  return (router as unknown as { isSealed?: boolean }).isSealed === true;
-}
-
-export function unsealRoutedRouter(router: Routable, owner?: object): void {
+export function releaseRoutedRouterClaim(router: Routable, owner: object, prefix: string): void {
   const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-    | (() => { unclaimMount?: (owner?: object) => void; unseal?: (owner?: object) => void })
+    | (() => { unclaimMount?: (owner: object, prefix: string) => void })
     | undefined;
   if (typeof control !== 'function') return;
-  const api = control.call(router);
-  if (typeof api.unclaimMount === 'function') {
-    api.unclaimMount(owner);
-  } else {
-    api.unseal?.(owner);
-  }
+  control.call(router).unclaimMount?.(owner, prefix);
 }
 
 export function claimRoutedRouter(

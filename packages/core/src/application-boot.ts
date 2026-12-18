@@ -21,8 +21,8 @@ import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-
 import {
   diffRouterRoutes,
   hasRouterRouteDelta,
+  releaseRoutedRouterClaim,
   snapshotRouterRoutes,
-  unsealRoutedRouter,
 } from './route-mount';
 import {
   FLAG_DRAINING,
@@ -347,7 +347,9 @@ function resetBootStacks(target: ApplicationBootTarget): void {
       seg.claimedDuringBoot === true &&
       seg.applied !== true
     ) {
-      unsealRoutedRouter(seg.router, target);
+      for (const prefix of seg.prefixes) {
+        releaseRoutedRouterClaim(seg.router, target, prefix);
+      }
     }
   }
   bootStacks(target).forEach((s, i) => {

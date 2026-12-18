@@ -259,6 +259,75 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(shared.isSealed).toBe(false);
     expect(() => shared.reset()).not.toThrow();
   });
+
+  it('releases a failed app.route() claim even after the router was copied by an earlier app', async () => {
+    const shared = createRouter();
+    shared.get('/shared', (ctx) => ctx.json({ ok: true }));
+
+    const appA = createApp({ env: 'production', router: createRouter() });
+    appA.route('/a', shared);
+
+    const rootB = createRouter();
+    const appB = createApp({ env: 'production', router: rootB });
+    rootB.mount = () => {
+      throw new Error('simulated mount failure');
+    };
+    expect(() => appB.route('/b', shared)).toThrow('simulated mount failure');
+
+    await appA.close();
+    expect(shared.isSealed).toBe(false);
+    expect(() => shared.reset()).not.toThrow();
+  });
+
+  it('keeps an earlier app.route() claim for the same app when a later mount of that router fails', async () => {
+    const shared = createRouter();
+    shared.get('/shared', (ctx) => ctx.json({ ok: true }));
+
+    const root = createRouter();
+    const app = createApp({ env: 'production', router: root });
+    app.route('/a', shared);
+
+    root.mount = () => {
+      throw new Error('simulated mount failure');
+    };
+    expect(() => app.route('/b', shared)).toThrow('simulated mount failure');
+
+    expect(shared.isSealed).toBe(true);
+    expect(() => shared.use(async (_ctx, next) => next())).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+    await app.close();
+    expect(shared.isSealed).toBe(false);
+  });
+
+  it('releases the boot claim on rollback even when another app already sealed the router', async () => {
+    const shared = createRouter();
+    shared.get('/shared', (ctx) => ctx.json({ ok: true }));
+
+    const appA = createApp({ env: 'production', router: createRouter() });
+    appA.route('/a', shared);
+
+    const appC = createApp({ env: 'production', router: createRouter() });
+    appC.extend({
+      name: 'claims-shared-router',
+      setup: () => {
+        appC.route('/c', shared);
+      },
+    });
+    appC.extend({
+      name: 'fails-boot',
+      setup: () => {
+        throw new Error('boot aborted');
+      },
+    });
+
+    await expect(appC.ready()).rejects.toThrow('boot aborted');
+    expect(shared.isSealed).toBe(true);
+
+    await appA.close();
+    expect(shared.isSealed).toBe(false);
+    expect(() => shared.reset()).not.toThrow();
+  });
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {
