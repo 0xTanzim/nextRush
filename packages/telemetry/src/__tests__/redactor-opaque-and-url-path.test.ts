@@ -372,4 +372,19 @@ describe('opaque credential scrubbing properties', () => {
       { numRuns: 100 }
     );
   });
+
+  it('does not apply generic attribute-suffix exemptions to captured request or response headers', () => {
+    const r = createRedactor();
+    expect(r.redactAttributeValue('http.request.header.x-custom.name', HEX32)).toBe(REDACTED_VALUE);
+    expect(r.redactAttributeValue('http.response.header.x-custom.id', HEX32)).toBe(REDACTED_VALUE);
+    expect(r.redactAttributeValue('service.name', HEX32)).toBe(HEX32);
+
+    const withHook = createRedactor({
+      redactAttribute: (_k, v) => v as string,
+    });
+    expect(withHook.redactAttributeValue('http.request.header.x-custom.name', HEX32)).toBe(
+      REDACTED_VALUE
+    );
+    expect(withHook.redactAttributeValue('http.request.header.traceparent', HEX32)).toBe(HEX32);
+  });
 });

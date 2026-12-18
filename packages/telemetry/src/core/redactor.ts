@@ -437,10 +437,12 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
   const redactAttr = (key: string, value: unknown): AttributeValue | undefined => {
     const c0 = key.charCodeAt(0) | 0x20;
     const lowerKey = key.toLowerCase();
+    let isHeaderAttr = false;
     let allowOpaqueHeader = false;
 
     if (c0 === 0x68) {
       if (lowerKey.startsWith(HTTP_REQUEST_HEADER_PREFIX) || lowerKey.startsWith(HTTP_RESPONSE_HEADER_PREFIX)) {
+        isHeaderAttr = true;
         const headerName = lowerKey.slice(
           lowerKey.startsWith(HTTP_REQUEST_HEADER_PREFIX)
             ? HTTP_REQUEST_HEADER_PREFIX.length
@@ -479,7 +481,7 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
       return REDACTED_VALUE;
     }
 
-    const allowOpaque = allowOpaqueHeader || isAllowListedOpaqueKey(lowerKey);
+    const allowOpaque = isHeaderAttr ? allowOpaqueHeader : isAllowListedOpaqueKey(lowerKey);
 
     if (customRedact) {
       try {
