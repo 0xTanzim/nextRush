@@ -81,7 +81,7 @@
     "elysia": "catalog:",
     "express": "5.3.0",
     "fastify": "5.12.8",
-    "hono": "5.0.0",
+    "hono": "5.0.3",
     "koa": "3.3.0",
     "koa-static": "5.0.0",
     "reflect-metadata": "0.2.2",
