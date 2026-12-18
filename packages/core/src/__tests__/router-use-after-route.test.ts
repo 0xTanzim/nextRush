@@ -246,6 +246,63 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(() => sub.reset()).not.toThrow();
   });
 
+  it('unseals an unapplied boot-claimed router even when an earlier boot route poisoned residue', async () => {
+    const app = createApp({ router: createRouter() });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    app.extend({
+      name: 'adds-direct-route',
+      setup: () => {
+        app.get('/direct', (ctx) => ctx.json({ direct: true }));
+      },
+    });
+    app.extend({
+      name: 'mounts-sub',
+      setup: () => {
+        app.route('/api', sub);
+      },
+    });
+    app.extend({
+      name: 'fails-boot',
+      setup: () => {
+        throw new Error('boot aborted after direct route');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot aborted after direct route');
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.use(stampHeader('x-reusable', '1'))).not.toThrow();
+    expect(() => sub.reset()).not.toThrow();
+  });
+
+  it('keeps an applied or partially copied boot-claimed router sealed while unsealing unreached later ones', async () => {
+    const root = createRouter();
+    root.get('/v2/users/:id', (ctx) => ctx.json({ existing: true }));
+    const app = createApp({ router: root });
+    const appliedSub = createRouter();
+    appliedSub.get('/ok', (ctx) => ctx.json({ ok: true }));
+    const partialSub = createRouter();
+    partialSub.get('/users/:userId', (ctx) => ctx.json({ child: true }));
+    const unreachedSub = createRouter();
+    unreachedSub.get('/never', (ctx) => ctx.json({ never: true }));
+
+    app.extend({
+      name: 'mounts-three',
+      setup: () => {
+        app.route('/applied', appliedSub);
+        app.route(['/v1', '/v2'], partialSub);
+        app.route('/later', unreachedSub);
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow();
+    expect(appliedSub.isSealed).toBe(true);
+    expect(partialSub.isSealed).toBe(true);
+    expect(unreachedSub.isSealed).toBe(false);
+    expect(() => unreachedSub.reset()).not.toThrow();
+  });
+
   it('leaves the child router unsealed when router.mount() fails mid-copy on duplicate static conflict', () => {
     const root = createRouter();
     root.get('/api/x', (ctx) => ctx.json({ existing: true }));

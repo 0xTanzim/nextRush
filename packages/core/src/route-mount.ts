@@ -8,7 +8,7 @@ import {
   ROUTER_SEAL_CONTROL_KEY,
 } from '@nextrush/types/symbols';
 import type { Routable } from './application-types';
-import { hasUnsafeDotSeg } from './compiler/router-options';
+import { assertCompiledRoutes, hasUnsafeDotSeg } from './compiler/router-options';
 import { rejectSyncError } from '@nextrush/shared/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -263,6 +263,66 @@ export interface MountedRouterEntry {
   readonly prefix: string;
   readonly middleware: Middleware;
   readonly seq: number;
+}
+
+export interface RouteSnapshotEntry {
+  readonly mountOrdinal: number | undefined;
+  readonly mountPrefix: string | undefined;
+  readonly autoHead: boolean | undefined;
+  readonly handler: unknown;
+}
+
+export function snapshotRouterRoutes(
+  router: { compileRoutes(): unknown },
+  op: string
+): Map<string, RouteSnapshotEntry> {
+  return new Map(
+    assertCompiledRoutes(router.compileRoutes(), op).map((r) => [
+      `${r.method} ${r.pattern}`,
+      {
+        mountOrdinal: r.mountOrdinal,
+        mountPrefix: r.mountPrefix,
+        autoHead: r.autoHead,
+        handler: r.handler,
+      },
+    ])
+  );
+}
+
+export function diffRouterRoutes(
+  router: { compileRoutes(): unknown },
+  before: ReadonlyMap<string, RouteSnapshotEntry>,
+  op: string
+): { patterns: string[]; ordinals?: number[] } {
+  const patterns: string[] = [];
+  const ordinalSet = new Set<number>();
+  for (const r of assertCompiledRoutes(router.compileRoutes(), op)) {
+    const prev = before.get(`${r.method} ${r.pattern}`);
+    if (
+      prev !== undefined &&
+      prev.mountOrdinal === r.mountOrdinal &&
+      prev.mountPrefix === r.mountPrefix &&
+      prev.autoHead === r.autoHead &&
+      prev.handler === r.handler
+    ) {
+      continue;
+    }
+    patterns.push(`${r.method} ${r.pattern}`);
+    if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+  }
+  return ordinalSet.size > 0 ? { patterns, ordinals: [...ordinalSet] } : { patterns };
+}
+
+export function hasRouterRouteDelta(
+  router: { compileRoutes(): unknown },
+  before: ReadonlyMap<string, RouteSnapshotEntry>,
+  op: string
+): boolean {
+  try {
+    return diffRouterRoutes(router, before, op).patterns.length > 0;
+  } catch {
+    return true;
+  }
 }
 
 export function isRoutedRouterSealed(router: Routable): boolean {

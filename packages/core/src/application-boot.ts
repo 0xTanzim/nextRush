@@ -18,7 +18,12 @@ import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
-import { unsealRoutedRouter } from './route-mount';
+import {
+  diffRouterRoutes,
+  hasRouterRouteDelta,
+  snapshotRouterRoutes,
+  unsealRoutedRouter,
+} from './route-mount';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -179,39 +184,21 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   for (let i = 0; i < target._segments.length; i++) {
     const seg = target._segments[i];
     if (seg?.kind !== 'baked-mount' || seg.applied === true) continue;
-    const beforeRouteByKey = new Map(
-      assertCompiledRoutes(router.compileRoutes(), 'app.ready()').map((r) => [
-        `${r.method} ${r.pattern}`,
-        {
-          mountOrdinal: r.mountOrdinal,
-          mountPrefix: r.mountPrefix,
-          autoHead: r.autoHead,
-          handler: r.handler,
-        },
-      ])
-    );
-    router.mount(seg.mountPath, seg.router);
-    const patterns: string[] = [];
-    const ordinalSet = new Set<number>();
-    for (const r of assertCompiledRoutes(router.compileRoutes(), 'app.ready()')) {
-      const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-      if (
-        prev !== undefined &&
-        prev.mountOrdinal === r.mountOrdinal &&
-        prev.mountPrefix === r.mountPrefix &&
-        prev.autoHead === r.autoHead &&
-        prev.handler === r.handler
-      ) {
-        continue;
+    const beforeRouteByKey = snapshotRouterRoutes(router, 'app.ready()');
+    try {
+      router.mount(seg.mountPath, seg.router);
+    } catch (err) {
+      if (hasRouterRouteDelta(router, beforeRouteByKey, 'app.ready()')) {
+        target._segments[i] = { ...seg, applied: true };
       }
-      patterns.push(`${r.method} ${r.pattern}`);
-      if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+      throw err;
     }
+    const delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
     target._segments[i] = {
       ...seg,
       applied: true,
-      patterns,
-      ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+      patterns: delta.patterns,
+      ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
     };
   }
 }
@@ -357,8 +344,7 @@ function resetBootStacks(target: ApplicationBootTarget): void {
     if (
       seg?.kind === 'baked-mount' &&
       seg.claimedDuringBoot === true &&
-      seg.applied !== true &&
-      target._bootResiduePoisoned !== true
+      seg.applied !== true
     ) {
       unsealRoutedRouter(seg.router);
     }

@@ -17,7 +17,7 @@ import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/typ
 import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
-import { assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
+import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   bootResidueError,
@@ -49,9 +49,12 @@ import {
 } from './lifecycle';
 import {
   claimRoutedRouter,
+  diffRouterRoutes,
+  hasRouterRouteDelta,
   isRoutedRouterSealed,
   mountRouterToEntries,
   normalizeMountPrefix,
+  snapshotRouterRoutes,
   unsealRoutedRouter,
 } from './route-mount';
 
@@ -310,61 +313,18 @@ export class Application {
           seq,
         });
       } else {
-        const beforeRouteByKey = new Map(
-          assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
-            `${r.method} ${r.pattern}`,
-            {
-              mountOrdinal: r.mountOrdinal,
-              mountPrefix: r.mountPrefix,
-              autoHead: r.autoHead,
-              handler: r.handler,
-            },
-          ])
-        );
+        const beforeRouteByKey = snapshotRouterRoutes(this.router, 'app.route()');
         const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
           for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
         }
-        let patterns: string[];
-        const ordinalSet = new Set<number>();
+        let delta: { patterns: string[]; ordinals?: number[] };
         try {
           this.router.mount(path, router);
-          patterns = [];
-          for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
-            const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-            if (
-              prev !== undefined &&
-              prev.mountOrdinal === r.mountOrdinal &&
-              prev.mountPrefix === r.mountPrefix &&
-              prev.autoHead === r.autoHead &&
-              prev.handler === r.handler
-            ) {
-              continue;
-            }
-            patterns.push(`${r.method} ${r.pattern}`);
-            if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
-          }
+          delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
         } catch (err) {
-          if (!wasSealed) {
-            let copiedAny = false;
-            try {
-              for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
-                const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-                if (
-                  prev === undefined ||
-                  prev.mountOrdinal !== r.mountOrdinal ||
-                  prev.mountPrefix !== r.mountPrefix ||
-                  prev.autoHead !== r.autoHead ||
-                  prev.handler !== r.handler
-                ) {
-                  copiedAny = true;
-                  break;
-                }
-              }
-            } catch {
-              copiedAny = true;
-            }
-            if (!copiedAny) unsealRoutedRouter(router);
+          if (!wasSealed && !hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
+            unsealRoutedRouter(router);
           }
           throw err;
         }
@@ -374,8 +334,8 @@ export class Application {
           mountPath: path,
           router,
           state: mountState,
-          patterns,
-          ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+          patterns: delta.patterns,
+          ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
           applied: true,
           seq,
         });
