@@ -93,6 +93,7 @@ export function injectTraceHeaders(
 }
 
 import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
+import { scrubUrlCredentials } from './redactor';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
   const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
@@ -114,7 +115,7 @@ function parseFetchTarget(rawUrl: string): {
   if (qIdx !== -1 && qIdx < cut) cut = qIdx;
   const hIdx = rawUrl.indexOf('#');
   if (hIdx !== -1 && hIdx < cut) cut = hIdx;
-  const redactedUrl = cut === rawUrl.length ? rawUrl : rawUrl.slice(0, cut);
+  const withoutQuery = cut === rawUrl.length ? rawUrl : rawUrl.slice(0, cut);
   try {
     const parsed = new URL(rawUrl);
     const port =
@@ -126,12 +127,13 @@ function parseFetchTarget(rawUrl: string): {
             ? 80
             : undefined;
     return {
-      redactedUrl: `${parsed.origin}${parsed.pathname}`,
+      redactedUrl: scrubUrlCredentials(`${parsed.origin}${parsed.pathname}`),
       hostname: parsed.hostname || undefined,
       port: port !== undefined && Number.isFinite(port) ? port : undefined,
     };
   } catch {
-    return { redactedUrl };
+    const stripped = withoutQuery.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1');
+    return { redactedUrl: scrubUrlCredentials(stripped) };
   }
 }
 

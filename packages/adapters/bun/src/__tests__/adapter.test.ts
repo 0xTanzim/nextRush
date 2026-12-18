@@ -247,4 +247,284 @@ describe('bun adapter — lowered mounted path fidelity', () => {
       }
     }
   });
+
+  it('rejects invalid maxBodySize in createHandler(), buildBunNativeRoutes(), and serve()', async () => {
+    const { buildBunNativeRoutes, serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/ping', (ctx) => ctx.json({ ok: true }));
+    await app.ready();
+    const compiled = app.compile();
+
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(() => createHandler(app, { maxBodySize: bad })).toThrowError(
+        expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
+      );
+      expect(() =>
+        buildBunNativeRoutes(app, compiled, { maxRequestBodySize: bad }, app.logger)
+      ).toThrowError(expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' }));
+      await expect(serve(app, { port: 0, maxRequestBodySize: bad })).rejects.toMatchObject({
+        code: 'INVALID_MAX_BODY_SIZE',
+      });
+    }
+  });
+
+  it('clamps createHandler() maxBodySize to the application ceiling', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter(), maxBodySize: 64 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+    const handler = createHandler(app, { maxBodySize: 1024 });
+
+    const oversized = await handler(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': '120' },
+        body: 'a'.repeat(120),
+      }),
+      fakeBunServer()
+    );
+    expect(oversized.status).toBe(413);
+
+    const within = await handler(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': '32' },
+        body: 'b'.repeat(32),
+      }),
+      fakeBunServer()
+    );
+    expect(within.status).toBe(200);
+    expect(await within.json()).toEqual({ len: 32 });
+  });
+
+  it('keeps the application ceiling in createHandler() when no adapter limit is provided', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter(), maxBodySize: 64 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+    const handler = createHandler(app);
+
+    const res = await handler(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': '120' },
+        body: 'a'.repeat(120),
+      }),
+      fakeBunServer()
+    );
+    expect(res.status).toBe(413);
+  });
+
+  it('applies reload() maxRequestBodySize to fetch and native route request contexts', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter(), maxBodySize: 256 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+
+    let capturedBunOptions: Record<string, unknown> | undefined;
+    let reloadedWith: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve(opts: Record<string, unknown>) {
+        capturedBunOptions = opts;
+        return {
+          port: 4321,
+          hostname: '127.0.0.1',
+          stop() {
+            return Promise.resolve();
+          },
+          reload(opts2: Record<string, unknown>) {
+            reloadedWith = opts2;
+          },
+        };
+      },
+    };
+    const post = (bytes: number) => () =>
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': String(bytes) },
+        body: 'c'.repeat(bytes),
+      });
+    try {
+      const instance = await serve(app, { port: 0, maxRequestBodySize: 64 });
+      const fetchFn = () => capturedBunOptions?.fetch as (req: Request) => Promise<Response>;
+      const nativePost = () =>
+        (capturedBunOptions?.routes as Record<string, Record<string, (req: Request) => Promise<Response>> | undefined>)?.[
+          '/echo'
+        ]?.POST;
+
+      expect((await fetchFn()(post(120)())).status).toBe(413);
+      expect((await nativePost()!(post(120)())).status).toBe(413);
+
+      instance.reload({ maxRequestBodySize: 128 });
+      expect(reloadedWith?.maxRequestBodySize).toBe(128);
+
+      expect((await fetchFn()(post(120)())).status).toBe(200);
+      expect((await nativePost()!(post(120)())).status).toBe(200);
+
+      instance.reload({ port: 0 });
+      expect(reloadedWith?.maxRequestBodySize).toBe(128);
+
+      instance.reload({ maxRequestBodySize: 4096 });
+      expect(reloadedWith?.maxRequestBodySize).toBe(256);
+      expect((await fetchFn()(post(300)())).status).toBe(413);
+      expect((await nativePost()!(post(300)())).status).toBe(413);
+
+      await instance.close();
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
+  });
+
+  it('honors an explicitly smaller maxRequestBodySize than app.options.maxBodySize in serve() and buildBunNativeRoutes()', async () => {
+    const { buildBunNativeRoutes, serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter(), maxBodySize: 256 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+    await app.ready();
+    const compiled = app.compile();
+
+    const routes = buildBunNativeRoutes(app, compiled, { maxRequestBodySize: 64 }, app.logger);
+    const nativePost = routes?.['/echo']?.POST;
+    expect(nativePost).toBeTypeOf('function');
+    const nativeRes = await nativePost!(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': '120' },
+        body: 'a'.repeat(120),
+      })
+    );
+    expect(nativeRes.status).toBe(413);
+
+    let capturedBunOptions: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve(opts: Record<string, unknown>) {
+        capturedBunOptions = opts;
+        return {
+          port: 4321,
+          hostname: '127.0.0.1',
+          stop() {
+            return Promise.resolve();
+          },
+          reload() {},
+        };
+      },
+    };
+    try {
+      const instance = await serve(app, { port: 0, maxRequestBodySize: 64 });
+      expect(capturedBunOptions?.maxRequestBodySize).toBe(64);
+      const fetchFn = capturedBunOptions?.fetch as (req: Request) => Promise<Response>;
+      const res = await fetchFn(
+        new Request('http://localhost/echo', {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain', 'content-length': '120' },
+          body: 'b'.repeat(120),
+        })
+      );
+      expect(res.status).toBe(413);
+      await instance.close();
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
+  });
+
+  it('keeps the explicit serve() maxRequestBodySize when reload() omits it', async () => {
+    const { serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter(), maxBodySize: 256 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+
+    let capturedBunOptions: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve(opts: Record<string, unknown>) {
+        capturedBunOptions = opts;
+        return { port: 4321, hostname: '127.0.0.1', stop: () => Promise.resolve(), reload() {} };
+      },
+    };
+    const post = (bytes: number) =>
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain', 'content-length': String(bytes) },
+        body: 'c'.repeat(bytes),
+      });
+    try {
+      const instance = await serve(app, { port: 0, maxRequestBodySize: 64 });
+      const fetchFn = capturedBunOptions?.fetch as (req: Request) => Promise<Response>;
+      expect((await fetchFn(post(120))).status).toBe(413);
+
+      instance.reload({ port: 0 });
+      expect((await fetchFn(post(120))).status).toBe(413);
+
+      await instance.close();
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
+  });
+
+  it('keeps the app maxBodySize as the serve() default when it exceeds 1 MiB', async () => {
+    const { serve } = await import('../adapter');
+    const { createRouter } = await import('@nextrush/router');
+    const twoMiB = 2 * 1_048_576;
+    const app = createApp({ router: createRouter(), maxBodySize: 4 * 1_048_576 });
+    app.post('/echo', async (ctx) => {
+      const text = await ctx.bodySource.text();
+      ctx.json({ len: text.length });
+    });
+
+    let capturedBunOptions: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve(opts: Record<string, unknown>) {
+        capturedBunOptions = opts;
+        return { port: 4321, hostname: '127.0.0.1', stop: () => Promise.resolve(), reload() {} };
+      },
+    };
+    try {
+      const instance = await serve(app, { port: 0 });
+      expect(capturedBunOptions?.maxRequestBodySize).toBe(4 * 1_048_576);
+      const fetchFn = capturedBunOptions?.fetch as (req: Request) => Promise<Response>;
+      const res = await fetchFn(
+        new Request('http://localhost/echo', {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain', 'content-length': String(twoMiB) },
+          body: 'd'.repeat(twoMiB),
+        })
+      );
+      expect(res.status).toBe(200);
+      await instance.close();
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
+  });
 });

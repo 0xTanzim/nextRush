@@ -93,3 +93,4 @@ catalog:
   '@arethetypeswrong/cli': ^0.18.5
   publint: ^0.3.25
   husky: ^9.1.7
+  fast-check: 4.11.0

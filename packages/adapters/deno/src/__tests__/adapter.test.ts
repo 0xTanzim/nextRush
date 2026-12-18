@@ -41,4 +41,13 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
     const body = await res.json();
     expect(body).toEqual({ ok: true });
   });
+
+  it('rejects invalid maxBodySize values in createHandler()', () => {
+    const app = createApp();
+    for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
+      expect(() => createHandler(app, { maxBodySize: bad })).toThrowError(
+        expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
+      );
+    }
+  });
 });

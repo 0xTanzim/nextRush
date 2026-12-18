@@ -2,6 +2,7 @@ import type { Application, Logger } from '@nextrush/core';
 import { toError } from '@nextrush/errors';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import {
+  assertValidMaxBodySize,
   createBootGate,
   createLoadShedder,
   DeadlineScheduler,
@@ -77,10 +78,6 @@ export interface ServeOptions {
    * misleading.
    *
    * @default undefined (no signal handler installed)
-   */
-  /**
-   * Maximum Content-Length allowed before rejecting `Expect: 100-continue` with 413.
-   * @default 1048576 (1 MB)
    */
   maxBodySize?: number;
 
@@ -263,12 +260,20 @@ function createNodeHandler(
   const deadlines = new DeadlineScheduler();
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
+  const maxBodySize =
+    assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
   const settleAsync = createNodeSettler(app, deadlines, logger);
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
 
   const contextOptions: NodeContextOptions = Object.freeze(
-    drainState !== undefined ? { proxy, [DRAIN_STATE_KEY]: drainState } : { proxy }
+    maxBodySize === undefined
+      ? drainState !== undefined
+        ? { proxy, [DRAIN_STATE_KEY]: drainState }
+        : { proxy }
+      : drainState !== undefined
+        ? { proxy, maxBodySize, [DRAIN_STATE_KEY]: drainState }
+        : { proxy, maxBodySize }
   );
 
   let handler = boot.handler;
@@ -392,16 +397,20 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     gracefulShutdown,
     tls,
-    maxBodySize = DEFAULT_BODY_LIMIT,
+    maxBodySize: configuredMaxBodySize,
     reusePort,
   } = options;
 
+  const maxBodySize =
+    assertValidMaxBodySize(configuredMaxBodySize, 'serve') ??
+    app.options.maxBodySize ??
+    DEFAULT_BODY_LIMIT;
   const logger = options.logger ?? app.logger;
 
   await app.ready();
 
   const drainState: DrainState = { draining: false };
-  const handler = createNodeHandler(app, { logger, timeout }, undefined, drainState);
+  const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState);
   let shedder: ReturnType<typeof createLoadShedder>;
   const httpHandler = options.loadShedding
     ? (req: IncomingMessage, res: ServerResponse): void => {

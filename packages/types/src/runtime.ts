@@ -67,6 +67,7 @@ export interface BodySource {
 export interface BodySourceOptions {
   /** @default 1048576 */
   limit?: number;
+  hardLimit?: number;
   /** @default 'utf-8' */
   encoding?: 'utf-8' | 'utf8' | 'ascii' | 'latin1' | 'iso-8859-1' | 'utf-16le' | 'utf-16be';
 }

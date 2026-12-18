@@ -152,16 +152,37 @@ export function compileApp(
     stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
 
   const observer = app._telemetryObserver;
+  const mountCaseSensitive = routerOpts?.caseSensitive === true;
+  const routeMatcher = app.router as
+    | { matchesMountPrefix?(path: string, prefix: string): string | undefined }
+    | undefined;
+  const mountEquivalence =
+    routeMatcher !== undefined && typeof routeMatcher.matchesMountPrefix === 'function'
+      ? (path: string, prefix: string) => routeMatcher.matchesMountPrefix?.(path, prefix)
+      : undefined;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
     const routePreLen = postHasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
     const isBodyless = isBodylessMethod(compiled.method);
-    const baseStageOpts: { warnDoubleResponse: boolean; isBodyless: boolean; mountPrefix?: string } =
-      {
-        warnDoubleResponse,
-        isBodyless,
-      };
-    if (compiled.mountPrefix !== undefined) baseStageOpts.mountPrefix = compiled.mountPrefix;
+    const baseStageOpts: {
+      warnDoubleResponse: boolean;
+      isBodyless: boolean;
+      mountPrefix?: string;
+      resolveMountPath?: (path: string) => string | undefined;
+      mountCaseSensitive?: boolean;
+    } = {
+      warnDoubleResponse,
+      isBodyless,
+      mountCaseSensitive,
+    };
+    if (compiled.mountPrefix !== undefined) {
+      baseStageOpts.mountPrefix = compiled.mountPrefix;
+      if (mountEquivalence !== undefined) {
+        const mountPrefix = compiled.mountPrefix;
+        baseStageOpts.resolveMountPath = (path: string): string | undefined =>
+          mountEquivalence.call(app.router, path, mountPrefix);
+      }
+    }
     const preStages =
       routePreLen === 0 ? EMPTY_STAGE_LIST : compiled.stages.slice(0, routePreLen);
     const localStages =

@@ -32,13 +32,14 @@ export class FixedWindowAlgorithm implements Algorithm {
       count = entry?.count ?? limit;
     }
 
-    const expiresAt = now + windowMs;
+    const expiresAt = windowStart + windowMs;
+    let admitted = true;
     if (entry !== undefined) {
       entry.count = count;
       entry.windowStart = windowStart;
       entry.expiresAt = expiresAt;
     } else {
-      store.setSync(windowKey, {
+      admitted = store.setSync(windowKey, {
         count,
         windowStart,
         expiresAt,
@@ -47,6 +48,18 @@ export class FixedWindowAlgorithm implements Algorithm {
 
     const resetTime = Math.ceil((windowStart + windowMs) / 1000);
     const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+    if (!admitted) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetTime,
+        resetIn,
+        key,
+        current: limit,
+      };
+    }
 
     return {
       allowed,
@@ -85,17 +98,33 @@ export class FixedWindowAlgorithm implements Algorithm {
         count = entry?.count ?? limit;
       }
 
-      await store.set(
-        windowKey,
-        {
-          count,
-          windowStart,
-        },
-        windowMs
-      );
+      const nextEntry = {
+        count,
+        windowStart,
+      };
+      const ttlMs = Math.max(1, windowStart + windowMs - now);
+      const trySet = (store as { trySet?: (k: string, e: typeof nextEntry, ttl: number) => boolean }).trySet;
+      let admitted = true;
+      if (typeof trySet === 'function') {
+        admitted = trySet.call(store, windowKey, nextEntry, ttlMs);
+      } else {
+        await store.set(windowKey, nextEntry, ttlMs);
+      }
 
       const resetTime = Math.ceil((windowStart + windowMs) / 1000);
       const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+      if (!admitted) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetTime,
+          resetIn,
+          key,
+          current: limit,
+        };
+      }
 
       return {
         allowed,

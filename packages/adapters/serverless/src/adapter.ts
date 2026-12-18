@@ -107,15 +107,17 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
 
         let mapper: EventMapper<Event, Result, Ctx>;
         let request: Request;
+        let platformPeerIp: string;
         try {
           mapper = fixedMapper ?? resolveMapper(mappers, provider, event);
           request = mapper.toRequest(event, platformCtx);
+          platformPeerIp = mapper.platformSourceIp?.(event) ?? '';
         } catch (err: unknown) {
           return Promise.reject(toError(err));
         }
 
         const tracker = new ServerlessWaitTracker();
-        const res = engine(request, tracker);
+        const res = engine(request, tracker, platformPeerIp);
         if (res instanceof Promise) {
           return res.then((response) =>
             finishServerlessResult(response, mapper, event, tracker, platformCtx)

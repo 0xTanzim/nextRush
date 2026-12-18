@@ -224,11 +224,12 @@ try {
 import { resolveClientIp } from '@nextrush/runtime';
 
 const ip = resolveClientIp((name) => request.headers.get(name) ?? undefined, {
-  trustProxy: true,       // only trust proxy headers when you sit behind one
-  directIp: socketRemote, // the socket address, used when trustProxy is false
+  trust: 1,               // only trust proxy headers when you sit behind one
+  directIp: socketRemote, // the socket address, used when the chain is untrusted
 });
-// precedence when trusted: cf-connecting-ip -> x-forwarded-for[0] -> x-real-ip,
-// each format-validated; a malformed header is skipped, not trusted.
+// precedence when trusted: cf-connecting-ip -> x-forwarded-for[n] -> x-real-ip
+// for a CIDR peer list, but a hop count falls back to directIp (x-real-ip is
+// unattributed without peer authentication); each entry format-validated.
 ```
 
 ### Normalize a server startup failure
@@ -299,13 +300,14 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 
 | Option object | Used by | Key fields |
 | ------------- | ------- | ---------- |
-| `ClientIpOptions` | `resolveClientIp` | `trustProxy` (⚠️ security-sensitive) · `directIp` · `cloudflare?` |
-| `BodySourceOptions` | `createWebBodySource` | `limit` (bytes; defaults to `DEFAULT_BODY_LIMIT`) |
+| `ClientIpOptions` | `resolveClientIp` | `trust` (⚠️ security-sensitive) · `directIp` · `cloudflare?` |
+| `BodySourceOptions` | `createWebBodySource` | `limit` (bytes; defaults to `DEFAULT_BODY_LIMIT`) · `hardLimit?` |
 
 > [!WARNING]
-> `trustProxy` decides whether `x-forwarded-for` / `x-real-ip` are believed. Enable it **only** when
-> the process sits behind a proxy you control — otherwise a client can spoof its own IP. This is the
-> single security-relevant switch in the package.
+> `trust` (configured as `createApp({ proxy: ... })` at the application level) decides whether
+> `x-forwarded-for` / `x-real-ip` are believed. Enable it **only** when the process sits behind a
+> proxy you control — otherwise a client can spoof its own IP. This is the single security-relevant
+> switch in the package.
 
 ## Compatibility
 
@@ -348,7 +350,7 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 <details>
 <summary><strong><code>ctx.ip</code> is empty or wrong behind my proxy</strong></summary>
 
-**Cause:** `trustProxy` is `false` (the safe default), so proxy headers are ignored and `directIp` is returned; behind a proxy the socket address is the proxy, not the client. **Fix:** pass `trustProxy: true` to the adapter/`resolveClientIp` **only** when you actually sit behind a trusted proxy. The precedence is then `cf-connecting-ip` → `x-forwarded-for[0]` → `x-real-ip`, each format-validated.
+**Cause:** `createApp({ proxy })` / `resolveClientIp(..., { trust })` defaults to `false` (the safe default), so proxy headers are ignored and `directIp` is returned; behind a proxy the socket address is the proxy, not the client. **Fix:** configure `createApp({ proxy: 1 })` (or pass `trust` + `directIp` directly to `resolveClientIp`) **only** when you actually sit behind a trusted proxy, as a hop count (`proxy: 1` / `trust: 1`) or a CIDR peer list (`proxy: ['10.0.0.0/8']` / `trust: ['10.0.0.0/8']`). CIDR peer lists are only accepted by adapters that expose a socket peer IP (`node`, `bun`, `deno`), because the list is matched against that address; `edge` and `serverless` have no peer address, so they reject a CIDR list at request-context creation with `EDGE_PROXY_CIDR_UNSUPPORTED` — on those runtimes use a hop count (`proxy: 1`) instead. The precedence is then `cf-connecting-ip` (when Cloudflare trust is enabled) → `x-forwarded-for[n]` → `x-real-ip`, each format-validated; a hop count stops at `directIp` instead of `x-real-ip`, because without peer authentication that header is client input.
 
 </details>
 

@@ -109,6 +109,7 @@ export type { WebRawHttp, WebStreamRunners } from './web-context-base';
 
 export {
   AbstractBodySource,
+  assertValidMaxBodySize,
   BodyConsumedError,
   BodyTooLargeError,
   RequestAbortedError,
@@ -117,6 +118,7 @@ export {
   WebBodySource,
   createEmptyBodySource,
   createWebBodySource,
+  resolveBodyLimit,
 } from './body-source';
 
 

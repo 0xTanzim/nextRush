@@ -49,6 +49,7 @@ import {
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
+  resolveBodyLimit,
   WebBodySource,
 } from './body-source';
 import {
@@ -230,13 +231,15 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   declare protected _next: (() => Promise<void>) | null;
   declare body: unknown;
   declare protected readonly _ipSource: unknown;
+  declare protected readonly _maxBodySize: number | undefined;
 
   protected constructor(
     request: Request,
     ip: unknown,
     runtime: Runtime,
     streamRunners: WebStreamRunnersOrLoader,
-    platform?: PlatformId
+    platform?: PlatformId,
+    maxBodySize?: number
   ) {
     const method = normalizeMethod(request.method);
     const qStart = parseTargetInto(request.url);
@@ -260,6 +263,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._next = null;
     this.body = undefined;
     this._ipSource = ip;
+    this._maxBodySize = maxBodySize;
   }
 
   protected _ensureCold(): WebContextCold {
@@ -383,7 +387,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if ((this._resFlags & RES_BODYLESS_METHOD) !== 0) {
       return (cold[0] = createEmptyBodySource());
     }
-    const webSrc = new WebBodySource(this._req);
+    const maxBodySize = this._maxBodySize;
+    const webSrc =
+      maxBodySize === undefined
+        ? new WebBodySource(this._req)
+        : new WebBodySource(this._req, { limit: maxBodySize, hardLimit: maxBodySize });
     if ((this._resFlags & RES_BODY_CONSUMED) !== 0) webSrc._markConsumed();
     cold[0] = webSrc;
     this._contentLength = webSrc.contentLength ?? -1;
@@ -407,13 +415,15 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if ((this._resFlags & RES_BODY_CONSUMED) !== 0) {
       return rejectMapped(new BodyConsumedError(), onReadError);
     }
+    const maxBodySize = this._maxBodySize;
+    const effectiveLimit = resolveBodyLimit(maxBodySize, limit);
     const cl = this.bodyLength;
     if (cl === undefined) return undefined;
-    if (cl > limit) return rejectMapped(new BodyTooLargeError(limit, cl), onReadError);
+    if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
     return this._req.text().then(
       (text) => {
-        assertTextWithinUtf8Limit(text, limit, onReadError);
+        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
         return transform(text);
       },
       onReadError

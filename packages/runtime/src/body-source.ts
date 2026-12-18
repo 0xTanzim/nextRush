@@ -1,4 +1,4 @@
-import { BadRequestError, PayloadTooLargeError, toError } from '@nextrush/errors';
+import { BadRequestError, NextRushError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
 
@@ -8,6 +8,25 @@ import { decodeTextBytes } from './text-decoder';
 
 const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
+
+export function assertValidMaxBodySize(
+  value: number | undefined,
+  caller: string,
+  optionName = 'maxBodySize'
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new NextRushError(
+      `${caller}({ ${optionName}: ${String(value)} }) is invalid: use a positive integer number of bytes`,
+      { code: 'INVALID_MAX_BODY_SIZE' }
+    );
+  }
+  return value;
+}
+
+export function resolveBodyLimit(configured: number | undefined, requested: number): number {
+  return configured === undefined ? requested : Math.min(configured, requested);
+}
 
 export class BodyConsumedError extends BadRequestError {
   constructor() {
@@ -61,6 +80,7 @@ export abstract class AbstractBodySource implements BodySource {
   private readonly _contentTypeValue: string | undefined;
 
   protected readonly _limit: number;
+  protected readonly _ceiling: number | undefined;
   protected readonly _encoding: Required<BodySourceOptions>['encoding'];
   protected _enforceJsonContentType = true;
 
@@ -78,6 +98,7 @@ export abstract class AbstractBodySource implements BodySource {
 
     this._contentTypeValue = contentType;
     this._limit = options.limit ?? DEFAULT_BODY_LIMIT;
+    this._ceiling = options.hardLimit;
     this._encoding = options.encoding ?? 'utf-8';
   }
 
@@ -114,7 +135,12 @@ export abstract class AbstractBodySource implements BodySource {
       const rej = Promise.reject(new BodyConsumedError());
       return onReadError !== undefined ? rej.then(undefined, onReadError) : rej;
     }
-    if (this._encoding !== 'utf-8' || this.contentLength === undefined || this.contentLength > limit) {
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit);
+    if (
+      this._encoding !== 'utf-8' ||
+      this.contentLength === undefined ||
+      this.contentLength > effectiveLimit
+    ) {
       return onDeclined !== undefined ? onDeclined() : RESOLVED_UNDEFINED;
     }
     return undefined;
@@ -129,7 +155,7 @@ export abstract class AbstractBodySource implements BodySource {
       return Promise.reject(new BodyConsumedError());
     }
 
-    const effectiveLimit = limit ?? this._limit;
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit ?? this._limit);
 
     if (this.contentLength !== undefined && this.contentLength > effectiveLimit) {
       return Promise.reject(this._oversizedError(effectiveLimit, this.contentLength));
@@ -174,8 +200,14 @@ export abstract class AbstractBodySource implements BodySource {
         ) => Promise<U | undefined>;
       }
     ).readTextMappedWithin;
-    if (typeof mapped === 'function' && this._encoding === 'utf-8' && this.contentLength !== undefined) {
-      return mapped.call(this, this._limit, parseJsonBodyText) as Promise<T>;
+    const effectiveLimit = resolveBodyLimit(this._ceiling, this._limit);
+    if (
+      typeof mapped === 'function' &&
+      this._encoding === 'utf-8' &&
+      this.contentLength !== undefined &&
+      this.contentLength <= effectiveLimit
+    ) {
+      return mapped.call(this, effectiveLimit, parseJsonBodyText) as Promise<T>;
     }
 
     return this.text().then(parseJsonBodyText) as Promise<T>;
@@ -203,7 +235,7 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   private wrapWithSizeLimit(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-    const limit = this._limit;
+    const limit = resolveBodyLimit(this._ceiling, this._limit);
     let totalBytes = 0;
 
     return stream.pipeThrough(
@@ -247,7 +279,7 @@ function parseJsonBodyText(text: string): unknown {
   return parsed;
 }
 
-async function readStreamBounded(
+export async function readStreamBounded(
   body: ReadableStream<Uint8Array>,
   limit: number
 ): Promise<Uint8Array> {
@@ -323,13 +355,14 @@ export class WebBodySource extends AbstractBodySource {
     if (this.request.bodyUsed) {
       this._consumed = true;
     }
-    const precheck = this._precheckTextWithin(limit, onReadError, onDeclined);
+    const effectiveLimit = resolveBodyLimit(this._ceiling, limit);
+    const precheck = this._precheckTextWithin(effectiveLimit, onReadError, onDeclined);
     if (precheck !== undefined) return precheck;
 
     this._consumed = true;
     return this.request.text().then(
       (text) => {
-        assertTextWithinUtf8Limit(text, limit, onReadError);
+        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
         this._cachedText = text;
         return transform !== undefined ? transform(text) : (text as unknown as T);
       },
@@ -347,9 +380,11 @@ export class WebBodySource extends AbstractBodySource {
     }
     if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
       const arrayBuffer = await this.request.arrayBuffer();
+      if (arrayBuffer.byteLength > limit) {
+        throw new BodyTooLargeError(limit, arrayBuffer.byteLength);
+      }
       return new Uint8Array(arrayBuffer);
     }
-
     return readStreamBounded(this.request.body, limit);
   }
 

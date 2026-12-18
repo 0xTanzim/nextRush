@@ -152,6 +152,12 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
     send(data: unknown) {
       viaSend = true;
       body = data;
+      const isStream = typeof (data as { pipe?: unknown } | null)?.pipe === 'function';
+      if (isStream) {
+        (data as PassThrough).on('error', () => undefined);
+        (data as PassThrough).pipe(mockRes as unknown as NodeJS.WritableStream);
+        return;
+      }
       raw.res.end(data);
     },
     html(content: string) {

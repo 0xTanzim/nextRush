@@ -2,6 +2,8 @@ import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import {
   SECURITY_AUDIT,
+  ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
   type CompiledRouteIR,
   type Container,
   type Extension,
@@ -12,9 +14,17 @@ import {
   type SecurityAuditCheck,
   type UniversalFetchHandler,
 } from '@nextrush/types';
+import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
+import {
+  diffRouterRoutes,
+  mountAsApp,
+  releaseRoutedRouterClaim,
+  snapshotRouterRoutes,
+  tryDiffRouterRoutes,
+} from './route-mount';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -175,39 +185,28 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   for (let i = 0; i < target._segments.length; i++) {
     const seg = target._segments[i];
     if (seg?.kind !== 'baked-mount' || seg.applied === true) continue;
-    const beforeRouteByKey = new Map(
-      assertCompiledRoutes(router.compileRoutes(), 'app.ready()').map((r) => [
-        `${r.method} ${r.pattern}`,
-        {
-          mountOrdinal: r.mountOrdinal,
-          mountPrefix: r.mountPrefix,
-          autoHead: r.autoHead,
-          handler: r.handler,
-        },
-      ])
-    );
-    router.mount(seg.mountPath, seg.router);
-    const patterns: string[] = [];
-    const ordinalSet = new Set<number>();
-    for (const r of assertCompiledRoutes(router.compileRoutes(), 'app.ready()')) {
-      const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-      if (
-        prev !== undefined &&
-        prev.mountOrdinal === r.mountOrdinal &&
-        prev.mountPrefix === r.mountPrefix &&
-        prev.autoHead === r.autoHead &&
-        prev.handler === r.handler
-      ) {
-        continue;
+    const beforeRouteByKey = snapshotRouterRoutes(router, 'app.ready()');
+    try {
+      mountAsApp(router, seg.mountPath, seg.router, target);
+    } catch (err) {
+      const d = tryDiffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+      if (d === undefined || d.patterns.length > 0) {
+        target._segments[i] = {
+          ...seg,
+          applied: true,
+          patterns: d?.patterns ?? [],
+          ...(d?.ordinals !== undefined ? { ordinals: d.ordinals } : {}),
+        };
       }
-      patterns.push(`${r.method} ${r.pattern}`);
-      if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+      throw err;
     }
+    target._segments[i] = { ...seg, applied: true };
+    const delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
     target._segments[i] = {
       ...seg,
       applied: true,
-      patterns,
-      ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+      patterns: delta.patterns,
+      ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
     };
   }
 }
@@ -229,16 +228,65 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   if (target.isProduction) {
     runSecurityAudits(target);
   }
-  if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) !== 0) {
-    target.router.seal?.();
-    for (const seg of target._segments) {
-      if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
-        (seg.router as { seal?: () => unknown } | undefined)?.seal?.();
-      }
-    }
-  }
+  applyRouterSeal(target, true);
   target._compiledApp = undefined;
   target._flags |= FLAG_READY;
+}
+
+type SealMode = boolean;
+
+function forEachOwnedRouter(
+  target: ApplicationBootTarget,
+  visit: (router: ProtocolRouter) => void,
+  swallow = false
+): void {
+  const seen = new Set<unknown>();
+  const walk = (r: ProtocolRouter | undefined) => {
+    visitRouterTree(r, seen, visit, swallow);
+  };
+  for (const seg of target._segments) {
+    if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
+      walk(seg.router);
+    } else if (seg.kind === 'stage') {
+      const rec = seg.middleware as unknown as Record<symbol, unknown>;
+      walk(rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined);
+      const owners = rec[ROUTES_OWNERS_KEY];
+      if (Array.isArray(owners)) for (const o of owners) walk(o as ProtocolRouter | undefined);
+    }
+  }
+  walk(target.router);
+}
+
+function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
+  const done: ProtocolRouter[] = [];
+  const setSeal = (r: ProtocolRouter, s: boolean) => {
+    const c = (r as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+      | (() => { seal: (o?: object) => void; unseal: (o?: object) => void })
+      | undefined;
+    if (typeof c === 'function') {
+      const api = c.call(r);
+      if (s) {
+        api.seal(target);
+        done.push(r);
+      } else {
+        api.unseal(target);
+      }
+    } else if (s) {
+      r.seal?.();
+    }
+  };
+  try {
+    forEachOwnedRouter(
+      target,
+      (r) => {
+        setSeal(r, sealed);
+      },
+      !sealed
+    );
+  } catch (err) {
+    if (sealed) for (const r of done) setSeal(r, false);
+    throw err;
+  }
 }
 
 function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
@@ -247,6 +295,48 @@ function bootStacks(target: ApplicationBootTarget): readonly { length: number }[
     target.securityAudits,
     target.teardownUnits,
   ];
+}
+
+interface ProtocolRouter {
+  readonly seal?: () => unknown;
+  readonly compileRoutes?: () => readonly CompiledRouteIR[];
+}
+
+function visitRouterTree(
+  router: ProtocolRouter | undefined,
+  seen: Set<unknown>,
+  visit: (owner: ProtocolRouter) => void,
+  swallowCompileError = false
+): void {
+  if (router === undefined || seen.has(router)) return;
+  seen.add(router);
+  visit(router);
+  let routes: readonly CompiledRouteIR[] | undefined;
+  try {
+    routes = router.compileRoutes?.();
+  } catch (err) {
+    if (swallowCompileError) return;
+    throw err;
+  }
+  if (routes === undefined) return;
+  for (const route of routes) {
+    for (const stage of route.stages) {
+      const rec = stage.fn as unknown as Record<symbol, unknown> | undefined;
+      if (rec === undefined) continue;
+      visitRouterTree(
+        rec[ROUTES_OWNER_KEY] as ProtocolRouter | undefined,
+        seen,
+        visit,
+        swallowCompileError
+      );
+      const owners = rec[ROUTES_OWNERS_KEY];
+      if (Array.isArray(owners)) {
+        for (const owner of owners) {
+          visitRouterTree(owner as ProtocolRouter | undefined, seen, visit, swallowCompileError);
+        }
+      }
+    }
+  }
 }
 
 function saveBootBaselines(target: ApplicationBootTarget): void {
@@ -284,11 +374,24 @@ function poisonIfRouterResidue(
 
 function resetBootStacks(target: ApplicationBootTarget): void {
   const b = target._bootBaselines;
+  const tail = b ? target._segments.splice(b[0] ?? target._segments.length) : target._segments;
+  const retained: PipelineSegment[] = [];
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const seg = tail[i];
+    if (seg?.kind !== 'baked-mount') continue;
+    if (b && seg.applied === true) {
+      retained.unshift(seg);
+    } else if (seg.claimedDuringBoot === true && seg.applied !== true) {
+      for (const prefix of seg.prefixes) releaseRoutedRouterClaim(seg.router, target, prefix);
+      if (!b) tail.splice(i, 1);
+    }
+  }
   if (!b) return;
   bootStacks(target).forEach((s, i) => {
     const n = b[i] ?? s.length;
     if (s.length > n) s.length = n;
   });
+  target._segments.push(...retained);
   target._bootBaselines = undefined;
   target._bootRouteBaseline = undefined;
 }
@@ -470,6 +573,8 @@ export async function runApplicationShutdown(
   target._closePromise = null;
   target._fetchRunner = undefined;
   target._compiledApp = undefined;
+
+  applyRouterSeal(target, false);
 
   markBootRouterResidueIfNeeded(target);
   resetBootStacks(target);

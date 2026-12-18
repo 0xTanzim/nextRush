@@ -1,4 +1,4 @@
-import { hasDotSegment } from '@nextrush/shared/text';
+import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/shared/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {
@@ -126,40 +126,6 @@ function needsLiteralUriEncode(value: string): boolean {
     if (code > 0x7f || code === 0x20) return true;
   }
   return false;
-}
-
-function isHexCharCode(code: number): boolean {
-  return (
-    (code >= 0x30 && code <= 0x39) ||
-    (code >= 0x41 && code <= 0x46) ||
-    (code >= 0x61 && code <= 0x66)
-  );
-}
-
-function encodeLiteralUriSpecials(value: string): string {
-  let out = '';
-  for (let i = 0; i < value.length; ) {
-    const code = value.charCodeAt(i);
-    if (
-      code === 0x25 &&
-      i + 2 < value.length &&
-      isHexCharCode(value.charCodeAt(i + 1)) &&
-      isHexCharCode(value.charCodeAt(i + 2))
-    ) {
-      out += value.slice(i, i + 3);
-      i += 3;
-      continue;
-    }
-    if (code > 0x7f) {
-      const cp = value.codePointAt(i) ?? code;
-      out += encodeURI(String.fromCodePoint(cp));
-      i += cp > 0xffff ? 2 : 1;
-      continue;
-    }
-    out += encodeURI(value.charAt(i));
-    i += 1;
-  }
-  return out;
 }
 
 function uriDecodeAlias(value: string, caseSensitive: boolean): string | undefined {

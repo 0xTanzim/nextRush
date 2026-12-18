@@ -208,8 +208,10 @@ Mounted routes keep their route metadata: request schemas contributed by
 `validate()` and inline docs from `endpoint()` on a sub-router route are
 preserved in the parent's `compileRoutes()`, so `@nextrush/openapi` documents
 mounted routes exactly like directly registered ones. Mounting is an eager
-copy: routes registered on the sub-router **after** `mount()` are not picked
-up — finish building a sub-router before mounting it.
+copy: the mount claims the sub-router, so any later `use()`, route verb,
+`group()`, `redirect()`, `mount()`, or `reset()` on it throws `NR_APP_SEALED`
+rather than being silently dropped. Finish building a sub-router — and
+every router it mounts — before mounting it.
 
 ### Redirects and method handling
 

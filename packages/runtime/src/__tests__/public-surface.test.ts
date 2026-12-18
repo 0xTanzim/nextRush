@@ -151,6 +151,7 @@ describe('Public API surface (runtime exports)', () => {
       'wireGracefulShutdown',
 
       'AbstractBodySource',
+      'assertValidMaxBodySize',
       'BodyConsumedError',
       'BodyTooLargeError',
       'RequestAbortedError',
@@ -159,6 +160,7 @@ describe('Public API surface (runtime exports)', () => {
       'WebBodySource',
       'createEmptyBodySource',
       'createWebBodySource',
+      'resolveBodyLimit',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

@@ -27,7 +27,8 @@ export class BunContext extends WebContextBase {
     clientIp?: string | (() => string),
     proxy: ProxyTrust = false,
     server?: ReturnType<typeof Bun.serve>,
-    ipState?: BunIpState
+    ipState?: BunIpState,
+    maxBodySize?: number
   ) {
     const direct = clientIp ?? '';
     const ip: unknown =
@@ -39,7 +40,7 @@ export class BunContext extends WebContextBase {
           : () => getClientIp(request, typeof direct === 'string' ? direct : direct(), proxy));
 
     // WHY: Inline runtime literal when executing under native Bun avoids a cross-package call per request.
-    super(request, ip, IS_BUN ? 'bun' : getRuntime(), BUN_STREAMS);
+    super(request, ip, IS_BUN ? 'bun' : getRuntime(), BUN_STREAMS, undefined, maxBodySize);
   }
 
   override get ip(): string {
@@ -252,7 +253,8 @@ export function createBunContext(
   clientIp?: string | (() => string),
   proxy: ProxyTrust = false,
   server?: ReturnType<typeof Bun.serve>,
-  ipState?: BunIpState
+  ipState?: BunIpState,
+  maxBodySize?: number
 ): BunContext {
-  return new BunContext(request, clientIp, proxy, server, ipState);
+  return new BunContext(request, clientIp, proxy, server, ipState, maxBodySize);
 }

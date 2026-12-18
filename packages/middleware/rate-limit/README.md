@@ -122,7 +122,7 @@ listen(app, 8080);
 
 **Developer experience**
 - Zero runtime dependencies beyond `@nextrush/types`
-- `RateLimitStore` is a documented interface -- the shipped `MemoryStore` is DoS-guarded (`maxEntries` cap with FIFO eviction) and self-cleaning (periodic expired-entry sweep)
+- `RateLimitStore` is a documented interface -- the shipped `MemoryStore` is DoS-guarded (`maxEntries` cap that reclaims expired entries first and never evicts a live counter) and self-cleaning (periodic expired-entry sweep)
 - Fully typed, zero `any`; edge-safe (no `node:` imports anywhere in the package)
 
 ## Mental model

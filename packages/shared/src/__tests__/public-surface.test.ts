@@ -38,6 +38,7 @@ describe('Public API surface (runtime exports)', () => {
       'createTwoMiddlewareRunner',
       'describeThrown',
       'emitDoubleResponseWarning',
+      'encodeLiteralUriSpecials',
       'escapeHtml',
       'flattenMiddleware',
       'formatBytes',
@@ -70,6 +71,7 @@ describe('Public API surface (runtime exports)', () => {
       'rejectMultipleNext',
       'rejectSyncError',
       'resetRouteMiss404',
+      'resolveMountPathEquivalence',
       'runStandardSchemaSyncOrAsync',
       'settleHandlerReturn',
       'stageToMiddleware',
@@ -144,6 +146,7 @@ describe('Public API surface (runtime exports)', () => {
     );
     expect(Object.keys(sharedTextApi).sort()).toEqual(
       [
+        'encodeLiteralUriSpecials',
         'escapeHtml',
         'formatBytes',
         'hasControlChar',
@@ -154,6 +157,7 @@ describe('Public API surface (runtime exports)', () => {
         'isWildcardShadowing',
         'normalizeExplainPath',
         'parseSizeLimit',
+        'resolveMountPathEquivalence',
         'utf8ByteLength',
       ].sort(),
     );

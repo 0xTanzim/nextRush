@@ -26,7 +26,8 @@ export class DenoContext extends WebContextBase {
   constructor(
     request: Request,
     connInfo?: DenoConnInfo,
-    proxy: ProxyTrust = false
+    proxy: ProxyTrust = false,
+    maxBodySize?: number
   ) {
     const ip: unknown =
       connInfo !== undefined
@@ -37,7 +38,7 @@ export class DenoContext extends WebContextBase {
           ? ''
           : () => getClientIp(request, '', proxy);
 
-    super(request, ip, IS_DENO ? 'deno' : getRuntime(), DENO_STREAMS);
+    super(request, ip, IS_DENO ? 'deno' : getRuntime(), DENO_STREAMS, undefined, maxBodySize);
     this._denoRawJson = undefined;
   }
 
@@ -129,7 +130,8 @@ export class DenoContext extends WebContextBase {
 export function createDenoContext(
   request: Request,
   connInfo?: { remoteAddr?: { hostname: string } },
-  proxy: ProxyTrust = false
+  proxy: ProxyTrust = false,
+  maxBodySize?: number
 ): DenoContext {
-  return new DenoContext(request, connInfo, proxy);
+  return new DenoContext(request, connInfo, proxy, maxBodySize);
 }

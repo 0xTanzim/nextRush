@@ -9,6 +9,7 @@ export interface ServerAddress {
 export interface HandlerOptions {
   logger?: Logger;
   timeout?: number;
+  maxBodySize?: number;
 }
 
 export interface FetchHandlerOptions {

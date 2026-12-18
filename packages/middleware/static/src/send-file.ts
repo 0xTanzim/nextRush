@@ -1,8 +1,18 @@
 import * as fsp from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
+import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { getCachedFileMetadata } from './metadata-cache';
 import type { NodeContext, NormalizedStaticOptions, StatsLike } from './static.types';
 import { isFresh, isScriptCapable, parseRange } from './utils';
+
+interface RemovableHeaders {
+  [REMOVE_RESPONSE_HEADER_KEY]?: (field: string) => void;
+}
+
+function removeStagedHeader(ctx: NodeContext, field: string): void {
+  const removable = ctx as NodeContext & RemovableHeaders;
+  removable[REMOVE_RESPONSE_HEADER_KEY]?.(field);
+}
 
 function setFileHeaders(
   ctx: NodeContext,
@@ -75,8 +85,8 @@ export async function sendFile(
     if (!range) {
       ctx.status = 416;
       ctx.set('Content-Range', `bytes */${String(stat.size)}`);
-      ctx.raw.res.removeHeader('Content-Length');
-      ctx.raw.res.end();
+      removeStagedHeader(ctx, 'Content-Length');
+      ctx.send(null);
       return;
     }
     ctx.status = 206;
@@ -85,7 +95,8 @@ export async function sendFile(
   }
 
   if (ctx.method === 'HEAD') {
-    ctx.raw.res.end();
+    ctx.send(null);
+    ctx.set('Content-Length', range ? range.end - range.start + 1 : stat.size);
     return;
   }
 
@@ -141,14 +152,21 @@ function streamToResponse(
       }
     };
 
+    const endWithError = (status: number) => {
+      if (!ctx.raw.res.headersSent) {
+        ctx.status = status;
+        ctx.raw.res.statusCode = status;
+        removeStagedHeader(ctx, 'Content-Length');
+        ctx.raw.res.removeHeader('content-length');
+        ctx.raw.res.end();
+      }
+    };
+
     if (timeout > 0) {
       timeoutId = setTimeout(() => {
         settle(() => {
+          endWithError(504);
           stream.destroy();
-          if (!ctx.raw.res.headersSent) {
-            ctx.status = 504;
-            ctx.raw.res.end();
-          }
           reject(new Error('Stream timeout'));
         });
       }, timeout);
@@ -156,10 +174,7 @@ function streamToResponse(
 
     stream.on('error', (err) => {
       settle(() => {
-        if (!ctx.raw.res.headersSent) {
-          ctx.status = 500;
-          ctx.raw.res.end();
-        }
+        endWithError(500);
         reject(err);
       });
     });
@@ -175,6 +190,6 @@ function streamToResponse(
       }
     });
 
-    stream.pipe(ctx.raw.res);
+    ctx.send(stream);
   });
 }

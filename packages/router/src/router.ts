@@ -1,6 +1,7 @@
 import {
   HTTP_METHODS,
   INSPECT_PROVIDER,
+  ROUTES_OWNER_KEY,
   type AXFragment,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -11,6 +12,7 @@ import {
   type RouterOptions,
   type SourceOrigin,
 } from '@nextrush/types';
+import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
@@ -107,9 +109,15 @@ export class Router extends RoutableBase {
 
   private hasParamRoutes = false;
 
+  private _sealedExplicit = false;
 
+  private _sealMountPrefix: string | undefined;
 
-  private _frozen = false;
+  private _sealOwners: Set<object> | undefined;
+
+  private _mountOwners: Map<object, Map<string, number>> | undefined;
+
+  private _appMountOwner: object | undefined;
 
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
@@ -127,14 +135,60 @@ export class Router extends RoutableBase {
     );
   }
 
+  private hasMountSeal(): boolean {
+    return (
+      this._sealMountPrefix !== undefined ||
+      (this._mountOwners !== undefined && this._mountOwners.size > 0)
+    );
+  }
+
+  private getMountSealPrefix(): string {
+    if (this._sealMountPrefix !== undefined) return this._sealMountPrefix;
+    const firstOwner = this._mountOwners?.values().next();
+    const firstPrefix = firstOwner?.done === false ? firstOwner.value.keys().next() : undefined;
+    return firstPrefix !== undefined && !firstPrefix.done ? firstPrefix.value : '/';
+  }
+
+  private isExplicitlySealed(): boolean {
+    return this._sealedExplicit || (this._sealOwners !== undefined && this._sealOwners.size > 0);
+  }
+
+  private assertNotExplicitlySealed(operation: string): void {
+    if (!this.isExplicitlySealed()) return;
+    throw new RouterError(`Cannot call ${operation} after the router has been sealed.`, {
+      code: 'NR_APP_SEALED',
+      fix: 'Register all routes, middleware, groups, and mounts before calling app.ready() / router.seal() or handling the first request.',
+      details: { operation, sealedBy: 'explicit' },
+    });
+  }
+
   private assertMutable(operation: string): void {
-    if (this._frozen) {
-      throw new RouterError(`Cannot call ${operation} after the router has been sealed.`, {
-        code: 'NR_APP_SEALED',
-        fix: 'Register all routes, middleware, groups, and mounts before calling app.ready() / router.seal() or handling the first request.',
-        details: { operation },
-      });
+    if (this.hasMountSeal()) {
+      const prefix = this.getMountSealPrefix();
+      throw new RouterError(
+        `Cannot call ${operation}: this router was sealed by its mount at "${prefix}", and mounting copies routes eagerly.`,
+        {
+          code: 'NR_APP_SEALED',
+          fix: `Register every route, middleware, group, and nested mount on this router before app.route("${prefix}", router) / router.mount("${prefix}", router); mounting copies routes eagerly and would silently drop anything registered afterwards.`,
+          details: { operation, mountPrefix: prefix, sealedBy: 'mount' },
+        }
+      );
     }
+    this.assertNotExplicitlySealed(operation);
+  }
+
+  private claimForMount(prefix: string, operation = 'router.mount()', owner?: object): void {
+    if (owner !== undefined) {
+      this.assertNotExplicitlySealed(operation);
+      const owners = (this._mountOwners ??= new Map<object, Map<string, number>>());
+      const prefixes = owners.get(owner) ?? new Map<string, number>();
+      prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
+      owners.set(owner, prefixes);
+      return;
+    }
+    if (this._sealMountPrefix !== undefined) return;
+    this.assertNotExplicitlySealed(operation);
+    this._sealMountPrefix = prefix;
   }
 
   private addRoute(
@@ -298,21 +352,38 @@ export class Router extends RoutableBase {
       );
     }
     const displayPrefix = prefix === '' ? '/' : prefix;
-    this.mounts.push({
-      prefix: displayPrefix,
-      middlewareCount: router.routerMiddleware.length,
-      childrenCount: router.compileRoutes().length,
-      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
-    });
     const prevMountPrefix = this.activeMountPrefix;
     const prevMountOrdinal = this.activeMountOrdinal;
-    this.activeMountPrefix = displayPrefix;
-    this.activeMountOrdinal = this.mountOrdinalCounter++;
+    const prevSealMountPrefix = router._sealMountPrefix;
+    if (this._appMountOwner === undefined || !router._mountOwners?.has(this._appMountOwner)) {
+      router.claimForMount(displayPrefix);
+    }
+    let pushedMount = false;
+    let copiedCount = 0;
     try {
+      const childrenCount = router.compileRoutes().length;
+      this.mounts.push({
+        prefix: displayPrefix,
+        middlewareCount: router.routerMiddleware.length,
+        childrenCount,
+        ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+      });
+      pushedMount = true;
+      this.activeMountPrefix = displayPrefix;
+      this.activeMountOrdinal = this.mountOrdinalCounter++;
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
+        copiedCount++;
       });
       this.state.version++;
+    } catch (err) {
+      if (copiedCount === 0) {
+        if (pushedMount) this.mounts.pop();
+        router._sealMountPrefix = prevSealMountPrefix;
+      } else {
+        this.state.version++;
+      }
+      throw err;
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;
@@ -334,7 +405,12 @@ export class Router extends RoutableBase {
   }
 
   routes(): Middleware {
-    return createCompiledRoutesMiddleware(this.state);
+    const middleware = createCompiledRoutesMiddleware(this.state);
+    Object.defineProperty(middleware, ROUTES_OWNER_KEY, {
+      value: this,
+      enumerable: false,
+    });
+    return middleware;
   }
 
   allowedMethods(): Middleware {
@@ -369,12 +445,64 @@ export class Router extends RoutableBase {
   }
 
   get isSealed(): boolean {
-    return this._frozen;
+    return this.hasMountSeal() || this.isExplicitlySealed();
   }
 
   seal(): this {
-    this._frozen = true;
+    this._sealedExplicit = true;
     return this;
+  }
+
+  [ROUTER_SEAL_CONTROL_KEY](): {
+    seal: (owner?: object) => void;
+    unseal: (owner?: object) => void;
+    claimForMount: (prefix: string, operation?: string, owner?: object) => void;
+    unclaimMount: (owner: object, prefix: string) => void;
+    withMountOwner: <T>(owner: object, fn: () => T) => T;
+  } {
+    return {
+      seal: (owner?: object) => {
+        if (owner !== undefined) {
+          (this._sealOwners ??= new Set()).add(owner);
+        } else {
+          this._sealedExplicit = true;
+        }
+      },
+      unseal: (owner?: object) => {
+        if (owner !== undefined) {
+          this._sealOwners?.delete(owner);
+          this._mountOwners?.delete(owner);
+          return;
+        }
+        this._sealedExplicit = false;
+        this._sealMountPrefix = undefined;
+        this._sealOwners?.clear();
+        this._mountOwners?.clear();
+      },
+      claimForMount: (prefix: string, operation?: string, owner?: object) => {
+        this.claimForMount(prefix, operation, owner);
+      },
+      unclaimMount: (owner: object, prefix: string) => {
+        const prefixes = this._mountOwners?.get(owner);
+        const count = prefixes?.get(prefix);
+        if (prefixes === undefined || count === undefined) return;
+        if (count > 1) {
+          prefixes.set(prefix, count - 1);
+          return;
+        }
+        prefixes.delete(prefix);
+        if (prefixes.size === 0) this._mountOwners?.delete(owner);
+      },
+      withMountOwner: <T>(owner: object, fn: () => T): T => {
+        const prev = this._appMountOwner;
+        this._appMountOwner = owner;
+        try {
+          return fn();
+        } finally {
+          this._appMountOwner = prev;
+        }
+      },
+    };
   }
 
   compileRoutes(): readonly CompiledRouteIR[] {
@@ -386,6 +514,7 @@ export class Router extends RoutableBase {
   }
 
   reset(): void {
+    this.assertMutable('router.reset()');
     clearNode(this.root);
     this.staticRoutes.clear();
     this.state.staticGet?.clear();
@@ -402,7 +531,6 @@ export class Router extends RoutableBase {
     this.state.version++;
     this.state.compiledRoutesCache = undefined;
     resetRouteIdTable(this.state.routeIds);
-    this._frozen = false;
   }
 
   [INSPECT_PROVIDER](): AXFragment {

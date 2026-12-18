@@ -52,13 +52,14 @@ export class SlidingWindowAlgorithm implements Algorithm {
     }
 
     const expiresAt = now + windowMs * 2;
+    let admitted = true;
     if (entry !== undefined) {
       entry.count = currentCount;
       entry.windowStart = windowStart;
       entry.prevCount = prevCount;
       entry.expiresAt = expiresAt;
     } else {
-      store.setSync(key, {
+      admitted = store.setSync(key, {
         count: currentCount,
         windowStart,
         prevCount,
@@ -69,6 +70,18 @@ export class SlidingWindowAlgorithm implements Algorithm {
     const remaining = Math.max(0, Math.floor(limit - effectiveCount));
     const resetTime = Math.ceil((windowStart + windowMs) / 1000);
     const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+    if (!admitted) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        resetTime,
+        resetIn,
+        key,
+        current: limit,
+      };
+    }
 
     return {
       allowed,
@@ -128,19 +141,34 @@ export class SlidingWindowAlgorithm implements Algorithm {
         currentCount = entry?.count ?? 0;
       }
 
-      await store.set(
-        key,
-        {
-          count: currentCount,
-          windowStart,
-          prevCount,
-        },
-        windowMs * 2
-      );
+      const nextEntry = {
+        count: currentCount,
+        windowStart,
+        prevCount,
+      };
+      const trySet = (store as { trySet?: (k: string, e: typeof nextEntry, ttl: number) => boolean }).trySet;
+      let admitted = true;
+      if (typeof trySet === 'function') {
+        admitted = trySet.call(store, key, nextEntry, windowMs * 2);
+      } else {
+        await store.set(key, nextEntry, windowMs * 2);
+      }
 
       const remaining = Math.max(0, Math.floor(limit - effectiveCount));
       const resetTime = Math.ceil((windowStart + windowMs) / 1000);
       const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+      if (!admitted) {
+        return {
+          allowed: false,
+          limit,
+          remaining: 0,
+          resetTime,
+          resetIn,
+          key,
+          current: limit,
+        };
+      }
 
       return {
         allowed,

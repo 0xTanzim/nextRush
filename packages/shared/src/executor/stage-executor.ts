@@ -13,6 +13,7 @@ import {
 } from '@nextrush/types';
 import { isThenable } from '../thenable.js';
 import { settleHandlerReturn, RESOLVED_PROMISE } from '../settle.js';
+import { resolveMountPathEquivalence } from '../text.js';
 import { composePipeline } from './middleware';
 import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
 
@@ -185,23 +186,23 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
 
 export function wrapMountedExecutor(
   exec: (ctx: Context) => Promise<void>,
-  mountPrefix: string
+  mountPrefix: string,
+  resolveMountPath?: (path: string) => string | undefined,
+  caseSensitive = false
 ): (ctx: Context) => Promise<void> {
-  const foldedPrefix = mountPrefix.toLowerCase();
-  const prefixLen = foldedPrefix.length;
   return function mountedStageExecutor(ctx: Context): Promise<void> {
     const outerPath = ctx.path;
-    if (
-      outerPath.length < prefixLen ||
-      outerPath.slice(0, prefixLen).toLowerCase() !== foldedPrefix ||
-      (outerPath.length > prefixLen && outerPath.charCodeAt(prefixLen) !== 0x2f)
-    ) {
+    const stripped =
+      resolveMountPath !== undefined
+        ? resolveMountPath(outerPath)
+        : resolveMountPathEquivalence(outerPath, mountPrefix, caseSensitive);
+    if (stripped === undefined) {
       return exec(ctx);
     }
     if (ctx.originalPath === outerPath) {
       (ctx as { originalPath: string }).originalPath = outerPath;
     }
-    (ctx as { path: string }).path = outerPath.slice(prefixLen) || '/';
+    (ctx as { path: string }).path = stripped;
     let pending: Promise<void>;
     try {
       pending = exec(ctx);
@@ -229,6 +230,8 @@ export interface CompileStageOptions {
   readonly warnDoubleResponse: boolean;
   readonly isBodyless?: boolean;
   readonly mountPrefix?: string;
+  readonly resolveMountPath?: (path: string) => string | undefined;
+  readonly mountCaseSensitive?: boolean;
 }
 
 export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): Middleware {
@@ -326,7 +329,7 @@ export function compileStageExecutor(
     };
     const mountPrefix = options.mountPrefix;
     return mountPrefix !== undefined && mountPrefix !== '/'
-      ? wrapMountedExecutor(exec, mountPrefix)
+      ? wrapMountedExecutor(exec, mountPrefix, options.resolveMountPath, options.mountCaseSensitive)
       : exec;
   }
 
@@ -384,7 +387,7 @@ export function compileStageExecutor(
 
   const mountPrefix = options.mountPrefix;
   return mountPrefix !== undefined && mountPrefix !== '/'
-    ? wrapMountedExecutor(exec, mountPrefix)
+    ? wrapMountedExecutor(exec, mountPrefix, options.resolveMountPath, options.mountCaseSensitive)
     : exec;
 }
 

@@ -1,4 +1,4 @@
-import type { Context, Middleware, Next } from '@nextrush/types';
+import { ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY, SECURITY_AUDIT, SECURITY_AUDITS_KEY, type Context, type Middleware, type Next, type SecurityAuditCheck } from '@nextrush/types';
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
@@ -16,6 +16,43 @@ export interface ComposeOptions {
 
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
   return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
+}
+
+type OwnerBearing = Record<symbol, unknown>;
+
+function collectOwners(
+  middleware: readonly Middleware[],
+  into: Set<unknown>
+): void {
+  for (const fn of middleware) {
+    const rec = fn as unknown as OwnerBearing;
+    const single = rec[ROUTES_OWNER_KEY];
+    if (single !== undefined) into.add(single);
+    const many = rec[ROUTES_OWNERS_KEY];
+    if (Array.isArray(many)) {
+      for (const owner of many) {
+        if (owner !== undefined) into.add(owner);
+      }
+    }
+  }
+}
+
+function collectAudits(
+  middleware: readonly Middleware[],
+  into: Set<SecurityAuditCheck>
+): void {
+  for (const fn of middleware) {
+    const rec = fn as unknown as OwnerBearing;
+    const nested = rec[SECURITY_AUDITS_KEY];
+    if (Array.isArray(nested)) {
+      for (const check of nested) {
+        if (typeof check === 'function') into.add(check as SecurityAuditCheck);
+      }
+      continue;
+    }
+    const direct = rec[SECURITY_AUDIT];
+    if (typeof direct === 'function') into.add(direct as SecurityAuditCheck);
+  }
 }
 
 export function composePipeline(
@@ -37,6 +74,48 @@ export function composePipeline(
 
   const stack = [...middleware];
   const len = stack.length;
+
+  const owners = new Set<unknown>();
+  collectOwners(stack, owners);
+
+  const audits = new Set<SecurityAuditCheck>();
+  collectAudits(stack, audits);
+
+  const composed = buildComposed(stack, len, warnDoubleResponse, terminalLast);
+  if (owners.size > 0) {
+    Object.defineProperty(composed, ROUTES_OWNERS_KEY, {
+      value: Object.freeze([...owners]),
+      enumerable: false,
+    });
+  }
+  if (audits.size > 0) {
+    const checks = Object.freeze([...audits]);
+    Object.defineProperty(composed, SECURITY_AUDITS_KEY, {
+      value: checks,
+      enumerable: false,
+    });
+    Object.defineProperty(composed, SECURITY_AUDIT, {
+      value: () => {
+        let firstWarn: { level: 'warn'; message: string } | undefined;
+        for (const check of checks) {
+          const verdict = check();
+          if (verdict.level === 'throw') return verdict;
+          if (verdict.level === 'warn' && firstWarn === undefined) firstWarn = verdict;
+        }
+        return firstWarn ?? { level: 'ok' as const };
+      },
+      enumerable: false,
+    });
+  }
+  return composed;
+}
+
+function buildComposed(
+  stack: Middleware[],
+  len: number,
+  warnDoubleResponse: boolean,
+  terminalLast: boolean
+): ComposedMiddleware {
 
   if (len === 0) {
     return createEmptyMiddlewareRunner();

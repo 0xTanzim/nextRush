@@ -236,11 +236,13 @@ export function resolveClientIp(get: HeaderLookup, options: ClientIpOptions): st
   }
 
   const forwarded = get('x-forwarded-for');
+
+  if (typeof trust === 'number') {
+    return (forwarded ? resolveByHopCount(forwarded, trust) : undefined) ?? directIp;
+  }
+
   if (forwarded) {
-    const resolved =
-      typeof trust === 'number'
-        ? resolveByHopCount(forwarded, trust)
-        : resolveByPeerList(forwarded, trust, peerIp);
+    const resolved = resolveByPeerList(forwarded, trust, peerIp);
     if (resolved) return resolved;
   }
 

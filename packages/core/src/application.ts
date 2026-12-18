@@ -17,7 +17,7 @@ import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/typ
 import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
-import { assertCompiledRoutes, assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
+import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   bootResidueError,
@@ -42,11 +42,21 @@ import {
   FLAGS_FROZEN,
   NOOP_LOGGER,
   TeardownTimeoutError,
+  validateMaxBodySize,
   validateProxyTrust,
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToEntries, normalizeMountPrefix } from './route-mount';
+import {
+  claimRoutedRouter,
+  diffRouterRoutes,
+  mountAsApp,
+  mountRouterToEntries,
+  normalizeMountPrefix,
+  releaseRoutedRouterClaim,
+  snapshotRouterRoutes,
+  tryDiffRouterRoutes,
+} from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -114,11 +124,15 @@ export class Application {
 
   constructor(options: ApplicationOptions = {}) {
     const proxy = validateProxyTrust(options.proxy ?? false);
+    validateMaxBodySize(options.maxBodySize);
     this.options = {
       env: options.env ?? 'development',
       proxy,
       fetch: options.fetch,
     };
+    if (options.maxBodySize !== undefined) {
+      this.options.maxBodySize = options.maxBodySize;
+    }
     this.logger = options.logger ?? NOOP_LOGGER;
     if (options.router !== undefined) {
       assertCompilableRouter(options.router, 'createApp({ router })');
@@ -139,7 +153,6 @@ export class Application {
   get isProduction(): boolean {
     return this.options.env === 'production';
   }
-
   get isRunning(): boolean {
     return (this._flags & FLAG_RUNNING) !== 0;
   }
@@ -275,9 +288,10 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
-        normalizeMountPrefix(p as string)
-      );
+      const rawPaths = Array.isArray(path) ? path : [path];
+      const hasValidRawPaths =
+        rawPaths.length > 0 && rawPaths.every((p) => typeof p === 'string' && p.length > 0);
+      const specPrefixes = rawPaths.map((p) => normalizeMountPrefix(p as string));
       const seq = ++this._ledgerSeq;
       const mountState =
         typeof router === 'object' &&
@@ -285,42 +299,10 @@ export class Application {
           ? ('declared' as const)
           : ('unknown' as const);
       if (this._bootInProgress) {
-        this._segments.push({
-          kind: 'baked-mount',
-          prefixes: specPrefixes,
-          mountPath: path,
-          router,
-          state: mountState,
-          seq,
-        });
-      } else {
-        const beforeRouteByKey = new Map(
-          assertCompiledRoutes(this.router.compileRoutes(), 'app.route()').map((r) => [
-            `${r.method} ${r.pattern}`,
-            {
-              mountOrdinal: r.mountOrdinal,
-              mountPrefix: r.mountPrefix,
-              autoHead: r.autoHead,
-              handler: r.handler,
-            },
-          ])
-        );
-        this.router.mount(path, router);
-        const patterns: string[] = [];
-        const ordinalSet = new Set<number>();
-        for (const r of assertCompiledRoutes(this.router.compileRoutes(), 'app.route()')) {
-          const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-          if (
-            prev !== undefined &&
-            prev.mountOrdinal === r.mountOrdinal &&
-            prev.mountPrefix === r.mountPrefix &&
-            prev.autoHead === r.autoHead &&
-            prev.handler === r.handler
-          ) {
-            continue;
+        if (hasValidRawPaths) {
+          for (const specPrefix of specPrefixes) {
+            claimRoutedRouter(specPrefix, router, 'app.route()', this);
           }
-          patterns.push(`${r.method} ${r.pattern}`);
-          if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
         }
         this._segments.push({
           kind: 'baked-mount',
@@ -328,11 +310,48 @@ export class Application {
           mountPath: path,
           router,
           state: mountState,
-          patterns,
-          ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
-          applied: true,
+          ...(hasValidRawPaths ? { claimedDuringBoot: true } : {}),
           seq,
         });
+      } else {
+        const beforeRouteByKey = snapshotRouterRoutes(this.router, 'app.route()');
+        if (hasValidRawPaths) {
+          for (const specPrefix of specPrefixes) {
+            claimRoutedRouter(specPrefix, router, 'app.route()', this);
+          }
+        }
+        const baked = {
+          kind: 'baked-mount' as const,
+          prefixes: specPrefixes,
+          mountPath: path,
+          router,
+          state: mountState,
+          applied: true,
+          seq,
+        };
+        try {
+          mountAsApp(this.router, path, router, this);
+          const delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          this._segments.push({
+            ...baked,
+            patterns: delta.patterns,
+            ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
+          });
+        } catch (err) {
+          const d = tryDiffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
+          if (d === undefined || d.patterns.length > 0) {
+            this._segments.push({
+              ...baked,
+              patterns: d?.patterns ?? [],
+              ...(d?.ordinals !== undefined ? { ordinals: d.ordinals } : {}),
+            });
+          } else if (hasValidRawPaths) {
+            for (const specPrefix of specPrefixes) {
+              releaseRoutedRouterClaim(router, this, specPrefix);
+            }
+          }
+          throw err;
+        }
       }
       return this;
     }

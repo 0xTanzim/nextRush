@@ -175,8 +175,12 @@ export function serveStatic(options: StaticOptions): Middleware {
     }
 
     if (stat?.isDirectory()) {
-      if (opts.redirect && !ctx.path.endsWith('/')) {
-        const location = ctx.path + '/';
+      const requestUrl = typeof ctx.url === 'string' ? ctx.url : ctx.path;
+      const queryIndex = requestUrl.indexOf('?');
+      const requestPath = queryIndex === -1 ? requestUrl : requestUrl.slice(0, queryIndex);
+      const search = queryIndex === -1 ? '' : requestUrl.slice(queryIndex);
+      if (opts.redirect && !requestPath.endsWith('/')) {
+        const location = ctx.path + '/' + search;
         if (
           !location.startsWith('/') ||
           location.startsWith('//') ||
@@ -189,9 +193,14 @@ export function serveStatic(options: StaticOptions): Middleware {
         }
         ctx.status = 301;
         ctx.set('Location', location);
-        const rawRes = (ctx as { raw?: { res?: { end?: () => void } } }).raw?.res;
-        if (typeof rawRes?.end === 'function') {
-          rawRes.end();
+        const portable = ctx as {
+          redirect?: (url: string, status?: number) => void;
+          send?: (data: null) => void;
+        };
+        if (typeof portable.redirect === 'function') {
+          portable.redirect(location, 301);
+        } else if (typeof portable.send === 'function') {
+          portable.send(null);
         } else {
           ctx.body = '';
         }

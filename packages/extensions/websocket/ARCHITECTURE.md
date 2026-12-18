@@ -100,7 +100,7 @@ routing, middleware, or the room-limit policy — each class owns exactly one co
 
 1. **The upgrade gate is a fixed pipeline, not a set of independent checks.** `handleUpgrade()` runs path-match, then origin-verification, then the connection-limit check, then `verifyClient()`, each returning early with a distinct HTTP status line (404/403/503/401) on rejection — enforced by reading the literal sequence of early-return `if` blocks in `server.ts`'s `handleUpgrade()`, not by a comment describing an intended order.
 2. **`RoomManager` never touches sockets.** It only calls `WSConnection.send()`/`.broadcastJson()` — verified by `room-manager.ts` importing nothing from `server.ts`, `connection.ts`, or `ws`; it depends solely on the `WSConnection` interface from `types.ts`.
-3. **A `once`-per-process heartbeat drives liveness, not per-message activity.** `startHeartbeat()`'s `setInterval` pings every tracked connection and flips `isAlive` to `false` before the ping; a pong handler flips it back to `true`. A connection found `!isAlive` on the *next* tick (meaning it never answered the previous ping) is terminated — enforced by reading `onConnection()`'s `pong` listener and `startHeartbeat()`'s loop together in `server.ts`. **`clientTimeout` plays no role in this** — it is declared in `types.ts` (with a `60000` default, and covered by a test asserting that default), but `startHeartbeat()` never reads `this.resolvedOptions.clientTimeout` anywhere; only `heartbeatInterval` is read (both as the ping-loop's own interval and, implicitly, as the one-tick-miss termination window). This is a genuine gap between the documented option and the implementation, not a design choice — logged as a maintainer follow-up, not silently patched in this documentation pass.
+3. **A `once`-per-process heartbeat drives liveness against `clientTimeout`.** `startHeartbeat()` runs a `setInterval` at `Math.max(1, Math.min(heartbeatInterval, clientTimeout))` ms. Each connection tracks `lastPongAt` and `pingSentAt`: once `tickInterval` elapses without an outstanding ping, the server sends a `ping()` (wrapped in `try/catch` so a throwing socket never aborts reaping other connections) and records `pingSentAt`. A `pong` clears `pingSentAt` and refreshes `lastPongAt`; if `now - pingSentAt >= clientTimeout`, the connection is closed with code `1001` (`Connection timeout`) and removed from the map. Invalid `clientTimeout` values (`<= 0`, `NaN`, `Infinity`) are rejected at construction with `WS_INVALID_OPTIONS`.
 4. **Dynamic-import isolation for the `ws` peer dependency.** `loadWsLibrary()` is the only place `ws` is imported, wrapped in `try`/`catch` with an actionable install-instruction error — so a consumer who never calls `attach()` (e.g. only uses `RoomManager` standalone in a test) never pays the cost of `ws` failing to resolve.
 
 ---
@@ -221,9 +221,9 @@ stateDiagram-v2
     [*] --> Connecting: ws.WebSocketServer.handleUpgrade() callback pending
     Connecting --> Open: ws fires 'open' implicitly (handleUpgrade callback runs with a ready socket)
     Open --> Open: send() / json() / ping() / pong() / join() / leave() / broadcast()
-    Open --> Open: heartbeat ping sent, isAlive set false; pong received, isAlive set true
+    Open --> Open: heartbeat ping sent (pingSentAt recorded); pong received (lastPongAt updated, pingSentAt cleared)
     Open --> Closing: close(code, reason) called (roomManager.leaveAll() runs synchronously first)
-    Open --> Closing: heartbeat detects isAlive still false after one interval -> close(1001, 'Connection timeout')
+    Open --> Closing: heartbeat detects no pong within clientTimeout of pingSentAt -> close(1001, 'Connection timeout')
     Closing --> Closed: ws fires 'close' event
     Closed --> [*]
 
@@ -256,7 +256,7 @@ all) — both call sites converge on the same idempotent cleanup.
 
 | Owner | State it owns | Scope |
 | ----- | -------------- | ----- |
-| `WebSocketServer` | `connections: Map<WSConnection, { isAlive }>`, `routes: Map<path, handler>`, `middlewares: WSMiddleware[]`, the heartbeat `setInterval` handle | app (one instance per `createWebSocket()` call) |
+| `WebSocketServer` | `connections: Map<WSConnection, { lastPongAt; pingSentAt }>`, `routes: Map<path, handler>`, `middlewares: WSMiddleware[]`, the heartbeat `setInterval` handle | app (one instance per `createWebSocket()` call) |
 | `RoomManager` | `rooms: Map<room, Set<connection>>` and its inverse `connectionRooms: Map<connection, Set<room>>` | app (one instance per `WebSocketServer`, shared across all its connections) |
 | `Connection` | `id`, `url`, `request` (immutable, set at construction); delegates `isOpen` to the wrapped `ws` instance's `readyState` | per-connection |
 | `ws` library instance (external) | The actual socket, frame buffering, ping/pong protocol mechanics | per-connection, opaque to this package beyond the `WsInstance` minimal interface |
@@ -264,7 +264,7 @@ all) — both call sites converge on the same idempotent cleanup.
 ## Concurrency & edge behaviour
 
 - **Shared, mutable for the server's lifetime:** `WebSocketServer.connections`/`routes`/`middlewares` and `RoomManager`'s two `Map`s — mutated by `on`/`use`/`join`/`leave`/connection add/remove; safe under Node's single-threaded event loop because no mutation spans an `await` point without completing first.
-- **Per-connection, never shared:** the `{ isAlive }` heartbeat-state object tracked per connection in `WebSocketServer.connections` — read and written only by that connection's pong handler and the heartbeat timer's loop iteration for that entry.
+- **Per-connection, never shared:** the `{ lastPongAt, pingSentAt }` heartbeat-state object tracked per connection in `WebSocketServer.connections` — read and written only by that connection's pong handler and the heartbeat timer's loop iteration for that entry.
 - **Idempotency:** `RoomManager.join()` explicitly allows rejoining the same room without throwing (the max-rooms check exempts a room the connection is already in) — the one case in this package's API that documents idempotent-by-design behavior. `Connection.close()` is not idempotent against double-invocation in the same sense, but is safe: `roomManager.leaveAll()` on an empty set and `ws.close()` on an already-closing socket are both no-ops in practice.
 - **Abort / disconnect:** a client-initiated disconnect fires `ws`'s `'close'` event, which this package's `onConnection()` listener converts into `roomManager.leaveAll()` + removal from `connections` + the user's `onClose` callback — the same cleanup path as a server-initiated `close()`, triggered from the other direction instead.
 
@@ -331,17 +331,6 @@ The following are part of the package architecture. They do not change without a
 | `ws` loading | Dynamic `import('ws')` inside `attach()`, not a static top-level import | A consumer who never calls `attach()` never pays the cost of `ws` failing to resolve, at the price of the error only surfacing at `attach()` time instead of at import time | `server.ts`'s `loadWsLibrary()` |
 | Broadcast error handling | Swallow per-connection `send()` errors during fan-out (`try { conn.send(data) } catch { }`) | One dead connection can't abort a broadcast to the rest, but a broadcast's partial failure is currently unobservable (see the Concurrency warning above) | `server.ts`'s `broadcast()`/`broadcastToRoom()`, `room-manager.ts`'s `broadcast()` |
 | Origin-missing default | When `allowedOrigins` is configured, a request with **no** `Origin` header is denied, not allowed | Slightly stricter than some CORS-style implementations that treat a missing header as same-origin — chosen specifically to prevent bypassing origin restriction by omitting the header | `server.ts`'s `verifyOrigin()` |
-
-> [!WARNING]
-> **Real code defect, not a documented design choice:** `clientTimeout` (default `60000`,
-> declared in `types.ts`, asserted by `websocket.test.ts`) is never read anywhere in
-> `server.ts`. `startHeartbeat()` only consumes `this.resolvedOptions.heartbeatInterval` — both
-> for the ping-loop's own interval and as the de-facto one-tick-miss termination window. Setting
-> `clientTimeout` to any value currently has zero observable effect on connection-termination
-> timing. This is logged here as an engineering finding for a maintainer to either wire up
-> (making the termination check timer-based against `clientTimeout` independently of
-> `heartbeatInterval`) or remove from the public options surface — not resolved in this
-> documentation-only pass.
 
 ## Rejected alternatives
 

@@ -33,6 +33,17 @@ export function validateExtensionNeedsExist(
   }
 }
 
+export function validateMaxBodySize(maxBodySize: number | undefined): number | undefined {
+  if (maxBodySize === undefined) return undefined;
+  if (!Number.isSafeInteger(maxBodySize) || maxBodySize <= 0) {
+    throw new NextRushError(
+      `createApp({ maxBodySize: ${String(maxBodySize)} }) is invalid: use a positive integer number of bytes`,
+      { code: 'INVALID_MAX_BODY_SIZE' }
+    );
+  }
+  return maxBodySize;
+}
+
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if ((proxy as unknown) === true) {
     throw new NextRushError(

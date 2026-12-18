@@ -1,12 +1,14 @@
 import { NextRushError } from '@nextrush/errors';
 import { MIDDLEWARE_META, type Context, type Middleware } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import {
   ORIGINAL_PATH_KEY as ORIGINAL_PATH,
   ROUTE_PREFIX_KEY as ROUTE_PREFIX,
+  ROUTER_SEAL_CONTROL_KEY,
 } from '@nextrush/types/symbols';
 import type { Routable } from './application-types';
-import { hasUnsafeDotSeg } from './compiler/router-options';
+import { assertCompiledRoutes, hasUnsafeDotSeg } from './compiler/router-options';
 import { rejectSyncError } from '@nextrush/shared/executor';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -116,15 +118,7 @@ function resolveMountedPath(
   const canonicalPath = currentPath.includes('//')
     ? currentPath.replace(/\/{2,}/g, '/')
     : currentPath;
-  const prefixLen = normalizedPrefix.length;
-  if (!canonicalPath.startsWith(normalizedPrefix)) return undefined;
-
-  const hasCharAfterPrefix = prefixLen < canonicalPath.length;
-  if (hasCharAfterPrefix && canonicalPath.charCodeAt(prefixLen) !== SLASH_CHAR_CODE) {
-    return undefined;
-  }
-
-  return canonicalPath.slice(prefixLen) || '/';
+  return resolveMountPathEquivalence(canonicalPath, normalizedPrefix, true);
 }
 
 export function normalizeMountPrefix(path: string): string {
@@ -269,6 +263,107 @@ export interface MountedRouterEntry {
   readonly prefix: string;
   readonly middleware: Middleware;
   readonly seq: number;
+}
+
+export interface RouteSnapshotEntry {
+  readonly mountOrdinal: number | undefined;
+  readonly mountPrefix: string | undefined;
+  readonly autoHead: boolean | undefined;
+  readonly handler: unknown;
+}
+
+export function snapshotRouterRoutes(
+  router: { compileRoutes(): unknown },
+  op: string
+): Map<string, RouteSnapshotEntry> {
+  return new Map(
+    assertCompiledRoutes(router.compileRoutes(), op).map((r) => [
+      `${r.method} ${r.pattern}`,
+      {
+        mountOrdinal: r.mountOrdinal,
+        mountPrefix: r.mountPrefix,
+        autoHead: r.autoHead,
+        handler: r.handler,
+      },
+    ])
+  );
+}
+
+export function diffRouterRoutes(
+  router: { compileRoutes(): unknown },
+  before: ReadonlyMap<string, RouteSnapshotEntry>,
+  op: string
+): { patterns: string[]; ordinals?: number[] } {
+  const patterns: string[] = [];
+  const ordinalSet = new Set<number>();
+  for (const r of assertCompiledRoutes(router.compileRoutes(), op)) {
+    const prev = before.get(`${r.method} ${r.pattern}`);
+    if (
+      prev !== undefined &&
+      prev.mountOrdinal === r.mountOrdinal &&
+      prev.mountPrefix === r.mountPrefix &&
+      prev.autoHead === r.autoHead &&
+      prev.handler === r.handler
+    ) {
+      continue;
+    }
+    patterns.push(`${r.method} ${r.pattern}`);
+    if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+  }
+  return ordinalSet.size > 0 ? { patterns, ordinals: [...ordinalSet] } : { patterns };
+}
+
+export function tryDiffRouterRoutes(
+  router: { compileRoutes(): unknown },
+  before: ReadonlyMap<string, RouteSnapshotEntry>,
+  op: string
+): { patterns: string[]; ordinals?: number[] } | undefined {
+  try {
+    return diffRouterRoutes(router, before, op);
+  } catch {
+    return undefined;
+  }
+}
+
+export function releaseRoutedRouterClaim(router: Routable, owner: object, prefix: string): void {
+  const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { unclaimMount?: (owner: object, prefix: string) => void })
+    | undefined;
+  if (typeof control !== 'function') return;
+  control.call(router).unclaimMount?.(owner, prefix);
+}
+
+export function claimRoutedRouter(
+  prefix: string,
+  router: Routable,
+  operation = 'app.route()',
+  owner?: object
+): void {
+  const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { claimForMount?: (p: string, op?: string, owner?: object) => void })
+    | undefined;
+  if (typeof control !== 'function') return;
+  control.call(router).claimForMount?.(prefix, operation, owner);
+}
+
+export function mountAsApp(
+  router: Routable,
+  path: string | readonly string[],
+  child: Routable,
+  owner: object
+): void {
+  const c = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
+    | (() => { withMountOwner?: <T>(o: object, fn: () => T) => T })
+    | undefined;
+  const run = () => {
+    (router as unknown as { mount(p: string | readonly string[], r: Routable): void }).mount(
+      path,
+      child
+    );
+  };
+  const w = typeof c === 'function' ? c.call(router).withMountOwner : undefined;
+  if (typeof w === 'function') w(owner, run);
+  else run();
 }
 
 export function mountRouterToEntries(

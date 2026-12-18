@@ -70,6 +70,8 @@ export interface ApplicationOptions {
    */
   fetch?: UniversalFetchOptions;
 
+  maxBodySize?: number;
+
   telemetry?: TelemetryAttachment;
 }
 

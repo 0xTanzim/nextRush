@@ -171,8 +171,8 @@ does the other's job -- both are required, in either form above.
 - Origin validation (`allowedOrigins`, wildcard-capable) -- once configured, a request with no
   `Origin` header is denied, closing the header-omission bypass
 - Connection limits (`maxConnections`) and payload size limits (`maxPayload`)
-- Heartbeat + timeout (`heartbeatInterval`, `clientTimeout`) -- a connection that misses one full
-  ping/pong round-trip is terminated
+- Heartbeat + timeout (`heartbeatInterval`, `clientTimeout`) -- connections that do not answer a ping
+  with `pong` within `clientTimeout` ms (while heartbeat is enabled) are terminated with code `1001`
 - Custom authentication via `verifyClient` -- defaults to allowing every connection if not supplied
 
 **Developer experience**
@@ -274,8 +274,8 @@ Every default below is read directly from `src/types.ts`'s `DEFAULT_WS_OPTIONS`.
 | ------ | ---- | -------- | ------- | ------------------- | ----------- |
 | `path` | `string \| string[]` | No | `['/']` | No | Fallback path pattern(s) checked if no registered route matches. |
 | `maxPayload` | `number` | No | `1048576` (1 MB) | Yes | Maximum message size in bytes, enforced by `ws`. |
-| `heartbeatInterval` | `number` | No | `30000` | No | Ping interval in ms; `0` disables heartbeat entirely. A connection is terminated the first heartbeat tick where it's found not to have responded to the *previous* ping -- so a dead connection is detected within one `heartbeatInterval` window, not `clientTimeout`. |
-| `clientTimeout` | `number` | No | `60000` | No | **Declared but not read.** `types.ts` defines this option and gives it a default, but no code in `server.ts` ever references it -- the actual termination window is governed entirely by `heartbeatInterval` (see above). Setting `clientTimeout` currently has no observable effect; treat this as a known gap, not a configurable value. |
+| `heartbeatInterval` | `number` | No | `30000` | No | Ping interval in ms; `0` disables heartbeat entirely. When `clientTimeout < heartbeatInterval`, the heartbeat tick cadence tightens to `Math.min(heartbeatInterval, clientTimeout)` so `clientTimeout` is still enforced. |
+| `clientTimeout` | `number` | No | `60000` | No | Positive finite timeout in ms after a ping is sent without a matching `pong` before the server closes the connection with code `1001` (`Connection timeout`); enforced while heartbeat is enabled (`heartbeatInterval > 0`). Must be `> 0` and finite (`WS_INVALID_OPTIONS` otherwise). |
 | `maxConnections` | `number` | No | `0` (unlimited) | Yes | Rejects new connections with `503` once this many are open. |
 | `maxRoomsPerConnection` | `number` | No | `100` | No | `0` = unlimited. Rejoining a room already joined never counts against the limit. |
 | `allowedOrigins` | `string[]` | No | `[]` (allow all) | Yes | Once non-empty, a request with no `Origin` header is denied. Supports `*` wildcards. |
@@ -397,18 +397,6 @@ an `Origin` header matching one of the configured entries, or add a wildcard ent
 Rejoining a room it's already in never counts against the limit. **Fix:** raise
 `maxRoomsPerConnection` (or set it to `0` for unlimited) if the limit is genuinely too low for your
 use case, or have the connection leave a room before joining a new one.
-
-</details>
-
-<details>
-<summary><strong>Setting <code>clientTimeout</code> doesn't change when a dead connection is terminated</strong></summary>
-
-**Cause:** `clientTimeout` is a known gap -- `src/types.ts` declares the option and gives it a
-default, but `src/server.ts`'s heartbeat loop never reads it. The actual termination window is
-governed entirely by `heartbeatInterval`: a connection is terminated the first heartbeat tick
-where it's found not to have responded to the previous ping. **Fix:** adjust
-`heartbeatInterval` instead -- it is the value that actually controls dead-connection detection
-timing.
 
 </details>
 

@@ -2,58 +2,58 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 165.0,
+      "max": 175.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 160.5,
-        "max": 160.5,
+        "median": 170.1,
+        "max": 170.1,
         "runs": 5,
-        "at": "2026-12-15",
-        "commit": "827d6932"
+        "at": "2026-12-18",
+        "commit": "f4f01d5a"
       },
-      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach on TELEMETRY_CARRIER_KEY (measured hello-nextrush-root 160.5 KB on 827d6932)"
+      "reason": "Security remediation (#130/#133/#134/#135/#136/#139): segment-wise mount-prefix normalization, stage/router sealing, body-size ceiling checks, and terminal proxy trust (measured 170.1 KB on f4f01d5a)"
     },
     "hello-nextrush-bun": {
-      "max": 168.0,
+      "max": 178.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 163.2,
-        "max": 163.2,
+        "median": 172.8,
+        "max": 172.8,
         "runs": 5,
-        "at": "2026-12-15",
-        "commit": "827d6932"
+        "at": "2026-12-18",
+        "commit": "f4f01d5a"
       },
-      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach (measured hello-nextrush-bun 163.2 KB on 827d6932)"
+      "reason": "Security remediation (#130/#133/#134/#135/#136/#139): segment-wise mount-prefix normalization, stage/router sealing, body-size ceiling checks, and terminal proxy trust (measured 172.8 KB on f4f01d5a)"
     },
     "hello-nextrush-node": {
-      "max": 192.0,
+      "max": 203.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 187.2,
-        "max": 187.2,
+        "median": 197.5,
+        "max": 197.5,
         "runs": 5,
-        "at": "2026-12-15",
-        "commit": "827d6932"
+        "at": "2026-12-18",
+        "commit": "f4f01d5a"
       },
-      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach (measured hello-nextrush-node 187.2 KB on 827d6932)"
+      "reason": "Security remediation (#130/#133/#134/#135/#136/#139): segment-wise mount-prefix normalization, stage/router sealing, body-size ceiling checks, and terminal proxy trust (measured 197.5 KB on f4f01d5a)"
     }
   },
   "ratios": {
     "cold.n25.vs_hono": {
-      "max": 2.7,
+      "max": 2.95,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
         "median": 2.44,
-        "max": 2.61,
+        "max": 2.78,
         "runs": 5,
-        "at": "2026-12-17",
-        "commit": "15c7d55e"
+        "at": "2026-12-18",
+        "commit": "04d14ca7"
       },
-      "reason": "Cold n=25 vs Hono is load-noisy across 5 observed Bun samples on 2026-12-17: CI 122567f gated 2.56 after retry, CI 7b774f3a passed 2.32, local pre-push on 15c7d55e first/retry 2.61/2.58, plus prior same-machine median band ~2.24..2.32. Cap 2.7 covers observed peak 2.61 with ~4% headroom without relaxing the n=1000 cold gate"
+      "reason": "Cold n=25 vs Hono denominator is ~5.7ms on CI Bun, so ~0.4ms runner jitter pushes ratio from ~2.44 local median to 2.77 on CI (04d14ca7) and 2.78 under local load (3d6af75f). Cap 2.95 adds ~6% buffer above observed 2.78 peak without relaxing cold.n1000.vs_hono"
     },
     "cold.n1000.vs_hono": {
       "max": 1.65,

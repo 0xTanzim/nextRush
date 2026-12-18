@@ -1,5 +1,6 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
+  assertValidMaxBodySize,
   buildNativeRouteTable,
   createLoadShedder,
   drainAndCloseServer,
@@ -9,6 +10,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   jsonErrorResponse,
   normalizeStartupError,
+  resolveBodyLimit,
   ServerStartError,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
@@ -64,8 +66,35 @@ export type BunFetchHandler = (
 
 
 
-export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
+interface BodyLimitView {
+  value: number | undefined;
+}
+
+function resolveEffectiveBodyLimit(
+  caller: string,
+  requested: number | undefined,
+  optionName: string,
+  ceiling: number | undefined
+): number | undefined {
+  const validated = assertValidMaxBodySize(requested, caller, optionName);
+  return validated === undefined ? ceiling : resolveBodyLimit(ceiling, validated);
+}
+
+export function createHandler(
+  app: Application,
+  options: HandlerOptions = {},
+  limitView?: BodyLimitView
+): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
+  const resolved = resolveEffectiveBodyLimit(
+    'createHandler',
+    options.maxBodySize,
+    'maxBodySize',
+    app.options.maxBodySize
+  );
+  if (limitView !== undefined) limitView.value = resolved;
+  const readLimit =
+    limitView === undefined ? () => resolved : () => limitView.value;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -74,14 +103,15 @@ export function createHandler(app: Application, options: HandlerOptions = {}): B
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
     makeContext: (request, server) => {
+      const maxBodySize = readLimit();
       if (server === undefined) {
-        return createBunContext(request, undefined, proxy);
+        return createBunContext(request, undefined, proxy, undefined, undefined, maxBodySize);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(request, undefined, proxy, server, cachedIpState);
+      return createBunContext(request, undefined, proxy, server, cachedIpState, maxBodySize);
     },
   });
 }
@@ -91,7 +121,8 @@ export function buildBunNativeRoutes(
   compiled: CompiledApp,
   options: ServeOptions,
   logger: Logger,
-  fallbackFetch?: BunFetchHandler
+  fallbackFetch?: BunFetchHandler,
+  limitView?: BodyLimitView
 ): Record<string, Record<string, BunFetchHandler>> | undefined {
   if (
     options.loadShedding ||
@@ -104,6 +135,15 @@ export function buildBunNativeRoutes(
   }
 
   const proxy = app.options.proxy ?? false;
+  const resolved = resolveEffectiveBodyLimit(
+    'buildBunNativeRoutes',
+    options.maxRequestBodySize,
+    'maxRequestBodySize',
+    app.options.maxBodySize
+  );
+  if (limitView !== undefined) limitView.value = resolved;
+  const readLimit =
+    limitView === undefined ? () => resolved : () => limitView.value;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
 
@@ -113,15 +153,16 @@ export function buildBunNativeRoutes(
         ? (req, srv) => fallbackFetch(req, srv as ReturnType<typeof Bun.serve> | undefined)
         : undefined,
     makeContext: (req, srv) => {
+      const maxBodySize = readLimit();
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
-        return createBunContext(req, undefined, proxy);
+        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(req, undefined, proxy, server, cachedIpState);
+      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize);
     },
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
@@ -144,12 +185,16 @@ export async function serve(
   if (typeof axCapture === 'function') {
     return axCapture(app);
   }
+  const explicitRequestBodySize = assertValidMaxBodySize(
+    options.maxRequestBodySize,
+    'serve',
+    'maxRequestBodySize'
+  );
   const {
     port = 8080,
     onListen,
     onError,
     tls,
-    maxRequestBodySize = 1_048_576,
     timeout = DEFAULT_TIMEOUT_MS,
     development = false,
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -158,6 +203,12 @@ export async function serve(
 
   const host = options.host ?? '0.0.0.0';
   const logger = options.logger ?? app.logger;
+  const requestBodySizeCeiling = app.options.maxBodySize;
+  const maxBodySize =
+    explicitRequestBodySize !== undefined
+      ? resolveBodyLimit(requestBodySizeCeiling, explicitRequestBodySize)
+      : (requestBodySizeCeiling ?? 1_048_576);
+  const limitView: BodyLimitView = { value: maxBodySize };
 
   await app.ready();
 
@@ -170,7 +221,15 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(app, { timeout, logger });
+  const baseHandler = createHandler(
+    app,
+    {
+      timeout,
+      logger,
+      maxBodySize,
+    },
+    limitView
+  );
   let shedder: ReturnType<typeof createLoadShedder>;
   const fetchHandler: BunFetchHandler = options.loadShedding
     ? (req, srv) => {
@@ -194,9 +253,10 @@ export async function serve(
     const nativeRoutes = buildBunNativeRoutes(
       app,
       app.compile(),
-      options,
+      { ...options, maxRequestBodySize: limitView.value },
       logger,
-      fetchHandler
+      fetchHandler,
+      limitView
     );
     if (nativeRoutes !== undefined) {
       (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
@@ -211,7 +271,7 @@ export async function serve(
     };
   }
 
-  bunOptions.maxRequestBodySize = maxRequestBodySize;
+  bunOptions.maxRequestBodySize = maxBodySize;
   if (typeof options.idleTimeout === 'number') {
     (bunOptions as unknown as Record<string, unknown>).idleTimeout = options.idleTimeout;
   }
@@ -261,6 +321,15 @@ export async function serve(
     reload: (newOptions?: Partial<ServeOptions>) => {
       const nextFetch = (req: Request, srv: unknown) =>
         (bunOptions.fetch as (r: Request, s: unknown) => Response | Promise<Response>)(req, srv);
+      const reloadBodySize =
+        newOptions?.maxRequestBodySize === undefined
+          ? undefined
+          : resolveEffectiveBodyLimit(
+              'reload',
+              newOptions.maxRequestBodySize,
+              'maxRequestBodySize',
+              requestBodySizeCeiling
+            );
       const reloadOptions: Record<string, unknown> = {
         ...bunOptions,
         fetch: nextFetch,
@@ -268,7 +337,7 @@ export async function serve(
         ...(newOptions?.port !== undefined ? { port: newOptions.port } : {}),
         ...(newOptions?.development !== undefined ? { development: newOptions.development } : {}),
         ...(newOptions?.idleTimeout !== undefined ? { idleTimeout: newOptions.idleTimeout } : {}),
-        ...(newOptions?.maxRequestBodySize !== undefined ? { maxRequestBodySize: newOptions.maxRequestBodySize } : {}),
+        ...(reloadBodySize !== undefined ? { maxRequestBodySize: reloadBodySize } : {}),
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };
@@ -276,6 +345,10 @@ export async function serve(
         delete reloadOptions.routes;
       }
       server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      if (reloadBodySize !== undefined) {
+        bunOptions.maxRequestBodySize = reloadBodySize;
+        limitView.value = reloadBodySize;
+      }
     },
   };
 }

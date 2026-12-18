@@ -199,6 +199,125 @@ export function isWildcardShadowing(earlierPattern: string, laterPattern: string
   return laterPattern.startsWith(prefix);
 }
 
+function safeDecodeSegments(value: string): string | undefined {
+  if (!value.includes('%')) return undefined;
+  const parts = value.split('/');
+  let changed = false;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (!part.includes('%')) continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(part);
+    } catch {
+      return undefined;
+    }
+    if (decoded.includes('/') || decoded.includes('\\')) return undefined;
+    if (decoded !== part) {
+      parts[i] = decoded;
+      changed = true;
+    }
+  }
+  return changed ? parts.join('/') : undefined;
+}
+
+function matchesSegmentPrefix(path: string, prefix: string): boolean {
+  return (
+    path.startsWith(prefix) &&
+    (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH)
+  );
+}
+
+function isHexCharCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
+export function encodeLiteralUriSpecials(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i);
+    if (
+      code === 0x25 &&
+      i + 2 < value.length &&
+      isHexCharCode(value.charCodeAt(i + 1)) &&
+      isHexCharCode(value.charCodeAt(i + 2))
+    ) {
+      out += value.slice(i, i + 3);
+      i += 3;
+      continue;
+    }
+    if (code > 0x7f) {
+      const cp = value.codePointAt(i) ?? code;
+      out += encodeURI(String.fromCodePoint(cp));
+      i += cp > 0xffff ? 2 : 1;
+      continue;
+    }
+    out += encodeURI(value.charAt(i));
+    i += 1;
+  }
+  return out;
+}
+
+function encodeUriPathAlias(value: string): string | undefined {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code > 0x7f || code === 0x20) {
+      try {
+        return encodeLiteralUriSpecials(value);
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function resolveMountPathEquivalence(
+  path: string,
+  prefix: string,
+  caseSensitive: boolean
+): string | undefined {
+  const candidates: string[] = [prefix];
+  const encodedPrefix = encodeUriPathAlias(prefix);
+  if (encodedPrefix !== undefined) candidates.push(encodedPrefix);
+  const decodedPrefix = safeDecodeSegments(prefix);
+  if (decodedPrefix !== undefined) candidates.push(decodedPrefix);
+  if (!caseSensitive) {
+    const folded: string[] = [];
+    for (const candidate of candidates) {
+      const lower = candidate.toLowerCase();
+      if (lower !== candidate && !candidates.includes(lower)) folded.push(lower);
+    }
+    for (const lower of folded) candidates.push(lower);
+  }
+
+  const matchPath = caseSensitive ? path : path.toLowerCase();
+  let matched: string | undefined;
+  for (const candidate of candidates) {
+    if (matchesSegmentPrefix(matchPath, candidate)) {
+      matched = candidate;
+      break;
+    }
+  }
+  if (matched === undefined) return undefined;
+
+  let separators = 0;
+  for (let i = 0; i < matched.length; i++) {
+    if (matched.charCodeAt(i) === SLASH) separators += 1;
+  }
+  let idx = -1;
+  for (let n = 0; n <= separators; n++) {
+    idx = path.indexOf('/', idx + 1);
+    if (idx === -1) return '/';
+  }
+  const remainder = path.slice(idx);
+  return remainder === '' || remainder === '/' ? '/' : remainder;
+}
+
 export function normalizeExplainPath(rawPath: string): string {
   const qIdx = rawPath.indexOf('?');
   const pathOnly = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);

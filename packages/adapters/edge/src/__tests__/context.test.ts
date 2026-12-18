@@ -40,13 +40,13 @@ describe('EdgeContext', () => {
       expect(ctx.ip).toBe('10.0.0.2');
     });
 
-    it('should extract IP from x-real-ip header', () => {
+    it('ignores a client-authored x-real-ip when the hop count cannot be satisfied', () => {
       request = createMockRequest('http://localhost/', {
         headers: { 'x-real-ip': '172.16.0.1' },
       });
       ctx = new EdgeContext(request, undefined, 1);
 
-      expect(ctx.ip).toBe('172.16.0.1');
+      expect(ctx.ip).not.toBe('172.16.0.1');
     });
 
     it('should not trust proxy headers when proxy is false', () => {
