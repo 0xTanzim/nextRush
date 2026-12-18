@@ -193,6 +193,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
       }
       throw err;
     }
+    target._segments[i] = { ...seg, applied: true };
     const delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
     target._segments[i] = {
       ...seg,

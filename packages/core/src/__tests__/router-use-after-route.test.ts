@@ -303,6 +303,59 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(() => unreachedSub.reset()).not.toThrow();
   });
 
+  it('keeps a boot-claimed router sealed on rollback if it was also directly copied via router.mount()', async () => {
+    const root = createRouter();
+    const app = createApp({ router: root });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    app.extend({
+      name: 'claims-and-direct-mounts',
+      setup: () => {
+        app.route('/api', sub);
+        root.mount('/direct', sub);
+        throw new Error('boot aborted after direct mount');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('boot aborted after direct mount');
+    expect(root.match('GET', '/direct/x')).not.toBeNull();
+    expect(sub.isSealed).toBe(true);
+    expect(() => sub.use(stampHeader('x-late', '1'))).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+  });
+
+  it('keeps a boot-claimed router sealed when router.mount() succeeds but post-mount route diff throws', async () => {
+    const root = createRouter();
+    const origCompile = root.compileRoutes.bind(root);
+    let mountDone = false;
+    const origMount = root.mount.bind(root);
+    root.mount = (...args: Parameters<typeof root.mount>) => {
+      const res = origMount(...args);
+      mountDone = true;
+      return res;
+    };
+    root.compileRoutes = () => {
+      if (mountDone) throw new Error('post-mount diff failure');
+      return origCompile();
+    };
+
+    const app = createApp({ router: root });
+    const sub = createRouter();
+    sub.get('/x', (ctx) => ctx.json({ ok: true }));
+
+    app.extend({
+      name: 'mounts-sub',
+      setup: () => {
+        app.route('/api', sub);
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('post-mount diff failure');
+    expect(sub.isSealed).toBe(true);
+  });
+
   it('leaves the child router unsealed when router.mount() fails mid-copy on duplicate static conflict', () => {
     const root = createRouter();
     root.get('/api/x', (ctx) => ctx.json({ existing: true }));

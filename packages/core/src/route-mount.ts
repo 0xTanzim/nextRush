@@ -331,10 +331,15 @@ export function isRoutedRouterSealed(router: Routable): boolean {
 
 export function unsealRoutedRouter(router: Routable): void {
   const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-    | (() => { unseal?: () => void })
+    | (() => { unclaimMount?: () => void; unseal?: () => void })
     | undefined;
   if (typeof control !== 'function') return;
-  control.call(router).unseal?.();
+  const api = control.call(router);
+  if (typeof api.unclaimMount === 'function') {
+    api.unclaimMount();
+  } else {
+    api.unseal?.();
+  }
 }
 
 export function claimRoutedRouter(

@@ -113,6 +113,8 @@ export class Router extends RoutableBase {
 
   private _sealMountPrefix: string | undefined;
 
+  private _copiedIntoParent = false;
+
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
   private readonly state: RegistrationState & MatchState;
@@ -329,6 +331,7 @@ export class Router extends RoutableBase {
     const prevMountOrdinal = this.activeMountOrdinal;
     const prevSealedBy = router._sealedBy;
     const prevSealMountPrefix = router._sealMountPrefix;
+    const prevCopiedIntoParent = router._copiedIntoParent;
     router.claimForMount(displayPrefix);
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
@@ -338,13 +341,16 @@ export class Router extends RoutableBase {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
         copiedCount++;
       });
+      router._copiedIntoParent = true;
       this.state.version++;
     } catch (err) {
       if (copiedCount === 0) {
         this.mounts.pop();
         router._sealedBy = prevSealedBy;
         router._sealMountPrefix = prevSealMountPrefix;
+        router._copiedIntoParent = prevCopiedIntoParent;
       } else {
+        router._copiedIntoParent = true;
         this.state.version++;
       }
       throw err;
@@ -421,6 +427,7 @@ export class Router extends RoutableBase {
     seal: () => void;
     unseal: () => void;
     claimForMount: (prefix: string, operation?: string) => void;
+    unclaimMount: () => void;
   } {
     return {
       seal: () => {
@@ -429,9 +436,16 @@ export class Router extends RoutableBase {
       unseal: () => {
         this._sealedBy = undefined;
         this._sealMountPrefix = undefined;
+        this._copiedIntoParent = false;
       },
       claimForMount: (prefix: string, operation?: string) => {
         this.claimForMount(prefix, operation);
+      },
+      unclaimMount: () => {
+        if (this._sealedBy === 'mount' && !this._copiedIntoParent) {
+          this._sealedBy = undefined;
+          this._sealMountPrefix = undefined;
+        }
       },
     };
   }
