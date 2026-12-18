@@ -88,7 +88,7 @@ catalog:
   tailwind-merge: ^3.7.3
   tailwindcss: ^4.3.5
   turbo: ^2.11.14
-  ws: ^8.23.0
+  ws: ^8.23.2
   zbsearch: ^4.0.4
   '@arethetypeswrong/cli': ^0.18.5
   publint: ^0.3.25
