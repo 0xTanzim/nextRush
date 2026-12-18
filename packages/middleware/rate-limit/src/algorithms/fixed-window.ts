@@ -32,7 +32,7 @@ export class FixedWindowAlgorithm implements Algorithm {
       count = entry?.count ?? limit;
     }
 
-    const expiresAt = now + windowMs;
+    const expiresAt = windowStart + windowMs;
     let admitted = true;
     if (entry !== undefined) {
       entry.count = count;
@@ -102,12 +102,13 @@ export class FixedWindowAlgorithm implements Algorithm {
         count,
         windowStart,
       };
+      const ttlMs = Math.max(1, windowStart + windowMs - now);
       const trySet = (store as { trySet?: (k: string, e: typeof nextEntry, ttl: number) => boolean }).trySet;
       let admitted = true;
       if (typeof trySet === 'function') {
-        admitted = trySet.call(store, windowKey, nextEntry, windowMs);
+        admitted = trySet.call(store, windowKey, nextEntry, ttlMs);
       } else {
-        await store.set(windowKey, nextEntry, windowMs);
+        await store.set(windowKey, nextEntry, ttlMs);
       }
 
       const resetTime = Math.ceil((windowStart + windowMs) / 1000);
