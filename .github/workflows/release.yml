@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -49,7 +49,7 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -63,7 +63,7 @@ jobs:
       # (nextrush@4.0.1, @nextrush/core@4.0.1, ...) for provenance; the NEXT step turns each
       # wave into exactly ONE canonical framework release: NextRush vX.Y.Z — see
       # scripts/create-github-release.ts (run as `pnpm release:github`).
-      - uses: changesets/action@v1
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: changesets
         with:
           publish: pnpm release
