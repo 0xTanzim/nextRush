@@ -137,7 +137,8 @@ const OPAQUE_RUN_RE = /^[A-Za-z0-9+_-]+$/;
 const HEX_TOKEN_RE = /^[0-9a-fA-F]{16,}$/;
 const SIMPLE_SLUG_RE = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
 const VERSION_SLUG_RE = /^v[0-9]+(?:alpha|beta|rc)[0-9]+$/i;
-const DATE_SLUG_RE = /^(?:[a-z][a-z0-9]{0,23}[-_])?[0-9]{4}-[0-9]{2}-[0-9]{2}$/i;
+const DATE_SLUG_RE =
+  /^(?:(?:[a-z]{2,16}|v[0-9]{1,3})[-_])?(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$/;
 
 function isOpaqueCredentialShaped(value: string, minLength = OPAQUE_CREDENTIAL_MIN_LENGTH): boolean {
   if (value.length < minLength) return false;

@@ -419,17 +419,24 @@ function bytesOf(text: string): ArrayBuffer {
 }
 
 describe('RFC-043: native read for provable-length bodies', () => {
-  it('reads through the bounded stream reader even when Content-Length is within the limit', async () => {
+  it('uses native arrayBuffer() when Content-Length is within the limit without touching body.getReader()', async () => {
+    let arrayBufferCalls = 0;
     const request = fakeRequest({
       headers: { 'content-length': '7' },
-      body: chunkedBody(['pay', 'load']),
+      body: {
+        getReader: () => {
+          throw new Error('getReader must not be called when Content-Length proves the body fits');
+        },
+      },
       arrayBuffer: () => {
-        throw new Error('unbounded arrayBuffer must not be used for a readable stream body');
+        arrayBufferCalls++;
+        return Promise.resolve(bytesOf('payload'));
       },
     });
 
     const source = new WebBodySource(request);
     await expect(source.text()).resolves.toBe('payload');
+    expect(arrayBufferCalls).toBe(1);
   });
 
   it('uses the incremental reader when Content-Length is absent', async () => {

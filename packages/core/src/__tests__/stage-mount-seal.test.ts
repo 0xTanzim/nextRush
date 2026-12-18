@@ -209,6 +209,56 @@ describe('secure sealing preserves legitimate lifecycle', () => {
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
+
+  it('unseals an app.route()-mounted router on close() so reset() reuse succeeds', async () => {
+    const app = createApp({ env: 'production', router: createRouter() });
+    const sub = createRouter();
+    sub.get('/items', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    expect(sub.isSealed).toBe(true);
+    await app.ready();
+    await app.close();
+
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.reset()).not.toThrow();
+  });
+
+  it('unseals an app.route()-mounted router when close() is called before ready()', async () => {
+    const app = createApp({ env: 'production', router: createRouter() });
+    const sub = createRouter();
+    sub.get('/items', (ctx) => ctx.json({ ok: true }));
+    app.route('/api', sub);
+
+    expect(sub.isSealed).toBe(true);
+    await app.close();
+
+    expect(sub.isSealed).toBe(false);
+    expect(() => sub.reset()).not.toThrow();
+  });
+
+  it('keeps an app.route()-mounted router sealed until every sharing app has closed', async () => {
+    const shared = createRouter();
+    shared.get('/shared', (ctx) => ctx.json({ ok: true }));
+
+    const appA = createApp({ env: 'production', router: createRouter() });
+    appA.route('/a', shared);
+    const appB = createApp({ env: 'production', router: createRouter() });
+    appB.route('/b', shared);
+
+    await appA.ready();
+    await appB.ready();
+
+    await appA.close();
+    expect(shared.isSealed).toBe(true);
+    expect(() => shared.reset()).toThrowError(
+      expect.objectContaining({ code: 'NR_APP_SEALED' })
+    );
+
+    await appB.close();
+    expect(shared.isSealed).toBe(false);
+    expect(() => shared.reset()).not.toThrow();
+  });
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {

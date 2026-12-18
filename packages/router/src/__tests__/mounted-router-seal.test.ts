@@ -134,4 +134,23 @@ describe('router.mount() claims the child router it copies', () => {
     const snapshot = root[INSPECT_PROVIDER]().data as { mounts: readonly unknown[] };
     expect(snapshot.mounts).toHaveLength(0);
   });
+
+  it('leaves the child router unsealed and unmounted when compileRoutes() throws during mount', async () => {
+    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const root = createRouter();
+    const child = createRouter();
+    child.get('/ok', vi.fn());
+    const spy = vi.spyOn(child, 'compileRoutes').mockImplementationOnce(() => {
+      throw new Error('compile failed');
+    });
+
+    expect(() => root.mount('/api', child)).toThrow('compile failed');
+    spy.mockRestore();
+
+    expect(child.isSealed).toBe(false);
+    const snapshot = root[INSPECT_PROVIDER]().data as { mounts: readonly unknown[] };
+    expect(snapshot.mounts).toHaveLength(0);
+    expect(() => child.use(guard())).not.toThrow();
+    expect(() => root.mount('/api', child)).not.toThrow();
+  });
 });

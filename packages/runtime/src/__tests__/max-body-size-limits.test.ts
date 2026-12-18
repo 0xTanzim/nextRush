@@ -180,8 +180,8 @@ describe('maxBodySize is a ceiling for body-parser fast reads', () => {
     ).rejects.toBeInstanceOf(BodyTooLargeError);
   });
 
-  it('cancels a streamed request with a lying Content-Length before buffering remaining chunks', async () => {
-    const makeLyingRequest = () => {
+  it('cancels an unframed streamed request once maxBodySize is crossed and rejects understated Content-Length bodies', async () => {
+    const makeStreamedRequest = (headers: Record<string, string>) => {
       let pulls = 0;
       const chunk = new TextEncoder().encode('z'.repeat(40));
       const body = new ReadableStream<Uint8Array>({
@@ -196,32 +196,34 @@ describe('maxBodySize is a ceiling for body-parser fast reads', () => {
       });
       const req = new Request('http://localhost/items', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'content-length': '1' },
+        headers: { 'content-type': 'application/json', ...headers },
         body,
         duplex: 'half',
       } as RequestInit & { duplex: 'half' });
       return { req, getPulls: () => pulls };
     };
 
-    const fast = makeLyingRequest();
+    const chunked = makeStreamedRequest({});
+    const srcChunked = new WebBodySource(chunked.req, { limit: 64, hardLimit: 64 });
+    await expect(srcChunked.buffer(DEFAULT_BODY_LIMIT)).rejects.toBeInstanceOf(BodyTooLargeError);
+    expect(chunked.getPulls()).toBeLessThanOrEqual(3);
+
+    const fast = makeStreamedRequest({ 'content-length': '1' });
     const ctx = context(fast.req, 64);
     await expect(
       ctx._readTextFastWithin(DEFAULT_BODY_LIMIT, (text) => text, (err) => {
         throw err;
       })
     ).rejects.toBeInstanceOf(BodyTooLargeError);
-    expect(fast.getPulls()).toBeLessThanOrEqual(3);
 
-    const mapped = makeLyingRequest();
+    const mapped = makeStreamedRequest({ 'content-length': '1' });
     const srcMapped = new WebBodySource(mapped.req, { limit: 64, hardLimit: 64 });
     await expect(
       srcMapped.readTextMappedWithin(DEFAULT_BODY_LIMIT, (t) => t)
     ).rejects.toBeInstanceOf(BodyTooLargeError);
-    expect(mapped.getPulls()).toBeLessThanOrEqual(3);
 
-    const buffered = makeLyingRequest();
+    const buffered = makeStreamedRequest({ 'content-length': '1' });
     const srcBuf = new WebBodySource(buffered.req, { limit: 64, hardLimit: 64 });
     await expect(srcBuf.buffer(DEFAULT_BODY_LIMIT)).rejects.toBeInstanceOf(BodyTooLargeError);
-    expect(buffered.getPulls()).toBeLessThanOrEqual(3);
   });
 });

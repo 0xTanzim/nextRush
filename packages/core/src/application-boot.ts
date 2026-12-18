@@ -347,7 +347,7 @@ function resetBootStacks(target: ApplicationBootTarget): void {
       seg.claimedDuringBoot === true &&
       seg.applied !== true
     ) {
-      unsealRoutedRouter(seg.router);
+      unsealRoutedRouter(seg.router, target);
     }
   }
   bootStacks(target).forEach((s, i) => {

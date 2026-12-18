@@ -45,10 +45,10 @@ import { combineAbortSignal, type CombinedAbort } from './request-signal';
 import { getTargetUrl, parseTargetInto, TARGET_SLOT } from './request-target';
 import { UNINITIALIZED_COOKIES } from './capabilities';
 import {
+  assertTextWithinUtf8Limit,
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
-  readRequestTextBounded,
   resolveBodyLimit,
   WebBodySource,
 } from './body-source';
@@ -421,8 +421,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cl === undefined) return undefined;
     if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
-    return readRequestTextBounded(this._req, effectiveLimit).then(
-      (text) => transform(text),
+    return this._req.text().then(
+      (text) => {
+        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
+        return transform(text);
+      },
       onReadError
     );
   }

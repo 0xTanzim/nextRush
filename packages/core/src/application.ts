@@ -301,7 +301,9 @@ export class Application {
       if (this._bootInProgress) {
         const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
-          for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
+          for (const specPrefix of specPrefixes) {
+            claimRoutedRouter(specPrefix, router, 'app.route()', this);
+          }
         }
         this._segments.push({
           kind: 'baked-mount',
@@ -316,7 +318,9 @@ export class Application {
         const beforeRouteByKey = snapshotRouterRoutes(this.router, 'app.route()');
         const wasSealed = isRoutedRouterSealed(router);
         if (hasValidRawPaths) {
-          for (const specPrefix of specPrefixes) claimRoutedRouter(specPrefix, router, 'app.route()');
+          for (const specPrefix of specPrefixes) {
+            claimRoutedRouter(specPrefix, router, 'app.route()', this);
+          }
         }
         let delta: { patterns: string[]; ordinals?: number[] };
         try {
@@ -324,7 +328,7 @@ export class Application {
           delta = diffRouterRoutes(this.router, beforeRouteByKey, 'app.route()');
         } catch (err) {
           if (!wasSealed && !hasRouterRouteDelta(this.router, beforeRouteByKey, 'app.route()')) {
-            unsealRoutedRouter(router);
+            unsealRoutedRouter(router, this);
           }
           throw err;
         }

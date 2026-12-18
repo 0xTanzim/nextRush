@@ -311,6 +311,19 @@ describe('opaque credential scrubbing properties', () => {
     expect(r.redactAttributeValue('build.tag', 'v2-2026-12-18')).toBe('v2-2026-12-18');
   });
 
+  it('still redacts opaque tokens ending in date-shaped suffixes and invalid calendar dates', () => {
+    const r = createRedactor();
+    expect(r.redactAttributeValue('custom.attr', 'Ab9xK2mP7qR4sT8v-2024-03-01')).toBe(
+      REDACTED_VALUE
+    );
+    expect(r.redactAttributeValue('custom.attr', 'tok1a2b3c4d5e-2024-03-01')).toBe(
+      REDACTED_VALUE
+    );
+    expect(r.redactAttributeValue('custom.attr', 'release-9999-99-99')).toBe(REDACTED_VALUE);
+    expect(r.redactAttributeValue('custom.attr', 'release-2024-13-01')).toBe(REDACTED_VALUE);
+    expect(r.redactAttributeValue('custom.attr', 'release-2024-02-32')).toBe(REDACTED_VALUE);
+  });
+
   it('preserves benign prefix+number REST IDs in URL paths', () => {
     const r = createRedactor();
     fc.assert(

@@ -314,17 +314,6 @@ export async function readStreamBounded(
   return result;
 }
 
-export function readRequestTextBounded(request: Request, limit: number): Promise<string> {
-  const body = request.body;
-  if (body !== null && typeof (body as { getReader?: unknown }).getReader === 'function') {
-    return readStreamBounded(body, limit).then((bytes) => decodeTextBytes(bytes, 'utf-8'));
-  }
-  return request.text().then((text) => {
-    assertTextWithinUtf8Limit(text, limit);
-    return text;
-  });
-}
-
 export function emptyReadableStream(): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {
@@ -371,8 +360,9 @@ export class WebBodySource extends AbstractBodySource {
     if (precheck !== undefined) return precheck;
 
     this._consumed = true;
-    return readRequestTextBounded(this.request, effectiveLimit).then(
+    return this.request.text().then(
       (text) => {
+        assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
         this._cachedText = text;
         return transform !== undefined ? transform(text) : (text as unknown as T);
       },
@@ -388,15 +378,14 @@ export class WebBodySource extends AbstractBodySource {
     if (this.request.bodyUsed) {
       throw new BodyConsumedError();
     }
-    const body = this.request.body;
-    if (body !== null && typeof (body as { getReader?: unknown }).getReader === 'function') {
-      return readStreamBounded(body, limit);
+    if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
+      const arrayBuffer = await this.request.arrayBuffer();
+      if (arrayBuffer.byteLength > limit) {
+        throw new BodyTooLargeError(limit, arrayBuffer.byteLength);
+      }
+      return new Uint8Array(arrayBuffer);
     }
-    const arrayBuffer = await this.request.arrayBuffer();
-    if (arrayBuffer.byteLength > limit) {
-      throw new BodyTooLargeError(limit, arrayBuffer.byteLength);
-    }
-    return new Uint8Array(arrayBuffer);
+    return readStreamBounded(this.request.body, limit);
   }
 
   protected _stream(): ReadableStream<Uint8Array> {

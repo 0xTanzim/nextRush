@@ -329,29 +329,30 @@ export function isRoutedRouterSealed(router: Routable): boolean {
   return (router as unknown as { isSealed?: boolean }).isSealed === true;
 }
 
-export function unsealRoutedRouter(router: Routable): void {
+export function unsealRoutedRouter(router: Routable, owner?: object): void {
   const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-    | (() => { unclaimMount?: () => void; unseal?: () => void })
+    | (() => { unclaimMount?: (owner?: object) => void; unseal?: (owner?: object) => void })
     | undefined;
   if (typeof control !== 'function') return;
   const api = control.call(router);
   if (typeof api.unclaimMount === 'function') {
-    api.unclaimMount();
+    api.unclaimMount(owner);
   } else {
-    api.unseal?.();
+    api.unseal?.(owner);
   }
 }
 
 export function claimRoutedRouter(
   prefix: string,
   router: Routable,
-  operation = 'app.route()'
+  operation = 'app.route()',
+  owner?: object
 ): void {
   const control = (router as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
-    | (() => { claimForMount?: (p: string, op?: string) => void })
+    | (() => { claimForMount?: (p: string, op?: string, owner?: object) => void })
     | undefined;
   if (typeof control !== 'function') return;
-  control.call(router).claimForMount?.(prefix, operation);
+  control.call(router).claimForMount?.(prefix, operation, owner);
 }
 
 export function mountRouterToEntries(

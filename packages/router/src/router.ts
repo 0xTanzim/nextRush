@@ -117,6 +117,8 @@ export class Router extends RoutableBase {
 
   private _sealOwners: Set<object> | undefined;
 
+  private _mountOwners: Map<object, string> | undefined;
+
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
   private readonly state: RegistrationState & MatchState;
@@ -133,8 +135,21 @@ export class Router extends RoutableBase {
     );
   }
 
+  private hasMountSeal(): boolean {
+    return (
+      this._sealMountPrefix !== undefined ||
+      (this._mountOwners !== undefined && this._mountOwners.size > 0)
+    );
+  }
+
+  private getMountSealPrefix(): string {
+    if (this._sealMountPrefix !== undefined) return this._sealMountPrefix;
+    const first = this._mountOwners?.values().next();
+    return first !== undefined && !first.done ? first.value : '/';
+  }
+
   private getEffectiveSeal(): 'mount' | 'explicit' | undefined {
-    if (this._sealMountPrefix !== undefined) return 'mount';
+    if (this.hasMountSeal()) return 'mount';
     if (this._sealedExplicit || (this._sealOwners !== undefined && this._sealOwners.size > 0)) {
       return 'explicit';
     }
@@ -144,7 +159,7 @@ export class Router extends RoutableBase {
   private assertMutable(operation: string): void {
     const sealedBy = this.getEffectiveSeal();
     if (sealedBy === 'mount') {
-      const prefix = this._sealMountPrefix ?? '/';
+      const prefix = this.getMountSealPrefix();
       throw new RouterError(
         `Cannot call ${operation}: this router was sealed by its mount at "${prefix}", and mounting copies routes eagerly.`,
         {
@@ -163,8 +178,16 @@ export class Router extends RoutableBase {
     }
   }
 
-  private claimForMount(prefix: string, operation = 'router.mount()'): void {
-    if (this._sealMountPrefix !== undefined) return;
+  private claimForMount(prefix: string, operation = 'router.mount()', owner?: object): void {
+    if (owner !== undefined) {
+      if (!this.hasMountSeal()) {
+        this.assertMutable(operation);
+      }
+      const owners = (this._mountOwners ??= new Map());
+      if (!owners.has(owner)) owners.set(owner, prefix);
+      return;
+    }
+    if (this.hasMountSeal()) return;
     this.assertMutable(operation);
     this._sealMountPrefix = prefix;
   }
@@ -335,16 +358,19 @@ export class Router extends RoutableBase {
     const prevSealMountPrefix = router._sealMountPrefix;
     const prevCopiedIntoParent = router._copiedIntoParent;
     router.claimForMount(displayPrefix);
-    this.mounts.push({
-      prefix: displayPrefix,
-      middlewareCount: router.routerMiddleware.length,
-      childrenCount: router.compileRoutes().length,
-      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
-    });
-    this.activeMountPrefix = displayPrefix;
-    this.activeMountOrdinal = this.mountOrdinalCounter++;
+    let pushedMount = false;
     let copiedCount = 0;
     try {
+      const childrenCount = router.compileRoutes().length;
+      this.mounts.push({
+        prefix: displayPrefix,
+        middlewareCount: router.routerMiddleware.length,
+        childrenCount,
+        ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+      });
+      pushedMount = true;
+      this.activeMountPrefix = displayPrefix;
+      this.activeMountOrdinal = this.mountOrdinalCounter++;
       copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
         this.addRoute(m, p, e, mw, false, innerMountPrefix);
         copiedCount++;
@@ -353,7 +379,7 @@ export class Router extends RoutableBase {
       this.state.version++;
     } catch (err) {
       if (copiedCount === 0) {
-        this.mounts.pop();
+        if (pushedMount) this.mounts.pop();
         router._sealMountPrefix = prevSealMountPrefix;
         router._copiedIntoParent = prevCopiedIntoParent;
       } else {
@@ -433,8 +459,8 @@ export class Router extends RoutableBase {
   [ROUTER_SEAL_CONTROL_KEY](): {
     seal: (owner?: object) => void;
     unseal: (owner?: object) => void;
-    claimForMount: (prefix: string, operation?: string) => void;
-    unclaimMount: () => void;
+    claimForMount: (prefix: string, operation?: string, owner?: object) => void;
+    unclaimMount: (owner?: object) => void;
   } {
     return {
       seal: (owner?: object) => {
@@ -447,17 +473,25 @@ export class Router extends RoutableBase {
       unseal: (owner?: object) => {
         if (owner !== undefined) {
           this._sealOwners?.delete(owner);
+          this._mountOwners?.delete(owner);
           return;
         }
         this._sealedExplicit = false;
         this._sealMountPrefix = undefined;
         this._copiedIntoParent = false;
         this._sealOwners?.clear();
+        this._mountOwners?.clear();
       },
-      claimForMount: (prefix: string, operation?: string) => {
-        this.claimForMount(prefix, operation);
+      claimForMount: (prefix: string, operation?: string, owner?: object) => {
+        this.claimForMount(prefix, operation, owner);
       },
-      unclaimMount: () => {
+      unclaimMount: (owner?: object) => {
+        if (owner !== undefined) {
+          if (!this._copiedIntoParent) {
+            this._mountOwners?.delete(owner);
+          }
+          return;
+        }
         if (this._sealMountPrefix !== undefined && !this._copiedIntoParent) {
           this._sealMountPrefix = undefined;
         }
