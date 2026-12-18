@@ -109,4 +109,22 @@ describe('fixed-window buckets expire at their own window end', () => {
       await inner.shutdown();
     }
   });
+
+  it('expires the previous window bucket at the exact rollover millisecond on sync and async paths', async () => {
+    const syncStore = new MemoryStore({ maxEntries: 1, disableCleanup: true });
+    const asyncInner = new MemoryStore({ maxEntries: 1, disableCleanup: true });
+    const asyncStore = createRecordedStore(asyncInner);
+    try {
+      at(WINDOW_MS - 1_000);
+      expect((await fixedWindow.consume('a', 1, WINDOW_MS, syncStore)).allowed).toBe(true);
+      expect((await fixedWindow.consume('a', 1, WINDOW_MS, asyncStore)).allowed).toBe(true);
+
+      at(WINDOW_MS);
+      expect((await fixedWindow.consume('a', 1, WINDOW_MS, syncStore)).allowed).toBe(true);
+      expect((await fixedWindow.consume('a', 1, WINDOW_MS, asyncStore)).allowed).toBe(true);
+    } finally {
+      await syncStore.shutdown();
+      await asyncInner.shutdown();
+    }
+  });
 });

@@ -1,8 +1,4 @@
-import {
-  DEFAULT_CLEANUP_INTERVAL,
-  DEFAULT_MAX_ENTRIES,
-  EVICTION_SWEEP_LIMIT,
-} from '../constants';
+import { DEFAULT_CLEANUP_INTERVAL, DEFAULT_MAX_ENTRIES } from '../constants';
 import type { RateLimitStore, StoreEntry } from '../types';
 
 export interface MemoryStoreOptions {
@@ -15,6 +11,7 @@ export class MemoryStore implements RateLimitStore {
   private readonly entries = new Map<string, StoreEntry & { expiresAt: number }>();
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private readonly maxEntries: number;
+  private earliestExpiresAt = Number.POSITIVE_INFINITY;
 
   constructor(options: MemoryStoreOptions = {}) {
     const {
@@ -46,26 +43,34 @@ export class MemoryStore implements RateLimitStore {
     return this.reclaimExpired(now);
   }
 
+  private trackExpiry(expiresAt: number): void {
+    if (expiresAt < this.earliestExpiresAt) {
+      this.earliestExpiresAt = expiresAt;
+    }
+  }
+
   private reclaimExpired(now: number): boolean {
-    let examined = 0;
+    if (now < this.earliestExpiresAt) return false;
+
+    let minLiveExpiresAt = Number.POSITIVE_INFINITY;
 
     for (const [candidate, entry] of this.entries) {
-      if (now > entry.expiresAt) {
+      if (now >= entry.expiresAt) {
         this.entries.delete(candidate);
         if (this.entries.size < this.maxEntries) return true;
+      } else if (entry.expiresAt < minLiveExpiresAt) {
+        minLiveExpiresAt = entry.expiresAt;
       }
-
-      examined += 1;
-      if (examined >= EVICTION_SWEEP_LIMIT) break;
     }
 
+    this.earliestExpiresAt = minLiveExpiresAt;
     return this.entries.size < this.maxEntries;
   }
 
   getSync(key: string, now: number): (StoreEntry & { expiresAt: number }) | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
-    if (now > entry.expiresAt) {
+    if (now >= entry.expiresAt) {
       this.entries.delete(key);
       return undefined;
     }
@@ -75,16 +80,19 @@ export class MemoryStore implements RateLimitStore {
   setSync(key: string, entry: StoreEntry & { expiresAt: number }): boolean {
     if (!this.admit(key, Date.now())) return false;
     this.entries.set(key, entry);
+    this.trackExpiry(entry.expiresAt);
     return true;
   }
 
   trySet(key: string, entry: StoreEntry, ttlMs: number): boolean {
     const now = Date.now();
     if (!this.admit(key, now)) return false;
+    const expiresAt = now + ttlMs;
     this.entries.set(key, {
       ...entry,
-      expiresAt: now + ttlMs,
+      expiresAt,
     });
+    this.trackExpiry(expiresAt);
     return true;
   }
 
@@ -93,7 +101,7 @@ export class MemoryStore implements RateLimitStore {
 
     if (!entry) return null;
 
-    if (Date.now() > entry.expiresAt) {
+    if (Date.now() >= entry.expiresAt) {
       this.entries.delete(key);
       return null;
     }
@@ -110,19 +118,23 @@ export class MemoryStore implements RateLimitStore {
     const now = Date.now();
     const entry = this.entries.get(key);
 
-    if (!entry || now > entry.expiresAt) {
+    if (!entry || now >= entry.expiresAt) {
       if (!this.admit(key, now)) return Number.POSITIVE_INFINITY;
 
+      const expiresAt = now + ttlMs;
       this.entries.set(key, {
         count: 1,
         windowStart: now,
-        expiresAt: now + ttlMs,
+        expiresAt,
       });
+      this.trackExpiry(expiresAt);
       return 1;
     }
 
     entry.count += 1;
-    entry.expiresAt = now + ttlMs;
+    const expiresAt = now + ttlMs;
+    entry.expiresAt = expiresAt;
+    this.trackExpiry(expiresAt);
     return entry.count;
   }
 
@@ -139,12 +151,17 @@ export class MemoryStore implements RateLimitStore {
 
   async cleanup(): Promise<void> {
     const now = Date.now();
+    let minLiveExpiresAt = Number.POSITIVE_INFINITY;
 
     for (const [key, entry] of this.entries) {
-      if (now > entry.expiresAt) {
+      if (now >= entry.expiresAt) {
         this.entries.delete(key);
+      } else if (entry.expiresAt < minLiveExpiresAt) {
+        minLiveExpiresAt = entry.expiresAt;
       }
     }
+
+    this.earliestExpiresAt = minLiveExpiresAt;
   }
 
   async shutdown(): Promise<void> {
@@ -153,6 +170,7 @@ export class MemoryStore implements RateLimitStore {
       this.cleanupTimer = null;
     }
     this.entries.clear();
+    this.earliestExpiresAt = Number.POSITIVE_INFINITY;
   }
 
   get size(): number {
