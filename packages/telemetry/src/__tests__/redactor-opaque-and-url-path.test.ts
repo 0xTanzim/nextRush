@@ -271,6 +271,38 @@ describe('opaque credential scrubbing properties', () => {
     );
   });
 
+  it('redacts percent-encoded prefixed secrets in URL path segments, not only fully opaque ones', () => {
+    const r = createRedactor();
+    expect(r.redactUrl('https://api.example.com/reset/Bearer%20abc123')).toBe(
+      `https://api.example.com/reset/${REDACTED_VALUE}`
+    );
+    expect(r.redactUrl('https://api.example.com/reset/Basic%20dXNlcjpwYXNz')).toBe(
+      `https://api.example.com/reset/${REDACTED_VALUE}`
+    );
+    expect(r.redactUrl('https://api.example.com/reset/token%3Dsk_live_abcdef123456')).toBe(
+      `https://api.example.com/reset/${REDACTED_VALUE}`
+    );
+    expect(r.redactUrl('https://api.example.com/greet/hello%20world')).toBe(
+      'https://api.example.com/greet/hello%20world'
+    );
+  });
+
+  it('applies the header deny-list and opaque allowlist to the complete header name', () => {
+    const r = createRedactor();
+    const traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+    expect(r.redactAttributeValue('http.request.header.x-custom.traceparent', HEX32)).toBe(
+      REDACTED_VALUE
+    );
+    expect(r.redactAttributeValue('http.response.header.x-custom.traceparent', HEX32)).toBe(
+      REDACTED_VALUE
+    );
+    expect(r.redactAttributeValue('http.request.header.x-custom.authorization', 'Bearer abc')).toBe(
+      REDACTED_VALUE
+    );
+    expect(r.redactAttributeValue('http.request.header.traceparent', traceparent)).toBe(traceparent);
+    expect(r.redactAttributeValue('http.response.header.traceparent', traceparent)).toBe(traceparent);
+  });
+
   it('redacts username-only known-secret URL userinfo while keeping benign usernames', () => {
     const r = createRedactor();
     expect(r.redactUrl('https://sk_live_abcdefghijklmnop@api.example.com/v1')).toBe(

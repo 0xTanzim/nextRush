@@ -14,6 +14,9 @@ export const MAX_ATTRIBUTE_LENGTH = 1024;
 export const REDACTED_VALUE = '[REDACTED]';
 export const REDACTED_ERROR_VALUE = '[REDACTED_ERROR]';
 
+const HTTP_REQUEST_HEADER_PREFIX = 'http.request.header.';
+const HTTP_RESPONSE_HEADER_PREFIX = 'http.response.header.';
+
 export type AttributeValue = string | number | boolean;
 
 export interface Redactor {
@@ -225,18 +228,16 @@ function safeDecodeUrlSegment(segment: string): string {
   }
 }
 
+function isScrubbedSegment(segment: string): boolean {
+  if (isOpaqueCredentialShaped(segment)) return true;
+  return scrubSecretString(segment) !== segment;
+}
+
 function scrubUrlSegment(segment: string): string {
   if (segment.length === 0) return segment;
-  if (isOpaqueCredentialShaped(segment) || scrubSecretString(segment) === REDACTED_VALUE) {
-    return REDACTED_VALUE;
-  }
+  if (isScrubbedSegment(segment)) return REDACTED_VALUE;
   const decoded = safeDecodeUrlSegment(segment);
-  if (
-    decoded !== segment &&
-    (isOpaqueCredentialShaped(decoded) || scrubSecretString(decoded) === REDACTED_VALUE)
-  ) {
-    return REDACTED_VALUE;
-  }
+  if (decoded !== segment && isScrubbedSegment(decoded)) return REDACTED_VALUE;
   return segment;
 }
 
@@ -439,8 +440,12 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
     let allowOpaqueHeader = false;
 
     if (c0 === 0x68) {
-      if (lowerKey.startsWith('http.request.header.') || lowerKey.startsWith('http.response.header.')) {
-        const headerName = lowerKey.slice(lowerKey.lastIndexOf('.') + 1);
+      if (lowerKey.startsWith(HTTP_REQUEST_HEADER_PREFIX) || lowerKey.startsWith(HTTP_RESPONSE_HEADER_PREFIX)) {
+        const headerName = lowerKey.slice(
+          lowerKey.startsWith(HTTP_REQUEST_HEADER_PREFIX)
+            ? HTTP_REQUEST_HEADER_PREFIX.length
+            : HTTP_RESPONSE_HEADER_PREFIX.length
+        );
         if (deniedSet.has(headerName)) {
           return REDACTED_VALUE;
         }
