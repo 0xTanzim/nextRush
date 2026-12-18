@@ -1,6 +1,5 @@
 ---
 "@nextrush/types": patch
-"@nextrush/shared": patch
 "@nextrush/router": patch
 "@nextrush/core": patch
 "@nextrush/runtime": patch
