@@ -16,6 +16,27 @@ interface FenceSourceReader {
   read(path: string): string;
 }
 
+function canStartRegex(out: readonly string[]): boolean {
+  let j = out.length - 1;
+  while (j >= 0 && (out[j] === ' ' || out[j] === '\t' || out[j] === '\n' || out[j] === '\r')) j--;
+  if (j < 0) return true;
+  const prev = out[j]!;
+  if ('([{},;:!=&|?~^+-*%<>'.includes(prev)) return true;
+  let end = j + 1;
+  while (j >= 0 && /[A-Za-z0-9_$]/.test(out[j]!)) j--;
+  const word = out.slice(j + 1, end).join('');
+  return (
+    word === 'return' ||
+    word === 'case' ||
+    word === 'throw' ||
+    word === 'in' ||
+    word === 'of' ||
+    word === 'typeof' ||
+    word === 'void' ||
+    word === 'delete'
+  );
+}
+
 function stripNonCode(source: string): string {
   const out: string[] = [];
   let i = 0;
@@ -34,6 +55,25 @@ function stripNonCode(source: string): string {
       i += 2;
       while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i++;
       i += 2;
+      continue;
+    }
+    if (ch === '/' && canStartRegex(out)) {
+      out.push(' ');
+      i++;
+      let inClass = false;
+      while (i < len && (inClass || source[i] !== '/') && source[i] !== '\n' && source[i] !== '\r') {
+        if (source[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (source[i] === '[') inClass = true;
+        else if (source[i] === ']') inClass = false;
+        i++;
+      }
+      if (i < len && source[i] === '/') {
+        i++;
+        while (i < len && /[a-z]/i.test(source[i]!)) i++;
+      }
       continue;
     }
     if (ch === "'" || ch === '"' || ch === '`') {
@@ -67,12 +107,12 @@ export function findFenceViolations(
       violations.push(`${fence.id}: fenced file is missing: ${fence.file}`);
       continue;
     }
+    const code = stripNonCode(source);
     for (const symbol of fence.symbols) {
       const escaped = symbol.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');
       const declaration = new RegExp(
         `(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s+${escaped}\\b|(?:^|[;{}\\n])\\s*(?:public\\s+|private\\s+|protected\\s+|static\\s+|async\\s+)*${escaped}\\s*\\([^)]*\\)\\s*(?::[^{}]+)?\\{`,
       );
-      const code = stripNonCode(source);
       if (!declaration.test(code)) {
         violations.push(`${fence.id}: symbol "${symbol}" not found in ${fence.file}`);
       }

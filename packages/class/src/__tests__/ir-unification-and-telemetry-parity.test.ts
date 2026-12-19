@@ -451,4 +451,38 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(res.status).toBe(200);
     await app.close();
   });
+
+  it('preserves guard StageEffects when non-filter conditions bypass lowerToStageIr', async () => {
+    const noopMw: Middleware = async (_ctx, next) => {
+      await next();
+    };
+    const authGuard = tagStageEffects(() => true, StageEffects.ENFORCES_AUTHN);
+
+    @Controller('/guard-mw-bypass')
+    @UseMiddleware(noopMw)
+    @UseGuard(authGuard)
+    class GuardMwController {
+      @Post('/mutate')
+      mutate() {
+        return { ok: true };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [GuardMwController]);
+    await app.ready();
+
+    const compiled = app.compile();
+    const route = compiled.ir.routes.find((r) => r.pattern === '/guard-mw-bypass/mutate' && r.method === 'POST');
+    expect(route).toBeDefined();
+    let union = 0;
+    for (const stage of route!.stages) {
+      if (stage.effects !== undefined) union |= stage.effects;
+    }
+    expect(union & StageEffects.ENFORCES_AUTHN).toBe(StageEffects.ENFORCES_AUTHN);
+
+    const res = await app.fetch(new Request('http://localhost/guard-mw-bypass/mutate', { method: 'POST' }));
+    expect(res.status).toBe(200);
+    await app.close();
+  });
 });

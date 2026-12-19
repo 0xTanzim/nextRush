@@ -251,6 +251,7 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(isPrivateOrMetadataHost('metadata.goog')).toBe(true);
     expect(isPrivateOrMetadataHost('metadata.google.internal.')).toBe(true);
     expect(isPrivateOrMetadataHost('[64:ff9b:1::7f00:1]')).toBe(true);
+    expect(isPrivateOrMetadataHost('[64:ff9b:1::1.2.3.4]')).toBe(true);
     expect(isPrivateOrMetadataHost('[::127.0.0.1]')).toBe(true);
     expect(isPrivateOrMetadataHost('::1', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('::1', { allowLoopback: false })).toBe(true);

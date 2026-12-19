@@ -161,14 +161,24 @@ export function isPrivateOrMetadataHost(
     const first = groups[0]!;
     if (groups.every((group) => group === 0)) return true;
     if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return !allowLoopback;
-    if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0) return true;
+    if (
+      (first & 0xfe00) === 0xfc00 ||
+      (first & 0xffc0) === 0xfe80 ||
+      (first & 0xffc0) === 0xfec0 ||
+      (first === 0x64 && groups[1] === 0xff9b && groups[2] === 1)
+    ) {
+      return true;
+    }
     let embedded: number | undefined;
     if (groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
       embedded = ((groups[6]! << 16) | groups[7]!) >>> 0;
     } else if (
       first === 0x64 &&
       groups[1] === 0xff9b &&
-      ((groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) || groups[2] === 1)
+      groups[2] === 0 &&
+      groups[3] === 0 &&
+      groups[4] === 0 &&
+      groups[5] === 0
     ) {
       embedded = ((groups[6]! << 16) | groups[7]!) >>> 0;
     } else if (first === 0x2002) {

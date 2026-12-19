@@ -360,6 +360,18 @@ export class WebBodySource extends AbstractBodySource {
     if (precheck !== undefined) return precheck;
 
     this._consumed = true;
+    const body = this.request.body;
+    if (body !== null && typeof body.getReader === 'function') {
+      return readStreamBounded(body, effectiveLimit).then(
+        (bytes) => {
+          const text = this._decodeBytes(bytes, this._encoding);
+          this._cachedBuffer = bytes;
+          this._cachedText = text;
+          return transform !== undefined ? transform(text) : (text as unknown as T);
+        },
+        onReadError
+      );
+    }
     return this.request.text().then(
       (text) => {
         assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);

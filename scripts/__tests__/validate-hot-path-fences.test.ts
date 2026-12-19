@@ -8,6 +8,9 @@ describe('validate-hot-path-fences', () => {
   it('rejects declarations that appear only in comments', () => {
     expect(findFenceViolations({ fences: [fence('comment.ts')] }, '/tmp', { read: () => '// function match(path) {}' })).toHaveLength(1);
   });
+  it('rejects declarations that appear only inside regex literals', () => {
+    expect(findFenceViolations({ fences: [fence('regex.ts')] }, '/tmp', { read: () => 'const re = /export function match() {}/;' })).toHaveLength(1);
+  });
   it('does not accept a call site as a declaration', () => {
     expect(findFenceViolations({ fences: [fence('call.ts')] }, '/tmp', { read: () => 'match(path);' })).toHaveLength(1);
   });

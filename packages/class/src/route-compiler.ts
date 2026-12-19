@@ -875,7 +875,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     handler = compileDirectUnobservedHandler(lowerToStageIr);
   }
 
-  if (hasFilters && guardLen > 0) {
+  if (!lowerToStageIr && guardLen > 0) {
     let guardEffects = 0;
     for (const guard of compiledGuards) {
       guardEffects |= classifyStageEffects(
