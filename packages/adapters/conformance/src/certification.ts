@@ -60,8 +60,8 @@ export type Support = 'full' | 'partial' | 'capability-only' | 'na' | 'none';
  * Signal`, `teardownOnShutdown`) that are themselves asserted against real
  * behavior in `#13`/`#15`/`#18` — a flag-driven feature counts as tested
  * because the flag's truth is verified, not merely declared. Multipart and
- * Compression have no such assertion yet and are intentionally NOT in this
- * set; WebSockets has no adapter implementation at all.
+ * Compression are also covered by executed cross-adapter assertions in the
+ * suite; WebSockets has no adapter implementation yet.
  */
 const TESTED_FEATURES: ReadonlySet<Feature> = new Set([
   'Request',

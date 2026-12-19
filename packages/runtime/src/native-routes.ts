@@ -1,5 +1,6 @@
 import { ROUTE_PATH_RESTORE_KEY, type CompiledApp, type CompiledRouteIR, type Context, type RouteParams } from '@nextrush/types';
 import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
+import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
@@ -223,23 +224,6 @@ function hasUnsafeNativeParams(
   return false;
 }
 
-function stripMountPrefix(ctx: Context, prefix: string): string | undefined {
-  const path = ctx.path;
-  const foldedPrefix = prefix.toLowerCase();
-  if (
-    path.length < foldedPrefix.length ||
-    path.slice(0, foldedPrefix.length).toLowerCase() !== foldedPrefix ||
-    (path.length > foldedPrefix.length && path.charCodeAt(foldedPrefix.length) !== 0x2f)
-  ) {
-    return undefined;
-  }
-  if (ctx.originalPath === path) {
-    (ctx as { originalPath: string }).originalPath = path;
-  }
-  (ctx as { path: string }).path = path.slice(foldedPrefix.length) || '/';
-  return path;
-}
-
 function finalizeNativeResponse(ctx: NativeContext): Response {
   if (!ctx.responded && ctx.status === 404) {
     if (ctx._commitStaticNotFound !== undefined) {
@@ -324,6 +308,7 @@ export function createNativeRouteHandler(
   const paramNames = hasParams ? route.params.map((p) => p.name) : undefined;
   const mountPrefix = route.mountPrefix;
   const hasMount = slotExec === undefined && mountPrefix !== undefined && mountPrefix !== '/';
+  const mountCaseSensitive = compiled?.ir.caseSensitive === true;
   const usesExecuteRoute =
     slotExec !== undefined || (route.stages.length > 1 && compiled !== undefined);
   const fallbackFetch = options.fallbackFetch;
@@ -350,8 +335,13 @@ export function createNativeRouteHandler(
 
     let outerPath: string | undefined;
     if (hasMount) {
-      outerPath = stripMountPrefix(ctx, mountPrefix);
-      if (outerPath !== undefined) {
+      const stripped = resolveMountPathEquivalence(ctx.path, mountPrefix, mountCaseSensitive);
+      if (stripped !== undefined) {
+        outerPath = ctx.path;
+        if (ctx.originalPath === outerPath) {
+          (ctx as { originalPath: string }).originalPath = outerPath;
+        }
+        (ctx as { path: string }).path = stripped;
         const restoredPath = outerPath;
         (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY] =
           (): void => {

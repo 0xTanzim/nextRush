@@ -1,4 +1,4 @@
-import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
+import { getClientIp, getRuntime, OutgoingResponse, sameHeaderName, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import { type ProxyTrust, type ResponseOptions } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
 
@@ -97,10 +97,8 @@ export class DenoContext extends WebContextBase {
     const pairs = (cold[13] ??= []) as [string, string][];
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
-      const fLen = field.length;
-      let low: string | undefined;
       for (const pair of pairs) {
-        if (pair[0].length === fLen && pair[0].toLowerCase() === (low ??= field.toLowerCase())) {
+        if (sameHeaderName(pair[0], field)) {
           pair[0] = field;
           pair[1] = str;
           return;

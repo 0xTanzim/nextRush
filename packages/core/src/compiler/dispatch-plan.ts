@@ -26,7 +26,7 @@ function resolveMatchOnly(
   if (hasUnsafeDotSeg(rawPath)) {
     return { rejected: true, canonicalPath: rawPath, hit: null };
   }
-  const collapsed = rawPath.replace(/\/{2,}/g, '/') || '/';
+  const collapsed = rawPath.includes('//') ? rawPath.replace(/\/{2,}/g, '/') || '/' : rawPath || '/';
   const directHit = matcher.match(method, collapsed);
   if (directHit !== null) {
     return { rejected: false, canonicalPath: collapsed, hit: directHit };
@@ -141,7 +141,7 @@ function publishPathFallback(
   if (hasUnsafeDotSeg(pathOnly)) {
     return false;
   }
-  let next = pathOnly.replace(/\/{2,}/g, '/') || '/';
+  let next = pathOnly.includes('//') ? pathOnly.replace(/\/{2,}/g, '/') || '/' : pathOnly || '/';
   const valueNext = next;
   if (!caseSensitive) {
     const lowered = next.toLowerCase();

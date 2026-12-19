@@ -432,6 +432,8 @@ export function explain(app: Application, method: string, rawPath: string): Rout
 
   const lowerPath = path.toLowerCase();
   if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path.toLowerCase(), lowerPath) !== null)) {
+    const routerOpts = (app as unknown as { router?: { readonly options?: { readonly caseSensitive?: boolean } } }).router?.options;
+    const isCaseSensitive = routerOpts?.caseSensitive === true;
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
@@ -440,7 +442,9 @@ export function explain(app: Application, method: string, rawPath: string): Rout
       state: 'declared',
       reason: 'CASE_MISMATCH',
       candidates,
-      fix: `Check path casing for "${path}"; route matching is case-sensitive.`,
+      fix: isCaseSensitive
+        ? `Check path casing for "${path}"; route matching is case-sensitive.`
+        : `Check path casing for "${path}"; a case-insensitive route exists with a different casing or normalization.`,
     };
   }
 

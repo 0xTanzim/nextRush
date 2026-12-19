@@ -1,5 +1,5 @@
-import type { Context } from '@nextrush/types';
-import type { NodeStreamLike } from '@nextrush/types';
+import type { Context, NodeStreamLike } from '@nextrush/types';
+import { isNodeReadable } from './text.js';
 
 type BinaryOrStream = Uint8Array | ArrayBuffer | ReadableStream | NodeStreamLike;
 
@@ -76,15 +76,6 @@ function isBinaryOrStream(value: unknown): value is BinaryOrStream {
     value instanceof ArrayBuffer ||
     value instanceof ReadableStream ||
     isNodeReadable(value)
-  );
-}
-
-function isNodeReadable(value: unknown): value is NodeStreamLike {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as NodeStreamLike).pipe === 'function' &&
-    typeof (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function'
   );
 }
 

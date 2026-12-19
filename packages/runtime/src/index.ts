@@ -74,6 +74,7 @@ export { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from './capabilit
 
 export { OutgoingResponse } from './outgoing-response';
 export type { OutgoingBody, OutgoingHeaderEntry } from './outgoing-response';
+export { sameHeaderName, specialHeaderMask } from './outgoing-headers';
 
 
 export { jsonErrorResponse, WebResponseBuilder } from './response-builder';

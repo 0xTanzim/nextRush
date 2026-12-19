@@ -18,13 +18,15 @@ import {
   resolveBodyLimit,
   resolveClientIp,
   resolveResponseArgs,
+  sameHeaderName,
   serializeJson,
+  specialHeaderMask,
   TARGET_SLOT,
   unansweredErrorBody,
   UNINITIALIZED_COOKIES,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
@@ -201,6 +203,7 @@ const NODE_RES_FLUSHING = 1 << 10;
 const NODE_RES_SETTLE_DONE = 1 << 11;
 const NODE_RES_ERROR_SETTLING = 1 << 12;
 const NODE_RES_HAS_TELEMETRY = 1 << 14;
+const NODE_RES_TIMED_OUT = 1 << 16;
 
 const JSON_CONTENT_TYPE = 'application/json';
 const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
@@ -213,29 +216,6 @@ function normalizeMethod(raw: string | undefined): HttpMethod {
   if (raw === 'GET') return 'GET';
   if (raw === 'POST') return 'POST';
   return (raw ? raw.toUpperCase() : 'GET') as HttpMethod;
-}
-
-function sameAsciiLower(left: string, right: string): boolean {
-  if (left === right) return true;
-  let i = left.length;
-  if (i !== right.length) return false;
-  while (i--) {
-    const a = left.charCodeAt(i);
-    const b = right.charCodeAt(i);
-    if (a !== b && ((a ^ b) !== 0x20 || (((a | 0x20) - 0x61) >>> 0) >= 26)) return false;
-  }
-  return true;
-}
-
-function isSpecialHeader(field: string): boolean {
-  const f0 = field.charCodeAt(0) | 0x20;
-  if (f0 === 0x63) {
-    return (
-      (field.length === 12 && sameAsciiLower(field, 'content-type')) ||
-      (field.length === 14 && sameAsciiLower(field, 'content-length'))
-    );
-  }
-  return f0 === 0x73 && field.length === 10 && sameAsciiLower(field, 'set-cookie');
 }
 
 function utf8ByteLength(str: string): number {
@@ -501,6 +481,16 @@ export class NodeContext implements AdapterContext {
   set [INGRESS_TIME_KEY](value: number | undefined) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
     this._ingressMs = value ?? -1;
+  }
+
+  /** @internal */
+  get [TIMED_OUT_KEY](): boolean | undefined {
+    return (this._resFlags & NODE_RES_TIMED_OUT) !== 0 ? true : undefined;
+  }
+
+  set [TIMED_OUT_KEY](value: boolean | undefined) {
+    if (value) this._resFlags |= NODE_RES_TIMED_OUT;
+    else this._resFlags &= ~NODE_RES_TIMED_OUT;
   }
 
   /** @internal */
@@ -1098,6 +1088,7 @@ export class NodeContext implements AdapterContext {
   }
 
   triggerTimeout(reason?: unknown): void {
+    this._resFlags |= NODE_RES_TIMED_OUT;
     void this.signal;
     const controller = this._abortCtrl;
     if (controller !== undefined && !controller.signal.aborted) {
@@ -1144,11 +1135,8 @@ export class NodeContext implements AdapterContext {
     const arr = (this._fastHeaders ??= []);
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
-      const fLen = field.length;
-      let low: string | undefined;
       for (let i = 0; i < arr.length; i += 2) {
-        const k = arr[i]!;
-        if (k.length === fLen && k.toLowerCase() === (low ??= field.toLowerCase())) {
+        if (sameHeaderName(arr[i]!, field)) {
           arr[i] = field;
           arr[i + 1] = str;
           return;
@@ -1171,7 +1159,7 @@ export class NodeContext implements AdapterContext {
           !Array.isArray(value) &&
           field.length === 10 &&
           (field.charCodeAt(0) | 32) === 0x73 &&
-          field.toLowerCase() === 'set-cookie'
+          sameHeaderName(field, 'set-cookie')
         ) {
           this._res.appendHeader(field, String(value));
         } else {
@@ -1180,7 +1168,7 @@ export class NodeContext implements AdapterContext {
       }
       return;
     }
-    if (typeof value !== 'string' || isSpecialHeader(field)) {
+    if (typeof value !== 'string' || specialHeaderMask(field) !== 0) {
       this._ensureRecord().set(field, value);
       return;
     }
