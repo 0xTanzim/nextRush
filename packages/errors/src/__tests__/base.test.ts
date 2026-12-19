@@ -123,6 +123,34 @@ describe('NextRushError', () => {
       expect(response.body.message).toBe('Not found');
       expect(response.body.code).toBe('NOT_FOUND');
     });
+
+    it('redacts internal fields in production while preserving public client errors', () => {
+      const error = new NextRushError('Bad request', {
+        status: 400,
+        code: 'BAD_REQUEST',
+        details: { internal: 'secret' },
+        cause: new Error('private cause'),
+      });
+
+      const response = error.toResponse({ isProduction: true });
+      expect(response.body.message).toBe('Bad request');
+      expect(response.body.code).toBe('BAD_REQUEST');
+      expect(response.body.details).toBeUndefined();
+      expect(response.body.cause).toBeUndefined();
+      expect(response.body.causeChain).toBeUndefined();
+    });
+
+    it('redacts exposed server errors in production', () => {
+      const error = new NextRushError('database password=secret', {
+        status: 500,
+        expose: true,
+        details: { password: 'secret' },
+      });
+
+      const response = error.toResponse({ isProduction: true });
+      expect(response.body.message).toBe('Internal Server Error');
+      expect(response.body.details).toBeUndefined();
+    });
   });
 });
 

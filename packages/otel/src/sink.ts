@@ -404,13 +404,13 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
     throw new OtelError('OTEL_CODEC_UNSUPPORTED', `Codec ${codec.id} does not support encodeProfiles`);
   }
 
-  async function drainQueues(timeoutMs: number): Promise<void> {
+  async function drainQueues(deadline: number): Promise<void> {
     if (spanQueue.length === 0 && logQueue.length === 0) return;
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
-    }, timeoutMs);
+    }, Math.max(0, deadline - Date.now()));
 
     try {
       while (spanQueue.length > 0 && !controller.signal.aborted) {
@@ -464,6 +464,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
       return;
     }
 
+    const deadline = Date.now() + timeoutMs;
     trailingTimeoutMs = timeoutMs;
     const hasPendingTrailing = (): boolean =>
       trailingFlushNeeded && (spanQueue.length > 0 || logQueue.length > 0);
@@ -471,8 +472,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
     const run = (async (): Promise<void> => {
       do {
         trailingFlushNeeded = false;
-        const effectiveTimeout = trailingTimeoutMs;
-        await drainQueues(effectiveTimeout);
+        await drainQueues(deadline);
       } while (hasPendingTrailing());
     })();
 

@@ -365,6 +365,8 @@ export class StreamController {
     this._streamObs = undefined;
     this._abortCallbacks = [];
     if (!this._closeState()) return;
+    this._closed = false;
+    this._attachBaseListener();
     if (this._rsController !== null) {
       try {
         this._rsController.close();

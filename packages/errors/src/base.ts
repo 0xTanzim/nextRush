@@ -215,10 +215,25 @@ export class NextRushError extends Error {
     });
   }
 
-  toResponse(): { status: number; body: Record<string, unknown> } {
+  toResponse(
+    options: { isProduction?: boolean } = {}
+  ): { status: number; body: Record<string, unknown> } {
+    const body = this.toJSON();
+    if (options.isProduction === true) {
+      delete body.details;
+      delete body.cause;
+      delete body.causeChain;
+      delete body.fix;
+      delete body.hint;
+      delete body.docs;
+      if (this.status >= 500) {
+        body.error = 'Internal Server Error';
+        body.message = 'Internal Server Error';
+      }
+    }
     return {
       status: this.status,
-      body: this.toJSON(),
+      body,
     };
   }
 }

@@ -128,6 +128,15 @@ describe('telemetry IR pass preserves stage effects', () => {
     expect(classifyStageEffects(h!.fn)).toBe(StageEffects.NONE);
   });
 
+  it('keeps trace labels in route metadata without changing handler stage names', () => {
+    const observer = sampledObserver();
+    const ir = compiledIR([handlerStage()]);
+    const route = { ...ir.routes[0]!, metadata: { trace: 'presentation label' } };
+    const pass = applyTelemetryIRPass({ ...ir, routes: [route] }, observer);
+    expect(pass.ir.routes[0]!.stages[0]!.name).toBe('handler');
+    expect(pass.ir.routes[0]!.metadata?.trace).toBe('presentation label');
+  });
+
   it('keeps stage effects while clearing HAS_TELEMETRY for trace:false routes', () => {
     const observer = sampledObserver();
     const pass = applyTelemetryIRPass(

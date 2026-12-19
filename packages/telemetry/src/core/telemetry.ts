@@ -127,8 +127,15 @@ function ensureClsStoreLoaded(): void {
         };
       }
     })
-    .catch(() => {
+    .catch((error: unknown) => {
       sampledClsStore = undefined;
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { readonly code?: unknown }).code
+          : undefined;
+      if (code !== 'MODULE_NOT_FOUND' && code !== 'ERR_MODULE_NOT_FOUND') {
+        globalThis.console.error('Failed to load @nextrush/cls for telemetry context propagation.', error);
+      }
     });
 }
 

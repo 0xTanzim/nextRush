@@ -173,6 +173,19 @@ describe('errorHandler', () => {
   });
 
   describe('logger option', () => {
+    it('does not log raw errors or stacks in production', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const handler = errorHandler({ isProduction: true });
+      const ctx = createMockContext();
+      const error = new Error('private database password=secret');
+
+      await handler(ctx, async () => { throw error; });
+
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]).toEqual(['[ERROR] GET /test: Internal Server Error']);
+      errorSpy.mockRestore();
+    });
+
     it('should call custom logger', async () => {
       const logger = vi.fn();
       const handler = errorHandler({ logger });

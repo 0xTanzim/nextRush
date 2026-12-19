@@ -12,6 +12,8 @@ import type {
   ObserveOptions,
 } from './observe-handle';
 
+const DEFAULT_LOG_STREAM_MAX_CLIENTS = 4;
+
 export interface ObserveEndpointAttachInput {
   readonly endpointsOpt: 'dev' | ObserveEndpointsOption;
   readonly environment: string;
@@ -157,25 +159,70 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
 
         app.get('/_nextrush/logs/stream', async (ctx) => {
           if (!(await checkAuth(ctx))) return;
+          if (logStreamListeners.size >= DEFAULT_LOG_STREAM_MAX_CLIENTS) {
+            ctx.status = 503;
+            ctx.set('Retry-After', '1');
+            ctx.json(
+              {
+                schema: 'nextrush.error.v1',
+                code: 'TELEMETRY_LOG_STREAM_LIMIT',
+                message: 'Too many log stream clients are connected.',
+                fix: 'Retry after the indicated delay or close an existing log stream.',
+                severity: 'error',
+                retryable: true,
+                maxClients: DEFAULT_LOG_STREAM_MAX_CLIENTS,
+              },
+              503,
+            );
+            return;
+          }
           const encoder = new TextEncoder();
           let listener: ((record: CorrelatedLogRecord) => void) | undefined;
+          const removeListener = (): void => {
+            if (listener === undefined) return;
+            logStreamListeners.delete(listener);
+            listener = undefined;
+          };
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
-              listener = (record: CorrelatedLogRecord): void => {
+              const enqueue = (chunk: Uint8Array): boolean => {
+                if ((controller.desiredSize ?? 1) <= 0) {
+                  removeListener();
+                  try {
+                    controller.close();
+                  } catch {
+                    return false;
+                  }
+                  return false;
+                }
                 try {
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(record)}\n\n`));
+                  controller.enqueue(chunk);
+                  return true;
                 } catch {
-                  if (listener) logStreamListeners.delete(listener);
+                  removeListener();
+                  return false;
                 }
               };
+              listener = (record: CorrelatedLogRecord): void => {
+                let chunk: Uint8Array;
+                try {
+                  chunk = encoder.encode(`data: ${JSON.stringify(record)}\n\n`);
+                } catch {
+                  removeListener();
+                  try {
+                    controller.error();
+                  } catch {
+                    return;
+                  }
+                  return;
+                }
+                enqueue(chunk);
+              };
               logStreamListeners.add(listener);
-              controller.enqueue(encoder.encode(': connected\n\n'));
+              enqueue(encoder.encode(': connected\n\n'));
             },
             cancel() {
-              if (listener) {
-                logStreamListeners.delete(listener);
-                listener = undefined;
-              }
+              removeListener();
             },
           });
           ctx.set('Content-Type', 'text/event-stream; charset=utf-8');

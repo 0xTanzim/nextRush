@@ -35,10 +35,11 @@ function wrapStageFn(
   stage: StageIR,
   observer: TelemetryObserver,
   mode: ChildStageSpansMode,
-  isHandler: boolean
+  isHandler: boolean,
+  handlerTraceLabel?: string
 ): StageIR {
   const effects = stageEffectsOf(stage);
-  const rewritten = wrapStageCore(stage, observer, mode, isHandler);
+  const rewritten = wrapStageCore(stage, observer, mode, isHandler, handlerTraceLabel);
   if (effects === undefined) return rewritten;
   if (rewritten === stage) return stage;
   carryStageEffects(rewritten.fn, effects);
@@ -49,7 +50,8 @@ function wrapStageCore(
   stage: StageIR,
   observer: TelemetryObserver,
   mode: ChildStageSpansMode,
-  isHandler: boolean
+  isHandler: boolean,
+  handlerTraceLabel?: string
 ): StageIR {
   if (mode === 'none') return stage;
   if (observer.onStageStart === undefined && observer.onStageEnd === undefined) return stage;
@@ -58,7 +60,7 @@ function wrapStageCore(
   }
 
   const inner = stage.fn;
-  const stageName = stage.name;
+  const stageName = isHandler && handlerTraceLabel !== undefined ? handlerTraceLabel : stage.name;
 
   if (isHandler) {
     const runHandler = inner as (ctx: Context, next?: () => Promise<void>) => unknown;
@@ -185,7 +187,8 @@ function wrapStages(
   mode: ChildStageSpansMode,
   serverTiming: boolean,
   routeTraced: boolean,
-  elisionStages: ReadonlySet<StageIR> | null
+  elisionStages: ReadonlySet<StageIR> | null,
+  handlerTraceLabel?: string
 ): StageIR[] {
   if (!routeTraced || mode === 'none') {
     let changed = false;
@@ -210,7 +213,7 @@ function wrapStages(
       continue;
     }
     const isHandler = stage.kind === StageKind.HANDLER;
-    out[i] = wrapStageFn(stage, observer, mode, isHandler);
+    out[i] = wrapStageFn(stage, observer, mode, isHandler, handlerTraceLabel);
   }
   return out;
 }
@@ -267,12 +270,9 @@ export function applyTelemetryIRPass(
       typeof r.metadata?.trace === 'string' && r.metadata.trace.length > 0
         ? r.metadata.trace
         : r.pattern;
-    const labeledStages = withCaps.stages.map((stage) =>
-      stage.kind === StageKind.HANDLER && stage.name !== traceLabel ? { ...stage, name: traceLabel } : stage
-    );
     routes[i] = {
       ...withCaps,
-      stages: wrapStages(labeledStages, observer, mode, serverTiming, true, globalStackStages),
+      stages: wrapStages(withCaps.stages, observer, mode, serverTiming, true, globalStackStages, traceLabel),
     };
   }
 

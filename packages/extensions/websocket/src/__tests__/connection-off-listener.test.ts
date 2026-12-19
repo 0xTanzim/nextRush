@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { Connection } from '../connection';
 import { RoomManager } from '../room-manager';
@@ -77,6 +77,17 @@ function edgeHarness(): EdgeHarness {
 }
 
 describe("Connection.off detaches node socket listeners", () => {
+  it('does not send when the socket buffer is at the configured high-water mark', () => {
+    const socket = new NodeStyleSocket() as NodeStyleSocket & { bufferedAmount: number; send: ReturnType<typeof vi.fn> };
+    socket.bufferedAmount = 5;
+    socket.send = vi.fn();
+    const conn = new Connection(socket as never, { url: '/ws', headers: {} } as never, new RoomManager(), undefined, undefined, 5);
+
+    conn.send('frame');
+
+    expect(socket.send).not.toHaveBeenCalled();
+  });
+
   it('stops delivering message frames after the handler is detached', () => {
     const { socket, conn } = nodeHarness();
     let calls = 0;

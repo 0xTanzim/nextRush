@@ -894,6 +894,36 @@ describe('telemetry endpoint mount matrix', () => {
     expect(Object.keys(streamLogs[0]!).sort()).toEqual(['body', 'severityNumber', 'severityText', 'timeMs']);
     expect([streamLogs[0]!.severityNumber, streamLogs[0]!.severityText, typeof streamLogs[0]!.timeMs]).toEqual([9, 'INFO', 'number']);
   });
+
+  it('caps log stream clients and releases slow consumers on backpressure', async () => {
+    const obs = observe({ service: 'logs-cap', sample: 1, endpoints: 'dev' });
+    const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
+    await app.ready();
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => app.fetch(new Request('http://localhost/_nextrush/logs/stream'))),
+    );
+    expect(responses.slice(0, 4).map((response) => response.status)).toEqual([200, 200, 200, 200]);
+    expect(responses[4]?.status).toBe(503);
+    expect(responses[4]?.headers.get('retry-after')).toBe('1');
+
+    const reader = responses[0]?.body?.getReader();
+    expect(reader).toBeDefined();
+    if (reader) {
+      await reader.read();
+      obs.emitLog('INFO', 'fills-buffer');
+      obs.emitLog('INFO', 'triggers-backpressure-drop');
+      const event = await reader.read();
+      expect(new TextDecoder().decode(event.value)).toContain('fills-buffer');
+      expect(await reader.read()).toEqual({ value: undefined, done: true });
+      await reader.cancel();
+    }
+
+    for (const response of responses.slice(1, 4)) await response.body?.cancel();
+    const replacement = await app.fetch(new Request('http://localhost/_nextrush/logs/stream'));
+    expect(replacement.status).toBe(200);
+    await replacement.body?.cancel();
+    await app.close();
+  });
 });
 
 describe('endpoint auth and metrics handler contract', () => {

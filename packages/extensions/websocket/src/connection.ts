@@ -7,6 +7,8 @@ import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from '
 const randomUUID = (): string => crypto.randomUUID();
 const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
+const TEXT_ENCODER = new TextEncoder();
+const DEFAULT_MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
 
 interface ObserveTraceHandle {
   trace?: <R>(
@@ -57,6 +59,7 @@ function toBinaryPayload(raw: unknown): Buffer {
 
 export interface WsInstance {
   readyState: number;
+  bufferedAmount?: number;
   send(data: string | Buffer): void;
   close(code?: number, reason?: string): void;
   ping?(data?: Buffer): void;
@@ -94,6 +97,7 @@ export class Connection implements WSConnection {
   private readonly isEdgeSocket: boolean;
   private readonly listenerMap = new Map<string, Map<RawListener, RawListener[]>>();
   private readonly socketSupportsOff: boolean;
+  private readonly maxBufferedAmount: number;
 
   constructor(
     ws: WsInstance | EdgeWebSocketLike,
@@ -101,6 +105,7 @@ export class Connection implements WSConnection {
     roomManager: RoomManager,
     onError?: (connection: WSConnection, error: Error) => void,
     traceContext?: ConnectionTraceContext,
+    maxBufferedAmount = DEFAULT_MAX_BUFFERED_AMOUNT,
   ) {
     this.id = randomUUID();
     this.url = request.url ?? '/';
@@ -109,6 +114,7 @@ export class Connection implements WSConnection {
     this.roomManager = roomManager;
     this.onErrorCallback = onError;
     this.traceContext = traceContext;
+    this.maxBufferedAmount = maxBufferedAmount;
     this.isEdgeSocket = typeof this.ws.on !== 'function' && typeof this.ws.addEventListener === 'function';
     this.socketSupportsOff = !this.isEdgeSocket && typeof this.ws.off === 'function';
 
@@ -180,6 +186,12 @@ export class Connection implements WSConnection {
 
   send(data: string | Buffer): void {
     if (this.isOpen) {
+      const bufferedAmount = this.ws.bufferedAmount;
+      const dataBytes = typeof data === 'string' ? TEXT_ENCODER.encode(data).byteLength : data.byteLength;
+      if (
+        typeof bufferedAmount === 'number' &&
+        bufferedAmount + dataBytes > this.maxBufferedAmount
+      ) return;
       this.ws.send(data);
     }
   }
