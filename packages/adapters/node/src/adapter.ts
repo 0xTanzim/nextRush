@@ -295,27 +295,11 @@ function createNodeHandler(
   let syncDispatchSafe = handler !== undefined && app.compile().syncDispatchSafe;
   let hasTelemetry = app.telemetryObserver !== undefined;
 
-  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
-    boot.ensure().then(
-      (booted) => {
-        handler = booted;
-        syncDispatchSafe = app.compile().syncDispatchSafe;
-        hasTelemetry = app.telemetryObserver !== undefined;
-        listener(req, res);
-      },
-      (error: unknown) => {
-        logger.error('Request error:', error);
-        endJson(res, 500, 'Internal Server Error');
-      }
-    );
-  };
-
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
-    if (handler === undefined) {
-      bootAndDispatch(req, res);
-      return;
-    }
-
+  const dispatchReady = (
+    activeHandler: NonNullable<typeof handler>,
+    req: IncomingMessage,
+    res: ServerResponse
+  ): void => {
     const t0 = hasTelemetry ? monotonicNowMs() : 0;
     const ctx = createNodeContext(req, res, contextOptions);
     if (hasTelemetry) {
@@ -323,7 +307,7 @@ function createNodeHandler(
     }
     let handlerPromise: Promise<void>;
     try {
-      handlerPromise = handler(ctx);
+      handlerPromise = activeHandler(ctx);
     } catch (err: unknown) {
       settleAsync(
         ctx,
@@ -344,6 +328,29 @@ function createNodeHandler(
       return;
     }
     settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
+  };
+
+  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
+    boot.ensure().then(
+      (booted) => {
+        handler = booted;
+        syncDispatchSafe = app.compile().syncDispatchSafe;
+        hasTelemetry = app.telemetryObserver !== undefined;
+        dispatchReady(booted, req, res);
+      },
+      (error: unknown) => {
+        logger.error('Request error:', error);
+        endJson(res, 500, 'Internal Server Error');
+      }
+    );
+  };
+
+  const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    if (handler === undefined) {
+      bootAndDispatch(req, res);
+      return;
+    }
+    dispatchReady(handler, req, res);
   };
 
   return listener;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EdgeContext } from '../context';
+import { EdgeContext, _resetEdgeWarningsForTesting } from '../context';
 
 function mockRequest(headers: Record<string, string> = {}): Request {
   return new Request('http://localhost/', { headers });
@@ -9,6 +9,7 @@ describe('EdgeContext ctx.ip dev-mode warning (P2-3)', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    _resetEdgeWarningsForTesting();
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
@@ -26,6 +27,15 @@ describe('EdgeContext ctx.ip dev-mode warning (P2-3)', () => {
     expect(warnSpy.mock.calls[0]?.[0]).toContain('proxy');
 
     expect(ctx.ip).toBe('');
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns only once per process across multiple development EdgeContext instances', () => {
+    const first = new EdgeContext(mockRequest(), undefined, false, undefined, false);
+    const second = new EdgeContext(mockRequest(), undefined, false, undefined, false);
+
+    expect(first.ip).toBe('');
+    expect(second.ip).toBe('');
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 

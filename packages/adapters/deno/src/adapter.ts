@@ -6,6 +6,7 @@ import {
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  extractLoadShedPath,
   jsonErrorResponse,
   normalizeStartupError,
   ServerStartError,
@@ -146,9 +147,7 @@ export async function serve(
     : undefined;
   const handler = shedder
     ? (req: Request, info?: DenoServeHandlerInfo) => {
-        const u = req.url;
-        const slash = u.indexOf('/', u.indexOf('://') + 3);
-        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
+        if (shedder.sheds(extractLoadShedPath(req.url))) {
           return createServiceUnavailableResponse();
         }
         return baseHandler(req, info);

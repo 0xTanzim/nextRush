@@ -136,4 +136,42 @@ describe('writeGcfResult', () => {
     });
     expect(res.calls).toContain('setHeader:Set-Cookie=a=1; Path=/|b=2; Path=/');
   });
+
+  it('merges set-cookie from result.headers with result.cookies without overwriting or colliding', () => {
+    const res = mockRes();
+    writeGcfResult(res, {
+      statusCode: 200,
+      headers: {
+        'content-type': 'text/plain',
+        'set-cookie': 'from-header=1; Path=/',
+      },
+      cookies: ['from-cookies=2; Path=/', 'from-header=1; Path=/'],
+      body: 'ok',
+      isBase64Encoded: false,
+    });
+    expect(res.calls).toEqual([
+      'status:200',
+      'setHeader:content-type=text/plain',
+      'setHeader:Set-Cookie=from-header=1; Path=/|from-cookies=2; Path=/',
+      'send:text:ok',
+    ]);
+  });
+
+  it('handles mixed-case Set-Cookie header in result.headers without duplicate setHeader calls', () => {
+    const res = mockRes();
+    writeGcfResult(res, {
+      statusCode: 200,
+      headers: {
+        'Set-Cookie': 'legacy=1; Path=/',
+      },
+      cookies: ['modern=2; Path=/'],
+      body: 'ok',
+      isBase64Encoded: false,
+    });
+    expect(res.calls).toEqual([
+      'status:200',
+      'setHeader:Set-Cookie=legacy=1; Path=/|modern=2; Path=/',
+      'send:text:ok',
+    ]);
+  });
 });

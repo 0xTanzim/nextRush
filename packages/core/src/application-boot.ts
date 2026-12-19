@@ -200,8 +200,13 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
       }
       throw err;
     }
-    target._segments[i] = { ...seg, applied: true };
-    const delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+    let delta: ReturnType<typeof diffRouterRoutes>;
+    try {
+      delta = diffRouterRoutes(router, beforeRouteByKey, 'app.ready()');
+    } catch (err) {
+      target._segments[i] = { ...seg, applied: true };
+      throw err;
+    }
     target._segments[i] = {
       ...seg,
       applied: true,
@@ -211,7 +216,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   }
 }
 
-export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
+function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   if (target._bootResiduePoisoned === true) throw bootResidueError();
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[
     CLASS_REBIND_KEY

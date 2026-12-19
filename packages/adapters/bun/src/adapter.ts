@@ -8,6 +8,7 @@ import {
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  extractLoadShedPath,
   jsonErrorResponse,
   normalizeStartupError,
   resolveBodyLimit,
@@ -224,26 +225,37 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(
+  let currentTimeout = timeout;
+  let currentLoadShedding = options.loadShedding;
+  let currentBaseHandler = createHandler(
     app,
     {
-      timeout,
+      timeout: currentTimeout,
       logger,
       maxBodySize,
     },
     limitView
   );
-  let shedder: ReturnType<typeof createLoadShedder>;
-  const fetchHandler: BunFetchHandler = options.loadShedding
-    ? (req, srv) => {
-        const u = req.url;
-        const slash = u.indexOf('/', u.indexOf('://') + 3);
-        if (shedder?.sheds(slash === -1 ? '/' : u.slice(slash))) {
-          return createServiceUnavailableResponse();
+  let shedder: ReturnType<typeof createLoadShedder> | undefined;
+  const totalMemBytes = (await import('node:os')).totalmem();
+  const buildFetchHandler = (
+    activeBase: BunFetchHandler,
+    activeShedder: ReturnType<typeof createLoadShedder> | undefined
+  ): BunFetchHandler =>
+    activeShedder !== undefined
+      ? (req, srv) => {
+          if (activeShedder.sheds(extractLoadShedPath(req.url))) {
+            return createServiceUnavailableResponse();
+          }
+          return activeBase(req, srv);
         }
-        return baseHandler(req, srv);
-      }
-    : baseHandler;
+      : activeBase;
+
+  if (currentLoadShedding) {
+    shedder = createLoadShedder(currentLoadShedding, totalMemBytes);
+  }
+  const fetchHandler: BunFetchHandler = buildFetchHandler(currentBaseHandler, shedder);
+  let currentFetch: BunFetchHandler = fetchHandler;
 
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
     port,
@@ -292,10 +304,6 @@ export async function serve(
     return jsonErrorResponse(500, 'Internal Server Error');
   };
 
-  if (options.loadShedding) {
-    shedder = createLoadShedder(options.loadShedding, (await import('node:os')).totalmem());
-  }
-
   let server: ReturnType<typeof Bun.serve>;
   try {
     server = Bun.serve(bunOptions);
@@ -319,11 +327,9 @@ export async function serve(
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
     close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, shedder?.stop)
+      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, () => shedder?.stop())
     ),
     reload: (newOptions?: Partial<ServeOptions>) => {
-      const nextFetch = (req: Request, srv: unknown) =>
-        (bunOptions.fetch as (r: Request, s: unknown) => Response | Promise<Response>)(req, srv);
       const reloadBodySize =
         newOptions?.maxRequestBodySize === undefined
           ? undefined
@@ -333,6 +339,35 @@ export async function serve(
               'maxRequestBodySize',
               requestBodySizeCeiling
             );
+      const nextTimeout = newOptions?.timeout ?? currentTimeout;
+      const nextLoadShedding =
+        newOptions !== undefined && 'loadShedding' in newOptions
+          ? newOptions.loadShedding
+          : currentLoadShedding;
+      const rebuiltBase =
+        newOptions?.timeout !== undefined
+          ? createHandler(
+              app,
+              {
+                timeout: nextTimeout,
+                logger,
+                maxBodySize: reloadBodySize ?? limitView.value,
+              },
+              limitView
+            )
+          : currentBaseHandler;
+      let nextShedder = shedder;
+      const loadSheddingChanged =
+        newOptions !== undefined && 'loadShedding' in newOptions;
+      if (loadSheddingChanged) {
+        nextShedder = nextLoadShedding
+          ? createLoadShedder(nextLoadShedding, totalMemBytes)
+          : undefined;
+      }
+      const nextFetch: BunFetchHandler =
+        newOptions?.timeout !== undefined || loadSheddingChanged
+          ? buildFetchHandler(rebuiltBase, nextShedder)
+          : currentFetch;
       const reloadOptions: Record<string, unknown> = {
         ...bunOptions,
         fetch: nextFetch,
@@ -344,10 +379,45 @@ export async function serve(
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };
-      if (newOptions?.loadShedding !== undefined || newOptions?.timeout !== undefined) {
-        delete reloadOptions.routes;
+      if (newOptions?.timeout !== undefined || loadSheddingChanged) {
+        if (typeof app.compile === 'function') {
+          const rebuiltNative = buildBunNativeRoutes(
+            app,
+            app.compile(),
+            {
+              ...options,
+              timeout: nextTimeout,
+              loadShedding: nextLoadShedding,
+              maxRequestBodySize: reloadBodySize ?? limitView.value,
+            },
+            logger,
+            nextFetch,
+            limitView
+          );
+          if (rebuiltNative !== undefined) {
+            reloadOptions.routes = rebuiltNative;
+          } else {
+            delete reloadOptions.routes;
+          }
+        } else {
+          delete reloadOptions.routes;
+        }
       }
       server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      if (loadSheddingChanged) {
+        shedder?.stop();
+        shedder = nextShedder;
+        currentLoadShedding = nextLoadShedding;
+      }
+      currentTimeout = nextTimeout;
+      currentBaseHandler = rebuiltBase;
+      currentFetch = nextFetch;
+      bunOptions.fetch = nextFetch;
+      if (reloadOptions.routes !== undefined) {
+        (bunOptions as unknown as Record<string, unknown>).routes = reloadOptions.routes;
+      } else {
+        delete (bunOptions as unknown as Record<string, unknown>).routes;
+      }
       if (reloadBodySize !== undefined) {
         bunOptions.maxRequestBodySize = reloadBodySize;
         limitView.value = reloadBodySize;

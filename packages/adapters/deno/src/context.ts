@@ -10,8 +10,14 @@ type DenoIpState = [proxy: ProxyTrust, connInfo: DenoConnInfo];
 
 const IS_DENO = typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined';
 
+let lastEagerJsonBody: string | null = null;
+
 function denoResponseJson(payload: unknown, init: ResponseInit): Response {
-  return new Response(serializeJson(payload), init);
+  lastEagerJsonBody = null;
+  const body = serializeJson(payload);
+  const res = new Response(body, init);
+  lastEagerJsonBody = body;
+  return res;
 }
 
 let cachedDenoStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
@@ -21,7 +27,7 @@ const DENO_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
   ));
 
 export class DenoContext extends WebContextBase {
-  declare private _denoRawJson: unknown;
+  declare private _denoJsonBody: string | null;
   private _fastHdrMask = 0;
 
   constructor(
@@ -40,7 +46,7 @@ export class DenoContext extends WebContextBase {
           : () => getClientIp(request, '', proxy);
 
     super(request, ip, IS_DENO ? 'deno' : getRuntime(), DENO_STREAMS, undefined, maxBodySize);
-    this._denoRawJson = undefined;
+    this._denoJsonBody = null;
   }
 
   override get ip(): string {
@@ -61,14 +67,15 @@ export class DenoContext extends WebContextBase {
 
   /** @internal */
   protected override _getEagerJsonBody(): string | null {
-    return serializeJson(this._denoRawJson);
+    return this._denoJsonBody;
   }
 
   override json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
     this._applyStatusOrOptions(statusOrOptions, 'json');
     if (IS_DENO && this._tryCommitEagerJson(data, denoResponseJson)) {
-      this._denoRawJson = data;
+      this._denoJsonBody = lastEagerJsonBody;
+      lastEagerJsonBody = null;
       return;
     }
     this._commitJsonFast(data);

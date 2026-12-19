@@ -129,9 +129,9 @@ export function createAzureHandler(
   options: ServerlessHandlerOptions = {}
 ): (req: AzureHttpRequestLike, ctx?: unknown) => Promise<AzureHttpResponseLike> {
   const eventHandler = createAzureEventHandler(app, options);
-  return async (req: AzureHttpRequestLike): Promise<AzureHttpResponseLike> => {
+  return async (req: AzureHttpRequestLike, ctx?: unknown): Promise<AzureHttpResponseLike> => {
     const event = await toAzureEvent(req);
-    const result = await eventHandler(event);
+    const result = await eventHandler(event, ctx);
     return toAzureResponse(result);
   };
 }

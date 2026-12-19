@@ -58,7 +58,7 @@ export class TelemetryWorkerSupervisor {
 
   private readonly registrations = new Map<number, RegisterRingMessage>();
   private readonly pendingAcks = new Map<number, PendingAck>();
-  private readonly restartTimestamps: number[] = [];
+  private restartTimestamps: number[] = [];
 
   private worker: WorkerLike | undefined;
   private degradedToInline = false;
@@ -218,8 +218,15 @@ export class TelemetryWorkerSupervisor {
 
     const now = performance.now();
     const cutoff = now - this.restartWindowMs;
-    while (this.restartTimestamps.length > 0 && (this.restartTimestamps[0] ?? 0) < cutoff) {
-      this.restartTimestamps.shift();
+    let keepFrom = 0;
+    while (
+      keepFrom < this.restartTimestamps.length &&
+      (this.restartTimestamps[keepFrom] ?? 0) < cutoff
+    ) {
+      keepFrom++;
+    }
+    if (keepFrom > 0) {
+      this.restartTimestamps = this.restartTimestamps.slice(keepFrom);
     }
 
     if (this.restartTimestamps.length >= this.maxRestarts) {

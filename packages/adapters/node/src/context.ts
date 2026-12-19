@@ -1063,28 +1063,52 @@ export class NodeContext implements AdapterContext {
     return this._res;
   }
 
+  private static readonly _timeoutReasons = new WeakMap<NodeContext, unknown>();
+  private static readonly _abortCleanups = new WeakMap<NodeContext, () => void>();
+
   get signal(): AbortSignal {
     let controller = this._abortCtrl;
     if (controller === undefined) {
       const ctrl = new AbortController();
       this._abortCtrl = ctrl;
       controller = ctrl;
+      if ((this._resFlags & NODE_RES_TIMED_OUT) !== 0) {
+        const reason = NodeContext._timeoutReasons.get(this);
+        ctrl.abort(reason ?? new Error('Request timeout'));
+        return ctrl.signal;
+      }
       const req = this._req;
-      this._res.on('close', () => {
-        if (!this._res.writableFinished) ctrl.abort();
-      });
-      req.on('close', () => {
-        if (!req.complete) ctrl.abort();
-      });
+      const res = this._res;
+      const cleanup = (): void => {
+        if (typeof res.off === 'function') res.off('close', onResClose);
+        else if (typeof res.removeListener === 'function') res.removeListener('close', onResClose);
+        if (typeof req.off === 'function') req.off('close', onReqClose);
+        else if (typeof req.removeListener === 'function') req.removeListener('close', onReqClose);
+        NodeContext._abortCleanups.delete(this);
+      };
+      const onResClose = (): void => {
+        cleanup();
+        if (!res.writableFinished && !ctrl.signal.aborted) ctrl.abort();
+      };
+      const onReqClose = (): void => {
+        cleanup();
+        if (!req.complete && !ctrl.signal.aborted) ctrl.abort();
+      };
+      NodeContext._abortCleanups.set(this, cleanup);
+      res.on('close', onResClose);
+      req.on('close', onReqClose);
     }
     return controller.signal;
   }
 
   triggerTimeout(reason?: unknown): void {
     this._resFlags |= NODE_RES_TIMED_OUT;
-    const signal = this.signal;
+    if (reason !== undefined) {
+      NodeContext._timeoutReasons.set(this, reason);
+    }
+    NodeContext._abortCleanups.get(this)?.();
     const controller = this._abortCtrl;
-    if (controller !== undefined && !signal.aborted) {
+    if (controller !== undefined && !controller.signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
   }

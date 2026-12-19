@@ -139,6 +139,7 @@ export { memoizeAppSource, resolveAppSourceSync } from './memoize-app';
 export {
   createLoadShedder,
   createServiceUnavailableResponse,
+  extractLoadShedPath,
   SERVICE_UNAVAILABLE_JSON,
   type LoadShedder,
   type LoadSheddingOptions,

@@ -142,6 +142,7 @@ describe('Public API surface (runtime exports)', () => {
       'TARGET_SLOT',
       'createLoadShedder',
       'createServiceUnavailableResponse',
+      'extractLoadShedPath',
       'decodeTextBytes',
       'drainTrackedPromises',
       'parseTargetInto',

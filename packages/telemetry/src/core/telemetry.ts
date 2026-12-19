@@ -546,16 +546,31 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if (!token) return;
     token.spanCount += 1;
     token.childDurationMs += durationMs;
-    if (
-      kind === 'CLIENT' ||
+    const isDbSpan =
+      spanName.startsWith('db.') ||
+      spanName.includes('Repository.') ||
+      spanName.includes('Repo.');
+    const isHttpSpanName =
       spanName.startsWith('GET ') ||
       spanName.startsWith('POST ') ||
       spanName.startsWith('PUT ') ||
-      spanName.startsWith('DELETE ')
-    ) {
+      spanName.startsWith('PATCH ') ||
+      spanName.startsWith('DELETE ') ||
+      spanName.startsWith('HEAD ') ||
+      spanName.startsWith('OPTIONS ') ||
+      spanName.startsWith('http.');
+    const isNonHttpClient =
+      isDbSpan ||
+      spanName.startsWith('redis.') ||
+      spanName.startsWith('cache.') ||
+      spanName.startsWith('grpc.') ||
+      spanName.startsWith('rpc.') ||
+      spanName.startsWith('amqp.') ||
+      spanName.startsWith('kafka.');
+    if (isHttpSpanName || (kind === 'CLIENT' && !isNonHttpClient)) {
       token.httpSpanCount += 1;
     }
-    if (spanName.startsWith('db.') || spanName.includes('Repository.') || spanName.includes('Repo.')) {
+    if (isDbSpan) {
       token.dbSpanCount += 1;
     }
     if (durationMs > token.slowestSpanMs) {

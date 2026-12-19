@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '@nextrush/core';
 import type { AzureHttpRequestLike } from '../platform-shapes';
-import { toAzureEvent, toAzureResponse } from '../azure';
+import { createAzureHandler, toAzureEvent, toAzureResponse } from '../azure';
 
 function mockAzureReq(overrides: Partial<AzureHttpRequestLike> = {}): AzureHttpRequestLike {
   return {
@@ -99,5 +100,26 @@ describe('toAzureResponse', () => {
       { name: 'a', value: '1', path: '/' },
       { name: 'b', value: '2', path: '/' },
     ]);
+  });
+});
+
+describe('createAzureHandler InvocationContext forwarding', () => {
+  it('forwards the Azure InvocationContext argument to the serverless adapter', async () => {
+    const app = createApp();
+    app.use((ctx) => {
+      ctx.waitUntil(Promise.resolve());
+      ctx.json({ ok: true });
+    });
+    const handler = createAzureHandler(app);
+    const getRemainingTimeInMillis = vi.fn(() => 2000);
+    const invocationContext = {
+      invocationId: 'inv-1',
+      getRemainingTimeInMillis,
+    };
+
+    const res = await handler(mockAzureReq(), invocationContext);
+
+    expect(res.status).toBe(200);
+    expect(getRemainingTimeInMillis).toHaveBeenCalledTimes(1);
   });
 });

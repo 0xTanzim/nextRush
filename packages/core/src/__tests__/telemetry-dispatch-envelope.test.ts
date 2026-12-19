@@ -1,8 +1,11 @@
 import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, RouteCaps, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
-import { createTelemetryEnvelope } from '../compiler/telemetry-envelope';
+import {
+  createTelemetryEnvelope,
+  resetPartialObserverWarning,
+} from '../compiler/telemetry-envelope';
 import { inspectCompiledIR } from '../../../ax/src/compiled-ir';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -911,5 +914,214 @@ describe('telemetry envelope carrier lifecycle', () => {
     expect(res.status).toBe(500);
     expect(ends).toEqual([500]);
     await app.close();
+  });
+
+  it('restores close-target 499 disconnect tracking after releaseOwnership without double-attaching', async () => {
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const listeners = new Set<() => void>();
+    const closeTarget = {
+      writableFinished: false,
+      once(_event: 'close', fn: () => void) {
+        listeners.add(fn);
+      },
+      off(_event: 'close', fn: () => void) {
+        listeners.delete(fn);
+      },
+      removeListener(_event: 'close', fn: () => void) {
+        listeners.delete(fn);
+      },
+    };
+    let resolveHandler: (() => void) | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/release-close',
+        staticKey: '/release-close',
+        handler: async (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership(): void; releaseOwnership(): void }
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          carrier.claimOwnership();
+          expect(listeners.size).toBe(0);
+          carrier.releaseOwnership();
+          expect(listeners.size).toBe(1);
+          carrier.releaseOwnership();
+          expect(listeners.size).toBe(1);
+          await new Promise<void>((resolve) => {
+            resolveHandler = resolve;
+          });
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted: aborted === true });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/release-close', url: '/release-close' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = closeTarget;
+    const pending = app.compile().dispatch?.(ctx);
+    await Promise.resolve();
+    for (const fn of [...listeners]) fn();
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    expect(listeners.size).toBe(0);
+    resolveHandler?.();
+    await pending;
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    await app.close();
+  });
+
+  it('restores AbortSignal 499 tracking after releaseOwnership and skips unsampled requests', async () => {
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const controller = new AbortController();
+    let resolveHandler: (() => void) | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/release-abort',
+        staticKey: '/release-abort',
+        handler: async (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership(): void; releaseOwnership(): void }
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          carrier.claimOwnership();
+          carrier.releaseOwnership();
+          await new Promise<void>((resolve) => {
+            resolveHandler = resolve;
+          });
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted: aborted === true });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/release-abort', url: '/release-abort' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = controller.signal;
+    const pending = app.compile().dispatch?.(ctx);
+    await Promise.resolve();
+    controller.abort();
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    resolveHandler?.();
+    await pending;
+    await app.close();
+
+    const unsampledEnds: number[] = [];
+    let addSpyCount = 0;
+    const unsampledSignal = {
+      aborted: false,
+      addEventListener() {
+        addSpyCount += 1;
+      },
+      removeEventListener() {},
+    };
+    const unsampledApp = createApp({
+      router: createCompiledRouterDouble([
+        {
+          id: 3,
+          method: 'GET',
+          pattern: '/unsampled-release',
+          staticKey: '/unsampled-release',
+          handler: (c) => {
+            const carrier = (
+              c as unknown as Record<
+                symbol,
+                { claimOwnership(): void; releaseOwnership(): void }
+              >
+            )[TELEMETRY_CARRIER_KEY];
+            carrier.claimOwnership();
+            carrier.releaseOwnership();
+            c.status = 204;
+          },
+        },
+      ]),
+    });
+    unsampledApp.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) } }),
+      irPass: (ir) => ({
+        ir,
+        routeCount: 1,
+        tracedRouteCount: 1,
+        envelopeHooks: { isSampled: () => false },
+      }),
+      onRequestEnd(_token, status) {
+        unsampledEnds.push(status);
+      },
+    });
+    await unsampledApp.ready();
+    const uCtx = createMockContext({ method: 'GET', path: '/unsampled-release', url: '/unsampled-release' });
+    (uCtx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = unsampledSignal;
+    await unsampledApp.compile().dispatch?.(uCtx);
+    expect(addSpyCount).toBe(0);
+    expect(unsampledEnds).toEqual([204]);
+    await unsampledApp.close();
+  });
+});
+
+describe('partial telemetry observer non-production warnings', () => {
+  beforeEach(() => {
+    resetPartialObserverWarning();
+  });
+
+  it('warns once in non-production when onRequestStart is missing and names the missing hook', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const partial = { onRequestEnd() {} } as unknown as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0] ?? '')).toContain('onRequestStart');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once in non-production when onRequestEnd is missing and names the missing hook', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const partial = { onRequestStart: () => undefined } as unknown as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0] ?? '')).toContain('onRequestEnd');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once in non-production when both hooks are missing and stays silent in production', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const empty = {} as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: true })(inner)).toBe(inner);
+      expect(warn).not.toHaveBeenCalled();
+
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const msg = String(warn.mock.calls[0]?.[0] ?? '');
+      expect(msg).toContain('onRequestStart');
+      expect(msg).toContain('onRequestEnd');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

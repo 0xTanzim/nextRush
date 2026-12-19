@@ -4,6 +4,11 @@ import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
+const warnedMissingHooks = new Set<string>();
+
+export function resetPartialObserverWarning(): void {
+  warnedMissingHooks.clear();
+}
 
 interface CloseTarget {
   readonly writableFinished?: boolean;
@@ -21,6 +26,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
   abortedInFlight = false;
   dispatchSettled = false;
   private disconnectAttached = false;
+  disconnectEnabled = false;
   private onClose: (() => void) | undefined;
   private closeTarget: CloseTarget | undefined;
   private abortSignal: AbortSignal | undefined;
@@ -39,8 +45,11 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
   }
 
   releaseOwnership(): void {
-    if (this.finalized) return;
+    if (this.finalized || !this.owned) return;
     this.owned = false;
+    if (this.disconnectEnabled && this.ctx !== undefined) {
+      this.attachDisconnect(this.ctx);
+    }
   }
 
   bindContext(ctx: Context): void {
@@ -48,9 +57,11 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
   }
 
   attachDisconnect(ctx: Context): void {
-    if (this.disconnectAttached || this.owned || this.finalized) return;
-    this.disconnectAttached = true;
     this.ctx = ctx;
+    if (this.finalized) return;
+    this.disconnectEnabled = true;
+    if (this.disconnectAttached || this.owned) return;
+    this.disconnectAttached = true;
     const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
     const closeTarget = rec[RAW_CLOSE_TARGET_KEY] as CloseTarget | undefined;
     if (closeTarget !== undefined && typeof closeTarget.once === 'function') {
@@ -159,6 +170,7 @@ function acquireCarrier(
     pooled.finalized = false;
     pooled.abortedInFlight = false;
     pooled.dispatchSettled = false;
+    pooled.disconnectEnabled = false;
     return pooled;
   }
   return new TelemetryCarrierImpl(observer, token, startMs);
@@ -177,13 +189,28 @@ export interface TelemetryEnvelopeOptions {
   readonly observer: TelemetryObserver;
   readonly hooks?: TelemetryEnvelopeHooks;
   readonly runnerManagedErrors?: boolean;
+  readonly isProduction?: boolean;
 }
 
 export function createTelemetryEnvelope(
   options: TelemetryEnvelopeOptions
 ): (inner: (ctx: Context) => Promise<void>) => (ctx: Context) => Promise<void> {
-  const { observer, hooks, runnerManagedErrors } = options;
-  if (typeof observer.onRequestStart !== 'function' || typeof observer.onRequestEnd !== 'function') {
+  const { observer, hooks, runnerManagedErrors, isProduction } = options;
+  const missingStart = typeof observer.onRequestStart !== 'function';
+  const missingEnd = typeof observer.onRequestEnd !== 'function';
+  if (missingStart || missingEnd) {
+    const missing =
+      missingStart && missingEnd
+        ? 'onRequestStart and onRequestEnd'
+        : missingStart
+          ? 'onRequestStart'
+          : 'onRequestEnd';
+    if (isProduction !== true && !warnedMissingHooks.has(missing)) {
+      warnedMissingHooks.add(missing);
+      console.warn(
+        `[@nextrush/core] telemetry observer missing ${missing}; telemetry envelope disabled.`
+      );
+    }
     return (inner) => inner;
   }
 

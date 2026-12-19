@@ -1,13 +1,4 @@
-/**
- * The structural slice of `Application` the gate needs.
- *
- * @remarks
- * Deliberately structural rather than `import type { Application }` from
- * `@nextrush/core`: this package depends on `@nextrush/errors` and
- * `@nextrush/types` only, and a core import would invert that direction. The type
- * parameter carries the handler type through, so callers get their own concrete
- * handler back with no cast.
- */
+/** Structural slice of `Application`; avoids importing `@nextrush/core` and inverting package direction. */
 export interface BootableApp<THandler> {
   readonly isReady: boolean;
 
@@ -26,31 +17,57 @@ export interface BootableApp<THandler> {
   finalizeTelemetry?(ctx: unknown, statusCode: number, error?: unknown): void;
 }
 
-/** Options for {@link createBootGate}. */
 export interface BootGateOptions {
   label: string;
   markRunning?: boolean;
   runnerManagedErrors?: boolean;
 }
 
-/** The boot barrier returned by {@link createBootGate}. */
 export interface BootGate<THandler> {
   readonly handler: THandler | undefined;
   ensure(): Promise<THandler>;
 }
 
-const bootedApps = new WeakSet();
-let hasBootedAnyApp = false;
-let warnedBootReuse = false;
+interface BootLabelState {
+  readonly booted: WeakSet<object>;
+  hasBooted: boolean;
+  warned: boolean;
+}
+
+const MAX_BOOT_LABELS = 64;
+const bootStateByLabel = new Map<string, BootLabelState>();
+
+function getBootLabelState(label: string): BootLabelState {
+  let state = bootStateByLabel.get(label);
+  if (state !== undefined) return state;
+  if (bootStateByLabel.size >= MAX_BOOT_LABELS) {
+    const oldest = bootStateByLabel.keys().next().value;
+    if (oldest !== undefined) bootStateByLabel.delete(oldest);
+  }
+  state = { booted: new WeakSet<object>(), hasBooted: false, warned: false };
+  bootStateByLabel.set(label, state);
+  return state;
+}
 
 function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
-  if (app.isProduction || warnedBootReuse || !hasBootedAnyApp || bootedApps.has(app)) {
+  if (app.isProduction) return;
+  const state = getBootLabelState(label);
+  if (!state.warned && state.hasBooted && !state.booted.has(app)) {
+    state.warned = true;
+    console.warn(
+      `[nextrush/${label}] Multiple Application boots detected; instantiate createApp() once at module scope.`
+    );
+  }
+  state.booted.add(app);
+  state.hasBooted = true;
+}
+
+export function resetBootGateDiagnostics(label?: string): void {
+  if (label !== undefined) {
+    bootStateByLabel.delete(label);
     return;
   }
-  warnedBootReuse = true;
-  console.warn(
-    `[nextrush/${label}] Multiple Application boots detected; instantiate createApp() once at module scope.`
-  );
+  bootStateByLabel.clear();
 }
 
 function compileHandler<THandler>(app: BootableApp<THandler>, runnerManaged: boolean): THandler {
@@ -79,8 +96,6 @@ export function createBootGate<THandler>(
       .ready()
       .then(() => {
         warnOnAppReuse(app, options.label);
-        bootedApps.add(app);
-        hasBootedAnyApp = true;
 
         const booted = compileHandler(app, runnerManaged);
         if (options.markRunning) {

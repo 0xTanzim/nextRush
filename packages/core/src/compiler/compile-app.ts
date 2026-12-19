@@ -337,6 +337,7 @@ export function compileApp(
           observer,
           hooks: envelopeHooks,
           runnerManagedErrors: true,
+          isProduction: ir.isProduction,
         })
       : undefined;
 

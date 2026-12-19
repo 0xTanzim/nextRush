@@ -15,6 +15,13 @@ export interface LoadShedder {
 
 export const SERVICE_UNAVAILABLE_JSON = '{"error":"Service Unavailable"}';
 
+export function extractLoadShedPath(rawUrl: string): string {
+  const schemeEnd = rawUrl.indexOf('://');
+  if (schemeEnd === -1) return rawUrl.length === 0 ? '/' : rawUrl;
+  const slash = rawUrl.indexOf('/', schemeEnd + 3);
+  return slash === -1 ? '/' : rawUrl.slice(slash);
+}
+
 function hasBypassPath(bypass: Set<string>, rawUrl: string, end: number): boolean {
   for (const path of bypass) {
     if (path.length !== end) continue;

@@ -51,12 +51,27 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
 export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.status(result.statusCode);
   const hdrs = result.headers;
+  let mergedCookies: string[] | undefined;
   for (const name in hdrs) {
     const value = hdrs[name];
-    if (value !== undefined) res.setHeader(name, value);
+    if (value === undefined) continue;
+    if (name.length === 10 && name.toLowerCase() === 'set-cookie') {
+      mergedCookies ??= [];
+      mergedCookies.push(value);
+      continue;
+    }
+    res.setHeader(name, value);
   }
-  if (result.cookies !== undefined && result.cookies.length > 0) {
-    res.setHeader('Set-Cookie', result.cookies);
+  const resultCookies = result.cookies;
+  if (mergedCookies !== undefined) {
+    if (resultCookies !== undefined && resultCookies.length > 0) {
+      for (const cookie of resultCookies) {
+        if (!mergedCookies.includes(cookie)) mergedCookies.push(cookie);
+      }
+    }
+    res.setHeader('Set-Cookie', mergedCookies);
+  } else if (resultCookies !== undefined && resultCookies.length > 0) {
+    res.setHeader('Set-Cookie', resultCookies);
   }
   res.send(result.isBase64Encoded ? base64ToBytes(result.body) : result.body);
 }

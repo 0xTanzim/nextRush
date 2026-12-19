@@ -13,6 +13,7 @@ import type {
 } from './observe-handle';
 
 const DEFAULT_LOG_STREAM_MAX_CLIENTS = 4;
+const SSE_ENCODER = new TextEncoder();
 
 export interface ObserveEndpointAttachInput {
   readonly endpointsOpt: 'dev' | ObserveEndpointsOption;
@@ -176,7 +177,6 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             );
             return;
           }
-          const encoder = new TextEncoder();
           let listener: ((record: CorrelatedLogRecord) => void) | undefined;
           const removeListener = (): void => {
             if (listener === undefined) return;
@@ -206,7 +206,7 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               listener = (record: CorrelatedLogRecord): void => {
                 let chunk: Uint8Array;
                 try {
-                  chunk = encoder.encode(`data: ${JSON.stringify(record)}\n\n`);
+                  chunk = SSE_ENCODER.encode(`data: ${JSON.stringify(record)}\n\n`);
                 } catch {
                   removeListener();
                   try {
@@ -219,7 +219,7 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
                 enqueue(chunk);
               };
               logStreamListeners.add(listener);
-              enqueue(encoder.encode(': connected\n\n'));
+              enqueue(SSE_ENCODER.encode(': connected\n\n'));
             },
             cancel() {
               removeListener();

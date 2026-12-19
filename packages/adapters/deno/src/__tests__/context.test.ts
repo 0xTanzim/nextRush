@@ -1,19 +1,29 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nextrush/runtime', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nextrush/runtime')>();
-  return { ...actual, getClientIp: vi.fn(actual.getClientIp) };
+  return {
+    ...actual,
+    getClientIp: vi.fn(actual.getClientIp),
+    serializeJson: vi.fn(actual.serializeJson),
+  };
 });
 
-import { getClientIp } from '@nextrush/runtime';
+import { getClientIp, serializeJson } from '@nextrush/runtime';
 import { DenoContext } from '../context';
 
 const DIRECT_IP = '203.0.113.7';
 
 const getClientIpMock = vi.mocked(getClientIp);
+const serializeJsonMock = vi.mocked(serializeJson);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   getClientIpMock.mockClear();
+  serializeJsonMock.mockClear();
 });
 
 function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
@@ -112,6 +122,63 @@ describe('DenoContext', () => {
 
       const response = ctx.getResponse();
       expect(response.headers.get('X-Custom')).toBe('second');
+    });
+  });
+
+  describe('json() eager response snapshot (IS_DENO)', () => {
+    async function loadDenoContextModule() {
+      vi.stubGlobal('Deno', {});
+      vi.resetModules();
+      const runtime = await import('@nextrush/runtime');
+      const mod = await import('../context');
+      vi.mocked(runtime.serializeJson).mockClear();
+      return {
+        DenoContextCtor: mod.DenoContext,
+        freshSerializeJsonMock: vi.mocked(runtime.serializeJson),
+      };
+    }
+
+    it('serializes once and preserves pre-mutation snapshot when headers are added after ctx.json()', async () => {
+      const { DenoContextCtor, freshSerializeJsonMock } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      const payload = { a: 'initial' };
+
+      ctx.json(payload);
+      payload.a = 'mutated';
+      ctx.set('X-After', '1');
+
+      const response = ctx.getResponse();
+      expect(response.headers.get('X-After')).toBe('1');
+      await expect(response.json()).resolves.toEqual({ a: 'initial' });
+      expect(freshSerializeJsonMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('serializes once and preserves pre-mutation snapshot when _ensureRecord() is triggered', async () => {
+      const { DenoContextCtor, freshSerializeJsonMock } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      const payload = { a: 'initial' };
+
+      ctx.json(payload);
+      payload.a = 'mutated';
+
+      const record = (ctx as unknown as { _ensureRecord(): { body: string | null } })._ensureRecord();
+      expect(record.body).toBe('{"a":"initial"}');
+      expect(freshSerializeJsonMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not leak stale eager JSON body if serialization throws', async () => {
+      const { DenoContextCtor } = await loadDenoContextModule();
+      const first = new DenoContextCtor(createMockRequest('http://localhost/'));
+      first.json({ a: 'first' });
+
+      const second = new DenoContextCtor(createMockRequest('http://localhost/'));
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+      expect(() => second.json(circular)).toThrow(TypeError);
+
+      second.json({ ok: true });
+      const record = (second as unknown as { _ensureRecord(): { body: string | null } })._ensureRecord();
+      expect(record.body).toBe('{"ok":true}');
     });
   });
 });

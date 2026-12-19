@@ -2,6 +2,7 @@ import { toError } from '@nextrush/errors';
 import {
   AbstractBodySource,
   BodyTooLargeError,
+  decodeTextBytes,
   EmptyBodySource as RuntimeEmptyBodySource,
   RequestAbortedError,
   resolveBodyLimit,
@@ -75,7 +76,7 @@ export class NodeBodySource extends AbstractBodySource {
   protected override _decodeBytes(buf: Uint8Array, encoding: string): string {
     return encoding === 'utf-8' || encoding === 'utf8'
       ? (buf as Buffer).toString('utf8')
-      : new TextDecoder(encoding).decode(buf);
+      : decodeTextBytes(buf, encoding);
   }
 
   protected override _buffer(limit: number): Promise<Uint8Array> {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLoadShedder } from '../load-shedder';
+import { createLoadShedder, extractLoadShedPath } from '../load-shedder';
 
 describe('createLoadShedder onShed callback', () => {
   it('bypasses a query-bearing exempt path without changing the request target', () => {
@@ -63,5 +63,22 @@ describe('createLoadShedder onShed callback', () => {
     } finally {
       shedder?.stop();
     }
+  });
+});
+
+describe('extractLoadShedPath', () => {
+  it('extracts path and query from absolute URLs', () => {
+    expect(extractLoadShedPath('http://localhost:8080/health?ready=1')).toBe('/health?ready=1');
+    expect(extractLoadShedPath('https://api.example.com/v1/users')).toBe('/v1/users');
+  });
+
+  it('returns root path when an absolute URL has no path slash', () => {
+    expect(extractLoadShedPath('http://localhost:8080')).toBe('/');
+    expect(extractLoadShedPath('http://localhost:8080?ready=1')).toBe('/');
+  });
+
+  it('preserves relative paths and normalizes empty strings to root', () => {
+    expect(extractLoadShedPath('/api/users?page=1')).toBe('/api/users?page=1');
+    expect(extractLoadShedPath('')).toBe('/');
   });
 });
