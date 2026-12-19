@@ -6,6 +6,7 @@ interface FenceEntry {
   readonly file: string;
   readonly symbols: readonly string[];
   readonly invariant: string;
+  readonly forbidden?: readonly string[];
 }
 
 interface FenceManifest {
@@ -93,6 +94,28 @@ function stripNonCode(source: string): string {
   return out.join('');
 }
 
+function extractSymbolSpans(code: string, symbol: string): string[] {
+  const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const declRe = new RegExp(
+    `(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s+${escaped}\\b[^{]*\\{|(?:^|[;{}\\n])\\s*(?:public\\s+|private\\s+|protected\\s+|static\\s+|async\\s+)*${escaped}\\s*\\([^)]*\\)\\s*(?::[^{}]+)?\\{`,
+    'g',
+  );
+  const spans: string[] = [];
+  for (const match of code.matchAll(declRe)) {
+    const openIdx = match.index + match[0].length - 1;
+    let depth = 0;
+    for (let i = openIdx; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) {
+        spans.push(code.slice(openIdx, i + 1));
+        break;
+      }
+    }
+  }
+  return spans;
+}
+
 export function findFenceViolations(
   manifest: FenceManifest,
   root: string,
@@ -115,6 +138,17 @@ export function findFenceViolations(
       );
       if (!declaration.test(code)) {
         violations.push(`${fence.id}: symbol "${symbol}" not found in ${fence.file}`);
+        continue;
+      }
+      if (fence.forbidden !== undefined && fence.forbidden.length > 0) {
+        const spans = extractSymbolSpans(code, symbol);
+        for (const token of fence.forbidden) {
+          if (spans.some((body) => body.includes(token))) {
+            violations.push(
+              `${fence.id}: forbidden token "${token}" inside ${symbol} (${fence.file})`,
+            );
+          }
+        }
       }
     }
   }

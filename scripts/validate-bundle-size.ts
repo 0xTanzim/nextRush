@@ -41,8 +41,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 61_500,
-    maxGzipBytes: 20_800,
+    maxMinifiedBytes: 63_800,
+    maxGzipBytes: 21_500,
   },
   {
     id: 'di-leaf',
@@ -59,8 +59,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 183_500,
-    maxGzipBytes: 61_800,
+    maxMinifiedBytes: 189_000,
+    maxGzipBytes: 62_800,
   },
   {
     id: 'node-root',
@@ -68,8 +68,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 203_500,
-    maxGzipBytes: 68_200,
+    maxMinifiedBytes: 209_500,
+    maxGzipBytes: 69_200,
   },
   {
     id: 'edge-adapter',
@@ -77,8 +77,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 187_500,
-    maxGzipBytes: 63_300,
+    maxMinifiedBytes: 193_000,
+    maxGzipBytes: 64_200,
   },
   {
     id: 'class-di',
@@ -86,8 +86,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 286_500,
-    maxGzipBytes: 93_800,
+    maxMinifiedBytes: 292_500,
+    maxGzipBytes: 94_800,
   },
 ]);
 

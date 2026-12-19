@@ -5,7 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export interface V5Violation {
-  readonly rule: 'no-deprecated-tag' | 'no-deprecated-disable' | 'symbol-for-owner' | 'l1-node-import';
+  readonly rule:
+    | 'no-deprecated-tag'
+    | 'no-deprecated-disable'
+    | 'symbol-for-owner'
+    | 'l1-node-import'
+    | 'deadline-raw-register'
+    | 'phase3-boundary'
+    | 'workflow-test-name';
   readonly file: string;
   readonly detail: string;
 }
@@ -73,6 +80,11 @@ const SYMBOL_FOR_RE = /Symbol\.for\(\s*['"][^'"]+['"]\s*\)/g;
 const PROCESS_GUARD_RE = /typeof\s+process\s*[!=]==?\s*['"]undefined['"]/;
 const EARLY_RETURN_PROCESS_GUARD_RE =
   /if\s*\(\s*typeof\s+process\s*===?\s*['"]undefined['"]\s*\)\s*(?:return|throw)\b/;
+const DEADLINE_RAW_REGISTER_RE = /\.(?:registerArg|registerId)\s*\(/;
+const DEADLINE_RAW_ALLOW = new Set<string>(['packages/runtime/src/deadline-scheduler.ts']);
+const PHASE3_BOUNDARY_RE = /\b(?:detectAnomal\w*|anomal(?:y|ies)|timeSeriesWindow)\b/i;
+const WORKFLOW_TEST_NAME_RE =
+  /(?:^|[-_.])(?:wave\d+|stage\d+|m\d+(?:-\d+)?|s\d+|phase\d+|step\d+|issue\d+)(?:[-_.]|$)/i;
 
 function hasUnguardedProcessAccess(source: string): boolean {
   const stripped = source.replace(COMMENT_OR_STRING_RE, (m) => ' '.repeat(m.length));
@@ -131,6 +143,19 @@ export function checkV5InvariantsInSource(
 ): V5Violation[] {
   const violations: V5Violation[] = [];
   const normalized = relPath.replaceAll('\\', '/');
+  const isTestPath =
+    normalized.includes('/__tests__/') || /\.(?:test|spec)\.[^/]+$/.test(normalized);
+  if (isTestPath) {
+    const basename = path.posix.basename(normalized);
+    const markerMatch = WORKFLOW_TEST_NAME_RE.exec(basename);
+    if (markerMatch !== null) {
+      violations.push({
+        rule: 'workflow-test-name',
+        file: normalized,
+        detail: `Test filename contains workflow marker "${markerMatch[0].replace(/^[-_.]+|[-_.]+$/g, '')}"; rename to a durable behavior-first name.`,
+      });
+    }
+  }
 
   if (!normalized.includes('/__tests__/') && DEPRECATED_TAG_RE.test(source)) {
     violations.push({
@@ -181,6 +206,26 @@ export function checkV5InvariantsInSource(
         rule: 'l1-node-import',
         file: normalized,
         detail: 'Portable package accesses process.* without a typeof process !== "undefined" guard',
+      });
+    }
+  }
+
+  if (!normalized.includes('/__tests__/')) {
+    const stripped = source.replace(COMMENT_OR_STRING_RE, (m) => ' '.repeat(m.length));
+    if (!DEADLINE_RAW_ALLOW.has(normalized) && DEADLINE_RAW_REGISTER_RE.test(stripped)) {
+      violations.push({
+        rule: 'deadline-raw-register',
+        file: normalized,
+        detail:
+          'Production code must call tryRegisterArg(...) and handle -1; registerArg/registerId throw RangeError at capacity.',
+      });
+    }
+    const phase3Match = PHASE3_BOUNDARY_RE.exec(stripped);
+    if (phase3Match !== null) {
+      violations.push({
+        rule: 'phase3-boundary',
+        file: normalized,
+        detail: `Phase 3 analytics/anomaly symbol "${phase3Match[0]}" is out of scope.`,
       });
     }
   }

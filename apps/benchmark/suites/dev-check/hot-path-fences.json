@@ -1,29 +1,33 @@
 {
-  "$schema": "nextrush.hot-path-fences.v1",
+  "$schema": "nextrush.hot-path-fences.v2",
   "fences": [
     {
       "id": "pipeline-compose",
       "file": "packages/shared/src/executor/middleware.ts",
       "symbols": ["composePipeline"],
-      "invariant": "Unrolled len 0/1/2/3/N runners; no trace or ledger branches on the production path."
+      "invariant": "Unrolled len 0/1/2/3/N runners; no reflection, Symbol.for, or JSON serialization inside composePipeline.",
+      "forbidden": ["Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]
     },
     {
       "id": "router-dispatch",
       "file": "packages/router/src/dispatch.ts",
       "symbols": ["createCompiledRoutesMiddleware"],
-      "invariant": "Request dispatch path; no per-request registration or ledger work."
+      "invariant": "Request dispatch path; no per-request Map/Set/reflection/Date/JSON work.",
+      "forbidden": ["new Set(", "new Map(", "Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]
     },
     {
       "id": "router-param-match",
       "file": "packages/router/src/match-route.ts",
       "symbols": ["matchDynamicEntry"],
-      "invariant": "Parameterised route dispatch; bitwise matcher stays inlinable."
+      "invariant": "Parameterised route dispatch; no dynamic Map/Set/reflection/Date/JSON allocations.",
+      "forbidden": ["new Set(", "new Map(", "Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]
     },
     {
       "id": "router-match",
       "file": "packages/router/src/router.ts",
       "symbols": ["match"],
-      "invariant": "Per-request route lookup; must not allocate ledger or AX records."
+      "invariant": "Per-request route lookup; must not allocate Map/Set/reflection/Date/JSON records.",
+      "forbidden": ["new Set(", "new Map(", "Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]
     }
   ]
 }

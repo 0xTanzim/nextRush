@@ -91,6 +91,62 @@ describe('validate-v5-invariants', () => {
     }
   });
 
+  it('rejects raw DeadlineScheduler registerArg/registerId calls outside deadline-scheduler.ts', () => {
+    const bad = checkV5InvariantsInSource(
+      'packages/adapters/node/src/adapter.ts',
+      'const id = scheduler.registerArg(deadlineMs, cb, arg);'
+    );
+    expect(bad.some((v) => v.rule === 'deadline-raw-register')).toBe(true);
+
+    const allowed = checkV5InvariantsInSource(
+      'packages/runtime/src/deadline-scheduler.ts',
+      'export function test(s: any) { return s.registerArg(1, () => {}, null); }'
+    );
+    expect(allowed.some((v) => v.rule === 'deadline-raw-register')).toBe(false);
+
+    const safeTry = checkV5InvariantsInSource(
+      'packages/adapters/node/src/adapter.ts',
+      'const id = scheduler.tryRegisterArg(deadlineMs, cb, arg);'
+    );
+    expect(safeTry.some((v) => v.rule === 'deadline-raw-register')).toBe(false);
+  });
+
+  it('rejects Phase 3 analytics/anomaly symbols in production source files', () => {
+    const bad = checkV5InvariantsInSource(
+      'packages/observe/src/observe-endpoints.ts',
+      'export function detectAnomalies(series: number[]) { return series; }'
+    );
+    expect(bad.some((v) => v.rule === 'phase3-boundary')).toBe(true);
+
+    const commentOnly = checkV5InvariantsInSource(
+      'packages/runtime/src/universal-context.ts',
+      '// waitUntil can flush analytics beacons\nexport const ok = true;'
+    );
+    expect(commentOnly.some((v) => v.rule === 'phase3-boundary')).toBe(false);
+  });
+
+  it('rejects workflow-marker test filenames while allowing domain-named test files', () => {
+    const flagged = [
+      'packages/adapters/node/src/__tests__/wave3-foo.test.ts',
+      'packages/runtime/src/__tests__/s2-signal-peek.test.ts',
+      'packages/profiler/src/__tests__/m4-profiler-hardening.test.ts',
+    ];
+    for (const file of flagged) {
+      const violations = checkV5InvariantsInSource(file, 'export const ok = true;');
+      expect(violations.some((v) => v.rule === 'workflow-test-name')).toBe(true);
+    }
+
+    const allowed = [
+      'packages/core/src/__tests__/sha256.test.ts',
+      'packages/core/src/__tests__/stage-effects.test.ts',
+      'packages/core/src/__tests__/compiler-phase-strict-passes.test.ts',
+    ];
+    for (const file of allowed) {
+      const violations = checkV5InvariantsInSource(file, 'export const ok = true;');
+      expect(violations.some((v) => v.rule === 'workflow-test-name')).toBe(false);
+    }
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

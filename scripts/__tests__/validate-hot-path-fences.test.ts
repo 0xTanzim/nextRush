@@ -20,4 +20,21 @@ describe('validate-hot-path-fences', () => {
   it('accepts the live repository manifest', () => {
     expect(findFenceViolationsFromRepo(path.resolve(import.meta.dirname, '../..'))).toEqual([]);
   });
+  it('rejects forbidden tokens inside a fenced function body while ignoring comments and sibling functions', () => {
+    const fenced = {
+      id: 'hot',
+      file: 'hot.ts',
+      symbols: ['match'],
+      invariant: 'no dynamic reflection or maps inside match',
+      forbidden: ['Reflect.', 'new Map('],
+    };
+    const bad = 'export function match(p: string) { const m = new Map(); return Reflect.get(m, p); }';
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => bad })).toHaveLength(2);
+
+    const safe = [
+      'export function bootHelper() { return new Map(); }',
+      'export function match(p: string) { /* new Map() Reflect. */ return p; }',
+    ].join('\n');
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => safe })).toEqual([]);
+  });
 });
