@@ -52,6 +52,7 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--baseline',
   '--threshold',
   '--batch',
+  '--profile',
 ]);
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   '--plain',
@@ -75,7 +76,12 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   '--allow-forced-bench',
   '--allow-quick-bench',
   '--no-cookies',
+  '--ir',
 ]);
+
+export type AxProfile = 'strict-api' | 'public-webhook' | 'internal-service';
+
+const AX_PROFILES: readonly AxProfile[] = ['strict-api', 'public-webhook', 'internal-service'];
 
 export interface AxArgs {
   readonly positionals: readonly string[];
@@ -110,8 +116,10 @@ export interface AxArgs {
   readonly baseline: string | undefined;
   readonly thresholdPct: number | undefined;
   readonly batchFile: string | undefined;
+  readonly profile: AxProfile | undefined;
   readonly plain: boolean;
   readonly strict: boolean;
+  readonly ir: boolean;
   readonly probeGet: boolean;
   readonly mermaid: boolean;
   readonly explain: boolean;
@@ -292,6 +300,18 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   })();
   if (typeof thresholdPct === 'object') return thresholdPct;
 
+  const rawProfile = values.get('--profile');
+  let profile: AxProfile | undefined;
+  if (rawProfile !== undefined) {
+    if (!(AX_PROFILES as readonly string[]).includes(rawProfile)) {
+      return usage(
+        '--profile must be one of: strict-api, public-webhook, internal-service',
+        'Example: --profile strict-api',
+      );
+    }
+    profile = rawProfile as AxProfile;
+  }
+
   return {
     positionals,
     rawPositionals,
@@ -325,8 +345,10 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     baseline: values.get('--baseline'),
     thresholdPct,
     batchFile: values.get('--batch'),
+    profile,
     plain: flags.has('--plain'),
     strict: flags.has('--strict'),
+    ir: flags.has('--ir'),
     probeGet: flags.has('--probe-get'),
     mermaid: flags.has('--mermaid'),
     explain: flags.has('--explain'),

@@ -1,5 +1,7 @@
 import type { HttpMethod } from './http';
 import type { Runtime } from './runtime';
+import type { ExecutionTier, ParamDescriptorIR } from './app-ir';
+import type { RouteAuthPolicy } from './route-metadata';
 
 export const NEXTRUSH_ERROR_BRAND: unique symbol = Symbol.for('nextrush.error.v1');
 export const MIDDLEWARE_META: unique symbol = Symbol.for('nextrush.middleware.meta');
@@ -16,6 +18,10 @@ export type TrustSurface = 'dev' | 'ci' | 'ops';
 export type CapabilityAccess = 'read-only' | 'in-memory-exec' | 'workspace-write';
 
 export type ReplayabilityLevel = 'metadata-only' | 'fixture-backed' | 'environment-reproduced';
+
+export type SecurityProfile = 'strict-api' | 'public-webhook' | 'internal-service';
+
+export type EpistemicState = 'enforced' | 'declared' | 'opaque';
 
 export type ReceiptStatus = 'PASS' | 'FAIL' | 'NOT_RUN' | 'SKIPPED';
 
@@ -122,6 +128,7 @@ export interface DoctorCheck {
   readonly retryable: boolean;
   readonly docs?: string;
   readonly state?: KnowledgeState;
+  readonly confidence?: 'high' | 'medium' | 'low';
   readonly evidence?: readonly DiagnosticEvidence[];
   readonly verifyWith?: string;
 }
@@ -141,6 +148,9 @@ export interface DoctorReport {
 }
 
 export interface ModelHashes {
+  readonly hashAlgorithm: 'sha256';
+  readonly semanticHash: string;
+  readonly planHash: string;
   readonly apiHash: string;
   readonly topologyHash: string;
   readonly securityHash: string;
@@ -167,6 +177,11 @@ export interface ApplicationModel {
     };
     readonly middleware: readonly string[];
     readonly metadata?: Readonly<Record<string, unknown>>;
+    readonly executionTier?: ExecutionTier;
+    readonly authPolicy?: RouteAuthPolicy;
+    readonly effects?: number;
+    readonly params?: readonly ParamDescriptorIR[];
+    readonly routeSemanticHash?: string;
   }[];
   readonly mounts: readonly {
     readonly prefix: string;

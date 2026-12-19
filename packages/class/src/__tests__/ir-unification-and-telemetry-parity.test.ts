@@ -75,7 +75,9 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     const guardedRoute = compiled.ir.routes.find((r) => r.method === 'GET' && r.pattern === '/ir/guarded');
     expect(guardedRoute).toBeDefined();
     expect(guardedRoute!.stages.some((s) => s.kind === StageKind.GUARD)).toBe(true);
-    expect(guardedRoute!.stages.some((s) => s.kind === StageKind.VALIDATE)).toBe(true);
+    const validateStage = guardedRoute!.stages.find((s) => s.kind === StageKind.VALIDATE);
+    expect(validateStage).toBeDefined();
+    expect(((validateStage?.effects ?? 0) & StageEffects.VALIDATES_INPUT) !== 0).toBe(true);
     expect(guardedRoute!.stages[guardedRoute!.stages.length - 1]?.kind).toBe(StageKind.HANDLER);
 
     expect((await app.fetch(new Request('http://localhost/ir/plain'))).status).toBe(200);

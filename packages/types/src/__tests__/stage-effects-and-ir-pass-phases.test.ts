@@ -1,8 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
+  IR_COMPILER_VERSION,
   STAGE_EFFECTS,
   StageEffects,
   type AnalyzeIrPass,
+  type CompiledApp,
   type CompiledAppIR,
   type InlineRouteContract,
   type IrDiagnostic,
@@ -190,5 +193,26 @@ describe('IrPass analysis and transform results', () => {
       apply: () => ({ diagnostics: [] }),
     };
     expect(analyzeWithoutPhase.name).toBe('no-phase');
+  });
+});
+
+describe('IR compiler version and compiled-app diagnostics', () => {
+  it('publishes a literal compiler version beside the IR schema version', () => {
+    expect(IR_COMPILER_VERSION).toBe(1);
+    expect(CURRENT_IR_SCHEMA_VERSION).toBe(1);
+    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<1>();
+    expectTypeOf<typeof CURRENT_IR_SCHEMA_VERSION>().toEqualTypeOf<1>();
+  });
+
+  it('types CompiledApp diagnostics as an optional read-only list', () => {
+    expectTypeOf<CompiledApp['diagnostics']>().toEqualTypeOf<
+      readonly IrDiagnostic[] | undefined
+    >();
+    const withDiagnostics: Pick<CompiledApp, 'diagnostics'> = {
+      diagnostics: [{ code: 'NR_IR_NOTE', severity: 'info', message: 'compiled' }],
+    };
+    expect(withDiagnostics.diagnostics?.[0]?.code).toBe('NR_IR_NOTE');
+    const withoutDiagnostics: Pick<CompiledApp, 'diagnostics'> = {};
+    expect(withoutDiagnostics.diagnostics).toBeUndefined();
   });
 });

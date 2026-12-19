@@ -4,9 +4,9 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
-import { StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
+import { StageEffects, StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
 import { isThenable } from '@nextrush/shared/thenable';
-import { tagStage } from '@nextrush/shared/executor';
+import { tagStage, tagStageEffects } from '@nextrush/shared/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';
@@ -371,6 +371,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           return (outcome as PromiseLike<unknown>).then(() => undefined);
         };
         tagStage(valStage as unknown as CoreMiddleware, StageKind.VALIDATE);
+        tagStageEffects(valStage as unknown as CoreMiddleware, StageEffects.VALIDATES_INPUT);
         stagesOut.push(valStage);
       }
       if (stagesOut.length > 0) {

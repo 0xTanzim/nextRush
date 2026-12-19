@@ -23,6 +23,7 @@ const EMITTED_SCHEMAS = [
   'nextrush.benchmark.v1',
   'nextrush.benchmark-diff.v1',
   'nextrush.benchmark-matrix.v1',
+  'nextrush.compiler-report.v1',
 ] as const;
 
 interface Capability {
@@ -141,6 +142,42 @@ const DOCTOR_DIAGNOSTIC_DOCS: readonly DoctorDiagnosticDoc[] = [
     severity: 'info',
     summary: 'One or more router-level middleware functions lack MIDDLEWARE_META.',
     fix: 'Attach MIDDLEWARE_META or MIDDLEWARE_NAME_KEY to custom router middleware.',
+  },
+  {
+    code: 'NR_SEC_MISSING_ERROR_HANDLER',
+    severity: 'error',
+    summary: 'A production application has no registered errorHandler() middleware.',
+    fix: 'Register app.use(errorHandler()) as the outermost middleware before routes.',
+  },
+  {
+    code: 'NR_SEC_UNAUTHENTICATED_MUTATION',
+    severity: 'warning',
+    summary: 'A mutating route (POST/PUT/PATCH/DELETE) has no stage that enforces ENFORCES_AUTHN.',
+    fix: "Attach tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN), or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when the route intentionally opts out.",
+  },
+  {
+    code: 'NR_SEC_UNAUTHORIZED_MUTATION',
+    severity: 'warning',
+    summary: 'A mutating route enforces authentication but no stage enforces ENFORCES_AUTHZ while the active security profile expects authorization.',
+    fix: "Attach authorization middleware via tagStageEffects(authzMiddleware, StageEffects.ENFORCES_AUTHZ), or change authPolicy to 'authenticated' if only authentication is required.",
+  },
+  {
+    code: 'NR_SEC_BODY_BEFORE_AUTH',
+    severity: 'warning',
+    summary: 'A route reads the request body (READS_BODY) before an ENFORCES_AUTHN or RATE_LIMITS gate runs.',
+    fix: 'Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) or tagStageEffects(rateLimiter, StageEffects.RATE_LIMITS) before the body-reading middleware.',
+  },
+  {
+    code: 'NR_SEC_UNVALIDATED_BODY',
+    severity: 'warning',
+    summary: 'A route reads the request body (READS_BODY) without VALIDATES_INPUT validation.',
+    fix: 'Add validate({ body: schema }) or tagStageEffects(validator, StageEffects.VALIDATES_INPUT) after the body reader.',
+  },
+  {
+    code: 'NR_SEC_OPAQUE_GUARD',
+    severity: 'warning',
+    summary: 'A route has opaque, untagged GUARD/ONION/BEFORE stages whose security effects cannot be verified statically.',
+    fix: 'Tag opaque stages with tagStageEffects(fn, StageEffects.<EFFECT>) so security policy can verify them.',
   },
 ];
 

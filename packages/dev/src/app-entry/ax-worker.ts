@@ -10,7 +10,7 @@ import { loadAxTarget, isCliError } from '../commands/ax-target.js';
 import { writeIpcResultAtomic } from './subprocess-ipc.js';
 
 export interface WorkerRequestPayload {
-  readonly op: 'benchmark' | 'request' | 'batch' | 'diff-probe';
+  readonly op: 'benchmark' | 'request' | 'batch' | 'diff-probe' | 'inspect-ir' | 'snapshot' | 'doctor';
   readonly entry: string;
   readonly cwd: string;
   readonly options?: Record<string, unknown>;
@@ -400,6 +400,75 @@ async function runBatchOp(
   };
 }
 
+async function runInspectIrOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const irFn = target.ax.inspectCompiledIRReport ?? target.ax.inspectCompiledIR;
+  if (irFn === undefined) {
+    return {
+      ok: false,
+      error: cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/ax does not export inspectCompiledIRReport()', {
+        status: 500,
+        fix: 'Upgrade @nextrush/ax to a version exporting inspectCompiledIRReport()/inspectCompiledIR().',
+      }),
+      exitCode: 1,
+    };
+  }
+  const appWithReady = target.app as { ready?: () => Promise<unknown> };
+  if (typeof appWithReady.ready === 'function') {
+    await appWithReady.ready();
+  }
+  const captured = await captureStdoutLines(() => Promise.resolve(irFn(target.app)));
+  const report = captured.value;
+  const strict = options.strict === true;
+  const failed =
+    typeof report === 'object' &&
+    report !== null &&
+    Array.isArray((report as { readonly diagnostics?: readonly { readonly severity?: string }[] }).diagnostics) &&
+    (report as { readonly diagnostics: readonly { readonly severity?: string }[] }).diagnostics.some(
+      (diag) => diag.severity === 'error' || (strict && diag.severity === 'warning'),
+    );
+  return {
+    ok: true,
+    data: report,
+    logs: [...target.loaded.logs, ...captured.lines],
+    exitCode: failed ? 1 : 0,
+  };
+}
+
+async function runSnapshotOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const captured = await captureStdoutLines(() => Promise.resolve(target.ax.snapshot(target.app, options)));
+  return { ok: true, data: captured.value, logs: [...target.loaded.logs, ...captured.lines], exitCode: 0 };
+}
+
+async function runDoctorOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const captured = await captureStdoutLines(() =>
+    Promise.resolve(Object.keys(options).length > 0 ? target.ax.doctor(target.app, options) : target.ax.doctor(target.app)),
+  );
+  const report = captured.value;
+  const strict = options.strict === true;
+  const unhealthy =
+    typeof report === 'object' &&
+    report !== null &&
+    Array.isArray((report as { readonly checks?: readonly { readonly severity?: string }[] }).checks) &&
+    (report as { readonly checks: readonly { readonly severity?: string }[] }).checks.some(
+      (check) => check.severity === 'error' || (strict && check.severity === 'warning'),
+    );
+  return {
+    ok: true,
+    data: report,
+    logs: [...target.loaded.logs, ...captured.lines],
+    exitCode: unhealthy ? 1 : 0,
+  };
+}
+
 export async function runWorkerMain(argv: readonly string[]): Promise<void> {
   const resultIdx = argv.indexOf('--result-file');
   const resultFile =
@@ -450,6 +519,15 @@ export async function runWorkerMain(argv: readonly string[]): Promise<void> {
           break;
         case 'batch':
           result = await runBatchOp(target, opts);
+          break;
+        case 'inspect-ir':
+          result = await runInspectIrOp(target, opts);
+          break;
+        case 'snapshot':
+          result = await runSnapshotOp(target, opts);
+          break;
+        case 'doctor':
+          result = await runDoctorOp(target, opts);
           break;
       }
       writeIpcResultAtomic(resultFile, result);

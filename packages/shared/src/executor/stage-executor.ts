@@ -260,6 +260,17 @@ export interface CompileStageOptions {
   readonly mountCaseSensitive?: boolean;
 }
 
+function finishNonOnionStage(
+  ctx: Context,
+  kind: StageKindValue,
+  hasDownstreamAfter: boolean,
+  next: () => Promise<void>
+): Promise<void> {
+  return ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter
+    ? RESOLVED_PROMISE
+    : next();
+}
+
 export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): Middleware {
   if (stage.kind === StageKind.ONION) {
     return stage.fn;
@@ -279,15 +290,21 @@ export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): M
       return rejectSyncError(err);
     }
     sealNextSlot(ctx);
-    const cont = (): Promise<void> =>
-      ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter ? RESOLVED_PROMISE : next();
-    if (res === undefined || res === RESOLVED_PROMISE) return cont();
+    if (res === undefined || res === RESOLVED_PROMISE) {
+      return finishNonOnionStage(ctx, kind, hasDownstreamAfter, next);
+    }
+    let thenable: boolean;
     try {
-      if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+      thenable = isThenable(res);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
-    return cont();
+    if (thenable) {
+      return Promise.resolve(res).then(() =>
+        finishNonOnionStage(ctx, kind, hasDownstreamAfter, next)
+      );
+    }
+    return finishNonOnionStage(ctx, kind, hasDownstreamAfter, next);
   };
 }
 
@@ -296,30 +313,21 @@ export function appendStagesWithAfter(
   stages: readonly StageIR[],
   hasTrailingAfter = false
 ): boolean {
-  let hasAfter = hasTrailingAfter;
+  let lastAfterIdx = -1;
   for (let i = stages.length - 1; i >= 0; i--) {
-    const stage = stages[i]!;
-    if (!hasAfter) {
-      if (stage.kind === StageKind.AFTER) hasAfter = true;
+    if (stages[i]!.kind === StageKind.AFTER) {
+      lastAfterIdx = i;
+      break;
     }
   }
-  if (!hasAfter) {
+  if (!hasTrailingAfter && lastAfterIdx === -1) {
     for (const stage of stages) {
       target.push(stageToMiddleware(stage));
     }
     return false;
   }
   for (let i = 0; i < stages.length; i++) {
-    let downstreamAfter = hasTrailingAfter;
-    if (!downstreamAfter) {
-      for (let j = i + 1; j < stages.length; j++) {
-        if (stages[j]!.kind === StageKind.AFTER) {
-          downstreamAfter = true;
-          break;
-        }
-      }
-    }
-    target.push(stageToMiddleware(stages[i]!, downstreamAfter));
+    target.push(stageToMiddleware(stages[i]!, hasTrailingAfter || i < lastAfterIdx));
   }
   return true;
 }
@@ -359,10 +367,10 @@ export function compileStageExecutor(
       : exec;
   }
 
-  const active: StageIR[] =
+  const active: readonly StageIR[] =
     options.isBodyless === true
       ? stages.filter((s) => s.skipOnBodyless !== true)
-      : stages.slice();
+      : stages;
 
   const len = active.length;
   let exec: (ctx: Context) => Promise<void>;

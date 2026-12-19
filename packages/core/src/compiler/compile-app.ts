@@ -310,7 +310,7 @@ export function compileApp(
         ? rawExecute
         : trackedDispatch;
 
-  return {
+  const compiledApp: CompiledApp = {
     ir,
     matcher,
     syncDispatchSafe,
@@ -353,4 +353,7 @@ export function compileApp(
       finalizeTelemetryCarrier(ctx, statusCode, error);
     },
   };
+  return passResult.diagnostics.length > 0
+    ? { ...compiledApp, diagnostics: passResult.diagnostics }
+    : compiledApp;
 }

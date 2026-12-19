@@ -8,6 +8,7 @@ import type {
   ModelHashes,
   ReceiptCheckEntry,
   RequestTraceReport,
+  SecurityProfile,
   TraceHop,
   VerificationReceipt,
 } from '@nextrush/types';
@@ -19,9 +20,10 @@ import {
   type CompilableApplication,
 } from '@nextrush/core';
 import { createAxTracePass } from './trace-pass';
-import { buildApplicationModel } from './model';
+import { buildApplicationModel, buildApplicationModelInternal } from './model';
 import { CookieJar } from './cookie-jar';
-import { doctor, explain } from './queries';
+import { doctor, doctorFromBuildResult, explain } from './queries';
+import { canonicalJson } from './semantic-projection';
 
 const OVERRIDES_MARKER = AX_OVERRIDES_USED_KEY;
 const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
@@ -54,6 +56,7 @@ export interface BatchOptions {
 export interface SnapshotOptions {
   readonly probeGet?: boolean;
   readonly maxProbes?: number;
+  readonly profile?: SecurityProfile;
 }
 
 export interface SnapshotStarterStub {
@@ -554,42 +557,6 @@ function interpolateValue(
   }
 }
 
-function canonicalJson(value: unknown, seen = new WeakSet<object>(), depth = 0): string {
-  if (value === undefined) return 'null';
-  if (typeof value === 'bigint') return JSON.stringify(`${String(value)}n`);
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (depth > MAX_BATCH_DEPTH) return '"[MAX_DEPTH]"';
-  if (seen.has(value)) return '"[CIRCULAR]"';
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item, seen, depth + 1))).join(',')}]`;
-    }
-    const rec = value as Record<string, unknown>;
-    let keys: string[];
-    try {
-      keys = Object.keys(rec).sort();
-    } catch {
-      return '"[UNSERIALIZABLE]"';
-    }
-    const entries: string[] = [];
-    for (const k of keys) {
-      let v: unknown;
-      try {
-        v = rec[k];
-      } catch {
-        entries.push(`${JSON.stringify(k)}:"[UNSERIALIZABLE]"`);
-        continue;
-      }
-      if (v === undefined) continue;
-      entries.push(`${JSON.stringify(k)}:${canonicalJson(v, seen, depth + 1)}`);
-    }
-    return `{${entries.join(',')}}`;
-  } finally {
-    seen.delete(value);
-  }
-}
-
 export async function batch(
   app: Application,
   steps: readonly BatchStep[],
@@ -822,8 +789,9 @@ export async function batch(
 }
 
 export async function snapshot(app: Application, opts: SnapshotOptions = {}): Promise<SnapshotReport> {
-  const model = buildApplicationModel(app);
-  const doc = doctor(app);
+  const built = buildApplicationModelInternal(app);
+  const model = built.model;
+  const doc = doctorFromBuildResult(built, opts.profile !== undefined ? { profile: opts.profile } : undefined);
   const starterStubs: SnapshotStarterStub[] = model.routes
     .filter((r) => r.method === 'POST' || r.method === 'PUT' || r.method === 'PATCH')
     .map((r) => ({

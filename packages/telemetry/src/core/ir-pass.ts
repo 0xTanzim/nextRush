@@ -59,55 +59,6 @@ function wrapStageCore(
 
   const inner = stage.fn;
   const stageName = stage.name;
-  const kind = isHandler ? ('handler' as const) : ('middleware' as const);
-
-  const wrapped: Middleware = (ctx: Context, next): Promise<void> => {
-    const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-    const carrier = rec[TELEMETRY_CARRIER_KEY] as
-      | { readonly token?: unknown }
-      | undefined;
-    const token = carrier?.token;
-    if (
-      token === undefined ||
-      (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx
-        ?.sampled !== true
-    ) {
-      const out = inner(ctx, next);
-      if (
-        out === RESOLVED_PROMISE ||
-        out === undefined ||
-        typeof (out as PromiseLike<void>).then !== 'function'
-      ) {
-        return RESOLVED_PROMISE;
-      }
-      return Promise.resolve(out);
-    }
-
-    const stageToken = observer.onStageStart?.(token, kind, stageName);
-    try {
-      const out = inner(ctx, next);
-      if (
-        out === RESOLVED_PROMISE ||
-        out === undefined ||
-        typeof (out as PromiseLike<void>).then !== 'function'
-      ) {
-        observer.onStageEnd?.(token, stageToken);
-        return RESOLVED_PROMISE;
-      }
-      return Promise.resolve(out).then(
-        () => {
-          observer.onStageEnd?.(token, stageToken);
-        },
-        (err: unknown) => {
-          observer.onStageEnd?.(token, stageToken, err);
-          throw err;
-        }
-      );
-    } catch (err: unknown) {
-      observer.onStageEnd?.(token, stageToken, err);
-      throw err;
-    }
-  };
 
   if (isHandler) {
     const runHandler = inner as (ctx: Context, next?: () => Promise<void>) => unknown;
@@ -152,6 +103,54 @@ function wrapStageCore(
     };
     return { ...stage, fn: handlerWrapped as typeof stage.fn };
   }
+
+  const wrapped: Middleware = (ctx: Context, next): Promise<void> => {
+    const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+    const carrier = rec[TELEMETRY_CARRIER_KEY] as
+      | { readonly token?: unknown }
+      | undefined;
+    const token = carrier?.token;
+    if (
+      token === undefined ||
+      (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx
+        ?.sampled !== true
+    ) {
+      const out = inner(ctx, next);
+      if (
+        out === RESOLVED_PROMISE ||
+        out === undefined ||
+        typeof (out as PromiseLike<void>).then !== 'function'
+      ) {
+        return RESOLVED_PROMISE;
+      }
+      return Promise.resolve(out);
+    }
+
+    const stageToken = observer.onStageStart?.(token, 'middleware', stageName);
+    try {
+      const out = inner(ctx, next);
+      if (
+        out === RESOLVED_PROMISE ||
+        out === undefined ||
+        typeof (out as PromiseLike<void>).then !== 'function'
+      ) {
+        observer.onStageEnd?.(token, stageToken);
+        return RESOLVED_PROMISE;
+      }
+      return Promise.resolve(out).then(
+        () => {
+          observer.onStageEnd?.(token, stageToken);
+        },
+        (err: unknown) => {
+          observer.onStageEnd?.(token, stageToken, err);
+          throw err;
+        }
+      );
+    } catch (err: unknown) {
+      observer.onStageEnd?.(token, stageToken, err);
+      throw err;
+    }
+  };
 
   const customName = (inner as unknown as Partial<Record<symbol, unknown>>)[MIDDLEWARE_NAME_KEY];
   if (typeof customName === 'string' && customName.length > 0) {

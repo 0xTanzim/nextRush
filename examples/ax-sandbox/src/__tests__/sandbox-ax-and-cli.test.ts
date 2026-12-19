@@ -75,10 +75,13 @@ describe('ax-sandbox: AX engine accuracy & real CLI adversarial proofs', () => {
         'POST /api/v1/tasks',
       ]);
 
-      expect(model.hashes.apiHash).toMatch(/^[0-9a-f]{8}$/);
-      expect(model.hashes.topologyHash).toMatch(/^[0-9a-f]{8}$/);
-      expect(model.hashes.securityHash).toMatch(/^[0-9a-f]{8}$/);
-      expect(model.hashes.modelHash).toMatch(/^[0-9a-f]{8}$/);
+      expect(model.hashes.hashAlgorithm).toBe('sha256');
+      expect(model.hashes.apiHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(model.hashes.topologyHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(model.hashes.securityHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(model.hashes.modelHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(model.hashes.semanticHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(model.hashes.planHash).toMatch(/^[0-9a-f]{64}$/);
 
       const explained = explain(app, 'GET', '/api/v1/orders/ord-1');
       expect(explained.matched).toBe(true);

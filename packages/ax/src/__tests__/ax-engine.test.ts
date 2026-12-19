@@ -128,8 +128,9 @@ describe('Wave 4 Task 5.2: Zero-CLI @nextrush/ax engine', () => {
 
     const doc = doctor(app);
     expect(doc.schema).toBe('nextrush.doctor.v1');
-    expect(doc.status).toBe('healthy');
+    expect(doc.status).toBe('degraded');
     expect(doc.checks.some((c) => c.code === 'NR_AX_OPAQUE_MIDDLEWARE')).toBe(true);
+    expect(doc.checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBe(true);
 
     const ctxRep = context(app, { maxRoutes: 2 });
     expect(ctxRep.routes.length).toBe(2);

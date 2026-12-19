@@ -48,8 +48,8 @@ describe('@nextrush/ax explain() and doctor() regressions', () => {
     badApp.use(errorHandler());
 
     const badDoctor = doctor(badApp);
-    expect(badDoctor.status).toBe('degraded');
-    expect(badDoctor.checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
+    expect(badDoctor.status).toBe('unhealthy');
+    expect(badDoctor.checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES' && c.severity === 'error')).toBe(true);
 
     const goodApp = createApp();
     goodApp.use(errorHandler());

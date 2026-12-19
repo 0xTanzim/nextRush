@@ -4,14 +4,21 @@ import {
   type CompiledMatcher,
   type CompiledRouteIR,
   type Middleware,
+  type ParamDescriptorIR,
   type RouteHandler,
   type Router,
+  type SourceOrigin,
+  type StageIR,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
-import { inspectCompiledIR } from '../compiled-ir';
+import { inspectCompiledIR, inspectCompiledIRReport } from '../index';
 
 const passthrough: Middleware = async (_ctx, next) => {
+  await next();
+};
+
+const beforePass: Middleware = async (_ctx, next) => {
   await next();
 };
 
@@ -19,8 +26,12 @@ interface DoubleRouteSpec {
   readonly pattern: string;
   readonly handler: RouteHandler;
   readonly middleware?: readonly Middleware[];
-  readonly metadata?: { readonly trace?: false | string };
+  readonly beforeStages?: readonly StageIR[];
+  readonly metadata?: CompiledRouteIR['metadata'];
   readonly caps?: number;
+  readonly params?: readonly ParamDescriptorIR[];
+  readonly mountPrefix?: string;
+  readonly origin?: SourceOrigin;
 }
 
 function createRouterDouble(specs: readonly DoubleRouteSpec[]): Router {
@@ -29,15 +40,24 @@ function createRouterDouble(specs: readonly DoubleRouteSpec[]): Router {
     method: 'GET',
     pattern: spec.pattern,
     handler: spec.handler,
-    staticSegments: spec.pattern === '/' ? [] : spec.pattern.slice(1).split('/'),
-    params: [],
+    staticSegments:
+      spec.pattern === '/'
+        ? []
+        : spec.pattern
+            .slice(1)
+            .split('/')
+            .map((segment) => (segment.startsWith(':') || segment.startsWith('*') ? null : segment)),
+    params: spec.params ?? [],
     isWildcard: false,
     autoHead: false,
     caps: spec.caps ?? 0,
     executionTier: 'route-first-lean',
     allowHeader: 'GET',
     ...(spec.metadata !== undefined ? { metadata: spec.metadata } : {}),
+    ...(spec.mountPrefix !== undefined ? { mountPrefix: spec.mountPrefix } : {}),
+    ...(spec.origin !== undefined ? { origin: spec.origin } : {}),
     stages: [
+      ...(spec.beforeStages ?? []),
       ...(spec.middleware ?? []).map((fn) => ({
         kind: StageKind.ONION,
         name: fn.name || 'mw',
@@ -74,9 +94,22 @@ describe('compiled IR diagnostics name the deopt reasons behind each route tier'
     const app = createApp({ router: createRouterDouble([{ pattern: '/plain', handler: okHandler }]) });
     await app.ready();
     const diag = inspectCompiledIR(app);
+    expect(diag.schema).toBe('nextrush.compiler-report.v1');
+    expect(diag.irSchemaVersion).toBe(1);
+    expect(diag.compilerVersion).toBe(1);
+    expect(diag.semanticHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(diag.planHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(diag.syncDispatchSafe).toBe(true);
+    expect(diag.diagnostics).toEqual([]);
     expect(diag.routeCount).toBe(1);
     expect(diag.routes[0]?.executionTier).toBe('route-first-lean');
+    expect(diag.routes[0]?.tierReason).toContain('route-first-lean');
     expect(diag.routes[0]?.deoptReasons).toEqual([]);
+    expect(diag.routes[0]?.routeSemanticHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(diag.routes[0]?.stages).toHaveLength(1);
+    expect(diag.routes[0]?.stages[0]?.kindName).toBe('HANDLER');
+    expect(diag.routes[0]?.skippedOptimizations).toEqual([]);
+    expect(inspectCompiledIRReport).toBe(inspectCompiledIR);
     await app.close();
   });
 
@@ -88,8 +121,18 @@ describe('compiled IR diagnostics name the deopt reasons behind each route tier'
     });
     await app.ready();
     const diag = inspectCompiledIR(app);
-    expect(diag.routes[0]?.executionTier).toBe('tier1-onion');
-    expect(diag.routes[0]?.deoptReasons).toContain('HAS_ONION_WRAPPER');
+    const route = diag.routes[0];
+    expect(route?.executionTier).toBe('tier1-onion');
+    expect(route?.deoptReasons).toContain('HAS_ONION_WRAPPER');
+    expect(route?.tierReason).toContain('HAS_ONION_WRAPPER');
+    const onionSkip = route?.skippedOptimizations.find((s) => s.code === 'NR_OPT_SKIP_ONION_STAGE');
+    expect(onionSkip).toMatchObject({
+      code: 'NR_OPT_SKIP_ONION_STAGE',
+      stage: 'passthrough',
+      risk: 'perf',
+    });
+    expect(onionSkip?.fix).toContain('BEFORE/POST/GUARD');
+    expect(route?.skippedOptimizations.some((s) => s.code === 'NR_OPT_SKIP_OPAQUE_STAGE' && s.risk === 'security')).toBe(true);
     await app.close();
   });
 
@@ -99,6 +142,11 @@ describe('compiled IR diagnostics name the deopt reasons behind each route tier'
     await app.ready();
     const diag = inspectCompiledIR(app);
     expect(diag.routes[0]?.deoptReasons).toContain('HAS_GLOBAL_MIDDLEWARE');
+    expect(diag.syncDispatchSafe).toBe(false);
+    const fallbackSkip = diag.routes[0]?.skippedOptimizations.find(
+      (s) => s.code === 'NR_OPT_SKIP_GLOBAL_FALLBACK',
+    );
+    expect(fallbackSkip).toMatchObject({ code: 'NR_OPT_SKIP_GLOBAL_FALLBACK', risk: 'perf' });
     await app.close();
   });
 
@@ -111,6 +159,59 @@ describe('compiled IR diagnostics name the deopt reasons behind each route tier'
     await app.ready();
     const diag = inspectCompiledIR(app);
     expect(diag.routes[0]?.deoptReasons).toContain('HAS_TELEMETRY');
+    expect(
+      diag.routes[0]?.skippedOptimizations.some((s) => s.code === 'NR_OPT_SKIP_TELEMETRY' && s.risk === 'perf'),
+    ).toBe(true);
+    await app.close();
+  });
+
+  it('projects route metadata, constrained params, opaque stages, and mount origin into the report', async () => {
+    const origin: SourceOrigin = { file: 'routes/items.ts', line: 12, column: 3 };
+    const opaqueStage: StageIR = {
+      kind: StageKind.BEFORE,
+      name: 'audit-log',
+      fn: beforePass,
+      ...({ origin } as Record<string, unknown>),
+    };
+    const constrainedParam: ParamDescriptorIR = {
+      name: 'id',
+      segmentIndex: 2,
+      constraint: { kind: 'int', raw: 'int' },
+    };
+    const app = createApp({
+      router: createRouterDouble([
+        {
+          pattern: '/api/items/:id<int>',
+          handler: okHandler,
+          beforeStages: [opaqueStage],
+          params: [constrainedParam],
+          mountPrefix: '/api',
+          origin,
+          metadata: { authPolicy: 'authenticated' },
+        },
+      ]),
+    });
+    await app.ready();
+    const route = inspectCompiledIR(app).routes[0];
+    expect(route).toMatchObject({
+      pattern: '/api/items/:id<int>',
+      mountPrefix: '/api',
+      origin,
+      authPolicy: 'authenticated',
+      params: [constrainedParam],
+    });
+    expect(route?.stages[0]).toMatchObject({
+      kindName: 'BEFORE',
+      name: 'audit-log',
+      origin,
+      epistemicState: 'opaque',
+    });
+    const codes = route?.skippedOptimizations.map((s) => s.code) ?? [];
+    expect(codes).toContain('NR_OPT_SKIP_CONSTRAINED_PARAM');
+    expect(codes).toContain('NR_OPT_SKIP_OPAQUE_STAGE');
+    const opaque = route?.skippedOptimizations.find((s) => s.code === 'NR_OPT_SKIP_OPAQUE_STAGE');
+    expect(opaque).toMatchObject({ stage: 'audit-log', risk: 'security', origin });
+    expect(opaque?.fix).toContain('Tag stage "audit-log" with tagStageEffects');
     await app.close();
   });
 });

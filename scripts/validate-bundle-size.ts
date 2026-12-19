@@ -30,6 +30,7 @@ export const FORBIDDEN_ROOT_AX_MARKERS: readonly string[] = Object.freeze([
   'nextrush.receipt.v1',
   'nextrush.capability.v1',
   'nextrush.cli.v1',
+  'nextrush.compiler-report.v1',
 ]);
 
 export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([

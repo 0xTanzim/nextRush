@@ -171,6 +171,7 @@ export interface CompiledApp {
   readonly hasGlobalFallback: boolean;
   readonly hasTelemetry: boolean;
   readonly slotsById?: readonly (CompiledSlot | undefined)[];
+  readonly diagnostics?: readonly IrDiagnostic[];
   readonly dispatch?: (ctx: Context) => Promise<void>;
   execute(ctx: Context): Promise<void>;
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
@@ -225,6 +226,7 @@ export interface IrPassAnalysisResult {
 }
 
 export const CURRENT_IR_SCHEMA_VERSION = 1 as const;
+export const IR_COMPILER_VERSION = 1 as const;
 
 export interface TransformIrPass {
   readonly name: string;

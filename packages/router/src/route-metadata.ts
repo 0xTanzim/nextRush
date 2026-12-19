@@ -35,6 +35,7 @@ export function mergeContributions(
     if (c.statusCode !== undefined) meta.statusCode = c.statusCode;
     if (c.operationId !== undefined) meta.operationId = c.operationId;
     if (c.security !== undefined) meta.security = c.security;
+    if (c.authPolicy !== undefined) meta.authPolicy = c.authPolicy;
     if (c.requestMediaType !== undefined) meta.requestMediaType = c.requestMediaType;
     if (c.responseMediaType !== undefined) meta.responseMediaType = c.responseMediaType;
     if (c.request) meta.request = { ...meta.request, ...c.request };

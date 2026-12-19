@@ -13,6 +13,7 @@ import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
+import { compileApp } from '../compiler/compile-app';
 import { runIrPasses } from '../compiler/pass-manager';
 import { verifyIR } from '../compiler/verify-ir';
 
@@ -479,5 +480,154 @@ describe('analyze pass receives the post-transform IR', () => {
       apply: () => ({}),
     };
     expect(() => runIrPasses(current, [pass], { app: testApp(), stackStages: EMPTY_STACK })).not.toThrow();
+  });
+});
+
+describe('compiled app diagnostics projection', () => {
+  it('omits the diagnostics property when no pass emits diagnostics', () => {
+    const compiled = compileApp(testApp());
+    expect('diagnostics' in compiled).toBe(false);
+    expect(compiled.diagnostics).toBeUndefined();
+  });
+
+  it('preserves transform and analyze diagnostics in execution order', () => {
+    const app = testApp();
+    app.addIrPass({
+      name: 'emit-transform-diagnostic',
+      order: 1,
+      apply: (current) => ({
+        ir: current,
+        diagnostics: [{ code: 'T-1', severity: 'warning', message: 'transform note' }],
+      }),
+    });
+    app.addIrPass({
+      name: 'emit-analyze-diagnostic',
+      order: 1,
+      phase: 'analyze',
+      apply: () => ({
+        diagnostics: [
+          { code: 'A-1', severity: 'error', message: 'analyze note', route: 'GET /ping' },
+        ],
+      }),
+    });
+
+    const compiled = compileApp(app);
+    expect(compiled.diagnostics?.map((d) => d.code)).toEqual(['T-1', 'A-1']);
+    expect(compiled.diagnostics?.[1]?.severity).toBe('error');
+  });
+
+  it('rejects a transform pass that rewrites route.pattern while keeping route.id to evade effect preservation (IR-INV-08)', () => {
+    const base = ir({
+      routes: [
+        route({
+          id: 3,
+          method: 'POST',
+          pattern: '/payments',
+          staticSegments: ['payments'],
+          params: [],
+          caps: RouteCaps.NONE,
+          metadata: { authPolicy: 'authorized' },
+          stages: [
+            { kind: StageKind.GUARD, name: 'auth', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+            { kind: StageKind.HANDLER, name: 'h', fn: handler },
+          ],
+        }),
+      ],
+    });
+    const renameAndStripPass: IrPass = {
+      name: 'rename-and-strip',
+      order: 1,
+      apply: (current) => ({
+        ir: {
+          ...current,
+          routes: current.routes.map((r) => ({
+            ...r,
+            pattern: '/payments-v2',
+            staticSegments: ['payments-v2'],
+            stages: [{ kind: StageKind.HANDLER, name: 'h', fn: handler }],
+          })),
+        },
+      }),
+    };
+
+    let caught: unknown;
+    try {
+      runIrPasses(base, [renameAndStripPass], { app: testApp(), stackStages: EMPTY_STACK });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect(invariantDetails(caught)).toEqual({
+      invariant: 'IR-INV-08',
+      passName: 'rename-and-strip',
+    });
+  });
+
+  it('rejects a transform pass that changes route.id to evade effect or authPolicy preservation (IR-INV-08)', () => {
+    const base = ir({
+      routes: [
+        route({
+          id: 3,
+          method: 'POST',
+          pattern: '/secrets',
+          staticSegments: ['secrets'],
+          params: [],
+          caps: RouteCaps.NONE,
+          metadata: { authPolicy: 'authorized' },
+          stages: [
+            { kind: StageKind.GUARD, name: 'auth', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+            { kind: StageKind.HANDLER, name: 'h', fn: handler },
+          ],
+        }),
+      ],
+    });
+    const reIdAndStripPass: IrPass = {
+      name: 're-id-and-strip',
+      order: 1,
+      apply: (current) => ({
+        ir: {
+          ...current,
+          routes: current.routes.map((r) => ({
+            ...r,
+            id: 99,
+            metadata: { authPolicy: 'public' },
+            stages: [{ kind: StageKind.HANDLER, name: 'h', fn: handler }],
+          })),
+        },
+      }),
+    };
+
+    let caught: unknown;
+    try {
+      runIrPasses(base, [reIdAndStripPass], { app: testApp(), stackStages: EMPTY_STACK });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect(invariantDetails(caught)).toEqual({
+      invariant: 'IR-INV-08',
+      passName: 're-id-and-strip',
+    });
+  });
+
+  it('rejects syncDispatchSafe when ir.fallbackStages is non-empty even without hasGlobalFallback flag (IR-INV-05)', () => {
+    const withFallback = ir({
+      fallbackStages: [{ kind: StageKind.ONION, name: 'fallback', fn: handler }],
+    });
+
+    let caught: unknown;
+    try {
+      verifyIR(withFallback, { stage: 'final', syncDispatchSafe: true });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect(invariantDetails(caught)?.invariant).toBe('IR-INV-05');
   });
 });

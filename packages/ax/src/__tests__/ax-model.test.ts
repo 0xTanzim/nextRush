@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, type Context, type Middleware } from '@nextrush/types';
+import {
+  INSPECT_PROVIDER,
+  MIDDLEWARE_META,
+  STAGE_EFFECTS,
+  StageEffects,
+  StageKind,
+  type CompiledRouteIR,
+  type Context,
+  type HttpMethod,
+  type Middleware,
+  type ParamDescriptorIR,
+  type Router,
+} from '@nextrush/types';
 import { createApp } from '@nextrush/core';
-import { CAPABILITIES, buildApplicationModel } from '../index';
+import { CAPABILITIES, buildApplicationModel, computeRouteSemanticHash, doctor, snapshot } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createMockRouter(routes: { method: string; path: string; handler: (ctx: Context) => unknown }[]) {
@@ -70,10 +82,13 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
     expect(model.extensions).toContain('db-extension');
     expect(model.middleware.length).toBe(1);
     expect(model.middleware[0]?.state).toBe('unknown');
-    expect(model.hashes.apiHash).toMatch(/^[0-9a-f]{8}$/);
-    expect(model.hashes.topologyHash).toMatch(/^[0-9a-f]{8}$/);
-    expect(model.hashes.securityHash).toMatch(/^[0-9a-f]{8}$/);
-    expect(model.hashes.modelHash).toMatch(/^[0-9a-f]{8}$/);
+    expect(model.hashes.hashAlgorithm).toBe('sha256');
+    expect(model.hashes.semanticHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(model.hashes.planHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(model.hashes.apiHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(model.hashes.topologyHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(model.hashes.securityHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(model.hashes.modelHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('produces independent hashes: adding a route changes apiHash without changing securityHash', () => {
@@ -92,6 +107,198 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
     expect(m1.hashes.apiHash).not.toBe(m2.hashes.apiHash);
     expect(m1.hashes.modelHash).not.toBe(m2.hashes.modelHash);
     expect(m1.hashes.securityHash).toBe(m2.hashes.securityHash);
+  });
+
+  it('attaches compiled route fields from the compiled IR onto model routes', async () => {
+    const authMw: Middleware = async (_ctx, next) => {
+      await next();
+    };
+    Object.defineProperty(authMw, 'name', { value: 'verifyJwt' });
+    (authMw as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = StageEffects.ENFORCES_AUTHN;
+    const param: ParamDescriptorIR = {
+      name: 'id',
+      segmentIndex: 1,
+      constraint: { kind: 'int', raw: 'int' },
+    };
+    const compiledRoute: CompiledRouteIR = {
+      id: 2,
+      method: 'GET',
+      pattern: '/items/:id<int>',
+      handler: ((ctx: Context) => ctx.json({ ok: true })) as never,
+      staticSegments: ['items', null],
+      params: [param],
+      isWildcard: false,
+      autoHead: false,
+      caps: 0 as CompiledRouteIR['caps'],
+      executionTier: 'tier1-direct',
+      allowHeader: 'GET',
+      metadata: { authPolicy: 'authenticated' },
+      stages: [
+        { kind: StageKind.BEFORE, name: 'verifyJwt', fn: authMw, effects: StageEffects.ENFORCES_AUTHN },
+        { kind: StageKind.HANDLER, name: 'handler', fn: ((ctx: Context) => ctx.json({ ok: true })) as never },
+      ],
+    };
+    const router = withCompileContract(
+      {
+        routes: (): Middleware => async (_ctx, next) => {
+          await next();
+        },
+        [INSPECT_PROVIDER]: () => ({
+          routes: [
+            {
+              method: 'GET',
+              path: '/items/:id<int>',
+              state: 'declared' as const,
+              middleware: [authMw],
+              metadata: { authPolicy: 'authenticated' },
+            },
+          ],
+        }),
+      },
+      () => [compiledRoute],
+    ) as unknown as Router;
+    const app = createApp({ router });
+    await app.ready();
+    const model = buildApplicationModel(app);
+    expect(model.ready).toBe(true);
+    const compiledFromApp = app.compile().ir.routes[0]!;
+    expect(model.routes[0]).toMatchObject({
+      method: 'GET',
+      path: '/items/:id<int>',
+      executionTier: 'route-first-lean',
+      params: [param],
+      effects: StageEffects.ENFORCES_AUTHN,
+      authPolicy: 'authenticated',
+      routeSemanticHash: computeRouteSemanticHash(compiledFromApp),
+    });
+    expect(model.routes[0]?.routeSemanticHash).toMatch(/^[0-9a-f]{64}$/);
+    await app.close();
+  });
+
+  it('derives security entries from StageEffects and security metadata rather than function names', () => {
+    const makeApp = (
+      name: string,
+      options: { effects?: number; category?: string; authPolicy?: 'authenticated' } = {},
+    ) => {
+      const mw: Middleware = async (_ctx, next) => next();
+      Object.defineProperty(mw, 'name', { value: name });
+      if (options.effects !== undefined) {
+        (mw as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = options.effects;
+      }
+      if (options.category !== undefined) {
+        (mw as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = { name, category: options.category };
+      }
+      const router = withCompileContract({
+        routes: (): Middleware => async (_ctx, next) => next(),
+        [INSPECT_PROVIDER]: () => ({
+          routes: [
+            {
+              method: 'GET',
+              path: '/probe',
+              state: 'declared' as const,
+              middleware: [mw],
+              ...(options.authPolicy !== undefined ? { metadata: { authPolicy: options.authPolicy } } : {}),
+            },
+          ],
+        }),
+      }) as unknown as Router;
+      return createApp({ router });
+    };
+
+    const plain = buildApplicationModel(makeApp('authGuard'));
+    const disguisedSecurityName = buildApplicationModel(makeApp('requireAuthJwt', { category: 'custom' }));
+    const enforced = buildApplicationModel(makeApp('innocentLogger', { effects: StageEffects.ENFORCES_AUTHN }));
+    const policy = buildApplicationModel(makeApp('innocentLogger', { authPolicy: 'authenticated' }));
+
+    expect(disguisedSecurityName.hashes.securityHash).toBe(plain.hashes.securityHash);
+    expect(enforced.hashes.securityHash).not.toBe(plain.hashes.securityHash);
+    expect(policy.hashes.securityHash).not.toBe(plain.hashes.securityHash);
+  });
+
+  it('promotes structural doctor checks to error severity with high confidence', () => {
+    const api = withCompileContract({
+      routes: (): Middleware => async (_ctx, next) => next(),
+      [INSPECT_PROVIDER]: () => ({
+        routes: [
+          { method: 'GET', path: '/files/*', state: 'declared' as const },
+          { method: 'GET', path: '/files/logo', state: 'declared' as const },
+        ],
+      }),
+    }) as unknown as Router;
+    const app = createApp({ router: api });
+    const errorHandlerMw: Middleware = async (_ctx, next) => next();
+    (errorHandlerMw as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = {
+      name: 'errorHandler',
+      category: 'error-handling',
+    };
+    app.use(errorHandlerMw);
+
+    const model = buildApplicationModel(app);
+    const shadowed = model.checks.find((c) => c.code === 'NR_RTR_SHADOWED_ROUTE');
+    expect(shadowed).toMatchObject({ severity: 'error', confidence: 'high' });
+  });
+
+  it('wires the security analyzer into doctor() with profile and strict options', async () => {
+    const postRouter = withCompileContract(
+      {
+        routes: (): Middleware => async (_ctx, next) => next(),
+        [INSPECT_PROVIDER]: () => ({
+          routes: [{ method: 'POST', path: '/orders', state: 'declared' as const }],
+        }),
+      },
+      () => [
+        {
+          id: 2,
+          method: 'POST',
+          pattern: '/orders',
+          handler: ((ctx: Context) => ctx.json({ ok: true })) as never,
+          staticSegments: ['orders'],
+          params: [],
+          isWildcard: false,
+          autoHead: false,
+          caps: 0 as CompiledRouteIR['caps'],
+          executionTier: 'tier1-direct',
+          allowHeader: 'POST',
+          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: ((ctx: Context) => ctx.json({ ok: true })) as never }],
+        },
+      ],
+    ) as unknown as Router;
+    const app = createApp({ router: postRouter });
+    await app.ready();
+
+    const defaultDoc = doctor(app);
+    const unauthCheck = defaultDoc.checks.find((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION');
+    expect(unauthCheck?.severity).toBe('warning');
+    expect(unauthCheck?.fix).toContain('ENFORCES_AUTHN');
+    expect(defaultDoc.status).toBe('degraded');
+
+    const strictDoc = doctor(app, { strict: true });
+    expect(strictDoc.checks.find((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')?.severity).toBe('error');
+    expect(strictDoc.status).toBe('unhealthy');
+
+    const webhookDoc = doctor(app, { profile: 'public-webhook' });
+    expect(webhookDoc.checks.find((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')?.fix).toContain('webhook-hmac');
+
+    const snap = await snapshot(app, { profile: 'public-webhook' });
+    expect(snap.doctor.checks.find((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')?.fix).toContain('webhook-hmac');
+
+    await app.close();
+  });
+
+  it('skips the analyzer gracefully when compile reports APP_NOT_READY on an unbooted app', () => {
+    const postRouter = withCompileContract(
+      {
+        routes: (): Middleware => async (_ctx, next) => next(),
+        [INSPECT_PROVIDER]: () => ({
+          routes: [{ method: 'POST', path: '/orders', state: 'declared' as const }],
+        }),
+      },
+      () => [],
+    ) as unknown as Router;
+    const app = createApp({ router: postRouter });
+    const doc = doctor(app);
+    expect(doc.checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBe(false);
+    expect(buildApplicationModel(app).hashes.modelHash).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

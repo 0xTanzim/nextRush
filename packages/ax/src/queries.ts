@@ -6,9 +6,17 @@ import {
   type DoctorReport,
   type MiddlewareIdentity,
   type RouteExplainReport,
+  type SecurityProfile,
 } from '@nextrush/types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
-import { buildApplicationModel, extractRoutesFromRouter, safeStableJson } from './model';
+import {
+  buildApplicationModel,
+  buildApplicationModelInternal,
+  extractRoutesFromRouter,
+  type ApplicationModelBuildResult,
+} from './model';
+import { analyzeSecurityPolicy } from './security-analyzer';
+import { canonicalJson } from './semantic-projection';
 
 export interface FilterOptions {
   readonly method?: string;
@@ -154,9 +162,25 @@ export function middleware(
   return { middleware: list, omitted };
 }
 
-export function doctor(app: Application): DoctorReport {
-  const model = buildApplicationModel(app);
-  const checks = [...model.checks];
+export interface DoctorOptions {
+  readonly profile?: SecurityProfile;
+  readonly strict?: boolean;
+}
+
+export function doctorFromBuildResult(
+  built: ApplicationModelBuildResult,
+  options?: DoctorOptions,
+): DoctorReport {
+  const checks = [...built.model.checks];
+  if (built.compiled !== undefined) {
+    const securityChecks = analyzeSecurityPolicy(built.compiled, {
+      ...(options?.profile !== undefined ? { profile: options.profile } : {}),
+      ...(options?.strict !== undefined ? { strict: options.strict } : {}),
+      hasErrorHandler: built.hasErrorHandler,
+      existingChecks: checks,
+    });
+    checks.push(...securityChecks);
+  }
   const errors = checks.filter((c) => c.severity === 'error').length;
   const warnings = checks.filter((c) => c.severity === 'warning').length;
   const info = checks.filter((c) => c.severity === 'info').length;
@@ -165,10 +189,14 @@ export function doctor(app: Application): DoctorReport {
   return {
     schema: 'nextrush.doctor.v1',
     status,
-    environment: model.environment,
+    environment: built.model.environment,
     summary: { errors, warnings, info },
     checks,
   };
+}
+
+export function doctor(app: Application, options?: DoctorOptions): DoctorReport {
+  return doctorFromBuildResult(buildApplicationModelInternal(app), options);
 }
 
 function matchPattern(pattern: string, path: string): Record<string, string> | null {
@@ -603,7 +631,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
       c: typeof checkList,
       o: readonly string[],
     ): number =>
-      safeStableJson({
+      canonicalJson({
         schema: 'nextrush.model.v1',
         environment: model.environment,
         ready: model.ready,
@@ -624,7 +652,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
       let running = emptyLen + downstreamReserve;
       let kept = 0;
       for (let i = 0; i < items.length; i++) {
-        const next = running + safeStableJson(items[i]).length + (i > 0 ? 1 : 0);
+        const next = running + canonicalJson(items[i]).length + (i > 0 ? 1 : 0);
         const needSelfMarker = i + 1 < items.length ? selfMarkerReserve : 0;
         if (next + needSelfMarker > budgetChars) break;
         running = next;

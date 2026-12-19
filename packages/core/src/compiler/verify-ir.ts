@@ -104,26 +104,30 @@ function effectsOf(route: CompiledRouteIR): number {
 
 function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAppIR, passName?: string): void {
   if (ir === prevIr) return;
-  const previous = new Map<number | string, CompiledRouteIR>();
+  const prevByKey = new Map<string, CompiledRouteIR>();
+  const prevById = new Map<number, CompiledRouteIR>();
   for (const route of prevIr.routes) {
-    previous.set(route.id >= 2 ? route.id : `${route.method}\0${route.pattern}`, route);
+    prevByKey.set(`${route.method}\0${route.pattern}`, route);
+    if (route.id >= 2) prevById.set(route.id, route);
   }
 
-  for (const route of ir.routes) {
-    const before = previous.get(route.id >= 2 ? route.id : `${route.method}\0${route.pattern}`);
+  for (const after of ir.routes) {
+    const before =
+      prevByKey.get(`${after.method}\0${after.pattern}`) ??
+      (after.id >= 2 ? prevById.get(after.id) : undefined);
     if (before === undefined) continue;
 
     const prevEffects = effectsOf(before);
-    const nextEffects = effectsOf(route);
+    const nextEffects = effectsOf(after);
     if (prevEffects !== 0 && (prevEffects & nextEffects) !== prevEffects) {
-      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} lost stage effects (${String(prevEffects)} -> ${String(nextEffects)}).`, 'Preserve every declared stage effect when transforming CompiledRouteIR.', passName);
+      failInvariant('IR-INV-08', `Route ${after.method} ${after.pattern} lost stage effects (${String(prevEffects)} -> ${String(nextEffects)}).`, 'Preserve every declared stage effect when transforming CompiledRouteIR.', passName);
     }
 
     const prevPolicy = before.metadata?.authPolicy;
     if (prevPolicy === undefined) continue;
-    const nextPolicy = route.metadata?.authPolicy;
+    const nextPolicy = after.metadata?.authPolicy;
     if (!isPolicyPreserved(prevPolicy, nextPolicy)) {
-      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, 'Never drop or weaken route.metadata.authPolicy across IR transforms.', passName);
+      failInvariant('IR-INV-08', `Route ${after.method} ${after.pattern} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, 'Never drop or weaken route.metadata.authPolicy across IR transforms.', passName);
     }
   }
 }
@@ -148,13 +152,12 @@ function metadataCycleDetected(value: unknown, visiting: Set<object>, visited: S
   if (visiting.has(value)) return true;
   visiting.add(value);
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (metadataCycleDetected(value[i], visiting, visited)) return true;
+    for (const item of value) {
+      if (metadataCycleDetected(item, visiting, visited)) return true;
     }
   } else {
-    const keys = Object.keys(value);
-    for (let i = 0; i < keys.length; i++) {
-      const desc = Object.getOwnPropertyDescriptor(value, keys[i]!);
+    for (const key of Object.keys(value)) {
+      const desc = Object.getOwnPropertyDescriptor(value, key);
       if (desc === undefined || desc.get !== undefined) continue;
       if (metadataCycleDetected(desc.value, visiting, visited)) return true;
     }
@@ -183,7 +186,7 @@ export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
     failInvariant('IR-INV-06', `CompiledAppIR.irSchemaVersion is ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}, expected ${String(CURRENT_IR_SCHEMA_VERSION)}.`, 'Preserve irSchemaVersion: 1 across all IR transformations.', passName);
   }
 
-  if (ctx?.syncDispatchSafe === true && (ir.hasTelemetry || ctx.hasGlobalFallback === true)) {
+  if (ctx?.syncDispatchSafe === true && (ir.hasTelemetry || ctx.hasGlobalFallback === true || ir.fallbackStages.length > 0)) {
     failInvariant('IR-INV-05', 'syncDispatchSafe is true while telemetry or a global fallback is active.', 'Disable syncDispatchSafe whenever hasTelemetry or hasGlobalFallback is true.', passName);
   }
 
@@ -202,7 +205,16 @@ export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
     }
     verifyRouteInvariants(route, seenStages, passName);
     verifyMountPrefixAlignment(ir, route, passName);
-    if (route.metadata !== undefined || route.stages.some((s) => s.metadata !== undefined)) {
+    let hasMetadata = route.metadata !== undefined;
+    if (!hasMetadata) {
+      for (const stage of route.stages) {
+        if (stage.metadata !== undefined) {
+          hasMetadata = true;
+          break;
+        }
+      }
+    }
+    if (hasMetadata) {
       visiting ??= new Set<object>();
       visited ??= new Set<object>();
       verifyMetadataAcyclicity(route, visiting, visited, passName);

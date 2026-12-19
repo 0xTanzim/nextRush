@@ -92,6 +92,15 @@ describe('compileRoutes() metadata and projection', () => {
     expect(Array.isArray(routes)).toBe(true);
     expect(routes).toHaveLength(1);
   });
+
+  it('preserves route authPolicy in compiled metadata so security analysis can read declared intent', () => {
+    router.post('/hooks/stripe', endpoint({ authPolicy: 'webhook-hmac' }), vi.fn());
+    router.post('/orders', endpoint({ authPolicy: 'authorized' }), vi.fn());
+    const routes = router.compileRoutes().filter((r) => !r.autoHead);
+    const byKey = new Map(routes.map((r) => [`${r.method} ${r.pattern}`, r]));
+    expect(byKey.get('POST /hooks/stripe')?.metadata?.authPolicy).toBe('webhook-hmac');
+    expect(byKey.get('POST /orders')?.metadata?.authPolicy).toBe('authorized');
+  });
 });
 
 describe('contribution merge semantics', () => {
