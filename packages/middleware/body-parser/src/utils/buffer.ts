@@ -40,16 +40,19 @@ function decoderFor(charset: string): TextDecoder {
   return getDecoder(DECODER_LABELS[charset.toLowerCase()] ?? 'utf-8');
 }
 
+const UTF8_BOM = '\uFEFF';
+
 export function bufferToString(bytes: Uint8Array, charset = 'utf-8'): string {
   if (bytes.length === 0) {
     return '';
   }
   if (
-    (charset === 'utf-8' || charset === 'utf8') &&
+    (charset === 'utf-8' || charset === 'utf8' || charset.toLowerCase() === 'utf-8') &&
     typeof Buffer !== 'undefined' &&
     Buffer.isBuffer(bytes)
   ) {
-    return bytes.toString('utf8');
+    const decoded = bytes.toString('utf8');
+    return decoded.startsWith(UTF8_BOM) ? decoded.slice(1) : decoded;
   }
   return decoderFor(charset).decode(bytes);
 }

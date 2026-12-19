@@ -36,6 +36,7 @@ import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } fr
  */
 const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';
+import { readStreamBounded } from '@nextrush/shared/text';
 
 export interface ParsedResult {
   files: UploadedFile[];
@@ -442,34 +443,7 @@ async function streamToUint8Array(
   stream: ReadableStream<Uint8Array>,
   maxBodySize: number
 ): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalLength = 0;
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalLength += value.length;
-      if (totalLength > maxBodySize) {
-        throw Errors.bodySizeExceeded(maxBodySize);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (chunks.length === 1) return chunks[0]!;
-
-  const result = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return result;
+  return readStreamBounded(stream, maxBodySize, (limit) => Errors.bodySizeExceeded(limit));
 }
 
 /**

@@ -17,6 +17,7 @@ import { bufferToString, toRawBody } from '../utils/buffer.js';
 import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
+import { createDeliver } from './deliver.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
@@ -268,19 +269,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     });
   };
 
-  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
-    if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) => {
-        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth);
-        return next ? next() : RESOLVED_PROMISE;
-      });
-    }
-
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  };
+  const deliver = createDeliver(needsBytes, limitBytes, parseBound, read);
 
   const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,

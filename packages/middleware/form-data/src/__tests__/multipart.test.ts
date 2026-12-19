@@ -677,6 +677,17 @@ describe('parseMultipart', () => {
       parseMultipart(stream, BOUNDARY, { limits: { maxBodySize: 500 } })
     ).rejects.toThrow('body exceeds');
   });
+
+  it('cancels the request stream when maxBodySize is exceeded', async () => {
+    const largeBody = createMultipartBody([{ name: 'file', content: 'x'.repeat(100) }]);
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(largeBody); },
+      cancel,
+    });
+    await expect(parseMultipart(stream, BOUNDARY, { limits: { maxBodySize: 10 } })).rejects.toThrow('body exceeds');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });
 
 describe('formData middleware', () => {

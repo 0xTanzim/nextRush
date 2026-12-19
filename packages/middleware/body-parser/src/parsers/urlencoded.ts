@@ -19,6 +19,7 @@ import { matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { createUrlEncodedBag, parseUrlEncoded } from '../utils/url-decode.js';
+import { createDeliver } from './deliver.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const EMPTY_URLENCODED: Record<string, unknown> = Object.freeze(createUrlEncodedBag());
@@ -79,19 +80,7 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     });
   };
 
-  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
-    if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) => {
-        ctx.body = parseEncodedString(str);
-        return next ? next() : RESOLVED_PROMISE;
-      });
-    }
-
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  };
+  const deliver = createDeliver(needsBytes, limitBytes, parseEncodedString, read);
 
   const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,

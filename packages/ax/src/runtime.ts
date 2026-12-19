@@ -103,7 +103,7 @@ function wrapContainerWithDiOverrides(container: unknown, di: Readonly<Record<st
         const orig = Reflect.get(target, prop, receiver);
         return (token: unknown, ...rest: unknown[]) => {
           const key = typeof token === 'string' ? token : typeof token === 'function' ? token.name : undefined;
-          if (key !== undefined && Object.prototype.hasOwnProperty.call(di, key)) {
+          if (key !== undefined && Object.hasOwn(di, key)) {
             return di[key];
           }
           return typeof orig === 'function' ? (orig as (...a: unknown[]) => unknown).apply(target, [token, ...rest]) : undefined;
@@ -500,7 +500,7 @@ function formatVar(value: unknown): string {
 
 function interpolate(template: string, vars: Record<string, unknown>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) =>
-    Object.prototype.hasOwnProperty.call(vars, key) ? formatVar(vars[key]) : '',
+    Object.hasOwn(vars, key) ? formatVar(vars[key]) : '',
   );
 }
 
@@ -508,7 +508,7 @@ function readPath(obj: unknown, dotPath: string): unknown {
   let cur: unknown = obj;
   for (const part of dotPath.split('.')) {
     if (cur === null || typeof cur !== 'object') return undefined;
-    if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined;
+    if (!Object.hasOwn(cur, part)) return undefined;
     cur = (cur as Record<string, unknown>)[part];
   }
   return cur;

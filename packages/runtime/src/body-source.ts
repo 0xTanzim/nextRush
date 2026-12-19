@@ -1,6 +1,7 @@
 import { BadRequestError, NextRushError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
+import { readStreamBounded as readSharedStreamBounded } from '@nextrush/shared/text';
 
 export const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
@@ -283,35 +284,7 @@ async function readStreamBounded(
   body: ReadableStream<Uint8Array>,
   limit: number
 ): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      totalBytes += value.byteLength;
-      if (totalBytes > limit) {
-        await reader.cancel();
-        throw new BodyTooLargeError(limit, totalBytes);
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (chunks.length === 0) return EMPTY_BUFFER;
-  if (chunks.length === 1) return chunks[0]!;
-  const result = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return result;
+  return readSharedStreamBounded(body, limit, (max, actual) => new BodyTooLargeError(max, actual));
 }
 
 function emptyReadableStream(): ReadableStream<Uint8Array> {

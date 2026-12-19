@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { isIpInCidr, isValidIpv4, isValidIpv6, parseIpv6Groups } from '@nextrush/shared/net';
+import { isIpInCidr, isValidIpv4, isValidIpv6, parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
 import {
   CIDR_MAX_IPV4,
   CIDR_MAX_IPV6,
@@ -135,19 +135,7 @@ export function defaultKeyGenerator(ctx: Context): string {
 }
 
 export function ipv4ToInt(ip: string): number {
-  let acc = 0;
-  let octet = 0;
-  const len = ip.length;
-  for (let i = 0; i < len; i++) {
-    const c = ip.charCodeAt(i);
-    if (c === 46) {
-      acc = (acc << 8) + octet;
-      octet = 0;
-    } else {
-      octet = octet * 10 + (c - 48);
-    }
-  }
-  return ((acc << 8) + octet) >>> 0;
+  return parseIpv4Int(ip) ?? 0;
 }
 
 export function isIpv4IntInCidr(ipInt: number, networkInt: number, mask: number): boolean {

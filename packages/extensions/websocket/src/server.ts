@@ -1,8 +1,8 @@
 import { NextRushError, toError } from '@nextrush/errors';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { Connection, type ConnectionTraceContext, type WsInstance } from './connection';
+import { getObserveHandle } from './observe-handle';
 import { RoomManager } from './room-manager';
 import {
     DEFAULT_WS_OPTIONS,
@@ -35,29 +35,6 @@ interface WsModule {
 const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const ZERO_TRACE_ID = '00000000000000000000000000000000';
 const ZERO_SPAN_ID = '0000000000000000';
-
-interface ObserveTraceHandle {
-  trace?: <R>(
-    name: string,
-    fn: (span: unknown) => R,
-    options?: {
-      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
-      attributes?: Record<string, string | number | boolean>;
-    },
-  ) => R;
-}
-
-function getObserveHandle(): ObserveTraceHandle | undefined {
-  try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
-    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
 
 function parseTraceparentHeader(header: string | undefined): ConnectionTraceContext | undefined {
   if (typeof header !== 'string') return undefined;

@@ -1,7 +1,7 @@
 import { toError } from '@nextrush/errors';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
+import { getObserveHandle } from './observe-handle';
 import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from './types';
 
 const randomUUID = (): string => crypto.randomUUID();
@@ -9,29 +9,6 @@ const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
 const TEXT_ENCODER = new TextEncoder();
 const DEFAULT_MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
-
-interface ObserveTraceHandle {
-  trace?: <R>(
-    name: string,
-    fn: (span: unknown) => R,
-    options?: {
-      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
-      attributes?: Record<string, string | number | boolean>;
-    },
-  ) => R;
-}
-
-function getObserveHandle(): ObserveTraceHandle | undefined {
-  try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
-    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle;
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
 
 function toBytes(raw: unknown): Uint8Array {
   if (raw instanceof Uint8Array) return raw;

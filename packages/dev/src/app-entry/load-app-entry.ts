@@ -57,7 +57,7 @@ export async function loadAppEntry(absPath: string): Promise<LoadedAppEntry> {
   await ensureTsEntryHooks(absPath);
 
   const slots = globalThis as unknown as CaptureSlots;
-  const hadPrevious = Object.prototype.hasOwnProperty.call(slots, AX_CAPTURE);
+  const hadPrevious = Object.hasOwn(slots, AX_CAPTURE);
   const previous = slots[AX_CAPTURE];
 
   const capture: { target: unknown; hit: boolean } = { target: undefined, hit: false };

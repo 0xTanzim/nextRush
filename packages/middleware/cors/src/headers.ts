@@ -3,7 +3,7 @@ import { VARY_HEADER } from './constants.js';
 
 export const VARY_SLOT = Symbol('nextrush.vary');
 const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers';
-type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
+type VaryCarrier = Context & { [VARY_SLOT]?: string };
 
 export function readExistingVary(ctx: Context): string | undefined {
   const record = ctx[OUTGOING_RESPONSE];
@@ -24,6 +24,49 @@ export function normalizeHeaders(headers: string | string[] | undefined): string
   return Array.isArray(headers) ? headers.join(',') : headers;
 }
 
+function hasCommaToken(src: string, lowerTarget: string): boolean {
+  const len = src.length;
+  let pos = 0;
+  while (pos < len) {
+    let comma = src.indexOf(',', pos);
+    if (comma === -1) comma = len;
+    let s = pos;
+    let e = comma;
+    while (s < e && src.charCodeAt(s) <= 0x20) s++;
+    while (e > s && src.charCodeAt(e - 1) <= 0x20) e--;
+    if (s < e && sameAsciiLowerRange(src, s, e, lowerTarget)) {
+      return true;
+    }
+    pos = comma + 1;
+  }
+  return false;
+}
+
+function normalizeExistingVary(raw: string): string {
+  const len = raw.length;
+  let out = '';
+  let pos = 0;
+  while (pos < len) {
+    let comma = raw.indexOf(',', pos);
+    if (comma === -1) comma = len;
+    let s = pos;
+    let e = comma;
+    while (s < e && raw.charCodeAt(s) <= 0x20) s++;
+    while (e > s && raw.charCodeAt(e - 1) <= 0x20) e--;
+    if (s < e) {
+      if (e - s === 1 && raw.charCodeAt(s) === 0x2a) return '*';
+      const token = raw.slice(s, e);
+      if (out === '') {
+        out = token;
+      } else if (!hasCommaToken(out, token.toLowerCase())) {
+        out = `${out}, ${token}`;
+      }
+    }
+    pos = comma + 1;
+  }
+  return out;
+}
+
 export function appendVary(ctx: Context, header: string): void {
   const carrier = ctx as VaryCarrier;
   let tracked = carrier[VARY_SLOT];
@@ -35,64 +78,38 @@ export function appendVary(ctx: Context, header: string): void {
       return;
     }
     const trimmed = existing.trim();
-    if (trimmed === '*') {
-      carrier[VARY_SLOT] = '*';
-      return;
-    }
-    const parts = trimmed.split(',').map((p) => p.trim()).filter(Boolean);
-    if (parts.length === 1) {
-      tracked = parts[0]!;
-      carrier[VARY_SLOT] = tracked;
-    } else if (parts.length > 1) {
-      tracked = new Set(parts);
-      carrier[VARY_SLOT] = tracked;
-    } else {
+    if (trimmed === '') {
       carrier[VARY_SLOT] = header;
       ctx.set(VARY_HEADER, header);
       return;
     }
+    tracked = !trimmed.includes(',') ? trimmed : normalizeExistingVary(trimmed);
+    carrier[VARY_SLOT] = tracked;
   }
 
-  if (typeof tracked === 'string') {
-    if (tracked === '*' || tracked === header) return;
-    if (tracked === PREFLIGHT_VARY_VALUE) {
-      const lower = header.toLowerCase();
-      if (
-        lower === 'origin' ||
-        lower === 'access-control-request-method' ||
-        lower === 'access-control-request-headers'
-      ) {
-        return;
-      }
-      const set = new Set<string>([
-        'Origin',
-        'Access-Control-Request-Method',
-        'Access-Control-Request-Headers',
-        header,
-      ]);
-      carrier[VARY_SLOT] = set;
-      ctx.set(VARY_HEADER, `${PREFLIGHT_VARY_VALUE}, ${header}`);
-      return;
-    }
-    const lower = header.toLowerCase();
-    if (tracked.toLowerCase() === lower) return;
-    const set = new Set<string>();
-    set.add(tracked);
-    set.add(header);
-    carrier[VARY_SLOT] = set;
-    ctx.set(VARY_HEADER, `${tracked}, ${header}`);
+  if (tracked === '') {
+    carrier[VARY_SLOT] = header;
+    ctx.set(VARY_HEADER, header);
+    return;
+  }
+  if (
+    tracked === '*' ||
+    tracked === header ||
+    (tracked.includes('*') && hasCommaToken(tracked, '*'))
+  ) {
     return;
   }
 
-  if (tracked.has('*')) return;
-
   const lower = header.toLowerCase();
-  for (const existing of tracked) {
-    if (existing.toLowerCase() === lower) return;
+  if (!tracked.includes(',')) {
+    if (tracked.toLowerCase() === lower) return;
+  } else if (hasCommaToken(tracked, lower)) {
+    return;
   }
 
-  tracked.add(header);
-  ctx.set(VARY_HEADER, [...tracked].join(', '));
+  const next = `${tracked}, ${header}`;
+  carrier[VARY_SLOT] = next;
+  ctx.set(VARY_HEADER, next);
 }
 
 /**
@@ -255,6 +272,5 @@ export function parseHeaderList(header: string | undefined): string[] {
  */
 export function headerContains(headerValue: string | undefined, item: string): boolean {
   if (!headerValue) return false;
-  const items = headerValue.split(',').map((h) => h.trim().toLowerCase());
-  return items.includes(item.toLowerCase());
+  return hasCommaToken(headerValue, item.toLowerCase());
 }

@@ -185,7 +185,7 @@ function readHeadersObject(ctx: RouteContext): Record<string, string | string[] 
   }
   const rec = raw as Record<string, string | string[] | undefined>;
   for (const key in rec) {
-    if (Object.prototype.hasOwnProperty.call(rec, key)) {
+    if (Object.hasOwn(rec, key)) {
       out[key.toLowerCase()] = rec[key];
     }
   }

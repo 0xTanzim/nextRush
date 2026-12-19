@@ -259,7 +259,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     const keysB = Object.keys(b);
     if (keysA.length !== keysB.length) return false;
     for (const k of keysA) {
-      if (!Object.prototype.hasOwnProperty.call(b, k) || !deepEqual(a[k], b[k])) return false;
+      if (!Object.hasOwn(b, k) || !deepEqual(a[k], b[k])) return false;
     }
     return true;
   }
