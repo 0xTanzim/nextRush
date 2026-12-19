@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v3.0.0` |
 
 ## Highlights
@@ -286,14 +286,14 @@ No configuration — `@nextrush/types` exports type declarations plus its guarde
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only |
+| Node.js `>=24` | ✅ | ESM-only |
 | Bun / Deno / Edge | ✅ / ✅ / ✅ | Contracts are compile-time; the only runtime values are plain constants. Stream types are structural (`NodeStreamLike` / `WebStreamLike`), so no runtime is coupled in. |
 
 **Integration**
@@ -302,7 +302,7 @@ No configuration — `@nextrush/types` exports type declarations plus its guarde
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CommonJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CommonJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
@@ -343,7 +343,7 @@ const mw: Middleware = async (ctx, next) => { await next(); };
 <details>
 <summary><strong>"Cannot find module '@nextrush/types' or its corresponding type declarations"</strong></summary>
 
-**Cause:** the package is ESM-only and ships `.d.ts` from `dist`; a `moduleResolution` that predates `node16`/`nodenext`/`bundler` won't resolve its `exports` map. **Fix:** set `"moduleResolution": "nodenext"` (or `"bundler"`) and `"module": "nodenext"` in `tsconfig.json`, on Node `>=22`.
+**Cause:** the package is ESM-only and ships `.d.ts` from `dist`; a `moduleResolution` that predates `node16`/`nodenext`/`bundler` won't resolve its `exports` map. **Fix:** set `"moduleResolution": "nodenext"` (or `"bundler"`) and `"module": "nodenext"` in `tsconfig.json`, on Node `>=24`.
 
 </details>
 

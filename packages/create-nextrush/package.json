@@ -66,11 +66,11 @@
     "@clack/prompts": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "catalog:",
+    "@types/node": "catalog:node",
     "dotenv": "catalog:",
     "nextrush": "workspace:*",
     "tsdown": "catalog:tooling",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "catalog:testing"
   }
 }

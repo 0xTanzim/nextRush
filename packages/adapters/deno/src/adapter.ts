@@ -227,10 +227,10 @@ const _denoConformance: ServerAdapter<Application, ServeOptions, ServerInstance>
   serve,
   createHandler,
 };
-void _denoConformance;
+void Object(_denoConformance);
 
 const _denoContextFactory: AdapterContextFactory<
   [Request, { remoteAddr?: { hostname: string } }?, ProxyTrust?],
   DenoContext
 > = createDenoContext;
-void _denoContextFactory;
+void Object(_denoContextFactory);

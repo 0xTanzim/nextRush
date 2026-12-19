@@ -40,7 +40,7 @@
     "@nextrush/shared": "workspace:*"
   },
   "peerDependencies": {
-    "@opentelemetry/api": "^1.9.0"
+    "@opentelemetry/api": "^1.10.0"
   },
   "peerDependenciesMeta": {
     "@opentelemetry/api": {

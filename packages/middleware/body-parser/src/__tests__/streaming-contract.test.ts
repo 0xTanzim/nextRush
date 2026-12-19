@@ -1,5 +1,5 @@
 import { BODY_READER, type BodyReaderCarrier } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../core/src/index.js';
 import { createRouter } from '../../../../router/src/index.js';

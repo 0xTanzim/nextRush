@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Context, RouteHandler } from '@nextrush/types';
 import { createRouter } from '../router';
 

@@ -111,8 +111,8 @@ export class BunContext extends WebContextBase {
                 for (const waiter of waiters) waiter.reject(reason);
                 try {
                   directCtrl.close(err);
-                } catch (closeErr) {
-                  void closeErr;
+                } catch {
+                  void 0;
                 }
                 resolveFinish?.();
                 return;
@@ -131,8 +131,8 @@ export class BunContext extends WebContextBase {
             if (closed) {
               try {
                 directCtrl.close(hasPendingError ? pendingError : undefined);
-              } catch (err) {
-                void err;
+              } catch {
+                void 0;
               }
               resolveFinish?.();
               return;
@@ -209,8 +209,8 @@ export class BunContext extends WebContextBase {
         }
         try {
           ctrl?.close();
-        } catch (err) {
-          void err;
+        } catch {
+          void 0;
         }
         resolveFinish?.();
       },
@@ -227,8 +227,8 @@ export class BunContext extends WebContextBase {
         } else {
           try {
             ctrl.close(err);
-          } catch (closeErr) {
-            void closeErr;
+          } catch {
+            void 0;
           }
         }
         resolveFinish?.();

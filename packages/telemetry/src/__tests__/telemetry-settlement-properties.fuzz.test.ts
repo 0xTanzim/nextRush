@@ -1,6 +1,6 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createTelemetry, nameMiddleware } from '../index';
 

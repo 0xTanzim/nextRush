@@ -63,19 +63,19 @@ const MIDDLEWARE_DEPS: Record<MiddlewarePreset, readonly string[]> = {
 
 function expectedPkg(options: ProjectOptions): PkgShape {
   const dependencies: Record<string, string> = { nextrush: '^3.0.5' };
-  if (options.runtime !== 'deno') dependencies.dotenv = '^17.4.2';
+  if (options.runtime !== 'deno') dependencies.dotenv = '^18.0.10';
   if (options.style !== 'functional') dependencies['@nextrush/class'] = '^3.0.5';
   for (const name of MIDDLEWARE_DEPS[options.middleware]) dependencies[name] = '^3.0.5';
   if (options.runtime === 'bun') dependencies['@nextrush/adapter-bun'] = '^3.0.5';
   if (options.runtime === 'deno') dependencies['@nextrush/adapter-deno'] = '^3.0.5';
   const devDependencies: Record<string, string> = {
-    oxlint: '1.83.0', '@nextrush/dev': '^3.0.5', '@nextrush/types': '^3.0.5', typescript: '^7.0.2', vitest: '^4.1.10',
+    oxlint: '1.98.0', '@nextrush/dev': '^3.0.5', '@nextrush/types': '^3.0.5', typescript: '^7.1.2', vitest: '^5.1.2',
   };
   if (options.runtime !== 'deno') devDependencies['@types/node'] = '^24.0.0';
   return {
     name: options.name, version: '0.1.0', private: true, type: 'module',
     ...(options.runtime !== 'deno' ? { engines: { node: '>=24.0.0' } } : {}),
-    ...(options.packageManager === 'pnpm' ? { packageManager: 'pnpm@10.0.0' } : {}),
+    ...(options.packageManager === 'pnpm' ? { packageManager: 'pnpm@12.30.1' } : {}),
     scripts: SCRIPTS_BY_RUNTIME[options.runtime], dependencies, devDependencies,
   };
 }
@@ -282,12 +282,12 @@ describe('generateProject', () => {
     const files = generateProject(createOptions({ name: 'my-cool-app' }));
     expect(parsePkg(files)).toEqual({
       name: 'my-cool-app', version: '0.1.0', private: true, type: 'module',
-      engines: { node: '>=24.0.0' }, packageManager: 'pnpm@10.0.0',
+      engines: { node: '>=24.0.0' }, packageManager: 'pnpm@12.30.1',
       scripts: { dev: 'nextrush dev', build: 'nextrush build', start: 'node dist/index.js', test: 'vitest run', lint: 'oxlint --deny-warnings' },
-      dependencies: { nextrush: '^3.0.5', dotenv: '^17.4.2' },
+      dependencies: { nextrush: '^3.0.5', dotenv: '^18.0.10' },
       devDependencies: {
-        oxlint: '1.83.0', '@nextrush/dev': '^3.0.5', '@nextrush/types': '^3.0.5',
-        typescript: '^7.0.2', vitest: '^4.1.10', '@types/node': '^24.0.0',
+        oxlint: '1.98.0', '@nextrush/dev': '^3.0.5', '@nextrush/types': '^3.0.5',
+        typescript: '^7.1.2', vitest: '^5.1.2', '@types/node': '^24.0.0',
       },
     });
   });

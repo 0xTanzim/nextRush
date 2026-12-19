@@ -1167,7 +1167,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
     runInContext<T>(rawToken: unknown, run: () => T): T {
       const token = rawToken as RequestToken | undefined;
-      if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
+      if (sampledClsStore === undefined || !token?.traceCtx.sampled) {
         return run();
       }
       const ref = (token.clsRef ??= {

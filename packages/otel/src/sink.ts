@@ -157,8 +157,8 @@ function isEphemeralRuntime(): boolean {
   }
   try {
     if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
   return false;
 }

@@ -19,7 +19,7 @@
 | **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
 | **Maintenance** | Active |
 | **Runtime** | Edge -- any runtime implementing the Fetch API (Cloudflare Workers, Vercel Edge, Netlify Edge) |
-| **Requires** | Node `>=22` for local tooling/build -- ESM-only -- TypeScript `>=5.x` |
+| **Requires** | Node `>=24` for local tooling/build -- ESM-only -- TypeScript `>=7.x` |
 | **Introduced** | `v1.0.0` |
 
 ## Highlights
@@ -392,8 +392,8 @@ Result is cached after the first call within a given isolate.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` (`@nextrush/core`) |
-| Node.js (local build/test only) | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js (local build/test only) | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 

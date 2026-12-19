@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v3.0.0` |
 
 ## Highlights
@@ -316,14 +316,14 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | Detected via `process.versions.node`. |
+| Node.js `>=24` | ✅ | Detected via `process.versions.node`. |
 | Bun / Deno / Edge | ✅ / ✅ / ✅ | Detected by feature-probing global objects (`Bun`, `Deno`, `navigator.userAgent`, Web `Request`); unknown runtimes fall back to a probed capability matrix, not an all-`false` blank. |
 
 **Integration**
@@ -332,7 +332,7 @@ No configuration object — `@nextrush/runtime` exports functions and classes, n
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CommonJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CommonJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

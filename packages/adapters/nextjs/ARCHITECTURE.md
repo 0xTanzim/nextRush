@@ -309,7 +309,7 @@ application, never to the adapter serving it. See RFC-024 §9.4.
 - **Conformance / cross-adapter parity:** yes — `packages/adapters/conformance`'s `nextjs` driver runs the full shared suite
 - **Type-level proof:** real `next build` fixtures under
   `packages/adapters/conformance/deploy-verification/nextjs-app-{14,15,16}/`, pinned to
-  `next@14.2.35` (React 18.3.1), `next@15.5.28`, and `next@16.4.2`. All three pass with the
+  `next@14.2.35` (React 18.3.1), `next@15.5.28`, and `next@16.5.3`. All three pass with the
   direct-assignment form; the 16 fixture also keeps a destructured route, so both styles are
   validated per release instead of relying on one version's validator.
 - **Coverage:** ≥90% lines/functions (CI-enforced)

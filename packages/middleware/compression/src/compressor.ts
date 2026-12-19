@@ -13,7 +13,6 @@ import {
   type RuntimeCapabilities,
 } from './types.js';
 
-declare const Deno: { version?: { deno?: string } } | undefined;
 declare const EdgeRuntime: string | undefined;
 
 const TEXT_ENCODER = new TextEncoder();
@@ -113,7 +112,7 @@ export function detectCapabilities(): RuntimeCapabilities {
     runtime = 'node';
     hasNodeZlib = true;
     hasBrotli = resolvedHasBrotli ?? true;
-  } else if (typeof Deno !== 'undefined' && Deno.version?.deno) {
+  } else if ((globalThis as { Deno?: { version?: { deno?: string } } }).Deno?.version?.deno) {
     runtime = 'deno';
     hasBrotli = false;
   } else if (typeof EdgeRuntime !== 'undefined' || hasGlobal('caches')) {

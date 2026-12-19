@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node, Bun, Deno, Edge for parsing/`MemoryStorage`; `DiskStorage` is Node/Bun/Deno only -- see [Compatibility](#compatibility) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -337,14 +337,14 @@ around one primitive: bounded, single-pass, in-memory boundary scanning.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Parsing + `MemoryStorage` | `DiskStorage` | Notes |
 | ------- | :---: | :---: | ----- |
-| Node.js >=22 | Yes | Yes | ESM-only |
+| Node.js >=24 | Yes | Yes | ESM-only |
 | Bun | Yes | Yes | `DiskStorage` uses `node:fs`/`node:path`/`node:stream`, available under Bun's Node compatibility layer |
 | Deno | Yes | Yes | Same Node-compatibility caveat as Bun |
 | Edge | Yes | No | `DiskStorage` imports `node:fs`, `node:path`, and `node:stream` directly -- there is no Edge-safe fallback; use `MemoryStorage` or a custom `StorageStrategy` |
@@ -355,7 +355,7 @@ around one primitive: bounded, single-pass, in-memory boundary scanning.
 - **Incompatible with:** none directly, but registering `formData()` after a body parser that has already consumed the body (`ctx.bodySource.consumed`) leaves multipart with nothing to read.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

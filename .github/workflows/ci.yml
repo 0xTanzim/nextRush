@@ -121,7 +121,7 @@ jobs:
       # `dev-check` builds every entry with Bun and runs the Bun stages in Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Request-cost gate (Bun)
         run: node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe --rt bun
@@ -135,7 +135,7 @@ jobs:
       # probes use the same per-runtime known-failure lookup as Bun/Node.
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: 2.9.3
+          deno-version: 2.9.9
 
       - name: Request-cost gate (Deno)
         run: node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe bookkeeping --rt deno
@@ -176,7 +176,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Real-runtime conformance — Bun (real socket)
         run: bun test
@@ -184,7 +184,7 @@ jobs:
 
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
-          deno-version: v2.x
+          deno-version: 2.9.9
 
       - name: Real-runtime conformance — Deno (real socket)
         run: deno task conformance

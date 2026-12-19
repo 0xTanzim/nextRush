@@ -321,7 +321,7 @@ package's own README for the full adapter-registration API.
 
 | Runtime | Supported | Notes |
 | ------- | :---: | ----- |
-| Node.js >=22 | Yes | ESM-only; the built-in engine's file loader and `TemplateEngine` use `node:fs/promises`/`node:path` directly |
+| Node.js >=24 | Yes | ESM-only; the built-in engine's file loader and `TemplateEngine` use `node:fs/promises`/`node:path` directly |
 | Bun / Deno / Edge | Not claimed | No adapter abstraction or conformance-suite coverage. The pure string-based `render()`/`renderAsync()`/`compile()` functions have no Node dependency, but file-based rendering (`ctx.render()`, `TemplateEngine`, any adapter's `renderFile()`) does |
 
 **Peer dependencies (all optional):** `@nextrush/core` (for the `Context`/`Middleware` type

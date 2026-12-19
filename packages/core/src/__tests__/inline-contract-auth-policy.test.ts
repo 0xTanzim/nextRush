@@ -9,7 +9,7 @@ import {
   type StandardSchemaV1,
 } from '@nextrush/types';
 import { classifyStageEffects, classifyStageKind } from '@nextrush/shared/executor';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   expandInlineContractEntries,
   isInlineRouteContract,

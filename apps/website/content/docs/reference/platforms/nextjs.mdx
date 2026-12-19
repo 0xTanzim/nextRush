@@ -17,7 +17,7 @@ Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapter
 | **Support tier** | Public — stable surface once out of beta ([ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md)) |
 | **Included in `nextrush`?** | ✅ Yes — re-exported as `nextrush/nextjs` (optional peer, functional installs skip it) |
 | **Runtime** | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs |
-| **Requires** | Node `>=22` · Next.js `>=14.0.0` (App Router only) · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · Next.js `>=14.0.0` (App Router only) · TypeScript `>=7.x` |
 
 <Callout type="warn" title="App Router only">
   The Pages Router is a permanent non-goal — it hands `(req, res)`, not a `Request`, and
@@ -240,14 +240,14 @@ app.use(async (ctx) => {
 | ----------- | ------- |
 | NextRush | `4.x` |
 | Next.js | `>=14.0.0` (App Router only) |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | Next's default runtime |
+| Node.js `>=24` | ✅ | Next's default runtime |
 | Bun / Deno / Cloudflare (OpenNext) | ✅ | The package imports no runtime-specific API — verified by `packages/adapters/conformance`'s `nextjs` driver |
 
 **Integration**

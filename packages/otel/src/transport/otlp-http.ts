@@ -170,8 +170,8 @@ function parsePartialSuccess(text: string): PartialSuccessSummary | undefined {
         ...(errorMessage !== undefined ? { errorMessage } : {}),
       };
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
   return undefined;
 }
@@ -247,8 +247,8 @@ export function createOtlpHttpTransport(
 
       try {
         await res.body?.cancel();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
 
       return {

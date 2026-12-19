@@ -41,7 +41,7 @@ echo "==> Creating function ${FUNCTION_NAME} in ${REGION}"
 aws lambda create-function \
   --region "${REGION}" \
   --function-name "${FUNCTION_NAME}" \
-  --runtime nodejs22.x \
+  --runtime nodejs24.x \
   --handler handler.handler \
   --role "${ROLE_ARN}" \
   --zip-file "fileb://${WORKDIR}/function.zip" \

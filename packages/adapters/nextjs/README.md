@@ -18,7 +18,7 @@
 | **Support tier**            | Public — stable surface once out of beta — see [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md) |
 | **Maintenance**             | Active                                                                                                                                                     |
 | **Runtime**                 | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs                                                                   |
-| **Requires**                | Node `>=22` · ESM-only · TypeScript `>=5.x` · Next.js `>=14.0.0` (App Router only)                                                                         |
+| **Requires**                | Node `>=24` · ESM-only · TypeScript `>=7.x` · Next.js `>=14.0.0` (App Router only)                                                                         |
 | **Introduced**              | `v1.0.0-beta.0`                                                                                                                                            |
 
 ## Highlights
@@ -320,17 +320,17 @@ settled is still raced exactly as before.
 | ----------- | ---------------------------- |
 | NextRush    | `4.x`                        |
 | Next.js     | `>=14.0.0` (App Router only) |
-| Node.js     | `>=22`                       |
-| TypeScript  | `>=5.x`                      |
+| Node.js     | `>=24`                       |
+| TypeScript  | `>=7.x`                      |
 
-Next.js 14, 15, and 16 are build-verified against real releases (`14.2.35`, `15.5.28`, `16.4.2`)
+Next.js 14, 15, and 16 are build-verified against real releases (`14.2.35`, `15.5.28`, `16.5.3`)
 by the pinned fixtures in `packages/adapters/conformance/deploy-verification/`.
 
 **Runtimes**
 
 | Runtime                            | Supported    | Notes                                                                                                     |
 | ---------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------- |
-| Node.js `>=22`                     | ✅           | Next's default runtime                                                                                    |
+| Node.js `>=24`                     | ✅           | Next's default runtime                                                                                    |
 | Bun / Deno / Cloudflare (OpenNext) | ✅ / ✅ / ✅ | The package imports no runtime-specific API — pinned by `packages/adapters/conformance`'s `nextjs` driver |
 
 **Integration**
@@ -340,7 +340,7 @@ by the pinned fixtures in `packages/adapters/conformance/deploy-verification/`.
 - **Incompatible with:** the Pages Router (not supported — see [ARCHITECTURE.md](./ARCHITECTURE.md#rejected-alternatives))
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CJS consumers can
 > `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 ---

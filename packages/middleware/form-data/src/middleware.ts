@@ -17,7 +17,7 @@ export function formData(options: FormDataOptions = {}): Middleware {
     }
 
     const rawContentType = getRawContentType(ctx.headers);
-    if (!rawContentType || !rawContentType.toLowerCase().startsWith(FORM_DATA_CONTENT_TYPE)) {
+    if (!rawContentType?.toLowerCase().startsWith(FORM_DATA_CONTENT_TYPE)) {
       await next();
       return;
     }

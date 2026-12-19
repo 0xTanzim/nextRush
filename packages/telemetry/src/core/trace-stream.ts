@@ -177,8 +177,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     clients.delete(client);
     try {
       client.controller.close();
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
   };
 

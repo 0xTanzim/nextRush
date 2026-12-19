@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { REDACTED_VALUE, createRedactor } from '../index';
 import { scrubSecretString } from '../core/redactor';
 import { createTracedFetch } from '../core/endpoints';

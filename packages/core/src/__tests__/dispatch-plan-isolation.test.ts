@@ -1,6 +1,6 @@
 import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, INSPECT_PROVIDER, RouteCaps, STAGE_KIND, StageKind, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type HttpMethod, type Middleware, type RouteHandler, type Router, type StageIR } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { SKIP_ON_BODYLESS } from '@nextrush/types';

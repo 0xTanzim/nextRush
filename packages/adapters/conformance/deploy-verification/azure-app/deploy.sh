@@ -19,7 +19,7 @@ az functionapp create \
   --storage-account "${STORAGE_ACCOUNT}" \
   --consumption-plan-location "${REGION}" \
   --runtime node \
-  --runtime-version 22 \
+  --runtime-version 24 \
   --functions-version 4 \
   --os-type Linux \
   --tags purpose=nextrush-deploy-verification ephemeral=true

@@ -268,7 +268,6 @@ export class NodeContext implements AdapterContext {
   declare private _headersOverride: IncomingHeaders | undefined;
   declare private _telCarrier: unknown;
   declare private _telStreamObs: unknown;
-  declare private _telCtx: unknown;
   declare private _ingressMs: number;
   declare private _maxBodySize: number | undefined;
   /** @internal */
@@ -312,7 +311,6 @@ export class NodeContext implements AdapterContext {
     this._headersOverride = undefined;
     this._telCarrier = undefined;
     this._telStreamObs = undefined;
-    this._telCtx = undefined;
     this._ingressMs = -1;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
@@ -1084,9 +1082,9 @@ export class NodeContext implements AdapterContext {
 
   triggerTimeout(reason?: unknown): void {
     this._resFlags |= NODE_RES_TIMED_OUT;
-    void this.signal;
+    const signal = this.signal;
     const controller = this._abortCtrl;
-    if (controller !== undefined && !controller.signal.aborted) {
+    if (controller !== undefined && !signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
   }

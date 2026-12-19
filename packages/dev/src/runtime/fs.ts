@@ -17,8 +17,8 @@ function initPathSync(): void {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- see comment above
       cachedPath = require(NODE_PATH) as typeof import('node:path');
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
   }
 }

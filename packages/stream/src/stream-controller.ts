@@ -347,8 +347,8 @@ export class StreamController {
       try {
         if (errored) this._rsController.error(err);
         else this._rsController.close();
-      } catch (closeErr) {
-        void closeErr;
+      } catch {
+        void 0;
       }
     }
     if (hasTelErr) throw telErr;
@@ -370,8 +370,8 @@ export class StreamController {
     if (this._rsController !== null) {
       try {
         this._rsController.close();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
   }
@@ -399,8 +399,8 @@ export class StreamController {
     for (const cb of callbacks) {
       try {
         cb();
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
     if (hasTelErr) throw telErr;

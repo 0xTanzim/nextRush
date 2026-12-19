@@ -67,9 +67,7 @@ type NullRecord = Record<PropertyKey, unknown>;
 
 const ClsNullRecord = function ClsNullRecord(this: NullRecord): NullRecord {
   return this;
-} as unknown as {
-  new (): NullRecord;
-};
+} as unknown as new () => NullRecord;
 Object.setPrototypeOf(ClsNullRecord.prototype, null);
 delete (ClsNullRecord.prototype as { constructor?: unknown }).constructor;
 

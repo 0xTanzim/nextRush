@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../core/src/index.js';
 import { createRouter } from '../../../../router/src/index.js';

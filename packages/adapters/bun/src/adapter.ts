@@ -369,8 +369,8 @@ const _bunConformance: ServerAdapter<Application, ServeOptions, ServerInstance> 
   serve,
   createHandler,
 };
-void _bunConformance;
+void Object(_bunConformance);
 
 const _bunContextFactory: AdapterContextFactory<[Request, string?, ProxyTrust?], BunContext> =
   createBunContext;
-void _bunContextFactory;
+void Object(_bunContextFactory);

@@ -43,8 +43,8 @@ async function resolveNodeGzip(): Promise<((input: Uint8Array) => Promise<Uint8A
         });
       return cachedNodeGzip;
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
   cachedNodeGzip = null;
   return null;

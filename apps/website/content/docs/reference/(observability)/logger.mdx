@@ -360,7 +360,7 @@ log.error('Connection failed', new Error('timeout'));
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only |
+| Node.js >=24 | Yes | ESM-only |
 | Bun / Deno | Yes | `@nextrush/log` detects these runtimes explicitly (`detectRuntime()`) and uses `AsyncLocalStorage`-based context where available |
 | Edge / Cloudflare Workers / browsers | Partial | `@nextrush/log` falls back to a non-`AsyncLocalStorage` context path per its own runtime detection; correlation-ID propagation through this package's middleware still works, since it does not depend on `AsyncLocalStorage` itself |
 

@@ -59,19 +59,19 @@ export default defineConfig({
     __VERSION__: JSON.stringify(OWN_PKG_JSON.version),
     __FALLBACK_VERSIONS__: JSON.stringify(FALLBACK_VERSIONS),
     __TYPESCRIPT_RANGE__: JSON.stringify(
-      resolveInstallableRange(OWN_PKG_JSON.devDependencies['typescript'], 'typescript', __dirname, '^7.0.2')
+      resolveInstallableRange(OWN_PKG_JSON.devDependencies['typescript'], 'typescript', __dirname, '^7.1.2')
     ),
     __TYPES_NODE_RANGE__: JSON.stringify(
       resolveInstallableRange(OWN_PKG_JSON.devDependencies['@types/node'], '@types/node', __dirname, '^24.0.0')
     ),
     __VITEST_RANGE__: JSON.stringify(
-      resolveInstallableRange(OWN_PKG_JSON.devDependencies['vitest'], 'vitest', ROOT, '^5.0.5')
+      resolveInstallableRange(OWN_PKG_JSON.devDependencies['vitest'], 'vitest', ROOT, '^5.1.2')
     ),
     __DOTENV_RANGE__: JSON.stringify(
-      resolveInstallableRange(OWN_PKG_JSON.devDependencies['dotenv'], 'dotenv', __dirname, '^17.4.2')
+      resolveInstallableRange(OWN_PKG_JSON.devDependencies['dotenv'], 'dotenv', __dirname, '^18.0.10')
     ),
     __OXLINT_RANGE__: JSON.stringify(
-      resolveInstallableRange(ROOT_PKG_JSON.devDependencies?.['oxlint'], 'oxlint', ROOT, '1.83.0')
+      resolveInstallableRange(ROOT_PKG_JSON.devDependencies?.['oxlint'], 'oxlint', ROOT, '1.98.0')
     ),
   },
 });

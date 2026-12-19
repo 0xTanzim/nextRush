@@ -17,7 +17,7 @@
 | **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | AWS Lambda, Google Cloud Functions, Azure Functions -- built on `@nextrush/adapter-edge`'s fetch engine |
-| **Requires** | Node >=22 (Lambda's Node.js runtime) . ESM-only . TypeScript >=5.x |
+| **Requires** | Node >=24 (Lambda's Node.js runtime) . ESM-only . TypeScript >=7.x |
 | **Introduced** | v1.0.0-beta.0 |
 
 ## Installation
@@ -278,8 +278,8 @@ per-adapter and immutable -- there is no global mutable mapper registry.
 | Requirement | Version |
 | --- | --- |
 | NextRush | 3.x |
-| Node.js | >=22 (must match your Lambda/Functions runtime's Node version) |
-| TypeScript | >=5.x |
+| Node.js | >=24 (must match your Lambda/Functions runtime's Node version) |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
@@ -296,7 +296,7 @@ per-adapter and immutable -- there is no global mutable mapper registry.
 - **Incompatible with:** none
 
 > [!IMPORTANT]
-> NextRush is ESM-only, permanently -- no CommonJS build. On Node >=22, CommonJS consumers can
+> NextRush is ESM-only, permanently -- no CommonJS build. On Node >=24, CommonJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge, browser (Web Compression Streams API; Brotli requires Node's `zlib`) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v3.0.0 |
 
 > [!IMPORTANT]
@@ -278,8 +278,8 @@ Measured characteristics come from `apps/benchmark`; run the suite yourself for 
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
@@ -289,7 +289,7 @@ unwinds (RFC-041), so the behaviour does not depend on the runtime (see [Respons
 
 | Runtime | Loads | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | Gzip/deflate via Web Compression Streams or `node:zlib`; Brotli via `node:zlib` |
+| Node.js >=24 | Yes | Gzip/deflate via Web Compression Streams or `node:zlib`; Brotli via `node:zlib` |
 | Bun | Yes (gzip/deflate) / Reports yes, fails closed (Brotli) | `detectCapabilities()` hardcodes `hasBrotli: true` for Bun rather than probing actual `CompressionStream` Brotli support; since Bun has no `node:zlib` fallback either, a negotiated `br` on Bun throws inside `compress()` and is caught by the middleware's degrade-to-uncompressed path -- see [Troubleshooting](#troubleshooting) |
 | Deno / Edge / browser | Yes (gzip/deflate) / No (Brotli) | Brotli is gated off automatically (`hasBrotli: false`) since none of these expose Node's `zlib` |
 
@@ -321,7 +321,7 @@ process, naming the field, instead of failing the request. The chain still compl
 that writes a header after `await ctx.next()` keeps its post-`next()` work on every adapter.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

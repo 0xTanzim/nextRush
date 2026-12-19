@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware';

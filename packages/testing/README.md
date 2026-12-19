@@ -18,7 +18,7 @@
 | **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (test runner) -- exercises the same `@nextrush/core`/`@nextrush/class` code path apps run on any adapter |
-| **Requires** | Node `>=22` * ESM-only * TypeScript `>=5.x` |
+| **Requires** | Node `>=24` * ESM-only * TypeScript `>=7.x` |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -229,14 +229,14 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | Yes | Test runner only -- `TestModuleRef.request()` never opens a socket, so the runtime running the test suite (Vitest, on Node) is the only runtime involved |
+| Node.js `>=24` | Yes | Test runner only -- `TestModuleRef.request()` never opens a socket, so the runtime running the test suite (Vitest, on Node) is the only runtime involved |
 | Bun / Deno / Edge | Not applicable | This package is a test harness, not an app runtime target; test the code your app runs on those runtimes through the normal cross-adapter conformance suite instead |
 
 **Integration**
@@ -245,7 +245,7 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 - **Incompatible with:** none
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node `>=22`, CJS consumers can `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node `>=24`, CJS consumers can `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 ---
 

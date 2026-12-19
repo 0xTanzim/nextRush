@@ -21,7 +21,7 @@ generated runtime.
 - For each cell: scaffold → `install` → `build` → `test` → `start` → `GET /health`
   responds 200.
 - Tool versions inside the container: Yarn **Classic 1.22.22** (what most users run),
-  pnpm 10, bun 1.x, Deno 2.x — all installed from scratch, so host `~/.npmrc` /
+  pnpm 12, bun 1.5, Deno 2.9 — all installed from scratch, so host `~/.npmrc` /
   global config cannot leak in.
 
 ## Run it
@@ -51,8 +51,8 @@ Any failure aborts non-zero and names the offending `manager × runtime` cell.
 
 ## Configuration
 
-- `NODE_MAJOR` build arg — Node major for the base image (22 or 24; 20 is not
-  supported by the scaffolder, which requires Node >= 22).
+- `NODE_MAJOR` build arg — Node major for the base image (24 or 26; 22 is not
+  supported by the scaffolder, which requires Node >= 24).
 - `PM_LIST` / `RUNTIME_LIST` env vars — restrict the matrix, e.g.
   `docker run --rm -e PM_LIST="npm pnpm" -e RUNTIME_LIST="node" ...` for a quick
   single-cell check.

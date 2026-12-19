@@ -182,7 +182,7 @@ The essential packages that make up the framework:
 ```ts
 import { createApp, compose } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { Service, Repository, container } from '@nextrush/di';
+import { Service, Repository, createContainer } from '@nextrush/di';
 ```
 
 ### Adapter Layer
@@ -192,8 +192,8 @@ Platform-specific HTTP handling:
 | Package                  | Runtime                 | Dependencies                 |
 | ------------------------ | ------------------------ | ----------------------------- |
 | `@nextrush/adapter-node` | Node.js 24+              | core, runtime, stream, errors, types |
-| `@nextrush/adapter-bun`  | Bun 1.0+                 | core, runtime, stream, errors, types |
-| `@nextrush/adapter-deno` | Deno 2.0+                | core, runtime, stream, errors, types |
+| `@nextrush/adapter-bun`  | Bun 1.5+                 | core, runtime, stream, errors, types |
+| `@nextrush/adapter-deno` | Deno 2.9+                | core, runtime, stream, errors, types |
 | `@nextrush/adapter-edge` | Cloudflare, Vercel Edge  | core, runtime, stream, errors, types |
 | `@nextrush/adapter-nextjs` | Next.js 14/15/16 (App Router) | adapter-edge, core, types |
 | `@nextrush/adapter-serverless` | AWS Lambda, API Gateway, GCF, Azure | adapter-edge, core, runtime, stream, errors, types |

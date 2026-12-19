@@ -214,10 +214,10 @@ export function createNetlifyHandler(
 }
 
 const _edgeConformance: FetchAdapter<Application, EdgeExecutionContext> = { createFetchHandler };
-void _edgeConformance;
+void Object(_edgeConformance);
 
 const _edgeContextFactory: AdapterContextFactory<
   [Request, EdgeExecutionContext?, ProxyTrust?, unknown?, boolean?, PlatformId?],
   EdgeContext
 > = createEdgeContext;
-void _edgeContextFactory;
+void Object(_edgeContextFactory);

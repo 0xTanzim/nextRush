@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@types/ws": "catalog:",
-    "fast-check": "catalog:",
+    "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing",
     "ws": "catalog:"

@@ -555,10 +555,10 @@ const _nodeConformance: ServerAdapter<Application, ServeOptions, ServerInstance>
   serve,
   createHandler,
 };
-void _nodeConformance;
+void Object(_nodeConformance);
 
 const _nodeContextFactory: AdapterContextFactory<
   [IncomingMessage, ServerResponse, NodeContextOptions?],
   NodeContext
 > = createNodeContext;
-void _nodeContextFactory;
+void Object(_nodeContextFactory);

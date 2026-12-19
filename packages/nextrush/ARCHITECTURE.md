@@ -264,7 +264,7 @@ itself, so `class.ts` stays in control of whether to wrap the original error (pr
 > `class.ts`'s top-level `await import(...)` calls mean the *first* `import('nextrush/class')` in
 > a process is asynchronous even though most of its exports look like synchronous `const`
 > bindings. A build or bundler that doesn't support top-level `await` (this package requires
-> ESM + Node `>=22`, which does) would fail to load this subpath at all — this is intentional,
+> ESM + Node `>=24`, which does) would fail to load this subpath at all — this is intentional,
 > not an oversight; see [Rejected alternatives](#rejected-alternatives).
 
 ## Trust boundaries

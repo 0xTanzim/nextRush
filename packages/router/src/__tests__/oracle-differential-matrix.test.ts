@@ -1,6 +1,6 @@
 import { createApp } from '@nextrush/core';
 import { HTTP_METHODS, type Context, type RouteHandler } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createRouter, type Router } from '../router';
 import { ReferenceRouterOracle } from './reference-oracle';

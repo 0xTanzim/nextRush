@@ -15,7 +15,7 @@
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | ❌ No — install separately |
 | **Runtime** | Node (composed layers are per-adapter; see [Compatibility](#compatibility)) |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v1.0.0` |
 
 ## Highlights
@@ -177,14 +177,14 @@ app.use(
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only |
+| Node.js `>=24` | ✅ | ESM-only |
 | Bun / Deno / Edge | Depends on the composed layer | Each of helmet/cookies/csrf/rate-limit runs on every adapter; `security()` itself adds no platform-specific code |
 
 **Integration**
@@ -193,7 +193,7 @@ app.use(
 - **Incompatible with:** registering `helmet()`/`cookies()`/`csrf()`/`rateLimit()` a second time for the same concern — that duplicates headers/cookies/checks
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CJS consumers can
 > `require()` this ESM package natively. See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 ---

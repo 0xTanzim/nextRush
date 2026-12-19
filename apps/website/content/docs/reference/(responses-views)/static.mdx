@@ -227,7 +227,7 @@ Streaming operations time out after 30 seconds by default, preventing slow-clien
 
 | Runtime | Supported | Notes |
 | ------- | :---: | ----- |
-| Node.js >=22 | Yes | ESM-only; imports `node:fs`, `node:path`, `node:http` directly |
+| Node.js >=24 | Yes | ESM-only; imports `node:fs`, `node:path`, `node:http` directly |
 | Bun / Deno / Edge | Not claimed | This package makes no Edge/Bun/Deno-specific guarantee — it is written against Node's `node:fs`/`node:http` APIs, with no adapter abstraction or conformance-suite coverage |
 
 `@nextrush/core` is an *optional* peer dependency (for the `Context`/`Middleware` type contracts) — not installed automatically.

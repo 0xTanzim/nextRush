@@ -47,7 +47,7 @@ Must remain:
   is testable without touching a real filesystem
 - **Per-package version resolution** — every emitted dependency resolves against its own
   registry entry (or its own fallback), never proxied through another package's version
-- **Node-only** — the CLI's own execution environment is Node `>=22`, enforced at startup
+- **Node-only** — the CLI's own execution environment is Node `>=24`, enforced at startup
   before anything else runs
 
 ## Position in the package hierarchy

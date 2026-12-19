@@ -1,5 +1,5 @@
 import type { Context, RouteHandler } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_PARAMS } from '../constants';
 import { DOD_FALLBACK } from '../dod-table';

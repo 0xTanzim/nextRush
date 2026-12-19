@@ -9,7 +9,7 @@
   ],
   "dependencies": {
     "@nextrush/shared": "workspace:*",
-    "@swc/core": "^1.16.22"
+    "@swc/core": "^1.16.31"
   },
   "peerDependencies": {},
   "engines": {

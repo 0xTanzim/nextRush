@@ -19,10 +19,8 @@ developers to rip the middleware out instead of debugging it.
 
 Here's what we found, what tied it all together, and what we shipped.
 
-The findings are catalogued end to end in
-[`report/security-review.md`](https://github.com/0xtanzim/nextrush/blob/main/report/security-review.md),
-with the remediation mapped finding-by-finding in
-[`report/security-review-remediation-index.md`](https://github.com/0xtanzim/nextrush/blob/main/report/security-review-remediation-index.md).
+The durable security requirements are codified in the
+[`security-boundaries` spec](https://github.com/0xtanzim/nextrush/blob/main/openspec/specs/security-boundaries/spec.md).
 This post walks through the mechanism behind them, not the full list.
 
 ## Nineteen bugs, one mistake
@@ -143,8 +141,7 @@ charset handling, `@nextrush/template`'s auto-escaping, `@nextrush/class`'s guar
 none of that got touched here. We're saying so directly instead of letting it go unmentioned.
 
 <Callout type="info" title="What's explicitly out of scope">
-  That surface has its own scoped follow-up proposed and tracked in
-  [`report/security-review-unreviewed-surface-followup.md`](https://github.com/0xtanzim/nextrush/blob/main/report/security-review-unreviewed-surface-followup.md).
+  That surface remains out of scope for this post.
   A security review that won't tell you what it skipped isn't one you can trust the edges of.
 </Callout>
 

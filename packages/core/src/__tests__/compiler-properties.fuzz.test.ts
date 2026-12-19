@@ -8,7 +8,7 @@ import {
   type Middleware,
   type StandardSchemaV1,
 } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { doctor } from '../../../ax/src/index';

@@ -227,7 +227,7 @@ export function serveStatic(options: StaticOptions): Middleware {
       return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
     }
 
-    if (!stat || !stat.isFile()) {
+    if (!stat?.isFile()) {
       return failOrNext(ctx, next, 404, 'Not Found', fallthrough);
     }
 

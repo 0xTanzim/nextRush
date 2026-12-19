@@ -22,7 +22,7 @@ Anything not listed here is rejected with exit code 2.
 | `--built` | Also measure the published `dist/` and prefix its rows with `built.`. Source remains the gate. A package whose source is newer than its `dist/` prints `WARN built.stale`. |
 | `--entry <name>` | Entry to profile. Only valid with the `profile` stage. Default `inproc-nextrush`. |
 
-Prerequisites: `bun` (bundler and default runtime), Node 22 or newer, `wrk` (only for `wire`), `taskset` optional.
+Prerequisites: `bun` (bundler and default runtime), Node 24 or newer, `wrk` (only for `wire`), `taskset` optional.
 
 ## Shared code
 

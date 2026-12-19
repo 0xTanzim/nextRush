@@ -128,13 +128,13 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
       };
       try {
         if (rec.error !== undefined) queue.push({ node: rec.error, depth: current.depth + 1 });
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (rec.suppressed !== undefined) queue.push({ node: rec.suppressed, depth: current.depth + 1 });
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (Array.isArray(rec.errors)) {
@@ -142,15 +142,15 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
             queue.push({ node: rec.errors[i], depth: current.depth + 1 });
           }
         }
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
       try {
         if (rec.cause !== undefined) {
           queue.push({ node: rec.cause, depth: current.depth + 1 });
         }
-      } catch (err) {
-        void err;
+      } catch {
+        void 0;
       }
     }
   }
