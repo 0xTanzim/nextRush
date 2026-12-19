@@ -252,6 +252,13 @@ describe('Content Negotiation', () => {
         { encoding: 'gzip', quality: 1 },
       ]);
     });
+
+    it('does not let a wildcard override an explicit q=0 encoding while preserving parsed entries', () => {
+      const negotiated = negotiateEncoding('gzip;q=0, *;q=1', { brotli: false, deflate: false });
+      expect(negotiated.encoding).toBeNull();
+      expect(negotiated.accepted).toEqual([{ encoding: '*', quality: 1 }]);
+      expect(parseAcceptEncoding('gzip;q=0, *;q=1')).toEqual([{ encoding: '*', quality: 1 }]);
+    });
   });
 
   describe('selectEncoding', () => {
@@ -579,6 +586,16 @@ describe('Middleware', () => {
       }
       expect(isCompressionBeneficial(99, 100)).toBe(false);
       expect(isCompressionBeneficial(100, 100)).toBe(true);
+    });
+
+    it('adds Vary: Accept-Encoding when an eligible response is left uncompressed', async () => {
+      const middleware = compression({ threshold: 1024 });
+      const ctx = createMockContext({ headers: { 'accept-encoding': 'gzip' } });
+      ctx._test.setBody('small');
+      ctx._test.getResponseHeaders().set('content-type', 'text/plain');
+      await middleware(ctx);
+      expect(ctx._test.getResponseHeaders().get('vary')).toBe('Accept-Encoding');
+      expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
 
     it('should respect filter option', async () => {
@@ -931,6 +948,15 @@ describe('Production Readiness', () => {
 
       const body = ctx._test.getMockRes().body;
       expect(body).toBeInstanceOf(Uint8Array);
+    });
+  });
+
+  describe('Accept-Encoding q=0 helper parity', () => {
+    it('excludes encodings explicitly rejected with q=0 even when wildcard is present', () => {
+      expect(isEncodingAccepted('gzip;q=0, *', 'gzip')).toBe(false);
+      expect(getEncodingQuality('gzip;q=0, *', 'gzip')).toBe(0);
+      expect(isEncodingAccepted('gzip;q=0, *', 'br')).toBe(true);
+      expect(getEncodingQuality('gzip;q=0, *', 'br')).toBe(1);
     });
   });
 });

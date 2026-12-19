@@ -198,6 +198,20 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(isIpInCidr('2001:db8::1', 'fe80::/10')).toBe(false);
 
     expect(isPrivateOrMetadataHost('169.254.169.254')).toBe(true);
+    for (const host of [
+      '[64:ff9b::a9fe:a9fe]',
+      '[2002:a9fe:a9fe::1]',
+      '[2001:0:4136:e378:8000:63bf:5601:5601]',
+      '[fec0::1]',
+      '[::ffff:a9fe:a9fe]',
+      '[fc00::1]',
+      '[fe80::1]',
+      '[::]',
+    ]) expect(isPrivateOrMetadataHost(host)).toBe(true);
+    expect(isPrivateOrMetadataHost('[2606:4700:4700::1111]')).toBe(false);
+    fc.assert(fc.property(fc.constantFrom('64:ff9b::a9fe:a9fe','2002:a9fe:a9fe::1','2001:0:4136:e378:8000:63bf:5601:5601'), ip => {
+      expect(isPrivateOrMetadataHost(`[${ip}]`)).toBe(true);
+    }));
     expect(isPrivateOrMetadataHost('metadata.google.internal')).toBe(true);
     expect(isPrivateOrMetadataHost('127.0.0.1', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('127.0.0.1', { allowLoopback: false })).toBe(true);
@@ -230,8 +244,14 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(parseIpv6Groups('::ffff:127.0.0.1')).toBeDefined();
     expect(parseIpv6Groups('1:2:3:4:5:6:7:8:9')).toBeUndefined();
     expect(isPrivateOrMetadataHost('localhost')).toBe(true);
+    expect(isPrivateOrMetadataHost('localhost.')).toBe(true);
+    expect(isPrivateOrMetadataHost('foo.localhost.')).toBe(true);
+    expect(isPrivateOrMetadataHost('localhost.', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('localhost', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('metadata.goog')).toBe(true);
+    expect(isPrivateOrMetadataHost('metadata.google.internal.')).toBe(true);
+    expect(isPrivateOrMetadataHost('[64:ff9b:1::7f00:1]')).toBe(true);
+    expect(isPrivateOrMetadataHost('[::127.0.0.1]')).toBe(true);
     expect(isPrivateOrMetadataHost('::1', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('::1', { allowLoopback: false })).toBe(true);
     expect(hasDotSegment('/a/./b')).toBe(true);

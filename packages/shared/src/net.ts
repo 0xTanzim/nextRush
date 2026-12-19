@@ -133,10 +133,13 @@ export function isPrivateOrMetadataHost(
   if (!rawHost) return false;
   const allowLoopback = options?.allowLoopback === true;
   const normalized = rawHost.toLowerCase();
-  const bare =
+  const unbracketed =
     normalized.startsWith('[') && normalized.endsWith(']')
       ? normalized.slice(1, -1)
       : normalized;
+  let bareEnd = unbracketed.length;
+  while (bareEnd > 0 && unbracketed.charCodeAt(bareEnd - 1) === 46) bareEnd--;
+  const bare = bareEnd === unbracketed.length ? unbracketed : unbracketed.slice(0, bareEnd);
 
   if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1') {
     return !allowLoopback;
@@ -153,36 +156,27 @@ export function isPrivateOrMetadataHost(
   }
 
   if (bare.includes(':')) {
-    if (bare === '::' || bare === '0:0:0:0:0:0:0:0') return true;
-    if (
-      bare.startsWith('fe80:') ||
-      bare.startsWith('fe9') ||
-      bare.startsWith('fea') ||
-      bare.startsWith('feb')
+    const groups = parseIpv6Groups(bare);
+    if (!groups) return true;
+    const first = groups[0]!;
+    if (groups.every((group) => group === 0)) return true;
+    if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) return !allowLoopback;
+    if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0) return true;
+    let embedded: number | undefined;
+    if (groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
+      embedded = ((groups[6]! << 16) | groups[7]!) >>> 0;
+    } else if (
+      first === 0x64 &&
+      groups[1] === 0xff9b &&
+      ((groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) || groups[2] === 1)
     ) {
-      return true;
+      embedded = ((groups[6]! << 16) | groups[7]!) >>> 0;
+    } else if (first === 0x2002) {
+      embedded = ((groups[1]! << 16) | groups[2]!) >>> 0;
+    } else if (first === 0x2001 && groups[1] === 0) {
+      embedded = (~((groups[6]! << 16) | groups[7]!)) >>> 0;
     }
-    if (bare.startsWith('fc') || bare.startsWith('fd')) {
-      return true;
-    }
-    if (bare.startsWith('::ffff:')) {
-      const mapped = bare.slice(7);
-      const mappedIpv4 = parseIpv4Int(mapped);
-      if (mappedIpv4 !== undefined) {
-        if (isLoopbackIpv4(mappedIpv4)) return !allowLoopback;
-        return isBlockedPrivateIpv4(mappedIpv4);
-      }
-      const hexParts = mapped.split(':');
-      if (hexParts.length === 2) {
-        const hi = Number.parseInt(hexParts[0] ?? '', 16);
-        const lo = Number.parseInt(hexParts[1] ?? '', 16);
-        if (Number.isFinite(hi) && Number.isFinite(lo)) {
-          const combined = ((hi << 16) | lo) >>> 0;
-          if (isLoopbackIpv4(combined)) return !allowLoopback;
-          return isBlockedPrivateIpv4(combined);
-        }
-      }
-    }
+    if (embedded !== undefined) return isLoopbackIpv4(embedded) ? !allowLoopback : isBlockedPrivateIpv4(embedded);
   }
 
   return false;

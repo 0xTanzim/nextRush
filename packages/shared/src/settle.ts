@@ -49,14 +49,21 @@ function adoptResponse(ctx: Context, response: Response): void | Promise<void> {
   ctx.status = response.status;
 
   const cookies: string[] = [];
-  if (typeof response.headers.getSetCookie === 'function') {
+  const hasGetSetCookie = typeof response.headers.getSetCookie === 'function';
+  if (hasGetSetCookie) {
     cookies.push(...response.headers.getSetCookie());
   }
   response.headers.forEach((value, name) => {
     if (name.toLowerCase() === 'set-cookie') {
-      if (cookies.length === 0) cookies.push(value);
+      if (!hasGetSetCookie) cookies.push(value);
       return;
     }
+    const normalizedName = name.toLowerCase();
+    if (
+      normalizedName === 'content-encoding' ||
+      normalizedName === 'content-length' ||
+      normalizedName === 'transfer-encoding'
+    ) return;
     ctx.set(name, value);
   });
   if (cookies.length > 0) ctx.set('set-cookie', cookies);

@@ -15,6 +15,8 @@ export type DotfilesPolicy = 'ignore' | 'deny' | 'allow';
 export interface StatsLike {
   size: number;
   mtime: Date;
+  ino?: number;
+  dev?: number;
   isFile(): boolean;
   isDirectory(): boolean;
 }

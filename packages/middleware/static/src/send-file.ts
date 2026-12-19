@@ -1,4 +1,5 @@
 import * as fsp from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { getCachedFileMetadata } from './metadata-cache';
@@ -7,6 +8,16 @@ import { isFresh, isScriptCapable, parseRange } from './utils';
 
 interface RemovableHeaders {
   [REMOVE_RESPONSE_HEADER_KEY]?: (field: string) => void;
+}
+
+class StaticFileChangedError extends Error {
+  readonly code = 'NR_STATIC_FILE_CHANGED';
+  readonly status = 404;
+  readonly fix = 'Retry the request for the updated static asset.';
+  constructor() {
+    super('Static file changed before it could be opened');
+    this.name = 'StaticFileChangedError';
+  }
 }
 
 function removeStagedHeader(ctx: NodeContext, field: string): void {
@@ -100,10 +111,17 @@ export async function sendFile(
     return;
   }
 
-  // Single fd prevents TOCTOU symlink swap after statSafe.
-  const handle = await fsp.open(absolutePath, 'r');
+  const noFollow = options.followSymlinks ? 0 : fsConstants.O_NOFOLLOW;
+  const handle = await fsp.open(absolutePath, fsConstants.O_RDONLY | noFollow);
 
   try {
+    const openedStat = await handle.stat();
+    if (!openedStat.isFile() ||
+      ('ino' in stat && openedStat.ino !== stat.ino) ||
+      ('dev' in stat && openedStat.dev !== stat.dev)) {
+      throw new StaticFileChangedError();
+    }
+
     if (range !== undefined && range !== null) {
       const stream = handle.createReadStream({ start: range.start, end: range.end });
       await streamToResponse(ctx, stream, options.streamTimeout);

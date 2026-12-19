@@ -64,6 +64,8 @@ export async function statSafe(
       return {
         size: s.size,
         mtime: s.mtime,
+        ino: s.ino,
+        dev: s.dev,
         isFile: () => s.isFile(),
         isDirectory: () => s.isDirectory(),
       };
@@ -72,6 +74,8 @@ export async function statSafe(
     return {
       size: lstats.size,
       mtime: lstats.mtime,
+      ino: lstats.ino,
+      dev: lstats.dev,
       isFile: () => lstats.isFile(),
       isDirectory: () => lstats.isDirectory(),
     };
@@ -133,22 +137,23 @@ export function parseRange(
     return null;
   }
 
-  const parts = rangePart.split('-');
-  const startStr = parts[0] ?? '';
-  const endStr = parts[1] ?? '';
+  const match = /^(\d*)-(\d*)$/.exec(rangePart);
+  if (!match) return null;
+  const startStr = match[1] ?? '';
+  const endStr = match[2] ?? '';
 
   let start: number;
   let end: number;
 
   if (startStr === '') {
-    const suffix = parseInt(endStr, 10);
+    const suffix = /^\d+$/.test(endStr) ? Number(endStr) : NaN;
     if (Number.isNaN(suffix) || suffix <= 0 || suffix > MAX_RANGE_VALUE) {
       return null;
     }
     start = Math.max(0, size - suffix);
     end = size - 1;
   } else {
-    start = parseInt(startStr, 10);
+    start = /^\d+$/.test(startStr) ? Number(startStr) : NaN;
     if (Number.isNaN(start) || start < 0 || start > MAX_RANGE_VALUE) {
       return null;
     }
@@ -156,7 +161,7 @@ export function parseRange(
     if (endStr === '') {
       end = size - 1;
     } else {
-      end = parseInt(endStr, 10);
+      end = /^\d+$/.test(endStr) ? Number(endStr) : NaN;
       if (Number.isNaN(end) || end > MAX_RANGE_VALUE) {
         return null;
       }

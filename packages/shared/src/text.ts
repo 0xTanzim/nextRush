@@ -3,7 +3,6 @@ const SLASH = 0x2f;
 const PERCENT = 0x25;
 const HEX_TWO = 0x32;
 const LOWER_E = 0x65;
-const UPPER_E = 0x45;
 
 function isDotComponent(path: string, start: number, end: number): boolean {
   let dots = 0;
@@ -19,7 +18,7 @@ function isDotComponent(path: string, start: number, end: number): boolean {
     if (code === PERCENT && i + 3 <= end) {
       const h1 = path.charCodeAt(i + 1) | 0x20;
       const h2 = path.charCodeAt(i + 2) | 0x20;
-      if (h1 === HEX_TWO && (h2 === LOWER_E || h2 === UPPER_E)) {
+      if (h1 === HEX_TWO && h2 === LOWER_E) {
         dots++;
         i += 3;
         continue;
@@ -128,8 +127,9 @@ export function parseSizeLimit(
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
+  if (!Number.isFinite(bytes)) return String(bytes);
+  if (bytes <= 0) return `${String(bytes)} B`;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
   const base = 1024;
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(base)), units.length - 1);
   const value = bytes / Math.pow(base, exponent);

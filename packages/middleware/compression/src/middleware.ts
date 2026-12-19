@@ -150,6 +150,16 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     record: typeof ctx[typeof OUTGOING_RESPONSE] | undefined,
     outgoing: OutgoingResponseView | null
   ): void {
+    let finalBytes = compressed;
+    if (opts.breachMitigation) {
+      applyBreachMitigation(ctx);
+      if (encoding === 'gzip') {
+        finalBytes = padGzipBody(compressed);
+      }
+    }
+
+    if (record !== undefined && !record.setBody(finalBytes)) return;
+    if (record === undefined) outgoing!.replaceBody(finalBytes);
     ctx.set('Content-Encoding', encoding);
 
     if (vary === undefined) {
@@ -159,17 +169,6 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     } else if (vary !== VARY_HEADER && !vary.toLowerCase().includes('accept-encoding')) {
       ctx.set('Vary', `${vary}, ${VARY_HEADER}`);
     }
-
-    let finalBytes = compressed;
-    if (opts.breachMitigation) {
-      applyBreachMitigation(ctx);
-      if (encoding === 'gzip') {
-        finalBytes = padGzipBody(compressed);
-      }
-    }
-
-    if (record !== undefined) record.setBody(finalBytes);
-    else outgoing!.replaceBody(finalBytes);
     ctx.set('Content-Length', String(finalBytes.length));
 
     const state = ctx.state;
@@ -213,6 +212,10 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     if (!isCompressionCandidate(ctx, opts)) {
       return RESOLVED_PROMISE;
     }
+
+    const existingVary = ctx.get('vary');
+    if (!existingVary) ctx.set('Vary', VARY_HEADER);
+    else if (!existingVary.toLowerCase().includes('accept-encoding')) ctx.set('Vary', `${existingVary}, ${VARY_HEADER}`);
 
     const threshold = opts.threshold;
     const fastSkip = (ctx as { [TRY_SKIP_UNCOMPRESSED]?: (t: number) => boolean })[

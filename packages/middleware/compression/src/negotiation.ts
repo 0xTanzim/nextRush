@@ -34,9 +34,7 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
       }
     }
 
-    if (quality > 0) {
-      entries.push({ encoding: encodingName, quality });
-    }
+    if (quality > 0) entries.push({ encoding: encodingName, quality });
   }
 
   return entries.sort((a, b) => {
@@ -49,20 +47,34 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
   });
 }
 
+function parseExcludedEncodings(header: string | null | undefined): Set<string> {
+  const excluded = new Set<string>();
+  for (const part of header?.split(',') ?? []) {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    if (name && params.some((param) => /^q\s*=\s*0(?:\.0*)?$/.test(param.trim()))) excluded.add(name.trim());
+  }
+  return excluded;
+}
+
 export function isEncodingAccepted(header: string | null | undefined, encoding: string): boolean {
   if (!header) return false;
 
-  const entries = parseAcceptEncoding(header);
   const normalizedEncoding = encoding.toLowerCase();
+  const excluded = parseExcludedEncodings(header);
+  if (excluded.has(normalizedEncoding)) return false;
 
+  const entries = parseAcceptEncoding(header);
   return entries.some((entry) => entry.encoding === normalizedEncoding || entry.encoding === '*');
 }
 
 export function getEncodingQuality(header: string | null | undefined, encoding: string): number {
   if (!header) return 0;
 
-  const entries = parseAcceptEncoding(header);
   const normalizedEncoding = encoding.toLowerCase();
+  const excluded = parseExcludedEncodings(header);
+  if (excluded.has(normalizedEncoding)) return 0;
+
+  const entries = parseAcceptEncoding(header);
 
   const exactMatch = entries.find((entry) => entry.encoding === normalizedEncoding);
   if (exactMatch) return exactMatch.quality;
@@ -78,6 +90,7 @@ export function negotiateEncoding(
   options: Pick<CompressionOptions, 'brotli' | 'gzip' | 'deflate'>
 ): NegotiationResult {
   const accepted = parseAcceptEncoding(acceptEncoding);
+  const excluded = parseExcludedEncodings(acceptEncoding);
 
   if (accepted.length === 0) {
     return { encoding: null, accepted };
@@ -89,6 +102,18 @@ export function negotiateEncoding(
   if (options.deflate !== false) serverSupported.add('deflate');
 
   for (const entry of accepted) {
+    if (entry.encoding === '*') {
+      if (serverSupported.has('br') && !excluded.has('br')) {
+        return { encoding: 'br', accepted };
+      }
+      if (serverSupported.has('gzip') && !excluded.has('gzip')) {
+        return { encoding: 'gzip', accepted };
+      }
+      if (serverSupported.has('deflate') && !excluded.has('deflate')) {
+        return { encoding: 'deflate', accepted };
+      }
+      continue;
+    }
     if (serverSupported.has(entry.encoding)) {
       return {
         encoding: entry.encoding as CompressionEncoding,
@@ -96,17 +121,6 @@ export function negotiateEncoding(
       };
     }
 
-    if (entry.encoding === '*') {
-      if (serverSupported.has('br')) {
-        return { encoding: 'br', accepted };
-      }
-      if (serverSupported.has('gzip')) {
-        return { encoding: 'gzip', accepted };
-      }
-      if (serverSupported.has('deflate')) {
-        return { encoding: 'deflate', accepted };
-      }
-    }
   }
 
   return { encoding: null, accepted };

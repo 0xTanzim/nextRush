@@ -17,6 +17,7 @@ type FactoryFn = (...args: unknown[]) => unknown;
 
 interface OverrideConfig {
   token: Token;
+  hasValue?: boolean;
   useValue?: unknown;
   useClass?: Constructor;
   useFactory?: FactoryFn;
@@ -156,7 +157,7 @@ export class TestModuleBuilder {
   override(token: Token): OverrideBuilder {
     return {
       useValue: (value: unknown): TestModuleBuilder => {
-        this.overrides.set(token, { token, useValue: value });
+        this.overrides.set(token, { token, hasValue: true, useValue: value });
         return this;
       },
 
@@ -198,6 +199,33 @@ export class TestModuleBuilder {
         const ct = ctx.get('content-type') ?? '';
         if (ct.includes('application/json') || ct.includes('+json')) {
           ctx.body = await ctx.bodySource.json();
+        } else if (ct.startsWith('application/x-www-form-urlencoded')) {
+          const params = new URLSearchParams(await ctx.bodySource.text());
+          const body = Object.create(null) as Record<string, string | string[]>;
+          for (const [key, value] of params) {
+            const current = body[key];
+            if (current === undefined) body[key] = value;
+            else if (Array.isArray(current)) current.push(value);
+            else body[key] = [current, value];
+          }
+          ctx.body = body;
+        } else if (ct.startsWith('multipart/form-data')) {
+          const u8 = await ctx.bodySource.buffer();
+          const exactBytes = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
+          const formRequest = new Request('http://localhost', {
+            method: 'POST',
+            headers: { 'content-type': ct },
+            body: exactBytes,
+          });
+          const form = await formRequest.formData();
+          const body = Object.create(null) as Record<string, FormDataEntryValue | FormDataEntryValue[]>;
+          for (const [key, value] of form) {
+            const current = body[key];
+            if (current === undefined) body[key] = value;
+            else if (Array.isArray(current)) current.push(value);
+            else body[key] = [current, value];
+          }
+          ctx.body = body;
         } else if (ct.startsWith('text/')) {
           ctx.body = await ctx.bodySource.text();
         }
@@ -257,19 +285,19 @@ function registerProvider(provider: ModuleProviderInput, container: Container): 
 }
 
 function registerOverride(override: OverrideConfig, container: Container): void {
-  if (override.useValue !== undefined) {
-    container.register(override.token, { useValue: override.useValue });
+  if (override.hasValue) {
+    container.register(override.token, { useValue: override.useValue }, { multi: false });
     return;
   }
   if (override.useClass) {
-    container.register(override.token, { useClass: override.useClass });
+    container.register(override.token, { useClass: override.useClass }, { multi: false });
     return;
   }
   if (override.useFactory) {
     container.register(override.token, {
       useFactory: override.useFactory,
       inject: override.useFactoryInjects,
-    });
+    }, { multi: false });
   }
 }
 

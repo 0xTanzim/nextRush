@@ -172,3 +172,41 @@ describe('settleHandlerReturn — property oracle', () => {
     expect(nullFake.sendCalls).toEqual([]);
   });
 });
+
+describe('slow Response adoption framing and cookies', () => {
+  it('drops stale framing headers when buffering an already decoded body', async () => {
+    const fake = new FakeCtx();
+    const response = new Response('decoded bytes', {
+      headers: {
+        'content-encoding': 'gzip',
+        'content-length': '13',
+        'transfer-encoding': 'chunked',
+      },
+    });
+
+    await settleHandlerReturn(asCtx(fake), response);
+
+    expect(fake.setCalls).not.toContainEqual(['content-encoding', 'gzip']);
+    expect(fake.setCalls).not.toContainEqual(['content-length', '13']);
+    expect(fake.setCalls).not.toContainEqual(['transfer-encoding', 'chunked']);
+  });
+
+  it('preserves every Set-Cookie value when getSetCookie is unavailable', async () => {
+    const fake = new FakeCtx();
+    const response = new Response('body');
+    Object.defineProperty(response, 'headers', {
+      value: {
+        forEach(callback: (value: string, name: string) => void) {
+          callback('a=1; Path=/', 'set-cookie');
+          callback('b=2; Path=/', 'set-cookie');
+          callback('visible', 'x-visible');
+        },
+      },
+    });
+
+    await settleHandlerReturn(asCtx(fake), response);
+
+    expect(fake.setCalls).toContainEqual(['set-cookie', ['a=1; Path=/', 'b=2; Path=/']]);
+    expect(fake.setCalls).toContainEqual(['x-visible', 'visible']);
+  });
+});

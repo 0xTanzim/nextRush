@@ -13,6 +13,7 @@ import {
     normalizePrefix,
     parseRange,
     safeJoin,
+    sendFile,
     serveStatic,
     staticFiles,
     statSafe,
@@ -1372,6 +1373,36 @@ describe('Security', () => {
   });
 
   describe('static file TOCTOU safety (SEC-13)', () => {
+    it('does not open a path replaced by a symlink after stat when symlinks are disabled', async () => {
+      const fsp = await import('node:fs/promises');
+      const { symlinkSync, unlinkSync, writeFileSync: write } = await import('node:fs');
+      const racePath = join(tempDir, 'race-target-no-follow.txt');
+      const outsidePath = join(tempDir, '..', 'race-outside-no-follow-secret.txt');
+      write(racePath, 'SAFE', 'utf8');
+      write(outsidePath, 'SECRET', 'utf8');
+
+      const openMock = fsp.open as unknown as ReturnType<typeof vi.fn>;
+      const realOpen = openMock.getMockImplementation();
+      openMock.mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+        if (args[0] === racePath) {
+          unlinkSync(racePath);
+          symlinkSync(outsidePath, racePath);
+        }
+        return realOpen!(...args);
+      });
+
+      try {
+        const middleware = serveStatic({ root: tempDir });
+        const ctx = createMockContext({ path: '/race-target-no-follow.txt' }) as TestContext;
+        await expect(middleware(ctx, vi.fn())).rejects.toThrow();
+        expect(Buffer.concat(ctx._test.chunks).toString('utf8')).not.toContain('SECRET');
+      } finally {
+        openMock.mockImplementation(realOpen!);
+        try { unlinkSync(racePath); } catch { }
+        try { unlinkSync(outsidePath); } catch { }
+      }
+    });
+
     it('serves the descriptor opened for the request even if the path is swapped for a symlink right after open() resolves', async () => {
       const fsp = await import('node:fs/promises');
       const { symlinkSync, unlinkSync, writeFileSync: write } = await import('node:fs');
@@ -1507,5 +1538,42 @@ describe('a root that sits under a dot-directory', () => {
     const send = createSendFile({ root, dotfiles: 'allow' });
 
     expect(await send(createMockContext({ path: '/' }), '.secret')).toBe(true);
+  });
+
+  it('statSafe populates ino and dev so sendFile rejects a hardlink inode swap after stat', async () => {
+    const filePath = join(root, 'bench.txt');
+    const stat = await statSafe(filePath, false, root);
+    expect(stat).not.toBeNull();
+    expect(typeof stat?.ino).toBe('number');
+    expect(typeof stat?.dev).toBe('number');
+
+    const ctx = createMockContext({ path: '/bench.txt' }) as TestContext;
+    await expect(
+      sendFile(
+        ctx,
+        filePath,
+        {
+          ...stat!,
+          ino: (stat!.ino ?? 0) + 1,
+        },
+        {
+          root,
+          prefix: '',
+          index: ['index.html'],
+          fallthrough: true,
+          redirect: true,
+          maxAge: 0,
+          immutable: false,
+          dotfiles: 'ignore',
+          extensions: [],
+          etag: true,
+          lastModified: true,
+          acceptRanges: true,
+          followSymlinks: false,
+          cacheControl: true,
+          hiddenFiles: false,
+        }
+      )
+    ).rejects.toMatchObject({ code: 'NR_STATIC_FILE_CHANGED', status: 404 });
   });
 });
