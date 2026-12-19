@@ -18,6 +18,7 @@ const EMPTY_PARAMS: Record<string, string> = Object.freeze(
 const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
 const GUARD_MATCH_CACHE = new WeakMap<Context, GuardMatchCache>();
 const FOLDED_PREFIXES_CACHE = new WeakMap<MountOwnershipAssignment, readonly string[]>();
+const FOLDED_ROUTE_PREFIX_CACHE = new WeakMap<CompiledRouteIR, string>();
 
 interface CanonicalCarrier extends Context {
   _canonicalValuePath?: string;
@@ -50,12 +51,22 @@ function guardOwnsRouteWithPrefixes(
   foldedPrefixes: readonly string[]
 ): boolean {
   if (assignment.patterns !== undefined) {
+    if (route.id >= 2 && assignment.routeIds.size === assignment.patterns.size) {
+      return assignment.routeIds.has(route.id);
+    }
     return assignment.patterns.has(`${route.method} ${route.pattern}`);
   }
   if (assignment.routeIds.size > 0 && assignment.routeIds.has(route.id)) {
     return true;
   }
-  return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
+  const rawPrefix = route.mountPrefix;
+  if (rawPrefix === undefined) return false;
+  let folded = FOLDED_ROUTE_PREFIX_CACHE.get(route);
+  if (folded === undefined) {
+    folded = rawPrefix.toLowerCase();
+    FOLDED_ROUTE_PREFIX_CACHE.set(route, folded);
+  }
+  return matchesFoldedMountPrefix(folded, foldedPrefixes);
 }
 
 function resolveMatchOnly(

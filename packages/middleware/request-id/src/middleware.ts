@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { hdrBit } from '@nextrush/shared/http';
 
 import {
@@ -131,13 +132,8 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     return validateId(generated, maxLength) ? generated : defaultGenerator();
   };
 
-  const tag = (mw: NextrushMiddleware): NextrushMiddleware => {
-    Object.defineProperty(mw, MIDDLEWARE_META, {
-      value: { name: 'requestId', category: 'observability' },
-      enumerable: false,
-    });
-    return mw;
-  };
+  const tag = (mw: NextrushMiddleware): NextrushMiddleware =>
+    stampMiddlewareMeta(mw, { name: 'requestId', category: 'observability' });
 
   if (!trustIncoming) {
     if (!exposeHeader) {

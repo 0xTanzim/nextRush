@@ -1,5 +1,5 @@
-import { MIDDLEWARE_META, StageEffects, type Middleware } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { StageEffects, type Middleware } from '@nextrush/types';
+import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
@@ -183,10 +183,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
 
     return next ? next() : RESOLVED_PROMISE;
   });
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'bodyParser', category: 'parsing' },
-    enumerable: false,
-    configurable: true,
-  });
+  stampMiddlewareMeta(mw, { name: 'bodyParser', category: 'parsing' }, { configurable: true });
   return tagStageEffects(mw, StageEffects.READS_BODY);
 }

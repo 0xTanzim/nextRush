@@ -356,7 +356,7 @@ class CursorDispatch {
   private readonly outer: Next | undefined;
   private calledMask = 0;
   private calledCount = 0;
-  private overflowSet: Set<number> | undefined = undefined;
+  private overflowBits: Uint32Array | undefined = undefined;
 
   constructor(
     stack: readonly Middleware[],
@@ -383,15 +383,18 @@ class CursorDispatch {
       }
       this.calledMask |= bit;
     } else {
-      let set = this.overflowSet;
-      if (set === undefined) {
-        set = new Set<number>();
-        this.overflowSet = set;
+      let bits = this.overflowBits;
+      if (bits === undefined) {
+        bits = new Uint32Array(Math.ceil((this.stack.length - 29) / 32));
+        this.overflowBits = bits;
       }
-      if (set.has(i)) {
+      const offset = i - 30;
+      const word = offset >>> 5;
+      const bit = 1 << (offset & 31);
+      if ((bits[word]! & bit) !== 0) {
         return rejectMultipleNext();
       }
-      set.add(i);
+      bits[word] = bits[word]! | bit;
     }
     this.calledCount++;
     checkDoubleResponse(this.warnDoubleResponse, this.ctx, i);

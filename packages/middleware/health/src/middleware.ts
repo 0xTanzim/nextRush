@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
@@ -97,10 +98,7 @@ export function health(options: HealthOptions = {}): HealthInstance {
     return next();
   };
 
-  Object.defineProperty(middleware, MIDDLEWARE_META, {
-    value: { name: 'health', category: 'observability' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(middleware, { name: 'health', category: 'observability' });
 
   return { middleware, registerCheck };
 }

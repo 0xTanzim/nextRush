@@ -243,6 +243,8 @@ export interface AgentReport {
   readonly hints: readonly string[];
 }
 
+const REPORT_ENCODER = new TextEncoder();
+
 export const DEFAULT_IGNORE_ROUTES: readonly IgnoreRule[] = Object.freeze([
   '/_nextrush/*',
   '/health',
@@ -1259,21 +1261,39 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
         hints,
       };
 
-      const encoder = new TextEncoder();
-      const byteLen = (val: unknown): number => encoder.encode(JSON.stringify(val)).byteLength;
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, recentTraces: report.recentTraces.slice(0, 5) };
+      if (REPORT_ENCODER.encode(JSON.stringify(report)).byteLength <= maxBytes) return report;
+      report = { ...report, recentTraces: report.recentTraces.slice(0, 5) };
+      if (REPORT_ENCODER.encode(JSON.stringify(report)).byteLength <= maxBytes) return report;
+      report = { ...report, recentTraces: [] };
+      if (REPORT_ENCODER.encode(JSON.stringify(report)).byteLength <= maxBytes) return report;
+      report = { ...report, routes: [] };
+      if (REPORT_ENCODER.encode(JSON.stringify(report)).byteLength <= maxBytes) return report;
+      report = { ...report, errors: report.errors.slice(0, 3), topRoutes: report.topRoutes.slice(0, 3) };
+      if (
+        REPORT_ENCODER.encode(JSON.stringify(report)).byteLength <= maxBytes ||
+        report.service.name.length === 0
+      ) {
+        return report;
       }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, recentTraces: [] };
+      const codePoints = Array.from(report.service.name);
+      let lo = 0;
+      let hi = codePoints.length;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >>> 1;
+        const candidate = {
+          ...report,
+          service: { ...report.service, name: codePoints.slice(0, mid).join('') },
+        };
+        if (REPORT_ENCODER.encode(JSON.stringify(candidate)).byteLength <= maxBytes) {
+          lo = mid;
+        } else {
+          hi = mid - 1;
+        }
       }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, routes: [] };
-      }
-      if (byteLen(report) > maxBytes) {
-        report = { ...report, errors: report.errors.slice(0, 3), topRoutes: report.topRoutes.slice(0, 3) };
-      }
-      return report;
+      return {
+        ...report,
+        service: { ...report.service, name: codePoints.slice(0, lo).join('') },
+      };
     },
 
     async flush(timeoutMs?: number): Promise<FlushResult> {

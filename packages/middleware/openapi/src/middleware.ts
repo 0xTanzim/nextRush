@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, ROUTE_METADATA, type Context, type Middleware, type Next, type RouteMetaMarker } from '@nextrush/types';
+import { ROUTE_METADATA, type Context, type Middleware, type Next, type RouteMetaMarker } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { renderDocsHtml } from './docs-ui.js';
 import {
@@ -149,11 +150,7 @@ export function openapi(options: OpenApiOptions): Middleware {
     return next();
   };
 
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'openapi', category: 'docs' },
-    enumerable: false,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'openapi', category: 'docs' });
 }
 
 export function mountOpenApi(
@@ -177,23 +174,21 @@ export function mountOpenApi(
   const { specPath, docsPath, serveSpec, serveDocs } = createOpenApiHandlers(getRoutes, options);
   const internalMeta: RouteMetaMarker = { [ROUTE_METADATA]: { visibility: 'internal' } };
 
-  const specHandler: Middleware = (ctx: Context): Promise<void> => serveSpec(ctx);
-  Object.defineProperty(specHandler, MIDDLEWARE_META, {
-    value: { name: 'openapi:spec', category: 'docs' },
-    enumerable: false,
-  });
+  const specHandler: Middleware = stampMiddlewareMeta(
+    (ctx: Context): Promise<void> => serveSpec(ctx),
+    { name: 'openapi:spec', category: 'docs' }
+  );
 
   app.get(specPath, internalMeta, specHandler);
 
   if (docsPath !== undefined && options.ui !== 'none') {
-    const docsHandler: Middleware = (ctx: Context): Promise<void> => {
-      serveDocs(ctx);
-      return RESOLVED_PROMISE;
-    };
-    Object.defineProperty(docsHandler, MIDDLEWARE_META, {
-      value: { name: 'openapi:docs', category: 'docs' },
-      enumerable: false,
-    });
+    const docsHandler: Middleware = stampMiddlewareMeta(
+      (ctx: Context): Promise<void> => {
+        serveDocs(ctx);
+        return RESOLVED_PROMISE;
+      },
+      { name: 'openapi:docs', category: 'docs' }
+    );
     app.get(docsPath, internalMeta, docsHandler);
   }
 }

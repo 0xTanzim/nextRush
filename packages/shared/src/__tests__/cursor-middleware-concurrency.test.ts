@@ -59,23 +59,56 @@ describe('createCursorMiddlewareRunner concurrency and double-next invariants', 
     await expect(runner(makeCtx('double'))).rejects.toThrow(/multiple times/i);
   });
 
-  it('rejects double next() beyond bit 30 using overflowSet', async () => {
-    const stack: Middleware[] = [];
-    for (let i = 0; i < 33; i++) {
-      if (i === 31) {
-        stack.push(async (_ctx, next) => {
-          await next();
-          await next();
-        });
-      } else {
-        stack.push(async (_ctx, next) => {
-          await next();
-        });
-      }
+  it('rejects double next() at indices 0, 30, 31, and 34 across a 35-middleware stack using Uint32Array bitset', async () => {
+    for (const badIdx of [0, 30, 31, 34]) {
+      const stack: Middleware[] = Array.from({ length: 35 }, (_, i) =>
+        i === badIdx
+          ? async (_ctx, next) => {
+              await next();
+              await next();
+            }
+          : async (_ctx, next) => {
+              await next();
+            },
+      );
+      const runner = createCursorMiddlewareRunner(stack, false, false);
+      await expect(runner(makeCtx(`bad-${badIdx}`))).rejects.toThrow(/multiple times/i);
     }
+  });
+
+  it('isolates concurrent interleaved requests and propagates async throws across a 35-middleware stack', async () => {
+    const order: string[] = [];
+    const stack: Middleware[] = Array.from({ length: 35 }, (_, i) => async (ctx, next) => {
+      if (i === 0 || i === 30 || i === 34) {
+        order.push(`${ctx.path}:${i}:in`);
+      }
+      if (i === 32) {
+        await new Promise((resolve) => setTimeout(resolve, ctx.path === '/slow' ? 15 : 1));
+      }
+      if (i === 33 && ctx.path === '/boom') {
+        throw new Error('boom-at-33');
+      }
+      await next();
+      if (i === 34) {
+        order.push(`${ctx.path}:${i}:out`);
+      }
+    });
 
     const runner = createCursorMiddlewareRunner(stack, false, false);
-    await expect(runner(makeCtx('overflow'))).rejects.toThrow(/multiple times/i);
+    const [slow, fast, boom] = await Promise.allSettled([
+      runner(makeCtx('slow')),
+      runner(makeCtx('fast')),
+      runner(makeCtx('boom')),
+    ]);
+
+    expect(slow.status).toBe('fulfilled');
+    expect(fast.status).toBe('fulfilled');
+    expect(boom.status).toBe('rejected');
+    expect((boom as PromiseRejectedResult).reason).toBeInstanceOf(Error);
+    expect(((boom as PromiseRejectedResult).reason as Error).message).toBe('boom-at-33');
+    expect(order).toContain('/slow:34:out');
+    expect(order).toContain('/fast:34:out');
+    expect(order).not.toContain('/boom:34:out');
   });
 
   it('invokes outer next when terminalLast is false and skips it when terminalLast is true', async () => {
@@ -102,4 +135,20 @@ describe('createCursorMiddlewareRunner concurrency and double-next invariants', 
     expect(outerCalled).toBe(true);
     expect(calls).toEqual(['m0', 'm1', 'm2', 'm3', 'm4']);
   });
+
+  it.each([30, 62])(
+    'rejects double next() inside outer continuation at stack boundary length %d',
+    async (stackLen) => {
+      const stack: Middleware[] = Array.from({ length: stackLen }, () => async (_ctx, next) => {
+        await next();
+      });
+      const runner = createCursorMiddlewareRunner(stack, false, false);
+      await expect(
+        runner(makeCtx(`outer-double-${stackLen}`), async (_ctx, next) => {
+          await next!();
+          await next!();
+        }),
+      ).rejects.toThrow(/multiple times/i);
+    },
+  );
 });

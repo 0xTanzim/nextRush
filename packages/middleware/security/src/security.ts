@@ -6,7 +6,8 @@ import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
 import { composeSecurityAudits } from './audit.js';
-import { MIDDLEWARE_META, SECURITY_AUDIT, type Context, type Middleware, type Next } from '@nextrush/types';
+import { SECURITY_AUDIT, type Context, type Middleware, type Next } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export interface SecurityPresetOptions {
@@ -56,10 +57,5 @@ export function security(options: SecurityPresetOptions): Middleware {
     });
   }
 
-  Object.defineProperty(securityMiddleware, MIDDLEWARE_META, {
-    value: { name: 'security', category: 'security' },
-    enumerable: false,
-  });
-
-  return securityMiddleware;
+  return stampMiddlewareMeta(securityMiddleware, { name: 'security', category: 'security' });
 }

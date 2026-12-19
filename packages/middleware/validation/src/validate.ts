@@ -1,6 +1,6 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
-import { BODY_READER, MIDDLEWARE_META, ROUTE_METADATA, StageEffects, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { BODY_READER, ROUTE_METADATA, StageEffects, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
+import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
 import { isThenable } from '@nextrush/shared/thenable';
 import { runSchemaSyncOrAsync } from './run-schema.js';
 import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
@@ -191,11 +191,7 @@ export function validate(
     enumerable: false,
   });
 
-  Object.defineProperty(middleware, MIDDLEWARE_META, {
-    value: { name: 'validate', category: 'validation' },
-    enumerable: false,
-    configurable: true,
-  });
+  stampMiddlewareMeta(middleware, { name: 'validate', category: 'validation' }, { configurable: true });
 
   return tagStageEffects(middleware, StageEffects.VALIDATES_INPUT);
 }

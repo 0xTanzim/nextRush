@@ -1,7 +1,7 @@
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, StageEffects } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, StageEffects } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
 import {
   CSRF_FIELD,
   CSRF_HEADER,
@@ -526,10 +526,7 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     value: auditVerdict,
     enumerable: false,
   });
-  Object.defineProperty(protect, MIDDLEWARE_META, {
-    value: { name: 'csrf', category: 'security' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(protect, { name: 'csrf', category: 'security' });
 
   tagStageEffects(protect, StageEffects.HARDENS_HTTP);
   tagStageEffects(tokenProvider, StageEffects.HARDENS_HTTP);

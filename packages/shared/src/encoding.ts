@@ -12,6 +12,17 @@ const HAS_NATIVE_BASE64 =
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
+export function constantTimeEqual(a: string, b: string): boolean {
+  const lenA = a.length;
+  const lenB = b.length;
+  let diff = lenA ^ lenB;
+  const max = Math.max(lenA, lenB);
+  for (let i = 0; i < max; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 export function toBase64(bytes: Uint8Array): string {
   if (HAS_NATIVE_BASE64) {
     return (bytes as Base64Uint8Array).toBase64!();

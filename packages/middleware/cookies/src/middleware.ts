@@ -4,9 +4,9 @@
  * @packageDocumentation
  */
 
-import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import type { CookieCapability, CookieOptions, ParsedCookies, SignedCookieCapability } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
 import type { CookieContext, CookieMiddlewareOptions } from './middleware-types.js';
 import { parseCookies } from './parser.js';
@@ -17,6 +17,16 @@ import { warnCookieDecodeFailedOnce } from './decode-warning.js';
 
 export { secureOptions, sessionOptions } from './option-presets.js';
 export { signedCookies } from './signed-middleware.js';
+
+function copyWithoutKey(source: ParsedCookies, removed: string): ParsedCookies {
+  const copy = Object.create(null) as ParsedCookies;
+  for (const key of Object.keys(source)) {
+    if (key === removed) continue;
+    const value = source[key];
+    if (value !== undefined) copy[key] = value;
+  }
+  return copy;
+}
 
 class RequestCookieStore implements CookieCapability, CookieContext {
   private readonly _ctx: Context;
@@ -62,8 +72,7 @@ class RequestCookieStore implements CookieCapability, CookieContext {
     if (this._pendingWrites !== undefined) {
       for (const [k, v] of this._pendingWrites) {
         if (v === null) {
-          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-          delete parsed[k];
+          parsed = copyWithoutKey(parsed, k);
         } else {
           parsed[k] = v;
         }
@@ -113,8 +122,7 @@ class RequestCookieStore implements CookieCapability, CookieContext {
     });
     this._ctx.set('Set-Cookie', serialized);
     if (this._parsed !== undefined) {
-      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-      delete this._parsed[name];
+      this._parsed = copyWithoutKey(this._parsed, name);
     } else {
       (this._pendingWrites ??= new Map()).set(name, null);
     }
@@ -142,9 +150,5 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
 
     return next();
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'cookies', category: 'parser' },
-    enumerable: false,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'cookies', category: 'parser' });
 }

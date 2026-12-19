@@ -401,11 +401,38 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
     const prefixes = ['/API/V1', '/Admin'];
     const assignment: MountOwnershipAssignment = {
       spec: { prefixes } as MountOwnershipAssignment['spec'],
+      patterns: undefined,
       routeIds: new Set(),
     };
-    const route = makeRoute(5, 'GET', '/api/v1/users', '/api/v1');
+    const route = makeRoute(5, 'GET', '/api/v1/users', '/API/v1');
 
     expect(guardOwnsRoute(assignment, route)).toBe(true);
+    expect(guardOwnsRoute(assignment, route)).toBe(true);
     expect(prefixes).toEqual(['/API/V1', '/Admin']);
+  });
+
+  it('uses numeric routeIds fast path when patterns and routeIds are in lockstep and falls back to mountPrefix when patterns is undefined', () => {
+    const ownedRoute = makeRoute(2, 'GET', '/api/users', '/api');
+    const otherRoute = makeRoute(3, 'GET', '/public/users', '/public');
+    const patternSet = new Set(['GET /api/users']);
+    const patternHasSpy = vi.spyOn(patternSet, 'has');
+
+    const lockstepAssignment: MountOwnershipAssignment = {
+      spec: { index: 0, prefixes: ['/api'] },
+      patterns: patternSet,
+      routeIds: new Set([2]),
+    };
+
+    expect(guardOwnsRoute(lockstepAssignment, ownedRoute)).toBe(true);
+    expect(guardOwnsRoute(lockstepAssignment, otherRoute)).toBe(false);
+    expect(patternHasSpy).not.toHaveBeenCalled();
+
+    const fallbackAssignment: MountOwnershipAssignment = {
+      spec: { index: 0, prefixes: ['/API'] },
+      patterns: undefined,
+      routeIds: new Set([99]),
+    };
+    expect(guardOwnsRoute(fallbackAssignment, ownedRoute)).toBe(true);
+    expect(guardOwnsRoute(fallbackAssignment, otherRoute)).toBe(false);
   });
 });

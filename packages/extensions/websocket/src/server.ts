@@ -112,8 +112,38 @@ function normalizeIncomingRequest(
 }
 
 function parseUpgradePath(rawUrl: string | undefined, host: string | undefined): string | null {
+  const target = rawUrl ?? '/';
+  for (let i = 0; i < target.length; i++) {
+    const code = target.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f || code === 0x5c) return null;
+  }
+  if (target.charCodeAt(0) === 0x2f) {
+    if (target.charCodeAt(1) === 0x2f) return null;
+    const queryStart = target.indexOf('?');
+    const hashStart = target.indexOf('#');
+    const cut = queryStart < 0 ? hashStart : hashStart < 0 ? queryStart : Math.min(queryStart, hashStart);
+    const path = cut < 0 ? target : target.slice(0, cut);
+    let needsUrlNorm = false;
+    for (let i = 0; i < path.length; i++) {
+      const code = path.charCodeAt(i);
+      if (
+        code === 0x20 ||
+        code === 0x25 ||
+        code >= 0x80 ||
+        (code === 0x2e && i > 0 && path.charCodeAt(i - 1) === 0x2f)
+      ) {
+        needsUrlNorm = true;
+        break;
+      }
+    }
+    if (!needsUrlNorm) return path;
+    try {
+      return new URL(target, 'http://localhost').pathname;
+    } catch {
+      return null;
+    }
+  }
   try {
-    const target = rawUrl ?? '/';
     if (target.startsWith('http://') || target.startsWith('https://')) {
       return new URL(target).pathname;
     }

@@ -1,4 +1,4 @@
-import { ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY, SECURITY_AUDIT, SECURITY_AUDITS_KEY, type Context, type Middleware, type Next, type SecurityAuditCheck } from '@nextrush/types';
+import { MIDDLEWARE_META, ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY, SECURITY_AUDIT, SECURITY_AUDITS_KEY, type Context, type Middleware, type MiddlewareMeta, type Next, type SecurityAuditCheck } from '@nextrush/types';
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
@@ -14,6 +14,23 @@ export interface ComposeOptions {
   warnDoubleResponse?: boolean;
 }
 
+export interface StampMiddlewareMetaOptions {
+  readonly configurable?: boolean;
+}
+
+export function stampMiddlewareMeta<T extends object>(
+  fn: T,
+  meta: MiddlewareMeta,
+  options?: StampMiddlewareMetaOptions
+): T {
+  Object.defineProperty(fn, MIDDLEWARE_META, {
+    value: meta,
+    enumerable: false,
+    ...(options?.configurable === true ? { configurable: true } : {}),
+  });
+  return fn;
+}
+
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
   return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
 }
@@ -21,38 +38,34 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
 type OwnerBearing = Record<symbol, unknown>;
 
 function collectOwners(
-  middleware: readonly Middleware[],
+  fn: Middleware,
   into: Set<unknown>
 ): void {
-  for (const fn of middleware) {
-    const rec = fn as unknown as OwnerBearing;
-    const single = rec[ROUTES_OWNER_KEY];
-    if (single !== undefined) into.add(single);
-    const many = rec[ROUTES_OWNERS_KEY];
-    if (Array.isArray(many)) {
-      for (const owner of many) {
-        if (owner !== undefined) into.add(owner);
-      }
+  const rec = fn as unknown as OwnerBearing;
+  const single = rec[ROUTES_OWNER_KEY];
+  if (single !== undefined) into.add(single);
+  const many = rec[ROUTES_OWNERS_KEY];
+  if (Array.isArray(many)) {
+    for (const owner of many) {
+      if (owner !== undefined) into.add(owner);
     }
   }
 }
 
 function collectAudits(
-  middleware: readonly Middleware[],
+  fn: Middleware,
   into: Set<SecurityAuditCheck>
 ): void {
-  for (const fn of middleware) {
-    const rec = fn as unknown as OwnerBearing;
-    const nested = rec[SECURITY_AUDITS_KEY];
-    if (Array.isArray(nested)) {
-      for (const check of nested) {
-        if (typeof check === 'function') into.add(check as SecurityAuditCheck);
-      }
-      continue;
+  const rec = fn as unknown as OwnerBearing;
+  const nested = rec[SECURITY_AUDITS_KEY];
+  if (Array.isArray(nested)) {
+    for (const check of nested) {
+      if (typeof check === 'function') into.add(check as SecurityAuditCheck);
     }
-    const direct = rec[SECURITY_AUDIT];
-    if (typeof direct === 'function') into.add(direct as SecurityAuditCheck);
+    return;
   }
+  const direct = rec[SECURITY_AUDIT];
+  if (typeof direct === 'function') into.add(direct as SecurityAuditCheck);
 }
 
 export function composePipeline(
@@ -75,20 +88,28 @@ export function composePipeline(
   const stack = [...middleware];
   const len = stack.length;
 
-  const owners = new Set<unknown>();
-  collectOwners(stack, owners);
-
-  const audits = new Set<SecurityAuditCheck>();
-  collectAudits(stack, audits);
+  let owners: Set<unknown> | undefined;
+  let audits: Set<SecurityAuditCheck> | undefined;
+  for (const fn of stack) {
+    const rec = fn as unknown as OwnerBearing;
+    if (rec[ROUTES_OWNER_KEY] !== undefined || Array.isArray(rec[ROUTES_OWNERS_KEY])) {
+      owners ??= new Set();
+      collectOwners(fn, owners);
+    }
+    if (typeof rec[SECURITY_AUDIT] === 'function' || Array.isArray(rec[SECURITY_AUDITS_KEY])) {
+      audits ??= new Set();
+      collectAudits(fn, audits);
+    }
+  }
 
   const composed = buildComposed(stack, len, warnDoubleResponse, terminalLast);
-  if (owners.size > 0) {
+  if (owners && owners.size > 0) {
     Object.defineProperty(composed, ROUTES_OWNERS_KEY, {
       value: Object.freeze([...owners]),
       enumerable: false,
     });
   }
-  if (audits.size > 0) {
+  if (audits && audits.size > 0) {
     const checks = Object.freeze([...audits]);
     Object.defineProperty(composed, SECURITY_AUDITS_KEY, {
       value: checks,

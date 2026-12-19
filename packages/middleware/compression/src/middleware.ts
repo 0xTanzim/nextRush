@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
+import { OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   compress,
@@ -323,12 +324,7 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     }
     return res.then(() => afterNext(ctx));
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'compression', category: 'compression' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'compression', category: 'compression' }, { configurable: true });
 }
 
 export function gzip(

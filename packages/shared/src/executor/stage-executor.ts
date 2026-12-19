@@ -126,10 +126,11 @@ function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync:
   }
 }
 
-function resumeDirectStages(
+function runDirectStagesFrom(
   stages: readonly StageIR[],
   startIdx: number,
-  ctx: Context
+  ctx: Context,
+  markSyncOnDone: boolean
 ): Promise<void> {
   const len = stages.length;
   for (let i = startIdx; i < len; i++) {
@@ -138,58 +139,19 @@ function resumeDirectStages(
       continue;
     }
     if (stage.kind === StageKind.HANDLER) {
-      const res = invokeHandlerStage(ctx, stage.fn, false);
-      if (i === len - 1) return res;
-      if (res !== RESOLVED_PROMISE) {
-        return res.then(() => resumeDirectStages(stages, i + 1, ctx));
-      }
-      continue;
-    }
-    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-    let out: unknown;
-    try {
-      out = (stage.fn)(ctx, NOOP_NEXT);
-    } catch (err: unknown) {
-      sealNextSlot(ctx);
-      return rejectSyncError(err);
-    }
-    sealNextSlot(ctx);
-    if (out !== undefined && out !== RESOLVED_PROMISE) {
-      let thenable: boolean;
-      try {
-        thenable = isThenable(out);
-      } catch (err: unknown) {
-        return rejectSyncError(err);
-      }
-      if (thenable) {
-        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
-      }
-    }
-  }
-  return RESOLVED_PROMISE;
-}
-
-function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void> {
-  const len = stages.length;
-  for (let i = 0; i < len; i++) {
-    const stage = stages[i]!;
-    if (ctx.responded && stage.kind !== StageKind.AFTER) {
-      continue;
-    }
-    if (stage.kind === StageKind.HANDLER) {
       if (i === len - 1) {
-        return invokeHandlerStage(ctx, stage.fn, true);
+        return invokeHandlerStage(ctx, stage.fn, markSyncOnDone);
       }
       const res = invokeHandlerStage(ctx, stage.fn, false);
       if (res !== RESOLVED_PROMISE) {
-        return res.then(() => resumeDirectStages(stages, i + 1, ctx));
+        return res.then(() => runDirectStagesFrom(stages, i + 1, ctx, false));
       }
       continue;
     }
     if (ctx.setNext) ctx.setNext(NOOP_NEXT);
     let out: unknown;
     try {
-      out = (stage.fn)(ctx, NOOP_NEXT);
+      out = stage.fn(ctx, NOOP_NEXT);
     } catch (err: unknown) {
       sealNextSlot(ctx);
       return rejectSyncError(err);
@@ -203,11 +165,11 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
         return rejectSyncError(err);
       }
       if (thenable) {
-        return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+        return Promise.resolve(out).then(() => runDirectStagesFrom(stages, i + 1, ctx, false));
       }
     }
   }
-  return markSync(ctx);
+  return markSyncOnDone ? markSync(ctx) : RESOLVED_PROMISE;
 }
 
 export function wrapMountedExecutor(
@@ -391,7 +353,7 @@ export function compileStageExecutor(
     }
 
     if (!hasOnion) {
-      exec = (ctx: Context): Promise<void> => runDirectStages(active, ctx);
+      exec = (ctx: Context): Promise<void> => runDirectStagesFrom(active, 0, ctx, true);
     } else {
       const fns: Middleware[] = new Array<Middleware>(len);
       let hasAfter = false;

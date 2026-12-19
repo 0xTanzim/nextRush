@@ -30,6 +30,7 @@ describe('Public API surface (runtime exports)', () => {
       'compileStageExecutor',
       'compose',
       'composePipeline',
+      'constantTimeEqual',
       'createCursorMiddlewareRunner',
       'createEmptyMiddlewareRunner',
       'createFourMiddlewareRunner',
@@ -78,6 +79,7 @@ describe('Public API surface (runtime exports)', () => {
       'runStandardSchemaSyncOrAsync',
       'settleHandlerReturn',
       'stageToMiddleware',
+      'stampMiddlewareMeta',
       'tagStage',
       'tagStageEffects',
       'toBase64',
@@ -118,6 +120,7 @@ describe('Public API surface (runtime exports)', () => {
         'rejectSyncError',
         'resetRouteMiss404',
         'stageToMiddleware',
+        'stampMiddlewareMeta',
         'tagStage',
         'tagStageEffects',
         'toStageIR',
@@ -138,7 +141,7 @@ describe('Public API surface (runtime exports)', () => {
     );
     expect(Object.keys(sharedTimeApi).sort()).toEqual(['monotonicNowMs']);
     expect(Object.keys(sharedEncodingApi).sort()).toEqual(
-      ['createHmacKeyCache', 'fromBase64Url', 'toBase64', 'toBase64Url'].sort(),
+      ['constantTimeEqual', 'createHmacKeyCache', 'fromBase64Url', 'toBase64', 'toBase64Url'].sort(),
     );
     expect(Object.keys(sharedNetApi).sort()).toEqual(
       [

@@ -1,5 +1,5 @@
-import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, StageEffects, type Middleware as NexrushMiddleware } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { SET_TRUSTED_HEADERS, StageEffects, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
 import { hdrBit } from '@nextrush/shared/http';
 import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -237,10 +237,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
           return next ? next() : RESOLVED_PROMISE;
         }
   ) as unknown as NexrushMiddleware;
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'helmet', category: 'security' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(mw, { name: 'helmet', category: 'security' });
   return tagStageEffects(mw, StageEffects.HARDENS_HTTP);
 }
 

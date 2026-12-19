@@ -33,7 +33,8 @@ export {
 
 import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import { MIDDLEWARE_META, TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 
@@ -455,12 +456,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return Promise.reject(toError(err));
     }
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'requestLogger', category: 'observability' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'requestLogger', category: 'observability' }, { configurable: true });
 }
 
 export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware {
@@ -487,12 +483,7 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
 
     return next();
   };
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'attachLogger', category: 'observability' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'attachLogger', category: 'observability' }, { configurable: true });
 }
 
 export function hasLogger(ctx: Context): ctx is LoggerContext {

@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import { createHmacKeyCache } from '@nextrush/shared/encoding';
+import { constantTimeEqual, createHmacKeyCache } from '@nextrush/shared/encoding';
 import { SIGNATURE_SEPARATOR } from './constants.js';
 import { toBase64Url, verifyHmac } from './signing-codec.js';
 import { buildSignedMessage, splitNewFormat } from './signing-message.js';
@@ -198,16 +198,5 @@ export async function unsignCookieWithRotation(
  * cases where manual comparison is needed.
  */
 export function timingSafeEqual(a: string, b: string): boolean {
-  const aLen = a.length;
-  const bLen = b.length;
-
-  let result = aLen ^ bLen;
-  const len = aLen > bLen ? aLen : bLen;
-  for (let i = 0; i < len; i++) {
-    const ca = i < aLen ? a.charCodeAt(i) : 0;
-    const cb = i < bLen ? b.charCodeAt(i) : 0;
-    result |= ca ^ cb;
-  }
-
-  return result === 0;
+  return constantTimeEqual(a, b);
 }

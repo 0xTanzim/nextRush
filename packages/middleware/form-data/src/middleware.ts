@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
+import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { isNodeReadable } from '@nextrush/shared/text';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
@@ -46,13 +47,7 @@ export function formData(options: FormDataOptions = {}): Middleware {
     await next();
   };
 
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'formData', category: 'parsing' },
-    enumerable: false,
-    configurable: true,
-  });
-
-  return mw;
+  return stampMiddlewareMeta(mw, { name: 'formData', category: 'parsing' }, { configurable: true });
 }
 
 function getRawContentType(
