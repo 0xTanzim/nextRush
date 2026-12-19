@@ -148,10 +148,10 @@ function createEdgeRunner(
   return (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
     const execCtx = extras.executionContext;
     const obs = app.telemetryObserver;
-    const flushFn = typeof obs?.flush === 'function' ? () => obs.flush!() : undefined;
-    if (typeof flushFn !== 'function' || !execCtx || typeof execCtx.waitUntil !== 'function') {
+    if (!execCtx || typeof execCtx.waitUntil !== 'function' || typeof obs?.flush !== 'function') {
       return runner(request, extras);
     }
+    const flushFn = (): void | Promise<void> => obs.flush!();
     try {
       const res = runner(request, extras);
       if (res instanceof Promise) {

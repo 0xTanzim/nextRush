@@ -308,7 +308,7 @@ export function createCompiledMatcher(
         if (rawValuePath !== canonical.path) {
           carrier._canonicalValuePath = rawValuePath;
           carrier._canonicalForPath = canonical.path;
-        } else {
+        } else if (carrier._canonicalForPath !== undefined) {
           carrier._canonicalValuePath = undefined;
           carrier._canonicalForPath = undefined;
         }

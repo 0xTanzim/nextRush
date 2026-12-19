@@ -99,15 +99,11 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       rec[TELEMETRY_CARRIER_KEY] = undefined;
       rec[STREAM_OBSERVER_KEY] = undefined;
     }
-    let status =
-      statusOverride ??
-      (aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)
-        ? 499
-        : (ctx?.status ?? 200));
+    let status = statusOverride ?? (ctx?.status ?? 200);
     if (aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)) {
       status = statusOverride ?? 499;
       if (status === 499) ctx.status = 499;
-    } else if (statusOverride !== undefined && ctx !== undefined && statusOverride === 499) {
+    } else if (statusOverride === 499 && ctx !== undefined) {
       ctx.status = 499;
     }
     let endError = error;

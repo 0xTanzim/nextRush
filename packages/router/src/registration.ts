@@ -93,6 +93,15 @@ function collectUriAliases(
   caseSensitive: boolean,
   onAlias: (alias: string) => void
 ): void {
+  let needsAlias = false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0x25 || code === 0x20 || code > 0x7f) {
+      needsAlias = true;
+      break;
+    }
+  }
+  if (!needsAlias) return;
   const seen = new Set<string>();
   forEachUriAlias(value, caseSensitive, (alias) => {
     if (seen.has(alias)) return;

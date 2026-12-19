@@ -1196,14 +1196,13 @@ export class NodeContext implements AdapterContext {
   get(field: string): string | undefined {
     const override = this._headersOverride;
     if (override !== undefined) {
-      const hasOwn = (k: string): boolean => Object.prototype.hasOwnProperty.call(override, k);
-      const direct = hasOwn(field)
+      const lower = field.toLowerCase();
+      const direct = Object.prototype.hasOwnProperty.call(override, field)
         ? override[field]
-        : hasOwn(field.toLowerCase())
-          ? override[field.toLowerCase()]
+        : Object.prototype.hasOwnProperty.call(override, lower)
+          ? override[lower]
           : undefined;
       if (direct !== undefined) return Array.isArray(direct) ? direct[0] : direct;
-      const lower = field.toLowerCase();
       for (const key of Object.keys(override)) {
         if (key.toLowerCase() === lower) {
           const value = override[key];

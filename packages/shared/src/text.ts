@@ -221,7 +221,7 @@ function safeDecodeSegments(value: string): string | undefined {
   return changed ? parts.join('/') : undefined;
 }
 
-function matchesSegmentPrefix(path: string, prefix: string): boolean {
+export function matchesSegmentPrefix(path: string, prefix: string): boolean {
   return (
     path.startsWith(prefix) &&
     (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH)

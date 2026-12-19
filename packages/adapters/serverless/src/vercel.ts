@@ -130,6 +130,9 @@ async function pumpVercelBody(
       }
     }
   } finally {
+    const offClose = (res as { off?: (e: string, fn: () => void) => void; removeListener?: (e: string, fn: () => void) => void });
+    if (typeof offClose.off === 'function') offClose.off('close', onClose);
+    else if (typeof offClose.removeListener === 'function') offClose.removeListener('close', onClose);
     reader.releaseLock();
     if (!res.writableEnded) {
       res.end();

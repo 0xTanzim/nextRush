@@ -92,6 +92,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
 
   const diagnoseIfMismatched = async (
     resolvedApp: Application,
+    method: string,
     pathname: string,
     context: NextRouteContext | undefined
   ): Promise<void> => {
@@ -102,7 +103,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     if (split === undefined) return;
 
     const matcher = resolvedApp.compile().matcher;
-    const matched = matcher !== null && matcher.match('GET', split.stripped) !== null;
+    const matched = matcher !== null && matcher.match(method, split.stripped) !== null;
 
     const hint = explainMountMismatch({
       pathname,
@@ -123,11 +124,11 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     }
     if (res instanceof Response) {
       if (res.status !== 404) return Promise.resolve(res);
-      return diagnoseIfMismatched(appInstance, extractPathname(request.url), context).then(() => res);
+      return diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context).then(() => res);
     }
     return res.then((r) => {
       if (r.status !== 404) return r;
-      return diagnoseIfMismatched(appInstance, extractPathname(request.url), context).then(() => r);
+      return diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context).then(() => r);
     });
   };
 

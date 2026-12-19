@@ -429,13 +429,14 @@ export class Router extends RoutableBase {
   ): this {
     this.assertMutable('router.group()');
     const mwCount = Array.isArray(middlewareOrCallback) ? middlewareOrCallback.length : 0;
+    const normalizedPrefix = normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict);
     this.groups.push({
-      prefix: normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict),
+      prefix: normalizedPrefix,
       middlewareCount: mwCount,
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
     const prevGroupPrefix = this.activeGroupPrefix;
-    this.activeGroupPrefix = normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict);
+    this.activeGroupPrefix = normalizedPrefix;
     try {
       runRouteGroup(this, prefix, middlewareOrCallback, callback);
     } finally {

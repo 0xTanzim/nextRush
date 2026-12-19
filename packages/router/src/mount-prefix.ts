@@ -1,3 +1,5 @@
+import { matchesSegmentPrefix } from '@nextrush/shared/text';
+
 import { canonicalizePath, forEachUriAlias } from './canonicalize';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -11,13 +13,6 @@ export type PrefixMountMemo = [
 
 export function createPrefixMountMemo(): PrefixMountMemo {
   return [undefined, '', undefined, 0];
-}
-
-function matchesSegmentPrefix(path: string, prefix: string): boolean {
-  return (
-    path.startsWith(prefix) &&
-    (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH_CHAR_CODE)
-  );
 }
 
 function countSeparators(path: string): number {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../core/src/index';
+import { createApp } from '@nextrush/core';
 import { createRouter } from '../router';
 import { parseSegments } from '../segment-trie';
 import { RouterError } from '../errors';
