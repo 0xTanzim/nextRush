@@ -15,6 +15,7 @@ import {
   type RouteMetadata,
   type SourceOrigin,
 } from '@nextrush/types';
+import { normalizeAxExplainPath } from '@nextrush/shared/text';
 import type { Router, RouterLedgerSnapshot } from './router';
 
 export interface InspectedRoute {
@@ -202,20 +203,6 @@ function findDoublePrefixTarget(
     }
   }
   return undefined;
-}
-
-function normalizeAxExplainPath(rawPath: string): string {
-  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
-    try {
-      const parsed = new URL(rawPath).pathname;
-      return parsed.length > 0 ? parsed : '/';
-    } catch {
-      const fallback = rawPath.split(/[?#]/, 1)[0];
-      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
-    }
-  }
-  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
-  return bare.length > 0 ? bare : '/';
 }
 
 function matchesPatternCaseInsensitive(pattern: string, path: string): boolean {

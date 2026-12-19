@@ -11,6 +11,24 @@ export function endpoint(metadata: MetadataContribution): RouteMetaMarker {
 }
 
 type MutableRouteMetadata = { -readonly [K in keyof RouteMetadata]?: RouteMetadata[K] };
+type MutableRecord<T> = { -readonly [K in keyof T]: T[K] };
+
+function assignOwn<T extends Record<PropertyKey, unknown>>(target: T, source: Readonly<T>): void {
+  for (const key in source) {
+    if (!Object.hasOwn(source, key)) continue;
+    // Match object-spread semantics for own `__proto__` keys instead of invoking the setter.
+    if (key === '__proto__') {
+      Object.defineProperty(target, key, {
+        value: source[key],
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else {
+      target[key] = source[key];
+    }
+  }
+}
 
 export function mergeContributions(
   contributions: readonly MetadataContribution[]
@@ -18,6 +36,14 @@ export function mergeContributions(
   if (contributions.length === 0) return undefined;
 
   const meta: MutableRouteMetadata = {};
+  let acceptQuery: string[] | undefined;
+  let request: MutableRecord<NonNullable<RouteMetadata['request']>> | undefined;
+  let responses: Record<number, NonNullable<RouteMetadata['responses']>[number]> | undefined;
+  let responseDescriptions: Record<number, string> | undefined;
+  let responseHeaders:
+    | Record<number, MutableRecord<NonNullable<RouteMetadata['responseHeaders']>[number]>>
+    | undefined;
+
   for (const c of contributions) {
     if (c.summary !== undefined) meta.summary = c.summary;
     if (c.description !== undefined) meta.description = c.description;
@@ -26,7 +52,7 @@ export function mergeContributions(
     if (c.tags !== undefined) meta.tags = c.tags;
     if (c.trace !== undefined) meta.trace = c.trace;
     if (c.acceptQuery !== undefined) {
-      const merged = meta.acceptQuery ? [...meta.acceptQuery] : [];
+      const merged = (acceptQuery ??= []);
       for (const mediaType of c.acceptQuery) {
         if (!merged.includes(mediaType)) merged.push(mediaType);
       }
@@ -38,18 +64,27 @@ export function mergeContributions(
     if (c.authPolicy !== undefined) meta.authPolicy = c.authPolicy;
     if (c.requestMediaType !== undefined) meta.requestMediaType = c.requestMediaType;
     if (c.responseMediaType !== undefined) meta.responseMediaType = c.responseMediaType;
-    if (c.request) meta.request = { ...meta.request, ...c.request };
-    if (c.responses) meta.responses = { ...meta.responses, ...c.responses };
+    if (c.request) {
+      const target = (request ??= {});
+      assignOwn(target, c.request);
+      meta.request = target;
+    }
+    if (c.responses) {
+      const target = (responses ??= {});
+      assignOwn(target, c.responses);
+      meta.responses = target;
+    }
     if (c.responseDescriptions) {
-      meta.responseDescriptions = { ...meta.responseDescriptions, ...c.responseDescriptions };
+      const target = (responseDescriptions ??= {});
+      assignOwn(target, c.responseDescriptions);
+      meta.responseDescriptions = target;
     }
     if (c.responseHeaders) {
-      const mergedHeaders: Record<number, NonNullable<RouteMetadata['responseHeaders']>[number]> = {
-        ...meta.responseHeaders,
-      };
+      const mergedHeaders = (responseHeaders ??= {});
       for (const [codeKey, headerMap] of Object.entries(c.responseHeaders)) {
         const code = Number(codeKey);
-        mergedHeaders[code] = { ...mergedHeaders[code], ...headerMap };
+        const target = (mergedHeaders[code] ??= {});
+        assignOwn(target, headerMap);
       }
       meta.responseHeaders = mergedHeaders;
     }

@@ -326,3 +326,17 @@ export function normalizeExplainPath(rawPath: string): string {
   return withSlash.length > 1 && withSlash.endsWith('/') ? withSlash.slice(0, -1) : withSlash;
 }
 
+export function normalizeAxExplainPath(rawPath: string): string {
+  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+    try {
+      const parsed = new URL(rawPath).pathname;
+      return parsed.length > 0 ? parsed : '/';
+    } catch {
+      const fallback = rawPath.split(/[?#]/, 1)[0];
+      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
+    }
+  }
+  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
+  return bare.length > 0 ? bare : '/';
+}
+

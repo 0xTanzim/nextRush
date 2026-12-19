@@ -279,7 +279,7 @@ function parseJsonBodyText(text: string): unknown {
   return parsed;
 }
 
-export async function readStreamBounded(
+async function readStreamBounded(
   body: ReadableStream<Uint8Array>,
   limit: number
 ): Promise<Uint8Array> {
@@ -314,7 +314,7 @@ export async function readStreamBounded(
   return result;
 }
 
-export function emptyReadableStream(): ReadableStream<Uint8Array> {
+function emptyReadableStream(): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {
       controller.close();

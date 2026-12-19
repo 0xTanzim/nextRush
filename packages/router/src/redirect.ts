@@ -2,7 +2,7 @@ import type { Context, RouteHandler } from '@nextrush/types';
 
 export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
 
-export function compileRedirectTarget(to: string): string[] | undefined {
+function compileRedirectTarget(to: string): string[] | undefined {
   const parts: string[] = [];
   let pos = 0;
   let found = false;

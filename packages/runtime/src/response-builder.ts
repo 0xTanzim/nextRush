@@ -35,7 +35,7 @@ export function staticKindInit(status: number, kind: number): ResponseInit {
     : { status, headers: getH(idx) };
 }
 
-export function staticJsonInit(status: number): ResponseInit {
+function staticJsonInit(status: number): ResponseInit {
   return staticKindInit(status, 0);
 }
 

@@ -1,6 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
 import {
-  CURRENT_IR_SCHEMA_VERSION,
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
   StageEffects,
@@ -11,6 +10,7 @@ import {
   type RouteAuthPolicy,
 } from '@nextrush/types';
 import { guardOwnsRoute, type GlobalStackModel } from './dispatch-plan';
+import { irSchemaVersionMismatch } from './ir-schema';
 import { resolveRoutePreStages } from './pipeline-segments';
 
 export interface VerifyIRContext {
@@ -207,8 +207,9 @@ function verifyMetadataAcyclicity(route: CompiledRouteIR, visiting: Set<object>,
 
 export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
   const passName = ctx?.passName;
-  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== CURRENT_IR_SCHEMA_VERSION) {
-    failInvariant('IR-INV-06', `CompiledAppIR.irSchemaVersion is ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}, expected ${String(CURRENT_IR_SCHEMA_VERSION)}.`, 'Preserve irSchemaVersion: 1 across all IR transformations.', passName);
+  const schemaMismatch = irSchemaVersionMismatch(ir);
+  if (schemaMismatch !== undefined) {
+    failInvariant('IR-INV-06', `CompiledAppIR.irSchemaVersion is ${String(schemaMismatch.actual)}, expected ${String(schemaMismatch.expected)}.`, `Preserve irSchemaVersion: ${String(schemaMismatch.expected)} across all IR transformations.`, passName);
   }
 
   if (ctx?.syncDispatchSafe === true && (ir.hasTelemetry || ctx.hasGlobalFallback === true || ir.fallbackStages.length > 0)) {

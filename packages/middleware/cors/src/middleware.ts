@@ -30,6 +30,28 @@ type TrustedHeadersFn = (
 const BATCH_ORIGIN_NAMES: readonly string[] = [VARY_HEADER, CORS_HEADERS.allowOrigin];
 const BATCH_ORIGIN_MASK = hdrBit(VARY_HEADER) | hdrBit(CORS_HEADERS.allowOrigin);
 const WILDCARD_BATCH_VALUES: readonly string[] = ['Origin', '*'];
+
+function tryBatchSimpleOrigin(
+  ctx: Context,
+  canBatchSimpleOrigin: boolean,
+  values: readonly string[]
+): boolean {
+  if (
+    !canBatchSimpleOrigin ||
+    ctx.method === 'OPTIONS' ||
+    (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] !== undefined ||
+    readExistingVary(ctx) !== undefined
+  ) {
+    return false;
+  }
+  const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+    SET_TRUSTED_HEADERS
+  ];
+  if (batch === undefined) return false;
+  (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
+  batch.call(ctx, BATCH_ORIGIN_NAMES, values, BATCH_ORIGIN_MASK);
+  return true;
+}
 import { CorsConfigError } from './errors.js';
 import type { CorsContext, CorsOptions } from './types.js';
 import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
@@ -267,20 +289,10 @@ export function cors(options: CorsOptions = {}): Middleware {
         requestOrigin === allowedOrigin && (requestOrigin !== 'null' || !blockNullOrigin);
       if (
         allowed &&
-        canBatchSimpleOrigin &&
         staticBatchValues !== undefined &&
-        ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
-        readExistingVary(ctx) === undefined
+        tryBatchSimpleOrigin(ctx, canBatchSimpleOrigin, staticBatchValues)
       ) {
-        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
-          SET_TRUSTED_HEADERS
-        ];
-        if (batch !== undefined) {
-          (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
-          batch.call(ctx, BATCH_ORIGIN_NAMES, staticBatchValues, BATCH_ORIGIN_MASK);
-          return next ? next() : ctx.next();
-        }
+        return next ? next() : ctx.next();
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOrigin)) {
@@ -291,21 +303,8 @@ export function cors(options: CorsOptions = {}): Middleware {
 
     if (isWildcardOrigin) {
       const allowed = requestOrigin !== 'null' || !blockNullOrigin;
-      if (
-        allowed &&
-        canBatchSimpleOrigin &&
-        ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
-        readExistingVary(ctx) === undefined
-      ) {
-        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
-          SET_TRUSTED_HEADERS
-        ];
-        if (batch !== undefined) {
-          (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] = 'Origin';
-          batch.call(ctx, BATCH_ORIGIN_NAMES, WILDCARD_BATCH_VALUES, BATCH_ORIGIN_MASK);
-          return next ? next() : ctx.next();
-        }
+      if (allowed && tryBatchSimpleOrigin(ctx, canBatchSimpleOrigin, WILDCARD_BATCH_VALUES)) {
+        return next ? next() : ctx.next();
       }
       appendVary(ctx, 'Origin');
       if (allowed && applyOriginHeadersAndCheckShortCircuit(ctx, '*')) {

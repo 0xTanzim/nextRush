@@ -36,6 +36,30 @@ import {
 } from './mount-prefix';
 import { resetRouteIdTable } from './route-id';
 
+function countTrieRoutes(node: TrieNode): number {
+  let total = node.handlers.size;
+  if (node.children.size > 0) {
+    const visited = new Set<TrieNode>();
+    for (const child of node.children.values()) {
+      if (visited.has(child)) continue;
+      visited.add(child);
+      total += countTrieRoutes(child);
+    }
+  }
+  if (node.constrainedParamChildren !== undefined) {
+    for (const child of node.constrainedParamChildren) {
+      total += countTrieRoutes(child);
+    }
+  }
+  if (node.paramChild !== undefined) {
+    total += countTrieRoutes(node.paramChild);
+  }
+  if (node.wildcardChild !== undefined) {
+    total += countTrieRoutes(node.wildcardChild);
+  }
+  return total;
+}
+
 export interface RouterMountRecord {
   readonly prefix: string;
   readonly middlewareCount: number;
@@ -366,7 +390,7 @@ export class Router extends RoutableBase {
     let pushedMount = false;
     let copiedCount = 0;
     try {
-      const childrenCount = router.compileRoutes().length;
+      const childrenCount = countTrieRoutes(router.root);
       this.mounts.push({
         prefix: displayPrefix,
         middlewareCount: router.routerMiddleware.length,

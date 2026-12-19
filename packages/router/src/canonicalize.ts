@@ -14,7 +14,7 @@ const DOT = 0x2e;
 const SLASH = 0x2f;
 const PERCENT = 0x25;
 
-export const MAX_FAST_SEGMENTS = 32;
+const MAX_FAST_SEGMENTS = 32;
 
 export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
 export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
@@ -104,7 +104,7 @@ let memoCaseSensitive = false;
 let memoStrict = false;
 let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '/' };
 
-export function safeDecodeSegmentAlias(seg: string): string | undefined {
+function safeDecodeSegmentAlias(seg: string): string | undefined {
   if (!seg.includes('%')) return undefined;
   try {
     const decoded = decodeURIComponent(seg);

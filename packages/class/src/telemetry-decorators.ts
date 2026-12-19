@@ -4,7 +4,7 @@ import {
   CLASS_SPAN_METADATA_KEY,
   PROVIDER_TELEMETRY_STAGE3_KEY,
 } from '@nextrush/types/symbols';
-import { SetMetadata } from './decorators.js';
+import { isStage3Context, SetMetadata } from './decorators.js';
 import type { DualClassAndMethodDecorator, Stage3DecoratorContextMeta } from './types.js';
 
 export const SPAN_METADATA_KEY = CLASS_SPAN_METADATA_KEY;
@@ -75,27 +75,18 @@ function getOrCreateStage3ProviderMeta(metaObj: Record<PropertyKey, unknown>): P
   return fresh;
 }
 
-function isStage3Ctx(value: unknown): value is Stage3DecoratorContextMeta {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'kind' in value &&
-    typeof (value as { kind?: unknown }).kind === 'string'
-  );
-}
-
 function recordProviderMeta(
   target: object,
   propertyKeyOrContext: string | symbol | Stage3DecoratorContextMeta | undefined,
   apply: (entry: { classTarget?: ProviderTelemetryMeta; methodTarget?: MethodTelemetryMeta }) => void,
 ): void {
-  if (isStage3Ctx(propertyKeyOrContext)) {
+  if (isStage3Context(propertyKeyOrContext)) {
     const metaObj = propertyKeyOrContext.metadata;
     if (!metaObj) return;
     const rec = getOrCreateStage3ProviderMeta(metaObj);
     if (propertyKeyOrContext.kind === 'class') {
       apply({ classTarget: rec });
-    } else if (propertyKeyOrContext.name !== undefined) {
+    } else {
       let m = rec.methods.get(propertyKeyOrContext.name);
       if (!m) {
         m = {};
@@ -106,7 +97,7 @@ function recordProviderMeta(
     return;
   }
 
-  if (propertyKeyOrContext === undefined) {
+  if (typeof propertyKeyOrContext !== 'string' && typeof propertyKeyOrContext !== 'symbol') {
     const rec = getOrCreateProviderMeta(target);
     apply({ classTarget: rec });
     return;

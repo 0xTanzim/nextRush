@@ -1,6 +1,6 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
+import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_shared';
 
 export interface GcfEvent {
   method: string;

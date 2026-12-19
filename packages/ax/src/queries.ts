@@ -8,6 +8,7 @@ import {
   type RouteExplainReport,
   type SecurityProfile,
 } from '@nextrush/types';
+import { normalizeAxExplainPath } from '@nextrush/shared/text';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
 import {
   buildApplicationModel,
@@ -370,20 +371,6 @@ function liveMatchApplication(
   return { anyLiveRouter };
 }
 
-function normalizeAxExplainPath(rawPath: string): string {
-  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
-    try {
-      const parsed = new URL(rawPath).pathname;
-      return parsed.length > 0 ? parsed : '/';
-    } catch {
-      const fallback = rawPath.split(/[?#]/, 1)[0];
-      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
-    }
-  }
-  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
-  return bare.length > 0 ? bare : '/';
-}
-
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
   const path = normalizeAxExplainPath(rawPath);
@@ -393,17 +380,20 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   const live = liveMatchApplication(app, model, upperMethod, path);
   if (live.hit !== undefined) {
     const hit = live.hit;
-    const reg =
-      hit.routeEntry ??
-      model.routes.find(
-        (r) =>
-          (r.method === upperMethod || r.method === '*') &&
-          r.path === hit.pattern &&
-          r.mountPrefix === hit.mountPrefix,
-      ) ??
-      model.routes.find(
-        (r) => (r.method === upperMethod || r.method === '*') && r.path === hit.pattern,
-      );
+    let reg = hit.routeEntry;
+    if (reg === undefined) {
+      let fallback: (typeof model.routes)[number] | undefined;
+      for (const r of model.routes) {
+        if ((r.method === upperMethod || r.method === '*') && r.path === hit.pattern) {
+          if (r.mountPrefix === hit.mountPrefix) {
+            reg = r;
+            break;
+          }
+          fallback ??= r;
+        }
+      }
+      reg ??= fallback;
+    }
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,

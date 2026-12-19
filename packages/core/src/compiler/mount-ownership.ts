@@ -107,6 +107,22 @@ export function assignMountOwnership(
   }
 
   const assignments: MountOwnershipAssignment[] = [];
+  const routeKeys = new Array<string>(routes.length);
+  const routeFoldedPrefixes = new Array<string | undefined>(routes.length);
+  const routesByOrdinal = hasOrdinals ? new Map<number, number[]>() : undefined;
+  for (let ri = 0; ri < routes.length; ri++) {
+    const route = routes[ri]!;
+    routeKeys[ri] = `${route.method} ${route.pattern}`;
+    routeFoldedPrefixes[ri] = route.mountPrefix?.toLowerCase();
+    if (routesByOrdinal !== undefined && route.mountOrdinal !== undefined) {
+      let bucket = routesByOrdinal.get(route.mountOrdinal);
+      if (bucket === undefined) {
+        bucket = [];
+        routesByOrdinal.set(route.mountOrdinal, bucket);
+      }
+      bucket.push(ri);
+    }
+  }
 
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
@@ -124,39 +140,47 @@ export function assignMountOwnership(
         const id = routeByKey.get(key)?.id;
         if (id !== undefined) routeIds.add(id);
       }
-      if (hasOrdinals) {
-        for (const route of routes) {
-          const key = `${route.method} ${route.pattern}`;
-          if (assigned.has(key) || explicitlyClaimed.has(key) || !allSpecPatterns.has(key)) {
-            continue;
+      if (routesByOrdinal !== undefined) {
+        for (const ord of ordinals) {
+          const bucket = routesByOrdinal.get(ord);
+          if (bucket === undefined) continue;
+          for (const ri of bucket) {
+            const key = routeKeys[ri]!;
+            if (assigned.has(key) || explicitlyClaimed.has(key) || !allSpecPatterns.has(key)) {
+              continue;
+            }
+            assigned.add(key);
+            patterns.add(key);
+            const id = routes[ri]!.id;
+            if (id !== undefined) routeIds.add(id);
           }
-          if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
+        }
+      }
+    } else if (routesByOrdinal !== undefined) {
+      for (const ord of ordinals) {
+        const bucket = routesByOrdinal.get(ord);
+        if (bucket === undefined) continue;
+        for (const ri of bucket) {
+          const key = routeKeys[ri]!;
+          if (assigned.has(key) || explicitlyClaimed.has(key)) continue;
           assigned.add(key);
           patterns.add(key);
-          if (route.id !== undefined) routeIds.add(route.id);
+          const id = routes[ri]!.id;
+          if (id !== undefined) routeIds.add(id);
         }
       }
     } else {
       const allowRootWildcard = spec.patterns === undefined;
-      for (const route of routes) {
-        const key = `${route.method} ${route.pattern}`;
+      for (let ri = 0; ri < routes.length; ri++) {
+        const key = routeKeys[ri]!;
         if (assigned.has(key) || explicitlyClaimed.has(key)) continue;
-        if (hasOrdinals) {
-          if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
-        } else {
-          if (
-            !matchesFoldedMountPrefix(
-              route.mountPrefix?.toLowerCase(),
-              foldedPrefixes,
-              allowRootWildcard
-            )
-          ) {
-            continue;
-          }
+        if (!matchesFoldedMountPrefix(routeFoldedPrefixes[ri], foldedPrefixes, allowRootWildcard)) {
+          continue;
         }
         assigned.add(key);
         patterns.add(key);
-        if (route.id !== undefined) routeIds.add(route.id);
+        const id = routes[ri]!.id;
+        if (id !== undefined) routeIds.add(id);
       }
     }
 

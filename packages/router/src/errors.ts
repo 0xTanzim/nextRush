@@ -17,7 +17,7 @@ export interface RouterErrorOptions {
   readonly details?: Record<string, unknown>;
 }
 
-export function buildRouterErrorEnvelope(
+function buildRouterErrorEnvelope(
   err: Error & Partial<NextRushDiagnosticError>
 ): NextRushErrorEnvelope {
   return {
@@ -39,7 +39,7 @@ function defHidden(target: object, key: PropertyKey, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: false, configurable: true });
 }
 
-export function stampRouterDiagnostic<T extends Error>(
+function stampRouterDiagnostic<T extends Error>(
   err: T,
   options: RouterErrorOptions
 ): T & NextRushDiagnosticError {

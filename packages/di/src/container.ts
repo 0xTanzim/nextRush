@@ -267,8 +267,8 @@ class NextRushContainer implements Container {
         return this.parent.resolveInternal(token, chain);
       }
     }
-    if (chain.includes(token)) {
-      const start = chain.indexOf(token);
+    const start = chain.indexOf(token);
+    if (start !== -1) {
       throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
     }
     const active = this.resolvingRecords.indexOf(record);
@@ -278,19 +278,23 @@ class NextRushContainer implements Container {
 
     if (record.declaredScope === 'singleton') {
       this.resolvingRecords.push(record);
+      chain.push(token);
       try {
-        const created = this.instantiateRecord(record, [...chain, token]);
+        const created = this.instantiateRecord(record, chain);
         this.singletons.set(token, created);
         return created;
       } finally {
+        chain.pop();
         this.resolvingRecords.pop();
       }
     }
 
     this.resolvingRecords.push(record);
+    chain.push(token);
     try {
-      return this.instantiateRecord(record, [...chain, token]);
+      return this.instantiateRecord(record, chain);
     } finally {
+      chain.pop();
       this.resolvingRecords.pop();
     }
   }

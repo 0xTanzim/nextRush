@@ -1,6 +1,5 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
 import {
-  CURRENT_IR_SCHEMA_VERSION,
   type CompiledAppIR,
   type CompiledRouteIR,
   type GlobalStackStages,
@@ -12,6 +11,7 @@ import {
   type TelemetryEnvelopeHooks,
   type TelemetryObserver,
 } from '@nextrush/types';
+import { irSchemaVersionMismatch } from './ir-schema';
 import { verifyIR } from './verify-ir';
 
 export interface RunIrPassesResult {
@@ -22,16 +22,16 @@ export interface RunIrPassesResult {
 }
 
 function assertIrSchemaVersion(ir: CompiledAppIR, passName: string): void {
-  if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== CURRENT_IR_SCHEMA_VERSION) {
-    throw new NextRushError(
-      `IR schema version mismatch${passName ? ` after pass "${passName}"` : ''}: expected 1, received ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}`,
-      {
-        status: 500,
-        code: 'NR_IR_SCHEMA_MISMATCH',
-        fix: 'Ensure CompiledAppIR and every IrPass preserve irSchemaVersion: 1.',
-      }
-    );
-  }
+  const mismatch = irSchemaVersionMismatch(ir);
+  if (mismatch === undefined) return;
+  throw new NextRushError(
+    `IR schema version mismatch${passName ? ` after pass "${passName}"` : ''}: expected ${String(mismatch.expected)}, received ${String(mismatch.actual)}`,
+    {
+      status: 500,
+      code: 'NR_IR_SCHEMA_MISMATCH',
+      fix: `Ensure CompiledAppIR and every IrPass preserve irSchemaVersion: ${String(mismatch.expected)}.`,
+    }
+  );
 }
 
 const telemetryPass: IrPass = {
@@ -121,8 +121,6 @@ function freezeRoute(route: CompiledRouteIR): void {
   Object.freeze(route);
 }
 
-// Stage fns, handlers, route metadata, origins and StandardSchemaV1 objects stay mutable:
-// user closures and validators own their internal caches.
 function freezeStructuralIr(ir: CompiledAppIR): void {
   for (const route of ir.routes) freezeRoute(route);
   Object.freeze(ir.routes);

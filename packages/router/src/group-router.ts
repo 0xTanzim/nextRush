@@ -101,8 +101,9 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
   }
 
   redirect(from: string, to: string, status: RedirectStatus = 301): this {
-    registerRedirect(from, to, status, (method, _from, entries) => {
-      this._verbRoute(method, from, entries);
+    const fullFrom = this.fullPath(from);
+    registerRedirect(fullFrom, to, status, (method, resolvedFrom, entries) => {
+      this.parent._addGroupRoute(method, resolvedFrom, entries, this.middleware);
     });
     return this;
   }

@@ -170,22 +170,23 @@ describe('router.mount() claims the child router it copies', () => {
     expect(snapshot.mounts).toHaveLength(0);
   });
 
-  it('leaves the child router unsealed and unmounted when compileRoutes() throws during mount', async () => {
+  it('leaves the child router unsealed and unmounted when copying the first route throws and avoids compileRoutes()', async () => {
     const { INSPECT_PROVIDER } = await import('@nextrush/types');
     const root = createRouter();
+    root.get('/api/ok', vi.fn());
     const child = createRouter();
     child.get('/ok', vi.fn());
-    const spy = vi.spyOn(child, 'compileRoutes').mockImplementationOnce(() => {
-      throw new Error('compile failed');
-    });
+    const compileSpy = vi.spyOn(child, 'compileRoutes');
 
-    expect(() => root.mount('/api', child)).toThrow('compile failed');
-    spy.mockRestore();
+    expect(() => root.mount('/api', child)).toThrow(/Route conflict/);
+    expect(compileSpy).not.toHaveBeenCalled();
 
     expect(child.isSealed).toBe(false);
     const snapshot = root[INSPECT_PROVIDER]().data as { mounts: readonly unknown[] };
     expect(snapshot.mounts).toHaveLength(0);
     expect(() => child.use(guard())).not.toThrow();
-    expect(() => root.mount('/api', child)).not.toThrow();
+    expect(() => root.mount('/v2', child)).not.toThrow();
+    expect(compileSpy).not.toHaveBeenCalled();
+    compileSpy.mockRestore();
   });
 });
