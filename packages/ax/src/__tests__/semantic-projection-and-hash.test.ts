@@ -265,7 +265,8 @@ describe('canonicalJson', () => {
   it('emits circular, depth, and safe property read sentinels', () => {
     const circular: Record<string, unknown> = { a: 1 };
     circular.self = circular;
-    expect(canonicalJson(circular)).toBe('{"a":1,"self":"[CIRCULAR]"}');
+    expect(canonicalJson(circular)).toBe('{"a":1,"self":["$circular"]}');
+    expect(canonicalJson({ self: '[CIRCULAR]' })).not.toBe(canonicalJson(circular));
     expect(canonicalJson(nestedObject(20))).toContain('"[MAX_DEPTH]"');
 
     const hostile = {};
@@ -545,9 +546,9 @@ describe('semantic projection helpers', () => {
       'POST /a',
       'GET /b',
     ]);
-    expect(projection.dynamicRoutes.map((r) => r.pattern)).toEqual([
-      '/items/:id',
-      '/files/*',
+    expect(projection.dynamicRoutes.map((r) => `${r.pattern} ${r.method}`)).toEqual([
+      '/files/* GET',
+      '/items/:id GET',
     ]);
     expect(projection.fallbackStages.map((s) => s.name)).toEqual([
       'fallback-a',
@@ -701,7 +702,7 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('reordering two distinct dynamic or wildcard routes changes the semantic hash', () => {
+  it('reordering two distinct dynamic or wildcard routes preserves canonical hashes', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 12 }), fc.boolean(), (suffix, wildcard) => {
         const routeA = makeRoute({
@@ -719,7 +720,7 @@ describe('semantic, plan, model, and route hashes', () => {
           isWildcard: !wildcard,
         });
 
-        expect(computeSemanticHash(makeIr([routeA, routeB]))).not.toBe(
+        expect(computeSemanticHash(makeIr([routeA, routeB]))).toBe(
           computeSemanticHash(makeIr([routeB, routeA]))
         );
       }),

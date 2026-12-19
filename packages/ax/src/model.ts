@@ -46,6 +46,7 @@ const SECURITY_EFFECT_MASK =
 export function tryCompileApplication(app: Application): CompiledApp | undefined {
   const internal = app as unknown as Partial<CompilableApplication> & {
     readonly _compiledApp?: CompiledApp;
+    readonly isReady?: boolean;
     compile?: () => CompiledApp;
   };
   if (internal._compiledApp !== undefined) return internal._compiledApp;
@@ -495,7 +496,9 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
     return {
       prefix: m.prefix,
       state: m.state,
-      childrenCount: childRes.routes.length,
+      childrenCount: childRes.routes.filter((route) =>
+        route.method !== 'HEAD' || !childRes.routes.some((candidate) => candidate.method === 'GET' && candidate.path === route.path),
+      ).length,
     };
   });
 

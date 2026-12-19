@@ -1,5 +1,6 @@
 import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind, type CompiledApp, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type Router, type StageIR, type TelemetryEnvelopeHooks } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { NextRushError } from '@nextrush/errors';
 import { methodToId } from '@nextrush/shared/http';
 import { PASS_REGISTRY, runIrPasses } from './pass-manager';
 import { verifyIR } from './verify-ir';
@@ -114,6 +115,16 @@ export function compileApp(
     strict: routerOpts?.strict === true,
     caseSensitive: routerOpts?.caseSensitive === true,
   };
+  const prePassStackModel = stackModel;
+  const prePassSnapshot: CompiledAppIR = {
+    ...rawIr,
+    routes: rawIr.routes.map((route) => ({
+      ...route,
+      metadata: route.metadata !== undefined ? { ...route.metadata } : undefined,
+      stages: route.stages.map((stage) => ({ ...stage })),
+    })),
+    fallbackStages: rawIr.fallbackStages.map((stage) => ({ ...stage })),
+  };
   const stackStagesInput: GlobalStackStages = {
     guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
     rootPreStages: stackModel.rootPreStages,
@@ -128,9 +139,10 @@ export function compileApp(
       ? [...PASS_REGISTRY, ...(registeredPasses ?? []), ...(extraPasses ?? [])]
       : PASS_REGISTRY;
   const passResult = runIrPasses(rawIr, passes, { app, stackStages: stackStagesInput });
-  const ir: CompiledAppIR = passResult.ir;
+  let ir: CompiledAppIR = passResult.ir;
   const envelopeHooks: TelemetryEnvelopeHooks | undefined = passResult.envelopeHooks;
-  if (passResult.stackStages !== stackStagesInput) {
+  const stackStagesChanged = passResult.stackStages !== stackStagesInput;
+  if (stackStagesChanged) {
     const wrapped = passResult.stackStages;
     stackModel = {
       ...stackModel,
@@ -149,6 +161,27 @@ export function compileApp(
     stackModel.rootPreStages.length > 0 ||
     stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
 
+  if (stackStagesChanged) {
+    const syncedRoutes = ir.routes.map((route) => {
+      const originalPreLen = hasPreStages ? resolveRoutePreStages(route, prePassStackModel).length : 0;
+      const resolvedPreStages = postHasPreStages ? resolveRoutePreStages(route, stackModel) : EMPTY_STAGE_LIST;
+      if (resolvedPreStages.length === originalPreLen) return route;
+      const localStages = originalPreLen === 0 ? route.stages : route.stages.slice(originalPreLen);
+      const mergedStages =
+        resolvedPreStages.length === 0 ? localStages : [...resolvedPreStages, ...localStages];
+      return {
+        ...route,
+        stages: mergedStages,
+      };
+    });
+    if (syncedRoutes.some((r, i) => r !== ir.routes[i])) {
+      ir = {
+        ...ir,
+        routes: syncedRoutes,
+      };
+    }
+  }
+
   const syncDispatchSafe =
     !hasTelemetry &&
     !stackModel.hasGlobalFallback &&
@@ -162,7 +195,7 @@ export function compileApp(
     syncDispatchSafe,
     hasGlobalFallback: stackModel.hasGlobalFallback,
     stackModel,
-    prevIr: rawIr,
+    prevIr: prePassSnapshot,
   });
 
   const observer = app._telemetryObserver;
@@ -173,7 +206,7 @@ export function compileApp(
       : undefined;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
-    const routePreLen = postHasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;
+    const resolvedPreStages = postHasPreStages ? resolveRoutePreStages(compiled, stackModel) : EMPTY_STAGE_LIST;
     const isBodyless = isBodylessMethod(compiled.method);
     const baseStageOpts: {
       warnDoubleResponse: boolean;
@@ -194,10 +227,17 @@ export function compileApp(
           mountEquivalence.call(app.router, path, mountPrefix);
       }
     }
-    const preStages =
-      routePreLen === 0 ? EMPTY_STAGE_LIST : compiled.stages.slice(0, routePreLen);
-    const localStages =
-      routePreLen === 0 ? compiled.stages : compiled.stages.slice(routePreLen);
+    const preStages = resolvedPreStages;
+    const localStages = resolvedPreStages.length === 0
+      ? compiled.stages
+      : compiled.stages.slice(resolvedPreStages.length);
+    if (localStages.filter((stage) => stage.kind === StageKind.HANDLER).length !== 1) {
+      throw new NextRushError(`NR_IR_INVARIANT_VIOLATION: route ${compiled.method} ${compiled.pattern} must retain exactly one local HANDLER stage`, {
+        status: 500,
+        code: 'NR_IR_INVARIANT_VIOLATION',
+        fix: 'Preserve the route HANDLER stage when transforming compiler IR.',
+      });
+    }
     let baseSlotExec = compileStageExecutor(localStages, baseStageOpts);
     if (observer?.onRouteMatched !== undefined) {
       const routeId = compiled.id;

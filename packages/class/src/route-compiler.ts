@@ -6,7 +6,7 @@ import type {
 } from '@nextrush/di';
 import { StageEffects, StageKind, type Middleware as CoreMiddleware, type TelemetryObserver } from '@nextrush/types';
 import { isThenable } from '@nextrush/shared/thenable';
-import { tagStage, tagStageEffects } from '@nextrush/shared/executor';
+import { classifyStageEffects, tagStage, tagStageEffects } from '@nextrush/shared/executor';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';
@@ -361,6 +361,10 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           return;
         };
         tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
+        const guardEffects = classifyStageEffects((g.singleton ?? guardFn) as unknown as CoreMiddleware);
+        if (guardEffects !== 0) {
+          tagStageEffects(guardStage as unknown as CoreMiddleware, guardEffects);
+        }
         stagesOut.push(guardStage);
       }
       for (const v of compiledValidators) {
@@ -869,6 +873,18 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     });
   } else {
     handler = compileDirectUnobservedHandler(lowerToStageIr);
+  }
+
+  if (hasFilters && guardLen > 0) {
+    let guardEffects = 0;
+    for (const guard of compiledGuards) {
+      guardEffects |= classifyStageEffects(
+        (guard.singleton ?? guard.fn) as unknown as CoreMiddleware,
+      );
+    }
+    if (guardEffects !== 0) {
+      tagStageEffects(handler as unknown as CoreMiddleware, guardEffects);
+    }
   }
 
   const docMetadata = buildRouteDocMetadata(controllerMeta, route);

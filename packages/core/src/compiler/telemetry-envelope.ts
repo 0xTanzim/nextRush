@@ -6,6 +6,7 @@ const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
 
 interface CloseTarget {
+  readonly writableFinished?: boolean;
   once(event: 'close', fn: () => void): void;
   off?(event: 'close', fn: () => void): void;
   removeListener?(event: 'close', fn: () => void): void;
@@ -18,6 +19,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
   owned = false;
   finalized = false;
   abortedInFlight = false;
+  dispatchSettled = false;
   private disconnectAttached = false;
   private onClose: (() => void) | undefined;
   private closeTarget: CloseTarget | undefined;
@@ -54,6 +56,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
     if (closeTarget !== undefined && typeof closeTarget.once === 'function') {
       this.onClose = (): void => {
         if (this.owned || this.finalized) return;
+        if (closeTarget.writableFinished || rec[TIMED_OUT_KEY] === true) return;
         this.finalize(true, undefined, 499);
       };
       this.closeTarget = closeTarget;
@@ -126,6 +129,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       );
     } finally {
       this.ctx = undefined;
+      if (this.dispatchSettled) releaseCarrier(this);
     }
   }
 }
@@ -154,13 +158,14 @@ function acquireCarrier(
     pooled.owned = false;
     pooled.finalized = false;
     pooled.abortedInFlight = false;
+    pooled.dispatchSettled = false;
     return pooled;
   }
   return new TelemetryCarrierImpl(observer, token, startMs);
 }
 
 function releaseCarrier(carrier: TelemetryCarrierImpl): void {
-  if (carrier.owned || carrier.abortedInFlight || !carrier.finalized) return;
+  if (carrier.owned || carrier.abortedInFlight || !carrier.finalized || !carrier.dispatchSettled) return;
   carrier.token = undefined;
   carrier.observer = undefined as unknown as TelemetryObserver;
   if (BRIDGE_POOL.length < BRIDGE_POOL_CAP) {
@@ -209,6 +214,10 @@ export function createTelemetryEnvelope(
             ? hooks.runInContext(token, () => inner(ctx))
             : inner(ctx);
       } catch (err: unknown) {
+        if (runnerManagedErrors) {
+          carrier.dispatchSettled = true;
+          throw err;
+        }
         try {
           if (!carrier.owned) carrier.finalize(false, err);
         } finally {
@@ -239,6 +248,7 @@ export function createTelemetryEnvelope(
             carrier.finalize(syncAborted);
           }
         } finally {
+          carrier.dispatchSettled = true;
           if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
         }
         return RESOLVED_PROMISE;
@@ -249,16 +259,19 @@ export function createTelemetryEnvelope(
           try {
             if (!carrier.owned) carrier.finalize(false);
           } finally {
+            carrier.dispatchSettled = true;
             if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
           }
         },
         (err: unknown) => {
           if (runnerManagedErrors) {
+            carrier.dispatchSettled = true;
             throw err;
           }
           try {
             if (!carrier.owned) carrier.finalize(false, err);
           } finally {
+            carrier.dispatchSettled = true;
             if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
           }
           throw err;

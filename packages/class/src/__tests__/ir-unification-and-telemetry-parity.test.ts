@@ -96,6 +96,49 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     await app.close();
   });
 
+  it('preserves tagged guard effects on filtered mutation handlers while filters catch guard errors', async () => {
+    @Catch()
+    class CatchAllFilter implements ExceptionFilter {
+      catch(_err: unknown, ctx: RouteContext): Response {
+        return ctx.json({ caught: true }, 409);
+      }
+    }
+
+    const authGuard = {
+      canActivate(): boolean {
+        throw new Error('guard failed');
+      },
+    };
+    tagStageEffects(authGuard as unknown as Middleware, StageEffects.ENFORCES_AUTHN);
+
+    @Controller('/ir-security')
+    class GuardedMutationController {
+      @Post('/write')
+      @UseGuard(authGuard)
+      @UseFilter(CatchAllFilter)
+      write(): { ok: boolean } {
+        return { ok: true };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [GuardedMutationController]);
+    await app.ready();
+
+    const compiled = app.compile();
+    const route = compiled.ir.routes.find(
+      (candidate) => candidate.method === 'POST' && candidate.pattern === '/ir-security/write',
+    );
+    expect(route).toBeDefined();
+    expect(route!.stages.map((stage) => stage.kind)).toEqual([StageKind.HANDLER]);
+    expect(route!.stages[0]!.effects).toBe(StageEffects.ENFORCES_AUTHN);
+
+    const response = await app.fetch(new Request('http://localhost/ir-security/write', { method: 'POST' }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ caught: true });
+    await app.close();
+  });
+
   it('guarantees byte-identical HTTP status & body between unobserved and observed modes across guard filters, @Catch precedence, and validation + middleware (property)', async () => {
     @Catch()
     class CatchAllFilter implements ExceptionFilter {

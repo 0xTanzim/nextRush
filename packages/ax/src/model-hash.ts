@@ -56,7 +56,16 @@ export function hashPlanProjection(
   return sha256Hex(
     canonicalJson({
       compilerVersion,
-      projection,
+      projection: {
+        ...projection,
+        routes: [...projection.staticRoutes, ...projection.dynamicRoutes].map((route) => ({
+          ...route,
+          slotKind: route.stages.length === 1 && route.stages[0]?.kindName === 'HANDLER' ? 'direct-handler' : 'pipeline',
+          hasPreStages: route.stages[0]?.kindName !== 'HANDLER',
+          bodyless: route.autoHead,
+          guardOwnership: route.stages.some((stage) => stage.kindName === 'GUARD'),
+        })),
+      },
     })
   );
 }

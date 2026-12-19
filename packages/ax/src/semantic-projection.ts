@@ -59,7 +59,7 @@ export interface ProjectedStandardSchema {
 }
 
 const MAX_CANONICAL_DEPTH = 16;
-const CIRCULAR_MARKER = '"[CIRCULAR]"';
+const CIRCULAR_MARKER = '["$circular"]';
 const MAX_DEPTH_MARKER = '"[MAX_DEPTH]"';
 const UNSERIALIZABLE_MARKER = '"[UNSERIALIZABLE]"';
 const ROUTE_AUTH_POLICIES: ReadonlySet<string> = new Set([
@@ -215,7 +215,7 @@ export function projectMetadataValue(
 ): unknown {
   if (value === null || typeof value !== 'object') return value;
   if (depth > MAX_CANONICAL_DEPTH) return '[MAX_DEPTH]';
-  if (seen.has(value)) return '[CIRCULAR]';
+  if (seen.has(value)) return ['$circular'];
   const standard = projectStandardSchema(value);
   if (standard !== undefined) return standard;
   if (value instanceof Date || value instanceof RegExp) return value;
@@ -530,7 +530,7 @@ export function projectAppWithRoutes(ir: CompiledAppIR): ProjectedAppWithRoutes 
       strict: readPropertyValue(ir, 'strict') === true,
       caseSensitive: readPropertyValue(ir, 'caseSensitive') === true,
       staticRoutes,
-      dynamicRoutes,
+      dynamicRoutes: dynamicRoutes.sort((a, b) => a.pattern.localeCompare(b.pattern) || a.method.localeCompare(b.method)),
       fallbackStages,
     },
   };

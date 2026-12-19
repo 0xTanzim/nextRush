@@ -161,6 +161,19 @@ describe('webhook HMAC routes read the raw body before signature verification', 
 });
 
 describe('PARSES_IDENTITY is not authentication enforcement', () => {
+  it('does not credit security effects placed after the handler', () => {
+    const checks = analyzeSecurityPolicy(compiledApp({
+      routes: [route({
+        stages: [stage('body', StageKind.BODY, StageEffects.READS_BODY), handlerStage,
+          stage('authenticate', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+          stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT)],
+      })],
+    }));
+
+    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBeDefined();
+    expect(findByCode(checks, 'NR_SEC_UNVALIDATED_BODY')).toBeDefined();
+  });
+
   it('still flags unauthenticated mutation when only PARSES_IDENTITY is present', () => {
     const checks = analyzeSecurityPolicy(
       compiledApp({

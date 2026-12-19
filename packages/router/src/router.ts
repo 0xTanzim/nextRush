@@ -285,6 +285,11 @@ export class Router extends RoutableBase {
       this.mount(pathOrMiddleware, routerOrUndefined);
     } else if (pathOrMiddleware instanceof Router) {
       this.mountRouter('', pathOrMiddleware);
+    } else {
+      throw new RouterError('router.use() requires a middleware or Router', {
+        code: 'NR_RTR_INVALID_MIDDLEWARE',
+        fix: 'Pass a middleware, Router, or (prefix, Router).',
+      });
     }
     return this;
   }

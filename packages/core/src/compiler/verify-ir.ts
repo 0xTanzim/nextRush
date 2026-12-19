@@ -3,6 +3,7 @@ import {
   CURRENT_IR_SCHEMA_VERSION,
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
+  StageEffects,
   StageKind,
   UNMATCHED_ROUTE_ID,
   type CompiledAppIR,
@@ -10,6 +11,7 @@ import {
   type RouteAuthPolicy,
 } from '@nextrush/types';
 import { guardOwnsRoute, type GlobalStackModel } from './dispatch-plan';
+import { resolveRoutePreStages } from './pipeline-segments';
 
 export interface VerifyIRContext {
   readonly stage?: 'pre-pass' | 'post-transform' | 'final';
@@ -35,6 +37,16 @@ function failInvariant(id: string, detail: string, fix: string, passName?: strin
   });
 }
 
+const STAGE_KIND_LABELS = ['ONION', 'BEFORE', 'GUARD', 'BODY', 'VALIDATE', 'HANDLER', 'AFTER', 'FILTER'] as const;
+
+function stageKindLabel(kind: (typeof StageKind)[keyof typeof StageKind]): string {
+  return STAGE_KIND_LABELS[kind];
+}
+
+function isMutatingMethod(method: string): boolean {
+  return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+}
+
 function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, passName?: string): void {
   let handlerCount = 0;
   let seenHandler = false;
@@ -45,14 +57,19 @@ function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, 
       failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} contains duplicate StageIR references.`, 'Emit distinct StageIR objects per pipeline position.', passName);
     }
     seenStages.add(stage);
+    if (seenHandler && (stage.effects ?? 0) & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ | StageEffects.VALIDATES_INPUT | StageEffects.READS_BODY)) {
+      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} moves a security or input effect behind HANDLER.`, 'Keep authentication, authorization, validation, and body-reading stages before HANDLER.', passName);
+    }
     if (stage.kind === StageKind.HANDLER) {
       handlerCount++;
       seenHandler = true;
-    } else if (stage.kind === StageKind.ONION) {
+    } else if (stage.kind === StageKind.FILTER) {
+      if (!seenHandler) failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has a ${stageKindLabel(stage.kind)} stage before HANDLER.`, 'Place FILTER stages after HANDLER.', passName);
+    } else if (stage.kind !== StageKind.AFTER) {
+      if (seenHandler) failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has a ${stageKindLabel(stage.kind)} stage after HANDLER.`, 'Place ONION, BEFORE, GUARD, BODY, and VALIDATE stages before HANDLER.', passName);
+    }
+    if (stage.kind === StageKind.ONION) {
       hasOnion = true;
-      if (seenHandler) {
-        failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has an ONION stage after HANDLER.`, 'Place onion middleware stages before the terminal HANDLER stage.', passName);
-      }
     }
   }
   if (handlerCount !== 1) {
@@ -103,7 +120,6 @@ function effectsOf(route: CompiledRouteIR): number {
 }
 
 function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAppIR, passName?: string): void {
-  if (ir === prevIr) return;
   const prevByKey = new Map<string, CompiledRouteIR>();
   const prevById = new Map<number, CompiledRouteIR>();
   for (const route of prevIr.routes) {
@@ -115,7 +131,16 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
     const before =
       prevByKey.get(`${after.method}\0${after.pattern}`) ??
       (after.id >= 2 ? prevById.get(after.id) : undefined);
-    if (before === undefined) continue;
+    if (before === undefined) {
+      if (
+        isMutatingMethod(after.method) &&
+        (effectsOf(after) & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) === 0 &&
+        after.metadata?.authPolicy === undefined
+      ) {
+        failInvariant('IR-INV-08', `Route ${after.method} ${after.pattern} was introduced without declared security effects or authPolicy.`, 'Declare authPolicy or authentication/authorization effects when introducing mutating routes.', passName);
+      }
+      continue;
+    }
 
     const prevEffects = effectsOf(before);
     const nextEffects = effectsOf(after);
@@ -224,6 +249,20 @@ export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
     }
   }
 
-  if (ctx?.stackModel !== undefined) verifyMountOwnershipPartition(ir, ctx.stackModel, passName);
+  if (ctx?.hasGlobalFallback !== undefined && ctx.hasGlobalFallback !== (ir.fallbackStages.length > 0)) {
+    failInvariant('IR-INV-12', 'hasGlobalFallback does not match fallbackStages.', 'Keep hasGlobalFallback equal to whether fallbackStages contains stages.', passName);
+  }
+  if (ctx?.stackModel !== undefined) {
+    verifyMountOwnershipPartition(ir, ctx.stackModel, passName);
+    for (const route of ir.routes) {
+      const expected = resolveRoutePreStages(route, ctx.stackModel);
+      if (
+        route.stages.length < expected.length + 1 ||
+        expected.some((stage, index) => route.stages[index]?.kind !== stage.kind)
+      ) {
+        failInvariant('IR-INV-12', `Route ${route.method} ${route.pattern} pre-stages do not match stackModel.`, 'Preserve resolved stack pre-stages on every compiled route.', passName);
+      }
+    }
+  }
   if (ctx?.prevIr !== undefined) verifyEffectAndPolicyPreservation(ir, ctx.prevIr, passName);
 }

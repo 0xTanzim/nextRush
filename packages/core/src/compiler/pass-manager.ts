@@ -130,6 +130,21 @@ function freezeStructuralIr(ir: CompiledAppIR): void {
   Object.freeze(ir);
 }
 
+function safeList<T>(list: readonly T[] | undefined): readonly T[] {
+  return list ?? [];
+}
+
+function snapshotStructuralIr(ir: CompiledAppIR): CompiledAppIR {
+  const routes = safeList(ir.routes).map((route) => ({
+    ...route,
+    stages: safeList(route.stages).map((stage) => ({ ...stage })),
+  }));
+  const fallbackStages = safeList(ir.fallbackStages).map((stage) => ({ ...stage }));
+  const snapshot = { ...ir, routes, fallbackStages };
+  freezeStructuralIr(snapshot);
+  return snapshot;
+}
+
 function collectDiagnostics(
   sink: IrDiagnostic[],
   diagnostics: readonly IrDiagnostic[] | undefined
@@ -162,10 +177,10 @@ export function runIrPasses(
   let stackStages = context.stackStages;
   let envelopeHooks: TelemetryEnvelopeHooks | undefined;
   const diagnostics: IrDiagnostic[] = [];
-  const verifyEachTransform = !initialIr.isProduction;
 
   for (const pass of orderedTransforms) {
     const prevIr = ir;
+    const prevSnapshot = snapshotStructuralIr(prevIr);
     const res = applyPass(pass, () => pass.apply(prevIr, { app: context.app, stackStages }));
 
     assertIrSchemaVersion(res.ir, pass.name);
@@ -188,9 +203,7 @@ export function runIrPasses(
     }
     collectDiagnostics(diagnostics, res.diagnostics);
 
-    if (verifyEachTransform && ir !== prevIr) {
-      verifyIR(ir, { stage: 'post-transform', prevIr, passName: pass.name });
-    }
+    verifyIR(ir, { stage: 'post-transform', prevIr: prevSnapshot, passName: pass.name });
   }
 
   if (orderedAnalyses.length > 0) {

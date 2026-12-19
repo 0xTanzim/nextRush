@@ -31,11 +31,7 @@ function hasEffect(stage: StageIR, mask: number): boolean {
 function hasInlineBodySchema(route: CompiledRouteIR): boolean {
   const metadata = route.metadata;
   if (metadata === undefined) return false;
-  if (metadata.request?.body !== undefined) return true;
-  if (!('contract' in metadata)) return false;
-  const contract = metadata.contract;
-  if (contract === null || typeof contract !== 'object') return false;
-  return 'body' in contract && contract.body !== undefined;
+  return metadata.request?.body !== undefined;
 }
 
 function isMutationMethod(method: CompiledRouteIR['method']): boolean {
@@ -102,7 +98,9 @@ export function analyzeSecurityPolicy(
     const authPolicy = readRouteAuthPolicy(route);
     const nonHandlerStages = route.stages.filter((stage) => stage.kind !== StageKind.HANDLER);
     let combinedEffects = 0;
-    for (const stage of route.stages) {
+    const handlerIndex = route.stages.findIndex((stage) => stage.kind === StageKind.HANDLER);
+    const securityStages = handlerIndex === -1 ? route.stages : route.stages.slice(0, handlerIndex);
+    for (const stage of securityStages) {
       combinedEffects |= effectsOf(stage);
     }
 

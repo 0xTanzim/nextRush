@@ -97,7 +97,6 @@ function describeTierReason(executionTier: ExecutionTier, reasons: readonly stri
 }
 
 function collectSkippedOptimizations(
-  ir: CompiledAppIR,
   compiled: ReturnType<Application['compile']>,
   route: CompiledAppIR['routes'][number],
   stages: readonly SemanticStageProjection[],
@@ -173,7 +172,7 @@ export function inspectCompiledIR(app: Application): CompiledIRDiagnostic {
       ...(projected.origin !== undefined ? { origin: projected.origin } : {}),
       routeSemanticHash: computeRouteSemanticHash(projected),
       stages: projected.stages,
-      skippedOptimizations: collectSkippedOptimizations(ir, compiled, r, projected.stages),
+      skippedOptimizations: collectSkippedOptimizations(compiled, r, projected.stages),
     };
   });
 

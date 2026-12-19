@@ -354,7 +354,7 @@ describe('IR pass manager development-time post-transform verification', () => {
     ).not.toThrow();
   });
 
-  it('skips post-transform verification in production', () => {
+  it('still enforces post-transform verification in production', () => {
     const base = ir({
       isProduction: true,
       routes: [
@@ -369,11 +369,12 @@ describe('IR pass manager development-time post-transform verification', () => {
       ],
     });
 
-    const out = runIrPasses(base, [stripEffectsPass()], {
-      app: testApp(),
-      stackStages: EMPTY_STACK,
-    });
-    expect(out.ir.routes[0]!.stages[0]!.effects).toBe(StageEffects.NONE);
+    expect(() =>
+      runIrPasses(base, [stripEffectsPass()], {
+        app: testApp(),
+        stackStages: EMPTY_STACK,
+      })
+    ).toThrow(/IR-INV-08/);
   });
 
   it('lets NR_IR_SCHEMA_MISMATCH and NR_IR_INVARIANT_VIOLATION thrown by a pass pass through', () => {

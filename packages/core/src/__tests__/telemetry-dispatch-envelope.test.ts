@@ -2,6 +2,7 @@ import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
+import { createTelemetryEnvelope } from '../compiler/telemetry-envelope';
 import { inspectCompiledIR } from '../../../ax/src/compiled-ir';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -347,6 +348,27 @@ describe('compiled dispatch keeps RESOLVED_PROMISE identity under telemetry', ()
 });
 
 describe('telemetry envelope carrier lifecycle', () => {
+  it('leaves synchronous errors for runner-managed finalization', () => {
+    const ends: number[] = [];
+    const envelope = createTelemetryEnvelope({
+      observer: {
+        onRequestStart: () => undefined,
+        onRequestEnd(_token, status) {
+          ends.push(status);
+        },
+      },
+      runnerManagedErrors: true,
+    });
+    const ctx = createMockContext();
+    const dispatch = envelope(() => {
+      throw new Error('runner-managed-sync');
+    });
+
+    expect(() => dispatch(ctx)).toThrow('runner-managed-sync');
+    expect(ends).toEqual([]);
+    expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeDefined();
+  });
+
   it('finalizes with 499 when RAW_SIGNAL_KEY aborts before settlement', async () => {
     const ends: Array<{ status: number; aborted: boolean }> = [];
     const router = createCompiledRouterDouble([
@@ -420,6 +442,49 @@ describe('telemetry envelope carrier lifecycle', () => {
     await pending;
     expect(ends).toContain(499);
     expect(listeners.get('close')?.size ?? 0).toBe(0);
+    await app.close();
+  });
+
+  it('ignores close events after response finish or runner timeout', async () => {
+    const endStatuses: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/close-finished',
+        handler: async (ctx) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        endStatuses.push(status);
+      },
+    });
+    await app.ready();
+
+    for (const timeout of [false, true]) {
+      let onClose: (() => void) | undefined;
+      const ctx = createMockContext({ method: 'GET', path: '/close-finished', url: '/close-finished' });
+      (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = {
+        writableFinished: !timeout,
+        once(_event: 'close', fn: () => void) {
+          onClose = fn;
+        },
+        off() {
+          onClose = undefined;
+        },
+      };
+      if (timeout) (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.timedOut')] = true;
+      const pending = app.compile().dispatch?.(ctx);
+      onClose?.();
+      await pending;
+      expect(endStatuses.at(-1)).toBe(200);
+    }
     await app.close();
   });
 

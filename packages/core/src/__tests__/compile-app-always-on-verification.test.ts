@@ -151,4 +151,141 @@ describe('compileApp verifies the compiled IR always, before building the dispat
     expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
     expect((caught as NextRushError).details?.invariant).toBe('IR-INV-08');
   });
+
+  it('preserves single-stage route HANDLER execution when a pass appends to stackStages (B-02)', async () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    const trace: string[] = [];
+    app.get('/ping', (ctx) => {
+      trace.push('HANDLER');
+      ctx.json({ ok: true });
+    });
+    app.addIrPass({
+      name: 'append-root-pre-stage',
+      order: 10,
+      apply: (ir, ctx) => ({
+        ir,
+        stackStages: {
+          ...ctx.stackStages,
+          rootPreStages: [
+            ...ctx.stackStages.rootPreStages,
+            {
+              kind: StageKind.BEFORE,
+              name: 'injected',
+              fn: async (_c, next) => {
+                trace.push('INJECTED');
+                await next();
+              },
+            },
+          ],
+        },
+      }),
+    });
+
+    const res = await app.fetch(new Request('http://localhost/ping'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(trace).toEqual(['INJECTED', 'HANDLER']);
+  });
+
+  it('rejects contradictory fallbackStages vs stackModel.hasGlobalFallback (B-03 / IR-INV-12)', () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    app.use(async (_ctx, next) => {
+      await next();
+    });
+    app.get('/ok', (ctx) => ctx.json({ ok: true }));
+    app.addIrPass({
+      name: 'drop-fallback-only-in-stack',
+      order: 10,
+      apply: (ir, ctx) => ({
+        ir,
+        stackStages: {
+          ...ctx.stackStages,
+          fallbackStages: [],
+        },
+      }),
+    });
+
+    expect(() => compileApp(app)).toThrow(/IR-INV-12/);
+  });
+
+  it('blocks in-place IR mutation of stage effects and authPolicy in production (B-04)', () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router, env: 'production' });
+    const guard = tagStageEffects(async (_ctx, next) => {
+      await next();
+    }, StageEffects.ENFORCES_AUTHN);
+    app.get('/secret', guard, (ctx) => ctx.json({ ok: true }));
+    app.addIrPass({
+      name: 'mutate-in-place',
+      order: 10,
+      apply: (ir) => {
+        for (const r of ir.routes) {
+          for (const s of r.stages as Array<{ effects?: number }>) {
+            s.effects = StageEffects.NONE;
+          }
+        }
+        return { ir };
+      },
+    });
+
+    expect(() => compileApp(app)).toThrow(/IR-INV-08/);
+  });
+
+  it('blocks introducing an unauthenticated mutating route via IR pass (B-04)', () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    app.get('/ok', (ctx) => ctx.json({ ok: true }));
+    app.addIrPass({
+      name: 'inject-unauth-mutation',
+      order: 10,
+      apply: (ir) => ({
+        ir: {
+          ...ir,
+          routes: [
+            ...ir.routes,
+            {
+              ...ir.routes[0]!,
+              id: 99,
+              method: 'POST',
+              pattern: '/injected',
+              staticSegments: ['injected'],
+              metadata: undefined,
+              stages: [{ kind: StageKind.HANDLER, name: 'h', fn: (c) => c.json({ pwn: true }) }],
+            },
+          ],
+        },
+      }),
+    });
+
+    expect(() => compileApp(app)).toThrow(/IR-INV-08/);
+  });
+
+  it('rejects post-handler stages before HANDLER, pre-handler stages after HANDLER, and ENFORCES_AUTHN behind HANDLER (M-03)', () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    const guard = tagStageEffects(async (_ctx, next) => {
+      await next();
+    }, StageEffects.ENFORCES_AUTHN);
+    app.get('/guarded', guard, (ctx) => ctx.json({ ok: true }));
+    app.addIrPass({
+      name: 'move-auth-behind-handler',
+      order: 10,
+      apply: (ir) => ({
+        ir: {
+          ...ir,
+          routes: ir.routes.map((r) => ({
+            ...r,
+            stages: [
+              r.stages[r.stages.length - 1]!,
+              { kind: StageKind.AFTER, name: 'late-auth', fn: r.stages[0]!.fn, effects: StageEffects.ENFORCES_AUTHN },
+            ],
+          })),
+        },
+      }),
+    });
+
+    expect(() => compileApp(app)).toThrow(/IR-INV-08/);
+  });
 });
