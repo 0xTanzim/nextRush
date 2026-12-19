@@ -172,6 +172,9 @@ export function buildBunNativeRoutes(
           return jsonErrorResponse(500, 'Internal Server Error');
         }
       ),
+    onFormatterError: (formatterErr, originalErr) => {
+      logger.error('Request error formatter failed:', formatterErr, 'Original error:', originalErr);
+    },
   });
 }
 

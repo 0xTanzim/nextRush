@@ -116,6 +116,17 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     await expect(adopted.text()).resolves.toBe('hello');
   });
 
+  it('materializes an adopted response without losing its headers or body', async () => {
+    const ctx = new TestWebContext(new Request('http://localhost/'));
+    ctx._adoptWebResponse(new Response('adopted body', { status: 202, headers: { 'x-source': 'yes' } }));
+    const outgoing = ctx[OUTGOING_RESPONSE];
+    expect(outgoing.getHeader('x-source')).toBe('yes');
+    const response = ctx.getResponse();
+    expect(response.status).toBe(202);
+    expect(response.headers.get('x-source')).toBe('yes');
+    await expect(response.text()).resolves.toBe('adopted body');
+  });
+
   it('supports lazy toJSON Proxy path (get, has, set, delete, spread, Object.keys, __proto__, 1-cookie)', () => {
     const raw = new Headers([
       ['x-a', '1'],

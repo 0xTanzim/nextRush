@@ -541,6 +541,13 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       this._replayFastHeaders(record, fastHeaders);
     }
     const flags = this._resFlags;
+    if ((flags & RES_ADOPTED_RESPONSE) !== 0) {
+      const adopted = this._resBody as Response;
+      record.status = adopted.status;
+      adopted.headers.forEach((value, key) => record.set(key, value));
+      record.setBody(null);
+      this._resFlags &= ~RES_EAGER_RESPONSE;
+    } else
     if (
       (flags & RES_COMMITTED) !== 0 &&
       ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
@@ -1013,6 +1020,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     }
 
     const guaranteed = this._ensureRecord();
+    if ((this._resFlags & RES_ADOPTED_RESPONSE) !== 0 && guaranteed.body === null) {
+      const adopted = this._resBody as Response;
+      const headers = new Headers(adopted.headers);
+      for (const [name, value] of guaranteed.extraHeaders()) headers.set(name, value);
+      if (guaranteed.contentType !== undefined) headers.set('content-type', guaranteed.contentType);
+      const response = new Response(adopted.body, { status: guaranteed.status, headers });
+      return this._sealResponse(this._resFlags, response);
+    }
     const built = finishRecordResponse(this._method, this.status, guaranteed, cold?.[6]);
     if (guaranteed.flushed) this._resBody = built;
     return built;

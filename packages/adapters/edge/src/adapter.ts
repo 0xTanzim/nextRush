@@ -101,7 +101,7 @@ function reportFlushError(err: unknown, onFlushError?: (error: unknown) => void)
 
 function scheduleFlush(
   execCtx: EdgeExecutionContext,
-  flushFn: () => Promise<unknown>,
+  flushFn: () => unknown,
   onFlushError?: (error: unknown) => void
 ): void {
   let pending: Promise<unknown>;

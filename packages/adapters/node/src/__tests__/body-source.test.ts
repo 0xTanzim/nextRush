@@ -49,6 +49,29 @@ describe('NodeBodySource', () => {
 
       await expect(source.buffer()).rejects.toBeInstanceOf(RequestAbortedError);
     });
+
+    it('copies emitted Uint8Array and ArrayBuffer chunks so later mutations do not corrupt body bytes', async () => {
+      const readable = new Readable({ objectMode: true, read() {} });
+      const req = readable as unknown as IncomingMessage;
+      req.headers = { 'content-type': 'text/plain' };
+      const source = new NodeBodySource(req);
+
+      const u8 = new Uint8Array([0x41, 0x41, 0x41, 0x41]);
+      const ab = new ArrayBuffer(4);
+      new Uint8Array(ab).fill(0x43);
+      setImmediate(() => {
+        readable.push(u8);
+        readable.push(ab);
+        setImmediate(() => {
+          u8.fill(0x42);
+          new Uint8Array(ab).fill(0x44);
+          readable.push(null);
+        });
+      });
+
+      const result = await source.buffer();
+      expect(Buffer.from(result).toString('utf8')).toBe('AAAACCCC');
+    });
   });
 });
 

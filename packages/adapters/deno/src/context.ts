@@ -1,5 +1,6 @@
 import { getClientIp, getRuntime, OutgoingResponse, sameHeaderName, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
-import { type ProxyTrust, type ResponseOptions } from '@nextrush/types';
+import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { hdrBit } from '@nextrush/shared/http';
 
 interface DenoConnInfo {
@@ -122,6 +123,33 @@ export class DenoContext extends WebContextBase {
   ): Response {
     this._setFastHeader(this._cold!, 'content-type', contentType);
     return new Response(bodyStr, { status, headers: fastHeaders as [string, string][] });
+  }
+
+  [GET_RESPONSE_HEADER_KEY](field: string): string | undefined {
+    const cold = this._cold;
+    if (cold?.[5] !== undefined) {
+      return cold[5].getHeader(field);
+    }
+    const pairs = cold?.[13] as [string, string][] | undefined;
+    if (pairs === undefined) return undefined;
+    for (let i = pairs.length - 1; i >= 0; i--) {
+      if (sameHeaderName(pairs[i]![0], field)) return pairs[i]![1];
+    }
+    return undefined;
+  }
+
+  [REMOVE_RESPONSE_HEADER_KEY](field: string): void {
+    const cold = this._cold;
+    if (cold?.[5] !== undefined) {
+      cold[5].removeHeader(field);
+    }
+    const pairs = cold?.[13] as [string, string][] | undefined;
+    if (pairs === undefined) return;
+    for (let i = pairs.length - 1; i >= 0; i--) {
+      if (sameHeaderName(pairs[i]![0], field)) {
+        pairs.splice(i, 1);
+      }
+    }
   }
 }
 

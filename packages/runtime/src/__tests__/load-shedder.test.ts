@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { createLoadShedder } from '../load-shedder';
 
 describe('createLoadShedder onShed callback', () => {
+  it('bypasses a query-bearing exempt path without changing the request target', () => {
+    const shedder = createLoadShedder({ maxEventLoopDelayMs: -100, bypassPaths: ['/health'] });
+    try {
+      expect(shedder?.sheds('/health?ready=1')).toBe(false);
+    } finally {
+      shedder?.stop();
+    }
+  });
+
   it('does not invoke onShed on admitted or bypassed requests', () => {
     const onShed = vi.fn();
     const shedder = createLoadShedder({

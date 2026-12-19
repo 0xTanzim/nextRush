@@ -151,12 +151,12 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
   const onNodeTimeout = (ctx: NodeContext): void => {
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
     if (res.headersSent) return;
+    ctx.triggerTimeout();
     if (res.writableEnded || res.destroyed) {
       if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
       return;
     }
     if (!claimSettle(ctx)) return;
-    ctx.triggerTimeout();
     finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
     answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
   };
@@ -169,6 +169,21 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     disableHandlerTimeoutRace: boolean
   ): void => {
     if (timeout > 0 && !disableHandlerTimeoutRace) {
+      const registerOrShed = (): void => {
+        const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
+        if (id === -1) {
+          if (claimSettle(ctx)) {
+            logger.error('Deadline scheduler capacity exceeded; returning 503.');
+            finalizeTelemetry(ctx, 503);
+            if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+              res.setHeader('Retry-After', '1');
+            }
+            answerNodeFallback(ctx, res, 503, 'Service Unavailable');
+          }
+          return;
+        }
+        ctx._settleDeadlineId = id;
+      };
       if (
         ctx.responded ||
         res.headersSent ||
@@ -178,11 +193,11 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         const step = (): void => {
           if (ctx._resSettleDone || res.writableEnded || res.destroyed) return;
           if (turn-- > 0) queueMicrotask(step);
-          else ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
+          else registerOrShed();
         };
         queueMicrotask(step);
       } else {
-        ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
+        registerOrShed();
       }
     }
 
@@ -254,10 +269,10 @@ function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean },
-  drainState?: DrainState
+  drainState?: DrainState,
+  deadlines: DeadlineScheduler = new DeadlineScheduler()
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const boot = createBootGate(app, { label: 'node', runnerManagedErrors: true });
-  const deadlines = new DeadlineScheduler();
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
   const maxBodySize =
@@ -360,7 +375,8 @@ async function drainAndClose(
   app: Application,
   shutdownTimeout: number,
   drainState: DrainState,
-  stopShedder?: () => void
+  stopShedder?: () => void,
+  deadlines?: DeadlineScheduler
 ): Promise<void> {
   stopShedder?.();
   drainState.draining = true;
@@ -369,14 +385,15 @@ async function drainAndClose(
   await new Promise<void>((res) => {
     const forceTimer = setTimeout(() => {
       safeCloseConnections(server, true);
-      res();
     }, shutdownTimeout);
+    forceTimer.unref();
 
     server.close(() => {
       clearTimeout(forceTimer);
       res();
     });
   });
+  deadlines?.dispose();
   await app.close({ timeout: shutdownTimeout });
 }
 
@@ -410,15 +427,22 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
   await app.ready();
 
   const drainState: DrainState = { draining: false };
-  const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState);
+  const deadlines = new DeadlineScheduler();
+  const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState, deadlines);
   let shedder: ReturnType<typeof createLoadShedder>;
+  let sheddingRequest: IncomingMessage | undefined;
   const httpHandler = options.loadShedding
     ? (req: IncomingMessage, res: ServerResponse): void => {
-        if (shedder?.sheds(req.url ?? '/')) {
-          endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
-          return;
+        sheddingRequest = req;
+        try {
+          if (shedder?.sheds(req.url ?? '/')) {
+            endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
+            return;
+          }
+          handler(req, res);
+        } finally {
+          sheddingRequest = undefined;
         }
-        handler(req, res);
       }
     : handler;
 
@@ -447,6 +471,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     server.once('error', onStartupError);
 
     const onListening = (): void => {
+      try {
       server.removeListener('error', onStartupError);
       server.on('error', (error: Error) => {
         if (onError) onError(error);
@@ -464,10 +489,12 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
             ? {
                 ...shedOpts,
                 onShed: (rawUrl: string, reason: 'eld' | 'rss') => {
+                  const req = sheddingRequest;
+                  const queryIndex = rawUrl.indexOf('?');
                   const shedCtx = {
-                    method: 'GET',
-                    path: rawUrl,
-                    url: rawUrl,
+                    method: req?.method ?? 'UNKNOWN',
+                    path: queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex),
+                    url: queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex),
                     status: 503,
                     get: () => undefined,
                     set: () => undefined,
@@ -494,9 +521,15 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
         host: actualHost,
         address: () => info,
         close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop)
+          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop, deadlines)
         ),
       });
+      } catch (error) {
+        shedder?.stop();
+        deadlines.dispose();
+        server.close();
+        reject(toError(error));
+      }
     };
 
     if (reusePort) {

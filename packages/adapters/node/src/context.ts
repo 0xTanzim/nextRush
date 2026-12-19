@@ -105,7 +105,7 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   } else if (typeof rawChunk === 'string') {
     chunk = Buffer.from(rawChunk, 'utf8');
   } else if (rawChunk instanceof Uint8Array) {
-    chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+    chunk = Buffer.from(rawChunk);
   } else {
     if (cleanupFastRead(this, state)) failFastRead(state, new TypeError('Unexpected body chunk type'));
     this.destroy();
@@ -184,10 +184,6 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
 
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
-const SHARED_JSON_HEAD = Object.assign(createNullProtoBag(), {
-  'Content-Type': 'application/json',
-  'Content-Length': '0',
-}) as OutgoingHttpHeaders;
 
 const NODE_RES_COMMITTED = 1 << 0;
 const NODE_RES_FLUSHED = 1 << 1;
@@ -862,8 +858,7 @@ export class NodeContext implements AdapterContext {
       } else if (!bodyless) {
         const byteLen = String(utf8ByteLength(body));
         if (!draining && isNativeWriteHead(res)) {
-          SHARED_JSON_HEAD['Content-Length'] = byteLen;
-          head = SHARED_JSON_HEAD;
+          head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
         } else {
           head = createNullProtoBag();
           head['Content-Type'] = JSON_CONTENT_TYPE;

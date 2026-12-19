@@ -90,6 +90,29 @@ export function parseTargetInto(rawUrl: string): number {
         : 0;
   if (scanFrom === 0) return parseTargetSlow(rawUrl);
 
+  let validateAuthority = false;
+  for (let i = scanFrom; i < len; i += 1) {
+    const code = rawUrl.charCodeAt(i);
+    if (code === SLASH || code === QUERY_MARK || code === FRAGMENT_MARK) {
+      break;
+    }
+    if (code === 0x40 || code === 0x5b || code <= 0x20 || code === 0x5c || code === 0x7f || code === 0x3c || code === 0x3e) {
+      validateAuthority = true;
+    }
+  }
+  if (validateAuthority) {
+    try {
+      const parsed = new URL(rawUrl);
+      TARGET_SLOT.path = parsed.pathname || '/';
+      TARGET_SLOT.url = `${TARGET_SLOT.path}${parsed.search}`;
+      return parsed.search ? TARGET_SLOT.path.length : -1;
+    } catch {
+      TARGET_SLOT.path = '/';
+      TARGET_SLOT.url = '/';
+      return -1;
+    }
+  }
+
   const pathStart = rawUrl.indexOf('/', scanFrom);
   if (pathStart === -1 || rawUrl.includes('#', scanFrom)) return parseTargetSlow(rawUrl);
   const q = rawUrl.indexOf('?', scanFrom);

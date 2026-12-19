@@ -164,10 +164,13 @@ export async function serve(
     handler,
     ...(options.reusePort !== undefined ? { reusePort: options.reusePort } : {}),
     onListen: (params) => {
-      app.start();
-
-      if (onListen) {
-        onListen({ port: params.port, host: params.hostname, hostname: params.hostname });
+      try {
+        app.start();
+        onListen?.({ port: params.port, host: params.hostname, hostname: params.hostname });
+      } catch (error: unknown) {
+        shedder?.stop();
+        abortController.abort();
+        throw error;
       }
     },
     onError: (error) => {
@@ -190,6 +193,8 @@ export async function serve(
   try {
     server = Deno.serve(denoOptions);
   } catch (error: unknown) {
+    shedder?.stop();
+    abortController.abort();
     throw normalizeStartupError(error, { port, host });
   }
 

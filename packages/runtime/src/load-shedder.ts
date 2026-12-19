@@ -15,6 +15,16 @@ export interface LoadShedder {
 
 export const SERVICE_UNAVAILABLE_JSON = '{"error":"Service Unavailable"}';
 
+function hasBypassPath(bypass: Set<string>, rawUrl: string, end: number): boolean {
+  for (const path of bypass) {
+    if (path.length !== end) continue;
+    let i = 0;
+    while (i < end && path.charCodeAt(i) === rawUrl.charCodeAt(i)) i += 1;
+    if (i === end) return true;
+  }
+  return false;
+}
+
 let serviceUnavailableInit: ResponseInit | undefined;
 
 export function createServiceUnavailableResponse(): Response {
@@ -56,7 +66,7 @@ export function createLoadShedder(
     },
     sheds(rawUrl: string): boolean {
       const q = rawUrl.indexOf('?');
-      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
+      if (hasBypassPath(bypass, rawUrl, q === -1 ? rawUrl.length : q)) return false;
       if (overloaded || performance.now() - expectedAt > maxDelay) {
         onShed?.(rawUrl, 'eld');
         return true;

@@ -229,4 +229,60 @@ describe('timeout contract — committed response vs settled dispatch', () => {
     expect(response.status).toBe(504);
     expect(contexts[0]?.timeoutTriggered).toBe(1);
   });
+
+  it('logs through app.logger and falls back to 500 when error handling rejects under deadline settler', async () => {
+    const logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const app = new ContractApp(async () => {
+      await Promise.resolve();
+      throw new Error('handler boom');
+    });
+    app.logger = logger;
+    (app as WebRunnerApp<(ctx: Ctx) => Promise<void>>).formatDispatchError = (_err, ctx) => {
+      (ctx as ContractContext).json({ formatted: true });
+    };
+
+    const run = createWebRunner<Ctx, undefined>(app as never, {
+      label: 'test',
+      timeout: 50,
+      makeContext: () => {
+        const ctx = new ContractContext();
+        ctx.getResponse = () => Promise.reject(new Error('response build boom')) as unknown as Response;
+        return ctx as unknown as Ctx;
+      },
+    });
+
+    const response = await run(new Request('http://localhost/boom', { method: 'POST' }), undefined);
+
+    expect(response.status).toBe(500);
+    expect(logger.error).toHaveBeenCalledWith('Error handler threw:', expect.any(Error));
+  });
+
+  it('settles with 500 instead of hanging when response finalization or error formatting throws synchronously under deadline settler', async () => {
+    const logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const app = new ContractApp(async () => {
+      await Promise.resolve();
+      throw new Error('handler boom');
+    });
+    app.logger = logger;
+    (app as WebRunnerApp<(ctx: Ctx) => Promise<void>>).formatDispatchError = () => {
+      throw new Error('sync error formatter boom');
+    };
+
+    const run = createWebRunner<Ctx, undefined>(app as never, {
+      label: 'test',
+      timeout: 50,
+      makeContext: () => {
+        const ctx = new ContractContext();
+        ctx.getResponse = () => {
+          throw new Error('sync getResponse boom');
+        };
+        return ctx as unknown as Ctx;
+      },
+    });
+
+    const response = await run(new Request('http://localhost/sync-boom', { method: 'POST' }), undefined);
+
+    expect(response.status).toBe(500);
+    expect(logger.error).toHaveBeenCalledWith('Error handler threw:', expect.any(Error));
+  });
 });

@@ -27,8 +27,8 @@ function rejectMapped(err: unknown, onReadError?: (err: unknown) => never): Erro
 function chunkToBuffer(raw: unknown): Buffer {
   if (Buffer.isBuffer(raw)) return raw;
   if (typeof raw === 'string') return Buffer.from(raw, 'utf8');
-  if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  if (raw instanceof Uint8Array) return Buffer.from(raw);
+  if (raw instanceof ArrayBuffer) return Buffer.from(new Uint8Array(raw));
   // ax-allow: web-spec
   throw new TypeError('Unexpected body chunk type');
 }

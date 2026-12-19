@@ -1,8 +1,11 @@
 import type { Application, Context } from '@nextrush/core';
 import { createFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import { parseTargetInto, TARGET_SLOT } from '@nextrush/runtime';
+import { HTTP_METHODS, type HttpMethod } from '@nextrush/types';
 import { type AppSource, memoizeAppSource, resolveAfter } from './boot';
 import { explainMountMismatch, resolveMountSplit } from './diagnose';
+
+const ROUTABLE_METHODS: ReadonlySet<string> = new Set(HTTP_METHODS);
 
 export type { AppSource };
 
@@ -103,7 +106,11 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     if (split === undefined) return;
 
     const matcher = resolvedApp.compile().matcher;
-    const matched = matcher !== null && matcher.match(method, split.stripped) !== null;
+    const upperMethod = method.toUpperCase();
+    const matched =
+      matcher !== null &&
+      ROUTABLE_METHODS.has(upperMethod) &&
+      matcher.match(upperMethod as HttpMethod, split.stripped) !== null;
 
     const hint = explainMountMismatch({
       pathname,
@@ -167,7 +174,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
 
     const response = await engine(request, warmExecCtx);
     if (response.status === 404) {
-      await diagnoseIfMismatched(appInstance, extractPathname(request.url), context);
+      await diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context);
     }
     return response;
   };

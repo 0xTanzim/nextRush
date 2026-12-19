@@ -1,9 +1,13 @@
 import { createApp } from '@nextrush/core';
 import { ServerStartError } from '@nextrush/runtime';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHandler, serve } from '../adapter';
 
 const info = { remoteAddr: { hostname: '127.0.0.1', port: 1234 } };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('deno adapter — runtime guarding and ergonomics', () => {
   it('throws ServerStartError with ERR_RUNTIME_NOT_DETECTED when serve() is called in non-Deno runtime', async () => {
@@ -48,6 +52,28 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
       expect(() => createHandler(app, { maxBodySize: bad })).toThrowError(
         expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
       );
+    }
+  });
+
+  it('clears the load-shedder timer when Deno.serve fails during startup', async () => {
+    vi.useFakeTimers();
+    const originalDeno = (globalThis as unknown as { Deno?: unknown }).Deno;
+    (globalThis as unknown as { Deno: { serve: () => never } }).Deno = {
+      serve() {
+        throw new Error('bind failed');
+      },
+    };
+
+    try {
+      const app = createApp();
+      await expect(serve(app, { loadShedding: true })).rejects.toThrow('bind failed');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      if (originalDeno === undefined) {
+        delete (globalThis as unknown as { Deno?: unknown }).Deno;
+      } else {
+        (globalThis as unknown as { Deno?: unknown }).Deno = originalDeno;
+      }
     }
   });
 });

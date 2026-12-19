@@ -138,8 +138,7 @@ export class DeadlineScheduler {
       while (s !== -1) {
         const nx = w32[(s << 2) + W_NEXT]!;
         if (dueMs[s]! <= nowMs) {
-          fireQ.push(cbs[s], args[s]);
-          this._releaseSlot(s);
+          fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
         }
         s = nx;
       }
@@ -151,17 +150,27 @@ export class DeadlineScheduler {
     const qLen = fireQ.length;
     try {
       for (let i = 0; i < qLen; i += 2) {
+        const slot = fireQ[i] as number;
+        const handle = fireQ[i + 1] as number;
+        const cb = cbs[slot];
+        const arg = args[slot];
+        if (w32[(slot << 2) + W_HANDLE] !== handle || cb === undefined) continue;
         try {
-          (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
+          cb(arg);
         } catch (err) {
           if (!hasErr) {
             firstErr = err;
             hasErr = true;
           }
+        } finally {
+          if (w32[(slot << 2) + W_HANDLE] === handle) this._releaseSlot(slot);
         }
       }
     } finally {
       fireQ.length = 0;
+      const endTick = Math.floor((nw() - this._ep) / TICK_MS);
+      if (endTick > targetTick) targetTick = endTick;
+      if (targetTick > this._ct) this._ct = targetTick;
       if (this._ac > 0) {
         const endNow = nw();
         let nextWake = endNow + IDLE_WINDOW_MS;
@@ -179,6 +188,13 @@ export class DeadlineScheduler {
       }
     }
     if (hasErr) throw firstErr;
+  }
+
+  tryRegisterArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
+    if (this._freeHead === -1 && this._ns >= this._cap && this._cap >= MAX_SLOTS) {
+      return -1;
+    }
+    return this.registerArg(delayMs, onDeadline, arg);
   }
 
   registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
@@ -232,6 +248,21 @@ export class DeadlineScheduler {
     const slot = handle & SLOT_MASK;
     if (slot >= this._ns || this._w32[(slot << 2) + W_HANDLE] !== handle) return;
     this._releaseSlot(slot);
+  }
+
+  dispose(): void {
+    if (this._tm !== undefined) {
+      clearTimeout(this._tm);
+      this._tm = undefined;
+    }
+    this._au = 0;
+    this._ac = 0;
+    if (this._bh !== undefined) this._bh.fill(-1);
+    if (this._w32 !== undefined) this._w32.fill(0);
+    this._c.length = 0;
+    this._a.length = 0;
+    this._ns = 0;
+    this._freeHead = -1;
   }
 
   registerId(delayMs: number, onDeadline: () => void): number {

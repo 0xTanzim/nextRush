@@ -311,4 +311,17 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(96);
     expect(onB).toHaveBeenCalledWith('b');
   });
+
+  it('dispose clears armed timers and prevents pending deadlines from firing', () => {
+    const scheduler = makeScheduler();
+    const onDeadline = vi.fn();
+    scheduler.registerArg(100, onDeadline, 'pending');
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    scheduler.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+
+    vi.advanceTimersByTime(10_000);
+    expect(onDeadline).not.toHaveBeenCalled();
+  });
 });

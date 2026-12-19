@@ -88,12 +88,35 @@ export class BunContext extends WebContextBase {
         onStarted?.();
         const rs = new ReadableStream({
           type: 'direct',
-          pull(directCtrl: BunDirectController) {
+          async pull(directCtrl: BunDirectController) {
             ctrl = directCtrl;
             while (pendingHead < pendingChunks.length) {
               const chunk = pendingChunks[pendingHead++]!;
               pendingBytes -= chunk.byteLength;
-              void directCtrl.write(chunk);
+              try {
+                await directCtrl.write(chunk);
+              } catch (err) {
+                closed = true;
+                pendingChunks.length = 0;
+                pendingHead = 0;
+                pendingBytes = 0;
+                pendingError = err;
+                hasPendingError = true;
+                const waiters = pullWaiters;
+                pullWaiters = [];
+                const reason =
+                  err instanceof Error
+                    ? err
+                    : new Error(typeof err === 'string' ? err : 'Direct stream write failed');
+                for (const waiter of waiters) waiter.reject(reason);
+                try {
+                  directCtrl.close(err);
+                } catch (closeErr) {
+                  void closeErr;
+                }
+                resolveFinish?.();
+                return;
+              }
             }
             if (pendingHead > 0) {
               pendingChunks.length = 0;
