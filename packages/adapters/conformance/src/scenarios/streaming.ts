@@ -9,6 +9,15 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     const result = await driver.timeoutResult();
     if (driver.handlerTimeout504) {
       expect(result).toEqual({ status: 504, signalFired: true });
+      const live = await driver.dispatch(
+        (app) => {
+          app.use(async () => {
+            await new Promise<void>((resolve) => setTimeout(resolve, 120));
+          });
+        },
+        { timeout: 25 }
+      );
+      expect(live.status).toBe(504);
     } else {
       expect(result).toBeNull();
     }
@@ -76,7 +85,7 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
 
   registerScenario(
     driver,
-    '#31 middleware: a body rewritten after the handler is the body the client receives',
+    '#33 middleware: a body rewritten after the handler is the body the client receives',
     {},
     async () => {
       // The counterpart to #29 for the body: a response-rewriting middleware
@@ -248,6 +257,36 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
       expect(res.header('content-length')).toBe(
         String(new TextEncoder().encode(res.text()).length)
       );
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#60 stream: readable stream completes multi-chunk delivery without truncating or stalling',
+    {},
+    async () => {
+      const res = await driver.dispatch((app) => {
+        app.use(async (ctx) => {
+          const encoder = new TextEncoder();
+          const chunks = ['alpha-', 'beta-', 'gamma'];
+          let index = 0;
+          const body = new ReadableStream<Uint8Array>({
+            pull(controller) {
+              const next = chunks[index++];
+              if (next === undefined) {
+                controller.close();
+              } else {
+                controller.enqueue(encoder.encode(next));
+              }
+            },
+          });
+          ctx.set('content-type', 'text/plain; charset=utf-8');
+          await ctx.sendStream(body);
+        });
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.text()).toBe('alpha-beta-gamma');
     }
   );
 }

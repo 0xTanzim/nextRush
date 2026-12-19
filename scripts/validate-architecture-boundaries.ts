@@ -93,6 +93,7 @@ const LAYER_ADAPTER_DIRS = [
 
 const LAYER_COREISH = [
   'packages/shared/',
+  'packages/testing/',
   'packages/core/',
   'packages/router/',
   'packages/runtime/',
@@ -246,7 +247,7 @@ export function checkTypesPurity(repoRoot: string): ArchitectureViolation[] {
 export function checkUnusedWorkspaceDeps(repoRoot: string): ArchitectureViolation[] {
   const violations: ArchitectureViolation[] = [];
   for (const { dir, name, pkg } of findWorkspacePackages(repoRoot)) {
-    if (dir.includes('/conformance')) continue;
+    if (dir.includes('/conformance/deploy-verification')) continue;
     const deps = {
       ...(pkg.dependencies as Record<string, string> | undefined),
       ...(pkg.peerDependencies as Record<string, string> | undefined),

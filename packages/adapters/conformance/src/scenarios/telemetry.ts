@@ -193,6 +193,29 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     }
   );
 
+  registerScenario(
+    driver,
+    '#59 telemetry: synchronous throw settles telemetry and resets inFlight === 0',
+    {},
+    async () => {
+      const tel = createTelemetry({
+        serviceName: 'conformance-59',
+        transport: { mode: 'inline' },
+      });
+
+      const res = await driver.dispatch((app) => {
+        app.use(tel.middleware());
+        app.use(() => {
+          throw new Error('sync boom');
+        });
+      });
+
+      expect(res.status).toBe(500);
+      expect(tel.snapshot().inFlight).toBe(0);
+      await tel.shutdown();
+    }
+  );
+
   // #58 ignores the driver (it drives the edge handler directly), so registering
   // it per driver only repeats the identical assertion; register once per process.
   if (waitUntilScenarioRegistered) return;

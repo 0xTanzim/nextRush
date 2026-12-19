@@ -79,11 +79,20 @@ describe('scenario proof-level ledger', () => {
     expect(ledger.register(fakeDriver('in-process', 'simulated'), '#1', {}, () => undefined)).toBe(
       true
     );
-    expect(
-      ledger.register(fakeDriver('in-process', 'real-runtime'), '#1', {}, () => undefined)
-    ).toBe(true);
+    const secondDriver = fakeDriver('in-process', 'real-runtime');
+    Object.defineProperty(secondDriver, 'name', { value: 'fake-in-process-real-runtime' });
+    expect(ledger.register(secondDriver, '#1', {}, () => undefined)).toBe(true);
 
     expect(ledger.records().map(proofLevelOf)).toEqual(['simulated', 'real-runtime']);
+  });
+
+  it('rejects duplicate scenario titles for one driver', () => {
+    const ledger = createScenarioLedger(() => undefined);
+    const driver = fakeDriver('in-process', 'simulated');
+    ledger.register(driver, '#25 real listener', {}, () => undefined);
+    expect(() => ledger.register(driver, '#25 real listener', {}, () => undefined)).toThrow(
+      'Duplicate conformance scenario for fake-in-process: #25 real listener'
+    );
   });
 
   it('1.4 only the built-in socket driver can satisfy a socket-required scenario', () => {

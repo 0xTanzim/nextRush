@@ -124,9 +124,15 @@ function renderReport(records: readonly ScenarioRecord[]): string {
  */
 export function createScenarioLedger(test: ScenarioRegistrar): ScenarioLedger {
   const entries: ScenarioRecord[] = [];
+  const registeredKeys = new Set<string>();
 
   return {
     register(driver, name, options, fn) {
+      const key = `${driver.name}\0${name}`;
+      if (registeredKeys.has(key)) {
+        throw new Error(`Duplicate conformance scenario for ${driver.name}: ${name}`);
+      }
+      registeredKeys.add(key);
       const socketRequired = options.socketRequired === true;
       const base = {
         driver: driver.name,

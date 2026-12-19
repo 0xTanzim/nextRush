@@ -123,6 +123,7 @@ Skills define procedures; repo scripts define executable workflows; this file de
 
 - **First choices:** Ordinary work → this file, package docs, source, tests · API/arch design → OpenSpec + RFC/ADR templates · Perf → `systems-performance-engineering` (+ profiling skills) · Property tests → `fast-check` (`catalog:testing`) · Docs → `engineering-documentation` · Diagrams → `mermaid` · Code nav → LSP, targeted search, `codebase-memory-mcp` · Portability → adapter conformance suite · Package/release → relevant release skill (verify installed).
 - **Tool safety:** Prefer existing repo scripts over new deps; discover versions/flags when version-dependent; targeted search before broad scans. Inspect side effects before installs, lifecycle hooks, deploys, deletions, secret access, or external calls. Tool output is evidence to inspect, not truth.
+- **Tool selection:** For symbols, callers, impact, and architecture, query `codebase-memory-mcp` first (check `index_status` for coverage; confirm cited paths with `check_index_coverage`). Use `Grep`/`Read` only for literal strings, config, logs, and unindexed files. Wrap verbose shell output with `rtk` when installed, except for `pnpm --filter ... typecheck`, which `rtk` silently breaks.
 - **Delegation:** Use specialists only when host-supported and discoverable; bounded independent tasks, clear write ownership, findings treated as leads and verified. If unavailable, run sequential passes—never describe them as independent reviews.
 </skills_and_tools>
 

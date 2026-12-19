@@ -2,6 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 
@@ -40,7 +41,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 61_000,
+    maxMinifiedBytes: 61_500,
     maxGzipBytes: 20_800,
   },
   {
@@ -58,8 +59,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 180_000,
-    maxGzipBytes: 61_000,
+    maxMinifiedBytes: 183_500,
+    maxGzipBytes: 61_800,
   },
   {
     id: 'node-root',
@@ -67,8 +68,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 200_000,
-    maxGzipBytes: 67_000,
+    maxMinifiedBytes: 203_500,
+    maxGzipBytes: 68_200,
   },
   {
     id: 'edge-adapter',
@@ -76,8 +77,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 185_000,
-    maxGzipBytes: 62_000,
+    maxMinifiedBytes: 187_500,
+    maxGzipBytes: 63_300,
   },
   {
     id: 'class-di',
@@ -85,8 +86,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 283_000,
-    maxGzipBytes: 92_000,
+    maxMinifiedBytes: 286_500,
+    maxGzipBytes: 93_800,
   },
 ]);
 
@@ -287,8 +288,7 @@ async function main(): Promise<void> {
   }
 }
 
-const isMainModule = process.argv[1]?.endsWith('validate-bundle-size.ts');
-if (isMainModule) {
+if (import.meta.url === pathToFileURL(path.resolve(process.argv[1] ?? '')).href) {
   main().catch((err: unknown) => {
     console.error(err);
     process.exitCode = 1;

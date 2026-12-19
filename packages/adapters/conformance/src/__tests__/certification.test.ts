@@ -28,6 +28,13 @@ describe('certification matrix', () => {
     expect(featureSupport('AbortSignal', inputByName('node'))).toBe('full');
   });
 
+  it('keeps multipart and compression at capability-only until implementations are exercised', () => {
+    for (const driver of certInputs()) {
+      expect(featureSupport('Multipart', driver)).toBe('capability-only');
+      expect(featureSupport('Compression', driver)).toBe('capability-only');
+    }
+  });
+
   it('9.4 the committed matrix doc is in sync with the generator (CI drift guard)', async () => {
     await expect(renderCertificationMarkdown()).toMatchFileSnapshot(docPath);
   });

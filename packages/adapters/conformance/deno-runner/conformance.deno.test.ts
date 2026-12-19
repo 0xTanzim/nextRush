@@ -4,6 +4,7 @@ import { createHandler, serve, type ServerInstance } from '@nextrush/adapter-den
 import { bodyParser } from '@nextrush/body-parser';
 import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
 import {
+  EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   buildConformanceApp,
   defineConformanceSuite,
   scenarioRecords,
@@ -273,7 +274,7 @@ defineConformanceSuite(realDenoDriver);
 Deno.test('proof levels', () => {
   console.log(scenarioReport());
   const records = scenarioRecords();
-  expect(records.length).toBe(91);
+  expect(records.length).toBe(EXPECTED_CONFORMANCE_SCENARIO_COUNT);
   expect(records.every((r) => r.satisfied)).toBe(true);
   expect(records.every((r) => r.transport === 'socket')).toBe(true);
 });

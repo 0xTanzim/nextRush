@@ -31,6 +31,7 @@ export type {
 } from './drivers/types';
 
 export {
+  EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   defineConformanceSuite,
   defineCookieConformance,
   defineObservabilityConformance,

@@ -66,6 +66,31 @@ describe('validate-v5-invariants', () => {
     expect(guardedGlobal).toEqual([]);
   });
 
+  it('does not let a distant process guard whitelist an unguarded process.env access', () => {
+    const violations = checkV5InvariantsInSource(
+      'packages/router/src/distant-guard.ts',
+      "if (typeof process !== 'undefined') {}\nexport const env = process.env.NODE_ENV;",
+      { checkPortableNodeImport: true }
+    );
+    expect(violations.some((v) => v.rule === 'l1-node-import')).toBe(true);
+  });
+
+  it('allows multi-statement and multiple process accesses inside an enclosing typeof process guard', () => {
+    const validSnippets = [
+      "export function f() {\n  if (typeof process !== 'undefined') {\n\n    return process.env.FOO;\n  }\n  return undefined;\n}",
+      "export function f() {\n  if (typeof process !== 'undefined') {\n    const prefix = 'x';\n    return prefix + process.env.FOO;\n  }\n  return undefined;\n}",
+      "export function f() {\n  if (typeof process !== 'undefined') {\n    const a = process.env.A;\n    const b = process.env.B;\n    return [a, b];\n  }\n  return [];\n}",
+      "export function f() {\n  if (typeof process === 'undefined') return undefined;\n  return process.env.FOO;\n}",
+    ];
+    for (const snippet of validSnippets) {
+      expect(
+        checkV5InvariantsInSource('packages/router/src/valid-guard.ts', snippet, {
+          checkPortableNodeImport: true,
+        })
+      ).toEqual([]);
+    }
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

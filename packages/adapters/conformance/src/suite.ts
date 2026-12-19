@@ -29,6 +29,8 @@ import { defineObservabilityConformance } from './scenarios/telemetry';
  * configuration (e.g. `{ bodyParser: { lazy: true } }`); omitting it keeps the
  * suite on the default eager parser.
  */
+export const EXPECTED_CONFORMANCE_SCENARIO_COUNT = 93;
+
 export function defineConformanceSuite(
   driver: ConformanceDriver,
   options?: ConformanceSuiteOptions

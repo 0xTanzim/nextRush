@@ -688,12 +688,6 @@ importers:
       '@nextrush/core':
         specifier: workspace:^
         version: link:../../core
-      '@nextrush/errors':
-        specifier: workspace:^
-        version: link:../../errors
-      '@nextrush/profiler':
-        specifier: workspace:^
-        version: link:../../profiler
       '@nextrush/router':
         specifier: workspace:^
         version: link:../../router

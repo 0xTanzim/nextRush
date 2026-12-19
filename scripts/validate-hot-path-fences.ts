@@ -12,26 +12,78 @@ interface FenceManifest {
   readonly fences: readonly FenceEntry[];
 }
 
-export function findFenceViolations(manifest: FenceManifest, root: string): string[] {
+interface FenceSourceReader {
+  read(path: string): string;
+}
+
+function stripNonCode(source: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+    if (ch === '/' && next === '/') {
+      out.push(' ');
+      i += 2;
+      while (i < len && source[i] !== '\n' && source[i] !== '\r') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      out.push(' ');
+      i += 2;
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      out.push(' ');
+      i++;
+      while (i < len && source[i] !== quote) {
+        if (source[i] === '\\') i += 2;
+        else i++;
+      }
+      i++;
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join('');
+}
+
+export function findFenceViolations(
+  manifest: FenceManifest,
+  root: string,
+  reader: FenceSourceReader = { read: (file) => readFileSync(file, 'utf8') },
+): string[] {
   const violations: string[] = [];
   for (const fence of manifest.fences) {
     let source: string;
     try {
-      source = readFileSync(resolve(root, fence.file), 'utf8');
+      source = reader.read(resolve(root, fence.file));
     } catch {
       violations.push(`${fence.id}: fenced file is missing: ${fence.file}`);
       continue;
     }
     for (const symbol of fence.symbols) {
+      const escaped = symbol.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');
       const declaration = new RegExp(
-        `(function\\s+${symbol}\\b|\\b${symbol}\\s*\\([^)]*\\)\\s*(:[^{]*)?\\{|\\b${symbol}\\s*\\(.*\\)\\s*\\{)`
+        `(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s+${escaped}\\b|(?:^|[;{}\\n])\\s*(?:public\\s+|private\\s+|protected\\s+|static\\s+|async\\s+)*${escaped}\\s*\\([^)]*\\)\\s*(?::[^{}]+)?\\{`,
       );
-      if (!declaration.test(source)) {
+      const code = stripNonCode(source);
+      if (!declaration.test(code)) {
         violations.push(`${fence.id}: symbol "${symbol}" not found in ${fence.file}`);
       }
     }
   }
   return violations;
+}
+
+export function findFenceViolationsFromRepo(root: string): string[] {
+  const manifest = JSON.parse(readFileSync(resolve(root, 'apps/benchmark/suites/dev-check/hot-path-fences.json'), 'utf8')) as FenceManifest;
+  return findFenceViolations(manifest, root);
 }
 
 function main(): void {

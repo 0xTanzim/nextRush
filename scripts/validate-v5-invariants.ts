@@ -70,6 +70,59 @@ const COMMENT_OR_STRING_RE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:
 const DEPRECATED_TAG_RE = /@deprecated\b/;
 const DEPRECATED_DISABLE_RE = /(?:eslint|oxlint)-disable[^\n]*no-deprecated/;
 const SYMBOL_FOR_RE = /Symbol\.for\(\s*['"][^'"]+['"]\s*\)/g;
+const PROCESS_GUARD_RE = /typeof\s+process\s*[!=]==?\s*['"]undefined['"]/;
+const EARLY_RETURN_PROCESS_GUARD_RE =
+  /if\s*\(\s*typeof\s+process\s*===?\s*['"]undefined['"]\s*\)\s*(?:return|throw)\b/;
+
+function hasUnguardedProcessAccess(source: string): boolean {
+  const stripped = source.replace(COMMENT_OR_STRING_RE, (m) => ' '.repeat(m.length));
+  const matches = stripped.matchAll(new RegExp(UNGUARDED_PROCESS_RE.source, 'g'));
+  for (const match of matches) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const windowStart = Math.max(0, start - 160);
+    const strippedBefore = stripped.slice(windowStart, start);
+    const stmtBoundary = Math.max(
+      strippedBefore.lastIndexOf(';'),
+      strippedBefore.lastIndexOf('}'),
+      strippedBefore.lastIndexOf('{')
+    );
+    const stmtStart = stmtBoundary === -1 ? windowStart : windowStart + stmtBoundary + 1;
+    if (PROCESS_GUARD_RE.test(source.slice(stmtStart, end + 40))) continue;
+
+    let guarded = false;
+    let depth = 0;
+    for (let i = start - 1; i >= 0; i--) {
+      const ch = stripped[i];
+      if (ch === '}') {
+        depth++;
+      } else if (ch === '{') {
+        if (depth > 0) {
+          depth--;
+        } else {
+          const headerStart = Math.max(0, i - 160);
+          const headerStripped = stripped.slice(headerStart, i);
+          const prevSep = Math.max(
+            headerStripped.lastIndexOf(';'),
+            headerStripped.lastIndexOf('{'),
+            headerStripped.lastIndexOf('}')
+          );
+          const condStart = prevSep === -1 ? headerStart : headerStart + prevSep + 1;
+          if (PROCESS_GUARD_RE.test(source.slice(condStart, i))) {
+            guarded = true;
+            break;
+          }
+          if (EARLY_RETURN_PROCESS_GUARD_RE.test(source.slice(i + 1, start))) {
+            guarded = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!guarded) return true;
+  }
+  return false;
+}
 
 export function checkV5InvariantsInSource(
   relPath: string,
@@ -122,8 +175,7 @@ export function checkV5InvariantsInSource(
         detail: `Portable package must not import Node built-ins: ${nodeMatch[0]}`,
       });
     } else if (
-      !/typeof\s+process\s*[!=]==?\s*['"]undefined['"]/.test(source) &&
-      UNGUARDED_PROCESS_RE.test(source.replace(COMMENT_OR_STRING_RE, ' '))
+      hasUnguardedProcessAccess(source)
     ) {
       violations.push({
         rule: 'l1-node-import',
