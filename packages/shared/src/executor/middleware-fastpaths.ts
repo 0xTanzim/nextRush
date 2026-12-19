@@ -348,68 +348,93 @@ export function createFourMiddlewareRunner(
   };
 }
 
+class CursorDispatch {
+  private readonly stack: readonly Middleware[];
+  private readonly warnDoubleResponse: boolean;
+  private readonly terminalLast: boolean;
+  private readonly ctx: Context;
+  private readonly outer: Next | undefined;
+  private calledMask = 0;
+  private calledCount = 0;
+  private overflowSet: Set<number> | undefined = undefined;
+
+  constructor(
+    stack: readonly Middleware[],
+    warnDoubleResponse: boolean,
+    terminalLast: boolean,
+    ctx: Context,
+    outer: Next | undefined
+  ) {
+    this.stack = stack;
+    this.warnDoubleResponse = warnDoubleResponse;
+    this.terminalLast = terminalLast;
+    this.ctx = ctx;
+    this.outer = outer;
+  }
+
+  advance(i: number): Promise<void> {
+    if ((this.calledMask & SETTLED_BIT) !== 0) {
+      return rejectMultipleNext();
+    }
+    if (i < 30) {
+      const bit = 1 << i;
+      if ((this.calledMask & bit) !== 0) {
+        return rejectMultipleNext();
+      }
+      this.calledMask |= bit;
+    } else {
+      let set = this.overflowSet;
+      if (set === undefined) {
+        set = new Set<number>();
+        this.overflowSet = set;
+      }
+      if (set.has(i)) {
+        return rejectMultipleNext();
+      }
+      set.add(i);
+    }
+    this.calledCount++;
+    checkDoubleResponse(this.warnDoubleResponse, this.ctx, i);
+    return this.step(i + 1);
+  }
+
+  step(i: number): Promise<void> {
+    const stack = this.stack;
+    const len = stack.length;
+    const outer = this.outer;
+    if (this.terminalLast && i === len - 1 && outer === undefined) {
+      return invokeTerminalStep(stack[i]!, this.ctx);
+    }
+    const fn = i < len ? stack[i] : i === len ? outer : undefined;
+    if (fn === undefined) {
+      if (outer === undefined) {
+        (this.ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+      }
+      return RESOLVED;
+    }
+    const res = invokeUnrolledStep(fn, this.ctx, () => this.advance(i), i !== 0);
+    if (i !== 0) {
+      return res;
+    }
+    if (res === RESOLVED) {
+      this.calledMask |= SETTLED_BIT;
+      return RESOLVED;
+    }
+    const expectedNexts = this.terminalLast && outer === undefined ? len - 1 : len;
+    return outer === undefined && this.calledCount === expectedNexts
+      ? res
+      : settleEntryPromise(res, () => {
+          this.calledMask |= SETTLED_BIT;
+        });
+  }
+}
+
 export function createCursorMiddlewareRunner(
   stack: readonly Middleware[],
   warnDoubleResponse: boolean,
   terminalLast = false
 ): ComposedMiddleware {
-  const len = stack.length;
   return function composedCursor(ctx: Context, outer?: Next): Promise<void> {
-    let calledMask = 0;
-    let calledCount = 0;
-    let overflowSet: Set<number> | undefined;
-    const expectedNexts = terminalLast && outer === undefined ? len - 1 : len;
-
-    const makeStepNext = (i: number): Next => {
-      return (): Promise<void> => {
-        if ((calledMask & SETTLED_BIT) !== 0) {
-          return rejectMultipleNext();
-        }
-        if (i < 30) {
-          const bit = 1 << i;
-          if ((calledMask & bit) !== 0) {
-            return rejectMultipleNext();
-          }
-          calledMask |= bit;
-        } else {
-          overflowSet ??= new Set<number>();
-          if (overflowSet.has(i)) {
-            return rejectMultipleNext();
-          }
-          overflowSet.add(i);
-        }
-        calledCount++;
-        checkDoubleResponse(warnDoubleResponse, ctx, i);
-        return runStep(i + 1);
-      };
-    };
-
-    const runStep = (i: number): Promise<void> => {
-      if (terminalLast && i === len - 1 && outer === undefined) {
-        return invokeTerminalStep(stack[i]!, ctx);
-      }
-      const fn = i < len ? stack[i] : i === len ? outer : undefined;
-      if (fn === undefined) {
-        if (outer === undefined) {
-          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        }
-        return RESOLVED;
-      }
-      const res = invokeUnrolledStep(fn, ctx, makeStepNext(i), i !== 0);
-      if (i !== 0) {
-        return res;
-      }
-      if (res === RESOLVED) {
-        calledMask |= SETTLED_BIT;
-        return RESOLVED;
-      }
-      return outer === undefined && calledCount === expectedNexts
-        ? res
-        : settleEntryPromise(res, () => {
-            calledMask |= SETTLED_BIT;
-          });
-    };
-
-    return runStep(0);
+    return new CursorDispatch(stack, warnDoubleResponse, terminalLast, ctx, outer).step(0);
   };
 }

@@ -347,7 +347,8 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       for (const mw of compiledMiddlewares) {
         stagesOut.push(mw);
       }
-      for (const g of compiledGuards) {
+      if (compiledGuards.length === 1) {
+        const g = compiledGuards[0]!;
         const guardFn = g.fn;
         const guardStage: MiddlewareFn = (ctx) => {
           const allowed = guardFn(new LazyGuardContext(ctx, routeMetadata));
@@ -361,7 +362,53 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           return;
         };
         tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
-        const guardEffects = classifyStageEffects((g.singleton ?? guardFn) as unknown as CoreMiddleware);
+        const guardEffects = classifyStageEffects(
+          (g.singleton ?? guardFn) as unknown as CoreMiddleware,
+        );
+        if (guardEffects !== 0) {
+          tagStageEffects(guardStage as unknown as CoreMiddleware, guardEffects);
+        }
+        stagesOut.push(guardStage);
+      } else if (compiledGuards.length > 1) {
+        const guardFns = compiledGuards.map((g) => g.fn);
+        const guardCount = guardFns.length;
+        const continuePreGuardsAsync = async (
+          startIdx: number,
+          pending: PromiseLike<boolean>,
+          guardCtx: LazyGuardContext,
+          ctx: RouteContext,
+        ): Promise<void> => {
+          if (((await pending) as unknown) !== true) {
+            ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+            return;
+          }
+          for (let i = startIdx + 1; i < guardCount; i++) {
+            if (((await guardFns[i]!(guardCtx)) as unknown) !== true) {
+              ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+              return;
+            }
+          }
+        };
+        const guardStage: MiddlewareFn = (ctx) => {
+          const guardCtx = new LazyGuardContext(ctx, routeMetadata);
+          for (let i = 0; i < guardCount; i++) {
+            const allowed = guardFns[i]!(guardCtx);
+            if (allowed === true) continue;
+            if (isThenable(allowed)) {
+              return continuePreGuardsAsync(i, allowed, guardCtx, ctx);
+            }
+            ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+            return;
+          }
+          return;
+        };
+        tagStage(guardStage as unknown as CoreMiddleware, StageKind.GUARD);
+        let guardEffects = 0;
+        for (const g of compiledGuards) {
+          guardEffects |= classifyStageEffects(
+            (g.singleton ?? g.fn) as unknown as CoreMiddleware,
+          );
+        }
         if (guardEffects !== 0) {
           tagStageEffects(guardStage as unknown as CoreMiddleware, guardEffects);
         }

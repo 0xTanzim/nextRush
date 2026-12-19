@@ -6,6 +6,14 @@ import {
 } from '../universal-context';
 
 describe('UniversalWebContext', () => {
+  it('creates a dense array for lazily allocated cold context slots', () => {
+    const ctx = new UniversalWebContext(new Request('http://localhost/'));
+    ctx.headers;
+    const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
+    expect(Array.isArray(cold)).toBe(true);
+    expect(cold).toBeDefined();
+    for (let i = 0; i < 18; i++) expect(i in cold!).toBe(true);
+  });
   describe('5-signature invocation normalization', () => {
     it('normalizes Shape 1: Cloudflare Workers 3-arg (req, env, ctx)', () => {
       const waitUntilFn = vi.fn();

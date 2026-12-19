@@ -185,9 +185,14 @@ function initMetaSlow(
   platform: PlatformId | undefined,
   streamRunners: WebStreamRunnersOrLoader
 ): WebContextCold {
-  const cold: WebContextCold = [];
+  const cold = createWebContextCold();
   cold[11] = [runtime, platform, streamRunners];
   return cold;
+}
+
+function createWebContextCold(): WebContextCold {
+  return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
 }
 
 type WebContextCold = [
@@ -267,7 +272,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   protected _ensureCold(): WebContextCold {
-    return (this._cold ??= []);
+    return (this._cold ??= createWebContextCold());
   }
 
   private _getMeta(): WebRuntimeMeta {

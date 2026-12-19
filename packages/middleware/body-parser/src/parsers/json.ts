@@ -175,11 +175,10 @@ function parseAndCheckJson(
   const bs = str.indexOf('\\');
   const hasEscapeOrProto =
     bs !== -1 &&
-    str.includes('\\u', bs) &&
-    (str.includes('__proto__') ||
+    (str.includes('\\u00', bs) ||
+      str.includes('__proto__') ||
       str.includes('constructor') ||
-      str.includes('prototype') ||
-      str.includes('\\u00'));
+      str.includes('prototype'));
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);

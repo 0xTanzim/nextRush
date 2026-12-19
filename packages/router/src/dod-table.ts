@@ -295,8 +295,11 @@ function pickParamValue(
   pos: readonly number[] | undefined,
   values: readonly string[] | string,
   index: number,
-  decodeValues: boolean
+  decodeValues: boolean,
+  preDecoded?: readonly (string | undefined)[]
 ): string {
+  const cached = preDecoded !== undefined ? preDecoded[index] : undefined;
+  if (cached !== undefined) return cached;
   const idx = pos !== undefined ? pos[index] : undefined;
   const raw =
     idx !== undefined
@@ -310,25 +313,26 @@ export function buildParams(
   names: readonly string[],
   pos: readonly number[] | undefined,
   values: readonly string[] | string,
-  decodeValues = false
+  decodeValues = false,
+  preDecoded?: readonly (string | undefined)[]
 ): Record<string, string> {
   const count = names.length;
   if (count === 0) return EMPTY_PARAMS;
   if (count === 1) {
-    return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues));
+    return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues, preDecoded));
   }
   if (count === 2) {
     return createParam2(
       names[0] ?? '',
-      pickParamValue(pos, values, 0, decodeValues),
+      pickParamValue(pos, values, 0, decodeValues, preDecoded),
       names[1] ?? '',
-      pickParamValue(pos, values, 1, decodeValues)
+      pickParamValue(pos, values, 1, decodeValues, preDecoded)
     );
   }
   const params = createEmptyParamRecord();
   for (let i = 0; i < count; i++) {
     const k = names[i];
-    if (k !== undefined) params[k] = pickParamValue(pos, values, i, decodeValues);
+    if (k !== undefined) params[k] = pickParamValue(pos, values, i, decodeValues, preDecoded);
   }
   return params;
 }
@@ -365,23 +369,30 @@ function matchRouteMaskSegments(
   return true;
 }
 
+const VALID_NO_CACHE: readonly (string | undefined)[] = [];
+
 function validateRouteConstraints(
   r: DodRoute,
   valuePath: string,
   decodeValues: boolean
-): boolean {
+): readonly (string | undefined)[] | undefined {
   const validators = r[5];
-  if (validators === undefined) return true;
+  if (validators === undefined) return VALID_NO_CACHE;
   const pPos = r[2];
+  let decodedCache: (string | undefined)[] | undefined;
   for (let i = 0; i < validators.length; i++) {
     const validator = validators[i];
     if (validator === undefined) continue;
     const segIdx = pPos[i]!;
     const raw = valuePath.slice(SEG_STARTS[segIdx], SEG_ENDS[segIdx]);
     const val = decodeValues ? decodeParam(raw, true) : raw;
-    if (!validator(val)) return false;
+    if (!validator(val)) return undefined;
+    if (decodeValues && val !== raw) {
+      decodedCache ??= new Array<string | undefined>(validators.length);
+      decodedCache[i] = val;
+    }
   }
-  return true;
+  return decodedCache ?? VALID_NO_CACHE;
 }
 
 export function probeDodSplit(
@@ -399,11 +410,16 @@ export function probeDodSplit(
   if (sub !== undefined) {
     if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
     for (const r of sub) {
-      if (
-        matchRouteMaskSegments(r, startIdx, lookupPath) &&
-        validateRouteConstraints(r, valuePath, decodeValues)
-      ) {
-        ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+      if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
+      const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
+      if (preDecoded !== undefined) {
+        ctx.params = buildParams(
+          r[1],
+          r[2],
+          valuePath,
+          decodeValues,
+          preDecoded === VALID_NO_CACHE ? undefined : preDecoded
+        );
         return r[3];
       }
     }
@@ -411,11 +427,16 @@ export function probeDodSplit(
   const tail = split[2];
   if (tail !== undefined) {
     for (const r of tail) {
-      if (
-        matchRouteMaskSegments(r, startIdx, lookupPath) &&
-        validateRouteConstraints(r, valuePath, decodeValues)
-      ) {
-        ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+      if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
+      const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
+      if (preDecoded !== undefined) {
+        ctx.params = buildParams(
+          r[1],
+          r[2],
+          valuePath,
+          decodeValues,
+          preDecoded === VALID_NO_CACHE ? undefined : preDecoded
+        );
         return r[3];
       }
     }
@@ -434,11 +455,16 @@ export function probeDodList(
   if (list === undefined) return undefined;
   if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
   for (const r of list) {
-    if (
-      matchRouteMaskSegments(r, startIdx, lookupPath) &&
-      validateRouteConstraints(r, valuePath, decodeValues)
-    ) {
-      ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+    if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
+    const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
+    if (preDecoded !== undefined) {
+      ctx.params = buildParams(
+        r[1],
+        r[2],
+        valuePath,
+        decodeValues,
+        preDecoded === VALID_NO_CACHE ? undefined : preDecoded
+      );
       return r[3];
     }
   }

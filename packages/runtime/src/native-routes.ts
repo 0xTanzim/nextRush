@@ -338,8 +338,11 @@ export function createNativeRouteHandler(
     const ctx = options.makeContext(req, server) as NativeContext;
     if (rawParams !== undefined) {
       const safeParams = Object.create(null) as Record<string, string>;
-      for (const key of Object.keys(rawParams)) {
-        safeParams[key] = rawParams[key]!;
+      if (paramNames !== undefined) {
+        for (const name of paramNames) {
+          const value = rawParams[name];
+          if (value !== undefined) safeParams[name] = value;
+        }
       }
       ctx.params = safeParams;
     }

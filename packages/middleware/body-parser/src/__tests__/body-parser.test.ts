@@ -1406,6 +1406,71 @@ describe('Exact error, limit, charset and prototype contracts', () => {
     expect(Object.getPrototypeOf({})).toBe(Object.prototype);
   });
 
+  it('rejects uppercase hex escapes and raw prototype keys paired with unrelated escapes while allowing harmless escapes', async () => {
+    const blockedPayloads = [
+      '{"\\u005f_proto__":{"polluted":true}}',
+      '{"\\u005F_proto__":{"polluted":true}}',
+      '{"\\u0063onstructor":{"prototype":{"polluted":true}}}',
+      '{"\\u0070rototype":{"polluted":true}}',
+      '{"__proto__":{"polluted":true},"note":"\\u4e2d"}',
+      '{"__proto__":{"polluted":true},"note":"a\\"b"}',
+    ];
+    for (const payload of blockedPayloads) {
+      const next = vi.fn().mockResolvedValue(undefined);
+      const err = await errorOf(json()(createMockContext('POST', 'application/json', payload), next));
+      expect([err.status, err.code, err.message]).toEqual([400, 'INVALID_JSON', 'Invalid JSON']);
+      expect((err as { cause?: unknown }).cause).toBe('Forbidden prototype key in escaped JSON property');
+      expect(next).not.toHaveBeenCalled();
+    }
+
+    const benignUnicode = createMockContext('POST', 'application/json', '{"note":"\\u0041","ok":true}');
+    const nextUnicode = vi.fn().mockResolvedValue(undefined);
+    await json()(benignUnicode, nextUnicode);
+    expect(benignUnicode.body).toEqual({ note: 'A', ok: true });
+    expect(nextUnicode).toHaveBeenCalledTimes(1);
+
+    const benignQuote = createMockContext('POST', 'application/json', '{"note":"a\\"b","ok":true}');
+    const nextQuote = vi.fn().mockResolvedValue(undefined);
+    await json()(benignQuote, nextQuote);
+    expect(benignQuote.body).toEqual({ note: 'a"b', ok: true });
+    expect(nextQuote).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows flat object arrays exceeding maxDepth element count while rejecting truly nested arrays', async () => {
+    const flat33 = JSON.stringify(Array.from({ length: 33 }, () => ({})));
+    const ctx33 = createMockContext('POST', 'application/json', flat33);
+    const next33 = vi.fn().mockResolvedValue(undefined);
+    await json({ maxDepth: 32 })(ctx33, next33);
+    expect(ctx33.body).toHaveLength(33);
+    expect(next33).toHaveBeenCalledTimes(1);
+
+    const flat65 = JSON.stringify(Array.from({ length: 65 }, () => ({})));
+    const ctx65 = createMockContext('POST', 'application/json', flat65);
+    const next65 = vi.fn().mockResolvedValue(undefined);
+    await json()(ctx65, next65);
+    expect(ctx65.body).toHaveLength(65);
+    expect(next65).toHaveBeenCalledTimes(1);
+
+    const flat100 = JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ id: i })));
+    const ctx100 = createMockContext('POST', 'application/json', flat100);
+    const next100 = vi.fn().mockResolvedValue(undefined);
+    await json({ maxDepth: 32 })(ctx100, next100);
+    expect(ctx100.body).toHaveLength(100);
+    expect(next100).toHaveBeenCalledTimes(1);
+
+    const nested33 = '['.repeat(33) + ']'.repeat(33);
+    const nextNested = vi.fn().mockResolvedValue(undefined);
+    const nestedErr = await errorOf(json({ maxDepth: 32 })(createMockContext('POST', 'application/json', nested33), nextNested));
+    expect([nestedErr.status, nestedErr.code]).toEqual([400, 'JSON_DEPTH_EXCEEDED']);
+    expect(nextNested).not.toHaveBeenCalled();
+
+    const quoteMasked = '{"a":"' + '}'.repeat(80) + '","b":' + '['.repeat(33) + '1' + ']'.repeat(33) + '}';
+    const nextMasked = vi.fn().mockResolvedValue(undefined);
+    const maskedErr = await errorOf(json({ maxDepth: 32 })(createMockContext('POST', 'application/json', quoteMasked), nextMasked));
+    expect([maskedErr.status, maskedErr.code]).toEqual([400, 'JSON_DEPTH_EXCEEDED']);
+    expect(nextMasked).not.toHaveBeenCalled();
+  });
+
   it('parses 50k-char hostile bodies within 25ms (ReDoS/DoS bound)', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
     const bigString = `{"v":"${'a'.repeat(50_000)}"}`;

@@ -16,6 +16,47 @@ const EMPTY_PARAMS: Record<string, string> = Object.freeze(
   Object.create(null) as Record<string, string>
 );
 const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
+const GUARD_MATCH_CACHE = new WeakMap<Context, GuardMatchCache>();
+const FOLDED_PREFIXES_CACHE = new WeakMap<MountOwnershipAssignment, readonly string[]>();
+
+interface CanonicalCarrier extends Context {
+  _canonicalValuePath?: string;
+  _canonicalForPath?: string;
+}
+
+interface GuardMatchCache {
+  readonly inputMethod: HttpMethod;
+  readonly inputPath: string;
+  readonly slot: CompiledSlot | undefined;
+  readonly canonicalPath: string;
+  readonly originalPath: string | undefined;
+  readonly params: Record<string, string>;
+  readonly canonicalValuePath: string | undefined;
+  readonly canonicalForPath: string | undefined;
+}
+
+function getFoldedPrefixes(assignment: MountOwnershipAssignment): readonly string[] {
+  let folded = FOLDED_PREFIXES_CACHE.get(assignment);
+  if (folded === undefined) {
+    folded = assignment.spec.prefixes.map((p) => p.toLowerCase());
+    FOLDED_PREFIXES_CACHE.set(assignment, folded);
+  }
+  return folded;
+}
+
+function guardOwnsRouteWithPrefixes(
+  assignment: MountOwnershipAssignment,
+  route: CompiledRouteIR,
+  foldedPrefixes: readonly string[]
+): boolean {
+  if (assignment.patterns !== undefined) {
+    return assignment.patterns.has(`${route.method} ${route.pattern}`);
+  }
+  if (assignment.routeIds.size > 0 && assignment.routeIds.has(route.id)) {
+    return true;
+  }
+  return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
+}
 
 function resolveMatchOnly(
   method: HttpMethod,
@@ -89,14 +130,7 @@ export function guardOwnsRoute(
   assignment: MountOwnershipAssignment,
   route: CompiledRouteIR
 ): boolean {
-  if (assignment.patterns !== undefined) {
-    return assignment.patterns.has(`${route.method} ${route.pattern}`);
-  }
-  if (assignment.routeIds.size > 0 && assignment.routeIds.has(route.id)) {
-    return true;
-  }
-  const foldedPrefixes = assignment.spec.prefixes.map((p) => p.toLowerCase());
-  return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
+  return guardOwnsRouteWithPrefixes(assignment, route, getFoldedPrefixes(assignment));
 }
 
 export { isBodylessMethod };
@@ -412,77 +446,164 @@ export function buildCompiledDispatchPlan(
       }
     }
 
+    const applyCachedMatch = (carrier: CanonicalCarrier, cached: GuardMatchCache): void => {
+      if (carrier.path !== cached.canonicalPath) {
+        (carrier as { path: string }).path = cached.canonicalPath;
+      }
+      if (carrier.originalPath !== cached.originalPath) {
+        (carrier as { originalPath?: string }).originalPath = cached.originalPath;
+      }
+      if (carrier.params !== cached.params) {
+        (carrier as { params: Record<string, string> }).params = cached.params;
+      }
+      carrier._canonicalValuePath = cached.canonicalValuePath;
+      carrier._canonicalForPath = cached.canonicalForPath;
+    };
+
+    const storeMatchCache = (
+      carrier: CanonicalCarrier,
+      inputMethod: HttpMethod,
+      inputPath: string,
+      slot: CompiledSlot | undefined,
+      canonicalPath: string,
+      originalPath: string | undefined,
+      params: Record<string, string>
+    ): void => {
+      GUARD_MATCH_CACHE.set(carrier, {
+        inputMethod,
+        inputPath,
+        slot,
+        canonicalPath,
+        originalPath,
+        params,
+        canonicalValuePath: carrier._canonicalValuePath,
+        canonicalForPath: carrier._canonicalForPath,
+      });
+    };
+
     const fns: Middleware[] = [];
     for (let si = 0; si < guardSegments.length; si++) {
       const seg = guardSegments[si]!;
       const downstreamAfter = tailHasAfter[si] ?? false;
       appendStagesWithAfter(fns, seg.preStages, downstreamAfter);
       const assignment = seg.assignment;
+      const foldedPrefixes = getFoldedPrefixes(assignment);
       fns.push((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         if (ctx.responded) {
           return downstreamAfter && next !== undefined ? next() : RESOLVED_PROMISE;
         }
+        const carrier = ctx as CanonicalCarrier;
         const method = ctx.method;
         const path = ctx.path;
+        const cached = GUARD_MATCH_CACHE.get(ctx);
+        if (cached?.inputMethod === method && cached.inputPath === path) {
+          if (
+            cached.slot !== undefined &&
+            guardOwnsRouteWithPrefixes(assignment, cached.slot.route, foldedPrefixes)
+          ) {
+            GUARD_MATCH_CACHE.delete(ctx);
+            applyCachedMatch(carrier, cached);
+            return execMatchedSlot(ctx, cached.slot);
+          }
+          return next !== undefined ? next() : RESOLVED_PROMISE;
+        }
         if (!hasUnsafeStatic) {
           const staticSlot = resolveStaticSlot(method, path);
           if (staticSlot !== undefined) {
-            if (guardOwnsRoute(assignment, staticSlot.route)) {
+            if (guardOwnsRouteWithPrefixes(assignment, staticSlot.route, foldedPrefixes)) {
+              GUARD_MATCH_CACHE.delete(ctx);
               if (ctx.originalPath === ctx.path) {
                 (ctx as { originalPath: string }).originalPath = path;
               }
               ctx.params = EMPTY_PARAMS;
               return execMatchedSlot(ctx, staticSlot);
             }
+            storeMatchCache(
+              carrier,
+              method,
+              path,
+              staticSlot,
+              path,
+              ctx.originalPath === ctx.path ? path : ctx.originalPath,
+              EMPTY_PARAMS
+            );
             return next !== undefined ? next() : RESOLVED_PROMISE;
           }
         }
         if (matcher.matchRouteId === undefined) {
           const res = resolveMatchOnly(method, path, matcher, caseSensitive);
           if (res.rejected) {
+            GUARD_MATCH_CACHE.delete(ctx);
             return markDotSegmentReject(ctx);
           }
-          if (res.hit !== null && guardOwnsRoute(assignment, res.hit.route)) {
+          const resolved =
+            res.hit !== null ? resolveOverflowOrDenseSlot(res.hit.route) : undefined;
+          if (
+            resolved !== undefined &&
+            guardOwnsRouteWithPrefixes(assignment, resolved.route, foldedPrefixes)
+          ) {
+            GUARD_MATCH_CACHE.delete(ctx);
             if (ctx.originalPath === ctx.path) {
               (ctx as { originalPath: string }).originalPath = path;
             }
             if (ctx.path !== res.canonicalPath) {
               (ctx as { path: string }).path = res.canonicalPath;
             }
-            (ctx as { params: Record<string, string> }).params = res.hit.params;
-            const resolved = resolveOverflowOrDenseSlot(res.hit.route);
-            if (resolved !== undefined) {
-              return execMatchedSlot(ctx, resolved);
-            }
+            (ctx as { params: Record<string, string> }).params = res.hit!.params;
+            return execMatchedSlot(ctx, resolved);
           }
+          storeMatchCache(
+            carrier,
+            method,
+            path,
+            resolved,
+            res.canonicalPath,
+            ctx.originalPath === ctx.path ? path : ctx.originalPath,
+            res.hit !== null ? res.hit.params : ctx.params
+          );
         } else {
           const prevPath = ctx.path;
           const prevOrig = ctx.originalPath;
           const prevParams = ctx.params;
+          const prevCanonicalValuePath = carrier._canonicalValuePath;
+          const prevCanonicalForPath = carrier._canonicalForPath;
           const id = matcher.matchRouteId(method, path, ctx, skipCleanStatic);
           if (id === -2) {
+            GUARD_MATCH_CACHE.delete(ctx);
             return markDotSegmentReject(ctx);
           }
+          let resolved: CompiledSlot | undefined;
           if (id >= 2) {
-            const resolved = baseSlotsById[id];
-            if (resolved !== undefined && guardOwnsRoute(assignment, resolved.route)) {
-              return execMatchedSlot(ctx, resolved);
-            }
+            resolved = baseSlotsById[id];
           } else if (id === -3) {
-            const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
             const matchPath =
               carrier._canonicalForPath === path && carrier._canonicalValuePath !== undefined
                 ? carrier._canonicalValuePath
                 : path;
             const hit = matcher.match(method, matchPath);
-            if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
-              const resolved = resolveOverflowOrDenseSlot(hit.route);
+            if (hit !== null) {
+              resolved = resolveOverflowOrDenseSlot(hit.route);
               if (resolved !== undefined) {
                 (ctx as { params: Record<string, string> }).params = hit.params;
-                return execMatchedSlot(ctx, resolved);
               }
             }
           }
+          if (
+            resolved !== undefined &&
+            guardOwnsRouteWithPrefixes(assignment, resolved.route, foldedPrefixes)
+          ) {
+            GUARD_MATCH_CACHE.delete(ctx);
+            return execMatchedSlot(ctx, resolved);
+          }
+          storeMatchCache(
+            carrier,
+            method,
+            path,
+            resolved,
+            ctx.path,
+            ctx.originalPath,
+            ctx.params
+          );
           if (ctx.path !== prevPath) {
             (ctx as { path: string }).path = prevPath;
           }
@@ -492,16 +613,38 @@ export function buildCompiledDispatchPlan(
           if (ctx.params !== prevParams) {
             (ctx as { params: Record<string, string> }).params = prevParams;
           }
+          if (carrier._canonicalValuePath !== prevCanonicalValuePath) {
+            carrier._canonicalValuePath = prevCanonicalValuePath;
+          }
+          if (carrier._canonicalForPath !== prevCanonicalForPath) {
+            carrier._canonicalForPath = prevCanonicalForPath;
+          }
         }
         return next !== undefined ? next() : RESOLVED_PROMISE;
       });
     }
 
+    const dispatchTerminalGuarded = (ctx: Context): Promise<void> => {
+      const cached = GUARD_MATCH_CACHE.get(ctx);
+      if (cached !== undefined) {
+        GUARD_MATCH_CACHE.delete(ctx);
+        if (cached.inputMethod === ctx.method && cached.inputPath === ctx.path) {
+          if (cached.slot !== undefined) {
+            applyCachedMatch(ctx, cached);
+            return execMatchedSlot(ctx, cached.slot);
+          }
+          return dispatchMiss(ctx);
+        }
+      }
+      return dispatchTerminal(ctx);
+    };
+
     appendStagesWithAfter(fns, rootPreStages, false);
     fns.push(
       rootHasAfter || runningAfter
-        ? (ctx: Context): Promise<void> => (ctx.responded ? RESOLVED_PROMISE : dispatchTerminal(ctx))
-        : dispatchTerminal
+        ? (ctx: Context): Promise<void> =>
+            ctx.responded ? RESOLVED_PROMISE : dispatchTerminalGuarded(ctx)
+        : dispatchTerminalGuarded
     );
     return composePipeline(fns, warnDoubleResponse, true);
   };

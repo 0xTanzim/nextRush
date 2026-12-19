@@ -231,6 +231,39 @@ describe('Content Negotiation', () => {
       expect(parseAcceptEncoding('gzip;q=0.001')[0]!.quality).toBe(0.001);
       expect(parseAcceptEncoding('gzip, gzip').filter((e) => e.encoding === 'gzip')).toHaveLength(2);
     });
+
+    it('breaks equal-quality ties by priority, stays prototype-safe, and preserves wildcard exclusions', () => {
+      expect(parseAcceptEncoding('deflate, gzip, br').map((e) => e.encoding)).toEqual(['br', 'gzip', 'deflate']);
+      expect(parseAcceptEncoding('GZIP;q=0.8, BR;q=0.8, DEFLATE;q=0.8').map((e) => e.encoding)).toEqual([
+        'br',
+        'gzip',
+        'deflate',
+      ]);
+      expect(parseAcceptEncoding('zstd, lz4, gzip').map((e) => e.encoding)).toEqual(['gzip', 'zstd', 'lz4']);
+      expect(parseAcceptEncoding('constructor, __proto__, toString, valueOf, br').map((e) => e.encoding)).toEqual([
+        'br',
+        'constructor',
+        '__proto__',
+        'tostring',
+        'valueof',
+      ]);
+      expect(parseAcceptEncoding('constructor, toString, zstd').map((e) => e.encoding)).toEqual([
+        'constructor',
+        'tostring',
+        'zstd',
+      ]);
+      expect(parseAcceptEncoding('br;q=0, gzip;q=0.0, deflate;q=0.5, *;q=0.1')).toEqual([
+        { encoding: 'deflate', quality: 0.5 },
+        { encoding: '*', quality: 0.1 },
+      ]);
+      expect(negotiateEncoding('gzip;q=0, br;q=0, *;q=0.5', { brotli: true, gzip: true, deflate: true }).encoding).toBe(
+        'deflate',
+      );
+      expect(negotiateEncoding('br;q=0.5, gzip;q=0.5, deflate;q=0.5', { brotli: false, gzip: true, deflate: true }).encoding).toBe(
+        'gzip',
+      );
+      expect(negotiateEncoding('zstd, constructor, *', { brotli: true, gzip: true, deflate: true }).encoding).toBe('br');
+    });
   });
 
   describe('negotiateEncoding', () => {

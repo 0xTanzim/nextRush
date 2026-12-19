@@ -21,8 +21,15 @@ import {
   splitCanonicalSegments,
 } from './canonicalize';
 import { findAllowedRouteInfo } from './find-node';
+import { collapseAndStrip } from './matching';
 import { lookupStaticEntry, matchDynamicEntry, type MatchState } from './match-route';
 import type { HandlerEntry, TrieNode } from './segment-trie';
+
+type CanonicalPathCarrier = Context & {
+  _canonicalValuePath?: string;
+  _canonicalForPath?: string;
+  _publishedCanonicalPath?: string;
+};
 
 const EMPTY_ALLOWED: AllowedMethodsResult = {
   allowed: [],
@@ -247,16 +254,27 @@ export function createCompiledMatcher(
     const packed = classifyAndSplit(cleanPath, caseSensitive);
     const cls = packed & 3;
     if (cls === 0) {
-      const canonical = canonicalizePath(cleanPath, caseSensitive, strict);
-      syncOrig(ctx, cleanPath);
-      if (canonical.rejected) return null;
-      const cPath = canonical.path;
-      const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
-      const valuePath =
-        carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
-          ? carrier._canonicalValuePath
-          : canonical.valuePath;
-      if (ctx.path !== cPath) (ctx as { path: string }).path = cPath;
+      const carrier = ctx as CanonicalPathCarrier;
+      let cPath: string;
+      let valuePath: string;
+      if (carrier._publishedCanonicalPath === cleanPath) {
+        syncOrig(ctx, cleanPath);
+        cPath = cleanPath;
+        valuePath =
+          carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
+            ? carrier._canonicalValuePath
+            : cleanPath;
+      } else {
+        const canonical = canonicalizePath(cleanPath, caseSensitive, strict);
+        syncOrig(ctx, cleanPath);
+        if (canonical.rejected) return null;
+        cPath = canonical.path;
+        valuePath =
+          carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
+            ? carrier._canonicalValuePath
+            : canonical.valuePath;
+        if (ctx.path !== cPath) (ctx as { path: string }).path = cPath;
+      }
       const staticKey =
         !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
           ? cPath.slice(0, -1)
@@ -269,7 +287,7 @@ export function createCompiledMatcher(
     const canonicalPath = cls === 2 ? cleanPath.toLowerCase() : cleanPath;
     if (cls === 2) (ctx as { path: string }).path = canonicalPath;
     syncOrig(ctx, cleanPath);
-    const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
+    const carrier = ctx as CanonicalPathCarrier;
     const valuePath =
       carrier._canonicalForPath === cleanPath && carrier._canonicalValuePath !== undefined
         ? carrier._canonicalValuePath
@@ -295,24 +313,32 @@ export function createCompiledMatcher(
       if (ctx.originalPath === undefined || ctx.originalPath === ctx.path) {
         (ctx as { originalPath: string }).originalPath = raw;
       }
+      const carrier = ctx as CanonicalPathCarrier;
+      if ((classifyAndSplit(cleanPath, caseSensitive) & 3) === 1) {
+        if (carrier._canonicalForPath !== undefined) {
+          carrier._canonicalValuePath = undefined;
+          carrier._canonicalForPath = undefined;
+        }
+        carrier._publishedCanonicalPath = cleanPath;
+        if (ctx.path !== cleanPath) {
+          (ctx as { path: string }).path = cleanPath;
+        }
+        return true;
+      }
       const canonical = canonicalizePath(cleanPath, caseSensitive, strict);
       if (canonical.rejected) return false;
       const rawValuePath =
         !strict && cleanPath.length > 1 && cleanPath.charCodeAt(cleanPath.length - 1) === 0x2f
-          ? cleanPath.includes('//')
-            ? cleanPath.replace(/\/{2,}/g, '/') || '/'
-            : cleanPath
+          ? collapseAndStrip(cleanPath, true)
           : canonical.valuePath;
-      {
-        const carrier = ctx as Context & { _canonicalValuePath?: string; _canonicalForPath?: string };
-        if (rawValuePath !== canonical.path) {
-          carrier._canonicalValuePath = rawValuePath;
-          carrier._canonicalForPath = canonical.path;
-        } else if (carrier._canonicalForPath !== undefined) {
-          carrier._canonicalValuePath = undefined;
-          carrier._canonicalForPath = undefined;
-        }
+      if (rawValuePath !== canonical.path) {
+        carrier._canonicalValuePath = rawValuePath;
+        carrier._canonicalForPath = canonical.path;
+      } else if (carrier._canonicalForPath !== undefined) {
+        carrier._canonicalValuePath = undefined;
+        carrier._canonicalForPath = undefined;
       }
+      carrier._publishedCanonicalPath = canonical.path;
       if (ctx.path !== canonical.path) {
         (ctx as { path: string }).path = canonical.path;
       }

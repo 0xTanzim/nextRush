@@ -16,6 +16,7 @@ export interface WalkFrame {
   stage: 0 | 1 | 2 | 3;
   constrainedIdx: number;
   seg: string;
+  decodedSeg: string | undefined;
   next: number;
   bound: boolean;
 }
@@ -27,7 +28,16 @@ export interface WalkPool {
 }
 
 function makeFrame(node: TrieNode, pos: number): WalkFrame {
-  return { node, pos, stage: 0, constrainedIdx: 0, seg: '', next: 0, bound: false };
+  return {
+    node,
+    pos,
+    stage: 0,
+    constrainedIdx: 0,
+    seg: '',
+    decodedSeg: undefined,
+    next: 0,
+    bound: false,
+  };
 }
 
 function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
@@ -36,6 +46,7 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.stage = 0;
   f.constrainedIdx = 0;
   f.seg = '';
+  f.decodedSeg = undefined;
   f.next = 0;
   f.bound = false;
 }
@@ -193,7 +204,7 @@ export function matchNodeIndexedPooled(
         }
         const constrained = node.constrainedParamChildren;
         if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
-          const decoded = decodeParam(frame.seg, decode);
+          const decoded = frame.decodedSeg ?? (frame.decodedSeg = decodeParam(frame.seg, decode));
           if (frame.constrainedIdx === 0 && constrained.length > 1 && !collectBest) {
             let firstValidIdx = -1;
             for (let i = 0; i < constrained.length; i++) {
@@ -266,7 +277,7 @@ export function matchNodeIndexedPooled(
             if (!collectBest) return null;
           } else {
             bindNames.push(paramName);
-            bindValues.push(decodeParam(frame.seg, decode));
+            bindValues.push(frame.decodedSeg ?? (frame.decodedSeg = decodeParam(frame.seg, decode)));
             if (stepFrame(frames, depth + 1, paramChild, frame.next, allowGrow)) {
               frame.bound = true;
               depth++;

@@ -6,6 +6,11 @@ import type {
   NegotiationResult,
 } from './types.js';
 
+const ENCODING_RANK: Record<string, number> = Object.create(null) as Record<string, number>;
+for (const [index, encoding] of ENCODING_PRIORITY.entries()) {
+  ENCODING_RANK[encoding] = index;
+}
+
 export function parseAcceptEncoding(header: string | null | undefined): AcceptEncodingEntry[] {
   if (!header) {
     return [];
@@ -41,9 +46,9 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
     if (b.quality !== a.quality) {
       return b.quality - a.quality;
     }
-    const aPriority = ENCODING_PRIORITY.indexOf(a.encoding);
-    const bPriority = ENCODING_PRIORITY.indexOf(b.encoding);
-    return (bPriority === -1 ? -Infinity : bPriority) - (aPriority === -1 ? -Infinity : aPriority);
+    const aPriority = ENCODING_RANK[a.encoding] ?? -1;
+    const bPriority = ENCODING_RANK[b.encoding] ?? -1;
+    return bPriority - aPriority;
   });
 }
 

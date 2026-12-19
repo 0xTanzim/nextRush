@@ -11,7 +11,6 @@ import {
   DEFAULT_MESSAGE,
   DEFAULT_STATUS_CODE,
   DEFAULT_WINDOW,
-  INFO_CACHE_MAX,
 } from './constants';
 import { createMemoryStore, MemoryStore } from './stores';
 import type {
@@ -253,10 +252,6 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     defaultLimit: config.max,
   });
 
-  const INFO_GEN_MAX = Math.max(1, INFO_CACHE_MAX >> 1);
-  let currInfoCache = new Map<string, RateLimitInfo>();
-  let prevInfoCache = new Map<string, RateLimitInfo>();
-
   const IP_CACHE_MAX = 1024;
   interface CachedIpMeta {
     key: string;
@@ -265,6 +260,18 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
   }
   let currIpCache = new Map<string, CachedIpMeta>();
   let prevIpCache = new Map<string, CachedIpMeta>();
+  let reducedLimits: Map<string, number> | undefined;
+
+  function recordReducedLimit(key: string, limit: number): void {
+    if (limit === config.max) return;
+    if (reducedLimits === undefined) {
+      reducedLimits = new Map<string, number>();
+    } else if (reducedLimits.size >= IP_CACHE_MAX && !reducedLimits.has(key)) {
+      const oldest = reducedLimits.keys().next().value;
+      if (oldest !== undefined) reducedLimits.delete(oldest);
+    }
+    reducedLimits.set(key, limit);
+  }
 
   function resolveIpMeta(rawIp: string): CachedIpMeta {
     let hit = currIpCache.get(rawIp) ?? prevIpCache.get(rawIp);
@@ -308,16 +315,9 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
   function finishRateLimit(
     ctx: Context,
-    key: string,
     info: RateLimitInfo,
     next?: Next
   ): Promise<void> {
-    if (currInfoCache.size >= INFO_GEN_MAX) {
-      prevInfoCache = currInfoCache;
-      currInfoCache = new Map<string, RateLimitInfo>();
-    }
-    currInfoCache.set(key, info);
-
     writeHeaders(ctx, info.limit, info.remaining, info.resetTime, info.resetIn, info.allowed);
 
     if (!info.allowed) {
@@ -344,12 +344,13 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
     const key = hasCustomKeyGen ? await keyGenerator(ctx) : meta!.key;
     const effectiveLimit = meta !== undefined ? meta.effectiveLimit : config.max;
+    if (effectiveLimit !== config.max) recordReducedLimit(key, effectiveLimit);
 
     const info = syncConsume
       ? syncConsume(key, effectiveLimit, windowMs, store as MemoryStore, config.burstLimit)
       : await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
 
-    return finishRateLimit(ctx, key, info, next);
+    return finishRateLimit(ctx, info, next);
   }
 
   const middleware: Middleware = (ctx: Context, next?: Next): Promise<void> => {
@@ -362,6 +363,8 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       return next ? next() : ctx.next();
     }
 
+    if (meta.effectiveLimit !== config.max) recordReducedLimit(meta.key, meta.effectiveLimit);
+
     const info = syncConsume(
       meta.key,
       meta.effectiveLimit,
@@ -369,12 +372,13 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       store as MemoryStore,
       config.burstLimit
     );
-    return finishRateLimit(ctx, meta.key, info, next);
+    return finishRateLimit(ctx, info, next);
   };
 
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (targetKey: string): Promise<void> => {
+    reducedLimits?.delete(targetKey);
     // Fixed-window stores entries under `${key}:${windowStart}`, not just `key`.
     if (algorithm.name === 'fixed-window') {
       const now = Date.now();
@@ -382,16 +386,11 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       await store.reset(`${targetKey}:${String(windowStart)}`);
     }
     await store.reset(targetKey);
-    currInfoCache.delete(targetKey);
-    prevInfoCache.delete(targetKey);
   };
 
   rateLimitMiddleware.getInfo = async (key: string): Promise<RateLimitInfo | null> => {
-    const cached = currInfoCache.get(key) ?? prevInfoCache.get(key);
-    if (cached) return cached;
-
     if (algorithm.peek) {
-      return algorithm.peek(key, config.max, windowMs, store);
+      return algorithm.peek(key, reducedLimits?.get(key) ?? config.max, windowMs, store);
     }
     return null;
   };
@@ -400,8 +399,6 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     if (store.shutdown) {
       await store.shutdown();
     }
-    currInfoCache.clear();
-    prevInfoCache.clear();
     currIpCache.clear();
     prevIpCache.clear();
   };
@@ -439,6 +436,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const { tiers, tierResolver, defaultTier, ...baseOptions } = options;
 
   const tierNames = Object.keys(tiers);
+  const tierNamesByLength = [...tierNames].sort((a, b) => b.length - a.length);
   const firstTier = tierNames[0]!;
   const fallbackTier: string = defaultTier ?? firstTier;
 
@@ -470,6 +468,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   };
 
   const handler = baseOptions.handler ?? defaultHandler;
+  let reducedTierLimits: Map<string, number> | undefined;
 
   const middleware: Middleware = async (ctx: Context) => {
     if (baseOptions.skip && (await baseOptions.skip(ctx))) {
@@ -505,6 +504,15 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
     let effectiveLimit = tierConfig.max;
     if (baseOptions.blacklist && isIpInList(clientIp, baseOptions.blacklist)) {
       effectiveLimit = Math.floor(tierConfig.max * (baseOptions.blacklistMultiplier ?? 0.5));
+      if (effectiveLimit !== tierConfig.max) {
+        if (reducedTierLimits === undefined) {
+          reducedTierLimits = new Map<string, number>();
+        } else if (reducedTierLimits.size >= 1024 && !reducedTierLimits.has(key)) {
+          const oldest = reducedTierLimits.keys().next().value;
+          if (oldest !== undefined) reducedTierLimits.delete(oldest);
+        }
+        reducedTierLimits.set(key, effectiveLimit);
+      }
     }
 
     const info = await algorithm.consume(
@@ -537,14 +545,39 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (key: string): Promise<void> => {
+    reducedTierLimits?.delete(key);
     const uniqueStores = new Set(tierStores.values());
     for (const store of uniqueStores) {
       await store.reset(key);
     }
   };
 
-  rateLimitMiddleware.getInfo = async (): Promise<RateLimitInfo | null> => {
-    return null;
+  rateLimitMiddleware.getInfo = async (key: string): Promise<RateLimitInfo | null> => {
+    let matchedTier: string | undefined;
+    for (const name of tierNamesByLength) {
+      if (key.endsWith(`:${name}`)) {
+        matchedTier = name;
+        break;
+      }
+    }
+
+    const tierName = matchedTier ?? fallbackTier;
+    const lookupKey = matchedTier !== undefined ? key : `${key}:${fallbackTier}`;
+    const tierConfig = tiers[tierName];
+    const store = tierStores.get(tierName);
+    const algorithm = tierAlgorithms.get(tierName);
+    const windowMs = tierWindowMs.get(tierName);
+
+    if (!tierConfig || !store || !algorithm || !windowMs || !algorithm.peek) {
+      return null;
+    }
+
+    return algorithm.peek(
+      lookupKey,
+      reducedTierLimits?.get(lookupKey) ?? tierConfig.max,
+      windowMs,
+      store
+    );
   };
 
   rateLimitMiddleware.shutdown = async (): Promise<void> => {
