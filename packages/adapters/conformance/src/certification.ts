@@ -1,23 +1,7 @@
-/**
- * Runtime certification matrix (task group 9).
- *
- * A feature × runtime coverage matrix **derived** from the same capability data
- * the conformance suite validates — never hand-maintained:
- *   - per-runtime {@link RuntimeCapabilities} from `capabilitiesFor()` (group 2),
- *   - the conformance driver capability flags (`handlerTimeout504`,
- *     `teardownOnShutdown`, `transportAbortFiresSignal`) that the suite asserts.
- *
- * Flip any of those inputs and both a conformance test AND this matrix change —
- * that coupling is what makes the matrix a real certification, not a claim.
- *
- * @packageDocumentation
- */
-
 import { capabilitiesFor } from '@nextrush/runtime';
 import type { Runtime } from '@nextrush/types';
 import { drivers } from './drivers';
 
-/** The features the matrix certifies (task 9.1). */
 export const FEATURES = [
   'Request',
   'Streaming',
@@ -32,37 +16,9 @@ export const FEATURES = [
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
-/**
- * Support level for a feature on a runtime.
- *
- * @remarks
- * `full` and `partial` require at least one EXECUTED cross-adapter conformance
- * assertion for that feature on that runtime (F-02) — see {@link TESTED_FEATURES}.
- * `capability-only` is a feature whose support is inferred solely from a
- * `capabilitiesFor()` bit with no executed behavioral assertion backing it; it
- * is excluded from the `full`/`proven` count and MUST NOT display the green
- * "proven" marker (a capability claim is not a conformance proof).
- */
 export type Support = 'full' | 'partial' | 'capability-only' | 'na' | 'none';
 
-/**
- * Features with at least one executed cross-adapter conformance assertion
- * (F-02). A feature NOT in this set is answered by capability data alone and
- * is capped at `capability-only`, never `full`/`partial`, regardless of what
- * the capability bits say — closing the "claim outruns proof" gap the runtime
- * platform review (F-02) identified for Streaming/SSE/Multipart/Compression/
- * WebSockets.
- *
- * Streaming and SSE graduated to executed assertions (`#20` in
- * `packages/adapters/conformance/src/suite.ts`, exercising `ctx.stream()` /
- * `ctx.sse()` across every driver). `Timeouts`/`AbortSignal`/`Shutdown` are
- * driven by driver-declared flags (`handlerTimeout504`, `transportAbortFires
- * Signal`, `teardownOnShutdown`) that are themselves asserted against real
- * behavior in `#13`/`#15`/`#18` — a flag-driven feature counts as tested
- * because the flag's truth is verified, not merely declared. Multipart and
- * Compression scenarios currently verify pass-through only; they do not prove
- * parser or compressor implementations. WebSockets has no adapter implementation yet.
- */
+// Only features backed by executed assertions; Multipart/Compression are pass-through only and WebSockets has no adapter.
 const TESTED_FEATURES: ReadonlySet<Feature> = new Set([
   'Request',
   'Cookies',
@@ -73,74 +29,28 @@ const TESTED_FEATURES: ReadonlySet<Feature> = new Set([
   'Timeouts',
 ]);
 
-/**
- * Whether a target's certification result comes from execution on the real
- * runtime, or from the in-process driver simulation (task group 6, R5).
- *
- * The in-process conformance suite (`drivers/`) is ALWAYS a simulation — it
- * runs entirely under Node/vitest, by construction, regardless of which
- * driver is selected (`web-driver.ts` backs `bun`/`deno`/`edge` identically).
- * `real-runtime` is asserted here only when a SEPARATE real-runtime runner
- * exists and actually executes that target's adapter on-platform:
- * `bun-runner/` (real Bun, task group 3), `deno-runner/` (real Deno),
- * `workerd-runner/` (real Cloudflare/workerd). `serverless`'s real
- * deployment runtime IS Node (Lambda/GCF/Azure), which `node`'s own
- * real-runtime coverage already backs — see the package README's
- * "Real-runtime note" — so it is intentionally NOT double-counted as a
- * second `real-runtime` row.
- *
- * `nextjs` stays `simulated` for THIS matrix even though
- * `deploy-verification/nextjs-app-16` now proves the adapter over a real
- * `next build` + `next start` server. That harness asserts a curated
- * CRUD/routing/body-parser set, not the shared `defineConformanceSuite`, so
- * labelling the column `real-runtime` would claim per-feature proof (Streaming,
- * SSE, …) that was never executed on-platform. The separate real-server result
- * is reported in the matrix notes and the deploy-verification README.
- */
 export type ProofLevel = 'real-runtime' | 'simulated';
 
-/**
- * Real-runtime coverage BREADTH, distinct from the binary {@link ProofLevel}
- * (F-01, ADR-0010).
- *
- * @remarks
- * `full-suite` means the real-runtime runner executes the SAME shared
- * `defineConformanceSuite` the in-process driver runs (Bun and Deno: both run
- * their real binary IN-PROCESS with the test, so the suite's per-case
- * `configure` closures work normally — a behavior added to the suite
- * automatically runs there too). `curated-subset` means the real-runtime
- * runner can only execute a hand-picked set of assertions expressible as a
- * static, pre-bundled worker script — workerd (via miniflare) is a genuinely
- * SEPARATE isolate reached only over HTTP, so the shared suite's closures
- * (built fresh per test case in the Node test process) cannot cross that
- * isolate boundary. Widening workerd to `full-suite` would require
- * redefining `ConformanceDriver.dispatch` as data instead of a closure — a
- * breaking change to the driver contract used by every built-in and external
- * adapter, and its own RFC-gated decision, not something assumed here.
- */
 export type RealRuntimeCoverage = 'full-suite' | 'curated-subset' | 'n/a';
 
-/** Coverage breadth for each real-runtime runner (task-group 3 / F-01 follow-up). */
 const REAL_RUNTIME_COVERAGE: Record<string, RealRuntimeCoverage> = {
-  node: 'full-suite', // the native node-driver IS the real runtime, running the full suite
-  bun: 'full-suite', // bun-runner/ runs Bun in-process with the test — full defineConformanceSuite
-  deno: 'full-suite', // deno-runner/ runs Deno in-process with the test — full defineConformanceSuite
-  edge: 'curated-subset', // workerd-runner/: a genuinely separate isolate — closures can't cross the HTTP boundary
-  serverless: 'n/a', // simulated only; real target is Node, covered by node's row
-  nextjs: 'n/a', // shared suite is simulated only; deploy-verification/nextjs-app-16 proves a curated CRUD subset over a real `next start` server (reported separately in the notes)
+  node: 'full-suite',
+  bun: 'full-suite',
+  deno: 'full-suite',
+  edge: 'curated-subset', // workerd isolate cannot receive per-test closures over HTTP
+  serverless: 'n/a',
+  nextjs: 'n/a',
 };
 
-/** Static fact about the harness's structure — not derived from driver data. */
 const REAL_RUNTIME_RUNNER_EXISTS: Record<string, boolean> = {
-  node: true, // native node-driver IS the real runtime (no separate runner needed)
-  bun: true, // bun-runner/ (task group 3, R2)
-  deno: true, // deno-runner/
-  edge: true, // workerd-runner/ (real miniflare/workerd isolate)
-  serverless: false, // real target is Node, already covered by `node`'s row
-  nextjs: false, // no shared-suite runner; the real-server CRUD harness in deploy-verification/nextjs-app-16 is a curated subset, reported separately
+  node: true,
+  bun: true,
+  deno: true,
+  edge: true,
+  serverless: false,
+  nextjs: false,
 };
 
-/** The capability inputs the matrix is computed from (one per conformance target). */
 export interface CertInput {
   readonly name: string;
   readonly capabilities: ReturnType<typeof capabilitiesFor>;
@@ -151,23 +61,19 @@ export interface CertInput {
   readonly realRuntimeCoverage: RealRuntimeCoverage;
 }
 
-/** Map a conformance-driver name to the runtime whose capabilities it deploys on. */
 const RUNTIME_OF: Record<string, Runtime> = {
   node: 'node',
   bun: 'bun',
   deno: 'deno',
   edge: 'cloudflare-workers',
-  serverless: 'node', // AWS Lambda / GCF / Azure run on Node
-  nextjs: 'node', // the App Router entry itself deploys on Node (or workerd via OpenNext)
+  serverless: 'node',
+  nextjs: 'node',
 };
 
-/** Derive a single feature's support level from the capability inputs. */
 export function featureSupport(feature: Feature, input: CertInput): Support {
   const c = input.capabilities;
   const raw = rawFeatureSupport(feature, input, c);
-  // F-02: a feature with no executed conformance assertion behind it is capped
-  // at `capability-only` — a capability bit is not a conformance proof. `na`
-  // passes through unchanged (it is a scope decision, not a support claim).
+  // Cap unexecuted features at capability-only; preserve na because it marks scope, not support.
   if (raw === 'na') return 'na';
   if (!TESTED_FEATURES.has(feature) && (raw === 'full' || raw === 'partial')) {
     return 'capability-only';
@@ -175,7 +81,6 @@ export function featureSupport(feature: Feature, input: CertInput): Support {
   return raw;
 }
 
-/** The capability-derived support level, before the F-02 tested-feature cap is applied. */
 function rawFeatureSupport(
   feature: Feature,
   input: CertInput,
@@ -184,7 +89,7 @@ function rawFeatureSupport(
   switch (feature) {
     case 'Request':
     case 'Cookies':
-      return 'full'; // Web-standard baseline, uniform across runtimes
+      return 'full';
     case 'Streaming':
     case 'SSE':
     case 'Multipart':
@@ -194,22 +99,18 @@ function rawFeatureSupport(
     case 'WebSockets':
       return c.webSocket ? 'full' : 'none';
     case 'AbortSignal':
-      // ctx.signal always fires on timeout; a mid-request TRANSPORT abort is the
-      // discriminator (serverless is buffered → timeout-only = partial).
+      // Buffered serverless events cannot abort mid-request; timeout-only signal counts as partial.
       return input.transportAbortFiresSignal ? 'full' : 'partial';
     case 'Shutdown':
-      // Server-lifetime adapters tear down; edge/serverless have no lifetime →
-      // not-applicable by design (excluded from coverage, not a failure).
+      // Edge/serverless have no server lifetime, so shutdown is n/a rather than a failure.
       return input.teardownOnShutdown ? 'full' : 'na';
     case 'Timeouts':
-      // 504 handler-timeout vs Node's socket-level timeout (a real model diff).
       return input.handlerTimeout504 ? 'full' : 'partial';
   }
 }
 
 const WEIGHT: Record<Support, number> = { full: 1, partial: 0.5, 'capability-only': 0, none: 0, na: 0 };
 
-/** Coverage % for a runtime: weighted score over APPLICABLE (non-`na`) features. */
 export function coverageOf(input: CertInput): number {
   let score = 0;
   let applicable = 0;
@@ -219,10 +120,9 @@ export function coverageOf(input: CertInput): number {
     applicable += 1;
     score += WEIGHT[support];
   }
-  return Math.round((score / applicable) * 1000) / 10; // one decimal place
+  return Math.round((score / applicable) * 1000) / 10;
 }
 
-/** Build the certification inputs from the live conformance drivers. */
 export function certInputs(): CertInput[] {
   return drivers.map((d) => ({
     name: d.name,
@@ -247,22 +147,17 @@ const PROOF_LABEL: Record<ProofLevel, string> = {
   simulated: '🟡 simulated',
 };
 
-/** Coverage-breadth label per {@link RealRuntimeCoverage} (F-01, ADR-0010). */
 const COVERAGE_BREADTH_LABEL: Record<RealRuntimeCoverage, string> = {
   'full-suite': '🟢 full-suite',
   'curated-subset': '🟠 curated-subset',
   'n/a': '➖ n/a',
 };
 
-/** Render the certification matrix as user-facing Markdown (task 9.3; proof-level added task group 6, R5). */
 export function renderCertificationMarkdown(): string {
   const inputs = certInputs();
   const header = `| Feature | ${inputs.map((i) => i.name).join(' | ')} |`;
   const sep = `| --- | ${inputs.map(() => '---').join(' | ')} |`;
-  // Proof is the FIRST body row (after the separator). A row placed between
-  // the header and the `---` separator is invalid GFM and renders broken on
-  // GitHub/GitLab — caught by rendering the actual output and inspecting
-  // it, not assumed correct from string concatenation alone.
+  // Must follow the GFM separator row or Markdown tables render broken.
   const proofRow = `| **Proof** | ${inputs.map((i) => `**${PROOF_LABEL[i.proofLevel]}**`).join(' | ')} |`;
   const coverageBreadthRow = `| **Real-runtime breadth** | ${inputs.map((i) => `**${COVERAGE_BREADTH_LABEL[i.realRuntimeCoverage]}**`).join(' | ')} |`;
   const rows = FEATURES.map((feature) => {

@@ -15,9 +15,6 @@ import { json } from '../support';
 
 let waitUntilScenarioRegistered = false;
 
-/**
- * Observability and telemetry behaviors (RFC-055, scenarios #54-#58).
- */
 export function defineObservabilityConformance(driver: ConformanceDriver): void {
   registerScenario(
     driver,
@@ -216,8 +213,8 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     }
   );
 
-  // #58 ignores the driver (it drives the edge handler directly), so registering
-  // it per driver only repeats the identical assertion; register once per process.
+  // #58 drives the edge handler directly, so registering it per driver only
+  // repeats the identical assertion.
   if (waitUntilScenarioRegistered) return;
   waitUntilScenarioRegistered = true;
   registerScenario(

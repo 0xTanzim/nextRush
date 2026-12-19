@@ -4,10 +4,6 @@ import { expect } from '@nextrush/adapter-conformance/test-primitives';
 import type { ConformanceDriver } from '../drivers/types';
 import { json } from '../support';
 
-/**
- * Cookie capability behaviors (RFC-034): the uninitialized diagnostic and the
- * activated store must be observable-identical on every adapter.
- */
 export function defineCookieConformance(driver: ConformanceDriver): void {
   registerScenario(driver, '#20 cookies: uninitialized ctx.cookies throws the diagnostic on every adapter', {}, async () => {
     const res = await driver.dispatch((app) => {

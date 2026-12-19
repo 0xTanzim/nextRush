@@ -24,9 +24,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
   });
 
   registerScenario(driver, '#30 timeout: a response the handler already committed outlives the handler timeout', {}, async () => {
-    // The 504 is reserved for a request that produced nothing: a handler that
-    // answered and then ran past the timeout must still have its response
-    // delivered on every adapter. Restoring the Web 504 path fails this.
+    // The 504 is reserved for a request that produced nothing; a handler that
+    // answered before running past the timeout must still deliver its response.
     const result = await driver.committedResponseOutlivesTimeout();
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ ok: true });
@@ -88,9 +87,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     '#33 middleware: a body rewritten after the handler is the body the client receives',
     {},
     async () => {
-      // The counterpart to #29 for the body: a response-rewriting middleware
-      // (compression is the shipped one) must be able to replace the recorded
-      // body after the handler ran, and the flushed response must describe the
+      // A response-rewriting middleware must be able to replace the recorded body
+      // after the handler ran, and the flushed response must describe the
       // replacement — never the body it replaced.
       const original = JSON.stringify({ original: 'this body must not reach the client' });
       const replacement = JSON.stringify({ rewritten: true });
@@ -115,9 +113,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
       expect(res.header('content-type')).toContain('application/json');
       expect(res.text()).toBe(replacement);
 
-      // Frames the replacement when the adapter reports a length; a Web adapter
-      // that lets the platform frame the body omits it here. Either way it must
-      // never be the replaced body's length.
+      // The replacement must never inherit the replaced body's length, or the
+      // client would read a truncated response.
       const declared = res.header('content-length');
       if (declared !== undefined) expect(declared).toBe(String(replacementLength));
     }
@@ -127,8 +124,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     if (driver.transportAbortFiresSignal) {
       expect(await driver.abortFiresSignal()).toBe(true);
     } else {
-      // Serverless: buffered event model, no mid-request transport abort;
-      // cancellation is timeout-driven (#13). Encoded difference, not a skip.
+      // A buffered event has no mid-request transport to abort; cancellation is
+      // timeout-driven.
       expect(await driver.abortFiresSignal()).toBe(false);
     }
   });
@@ -169,10 +166,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
   });
 
   registerScenario(driver, '#19 client IP: untrusted proxy headers are ignored on every adapter (HP-1 parity)', {}, async () => {
-    // proxy: false → the proxy headers are never consulted; ctx.ip is the
-    // platform direct address (identical policy across adapters, differing only
-    // in the platform-supplied value: socket for node/deno, clientIp for bun,
-    // '' for edge). The invariant asserted here is "not the proxy value".
+    // proxy: false never consults proxy headers, so ctx.ip is the platform direct
+    // address; the invariant asserted is "not the proxy value".
     const res = await driver.dispatch((app) => {
       app.use((ctx) => { ctx.send(ctx.ip); });
     }, {
@@ -201,9 +196,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
   });
 
   registerScenario(driver, '#17 ctx.next(): tail next() is a resolved no-op (last middleware may await it, then respond)', {}, async () => {
-    // HP-7: the innermost middleware's ctx.next() forwards to the composer's
-    // terminal thunk, which resolves without throwing. Awaiting it and then
-    // responding must succeed identically on every adapter.
+    // ctx.next() at the tail resolves without throwing, so awaiting it and then
+    // responding must succeed on every adapter.
     const res = await driver.dispatch((app) => {
       app.use(async (ctx) => {
         await ctx.next();
@@ -215,9 +209,8 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
   });
 
   registerScenario(driver, '#17 ctx.next(): a downstream rejection propagates to an awaiting upstream middleware', {}, async () => {
-    // HP-7: ctx.next() returns the dispatch thunk's promise directly, so a
-    // downstream throw surfaces as a rejection the upstream `await ctx.next()`
-    // can catch — identical across adapters.
+    // ctx.next() returns the dispatch thunk's promise, so a downstream throw
+    // surfaces as a rejection the upstream `await ctx.next()` can catch.
     const res = await driver.dispatch((app) => {
       app.use(async (ctx) => {
         try {
@@ -235,11 +228,9 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     expect(json<{ caught: boolean }>(res).caught).toBe(true);
   });
 
-  // Socket-required on purpose. Response framing and connection shutdown exist
-  // only on a real connection: an in-process `Response` can be read back whole
-  // whatever length it claims, so asserting this against one proves nothing. A
-  // driver that cannot satisfy the requirement is recorded as not satisfied at
-  // real-runtime level rather than credited with a pass.
+  // Response framing and connection shutdown exist only on a real connection: an
+  // in-process `Response` reads back whole whatever length it claims, so asserting
+  // that would prove nothing.
   registerScenario(
     driver,
     '#25 real listener: a request read from a socket is answered and framed',
