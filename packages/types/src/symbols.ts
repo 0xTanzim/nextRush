@@ -1,5 +1,4 @@
 export const CLASS_REBIND_KEY: unique symbol = Symbol.for('nr.classRebind');
-export const CLASS_OBSERVE_PASS_KEY: unique symbol = Symbol.for('nr.classObservePasses');
 export const CLASS_INSPECTION_KEY: unique symbol = Symbol.for('nextrush.class.inspection');
 export const CLASS_CONTAINER_KEY: unique symbol = Symbol.for('nextrush.class.container');
 export const CLASS_PARAM_DECORATOR_FACTORY_KEY: unique symbol = Symbol.for(

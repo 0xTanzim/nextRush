@@ -4,6 +4,7 @@ import type {
   Context,
   Extension,
   InlineRouteContract,
+  IrPass,
   Logger,
   Middleware,
   RouteEntry,
@@ -96,6 +97,8 @@ export class Application {
   /** @internal */
   _telemetryObserver: TelemetryObserver | undefined;
   /** @internal */
+  readonly _irPasses: IrPass[] = [];
+  /** @internal */
   _runnerManagedErrors = false;
   private _inCompileRunner = false;
   private _telemetryShutdownRegistered = false;
@@ -175,6 +178,22 @@ export class Application {
 
   get telemetryObserver(): TelemetryObserver | undefined {
     return this._telemetryObserver;
+  }
+
+  addIrPass(pass: IrPass): this {
+    this.assertConfigurable('addIrPass');
+    for (const existing of this._irPasses) {
+      if (existing.name === pass.name) {
+        throw new NextRushError(`Duplicate IR pass "${pass.name}" registered on application.`, {
+          status: 500,
+          code: 'NR_IR_PASS_FAILED',
+          fix: `Give each IR pass a unique name (e.g. "${pass.name}#<id>").`,
+        });
+      }
+    }
+    this._compiledApp = undefined;
+    this._irPasses.push(pass);
+    return this;
   }
 
   setTelemetryObserver(observer: TelemetryObserver): this {

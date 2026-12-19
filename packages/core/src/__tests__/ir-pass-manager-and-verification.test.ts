@@ -246,4 +246,44 @@ describe('Compiled application IR schema, PassManager, and structural verificati
       verifyIR({ ...makeValidIR(), irSchemaVersion: 2 as 1 })
     );
   });
+
+  it('registers custom IR passes via app.addIrPass and rejects duplicate pass names', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.get('/hello', (ctx) => ctx.json({ ok: true }));
+
+    const order: string[] = [];
+    app.addIrPass({
+      name: 'test:second',
+      order: 20,
+      apply(ir) {
+        order.push('second');
+        return { ir };
+      },
+    });
+    app.addIrPass({
+      name: 'test:first',
+      order: 10,
+      apply(ir) {
+        order.push('first');
+        return { ir };
+      },
+    });
+
+    let dupErr: unknown;
+    try {
+      app.addIrPass({
+        name: 'test:first',
+        order: 30,
+        apply: (ir) => ({ ir }),
+      });
+    } catch (err) {
+      dupErr = err;
+    }
+    expect(dupErr).toBeInstanceOf(NextRushError);
+    expect((dupErr as NextRushError).code).toBe('NR_IR_PASS_FAILED');
+
+    await app.ready();
+    app.compile();
+    expect(order).toEqual(['first', 'second']);
+  });
 });
