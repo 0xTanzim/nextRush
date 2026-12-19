@@ -1,6 +1,6 @@
 import type { Context, Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
-import type { RouteMetadata } from './route-metadata';
+import type { RouteAuthPolicy, RouteMetadata } from './route-metadata';
 import type { SourceOrigin } from './ax';
 import type { StandardSchemaV1 } from './standard-schema';
 
@@ -56,12 +56,28 @@ export interface ParamDescriptorIR {
   readonly constraint?: ParamConstraintIR;
 }
 
+export const StageEffects = {
+  NONE: 0,
+  PARSES_IDENTITY: 1 << 0,
+  ENFORCES_AUTHN: 1 << 1,
+  ENFORCES_AUTHZ: 1 << 2,
+  VALIDATES_INPUT: 1 << 3,
+  RATE_LIMITS: 1 << 4,
+  HARDENS_HTTP: 1 << 5,
+  READS_BODY: 1 << 6,
+} as const;
+
+export type StageEffectsMask = number;
+
+export const STAGE_EFFECTS: unique symbol = Symbol.for('nextrush.stageEffects');
+
 export interface StageIR {
   readonly kind: StageKindValue;
   readonly name: string;
-  readonly fn: Middleware  ;
+  readonly fn: Middleware;
   readonly category?: string;
   readonly skipOnBodyless?: boolean;
+  readonly effects?: StageEffectsMask;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
@@ -87,6 +103,7 @@ export interface InlineRouteContract {
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
   readonly trace?: false | string;
+  readonly authPolicy?: RouteAuthPolicy;
 }
 
 export interface CompiledRouteIR {
@@ -187,20 +204,43 @@ export interface IrPassContext {
   readonly stackStages: GlobalStackStages;
 }
 
+export interface IrDiagnostic {
+  readonly code: string;
+  readonly severity: 'error' | 'warning' | 'info';
+  readonly message: string;
+  readonly route?: string;
+  readonly stage?: string;
+  readonly fix?: string;
+}
+
 export interface IrPassResult {
   readonly ir: CompiledAppIR;
   readonly stackStages?: GlobalStackStages;
   readonly envelopeHooks?: TelemetryEnvelopeHooks;
+  readonly diagnostics?: readonly IrDiagnostic[];
+}
+
+export interface IrPassAnalysisResult {
+  readonly diagnostics?: readonly IrDiagnostic[];
 }
 
 export const CURRENT_IR_SCHEMA_VERSION = 1 as const;
 
-export interface IrPass {
+export interface TransformIrPass {
   readonly name: string;
   readonly order: number;
-  readonly phase?: 'analyze' | 'transform';
+  readonly phase?: 'transform';
   apply(ir: CompiledAppIR, context: IrPassContext): IrPassResult;
 }
+
+export interface AnalyzeIrPass {
+  readonly name: string;
+  readonly order: number;
+  readonly phase: 'analyze';
+  apply(ir: CompiledAppIR, context: IrPassContext): IrPassAnalysisResult;
+}
+
+export type IrPass = TransformIrPass | AnalyzeIrPass;
 
 export interface AppIntrospection {
   readonly router?: import('./router').Router;

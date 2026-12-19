@@ -1,6 +1,7 @@
 import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
+import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, StageEffects, type SecurityAuditVerdict } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { hdrBit } from '@nextrush/shared/http';
 import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -355,7 +356,7 @@ export function cors(options: CorsOptions = {}): Middleware {
     enumerable: false,
   });
 
-  return middleware;
+  return tagStageEffects(middleware, StageEffects.HARDENS_HTTP);
 }
 
 /**

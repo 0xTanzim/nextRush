@@ -7,34 +7,42 @@ import {
   UNMATCHED_ROUTE_ID,
   type CompiledAppIR,
   type CompiledRouteIR,
+  type RouteAuthPolicy,
 } from '@nextrush/types';
+import { guardOwnsRoute, type GlobalStackModel } from './dispatch-plan';
 
 export interface VerifyIRContext {
+  readonly stage?: 'pre-pass' | 'post-transform' | 'final';
   readonly syncDispatchSafe?: boolean;
   readonly hasGlobalFallback?: boolean;
+  readonly stackModel?: GlobalStackModel;
+  readonly prevIr?: CompiledAppIR;
+  readonly passName?: string;
 }
 
-function failInvariant(id: string, detail: string, fix: string): never {
+function isPolicyPreserved(prev: RouteAuthPolicy, next: RouteAuthPolicy | undefined): boolean {
+  if (next === undefined) return false;
+  if (prev === next || prev === 'public') return true;
+  return prev === 'authenticated' && next === 'authorized';
+}
+
+function failInvariant(id: string, detail: string, fix: string, passName?: string): never {
   throw new NextRushError(`${id}: ${detail}`, {
     status: 500,
     code: 'NR_IR_INVARIANT_VIOLATION',
-    details: { invariant: id },
+    details: passName === undefined ? { invariant: id } : { invariant: id, passName },
     fix,
   });
 }
 
-function verifyRouteInvariants(route: CompiledRouteIR): void {
+function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, passName?: string): void {
   let handlerCount = 0;
   let seenHandler = false;
   let hasOnion = false;
-  const seenStages = new Set<object>();
+  seenStages.clear();
   for (const stage of route.stages) {
     if (seenStages.has(stage)) {
-      failInvariant(
-        'IR-INV-01',
-        `Route ${route.method} ${route.pattern} contains duplicate StageIR references.`,
-        'Emit distinct StageIR objects per pipeline position.'
-      );
+      failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} contains duplicate StageIR references.`, 'Emit distinct StageIR objects per pipeline position.', passName);
     }
     seenStages.add(stage);
     if (stage.kind === StageKind.HANDLER) {
@@ -43,20 +51,12 @@ function verifyRouteInvariants(route: CompiledRouteIR): void {
     } else if (stage.kind === StageKind.ONION) {
       hasOnion = true;
       if (seenHandler) {
-        failInvariant(
-          'IR-INV-01',
-          `Route ${route.method} ${route.pattern} has an ONION stage after HANDLER.`,
-          'Place onion middleware stages before the terminal HANDLER stage.'
-        );
+        failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has an ONION stage after HANDLER.`, 'Place onion middleware stages before the terminal HANDLER stage.', passName);
       }
     }
   }
   if (handlerCount !== 1) {
-    failInvariant(
-      'IR-INV-01',
-      `Route ${route.method} ${route.pattern} must have exactly 1 HANDLER stage (found ${String(handlerCount)}).`,
-      'Ensure every CompiledRouteIR includes exactly one StageKind.HANDLER stage.'
-    );
+    failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} must have exactly 1 HANDLER stage (found ${String(handlerCount)}).`, 'Ensure every CompiledRouteIR includes exactly one StageKind.HANDLER stage.', passName);
   }
 
   const segLen = route.staticSegments.length;
@@ -66,69 +66,152 @@ function verifyRouteInvariants(route: CompiledRouteIR): void {
       param.segmentIndex >= segLen ||
       (!route.isWildcard && route.staticSegments[param.segmentIndex] !== null)
     ) {
-      failInvariant(
-        'IR-INV-02',
-        `Route ${route.method} ${route.pattern} param "${param.name}" segmentIndex ${String(param.segmentIndex)} does not align with staticSegments.`,
-        'Recompile route params and staticSegments from the router pattern.'
-      );
+      failInvariant('IR-INV-02', `Route ${route.method} ${route.pattern} param "${param.name}" segmentIndex ${String(param.segmentIndex)} does not align with staticSegments.`, 'Recompile route params and staticSegments from the router pattern.', passName);
     }
   }
 
   const hasOnionCap = (route.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
   if (hasOnionCap && route.executionTier !== 'tier1-onion') {
-    failInvariant(
-      'IR-INV-03',
-      `Route ${route.method} ${route.pattern} has HAS_ONION_WRAPPER cap with executionTier "${route.executionTier}".`,
-      'Set executionTier to "tier1-onion" when HAS_ONION_WRAPPER is present.'
-    );
+    failInvariant('IR-INV-03', `Route ${route.method} ${route.pattern} has HAS_ONION_WRAPPER cap with executionTier "${route.executionTier}".`, 'Set executionTier to "tier1-onion" when HAS_ONION_WRAPPER is present.', passName);
   }
   if (route.executionTier === 'route-first-lean' && (hasOnionCap || hasOnion)) {
-    failInvariant(
-      'IR-INV-03',
-      `Route ${route.method} ${route.pattern} uses "route-first-lean" despite onion stages.`,
-      'Promote executionTier to "tier1-onion" when onion stages are present.'
-    );
+    failInvariant('IR-INV-03', `Route ${route.method} ${route.pattern} uses "route-first-lean" despite onion stages.`, 'Promote executionTier to "tier1-onion" when onion stages are present.', passName);
   }
 
   const isAny = (route as { readonly isAnyMethod?: boolean }).isAnyMethod === true;
   if (isAny && route.allowHeader.length === 0) {
-    failInvariant(
-      'IR-INV-04',
-      `Route ${route.method} ${route.pattern} marks isAnyMethod without an allowHeader.`,
-      'Populate allowHeader for any-method routes.'
-    );
+    failInvariant('IR-INV-04', `Route ${route.method} ${route.pattern} marks isAnyMethod without an allowHeader.`, 'Populate allowHeader for any-method routes.', passName);
+  }
+}
+
+function verifyMountPrefixAlignment(ir: CompiledAppIR, route: CompiledRouteIR, passName?: string): void {
+  const prefix = route.mountPrefix;
+  if (prefix === undefined || prefix === '/') return;
+  let wanted = ir.caseSensitive ? prefix : prefix.toLowerCase();
+  while (wanted.length > 1 && wanted.endsWith('/')) wanted = wanted.slice(0, -1);
+  const pattern = ir.caseSensitive ? route.pattern : route.pattern.toLowerCase();
+  if (pattern === wanted || pattern.startsWith(`${wanted}/`)) return;
+  failInvariant('IR-INV-09', `Route ${route.method} ${route.pattern} is outside its mountPrefix "${prefix}".`, 'Compile mounted routes with patterns prefixed by their mount path.', passName);
+}
+
+function effectsOf(route: CompiledRouteIR): number {
+  let union = 0;
+  for (const stage of route.stages) {
+    if (stage.effects !== undefined) union |= stage.effects;
+  }
+  return union;
+}
+
+function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAppIR, passName?: string): void {
+  if (ir === prevIr) return;
+  const previous = new Map<number | string, CompiledRouteIR>();
+  for (const route of prevIr.routes) {
+    previous.set(route.id >= 2 ? route.id : `${route.method}\0${route.pattern}`, route);
+  }
+
+  for (const route of ir.routes) {
+    const before = previous.get(route.id >= 2 ? route.id : `${route.method}\0${route.pattern}`);
+    if (before === undefined) continue;
+
+    const prevEffects = effectsOf(before);
+    const nextEffects = effectsOf(route);
+    if (prevEffects !== 0 && (prevEffects & nextEffects) !== prevEffects) {
+      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} lost stage effects (${String(prevEffects)} -> ${String(nextEffects)}).`, 'Preserve every declared stage effect when transforming CompiledRouteIR.', passName);
+    }
+
+    const prevPolicy = before.metadata?.authPolicy;
+    if (prevPolicy === undefined) continue;
+    const nextPolicy = route.metadata?.authPolicy;
+    if (!isPolicyPreserved(prevPolicy, nextPolicy)) {
+      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, 'Never drop or weaken route.metadata.authPolicy across IR transforms.', passName);
+    }
+  }
+}
+
+function verifyMountOwnershipPartition(ir: CompiledAppIR, stackModel: GlobalStackModel, passName?: string): void {
+  const guards = stackModel.guardSegments;
+  if (guards.length < 2) return;
+  for (const route of ir.routes) {
+    let owners = 0;
+    for (const guard of guards) {
+      if (guardOwnsRoute(guard.assignment, route) && ++owners > 1) {
+        failInvariant('IR-INV-07', `Route ${route.method} ${route.pattern} is claimed by ${String(owners)} guard segments.`, 'Assign each route to at most one mounted guard segment.', passName);
+      }
+    }
+  }
+}
+
+function metadataCycleDetected(value: unknown, visiting: Set<object>, visited: Set<object>): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if ('~standard' in value) return false;
+  if (visited.has(value)) return false;
+  if (visiting.has(value)) return true;
+  visiting.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (metadataCycleDetected(value[i], visiting, visited)) return true;
+    }
+  } else {
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i++) {
+      const desc = Object.getOwnPropertyDescriptor(value, keys[i]!);
+      if (desc === undefined || desc.get !== undefined) continue;
+      if (metadataCycleDetected(desc.value, visiting, visited)) return true;
+    }
+  }
+  visiting.delete(value);
+  visited.add(value);
+  return false;
+}
+
+function verifyMetadataAcyclicity(route: CompiledRouteIR, visiting: Set<object>, visited: Set<object>, passName?: string): void {
+  const routeMeta = route.metadata;
+  if (routeMeta !== undefined && metadataCycleDetected(routeMeta, visiting, visited)) {
+    failInvariant('IR-INV-11', `Route ${route.method} ${route.pattern} has cyclic IR metadata.`, 'Keep route and stage metadata acyclic so serialization terminates.', passName);
+  }
+  for (const stage of route.stages) {
+    const stageMeta = stage.metadata;
+    if (stageMeta !== undefined && metadataCycleDetected(stageMeta, visiting, visited)) {
+      failInvariant('IR-INV-11', `Route ${route.method} ${route.pattern} has cyclic IR metadata.`, 'Keep route and stage metadata acyclic so serialization terminates.', passName);
+    }
   }
 }
 
 export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
+  const passName = ctx?.passName;
   if ((ir as { irSchemaVersion?: unknown }).irSchemaVersion !== CURRENT_IR_SCHEMA_VERSION) {
-    failInvariant(
-      'IR-INV-06',
-      `Expected CompiledAppIR.irSchemaVersion === ${String(CURRENT_IR_SCHEMA_VERSION)}, received ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}.`,
-      'Preserve irSchemaVersion: 1 across all IR transformations.'
-    );
+    failInvariant('IR-INV-06', `CompiledAppIR.irSchemaVersion is ${String((ir as { irSchemaVersion?: unknown }).irSchemaVersion)}, expected ${String(CURRENT_IR_SCHEMA_VERSION)}.`, 'Preserve irSchemaVersion: 1 across all IR transformations.', passName);
   }
 
   if (ctx?.syncDispatchSafe === true && (ir.hasTelemetry || ctx.hasGlobalFallback === true)) {
-    failInvariant(
-      'IR-INV-05',
-      'syncDispatchSafe cannot be true when telemetry or global fallback stages are active.',
-      'Disable syncDispatchSafe whenever hasTelemetry or hasGlobalFallback is true.'
-    );
+    failInvariant('IR-INV-05', 'syncDispatchSafe is true while telemetry or a global fallback is active.', 'Disable syncDispatchSafe whenever hasTelemetry or hasGlobalFallback is true.', passName);
   }
 
+  const finalStage = ctx?.stage === 'final' || (ctx?.stage === undefined && ir.hasTelemetry);
   const seenRouteIds = new Set<number>();
+  const seenStages = new Set<object>();
+  let visiting: Set<object> | undefined;
+  let visited: Set<object> | undefined;
+
   for (const route of ir.routes) {
     if (route.id !== UNMATCHED_ROUTE_ID && route.id !== DYNAMIC_OVERFLOW_ROUTE_ID) {
       if (seenRouteIds.has(route.id)) {
-        failInvariant(
-          'IR-INV-01',
-          `Duplicate route.id ${String(route.id)} on ${route.method} ${route.pattern}.`,
-          'Ensure each non-overflow route receives a unique route.id.'
-        );
+        failInvariant('IR-INV-01', `Duplicate route.id ${String(route.id)} on ${route.method} ${route.pattern}.`, 'Give every non-overflow route a unique route.id.', passName);
       }
       seenRouteIds.add(route.id);
     }
-    verifyRouteInvariants(route);
+    verifyRouteInvariants(route, seenStages, passName);
+    verifyMountPrefixAlignment(ir, route, passName);
+    if (route.metadata !== undefined || route.stages.some((s) => s.metadata !== undefined)) {
+      visiting ??= new Set<object>();
+      visited ??= new Set<object>();
+      verifyMetadataAcyclicity(route, visiting, visited, passName);
+    }
+    if (finalStage && route.metadata?.trace === false && (route.caps & RouteCaps.HAS_TELEMETRY) !== 0) {
+      failInvariant('IR-INV-10', `Route ${route.method} ${route.pattern} opts out of tracing but carries HAS_TELEMETRY.`, 'Strip RouteCaps.HAS_TELEMETRY when metadata.trace is false.', passName);
+    }
   }
+
+  if (ctx?.stackModel !== undefined) verifyMountOwnershipPartition(ir, ctx.stackModel, passName);
+  if (ctx?.prevIr !== undefined) verifyEffectAndPolicyPreservation(ir, ctx.prevIr, passName);
 }

@@ -1,4 +1,5 @@
-import { type Middleware } from '@nextrush/types';
+import { StageEffects, type Middleware } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
@@ -114,7 +115,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     return deliver(ctx, contentType, next);
   });
 
-  return { middleware, read, deliver };
+  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
 }
 
 export function text(options: TextOptions = {}): Middleware {

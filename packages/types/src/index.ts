@@ -86,10 +86,13 @@ export {
 export {
   RouteCaps,
   ROUTE_PATH_RESTORE_KEY,
+  STAGE_EFFECTS,
   STAGE_KIND,
+  StageEffects,
   StageKind,
   CURRENT_IR_SCHEMA_VERSION,
   type AllowedMethodsResult,
+  type AnalyzeIrPass,
   type AppIntrospection,
   type CompiledApp,
   type CompiledAppIR,
@@ -100,17 +103,21 @@ export {
   type ExecutionTier,
   type GlobalStackStages,
   type InlineRouteContract,
+  type IrDiagnostic,
   type IrPass,
+  type IrPassAnalysisResult,
   type IrPassContext,
   type IrPassResult,
   type ParamConstraintIR,
   type ParamConstraintKind,
   type ParamDescriptorIR,
   type RouteCapsMask,
+  type StageEffectsMask,
   type StageIR,
   type StageKindValue,
   type TelemetryEnvelopeHooks,
   type TelemetryIRPassResult,
+  type TransformIrPass,
 } from './app-ir';
 
 export {
@@ -157,6 +164,7 @@ export {
 export {
   ROUTE_METADATA,
   type MetadataContribution,
+  type RouteAuthPolicy,
   type RouteEntry,
   type RouteMetadata,
   type RouteMetaMarker,

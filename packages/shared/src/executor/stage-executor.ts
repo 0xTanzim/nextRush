@@ -2,12 +2,15 @@ import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
   SKIP_ON_BODYLESS,
+  STAGE_EFFECTS,
   STAGE_KIND,
+  StageEffects,
   StageKind,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
   type RouteHandler,
+  type StageEffectsMask,
   type StageIR,
   type StageKindValue,
 } from '@nextrush/types';
@@ -24,6 +27,25 @@ export function tagStage<T extends Middleware  >(fn: T, kind: StageKindValue): T
   return fn;
 }
 
+function isStageEffectsMask(value: unknown): value is StageEffectsMask {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function tagStageEffects<T extends Middleware>(fn: T, effects: StageEffectsMask): T {
+  const slot = fn as unknown as Record<symbol, unknown>;
+  const stored = slot[STAGE_EFFECTS];
+  const base = isStageEffectsMask(stored) ? stored : 0;
+  const relative = isStageEffectsMask(effects) ? effects : 0;
+  slot[STAGE_EFFECTS] = base | relative;
+  return fn;
+}
+
+export function classifyStageEffects(fn: Middleware): StageEffectsMask {
+  const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_EFFECTS];
+  if (!isStageEffectsMask(tagged)) return StageEffects.NONE;
+  return tagged;
+}
+
 export function classifyStageKind(fn: Middleware  ): StageKindValue {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
   if (
@@ -38,10 +60,14 @@ export function classifyStageKind(fn: Middleware  ): StageKindValue {
 
 export function toStageIR(fn: Middleware, index = 0): StageIR {
   const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
-  if ((fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true) {
-    return { ...stage, skipOnBodyless: true };
+  const skipOnBodyless = (fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true;
+  const effects = classifyStageEffects(fn);
+  if (effects === StageEffects.NONE) {
+    return skipOnBodyless ? { ...stage, skipOnBodyless: true } : stage;
   }
-  return stage;
+  return skipOnBodyless
+    ? { ...stage, skipOnBodyless: true, effects }
+    : { ...stage, effects };
 }
 
 function middlewareName(fn: Middleware, index: number): string {

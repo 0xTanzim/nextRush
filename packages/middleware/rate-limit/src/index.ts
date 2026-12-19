@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, StageEffects, type Context, type Middleware, type Next } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { getAlgorithm } from './algorithms';
 import {
   CIDR_MAX_IPV4,
@@ -410,7 +411,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     enumerable: false,
   });
 
-  return rateLimitMiddleware;
+  return tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
 }
 
 /**
@@ -559,7 +560,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
     enumerable: false,
   });
 
-  return rateLimitMiddleware;
+  return tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
 }
 
 export default rateLimit;

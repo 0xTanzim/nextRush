@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { StageEffects, StageKind } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { createRouter, endpoint } from '../index';
 import { inspectRouter, doctorRouter } from '../ax';
 
@@ -71,5 +73,25 @@ describe('CompiledRouteIR single route truth and router introspection', () => {
     const report = doctorRouter(router);
     expect(report.status).toBe('healthy');
     expect(report.checks.some((c) => c.code === 'NR_RTR_EMPTY')).toBe(false);
+  });
+
+  it('preserves StageEffects on tagged route handlers while omitting effects on untagged handlers', () => {
+    const router = createRouter();
+    const taggedHandler = tagStageEffects((ctx) => {
+      ctx.status = 200;
+    }, StageEffects.READS_BODY | StageEffects.ENFORCES_AUTHZ);
+    router.post('/tagged', taggedHandler);
+    router.get('/plain', (ctx) => {
+      ctx.status = 200;
+    });
+
+    const compiled = router.compileRoutes();
+    const taggedRoute = compiled.find((r) => r.pattern === '/tagged')!;
+    const plainRoute = compiled.find((r) => r.pattern === '/plain')!;
+    const taggedStage = taggedRoute.stages.find((s) => s.kind === StageKind.HANDLER)!;
+    const plainStage = plainRoute.stages.find((s) => s.kind === StageKind.HANDLER)!;
+
+    expect(taggedStage.effects).toBe(StageEffects.READS_BODY | StageEffects.ENFORCES_AUTHZ);
+    expect('effects' in plainStage).toBe(false);
   });
 });

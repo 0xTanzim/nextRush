@@ -16,6 +16,7 @@ import {
 } from '@nextrush/di';
 import {
   RouteCaps,
+  STAGE_EFFECTS,
   StageKind,
   type IrPass,
   type Middleware as CoreMiddleware,
@@ -25,7 +26,6 @@ import {
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
-  CLASS_OBSERVE_PASS_KEY,
   CLASS_REBIND_KEY,
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_HANDLE_KEY,
@@ -69,6 +69,7 @@ import {
 } from './types.js';
 
 const lifecycleExtCounts = new WeakMap<AppLike, number>();
+const observePassCounts = new WeakMap<AppLike, number>();
 const appMountedRoutes = new WeakMap<AppLike, Map<string, string>>();
 
 export class DuplicateRouteError extends ClassError {
@@ -858,78 +859,87 @@ function finalizeRegistration<TApp extends AppLike>(
       }
     };
 
-    const existingPasses = appRec[CLASS_OBSERVE_PASS_KEY] as IrPass[] | undefined;
-    const observePass: IrPass = {
-      name: 'nextrush:class-observe',
-      order: 50,
-      apply(ir, context) {
-        const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
-          ._telemetryObserver;
-        if (obs === undefined) return { ir };
-        ensureLateServiceTracing(obs);
-        const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();
-        for (const p of pendingRebinds) {
-          byLeaf.set(p.leafHandler, p);
-        }
-        let changed = false;
-        const nextRoutes = ir.routes.slice();
-        for (let rIdx = 0; rIdx < nextRoutes.length; rIdx++) {
-          const route = nextRoutes[rIdx]!;
-          const entry = byLeaf.get(route.handler as unknown as RouteHandler);
-          if (entry === undefined) continue;
-          const observed = compileRoute({
-            ...entry.compileInput,
-            telemetryObserver: obs,
-          }).handler;
-          if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
-            observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
+    const passHost = app as unknown as { addIrPass?: (pass: IrPass) => unknown };
+    if (typeof passHost.addIrPass === 'function') {
+      const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
+      observePassCounts.set(app, nextPassId);
+      const observePass: IrPass = {
+        name: `nextrush:class-observe#${String(nextPassId)}`,
+        order: 50,
+        apply(ir, context) {
+          const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
+            ._telemetryObserver;
+          if (obs === undefined) return { ir };
+          ensureLateServiceTracing(obs);
+          const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();
+          for (const p of pendingRebinds) {
+            byLeaf.set(p.leafHandler, p);
           }
-          const stages = route.stages;
-          let hIdx = -1;
-          for (let i = stages.length - 1; i >= 0; i--) {
-            if (stages[i]!.kind === StageKind.HANDLER && stages[i]!.fn === (entry.leafHandler as unknown)) {
-              hIdx = i;
-              break;
+          let changed = false;
+          const nextRoutes = ir.routes.slice();
+          for (let rIdx = 0; rIdx < nextRoutes.length; rIdx++) {
+            const route = nextRoutes[rIdx]!;
+            const entry = byLeaf.get(route.handler as unknown as RouteHandler);
+            if (entry === undefined) continue;
+            const observed = compileRoute({
+              ...entry.compileInput,
+              telemetryObserver: obs,
+            }).handler;
+            if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
+              observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
             }
-          }
-          if (hIdx === -1) {
-            continue;
-          }
-          const preStart = Math.max(0, hIdx - entry.preStageCount);
-          const prefix = stages.slice(0, preStart);
-          const suffix = stages.slice(hIdx + 1);
-          const nextStages = [
-            ...prefix,
-            {
-              kind: StageKind.HANDLER,
-              name: observed.name || 'classHandler',
-              fn: observed as unknown as CoreMiddleware,
-            },
-            ...suffix,
-          ];
-          let hasOnion = false;
-          for (const stage of nextStages) {
-            if (stage.kind === StageKind.ONION) {
-              hasOnion = true;
-              break;
+            const stages = route.stages;
+            let hIdx = -1;
+            for (let i = stages.length - 1; i >= 0; i--) {
+              if (stages[i]!.kind === StageKind.HANDLER && stages[i]!.fn === (entry.leafHandler as unknown)) {
+                hIdx = i;
+                break;
+              }
             }
+            if (hIdx === -1) {
+              continue;
+            }
+            const preStart = Math.max(0, hIdx - entry.preStageCount);
+            const prefix = stages.slice(0, preStart);
+            const suffix = stages.slice(hIdx + 1);
+            let fusedEffects = 0;
+            for (let i = preStart; i <= hIdx; i++) {
+              const e = stages[i]!.effects;
+              if (e !== undefined) fusedEffects |= e;
+            }
+            if (fusedEffects !== 0) {
+              (observed as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = fusedEffects;
+            }
+            const nextStages = [
+              ...prefix,
+              {
+                kind: StageKind.HANDLER,
+                name: observed.name || 'classHandler',
+                fn: observed as unknown as CoreMiddleware,
+                ...(fusedEffects !== 0 ? { effects: fusedEffects } : {}),
+              },
+              ...suffix,
+            ];
+            let hasOnion = false;
+            for (const stage of nextStages) {
+              if (stage.kind === StageKind.ONION) {
+                hasOnion = true;
+                break;
+              }
+            }
+            changed = true;
+            nextRoutes[rIdx] = {
+              ...route,
+              caps: hasOnion ? route.caps | RouteCaps.HAS_ONION_WRAPPER : route.caps & ~RouteCaps.HAS_ONION_WRAPPER,
+              stages: nextStages,
+              handler: observed as unknown as CoreRouteHandler,
+              executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',
+            };
           }
-          changed = true;
-          nextRoutes[rIdx] = {
-            ...route,
-            caps: hasOnion ? route.caps | RouteCaps.HAS_ONION_WRAPPER : route.caps & ~RouteCaps.HAS_ONION_WRAPPER,
-            stages: nextStages,
-            handler: observed as unknown as CoreRouteHandler,
-            executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',
-          };
-        }
-        return changed ? { ir: { ...ir, routes: nextRoutes } } : { ir };
-      },
-    };
-    if (existingPasses !== undefined) {
-      existingPasses.push(observePass);
-    } else {
-      appRec[CLASS_OBSERVE_PASS_KEY] = [observePass];
+          return changed ? { ir: { ...ir, routes: nextRoutes } } : { ir };
+        },
+      };
+      passHost.addIrPass(observePass);
     }
   }
 

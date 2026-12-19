@@ -1,5 +1,6 @@
 import { Service, type OnRequestEnd } from '@nextrush/di';
-import { CLASS_OBSERVED_KEY, StageKind, type Middleware } from '@nextrush/types';
+import { CLASS_OBSERVED_KEY, StageEffects, StageKind, type Middleware } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../../core/src/index.js';
 import { createRouter } from '../../../router/src/index.js';
@@ -366,5 +367,43 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
       makeMockCtx({ readBody: async () => ['item'] }),
     );
     expect(r3Async).toEqual({ ctorType: 'undefined', mapType: 'undefined', hdrType: 'undefined' });
+  });
+
+  it('preserves fused StageEffects in class observePass when telemetry is attached', async () => {
+    const harden = tagStageEffects(async (_ctx, next) => {
+      await next();
+    }, StageEffects.HARDENS_HTTP);
+    const limiter = tagStageEffects(async (_ctx, next) => {
+      await next();
+    }, StageEffects.RATE_LIMITS);
+
+    @Controller('/tagged-class')
+    @UseMiddleware(harden, limiter)
+    class TaggedController {
+      @Get('/items')
+      list() {
+        return { items: [] };
+      }
+    }
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [TaggedController]);
+    const obs = observe({ service: 'class-effects-test', endpoints: false });
+    app.use(obs.middleware());
+
+    await app.ready();
+    const compiled = app.compile();
+    const route = compiled.ir.routes.find((r) => r.pattern === '/tagged-class/items' && r.method === 'GET');
+    expect(route).toBeDefined();
+    let union = 0;
+    for (const stage of route!.stages) {
+      if (stage.effects !== undefined) union |= stage.effects;
+    }
+    expect(union & StageEffects.HARDENS_HTTP).toBe(StageEffects.HARDENS_HTTP);
+    expect(union & StageEffects.RATE_LIMITS).toBe(StageEffects.RATE_LIMITS);
+
+    const res = await app.fetch(new Request('http://localhost/tagged-class/items'));
+    expect(res.status).toBe(200);
+    await app.close();
   });
 });

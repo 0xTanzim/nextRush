@@ -1,5 +1,6 @@
 import { HTTP_METHODS, INSPECT_PROVIDER, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler, type RouteMatch, type Router, type RouterOptions } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
 
 function matchSimplePattern(
   pattern: string,
@@ -133,18 +134,18 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
       allowHeader: e.method,
       caps: 0 as CompiledRouteIR['caps'],
       executionTier: 'tier1-direct',
-      stages: [
-        ...e.middlewares.map((fn, idx) => ({
-          kind: StageKind.ONION,
-          name: fn.name || `mw_${idx}`,
-          fn,
-        })),
-        {
-          kind: StageKind.HANDLER,
-          name: (e.handler as { name?: string }).name || 'handler',
-          fn: e.handler as unknown as Middleware,
-        },
-      ],
+        stages: [
+          ...e.middlewares.map((fn, idx) => toStageIR(fn, idx)),
+          (() => {
+            const handlerEffects = classifyStageEffects(e.handler as unknown as Middleware);
+            return {
+              kind: StageKind.HANDLER,
+              name: (e.handler as { name?: string }).name || 'handler',
+              fn: e.handler as unknown as Middleware,
+              ...(handlerEffects !== 0 ? { effects: handlerEffects } : {}),
+            };
+          })(),
+        ],
     }));
   };
 

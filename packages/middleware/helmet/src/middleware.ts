@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, StageEffects, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { hdrBit } from '@nextrush/shared/http';
 import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -187,7 +188,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
 
   if (deferredConfigError !== undefined) {
     const err = deferredConfigError;
-    return () => Promise.reject(err);
+    return tagStageEffects(() => Promise.reject(err), StageEffects.HARDENS_HTTP);
   }
 
   const headerCount = staticHeaders.length;
@@ -232,7 +233,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
       value: { name: 'helmet', category: 'security' },
       enumerable: false,
     });
-    return mw;
+    return tagStageEffects(mw, StageEffects.HARDENS_HTTP);
   }
 
   const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
@@ -259,7 +260,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     value: { name: 'helmet', category: 'security' },
     enumerable: false,
   });
-  return mw;
+  return tagStageEffects(mw, StageEffects.HARDENS_HTTP);
 }
 
 export default helmet;

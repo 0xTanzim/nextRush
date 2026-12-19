@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, StageEffects, type Middleware } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 import {
@@ -187,5 +188,5 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     enumerable: false,
     configurable: true,
   });
-  return mw;
+  return tagStageEffects(mw, StageEffects.READS_BODY);
 }

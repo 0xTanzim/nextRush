@@ -1,7 +1,6 @@
 import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind, type CompiledApp, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type Router, type StageIR, type TelemetryEnvelopeHooks } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { methodToId } from '@nextrush/shared/http';
-import { CLASS_OBSERVE_PASS_KEY } from '@nextrush/types/symbols';
 import { PASS_REGISTRY, runIrPasses } from './pass-manager';
 import { verifyIR } from './verify-ir';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
@@ -32,6 +31,7 @@ import {
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
   readonly _segments: readonly PipelineSegment[];
+  readonly _irPasses?: readonly IrPass[];
   compileRunnerCallback(): (ctx: Context) => Promise<void>;
 }
 
@@ -120,14 +120,12 @@ export function compileApp(
     postStages: stackModel.postStages,
     fallbackStages: stackModel.fallbackStages,
   };
-  const classPasses = (
-    app as unknown as Partial<Record<symbol, readonly IrPass[]>>
-  )[CLASS_OBSERVE_PASS_KEY];
+  const registeredPasses = app._irPasses;
   const extraPasses = options?.extraPasses;
   const passes =
-    (classPasses !== undefined && classPasses.length > 0) ||
+    (registeredPasses !== undefined && registeredPasses.length > 0) ||
     (extraPasses !== undefined && extraPasses.length > 0)
-      ? [...PASS_REGISTRY, ...(classPasses ?? []), ...(extraPasses ?? [])]
+      ? [...PASS_REGISTRY, ...(registeredPasses ?? []), ...(extraPasses ?? [])]
       : PASS_REGISTRY;
   const passResult = runIrPasses(rawIr, passes, { app, stackStages: stackStagesInput });
   const ir: CompiledAppIR = passResult.ir;
@@ -151,14 +149,27 @@ export function compileApp(
     stackModel.rootPreStages.length > 0 ||
     stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
 
+  const syncDispatchSafe =
+    !hasTelemetry &&
+    !stackModel.hasGlobalFallback &&
+    ir.fallbackStages.length === 0 &&
+    !postHasPreStages &&
+    !stackModel.hasUnbakedMounts &&
+    app.router !== undefined;
+
+  verifyIR(ir, {
+    stage: 'final',
+    syncDispatchSafe,
+    hasGlobalFallback: stackModel.hasGlobalFallback,
+    stackModel,
+    prevIr: rawIr,
+  });
+
   const observer = app._telemetryObserver;
   const mountCaseSensitive = routerOpts?.caseSensitive === true;
-  const routeMatcher = app.router as
-    | { matchesMountPrefix?(path: string, prefix: string): string | undefined }
-    | undefined;
   const mountEquivalence =
-    routeMatcher !== undefined && typeof routeMatcher.matchesMountPrefix === 'function'
-      ? (path: string, prefix: string) => routeMatcher.matchesMountPrefix?.(path, prefix)
+    app.router !== undefined && typeof app.router.matchesMountPrefix === 'function'
+      ? (path: string, prefix: string) => app.router!.matchesMountPrefix!(path, prefix)
       : undefined;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
@@ -298,18 +309,6 @@ export function compileApp(
       : runnerManagedErrors
         ? rawExecute
         : trackedDispatch;
-
-  const syncDispatchSafe =
-    !hasTelemetry &&
-    !stackModel.hasGlobalFallback &&
-    ir.fallbackStages.length === 0 &&
-    !postHasPreStages &&
-    !stackModel.hasUnbakedMounts &&
-    app.router !== undefined;
-
-  if (!app.isProduction) {
-    verifyIR(ir, { syncDispatchSafe, hasGlobalFallback: stackModel.hasGlobalFallback });
-  }
 
   return {
     ir,

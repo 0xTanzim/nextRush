@@ -1,4 +1,5 @@
-import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
+import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, STAGE_EFFECTS, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type StageEffectsMask, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
+import { classifyStageEffects } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export type { TelemetryIRPassResult };
@@ -12,7 +13,39 @@ export interface TelemetryIRPassOptions {
   readonly stackStages?: GlobalStackStages;
 }
 
+function stageEffectsOf(stage: StageIR): StageEffectsMask | undefined {
+  if (stage.effects !== undefined) return stage.effects;
+  const tagged = classifyStageEffects(stage.fn);
+  return tagged !== 0 ? tagged : undefined;
+}
+
+function carryStageEffects(fn: Middleware, effects: StageEffectsMask | undefined): void {
+  if (effects === undefined || effects === 0) return;
+  (fn as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = effects;
+}
+
+function withWrappedFn(stage: StageIR, fn: Middleware): StageIR {
+  const effects = stageEffectsOf(stage);
+  if (effects === undefined) return { ...stage, fn };
+  carryStageEffects(fn, effects);
+  return { ...stage, fn, effects };
+}
+
 function wrapStageFn(
+  stage: StageIR,
+  observer: TelemetryObserver,
+  mode: ChildStageSpansMode,
+  isHandler: boolean
+): StageIR {
+  const effects = stageEffectsOf(stage);
+  const rewritten = wrapStageCore(stage, observer, mode, isHandler);
+  if (effects === undefined) return rewritten;
+  if (rewritten === stage) return stage;
+  carryStageEffects(rewritten.fn, effects);
+  return { ...rewritten, effects };
+}
+
+function wrapStageCore(
   stage: StageIR,
   observer: TelemetryObserver,
   mode: ChildStageSpansMode,
@@ -162,7 +195,7 @@ function wrapStages(
       const stage = stages[i]!;
       if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionStages)) {
         changed = true;
-        out[i] = { ...stage, fn: elidePassThrough() };
+        out[i] = withWrappedFn(stage, elidePassThrough());
       } else {
         out[i] = stage;
       }
@@ -174,7 +207,7 @@ function wrapStages(
   for (let i = 0; i < stages.length; i++) {
     const stage = stages[i]!;
     if (shouldElideSelfMiddleware(stage, observer, serverTiming, elisionStages)) {
-      out[i] = { ...stage, fn: elidePassThrough() };
+      out[i] = withWrappedFn(stage, elidePassThrough());
       continue;
     }
     const isHandler = stage.kind === StageKind.HANDLER;

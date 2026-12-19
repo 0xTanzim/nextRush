@@ -1,5 +1,6 @@
 import {
   ROUTE_METADATA,
+  StageEffects,
   StageKind,
   type Context,
   type InlineRouteContract,
@@ -8,7 +9,7 @@ import {
   type RouteMetaMarker,
   type StandardSchemaV1,
 } from '@nextrush/types';
-import { tagStage } from '@nextrush/shared/executor';
+import { tagStage, tagStageEffects } from '@nextrush/shared/executor';
 
 export function isInlineRouteContract(value: unknown): value is InlineRouteContract {
   if (typeof value !== 'object' || value === null) return false;
@@ -27,7 +28,8 @@ export function isInlineRouteContract(value: unknown): value is InlineRouteContr
     'deprecated' in value ||
     'visibility' in value ||
     'acceptQuery' in value ||
-    'trace' in value
+    'trace' in value ||
+    'authPolicy' in value
   );
 }
 
@@ -98,7 +100,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
     await next();
   };
 
-  return tagStage(validateFn, StageKind.VALIDATE);
+  return tagStageEffects(tagStage(validateFn, StageKind.VALIDATE), StageEffects.VALIDATES_INPUT | (bodySchema !== undefined ? StageEffects.READS_BODY : 0));
 }
 
 export function expandInlineContractEntries(
@@ -119,6 +121,7 @@ export function expandInlineContractEntries(
   if (contract.deprecated !== undefined) meta.deprecated = contract.deprecated;
   if (contract.visibility !== undefined) meta.visibility = contract.visibility;
   if (contract.acceptQuery !== undefined) meta.acceptQuery = contract.acceptQuery;
+  if (contract.authPolicy !== undefined) meta.authPolicy = contract.authPolicy;
   const request: Record<string, unknown> = {};
   if (contract.body !== undefined) request.body = contract.body;
   if (contract.query !== undefined) request.query = contract.query;

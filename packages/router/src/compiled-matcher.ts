@@ -13,7 +13,7 @@ import {
   type ParamDescriptorIR,
   type StageIR,
 } from '@nextrush/types';
-import { toStageIR } from '@nextrush/shared/executor';
+import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
   canonicalizePath,
@@ -71,12 +71,21 @@ export function buildCompiledRoutes(
       const acceptQuery = node.handlers.get('QUERY')?.metadata?.acceptQuery;
       const staticSegments = segs.slice();
 
-      for (const [method, entry] of node.handlers) {
-        const handlerStage: StageIR = {
-          kind: StageKind.HANDLER,
-          name: entry.handler.name || 'handler',
-          fn: entry.handler,
-        };
+        for (const [method, entry] of node.handlers) {
+          const handlerEffects = classifyStageEffects(entry.handler);
+          const handlerStage: StageIR =
+            handlerEffects !== 0
+              ? {
+                  kind: StageKind.HANDLER,
+                  name: entry.handler.name || 'handler',
+                  fn: entry.handler,
+                  effects: handlerEffects,
+                }
+              : {
+                  kind: StageKind.HANDLER,
+                  name: entry.handler.name || 'handler',
+                  fn: entry.handler,
+                };
         let stages: StageIR[];
         let hasOnion: boolean;
         if (baseRouterStages.length === 0 && entry.middleware.length === 0) {
