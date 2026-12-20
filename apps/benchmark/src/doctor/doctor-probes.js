@@ -7,6 +7,7 @@ import { DRIVER_REGISTRY, doctorDriverSpecs } from '../drivers/index.js';
 import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
+import { probePerfCapabilities } from '../exec/perf-capabilities.js';
 
 const HOST_BINARIES = [
   'perf',
@@ -22,6 +23,7 @@ const HOST_BINARIES = [
   'trace-cmd',
   'vegeta',
   'h2load',
+  'bombardier',
 ];
 
 function readRuntimeVersion(binary) {
@@ -46,6 +48,7 @@ export function readLiveProbes() {
   const { governors, turboDisabled } = checkCpuGovernorAndTurbo();
   const pinning = resolvePinning({});
   const reservedPin = pinning.pinCores ? (allocateDisjointPins().reservedPin ?? null) : null;
+  const perfCapabilities = probePerfCapabilities();
 
   return {
     platform: process.platform,
@@ -58,7 +61,8 @@ export function readLiveProbes() {
     buildFreshness: collectBuildFreshness(REPO_ROOT),
     pinning: { ...pinning, reservedPin },
     physicalCores: readPhysicalCoreGroups().length,
-    perfEventParanoid: null,
-    unprivilegedBpfDisabled: null,
+    perfEventParanoid: perfCapabilities.perfEventParanoid,
+    unprivilegedBpfDisabled: perfCapabilities.unprivilegedBpfDisabled,
+    perfCapabilities,
   };
 }

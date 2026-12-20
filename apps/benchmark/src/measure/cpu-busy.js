@@ -41,6 +41,15 @@ export function cpuBusyPct(before, after, cpus) {
   return Number(((busy / total) * 100).toFixed(1));
 }
 
+function maxSingleCpuBusy(before, after, cpus) {
+  let peak = null;
+  for (const cpu of cpus) {
+    const pct = cpuBusyPct(before, after, [cpu]);
+    if (pct !== null) peak = peak === null ? pct : Math.max(peak, pct);
+  }
+  return peak;
+}
+
 export function startCpuWindow(cpus, { read = readProcStat } = {}) {
   const startText = read();
   if (startText === null || startText === undefined) return { stop: () => null };
@@ -57,30 +66,118 @@ export function startCpuWindow(cpus, { read = readProcStat } = {}) {
 
 export function startInterferenceWindow(
   { clientCpus = [], clientSiblingCpus = [], serverCpus = [], serverSiblingCpus = [], osCpus = [] } = {},
-  { read = readProcStat, maxClientBusyPct = MAX_CLIENT_CPU_BUSY_PCT, maxSiblingNoisePct = 15 } = {}
+  {
+    read = readProcStat,
+    maxClientBusyPct = MAX_CLIENT_CPU_BUSY_PCT,
+    maxSiblingNoisePct = 15,
+    sampleIntervalMs = read === readProcStat ? 1000 : 0,
+    groups = null,
+  } = {}
 ) {
   const startText = read();
-  if (startText === null || startText === undefined) return { stop: () => null };
+  if (startText === null || startText === undefined) {
+    return { sampleNow: () => null, stop: () => null };
+  }
   const before = parseProcStatCpus(startText);
+  let prev = before;
+  let intervalCount = 0;
+  let clientMaxSingleCpuPct = null;
+  let clientPeakIntervalCpuPct = null;
+  let clientSiblingPeakPct = null;
+  let serverSiblingPeakPct = null;
+
+  const updateMax = (current, candidate) =>
+    candidate === null ? current : current === null ? candidate : Math.max(current, candidate);
+
+  function recordSlice(next) {
+    intervalCount += 1;
+    if (clientCpus.length > 0) {
+      clientPeakIntervalCpuPct = updateMax(clientPeakIntervalCpuPct, cpuBusyPct(prev, next, clientCpus));
+      clientMaxSingleCpuPct = updateMax(clientMaxSingleCpuPct, maxSingleCpuBusy(prev, next, clientCpus));
+    }
+    if (clientSiblingCpus.length > 0) {
+      clientSiblingPeakPct = updateMax(clientSiblingPeakPct, maxSingleCpuBusy(prev, next, clientSiblingCpus));
+    }
+    if (serverSiblingCpus.length > 0) {
+      serverSiblingPeakPct = updateMax(serverSiblingPeakPct, maxSingleCpuBusy(prev, next, serverSiblingCpus));
+    }
+    prev = next;
+  }
+
+  function sampleNow() {
+    const text = read();
+    if (text === null || text === undefined) return null;
+    recordSlice(parseProcStatCpus(text));
+    return intervalCount;
+  }
+
+  const timer = sampleIntervalMs > 0 ? setInterval(sampleNow, sampleIntervalMs) : null;
+  timer?.unref?.();
+
   return {
+    sampleNow,
     stop() {
+      if (timer) clearInterval(timer);
       const endText = read();
       if (endText === null || endText === undefined) return null;
       const after = parseProcStatCpus(endText);
+      recordSlice(after);
+
       const clientCpuPct = clientCpus.length > 0 ? cpuBusyPct(before, after, clientCpus) : null;
       const clientSiblingNoisePct = clientSiblingCpus.length > 0 ? cpuBusyPct(before, after, clientSiblingCpus) : null;
       const serverCpuPct = serverCpus.length > 0 ? cpuBusyPct(before, after, serverCpus) : null;
       const serverSiblingNoisePct = serverSiblingCpus.length > 0 ? cpuBusyPct(before, after, serverSiblingCpus) : null;
       const osCpuPct = osCpus.length > 0 ? cpuBusyPct(before, after, osCpus) : null;
+
+      const overallClientSinglePeak = clientCpus.length > 0 ? maxSingleCpuBusy(before, after, clientCpus) : null;
+      clientMaxSingleCpuPct = updateMax(clientMaxSingleCpuPct, overallClientSinglePeak);
+      const smtSiblingPeakPct = updateMax(clientSiblingPeakPct, serverSiblingPeakPct);
+
+      const trackedCpus = [...new Set([...clientCpus, ...clientSiblingCpus, ...serverCpus, ...serverSiblingCpus, ...osCpus])].sort(
+        (a, b) => a - b
+      );
+      const perCpuBusyPct = {};
+      for (const cpu of trackedCpus) {
+        const pct = cpuBusyPct(before, after, [cpu]);
+        if (pct !== null) perCpuBusyPct[cpu] = pct;
+      }
+
+      const resolvedGroups = groups ?? (read === readProcStat ? readPhysicalCoreGroups() : []);
+      const physicalCores = resolvedGroups.length > 0 ? resolvedGroups.length : null;
+      const logicalCpus =
+        resolvedGroups.length > 0 ? resolvedGroups.reduce((acc, g) => acc + g.length, 0) : null;
+
       return {
         clientCpuPct,
+        clientCpuAvgPct: clientCpuPct,
+        clientMaxSingleCpuPct,
+        clientPeakIntervalCpuPct,
         clientSiblingNoisePct,
+        clientSiblingPeakPct,
         serverCpuPct,
         serverSiblingNoisePct,
+        serverSiblingPeakPct,
+        smtSiblingPeakPct,
         osCpuPct,
-        saturated: typeof clientCpuPct === 'number' && clientCpuPct >= maxClientBusyPct,
-        noisy: typeof clientSiblingNoisePct === 'number' && clientSiblingNoisePct >= maxSiblingNoisePct,
-        serverNoisy: typeof serverSiblingNoisePct === 'number' && serverSiblingNoisePct >= maxSiblingNoisePct,
+        perCpuBusyPct,
+        intervalCount,
+        topology:
+          physicalCores !== null
+            ? {
+                physicalCores,
+                logicalCpus,
+                smtThreadsPerCore: logicalCpus && physicalCores ? Math.round((logicalCpus / physicalCores) * 10) / 10 : null,
+              }
+            : null,
+        saturated:
+          (typeof clientCpuPct === 'number' && clientCpuPct >= maxClientBusyPct) ||
+          (typeof clientMaxSingleCpuPct === 'number' && clientMaxSingleCpuPct >= maxClientBusyPct),
+        noisy:
+          (typeof clientSiblingNoisePct === 'number' && clientSiblingNoisePct >= maxSiblingNoisePct) ||
+          (typeof clientSiblingPeakPct === 'number' && clientSiblingPeakPct >= maxSiblingNoisePct),
+        serverNoisy:
+          (typeof serverSiblingNoisePct === 'number' && serverSiblingNoisePct >= maxSiblingNoisePct) ||
+          (typeof serverSiblingPeakPct === 'number' && serverSiblingPeakPct >= maxSiblingNoisePct),
       };
     },
   };

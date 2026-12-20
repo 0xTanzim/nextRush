@@ -13,7 +13,8 @@ Canonical reference of installed performance, tracing, HTTP load-testing, manage
 - **`samply`** (`0.13.1`, `~/.cargo/bin/samply`) — Native Rust/C++/JIT flamegraph capture via the Firefox Profiler format.
 - **`inferno`** (`0.12.8`, `~/.cargo/bin/inferno-*`) — Rust FlameGraph suite (`inferno-collapse-perf`, `inferno-flamegraph`, `inferno-diff-folded`). Converts `perf script` + Node `--perf-prof` / `--perf-basic-prof` stacks into agent-readable folded stacks, diff stacks, and SVGs without a browser.
 - **`hotspot`** (`hotspot-1.5.1-8.fc44`, binary reports `1.5.80`, `/usr/bin/hotspot`) — Desktop Qt GUI viewer for `perf.data` call graphs and source/asm inspection (interactive human review; CLI loops use `inferno`).
-- **`perf`** (`7.3.9-200.fc44.x86_64`, `/usr/bin/perf`) — PMU sampling/counters (`cycles:u`, `instructions:u`, `L1-icache-load-misses:u`) + **`perf inject -j / --jit`** verified present (correlates Node `--perf-prof` `jit-<pid>.dump` into `perf.data` for `inferno-collapse-perf`). Under `perf_event_paranoid = 2`, user-space `:u` counters and sampling work **without `sudo`**; kernel-space, `msr/*`, and `power/energy-*` events remain restricted.
+- **`perf`** (`7.3.9-200.fc44.x86_64`, `/usr/bin/perf`) — PMU counters (`cycles:u`, `instructions:u`, `L1-icache-load-misses:u`, `cpu-migrations:u`) + **`perf inject -j / --jit`** verified present (correlates Node `--perf-prof` `jit-<pid>.dump` into `perf.data` for `inferno-collapse-perf`). Under `perf_event_paranoid = 2` on kernel `7.3.9`, unprivileged user-space `:u` **`perf stat`** counting works without `sudo`, **whereas `perf record` sampling (even `-e cycles:u`) is blocked** unless `perf_event_paranoid <= 1` or `CAP_PERFMON` is granted; kernel-space, `msr/*`, and `power/energy-*` events also remain restricted. `src/exec/perf-capabilities.js` probes `perf stat` and `perf record` independently via live dry-run execution.
+- **`mitata`** (`1.0.34`, exact pinned in `apps/benchmark/package.json` `devDependencies`) — Diagnostic-only (`DIAGNOSTIC_ONLY`) nanosecond-resolution JS/TS microbenchmark runner for router, dispatch, middleware, serialization, and validation hotspots (never substituted for wire-level HTTP verdicts).
   - **Verified Coffee Lake TMA Level-1 `:u` events (no `sudo`):** `cpu_clk_unhalted.thread:u`, `uops_issued.any:u`, `uops_retired.retire_slots:u`, `idq_uops_not_delivered.core:u`, `int_misc.recovery_cycles:u`.
   - **Verified frontend/memory `:u` events (no `sudo`):** `itlb-load-misses:u`, `cycle_activity.stalls_l3_miss:u`, `frontend_retired.l1i_miss:u`, `frontend_retired.dsb_miss:u`.
   - **Verified `<not supported>` on `i5-8300H`:** Ice Lake+ `topdown-total-slots:u`, `topdown-recovery-bubbles:u`, and `int_misc.recovery_cycles_any:u`.
@@ -38,13 +39,14 @@ Canonical reference of installed performance, tracing, HTTP load-testing, manage
 - **`valgrind`** (`valgrind-3.27.1`, `/usr/bin/valgrind`) — Callgrind/Cachegrind/Massif offline analysis (non-JIT / C++ runtime inspection).
 - **`smem`** (`smem-1.5-19.fc44`, `/usr/bin/smem`), **`pmap`** & **`vmstat`** (`procps-ng 4.0.6`, `/usr/bin/`), `/proc/<pid>/{maps,smaps,smaps_rollup}` — RSS/PSS/USS and virtual-memory mapping inspection.
 
-### HTTP Benchmarking
-- **`wrk`** (`4.2.0`, `/usr/local/bin/wrk`) — HTTP/1.1 throughput & latency benchmarking (`dev-check wire`, Lua POST scripts).
-- **`wrk2`** (`wrk 4.0.0 [epoll]`, `/usr/local/bin/wrk2`) — Constant-throughput HTTP/1.1 load testing without coordinated omission.
-- **`oha`** (`1.17.0`, `~/.cargo/bin/oha`) — HTTP load generator with latency distribution histograms and coordinated-omission awareness.
-- **`vegeta`** (`v12.13.0`, `/usr/local/bin/vegeta`) — Rate-controlled HTTP load driver and pipelineable attack/report tooling.
-- **`k6`** (`v2.4.0`, `/usr/bin/k6`) — Scripted-VU load driver for multi-step API flows (`src/drivers/k6.js`).
-- **`nghttp2`** (`1.68.0`, `h2load`, `nghttp` under `/usr/bin/`) — HTTP/2 multiplex load testing & frame inspection (for Node TLS/H2 paths).
+### HTTP Benchmarking (Installed Binary vs Active Harness Driver)
+- **`wrk`** (`4.2.0`, `/usr/local/bin/wrk`) — **Active driver** (`src/drivers/wrk.js`, publishable default). HTTP/1.1 throughput & latency benchmarking (`dev-check wire`, Lua POST scripts).
+- **`wrk2`** (`wrk 4.0.0 [epoll]`, `/usr/local/bin/wrk2`) — **Active driver** (`src/drivers/wrk2.js`, publishable open-loop). Constant-throughput HTTP/1.1 load testing without coordinated omission (`±1ms` sleep granularity caveat).
+- **`oha`** (`1.17.0`, `~/.cargo/bin/oha`) — **Active driver** (`src/drivers/oha.js`, publishable open-loop + closed-loop). HTTP load generator with `--stats-success-breakdown` exact goodput histograms and coordinated-omission awareness.
+- **`bombardier`** (`v1.2.6`, `~/go/bin/bombardier`, Go `fasthttp`) — **Installed binary / optional non-publishable diagnostic cross-check** (`src/drivers/bombardier.js`, `publishable: false`; `fasthttp` differs from standard `net/http` Host-header and connection handling).
+- **`vegeta`** (`v12.13.0`, `/usr/local/bin/vegeta`) — **Installed binary only (driver deferred)**; manual ad-hoc rate-controlled HTTP cross-check.
+- **`k6`** (`v2.4.0`, `/usr/bin/k6`) — **Installed binary only — harness driver RETIRED** (replaced by `wrk2` + `oha` in `src/drivers/index.js`).
+- **`nghttp2`** (`1.68.0`, `h2load`, `nghttp` under `/usr/bin/`) — **Installed binary (driver scheduled for Stage 2 Wave B4)**; HTTP/2 multiplex load testing & frame inspection.
 
 ### System Monitoring & Power/Frequency Controls
 - **`sysstat`** (`12.7.9`, `pidstat`, `iostat`, `mpstat`, `sar` under `/usr/bin/`) — Per-process CPU/context-switch/page-fault monitoring and core utilization breakdown.
@@ -67,7 +69,7 @@ Canonical reference of installed performance, tracing, HTTP load-testing, manage
 
 ### Verified Absent / Deferred (`2026-12-20`)
 - **All Tier 1 + optional Tier 2 tracing/GUI tools installed and verified live** (`inferno`, `hwloc`, `bpftool`, `hotspot`, `trace-cmd`). Session-only `perf_event_paranoid`/`cpupower`/`no_turbo` toggles verified live and reverted to safe defaults (`2` / `powersave` / `0`).
-- **Absent / deferred (install only if a concrete bottleneck triggers it):** `toplev.py` / `ocperf.py` (`pmu-tools`, optional TMA L2/L3), `ltrace`, `llvm-symbolizer`, `llvm-mca`, `llvm-objdump`, `llc`, `sysprof`, `uftrace`, `rr`, `bloaty`, `duckdb`, `yq`, `pprof`, `speedscope`, `gnuplot`, `bombardier`, `hey`, `ghz`, `fortio`, `tcpkali`, `sockperf`, `netperf`, `powertop`, `s-tui`, `vtune`, `pcm`, `likwid-perfctr`, `mlc`.
+- **Absent / deferred (install only if a concrete bottleneck triggers it):** `toplev.py` / `ocperf.py` (`pmu-tools`, optional TMA L2/L3), `ltrace`, `llvm-symbolizer`, `llvm-mca`, `llvm-objdump`, `llc`, `sysprof`, `uftrace`, `rr`, `bloaty`, `duckdb`, `yq`, `pprof`, `speedscope`, `gnuplot`, `hey`, `ghz`, `fortio`, `tcpkali`, `sockperf`, `netperf`, `powertop`, `s-tui`, `vtune`, `pcm`, `likwid-perfctr`, `mlc`.
 
 ---
 

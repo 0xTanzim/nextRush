@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { runBenchmark } from '../../measure/bench-exec.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, cpuBusyPct, parseProcStatCpus, startCpuWindow } from '../../measure/cpu-busy.js';
+import {
+  MAX_CLIENT_CPU_BUSY_PCT,
+  cpuBusyPct,
+  parseProcStatCpus,
+  startCpuWindow,
+  startInterferenceWindow,
+} from '../../measure/cpu-busy.js';
 import { DRIVER_REGISTRY, registerDriver } from '../../drivers/index.js';
 import { derivePublishable } from '../../gates/publishable.js';
 import { makePublishableConfig } from '../gates/publishable-fixtures.js';
@@ -90,6 +96,26 @@ test('a pinned run whose client stayed under the ceiling is publishable', () => 
 test('an unpinned run has no client CPU to check, so this rule does not apply', () => {
   const outcome = derivePublishable(makePublishableConfig(), cellsWith([run(undefined)]));
   assert.equal(outcome.publishable, true);
+});
+
+test('startInterferenceWindow flags single-core client saturation even when multi-core average is under 70%', () => {
+  const reads = [
+    stat({ 1: [0, 0, 0], 2: [0, 0, 0], 5: [0, 0, 0], 6: [0, 0, 0], 3: [0, 0, 0] }),
+    stat({ 1: [92, 0, 8], 2: [20, 0, 80], 5: [40, 0, 60], 6: [2, 0, 98], 3: [50, 0, 50] }),
+    stat({ 1: [112, 0, 88], 2: [40, 0, 160], 5: [42, 0, 158], 6: [4, 0, 196], 3: [100, 0, 100] }),
+  ];
+  const win = startInterferenceWindow(
+    { clientCpus: [1, 2], clientSiblingCpus: [5, 6], serverCpus: [3] },
+    { read: () => reads.shift(), sampleIntervalMs: 0 }
+  );
+  win.sampleNow();
+  const res = win.stop();
+  assert.equal(res.clientCpuAvgPct, 38);
+  assert.equal(res.clientMaxSingleCpuPct, 92);
+  assert.equal(res.smtSiblingPeakPct, 40);
+  assert.equal(res.saturated, true, '92% peak on CPU1 must mark client saturated despite 38% average');
+  assert.equal(res.noisy, true, '40% peak on sibling CPU5 must mark noisy');
+  assert.equal(res.intervalCount, 2);
 });
 
 test.after(() => {

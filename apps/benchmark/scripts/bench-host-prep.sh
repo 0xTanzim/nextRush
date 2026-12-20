@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-STATE_FILE="/tmp/nextrush-host-state.env"
+STATE_FILE="${NEXTRUSH_HOST_STATE_FILE:-/tmp/nextrush-host-state.env}"
 MODE="${1:-print}"
 
 show_state() {
@@ -36,13 +36,15 @@ case "$MODE" in
     show_state
     ;;
   --revert)
-    if [ -f "$STATE_FILE" ]; then
-      source "$STATE_FILE"
+    if [ ! -f "$STATE_FILE" ]; then
+      echo "Refusing --revert: saved state file not found at $STATE_FILE (nothing to revert safely)." >&2
+      exit 1
     fi
-    sudo sysctl -w "kernel.perf_event_paranoid=${perf_event_paranoid:-2}"
-    sudo cpupower frequency-set -g "${governor:-powersave}"
-    if [ -f /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
-      echo "${no_turbo:-0}" | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
+    source "$STATE_FILE"
+    sudo sysctl -w "kernel.perf_event_paranoid=${perf_event_paranoid:?missing perf_event_paranoid in state file}"
+    sudo cpupower frequency-set -g "${governor:?missing governor in state file}"
+    if [ -f /sys/devices/system/cpu/intel_pstate/no_turbo ] && [ "${no_turbo:-n/a}" != "n/a" ]; then
+      echo "${no_turbo}" | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
     fi
     rm -f "$STATE_FILE"
     show_state

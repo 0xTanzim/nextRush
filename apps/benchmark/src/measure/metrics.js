@@ -2,9 +2,16 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 import { logWarn } from '../core/logging.js';
+import { METRIC_STATUS } from '../core/metric-status.js';
 import { formatBytes } from '../exec/system.js';
+import { parseSmapsRollup } from './xray-parsers.js';
 
 const ASSUMED_CLOCK_TICKS = 100;
+
+export const VM_HWM_LIMITATIONS = Object.freeze([
+  'approximate_kernel_counter',
+  'includes_warmup_lifetime',
+]);
 
 export function parseClockTicks(text) {
   const value = String(text ?? '').trim();
@@ -28,70 +35,261 @@ const defaultClockTicks = () => (cachedClockTicks ??= clockTicksPerSecond().hz);
 
 const UTIME_FIELD_AFTER_COMM = 11;
 const STIME_FIELD_AFTER_COMM = 12;
+const NUM_THREADS_FIELD_AFTER_COMM = 17;
+export const STARTTIME_FIELD_AFTER_COMM = 19;
 
-export function parseProcStatTicks(statText) {
-  const closeParen = statText.lastIndexOf(')');
+export function parseProcStatProcess(statText) {
+  const closeParen = String(statText ?? '').lastIndexOf(')');
   if (closeParen < 0) return null;
-  const fields = statText.slice(closeParen + 2).trim().split(' ');
+  const fields = statText.slice(closeParen + 2).trim().split(/\s+/);
   const utime = Number(fields[UTIME_FIELD_AFTER_COMM]);
   const stime = Number(fields[STIME_FIELD_AFTER_COMM]);
   if (!Number.isInteger(utime) || !Number.isInteger(stime)) return null;
-  return { utime, stime, ticks: utime + stime };
+  const rawThreads = Number(fields[NUM_THREADS_FIELD_AFTER_COMM]);
+  const rawStarttime = Number(fields[STARTTIME_FIELD_AFTER_COMM]);
+  return {
+    utime,
+    stime,
+    ticks: utime + stime,
+    numThreads: Number.isInteger(rawThreads) && rawThreads >= 0 ? rawThreads : null,
+    starttime: Number.isInteger(rawStarttime) && rawStarttime >= 0 ? rawStarttime : null,
+  };
 }
 
-export function startMetricsSampling(pid, intervalMs = 1000) {
-  if (process.platform !== 'linux') {
+export function parseProcStatTicks(statText) {
+  const parsed = parseProcStatProcess(statText);
+  if (!parsed) return null;
+  return { utime: parsed.utime, stime: parsed.stime, ticks: parsed.ticks };
+}
+
+function matchKbField(statusText, name) {
+  const match = new RegExp(`^${name}:\\s+(\\d+)\\s+kB$`, 'm').exec(String(statusText ?? ''));
+  return match ? Number.parseInt(match[1], 10) * 1024 : null;
+}
+
+export function parseProcStatusMemory(statusText) {
+  const rssBytes = matchKbField(statusText, 'VmRSS');
+  const vmHwmBytes = matchKbField(statusText, 'VmHWM');
+  const rssAnonBytes = matchKbField(statusText, 'RssAnon');
+  const rssFileBytes = matchKbField(statusText, 'RssFile');
+  const rssShmemBytes = matchKbField(statusText, 'RssShmem');
+  return {
+    rssBytes,
+    vmHwmBytes,
+    rssAnonBytes,
+    rssFileBytes,
+    rssShmemBytes,
+    vmHwmLimitations: VM_HWM_LIMITATIONS,
+  };
+}
+
+export function aggregateProcessTreeMemory(procEntries) {
+  const entries = Array.isArray(procEntries) ? procEntries : [];
+  if (entries.length === 0) {
+    return {
+      processCount: 0,
+      rssSumRefused: false,
+      rssStatus: METRIC_STATUS.FAILED,
+      totalRssKb: null,
+      totalPssKb: null,
+      totalUssKb: null,
+    };
+  }
+  const rssSumRefused = entries.length > 1;
+  let totalPssKb = 0;
+  let hasPss = false;
+  let totalUssKb = 0;
+  let hasUss = false;
+
+  for (const entry of entries) {
+    if (typeof entry?.pssKb === 'number' && Number.isFinite(entry.pssKb)) {
+      totalPssKb += entry.pssKb;
+      hasPss = true;
+    }
+    const uss =
+      typeof entry?.ussKb === 'number' && Number.isFinite(entry.ussKb)
+        ? entry.ussKb
+        : typeof entry?.privateCleanKb === 'number' &&
+            Number.isFinite(entry.privateCleanKb) &&
+            typeof entry?.privateDirtyKb === 'number' &&
+            Number.isFinite(entry.privateDirtyKb)
+          ? entry.privateCleanKb + entry.privateDirtyKb
+          : null;
+    if (uss !== null) {
+      totalUssKb += uss;
+      hasUss = true;
+    }
+  }
+
+  return {
+    processCount: entries.length,
+    rssSumRefused,
+    rssStatus: rssSumRefused
+      ? METRIC_STATUS.INVALID
+      : typeof entries[0]?.rssKb === 'number'
+        ? METRIC_STATUS.MEASURED
+        : METRIC_STATUS.UNAVAILABLE,
+    rssRefusalReason: rssSumRefused ? 'parent_child_rss_double_counts_shared_pages' : null,
+    totalRssKb: rssSumRefused ? null : (entries[0]?.rssKb ?? null),
+    totalPssKb: hasPss ? totalPssKb : null,
+    totalUssKb: hasUss ? totalUssKb : null,
+  };
+}
+
+export function startMetricsSampling(
+  pid,
+  intervalMs = 1000,
+  { platform = process.platform, readFileFn = readFile } = {}
+) {
+  if (platform !== 'linux') {
     logWarn(
-      'Memory/CPU sampling requires Linux (/proc filesystem). Skipping on ' + process.platform + '.'
+      'Memory/CPU sampling requires Linux (/proc filesystem). Skipping on ' + platform + '.'
     );
-    return { stop: () => [], getSamples: () => [] };
+    return {
+      stop: () => [],
+      getSamples: () => [],
+      sampleOnce: async () => null,
+      getMeta: () => ({
+        status: METRIC_STATUS.UNSUPPORTED,
+        pidReused: false,
+        expectedStarttime: null,
+        readErrors: 0,
+        sampleCount: 0,
+        vmHwmBytes: null,
+        vmHwmLimitations: VM_HWM_LIMITATIONS,
+      }),
+    };
   }
 
   const samples = [];
   let inFlight = false;
-  const timer = setInterval(async () => {
-    if (inFlight) return;
+  let stopped = false;
+  let readErrors = 0;
+  let expectedStarttime = null;
+  let pidReused = false;
+  let vmHwmBytes = null;
+
+  async function sampleOnce() {
+    if (inFlight || stopped || pidReused) return null;
     inFlight = true;
     try {
-      const [status, procStat] = await Promise.all([
-        readFile(`/proc/${pid}/status`, 'utf-8'),
-        readFile(`/proc/${pid}/stat`, 'utf-8'),
+      const [statusText, procStat] = await Promise.all([
+        readFileFn(`/proc/${pid}/status`, 'utf-8'),
+        readFileFn(`/proc/${pid}/stat`, 'utf-8'),
       ]);
-      const rssMatch = status.match(/VmRSS:\s+(\d+)\s+kB/);
-      const rss = rssMatch ? parseInt(rssMatch[1], 10) * 1024 : 0;
 
-      const parsed = parseProcStatTicks(procStat);
-      if (!parsed) return;
+      const parsed = parseProcStatProcess(procStat);
+      if (!parsed) {
+        readErrors += 1;
+        return null;
+      }
 
-      samples.push({ timestamp: Date.now(), rss, cpuTicks: parsed.ticks });
+      if (parsed.starttime !== null) {
+        if (expectedStarttime === null) {
+          expectedStarttime = parsed.starttime;
+        } else if (parsed.starttime !== expectedStarttime) {
+          pidReused = true;
+          return null;
+        }
+      }
+
+      const mem = parseProcStatusMemory(statusText);
+      if (mem.vmHwmBytes !== null) {
+        vmHwmBytes = vmHwmBytes === null ? mem.vmHwmBytes : Math.max(vmHwmBytes, mem.vmHwmBytes);
+      }
+
+      let smaps = null;
+      try {
+        smaps = parseSmapsRollup(await readFileFn(`/proc/${pid}/smaps_rollup`, 'utf-8'));
+      } catch {
+        smaps = null;
+      }
+
+      const sample = {
+        timestamp: Date.now(),
+        rss: mem.rssBytes,
+        vmHwmBytes: mem.vmHwmBytes,
+        rssAnonBytes: mem.rssAnonBytes,
+        rssFileBytes: mem.rssFileBytes,
+        rssShmemBytes: mem.rssShmemBytes,
+        pssBytes: smaps?.pssKb !== null && smaps?.pssKb !== undefined ? smaps.pssKb * 1024 : null,
+        ussBytes: smaps?.ussKb !== null && smaps?.ussKb !== undefined ? smaps.ussKb * 1024 : null,
+        cpuTicks: parsed.ticks,
+        starttime: parsed.starttime,
+      };
+      samples.push(sample);
+      return sample;
     } catch {
+      readErrors += 1;
+      return null;
     } finally {
       inFlight = false;
     }
-  }, intervalMs);
-  timer.unref?.();
+  }
+
+  const timer =
+    intervalMs > 0
+      ? setInterval(() => {
+          void sampleOnce();
+        }, intervalMs)
+      : null;
+  timer?.unref?.();
 
   return {
+    sampleOnce,
     stop() {
-      clearInterval(timer);
+      stopped = true;
+      if (timer) clearInterval(timer);
       return samples;
     },
     getSamples() {
       return [...samples];
     },
+    getMeta() {
+      const status = pidReused
+        ? METRIC_STATUS.INVALID
+        : samples.length === 0
+          ? METRIC_STATUS.FAILED
+          : METRIC_STATUS.MEASURED;
+      return {
+        status,
+        pidReused,
+        expectedStarttime,
+        readErrors,
+        sampleCount: samples.length,
+        vmHwmBytes,
+        vmHwmLimitations: VM_HWM_LIMITATIONS,
+      };
+    },
   };
 }
 
 export function analyzeMemorySamples(samples) {
-  if (samples.length === 0) return { rssMin: 0, rssMax: 0, rssAvg: 0, rssPeak: 0 };
+  const validRss = (Array.isArray(samples) ? samples : [])
+    .map((s) => s?.rss)
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
 
-  const rssValues = samples.map((s) => s.rss);
+  if (validRss.length === 0) {
+    return {
+      status: METRIC_STATUS.FAILED,
+      rssMin: null,
+      rssMax: null,
+      rssAvg: null,
+      rssPeak: null,
+      samples: 0,
+    };
+  }
+
+  const min = Math.min(...validRss);
+  const max = Math.max(...validRss);
+  const avg = validRss.reduce((a, b) => a + b, 0) / validRss.length;
   return {
-    rssMin: formatBytes(Math.min(...rssValues)),
-    rssMax: formatBytes(Math.max(...rssValues)),
-    rssAvg: formatBytes(rssValues.reduce((a, b) => a + b, 0) / rssValues.length),
-    rssPeak: formatBytes(Math.max(...rssValues)),
-    samples: samples.length,
+    status: METRIC_STATUS.MEASURED,
+    rssMin: formatBytes(min),
+    rssMax: formatBytes(max),
+    rssAvg: formatBytes(avg),
+    rssPeak: formatBytes(max),
+    samples: validRss.length,
   };
 }
 
@@ -159,9 +357,12 @@ export function summarizeWindow(samples, intervalMs, hz = defaultClockTicks()) {
       starved: true,
     };
   }
+  const rssValues = samples
+    .map((sample) => sample?.rss)
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0);
   return {
     cpuAvgPct: analyzeCpuSamples(samples, hz).cpuAvgPct,
-    rssPeakBytes: Math.max(...samples.map((sample) => sample.rss)),
+    rssPeakBytes: rssValues.length > 0 ? Math.max(...rssValues) : null,
     samples: coverage.samples,
     coveragePct: coverage.coveragePct,
     starved: false,

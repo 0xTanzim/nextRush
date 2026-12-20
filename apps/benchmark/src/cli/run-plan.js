@@ -21,6 +21,7 @@ import {
   resolveToolName,
 } from './run-options.js';
 import { parseRatesList } from '../measure/optional-passes.js';
+import { selectQuietestDisjointPins } from '../measure/cpu-busy.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
 import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
@@ -42,6 +43,20 @@ export function resolvePinning(args, { platform = process.platform } = {}) {
   }
   const sharesPhysicalCore = Boolean(pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores));
   return { pinCores, clientPinCores, sharesPhysicalCore };
+}
+
+export async function resolvePinningAsync(args, { platform = process.platform, sampleMs = 500 } = {}) {
+  let pinCores = typeof args.pin === 'string' ? args.pin : null;
+  let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+  let coreBusySnapshot = null;
+  if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
+    const autoPins = await selectQuietestDisjointPins({ sampleMs });
+    pinCores = autoPins.serverPin;
+    clientPinCores = autoPins.clientPin;
+    coreBusySnapshot = autoPins.coreBusySnapshot;
+  }
+  const sharesPhysicalCore = Boolean(pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores));
+  return { pinCores, clientPinCores, sharesPhysicalCore, coreBusySnapshot };
 }
 
 export function resolveRunInvocation(args, { driverAvailable = driverInstalled } = {}) {

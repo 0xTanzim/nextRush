@@ -6,7 +6,7 @@ function percentile(sorted, p) {
   return sorted[idx];
 }
 
-export function parseTraceGcOutput(stderrText) {
+export function parseTraceGcOutput(stderrText, totalRequests = 0) {
   const events = [];
   for (const rawLine of String(stderrText ?? '').split('\n')) {
     const gcJsonMarker = rawLine.indexOf('GC: {');
@@ -48,7 +48,11 @@ export function parseTraceGcOutput(stderrText) {
   let majorCount = 0;
   let minorPauseMs = 0;
   let majorPauseMs = 0;
+  let totalAllocatedBytes = 0;
+  let totalPromotedBytes = 0;
   for (const ev of events) {
+    totalAllocatedBytes += ev.allocatedBytes || 0;
+    totalPromotedBytes += ev.promotedBytes || 0;
     if (ev.type === 'Scavenge' || ev.type === 'MinorGC') {
       minorCount++;
       minorPauseMs += ev.pauseMs;
@@ -57,6 +61,15 @@ export function parseTraceGcOutput(stderrText) {
       majorPauseMs += ev.pauseMs;
     }
   }
+
+  const bytesAllocatedPerReq =
+    totalRequests > 0 && totalAllocatedBytes > 0
+      ? Math.round((totalAllocatedBytes / totalRequests) * 10) / 10
+      : null;
+  const bytesPromotedPerReq =
+    totalRequests > 0 && totalPromotedBytes > 0
+      ? Math.round((totalPromotedBytes / totalRequests) * 10) / 10
+      : null;
 
   return {
     totalEvents: events.length,
@@ -68,6 +81,10 @@ export function parseTraceGcOutput(stderrText) {
     p50PauseMs: pauses.length ? Math.round(median(pauses) * 1000) / 1000 : null,
     p99PauseMs: pauses.length ? Math.round(percentile(pauses, 99) * 1000) / 1000 : null,
     maxPauseMs: pauses.length ? Math.round(pauses[pauses.length - 1] * 1000) / 1000 : null,
+    totalAllocatedBytes,
+    totalPromotedBytes,
+    bytesAllocatedPerReq,
+    bytesPromotedPerReq,
   };
 }
 
@@ -79,10 +96,16 @@ export function parseSmapsRollup(text) {
     out[match[1]] = Number(match[2]);
   }
   if (Object.keys(out).length === 0) return null;
+  const privateCleanKb = out.Private_Clean ?? null;
+  const privateDirtyKb = out.Private_Dirty ?? null;
+  const ussKb =
+    privateCleanKb !== null && privateDirtyKb !== null ? privateCleanKb + privateDirtyKb : null;
   return {
     rssKb: out.Rss ?? null,
     pssKb: out.Pss ?? null,
-    privateDirtyKb: out.Private_Dirty ?? null,
+    privateCleanKb,
+    privateDirtyKb,
+    ussKb,
     anonymousKb: out.Anonymous ?? null,
     swapKb: out.Swap ?? 0,
   };

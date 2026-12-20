@@ -60,7 +60,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
 | `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
-| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6` |
+| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `wrk2` (plus optional non-publishable `bombardier`) |
 | `--port <n>` | `NR_BENCH_PORT` | Server listen/target port (`8080` default; `publishSafe`) |
 | `--rate-sweep` / `--rates <csv>` | — | Isolated post-benchmark open-loop `oha` latency-vs-RPS sweep (`publishSafe`) |
 | `--gc-pass` | — | Isolated post-benchmark GC/RSS saturation pass (Node `--trace-gc`, Bun RSS; `publishSafe`) |
@@ -86,9 +86,9 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 ## 4. Using Load Drivers & Linux `perf`
 
 - **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `catalog/scenarios.js`.
-- **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
-- **`k6` (`v2.4.0`):** Scriptable Go load engine generating ephemeral run scripts with `--summary-export` percentile telemetry (`avg`, `p50`, `p90`, `p95`, `p99`, `max`).
-- **Linux `perf stat` (`7.3.6`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
+- **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json --stats-success-breakdown` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
+- **`wrk2` (`4.0.0`):** Constant-throughput C/HdrHistogram open-loop driver (replaces retired `k6`).
+- **Linux `perf stat` (`7.3.9`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, `cpuMigrations`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` for `:u` counting (`perf record` is probed independently via `src/exec/perf-capabilities.js`).
 
 ---
 
@@ -153,7 +153,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
 | `--help`, `--describe`, `--plan`, run options, run configuration, profile args | `src/cli/` | `src/__tests__/cli/` |
 | Server spawn, runtimes, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
-| `wrk`, `oha`, `k6` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
+| `wrk`, `oha`, `wrk2` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
 | Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |

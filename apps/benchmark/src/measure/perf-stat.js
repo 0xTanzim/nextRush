@@ -1,11 +1,20 @@
 import { logWarn } from '../core/logging.js';
 import { hasBinary } from '../core/binary.js';
+import { computeEffectiveGhz } from '../exec/host-telemetry.js';
 import { appendTail, spawnDetached } from '../exec/process-supervisor.js';
 
 export const MIN_PMU_MUX_PCT = 90;
 
+export const PMU_GROUP_MUX_THRESHOLDS = Object.freeze({
+  CORE: 95,
+  TMA_L1_SPLIT: 95,
+  CACHE_SPLIT: 90,
+  FRONTEND_SPLIT: 80,
+  DEFAULT: MIN_PMU_MUX_PCT,
+});
+
 export const CORE_PERF_EVENTS =
-  'task-clock:u,cycles:u,instructions:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
+  'task-clock:u,cycles:u,instructions:u,branches:u,branch-misses:u,context-switches:u,cpu-migrations:u,page-faults:u';
 
 export const CACHE_PERF_EVENTS =
   'cache-references:u,cache-misses:u,L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u';
@@ -102,8 +111,36 @@ export function hasPerf() {
   return process.platform === 'linux' && hasBinary('perf');
 }
 
+function parseEventScope(rawEvent) {
+  if (rawEvent.endsWith(':u')) return 'user';
+  if (rawEvent.endsWith(':k')) return 'kernel';
+  return 'all';
+}
+
+export function evaluateEventMuxValidity(parsed, group = 'DEFAULT') {
+  const thresholdPct = PMU_GROUP_MUX_THRESHOLDS[group] ?? PMU_GROUP_MUX_THRESHOLDS.DEFAULT;
+  const events = parsed?.events ?? {};
+  const invalidEvents = [];
+  let minMuxPct = null;
+  for (const [name, detail] of Object.entries(events)) {
+    const mux = detail?.muxPct;
+    if (typeof mux === 'number' && Number.isFinite(mux)) {
+      minMuxPct = minMuxPct === null ? mux : Math.min(minMuxPct, mux);
+      if (mux < thresholdPct) invalidEvents.push(name);
+    }
+  }
+  return {
+    group,
+    thresholdPct,
+    valid: invalidEvents.length === 0,
+    invalidEvents,
+    minMuxPct,
+  };
+}
+
 export function parsePerfStatCsv(csvText, totalRequests = 0) {
   const counters = {};
+  const events = {};
   const muxByEvent = {};
   let minMuxPct = null;
   for (const rawLine of String(csvText || '').split('\n')) {
@@ -114,21 +151,45 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
 
     const rawVal = cols[0].trim();
     const unit = cols[1].trim();
-    const event = cols[2].trim().replace(/:u$/, '');
+    const rawEvent = cols[2].trim();
+    const scope = parseEventScope(rawEvent);
+    const event = rawEvent.replace(/:[uk]+$/, '');
     if (!rawVal || rawVal.startsWith('<')) continue;
 
     const num = Number(rawVal);
     if (!Number.isFinite(num)) continue;
+    const timeRunningRaw = cols[3]?.trim();
+    const timeRunningNs = timeRunningRaw && Number.isFinite(Number(timeRunningRaw)) ? Number(timeRunningRaw) : null;
     const muxRaw = cols[4]?.trim();
     const muxVal = muxRaw ? Number(muxRaw) : Number.NaN;
-    if (Number.isFinite(muxVal)) {
-      muxByEvent[event] = muxVal;
-      minMuxPct = minMuxPct === null ? muxVal : Math.min(minMuxPct, muxVal);
+    const muxPct = Number.isFinite(muxVal) ? muxVal : null;
+    if (muxPct !== null) {
+      muxByEvent[event] = muxPct;
+      minMuxPct = minMuxPct === null ? muxPct : Math.min(minMuxPct, muxPct);
     }
-    counters[event] = { value: num, unit };
+    const timeEnabledNs =
+      timeRunningNs !== null && muxPct !== null && muxPct > 0
+        ? Math.round(timeRunningNs / (muxPct / 100))
+        : null;
+    const rawCount = muxPct !== null && muxPct > 0 ? Math.round(num * (muxPct / 100)) : null;
+
+    counters[event] = { value: num, unit, scope };
+    events[event] = {
+      rawEvent,
+      scope,
+      unit,
+      scaledCount: num,
+      rawCount,
+      timeRunningNs,
+      timeEnabledNs,
+      muxPct,
+    };
   }
 
   const cycles = counters.cycles?.value ?? null;
+  const cyclesScope = counters.cycles?.scope ?? null;
+  const taskClockMs = counters['task-clock']?.value ?? null;
+  const taskClockScope = counters['task-clock']?.scope ?? null;
   const instructions = counters.instructions?.value ?? null;
   const cacheRefs = counters['cache-references']?.value ?? null;
   const cacheMisses = counters['cache-misses']?.value ?? null;
@@ -144,11 +205,23 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
   const dtlbLoadMisses = counters['dTLB-load-misses']?.value ?? null;
   const llcLoadMisses = counters['LLC-load-misses']?.value ?? null;
 
-  return {
-    taskClockMs: counters['task-clock']?.value ?? null,
+  const perReq = (val) => (totalRequests > 0 && val !== null ? Math.round(val / totalRequests) : null);
+  const cyclesPerReq = perReq(cycles);
+  const userEffectiveGhz = computeEffectiveGhz(
     cycles,
+    taskClockMs,
+    cyclesScope ?? 'user',
+    taskClockScope ?? 'user'
+  );
+
+  return {
+    taskClockMs,
+    taskClockScope,
+    cycles,
+    cyclesScope,
     instructions,
     ipc,
+    userEffectiveGhz,
     cacheReferences: cacheRefs,
     cacheMisses,
     cacheMissPct,
@@ -156,19 +229,24 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     branchMisses,
     branchMissPct,
     contextSwitches: counters['context-switches']?.value ?? null,
+    cpuMigrations: counters['cpu-migrations']?.value ?? null,
     pageFaults: counters['page-faults']?.value ?? null,
     l1dLoadMisses,
     l1iLoadMisses,
     dtlbLoadMisses,
     llcLoadMisses,
-    l1dLoadMissesPerReq: totalRequests > 0 && l1dLoadMisses !== null ? Math.round(l1dLoadMisses / totalRequests) : null,
-    l1iLoadMissesPerReq: totalRequests > 0 && l1iLoadMisses !== null ? Math.round(l1iLoadMisses / totalRequests) : null,
-    dtlbLoadMissesPerReq: totalRequests > 0 && dtlbLoadMisses !== null ? Math.round(dtlbLoadMisses / totalRequests) : null,
-    llcLoadMissesPerReq: totalRequests > 0 && llcLoadMisses !== null ? Math.round(llcLoadMisses / totalRequests) : null,
-    cyclesPerReq: totalRequests > 0 && cycles !== null ? Math.round(cycles / totalRequests) : null,
-    instructionsPerReq: totalRequests > 0 && instructions !== null ? Math.round(instructions / totalRequests) : null,
+    l1dLoadMissesPerReq: perReq(l1dLoadMisses),
+    l1iLoadMissesPerReq: perReq(l1iLoadMisses),
+    dtlbLoadMissesPerReq: perReq(dtlbLoadMisses),
+    llcLoadMissesPerReq: perReq(llcLoadMisses),
+    cyclesPerReq,
+    userCyclesPerReq: cyclesScope === 'user' ? cyclesPerReq : null,
+    kernelCyclesPerReq: cyclesScope === 'kernel' ? cyclesPerReq : null,
+    totalCyclesPerReq: cyclesScope === 'all' ? cyclesPerReq : null,
+    instructionsPerReq: perReq(instructions),
     minMuxPct,
     muxByEvent,
+    events,
     hasMuxWarning: minMuxPct !== null && minMuxPct < MIN_PMU_MUX_PCT,
     tma: computeTmaL1(counters, minMuxPct),
     tmaRaw: {

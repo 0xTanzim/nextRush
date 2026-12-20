@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  CORE_PERF_EVENTS,
   EXTENDED_PERF_EVENTS,
+  PMU_GROUP_MUX_THRESHOLDS,
   TMA_L1_PART_A_EVENTS,
   TMA_L1_PART_B_EVENTS,
   TMA_L1_PERF_EVENTS,
   computeTmaL1FromParts,
+  evaluateEventMuxValidity,
   parsePerfStatCsv,
 } from '../../measure/perf-stat.js';
 
@@ -192,4 +195,43 @@ test('computeTmaL1FromParts merges two non-multiplexed sub-passes normalized by 
     split: true,
   });
   assert.equal(computeTmaL1FromParts(null, partB), null);
+});
+
+test('parsePerfStatCsv preserves per-event raw/scaled/timeEnabled/timeRunning/mux, cpu-migrations, and scope-aligned effective GHz', () => {
+  assert.match(CORE_PERF_EVENTS, /cpu-migrations:u/);
+  assert.equal(PMU_GROUP_MUX_THRESHOLDS.CORE, 95);
+  assert.equal(PMU_GROUP_MUX_THRESHOLDS.CACHE_SPLIT, 90);
+  assert.equal(PMU_GROUP_MUX_THRESHOLDS.FRONTEND_SPLIT, 80);
+
+  const csv = [
+    '1000.00,msec,task-clock:u,1000000000,100.00,,',
+    '3800000000,,cycles:u,800000000,80.00,,',
+    '7600000000,,instructions:u,1000000000,100.00,,',
+    '12,,cpu-migrations:u,1000000000,100.00,,',
+  ].join('\n');
+
+  const res = parsePerfStatCsv(csv, 1_000_000);
+  assert.equal(res.cpuMigrations, 12);
+  assert.equal(res.userCyclesPerReq, 3800);
+  assert.equal(res.totalCyclesPerReq, null);
+  assert.equal(res.events.cycles.scaledCount, 3_800_000_000);
+  assert.equal(res.events.cycles.rawCount, 3_040_000_000);
+  assert.equal(res.events.cycles.timeRunningNs, 800_000_000);
+  assert.equal(res.events.cycles.timeEnabledNs, 1_000_000_000);
+  assert.equal(res.events.cycles.muxPct, 80);
+  assert.equal(res.events.cycles.scope, 'user');
+  assert.equal(res.userEffectiveGhz.status, 'measured');
+  assert.equal(res.userEffectiveGhz.value, 3.8);
+
+  const validity = evaluateEventMuxValidity(res, 'CORE');
+  assert.equal(validity.valid, false);
+  assert.deepEqual(validity.invalidEvents, ['cycles']);
+
+  const mismatched = parsePerfStatCsv(
+    ['1000.00,msec,task-clock,1000000000,100.00,,', '3800000000,,cycles:u,1000000000,100.00,,'].join('\n'),
+    1_000_000
+  );
+  assert.equal(mismatched.userEffectiveGhz.status, 'invalid');
+  assert.equal(mismatched.userEffectiveGhz.value, null);
+  assert.equal(mismatched.userEffectiveGhz.error, 'counter_scope_mismatch');
 });

@@ -2,6 +2,7 @@ import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS } from '../../catalog/scenarios.js';
 import { UsageError } from '../core/cli-error.js';
 import { logHeader, logResult, logStep } from '../core/logging.js';
+import { METRIC_STATUS } from '../core/metric-status.js';
 import { parseDuration } from '../core/time.js';
 import { ohaDriver } from '../drivers/oha.js';
 import { runtimeOf } from '../exec/runtimes.js';
@@ -117,6 +118,50 @@ export async function runRateSweepPass({
   return rows;
 }
 
+export function normalizeGcPassRow({
+  frameworkId,
+  framework,
+  runtime,
+  scenarioId,
+  connections,
+  gc,
+  rssPeak,
+}) {
+  if (runtime !== 'node') {
+    return {
+      frameworkId,
+      framework,
+      runtime,
+      scenarioId,
+      connections,
+      gcStatus: METRIC_STATUS.UNSUPPORTED,
+      count: null,
+      scavenges: null,
+      markCompacts: null,
+      totalPauseMs: null,
+      avgPauseMs: null,
+      maxPauseMs: null,
+      rssPeak: rssPeak || null,
+    };
+  }
+  const hasGc = gc !== null && gc !== undefined;
+  return {
+    frameworkId,
+    framework,
+    runtime,
+    scenarioId,
+    connections,
+    gcStatus: hasGc ? METRIC_STATUS.MEASURED : METRIC_STATUS.UNAVAILABLE,
+    count: hasGc ? (gc.count ?? 0) : null,
+    scavenges: hasGc ? (gc.scavenges ?? 0) : null,
+    markCompacts: hasGc ? (gc.markCompacts ?? 0) : null,
+    totalPauseMs: hasGc ? (gc.totalPauseMs ?? 0) : null,
+    avgPauseMs: hasGc ? (gc.avgPauseMs ?? null) : null,
+    maxPauseMs: hasGc ? (gc.maxPauseMs ?? 0) : null,
+    rssPeak: rssPeak || null,
+  };
+}
+
 export async function runGcSaturationPass({
   frameworkIds,
   scenarios,
@@ -165,25 +210,24 @@ export async function runGcSaturationPass({
       { warnOnStarved: false, cleanupScripts: true }
     );
 
-    const gc = holder.gc ?? { count: 0, scavenges: 0, markCompacts: 0, totalPauseMs: 0, maxPauseMs: 0, avgPauseMs: null };
-    rows.push({
+    const row = normalizeGcPassRow({
       frameworkId,
       framework: fw.name,
       runtime: rt,
       scenarioId: primaryScenario.id,
       connections: conn,
-      count: gc.count || 0,
-      scavenges: gc.scavenges || 0,
-      markCompacts: gc.markCompacts || 0,
-      totalPauseMs: gc.totalPauseMs || 0,
-      avgPauseMs: gc.avgPauseMs ?? null,
-      maxPauseMs: gc.maxPauseMs || 0,
-      rssPeak: holder.memory?.rssPeak || '—',
+      gc: rt === 'node' ? holder.gc ?? null : null,
+      rssPeak: holder.memory?.rssPeak ?? null,
     });
+    rows.push(row);
     logResult(
       `  ${fw.name}`,
-      rt === 'node' ? `${gc.count || 0} GC events` : `RSS peak ${holder.memory?.rssPeak || '—'}`,
-      rt === 'node' ? `${gc.totalPauseMs || 0}ms total / ${gc.maxPauseMs || 0}ms max` : '(JSC runtime)'
+      rt === 'node'
+        ? `${row.count ?? 'n/a'} GC events`
+        : `RSS peak ${row.rssPeak ?? '—'} (GC unsupported on ${rt})`,
+      rt === 'node'
+        ? `${row.totalPauseMs ?? 'n/a'}ms total / ${row.maxPauseMs ?? 'n/a'}ms max`
+        : '(JSC runtime)'
     );
   }
   return rows;

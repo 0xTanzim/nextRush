@@ -2,14 +2,14 @@
 
 A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, and fairness-validation suite for **NextRush v4** across **Node.js**, **Bun**, and **Deno** (`dev-check`).
 
-> **Verified Host Baseline (Dec 9, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, Deno `2.9.8`, `wrk 4.2.0`, `oha 1.17.0`, `k6 v2.4.0`, `hyperfine 1.20.0`, `perf`, `samply`.
+> **Verified Host Baseline (Dec 20, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.15.1`, Bun `1.5.0`, Deno `2.9.9`, `wrk 4.2.0`, `wrk2 4.0.0`, `oha 1.17.0`, `bombardier v1.2.6`, `mitata 1.0.34`, `hyperfine 1.20.0`, `perf 7.3.9`, `samply 0.13.1`.
 
 ---
 
 ## Core Capabilities
 
 - **Multi-Runtime Benchmarking (14 Targets):** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `nestjs-node`, `fastify`, `hono`, `elysia-node`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
-- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), and **`k6`** (Go summary JSON).
+- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction` + `--stats-success-breakdown`), and **`wrk2`** (C/HdrHistogram open-loop; replaces retired `k6`), plus optional non-publishable `bombardier`.
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
 - **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
@@ -51,7 +51,7 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
 | `src/cli/` | `--help`/`--describe`/`--plan`, run options, run configuration, profile args, framework selection |
 | `src/exec/` | `ProcessSupervisor`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
-| `src/drivers/` | `wrk`, `oha` and `k6` drivers plus the driver registry and its contract |
+| `src/drivers/` | `wrk`, `oha`, `wrk2` (and optional diagnostic `bombardier`) drivers plus the driver registry and its contract |
 | `src/measure/` | Measurement loop and session, `/proc` metrics, `perf stat`, scenario connection caps, parity, provenance, load model |
 | `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
 | `src/doctor/` | Read-only host diagnosis and live probes |

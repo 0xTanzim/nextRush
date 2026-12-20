@@ -42,7 +42,9 @@ Swap:                  0 kB
   assert.deepEqual(parseSmapsRollup(sample), {
     rssKb: 68400,
     pssKb: 45210,
+    privateCleanKb: null,
     privateDirtyKb: 41000,
+    ussKb: null,
     anonymousKb: 41200,
     swapKb: 0,
   });

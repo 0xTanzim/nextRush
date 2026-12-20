@@ -7,8 +7,10 @@ Reference for load-testing and diagnostic tools integrated into `apps/benchmark/
 | Driver | Language | Mode | Best For | Publishable | Status |
 |---|---|---|---|---|---|
 | `wrk` | C / LuaJIT | Closed-loop | Peak raw throughput (RPS) with minimal client overhead | Yes | Active (default) |
-| `oha` | Rust (`1.17.0`) | Open-loop + Closed-loop | Coordinated-omission-corrected latency (`--rate`, `--rate-sweep`) | Yes | Active + EC2 `setup.sh` |
-| `k6` | Go / JS | Scripted VUs | Complex multi-step API flows and thresholds | Exploratory | Active |
+| `oha` | Rust (`1.17.0`) | Open-loop + Closed-loop | Coordinated-omission-corrected latency & exact goodput (`--rate`, `--rate-sweep`) | Yes | Active + EC2 `setup.sh` |
+| `wrk2` | C / HdrHistogram (`4.0.0`) | Open-loop | Constant-throughput HTTP/1.1 cross-check against `oha` | Yes | Active |
+| `bombardier` | Go (`fasthttp`, `v1.2.6`) | Closed-loop | Optional diagnostic cross-check (`fasthttp` Host-header caveat) | No (`DIAGNOSTIC_ONLY`) | Optional |
+| ~~`k6`~~ | Go / JS | Scripted VUs | Retired from harness driver registry — replaced by `wrk2` + `oha` | Removed | Retired |
 | ~~`autocannon`~~ | Node.js | Closed-loop | Retired — replaced by `wrk` and `oha` | Removed | Removed |
 
 ## 2. Candidate Future Load Drivers

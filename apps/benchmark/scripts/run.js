@@ -27,7 +27,7 @@ import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/me
 import { REPO_ROOT, ROOT_DIR, RESULTS_DIR } from '../src/core/paths.js';
 import { checkRunIdCollision } from '../src/measure/run-collision.js';
 import { ERROR_SHAPE, RUN_FLAGS, describeCliOptions, describeExitCodes, renderHelp } from '../src/cli/run-cli.js';
-import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolveRunInvocation } from '../src/cli/run-plan.js';
+import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolvePinningAsync, resolveRunInvocation } from '../src/cli/run-plan.js';
 import { captureEnvironmentSnapshot, checkCpuGovernorAndTurbo, getSystemInfo, resolveClientThreads } from '../src/exec/system.js';
 import { runParityCheck } from './validate-parity.js';
 import { ensureDir, saveReport, saveResults } from '../src/core/fsx.js';
@@ -86,7 +86,7 @@ try {
   }
 
   invocation = resolveRunInvocation(args);
-  pins = resolvePinning(args);
+  pins = args.plan === true ? resolvePinning(args) : await resolvePinningAsync(args);
 } catch (error) {
   exitWithError(error, { json: jsonMode });
 }

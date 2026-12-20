@@ -26,6 +26,7 @@ function healthy(overrides = {}) {
       'trace-cmd',
       'vegeta',
       'h2load',
+      'bombardier',
       'bun',
       'deno',
     ]),

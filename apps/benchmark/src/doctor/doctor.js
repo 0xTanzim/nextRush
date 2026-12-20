@@ -130,6 +130,25 @@ function driverToolCheck(probes, spec) {
     : optionalTool(probes, spec.binary, { id, purpose: spec.purpose });
 }
 
+function perfCapabilityChecks(probes) {
+  const cap = probes.perfCapabilities;
+  if (!cap) return [];
+  const statCheck = cap.perfStat?.available
+    ? check('perf.stat', 'pass', `perf stat -e cycles:u works (${cap.perfStat.permissionMechanism})`)
+    : check('perf.stat', cap.perfStat?.status === 'unsupported' ? 'skip' : 'warn', `perf stat unavailable: ${cap.perfStat?.reason ?? 'blocked'}`, {
+        fix: 'Install linux perf or check /proc/sys/kernel/perf_event_paranoid (<= 2 for :u counting).',
+      });
+  const recordCheck = cap.perfRecord?.available
+    ? check('perf.record', 'pass', `perf record -e cycles:u works (${cap.perfRecord.permissionMechanism})`)
+    : check(
+        'perf.record',
+        cap.perfRecord?.status === 'unsupported' ? 'skip' : 'warn',
+        `perf record blocked (${cap.perfRecord?.reason ?? `perf_event_paranoid=${cap.perfEventParanoid}`})`,
+        { fix: 'Run `bash apps/benchmark/scripts/bench-host-prep.sh --apply` only for an explicit diagnostic sampling session, then `--revert`.' }
+      );
+  return [statCheck, recordCheck];
+}
+
 export function diagnose(
   probes,
   { publish = false, driverSpecs = doctorDriverSpecs(), runtimeSpecs = doctorRuntimeSpecs() } = {}
@@ -138,6 +157,7 @@ export function diagnose(
     ...driverSpecs.map((spec) => driverToolCheck(probes, spec)),
     tasksetCheck(probes),
     optionalTool(probes, 'perf', { id: 'tool.perf', purpose: '--perf / X-Ray Pass 2 PMU counters' }),
+    ...perfCapabilityChecks(probes),
     optionalTool(probes, 'hyperfine', { id: 'tool.hyperfine', purpose: 'X-Ray Pass 5 cold-start benchmark' }),
     optionalTool(probes, 'strace', { id: 'tool.strace', purpose: 'X-Ray Pass 5 syscall breakdown' }),
     optionalTool(probes, 'pidstat', { id: 'tool.pidstat', purpose: 'X-Ray Pass 5 scheduler/wait stats' }),
@@ -149,6 +169,7 @@ export function diagnose(
     optionalTool(probes, 'trace-cmd', { id: 'tool.trace_cmd', purpose: 'ftrace wake-up latency for p99 tail spikes' }),
     optionalTool(probes, 'vegeta', { id: 'tool.vegeta', purpose: 'ad-hoc CLI HTTP rate driver' }),
     optionalTool(probes, 'h2load', { id: 'tool.h2load', purpose: 'HTTP/2 multiplex tail-latency check' }),
+    optionalTool(probes, 'bombardier', { id: 'tool.bombardier', purpose: 'optional non-publishable fasthttp cross-check' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
     ...runtimeSpecs.map((spec) =>
       optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })
