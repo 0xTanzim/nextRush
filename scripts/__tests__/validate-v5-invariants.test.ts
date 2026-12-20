@@ -147,6 +147,290 @@ describe('validate-v5-invariants', () => {
     }
   });
 
+  it('rejects dynamic property delete in hot-path packages while allowing Map.delete and non-hot-path packages', () => {
+    const hotFiles = [
+      'packages/runtime/src/headers.ts',
+      'packages/core/src/application.ts',
+      'packages/router/src/params.ts',
+      'packages/middleware/cookies/src/store.ts',
+    ];
+    for (const file of hotFiles) {
+      const violations = checkV5InvariantsInSource(file, 'export function drop(o: any, k: string) { delete o[k]; }');
+      expect(violations.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(true);
+    }
+
+    const dynamicDeleteForms = [
+      'export function drop(ctx: any, k: string) { delete ctx.headers[k]; }',
+      'export function drop(ctx: any, k: string) { delete ctx?.headers[k]; }',
+      'export function drop(ctx: any, k: string) { delete ctx.headers?.[k]; }',
+      'export function drop(o: any, k: string) { delete o![k]; }',
+      'export function drop(getObj: any, k: string) { delete getObj()[k]; }',
+      'export function drop(ctx: any, k: string) { delete ctx.getHeaders()[k]; }',
+      'export function drop(getObj: any, k: string) { delete (getObj())[k]; }',
+      'export function drop(a: any, b: any, c: any, k: string) { delete (a ? (b) : c)[k]; }',
+      'export function drop(o: any, k: string) { delete ((o))[k]; }',
+      'export function drop(ctx: any, k: string) { delete (ctx).headers[k]; }',
+      'export function drop(o: any, k: string) { delete o\r\n  [k]; }',
+      'export function drop(o: any, k: string) { delete (o[k]); }',
+      'export function drop(o: any, k: string) { delete ((o[k])); }',
+      'export function drop(o: any, k: string) { delete (o[k]!); }',
+      'export function drop(o: any, k: string) { delete (o?.headers?.[k]); }',
+      'export function drop(o: any, k: string) { Reflect.deleteProperty(o, k); }',
+      'export function drop(o: any, k: string) { Reflect.deleteProperty.call(Reflect, o, k); }',
+      'export function drop(o: any, k: string) { Reflect.deleteProperty.apply(Reflect, [o, k]); }',
+      'export function drop(o: any, k: string) { const del = Reflect.deleteProperty; del(o, k); }',
+      'export function drop(o: any, k: string) { const { deleteProperty } = Reflect; deleteProperty(o, k); }',
+      'export function drop(o: any, k: string) { const {\n  deleteProperty,\n  ownKeys,\n} = Reflect; deleteProperty(o, k); }',
+      'export function drop(o: any, k: string) { const { deleteProperty = () => false } = Reflect; deleteProperty(o, k); }',
+      `export function drop(o: any, k: string) { const { deleteProperty } = /* ${'x'.repeat(80)} */ Reflect; deleteProperty(o, k); }`,
+    ];
+    for (const snippet of dynamicDeleteForms) {
+      const violations = checkV5InvariantsInSource('packages/runtime/src/context.ts', snippet);
+      expect(violations.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(true);
+    }
+
+    const allowedForms = [
+      'export function drop(m: Map<string, string>, k: string) { m.delete(k); /* delete o[k] */ }',
+      'export function drop(o: any) { delete o.foo; }',
+      'export function drop(o: any) { delete (o.foo); }',
+      'export class Store { delete(k: string) { return this.m[k]; } }',
+      'export const api = { delete: (k: string) => k };',
+    ];
+    for (const snippet of allowedForms) {
+      const violations = checkV5InvariantsInSource('packages/runtime/src/headers.ts', snippet);
+      expect(violations.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(false);
+    }
+
+    const nonHotPath = checkV5InvariantsInSource(
+      'packages/dev/src/config.ts',
+      'export function drop(o: any, k: string) { delete o[k]; }'
+    );
+    expect(nonHotPath.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(false);
+
+    const colocatedTest = checkV5InvariantsInSource(
+      'packages/runtime/src/headers.test.ts',
+      'export function drop(o: any, k: string) { delete o[k]; }'
+    );
+    expect(colocatedTest.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(false);
+  });
+
+  it('rejects legacy Object.prototype.hasOwnProperty.call in production package source files', () => {
+    const legacyForms = [
+      'export const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);',
+      'export const has = (o: object, k: string) => Object.prototype.hasOwnProperty.apply(o, [k]);',
+      'export const has = (o: object, k: string) => Object?.prototype?.hasOwnProperty?.call(o, k);',
+      'export const has = (o: object, k: string) => ({}).hasOwnProperty.call(o, k);',
+      'export const has = (o: object, k: string) => Object.prototype\r\n  .hasOwnProperty\n  .call(o, k);',
+      'export const has = (o: object, k: string) => Object.prototype.hasOwnProperty.bind(o)(k);',
+      'export const has = (o: object, k: string) => { const h = Object.prototype.hasOwnProperty; return h.call(o, k); };',
+      'export const has = (o: object, k: string) => { const { hasOwnProperty } = Object.prototype; return hasOwnProperty.call(o, k); };',
+      `export const has = (o: object, k: string) => { const { hasOwnProperty } = /* ${'x'.repeat(80)} */ Object.prototype; return hasOwnProperty.call(o, k); };`,
+    ];
+    for (const snippet of legacyForms) {
+      const violations = checkV5InvariantsInSource('packages/adapters/serverless/src/azure.ts', snippet);
+      expect(violations.some((v) => v.rule === 'no-hasown-legacy')).toBe(true);
+    }
+
+    const modern = checkV5InvariantsInSource(
+      'packages/adapters/serverless/src/azure.ts',
+      'export const has = (o: object, k: string) => Object.hasOwn(o, k); // Object.prototype.hasOwnProperty.call'
+    );
+    expect(modern.some((v) => v.rule === 'no-hasown-legacy')).toBe(false);
+
+    const inTests = [
+      'packages/router/src/__tests__/match-safety.test.ts',
+      'packages/router/src/match-safety.test.ts',
+      'packages/router/src/match-safety.spec.ts',
+    ];
+    for (const file of inTests) {
+      const violations = checkV5InvariantsInSource(
+        file,
+        'export const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);'
+      );
+      expect(violations.some((v) => v.rule === 'no-hasown-legacy')).toBe(false);
+    }
+  });
+
+  it('scans pathological delete/destructuring inputs in linear time without ReDoS or stack overflow', () => {
+    const start = performance.now();
+    const repeatedHasOwn = `{ ${'hasOwnProperty '.repeat(4000)}} = x;`;
+    const repeatedReflect = `{ ${'deleteProperty '.repeat(4000)}} = x;`;
+    const deepParens = `delete ${'('.repeat(4000)}o.foo${')'.repeat(4000)};`;
+    const deepDynamicParens = `delete ${'('.repeat(4000)}o[k]${')'.repeat(4000)};`;
+    const unbalancedDeletes = 'delete ('.repeat(2000);
+    const interleaved = `delete ${'('.repeat(4000)}${']'.repeat(4000)}`;
+    const repeatedReflectAliases = 'const a = Reflect;\n'.repeat(4000);
+    const deleteLtChain = 'delete a < 1 && '.repeat(4000) + 'true;';
+    const chainedAssign = 'a = '.repeat(4000) + 'delete o.foo;';
+    const unclosedRegexClass = '/['.repeat(4000) + ' delete o.foo;';
+    const ternaryNoSemi = 'a ? b : '.repeat(3000) + 'delete o.foo';
+    const ternaryCallChain = 'a ? fn(x) : '.repeat(4000) + 'delete o.foo;';
+    const ternaryParenChain = 'a ? (x) : '.repeat(4000) + 'delete o.foo;';
+    const gtParenChain = 'const r = ' + 'a > (b) > '.repeat(4000) + '(b); delete o.foo;';
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', repeatedHasOwn)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', repeatedReflect)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', deepParens)).toEqual([]);
+    expect(
+      checkV5InvariantsInSource('packages/runtime/src/perf.ts', deepDynamicParens).some(
+        (v) => v.rule === 'no-dynamic-delete-hotpath'
+      )
+    ).toBe(true);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', unbalancedDeletes)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', interleaved)).toEqual([]);
+    expect(
+      checkV5InvariantsInSource('packages/runtime/src/perf.ts', repeatedReflectAliases)
+    ).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', deleteLtChain)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', chainedAssign)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', unclosedRegexClass)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', ternaryNoSemi)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', ternaryCallChain)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', ternaryParenChain)).toEqual([]);
+    expect(checkV5InvariantsInSource('packages/runtime/src/perf.ts', gtParenChain)).toEqual([]);
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs).toBeLessThan(250);
+  });
+
+  it('rejects typed, wrapped, computed-key, and aliased Reflect/Object.prototype forms in production code', () => {
+    const deleteForms = [
+      'const { deleteProperty }: typeof Reflect = Reflect;',
+      'const { deleteProperty } = (Reflect);',
+      'const { deleteProperty } = ((Reflect));',
+      'const { deleteProperty } = ((globalThis.Reflect));',
+      'const { deleteProperty }: { [k: string]: any } = Reflect;',
+      'const { deleteProperty = () => false } = Reflect;',
+      'const { deleteProperty } = globalThis.Reflect;',
+      "Reflect['deleteProperty'](o, k);",
+      "Reflect?.['deleteProperty'](o, k);",
+      "(Reflect)['deleteProperty'](o, k);",
+      "globalThis['Reflect'].deleteProperty(o, k);",
+      'Reflect[`deleteProperty`](o, k);',
+      '(Reflect).deleteProperty(o, k);',
+      'Reflect!.deleteProperty(o, k);',
+      'const { deleteProperty } = Reflect!;',
+      'const { deleteProperty } = Reflect as any;',
+      'const { deleteProperty } = Reflect as typeof Reflect;',
+      'const R = Reflect; R.deleteProperty(o, k);',
+      "const R = Reflect; R['deleteProperty'](o, k);",
+      'const R = (Reflect); R.deleteProperty(o, k);',
+      'const R: typeof Reflect = Reflect; R.deleteProperty(o, k);',
+      'const R = Reflect as any; R.deleteProperty(o, k);',
+      'const s = "a\\\n//"; delete o[k];',
+      'return `${delete o[k]}`;',
+      'delete getObj<Record<string, unknown>>()[k];',
+      'delete (a, o[k]);',
+      'delete (a ? b[k] : c[k]);',
+      'delete (a || b[k]);',
+      'delete {}[k];',
+      'delete [o][0][k];',
+      'const { deleteProperty } = globalThis.Reflect\ndeleteProperty(o, k)',
+      'const R = Reflect\nR.deleteProperty(o, k)',
+      'if (Reflect) { Reflect.deleteProperty(o, k); }',
+      'const R = Reflect; if (R) { R.deleteProperty(o, k); }',
+      'while (Reflect) { Reflect.deleteProperty(o, k); break; }',
+      'const Reflect = {}; const { deleteProperty } = globalThis.Reflect; deleteProperty(o, k);',
+      'return a ? getObj(Reflect) : { x: Reflect.deleteProperty(o, k) };',
+      'const R = Reflect; return a ? getObj(R) : { x: R.deleteProperty(o, k) };',
+      'return a ? getObj(Reflect) : () => Reflect.deleteProperty(o, k);',
+      'const f = a ? (Reflect) : () => { Reflect.deleteProperty(o, k); };',
+      'const f = a ? (Reflect) : () => Reflect.deleteProperty(o, k);',
+      'const f = a ? (Reflect) : async () => { Reflect.deleteProperty(o, k); };',
+    ];
+    const missedDelete = deleteForms.filter(
+      (snippet) =>
+        !checkV5InvariantsInSource(
+          'packages/runtime/src/context.ts',
+          `export function f(o: any, k: string, getObj: any, a: any, b: any, c: any) { ${snippet} }`
+        ).some((v) => v.rule === 'no-dynamic-delete-hotpath')
+    );
+    expect(missedDelete).toEqual([]);
+
+    const legacyForms = [
+      'const { hasOwnProperty }: typeof Object.prototype = Object.prototype;',
+      'const { hasOwnProperty } = (Object.prototype);',
+      'const { hasOwnProperty: h } = ((Object.prototype));',
+      'const { hasOwnProperty: h }: { [k: string]: any } = Object.prototype;',
+      'const { hasOwnProperty: h } = globalThis.Object.prototype;',
+      'const { hasOwnProperty } = globalThis.Object.getPrototypeOf({});',
+      'const { hasOwnProperty } = Object.getPrototypeOf({});',
+      'const { hasOwnProperty } = Object.prototype!;',
+      'const { hasOwnProperty } = Object.prototype as any;',
+      'const { hasOwnProperty } = Object.getPrototypeOf({}) as any;',
+      'const { hasOwnProperty } = new Object();',
+      "Object.prototype['hasOwnProperty'].call(o, k);",
+      "const h = Object.prototype['hasOwnProperty']; return h.call(o, k);",
+      "Object.prototype?.['hasOwnProperty'].call(o, k);",
+      'Object.hasOwnProperty.call(o, k);',
+      'const p = Object.prototype; p.hasOwnProperty.call(o, k);',
+      "const p = Object.prototype; return p['hasOwnProperty'].call(o, k);",
+      '[].hasOwnProperty.call(o, k);',
+      '[]["hasOwnProperty"].call(o, k);',
+      '[].hasOwnProperty["call"](o, k);',
+      'o.hasOwnProperty(k);',
+      'o?.hasOwnProperty?.(k);',
+      'o.hasOwnProperty<string>(k);',
+      'const fn = o.hasOwnProperty; fn.call(o, k);',
+      'const fn = o.hasOwnProperty; const g = fn; g.call(o, k);',
+      'const fn = o.hasOwnProperty; if (fn) { fn.call(o, k); }',
+      'const fn = o.hasOwnProperty; return o ? o(fn) : { x: fn.call(o, k) };',
+      'return o ? o(Object) : { x: Object.prototype.hasOwnProperty.call(o, k) };',
+      'const f = o ? (Object) : () => { Object.prototype.hasOwnProperty.call(o, k); };',
+      'const f = o ? (Object) : () => Object.prototype.hasOwnProperty.call(o, k);',
+      'const { hasOwnProperty } = Object.prototype\nhasOwnProperty.call(o, k)',
+    ];
+    const missedLegacy = legacyForms.filter(
+      (snippet) =>
+        !checkV5InvariantsInSource(
+          'packages/adapters/serverless/src/azure.ts',
+          `export function f(o: any, k: string) { ${snippet} }`
+        ).some((v) => v.rule === 'no-hasown-legacy')
+    );
+    expect(missedLegacy).toEqual([]);
+  });
+
+  it('avoids false positives on type-level indexed access, destructuring aliases, scoped shadowing, and plain property reads', () => {
+    const allowedSnippets = [
+      'export type HasOwn = Foo["hasOwnProperty"];',
+      'export type Del = typeof Reflect["deleteProperty"];',
+      'export const { a: deleteProperty } = Reflect as any;',
+      'export const { a: hasOwnProperty } = Object.prototype as any;',
+      'export function a() { const o = {}; return o; } export function b(o: { hasOwnProperty: boolean }) { return o.hasOwnProperty; }',
+      'export function f(getObj: () => { hasOwnProperty: boolean }) { return getObj().hasOwnProperty; }',
+      'export function a() { const R = Reflect; return R; } export function b(R: { deleteProperty: () => void }) { return R.deleteProperty(); }',
+      'export function f(Reflect: { deleteProperty: boolean }) { return Reflect.deleteProperty; }',
+      'export function a() { const R = Reflect; { const R = { deleteProperty() {} }; R.deleteProperty(); } return R; }',
+      'export function f(Object: { prototype: { hasOwnProperty: boolean } }) { return Object.prototype.hasOwnProperty; }',
+      'export function f({ Reflect }: { Reflect: { deleteProperty: boolean } }) { return Reflect.deleteProperty; }',
+      'export const f = Reflect => Reflect.deleteProperty(o, k);',
+      'export const g = Object => Object.prototype.hasOwnProperty.call(o, k);',
+      'export function f(dict: Record<string, string>) { return dict["hasOwnProperty"]; }',
+    ];
+    const falsePositives = allowedSnippets.filter(
+      (snippet) => checkV5InvariantsInSource('packages/runtime/src/context.ts', snippet).length > 0
+    );
+    expect(falsePositives).toEqual([]);
+  });
+
+  it('does not flag code-like Reflect.deleteProperty or hasOwnProperty inside string literals', () => {
+    const violations = checkV5InvariantsInSource(
+      'packages/runtime/src/context.ts',
+      [
+        'export const msg1 = "obj.hasOwnProperty.call(o, k)";',
+        'export const msg2 = "Reflect.deleteProperty(o, k)";',
+        'export const msg3 = "Reflect[\'deleteProperty\'](o, k)";',
+      ].join('\n')
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it('keeps flagging hot-path deletes after a string literal containing comment markers', () => {
+    const violations = checkV5InvariantsInSource(
+      'packages/runtime/src/context.ts',
+      'export const u = "http://example.test"; export function drop(o: any, k: string) { delete o[k]; }'
+    );
+    expect(violations.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(true);
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

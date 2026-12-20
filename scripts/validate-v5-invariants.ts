@@ -12,7 +12,9 @@ export interface V5Violation {
     | 'l1-node-import'
     | 'deadline-raw-register'
     | 'phase3-boundary'
-    | 'workflow-test-name';
+    | 'workflow-test-name'
+    | 'no-dynamic-delete-hotpath'
+    | 'no-hasown-legacy';
   readonly file: string;
   readonly detail: string;
 }
@@ -81,6 +83,16 @@ const EARLY_RETURN_PROCESS_GUARD_RE =
   /if\s*\(\s*typeof\s+process\s*===?\s*['"]undefined['"]\s*\)\s*(?:return|throw)\b/;
 const DEADLINE_RAW_REGISTER_RE = /\.(?:registerArg|registerId)\s*\(/;
 const DEADLINE_RAW_ALLOW = new Set<string>(['packages/runtime/src/deadline-scheduler.ts']);
+const HOT_PATH_NO_DYNAMIC_DELETE_PREFIXES: readonly string[] = [
+  'packages/runtime/src/',
+  'packages/core/src/',
+  'packages/router/src/',
+  'packages/middleware/cookies/src/',
+];
+const REFLECT_DELETE_ALLOW = new Set<string>([
+  'packages/core/src/application-boot.ts',
+  'packages/runtime/src/headers.ts',
+]);
 const PHASE3_BOUNDARY_RE = /\b(?:detectAnomal\w*|anomal(?:y|ies)|timeSeriesWindow)\b/i;
 const WORKFLOW_TEST_NAME_RE =
   /(?:^|[-_.])(?:wave\d+|stage\d+|m\d+(?:-\d+)?|s\d+|phase\d+|step\d+|issue\d+)(?:[-_.]|$)/i;
@@ -133,6 +145,1543 @@ function hasUnguardedProcessAccess(source: string): boolean {
     if (!guarded) return true;
   }
   return false;
+}
+
+interface JsToken {
+  readonly kind: 'ident' | 'str' | 'punct';
+  readonly text: string;
+  readonly lineBefore: boolean;
+}
+
+const REGEX_PREV_KEYWORDS = new Set<string>([
+  'return',
+  'throw',
+  'case',
+  'in',
+  'of',
+  'typeof',
+  'void',
+  'delete',
+  'new',
+  'yield',
+  'await',
+  'else',
+  'do',
+]);
+
+function canStartRegex(prev: JsToken | undefined): boolean {
+  if (prev === undefined) return true;
+  if (prev.kind === 'ident') return REGEX_PREV_KEYWORDS.has(prev.text);
+  if (prev.kind === 'str') return false;
+  return (
+    prev.text !== ')' &&
+    prev.text !== ']' &&
+    prev.text !== '}' &&
+    prev.text !== '++' &&
+    prev.text !== '--'
+  );
+}
+
+function tokenizeJsTs(source: string): JsToken[] {
+  const tokens: JsToken[] = [];
+  const templateBraceDepths: number[] = [];
+  const n = source.length;
+  let i = 0;
+  let noCloseBracketBefore = -1;
+  let noSlashBefore = -1;
+  let seenNewline = false;
+
+  const pushToken = (kind: JsToken['kind'], text: string): void => {
+    tokens.push({ kind, text, lineBefore: seenNewline });
+    seenNewline = false;
+  };
+
+  const scanTemplateChunk = (isStart: boolean): void => {
+    const start = i;
+    let hasEscape = false;
+    while (i < n) {
+      const c = source[i]!;
+      if (c === '\\') {
+        hasEscape = true;
+        i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
+      } else if (c === '`') {
+        const raw = source.slice(start, i);
+        i++;
+        if (isStart) {
+          pushToken('str', hasEscape ? '' : raw);
+        } else {
+          pushToken('str', '');
+        }
+        return;
+      } else if (c === '$' && source[i + 1] === '{') {
+        i += 2;
+        templateBraceDepths.push(0);
+        pushToken('punct', '${');
+        return;
+      } else {
+        i++;
+      }
+    }
+  };
+
+  while (i < n) {
+    const ch = source[i]!;
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
+      if (ch === '\n' || ch === '\r') seenNewline = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '/') {
+      i += 2;
+      while (i < n && source[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n' || source[i] === '\r') seenNewline = true;
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === '\'' || ch === '"') {
+      const quote = ch;
+      const start = ++i;
+      let hasEscape = false;
+      while (i < n) {
+        const c = source[i]!;
+        if (c === '\\') {
+          hasEscape = true;
+          i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
+        } else if (c === quote) {
+          break;
+        } else {
+          i++;
+        }
+      }
+      const raw = source.slice(start, i);
+      if (i < n) i++;
+      pushToken('str', hasEscape ? '' : raw);
+      continue;
+    }
+    if (ch === '`') {
+      i++;
+      scanTemplateChunk(true);
+      continue;
+    }
+    if (ch === '/' && i >= noSlashBefore && canStartRegex(tokens[tokens.length - 1])) {
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < n) {
+        const c = source[j]!;
+        if (c === '\n' || c === '\r') break;
+        if (c === '\\') {
+          j += 2;
+        } else if (c === '[') {
+          if (j < noCloseBracketBefore) break;
+          inClass = true;
+          j++;
+        } else if (c === ']') {
+          inClass = false;
+          j++;
+        } else if (c === '/' && !inClass) {
+          closed = true;
+          j++;
+          while (j < n && /[a-z]/i.test(source[j]!)) j++;
+          break;
+        } else {
+          j++;
+        }
+      }
+      if (closed) {
+        i = j;
+        pushToken('str', '');
+        continue;
+      }
+      if (inClass) {
+        noCloseBracketBefore = Math.max(noCloseBracketBefore, j);
+      } else {
+        noSlashBefore = Math.max(noSlashBefore, j);
+      }
+    }
+    if (ch === '{') {
+      if (templateBraceDepths.length > 0) {
+        templateBraceDepths[templateBraceDepths.length - 1]!++;
+      }
+      pushToken('punct', '{');
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      if (templateBraceDepths.length > 0) {
+        const depth = templateBraceDepths[templateBraceDepths.length - 1]!;
+        if (depth === 0) {
+          templateBraceDepths.pop();
+          pushToken('punct', '}');
+          i++;
+          scanTemplateChunk(false);
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1] = depth - 1;
+      }
+      pushToken('punct', '}');
+      i++;
+      continue;
+    }
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_' || ch === '$' || ch === '#') {
+      const start = i++;
+      while (i < n && /[\w$]/.test(source[i]!)) i++;
+      pushToken('ident', source.slice(start, i));
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      i++;
+      while (i < n && /[0-9a-zA-Z_.]/.test(source[i]!)) i++;
+      pushToken('str', '');
+      continue;
+    }
+    const next = source[i + 1];
+    if (ch === '?' && next === '.' && !(source[i + 2]! >= '0' && source[i + 2]! <= '9')) {
+      pushToken('punct', '?.');
+      i += 2;
+      continue;
+    }
+    if (
+      (ch === '=' && (next === '>' || next === '=')) ||
+      (ch === '!' && next === '=') ||
+      (ch === '+' && next === '+') ||
+      (ch === '-' && next === '-') ||
+      (ch === '&' && next === '&') ||
+      (ch === '|' && next === '|') ||
+      (ch === '?' && next === '?') ||
+      (ch === '<' && next === '=') ||
+      (ch === '>' && next === '=')
+    ) {
+      pushToken('punct', ch + next);
+      i += 2;
+      continue;
+    }
+    pushToken('punct', ch);
+    i++;
+  }
+  return tokens;
+}
+
+function buildTokenMatchTables(tokens: readonly JsToken[]): {
+  readonly matchClose: Int32Array;
+  readonly matchOpen: Int32Array;
+} {
+  const matchClose = new Int32Array(tokens.length).fill(-1);
+  const matchOpen = new Int32Array(tokens.length).fill(-1);
+  const parenStack: number[] = [];
+  const bracketStack: number[] = [];
+  const braceStack: number[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (t.kind !== 'punct') continue;
+    if (t.text === '(') parenStack.push(i);
+    else if (t.text === '[') bracketStack.push(i);
+    else if (t.text === '{') braceStack.push(i);
+    else if (t.text === ')') {
+      const open = parenStack.pop();
+      if (open !== undefined) {
+        matchClose[open] = i;
+        matchOpen[i] = open;
+      }
+    } else if (t.text === ']') {
+      const open = bracketStack.pop();
+      if (open !== undefined) {
+        matchClose[open] = i;
+        matchOpen[i] = open;
+      }
+    } else if (t.text === '}') {
+      const open = braceStack.pop();
+      if (open !== undefined) {
+        matchClose[open] = i;
+        matchOpen[i] = open;
+      }
+    }
+  }
+  return { matchClose, matchOpen };
+}
+
+const LINE_CONT_PREV_PUNCTS = new Set<string>([
+  '.',
+  '?.',
+  '=',
+  ':',
+  '?',
+  '(',
+  '[',
+  '{',
+  ',',
+  '+',
+  '-',
+  '*',
+  '/',
+  '&&',
+  '||',
+  '??',
+  '=>',
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '<',
+  '>',
+]);
+
+const LINE_CONT_CUR_PUNCTS = new Set<string>(['.', '?.', ')', ']', '}', '!', '?', ':', '&&', '||', '??']);
+
+function isAsiBoundary(prev: JsToken | undefined, cur: JsToken): boolean {
+  if (!cur.lineBefore || prev === undefined) return false;
+  if (prev.kind === 'punct' && LINE_CONT_PREV_PUNCTS.has(prev.text)) return false;
+  if (cur.kind === 'punct' && LINE_CONT_CUR_PUNCTS.has(cur.text)) return false;
+  if (cur.kind === 'ident' && (cur.text === 'as' || cur.text === 'satisfies')) return false;
+  return true;
+}
+
+function buildNextDelimTable(
+  tokens: readonly JsToken[],
+  matchClose: Int32Array,
+  matchOpen: Int32Array
+): Int32Array {
+  const n = tokens.length;
+  const nextDelim = new Int32Array(n).fill(n);
+  const stack: number[] = [];
+  let curDelim = n;
+  for (let i = n - 1; i >= 0; i--) {
+    const t = tokens[i]!;
+    if (t.kind === 'punct') {
+      if ((t.text === ')' || t.text === ']' || t.text === '}') && matchOpen[i] !== -1) {
+        nextDelim[i] = i;
+        stack.push(curDelim);
+        curDelim = i;
+        continue;
+      }
+      if ((t.text === '(' || t.text === '[' || t.text === '{') && matchClose[i] !== -1) {
+        curDelim = stack.pop() ?? n;
+        nextDelim[i] = curDelim;
+        if (isAsiBoundary(tokens[i - 1], t)) curDelim = i;
+        continue;
+      }
+      if (t.text === '=' || t.text === ';' || t.text === ',') {
+        curDelim = i;
+        nextDelim[i] = i;
+        continue;
+      }
+    }
+    nextDelim[i] = curDelim;
+    if (isAsiBoundary(tokens[i - 1], t)) curDelim = i;
+  }
+  return nextDelim;
+}
+
+function isMemberSep(t: JsToken | undefined): boolean {
+  return t !== undefined && t.kind === 'punct' && (t.text === '.' || t.text === '?.');
+}
+
+function unwrapTsExpr(
+  tokens: readonly JsToken[],
+  start: number,
+  end: number,
+  matchClose: Int32Array
+): readonly [number, number] {
+  let lo = start;
+  let hi = end;
+  while (lo < hi) {
+    let changed = false;
+    while (
+      lo < hi &&
+      tokens[lo]!.kind === 'punct' &&
+      tokens[lo]!.text === '(' &&
+      matchClose[lo] === hi - 1
+    ) {
+      lo++;
+      hi--;
+      changed = true;
+    }
+    while (lo < hi && tokens[hi - 1]!.kind === 'punct' && tokens[hi - 1]!.text === '!') {
+      hi--;
+      changed = true;
+    }
+    let k = lo;
+    while (k < hi) {
+      const tk = tokens[k]!;
+      if (tk.kind === 'punct' && (tk.text === '(' || tk.text === '[' || tk.text === '{')) {
+        const close = matchClose[k] ?? -1;
+        if (close === -1 || close >= hi) break;
+        k = close + 1;
+        continue;
+      }
+      if (tk.kind === 'ident' && (tk.text === 'as' || tk.text === 'satisfies')) {
+        hi = k;
+        changed = true;
+        break;
+      }
+      k++;
+    }
+    if (!changed) break;
+  }
+  return [lo, hi];
+}
+
+type AliasKind = 'reflect' | 'proto' | 'hasOwnFn' | 'shadowed';
+
+function isReflectExpr(
+  tokens: readonly JsToken[],
+  start: number,
+  end: number,
+  matchClose: Int32Array,
+  activeAliases: ReadonlyMap<string, AliasKind>
+): boolean {
+  const [lo, hi] = unwrapTsExpr(tokens, start, end, matchClose);
+  const len = hi - lo;
+  if (len === 1) {
+    const t = tokens[lo]!;
+    return t.kind === 'ident' && activeAliases.get(t.text) === 'reflect';
+  }
+  if (
+    len === 3 &&
+    tokens[lo]!.kind === 'ident' &&
+    tokens[lo]!.text === 'globalThis' &&
+    activeAliases.get('globalThis') !== 'shadowed' &&
+    isMemberSep(tokens[lo + 1]) &&
+    tokens[lo + 2]!.kind === 'ident' &&
+    tokens[lo + 2]!.text === 'Reflect'
+  ) {
+    return true;
+  }
+  if (
+    len === 4 &&
+    tokens[lo]!.kind === 'ident' &&
+    tokens[lo]!.text === 'globalThis' &&
+    activeAliases.get('globalThis') !== 'shadowed' &&
+    tokens[lo + 1]!.kind === 'punct' &&
+    tokens[lo + 1]!.text === '[' &&
+    tokens[lo + 2]!.kind === 'str' &&
+    tokens[lo + 2]!.text === 'Reflect' &&
+    tokens[lo + 3]!.kind === 'punct' &&
+    tokens[lo + 3]!.text === ']'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isObjectProtoExpr(
+  tokens: readonly JsToken[],
+  start: number,
+  end: number,
+  matchClose: Int32Array,
+  activeAliases: ReadonlyMap<string, AliasKind>,
+  allowEmptyObjectLiteral: boolean
+): boolean {
+  const [lo, hi] = unwrapTsExpr(tokens, start, end, matchClose);
+  const len = hi - lo;
+  if (len === 1) {
+    const t = tokens[lo]!;
+    return t.kind === 'ident' && activeAliases.get(t.text) === 'proto';
+  }
+  if (
+    allowEmptyObjectLiteral &&
+    len === 2 &&
+    tokens[lo]!.kind === 'punct' &&
+    tokens[lo]!.text === '{' &&
+    tokens[lo + 1]!.kind === 'punct' &&
+    tokens[lo + 1]!.text === '}'
+  ) {
+    return true;
+  }
+  let cur = lo;
+  if (
+    cur + 2 < hi &&
+    tokens[cur]!.kind === 'ident' &&
+    tokens[cur]!.text === 'globalThis' &&
+    isMemberSep(tokens[cur + 1])
+  ) {
+    cur += 2;
+  }
+  if (
+    cur + 2 === hi - 1 &&
+    tokens[cur]!.kind === 'ident' &&
+    tokens[cur]!.text === 'Object' &&
+    isMemberSep(tokens[cur + 1]) &&
+    tokens[cur + 2]!.kind === 'ident' &&
+    tokens[cur + 2]!.text === 'prototype'
+  ) {
+    return true;
+  }
+  if (
+    cur + 3 < hi &&
+    tokens[cur]!.kind === 'ident' &&
+    tokens[cur]!.text === 'Object' &&
+    isMemberSep(tokens[cur + 1]) &&
+    tokens[cur + 2]!.kind === 'ident' &&
+    tokens[cur + 2]!.text === 'getPrototypeOf' &&
+    tokens[cur + 3]!.kind === 'punct' &&
+    tokens[cur + 3]!.text === '(' &&
+    matchClose[cur + 3] === hi - 1
+  ) {
+    return true;
+  }
+  if (
+    cur + 3 < hi &&
+    tokens[cur]!.kind === 'ident' &&
+    tokens[cur]!.text === 'new' &&
+    tokens[cur + 1]!.kind === 'ident' &&
+    tokens[cur + 1]!.text === 'Object' &&
+    tokens[cur + 2]!.kind === 'punct' &&
+    tokens[cur + 2]!.text === '(' &&
+    matchClose[cur + 2] === hi - 1
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isDetachedHasOwnExpr(
+  tokens: readonly JsToken[],
+  start: number,
+  end: number,
+  matchClose: Int32Array,
+  activeAliases: ReadonlyMap<string, AliasKind>
+): boolean {
+  const [lo, hi] = unwrapTsExpr(tokens, start, end, matchClose);
+  if (hi - lo === 1 && tokens[lo]!.kind === 'ident' && activeAliases.get(tokens[lo]!.text) === 'hasOwnFn') {
+    return true;
+  }
+  if (hi - lo >= 2 && isMemberSep(tokens[hi - 2]) && tokens[hi - 1]!.kind === 'ident' && tokens[hi - 1]!.text === 'hasOwnProperty') {
+    return true;
+  }
+  if (
+    hi - lo >= 3 &&
+    tokens[hi - 3]!.kind === 'punct' &&
+    tokens[hi - 3]!.text === '[' &&
+    tokens[hi - 2]!.kind === 'str' &&
+    tokens[hi - 2]!.text === 'hasOwnProperty' &&
+    tokens[hi - 1]!.kind === 'punct' &&
+    tokens[hi - 1]!.text === ']'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function skipOptionalTypeAnnotation(
+  tokens: readonly JsToken[],
+  start: number,
+  nextDelim: Int32Array
+): number {
+  if (start >= tokens.length || tokens[start]!.kind !== 'punct' || tokens[start]!.text !== ':') {
+    return start;
+  }
+  return start + 1 < tokens.length ? nextDelim[start + 1]! : tokens.length;
+}
+
+function receiverEndsWithReflect(
+  tokens: readonly JsToken[],
+  endExclusive: number,
+  matchOpen: Int32Array,
+  matchClose: Int32Array,
+  activeAliases: ReadonlyMap<string, AliasKind>
+): boolean {
+  let hi = endExclusive;
+  while (hi > 0 && tokens[hi - 1]!.kind === 'punct' && tokens[hi - 1]!.text === '!') {
+    hi--;
+  }
+  if (hi <= 0) return false;
+  if (tokens[hi - 1]!.kind === 'punct' && tokens[hi - 1]!.text === ')') {
+    const open = matchOpen[hi - 1] ?? -1;
+    if (open !== -1) {
+      return isReflectExpr(tokens, open, hi, matchClose, activeAliases);
+    }
+    return false;
+  }
+  if (tokens[hi - 1]!.kind === 'ident' && activeAliases.get(tokens[hi - 1]!.text) === 'reflect') {
+    return true;
+  }
+  if (
+    hi >= 3 &&
+    tokens[hi - 3]!.kind === 'ident' &&
+    tokens[hi - 3]!.text === 'globalThis' &&
+    activeAliases.get('globalThis') !== 'shadowed' &&
+    isMemberSep(tokens[hi - 2]) &&
+    tokens[hi - 1]!.kind === 'ident' &&
+    tokens[hi - 1]!.text === 'Reflect'
+  ) {
+    return true;
+  }
+  if (
+    hi >= 4 &&
+    tokens[hi - 4]!.kind === 'ident' &&
+    tokens[hi - 4]!.text === 'globalThis' &&
+    activeAliases.get('globalThis') !== 'shadowed' &&
+    tokens[hi - 3]!.kind === 'punct' &&
+    tokens[hi - 3]!.text === '[' &&
+    tokens[hi - 2]!.kind === 'str' &&
+    tokens[hi - 2]!.text === 'Reflect' &&
+    tokens[hi - 1]!.kind === 'punct' &&
+    tokens[hi - 1]!.text === ']'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function receiverEndsWithObjectProto(
+  tokens: readonly JsToken[],
+  endExclusive: number,
+  matchOpen: Int32Array,
+  matchClose: Int32Array,
+  activeAliases: ReadonlyMap<string, AliasKind>
+): boolean {
+  let hi = endExclusive;
+  while (hi > 0 && tokens[hi - 1]!.kind === 'punct' && tokens[hi - 1]!.text === '!') {
+    hi--;
+  }
+  if (hi <= 0) return false;
+  const last = tokens[hi - 1]!;
+  if (last.kind === 'ident') {
+    if (last.text === 'Object') {
+      return activeAliases.get('Object') !== 'shadowed';
+    }
+    if (last.text === 'prototype') {
+      const owner = hi >= 3 && isMemberSep(tokens[hi - 2]) ? tokens[hi - 3] : undefined;
+      if (owner?.kind === 'ident' && activeAliases.get(owner.text) === 'shadowed') {
+        return false;
+      }
+      return true;
+    }
+    return activeAliases.get(last.text) === 'proto';
+  }
+  if (last.kind === 'punct' && last.text === '}') {
+    const open = matchOpen[hi - 1] ?? -1;
+    return open !== -1 && open + 1 === hi - 1;
+  }
+  if (last.kind === 'punct' && last.text === ')') {
+    const open = matchOpen[hi - 1] ?? -1;
+    if (open === -1) return false;
+    return isObjectProtoExpr(tokens, open, hi, matchClose, activeAliases, true);
+  }
+  return false;
+}
+
+function destructuringContainsPropertyKey(
+  tokens: readonly JsToken[],
+  openBrace: number,
+  closeBrace: number,
+  matchClose: Int32Array,
+  name: string
+): boolean {
+  let i = openBrace + 1;
+  while (i < closeBrace) {
+    const t = tokens[i]!;
+    if (t.kind === 'ident' && t.text === name) {
+      return true;
+    }
+    if (t.kind === 'str' && t.text === name) {
+      return true;
+    }
+    if (
+      t.kind === 'punct' &&
+      t.text === '[' &&
+      i + 2 < closeBrace &&
+      tokens[i + 1]!.kind === 'str' &&
+      tokens[i + 1]!.text === name &&
+      tokens[i + 2]!.kind === 'punct' &&
+      tokens[i + 2]!.text === ']'
+    ) {
+      return true;
+    }
+    while (i < closeBrace) {
+      const cur = tokens[i]!;
+      if (cur.kind === 'punct') {
+        if (cur.text === '(' || cur.text === '[' || cur.text === '{') {
+          const close = matchClose[i] ?? -1;
+          if (close === -1 || close >= closeBrace) return false;
+          i = close + 1;
+          continue;
+        }
+        if (cur.text === ',') {
+          i++;
+          break;
+        }
+      }
+      i++;
+    }
+  }
+  return false;
+}
+
+const GENERIC_ABORT_PUNCTS = new Set<string>([
+  ';',
+  '{',
+  '}',
+  '&&',
+  '||',
+  '??',
+  '==',
+  '!=',
+  '<=',
+  '>=',
+  '=',
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  '^',
+  '~',
+  '!',
+  '?',
+  ':',
+]);
+
+function skipGenericArgsBeforeCall(
+  tokens: readonly JsToken[],
+  start: number,
+  hi: number,
+  cache: Int32Array
+): number {
+  const cached = cache[start];
+  if (cached !== undefined && cached !== -2) {
+    return cached < hi ? cached : -1;
+  }
+  const openStack: number[] = [];
+  for (let j = start; j < hi; j++) {
+    const t = tokens[j]!;
+    if (t.kind === 'punct') {
+      if (t.text === '<') {
+        openStack.push(j);
+      } else if (t.text === '>') {
+        openStack.pop();
+        if (openStack.length === 0) {
+          const res =
+            j + 1 < hi && tokens[j + 1]!.kind === 'punct' && tokens[j + 1]!.text === '('
+              ? j + 1
+              : -1;
+          cache[start] = res;
+          return res;
+        }
+      } else if (GENERIC_ABORT_PUNCTS.has(t.text)) {
+        for (const openIdx of openStack) cache[openIdx] = -1;
+        return -1;
+      }
+    }
+  }
+  for (const openIdx of openStack) cache[openIdx] = -1;
+  return -1;
+}
+
+function isCallLikeMemberSuffix(
+  tokens: readonly JsToken[],
+  afterIdx: number,
+  genericCache: Int32Array
+): boolean {
+  const after = tokens[afterIdx];
+  const after2 = tokens[afterIdx + 1];
+  if (after === undefined) return false;
+  if (after.kind === 'punct' && after.text === '(') return true;
+  if (after.kind === 'punct' && after.text === '?.' && after2?.kind === 'punct' && after2.text === '(') {
+    return true;
+  }
+  if (
+    after.kind === 'punct' &&
+    after.text === '<' &&
+    skipGenericArgsBeforeCall(tokens, afterIdx, tokens.length, genericCache) !== -1
+  ) {
+    return true;
+  }
+  if (
+    isMemberSep(after) &&
+    after2?.kind === 'ident' &&
+    (after2.text === 'call' || after2.text === 'apply' || after2.text === 'bind')
+  ) {
+    return true;
+  }
+  if (
+    after.kind === 'punct' &&
+    after.text === '[' &&
+    after2?.kind === 'str' &&
+    (after2.text === 'call' || after2.text === 'apply' || after2.text === 'bind') &&
+    tokens[afterIdx + 2]?.kind === 'punct' &&
+    tokens[afterIdx + 2]!.text === ']'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const COMPOUND_DELIM_PUNCTS = new Set<string>([',', '?', ':', '||', '&&', '??']);
+
+function isDynamicDeleteOperandTokens(
+  tokens: readonly JsToken[],
+  start: number,
+  matchClose: Int32Array,
+  genericCache: Int32Array
+): boolean {
+  const worklist: Array<readonly [number, number]> = [[start, tokens.length]];
+  while (worklist.length > 0) {
+    const [lo, hi] = worklist.pop()!;
+    let i = lo;
+    let lastKind: 'none' | 'ident' | 'group' | 'bracket' = 'none';
+    let firstGroupStart = -1;
+    let firstGroupClose = -1;
+    let onlyFirstGroup = false;
+    while (i < hi) {
+      const t = tokens[i]!;
+      if (lastKind === 'none' && t.kind === 'ident' && t.text === 'new') {
+        i++;
+        continue;
+      }
+      if (t.kind === 'punct' && t.text === '(') {
+        const close = matchClose[i] ?? -1;
+        if (close === -1 || close >= hi) break;
+        if (lastKind === 'none') {
+          firstGroupStart = i;
+          firstGroupClose = close;
+          onlyFirstGroup = true;
+        } else {
+          onlyFirstGroup = false;
+        }
+        i = close + 1;
+        lastKind = 'group';
+      } else if (t.kind === 'punct' && t.text === '{' && lastKind === 'none') {
+        const close = matchClose[i] ?? -1;
+        if (close === -1 || close >= hi) break;
+        i = close + 1;
+        lastKind = 'group';
+        onlyFirstGroup = false;
+      } else if (t.kind === 'punct' && t.text === '[') {
+        const close = matchClose[i] ?? -1;
+        if (close === -1 || close >= hi) break;
+        i = close + 1;
+        lastKind = lastKind === 'none' ? 'group' : 'bracket';
+        onlyFirstGroup = false;
+      } else if (isMemberSep(t)) {
+        if (lastKind === 'none' || i + 1 >= hi) break;
+        const next = tokens[i + 1]!;
+        if (next.kind === 'punct' && next.text === '[') {
+          const close = matchClose[i + 1] ?? -1;
+          if (close === -1 || close >= hi) break;
+          i = close + 1;
+          lastKind = 'bracket';
+          onlyFirstGroup = false;
+        } else if (next.kind === 'punct' && next.text === '(') {
+          const close = matchClose[i + 1] ?? -1;
+          if (close === -1 || close >= hi) break;
+          i = close + 1;
+          lastKind = 'group';
+          onlyFirstGroup = false;
+        } else if (next.kind === 'ident') {
+          i += 2;
+          lastKind = 'ident';
+          onlyFirstGroup = false;
+        } else {
+          break;
+        }
+      } else if (t.kind === 'punct' && t.text === '<' && lastKind !== 'none') {
+        const afterGeneric = skipGenericArgsBeforeCall(tokens, i, hi, genericCache);
+        if (afterGeneric === -1) break;
+        const close = matchClose[afterGeneric] ?? -1;
+        if (close === -1 || close >= hi) break;
+        i = close + 1;
+        lastKind = 'group';
+        onlyFirstGroup = false;
+      } else if (t.kind === 'punct' && t.text === '!' && lastKind !== 'none') {
+        i++;
+      } else if (lastKind === 'none' && t.kind === 'ident') {
+        i++;
+        lastKind = 'ident';
+      } else {
+        break;
+      }
+    }
+    if (lastKind === 'bracket') return true;
+    if (onlyFirstGroup && firstGroupStart !== -1 && firstGroupClose > firstGroupStart + 1) {
+      let segStart = firstGroupStart + 1;
+      let j = segStart;
+      while (j < firstGroupClose) {
+        const tj = tokens[j]!;
+        if (tj.kind === 'punct') {
+          if (tj.text === '(' || tj.text === '[' || tj.text === '{') {
+            const close = matchClose[j] ?? -1;
+            if (close === -1 || close >= firstGroupClose) break;
+            j = close + 1;
+            continue;
+          }
+          if (COMPOUND_DELIM_PUNCTS.has(tj.text)) {
+            if (j > segStart) worklist.push([segStart, j]);
+            segStart = j + 1;
+          }
+        }
+        j++;
+      }
+      if (firstGroupClose > segStart) {
+        worklist.push([segStart, firstGroupClose]);
+      }
+    }
+  }
+  return false;
+}
+
+const STMT_START_KEYWORDS = new Set<string>([
+  'export',
+  'import',
+  'function',
+  'const',
+  'let',
+  'var',
+  'class',
+  'interface',
+  'type',
+  'return',
+  'if',
+  'for',
+  'while',
+  'switch',
+  'try',
+  'throw',
+  'delete',
+]);
+
+function skipTypeAliasDecl(
+  tokens: readonly JsToken[],
+  typeIdx: number,
+  matchClose: Int32Array
+): number {
+  const prev = tokens[typeIdx - 1];
+  if (
+    isMemberSep(prev) ||
+    (prev?.kind === 'ident' &&
+      (prev.text === 'const' || prev.text === 'let' || prev.text === 'var' || prev.text === 'import'))
+  ) {
+    return -1;
+  }
+  let k = typeIdx + 1;
+  if (k >= tokens.length || tokens[k]!.kind !== 'ident') return -1;
+  k++;
+  if (k < tokens.length && tokens[k]!.kind === 'punct' && tokens[k]!.text === '<') {
+    let depth = 0;
+    while (k < tokens.length) {
+      const tk = tokens[k]!;
+      if (tk.kind === 'punct' && tk.text === '<') depth++;
+      else if (tk.kind === 'punct' && tk.text === '>') {
+        depth--;
+        if (depth === 0) {
+          k++;
+          break;
+        }
+      } else if (tk.kind === 'punct' && (tk.text === ';' || tk.text === '{' || tk.text === '}')) {
+        return -1;
+      }
+      k++;
+    }
+  }
+  if (k >= tokens.length || tokens[k]!.kind !== 'punct' || tokens[k]!.text !== '=') return -1;
+  k++;
+  while (k < tokens.length) {
+    const tk = tokens[k]!;
+    if (tk.kind === 'punct') {
+      if (tk.text === '(' || tk.text === '[' || tk.text === '{') {
+        const close = matchClose[k] ?? -1;
+        if (close === -1) return k;
+        k = close + 1;
+        continue;
+      }
+      if (tk.text === ';') return k;
+    } else if (tk.kind === 'ident' && STMT_START_KEYWORDS.has(tk.text)) {
+      return k - 1;
+    }
+    k++;
+  }
+  return k - 1;
+}
+
+function collectBindingPatternNames(
+  tokens: readonly JsToken[],
+  lo: number,
+  hi: number,
+  matchClose: Int32Array,
+  names: string[]
+): void {
+  const stack: Array<readonly [number, number, 'list' | 'obj']> = [[lo, hi, 'list']];
+  while (stack.length > 0) {
+    const [start, end, mode] = stack.pop()!;
+    let i = start;
+    while (i < end) {
+      const t = tokens[i]!;
+      if (t.kind === 'punct' && t.text === '.' && tokens[i + 1]?.text === '.' && tokens[i + 2]?.text === '.') {
+        i += 3;
+        continue;
+      }
+      if (mode === 'obj') {
+        if (t.kind === 'ident' || t.kind === 'str' || (t.kind === 'punct' && t.text === '[')) {
+          let afterKey = i + 1;
+          if (t.kind === 'punct' && t.text === '[') {
+            const close = matchClose[i] ?? -1;
+            if (close === -1 || close >= end) break;
+            afterKey = close + 1;
+          }
+          if (afterKey < end && tokens[afterKey]!.kind === 'punct' && tokens[afterKey]!.text === ':') {
+            const valIdx = afterKey + 1;
+            if (valIdx < end) {
+              const vt = tokens[valIdx]!;
+              if (vt.kind === 'ident') {
+                names.push(vt.text);
+              } else if (vt.kind === 'punct' && (vt.text === '{' || vt.text === '[')) {
+                const close = matchClose[valIdx] ?? -1;
+                if (close !== -1 && close < end) {
+                  stack.push([valIdx + 1, close, vt.text === '{' ? 'obj' : 'list']);
+                }
+              }
+            }
+          } else if (t.kind === 'ident') {
+            names.push(t.text);
+          }
+        }
+      } else {
+        if (t.kind === 'ident') {
+          names.push(t.text);
+        } else if (t.kind === 'punct' && (t.text === '{' || t.text === '[')) {
+          const close = matchClose[i] ?? -1;
+          if (close !== -1 && close < end) {
+            stack.push([i + 1, close, t.text === '{' ? 'obj' : 'list']);
+          }
+        }
+      }
+      while (i < end) {
+        const cur = tokens[i]!;
+        if (cur.kind === 'punct') {
+          if (cur.text === '(' || cur.text === '[' || cur.text === '{') {
+            const close = matchClose[i] ?? -1;
+            if (close === -1 || close >= end) {
+              i = end;
+              break;
+            }
+            i = close + 1;
+            continue;
+          }
+          if (cur.text === ',') {
+            i++;
+            break;
+          }
+        }
+        i++;
+      }
+    }
+  }
+}
+
+function collectParamNames(
+  tokens: readonly JsToken[],
+  openParen: number,
+  closeParen: number,
+  matchClose: Int32Array
+): string[] {
+  const names: string[] = [];
+  collectBindingPatternNames(tokens, openParen + 1, closeParen, matchClose, names);
+  return names;
+}
+
+const NON_PARAM_HEADER_KEYWORDS = new Set<string>(['if', 'while', 'for', 'switch', 'with']);
+
+const FN_DECL_PREFIX_KEYWORDS = new Set<string>([
+  'function',
+  'async',
+  'get',
+  'set',
+  'static',
+  'public',
+  'private',
+  'protected',
+  'override',
+  'abstract',
+  'export',
+  'default',
+]);
+
+function classifyParamParen(
+  tokens: readonly JsToken[],
+  openParen: number,
+  genericOpenCache: Int32Array
+): 'none' | 'decl' | 'arrow' {
+  let p = openParen - 1;
+  if (p >= 0 && tokens[p]!.kind === 'punct' && tokens[p]!.text === '>') {
+    const cached = genericOpenCache[p]!;
+    if (cached !== -2) {
+      if (cached === -1) return 'none';
+      p = cached - 1;
+    } else {
+      const closeStack: number[] = [];
+      let matched = -1;
+      for (let j = p; j >= 0; j--) {
+        const tk = tokens[j]!;
+        if (tk.kind === 'punct') {
+          if (tk.text === '>') {
+            closeStack.push(j);
+          } else if (tk.text === '<') {
+            const closeIdx = closeStack.pop();
+            if (closeIdx !== undefined && closeStack.length === 0) {
+              matched = j;
+              genericOpenCache[p] = j;
+              break;
+            }
+          } else if (
+            tk.text === '(' ||
+            tk.text === ')' ||
+            tk.text === '[' ||
+            tk.text === ']' ||
+            GENERIC_ABORT_PUNCTS.has(tk.text)
+          ) {
+            break;
+          }
+        }
+      }
+      if (matched === -1) {
+        for (const closeIdx of closeStack) genericOpenCache[closeIdx] = -1;
+        return 'none';
+      }
+      p = matched - 1;
+    }
+  }
+  const prev = p >= 0 ? tokens[p] : undefined;
+  if (prev === undefined) return 'arrow';
+  if (prev.kind === 'ident') {
+    if (NON_PARAM_HEADER_KEYWORDS.has(prev.text)) return 'none';
+    if (prev.text === 'function' || prev.text === 'catch' || prev.text === 'async') return 'decl';
+    const prev2 = p - 1 >= 0 ? tokens[p - 1] : undefined;
+    if (
+      prev2 === undefined ||
+      (prev2.kind === 'ident' && FN_DECL_PREFIX_KEYWORDS.has(prev2.text)) ||
+      (prev2.kind === 'punct' &&
+        (prev2.text === '{' || prev2.text === '}' || prev2.text === ';' || prev2.text === ',' || prev2.text === '*'))
+    ) {
+      return 'decl';
+    }
+    return 'none';
+  }
+  return 'arrow';
+}
+
+function isShadowedGlobalObjectReceiver(
+  tokens: readonly JsToken[],
+  endExclusive: number,
+  activeAliases: ReadonlyMap<string, AliasKind>
+): boolean {
+  if (activeAliases.get('Object') !== 'shadowed') return false;
+  let hi = endExclusive;
+  while (hi > 0 && tokens[hi - 1]!.kind === 'punct' && tokens[hi - 1]!.text === '!') hi--;
+  if (hi <= 0) return false;
+  const last = tokens[hi - 1]!;
+  if (last.kind === 'ident' && last.text === 'Object') {
+    return !(hi >= 2 && isMemberSep(tokens[hi - 2]));
+  }
+  if (
+    last.kind === 'ident' &&
+    last.text === 'prototype' &&
+    hi >= 3 &&
+    isMemberSep(tokens[hi - 2]) &&
+    tokens[hi - 3]!.kind === 'ident' &&
+    tokens[hi - 3]!.text === 'Object'
+  ) {
+    return !(hi >= 4 && isMemberSep(tokens[hi - 4]));
+  }
+  return false;
+}
+
+function canPrecedeComputedMember(prev: JsToken | undefined): boolean {
+  if (prev === undefined) return false;
+  if (prev.kind === 'ident') return !REGEX_PREV_KEYWORDS.has(prev.text);
+  return (
+    prev.kind === 'punct' &&
+    (prev.text === ')' || prev.text === ']' || prev.text === '}' || prev.text === '?.')
+  );
+}
+
+function scanTokenInvariants(
+  source: string,
+  checkDynamicDelete: boolean,
+  allowReflectDelete: boolean
+): { readonly dynamicDelete: boolean; readonly legacyHasOwn: boolean } {
+  const mayHaveDelete = checkDynamicDelete && source.includes('delete');
+  const mayHaveHasOwn = source.includes('hasOwnProperty');
+  if (!mayHaveDelete && !mayHaveHasOwn) {
+    return { dynamicDelete: false, legacyHasOwn: false };
+  }
+
+  const tokens = tokenizeJsTs(source);
+  const { matchClose, matchOpen } = buildTokenMatchTables(tokens);
+  const nextDelim = buildNextDelimTable(tokens, matchClose, matchOpen);
+  const genericCache = new Int32Array(tokens.length).fill(-2);
+  const genericOpenCache = new Int32Array(tokens.length).fill(-2);
+
+  const activeAliases = new Map<string, AliasKind>([['Reflect', 'reflect']]);
+  const scopeUndoStack: Array<Array<readonly [string, AliasKind | undefined]>> = [[]];
+  const paramShadowsAtBrace = new Map<number, string[]>();
+  const exprScopeStarts = new Map<number, { readonly params: string[]; readonly end: number }>();
+  const exprScopeEndCounts = new Map<number, number>();
+
+  const popScope = (): void => {
+    if (scopeUndoStack.length > 1) {
+      const undo = scopeUndoStack.pop()!;
+      for (let u = undo.length - 1; u >= 0; u--) {
+        const [name, prevKind] = undo[u]!;
+        if (prevKind === undefined) activeAliases.delete(name);
+        else activeAliases.set(name, prevKind);
+      }
+    }
+  };
+
+  let noArrowTargetBefore = -1;
+  let noDeclTargetBefore = -1;
+
+  const findFnBodyTarget = (
+    closeParen: number,
+    allowBlockWithoutArrow: boolean
+  ): { readonly kind: 'brace' | 'expr'; readonly idx: number } | null => {
+    let k = closeParen + 1;
+    if (k >= tokens.length) return null;
+    if (allowBlockWithoutArrow && tokens[k]!.kind === 'punct' && tokens[k]!.text === '{') {
+      return { kind: 'brace', idx: k };
+    }
+    if (tokens[k]!.kind === 'punct' && tokens[k]!.text === '=>') {
+      if (k + 1 >= tokens.length) return null;
+      return tokens[k + 1]!.kind === 'punct' && tokens[k + 1]!.text === '{'
+        ? { kind: 'brace', idx: k + 1 }
+        : { kind: 'expr', idx: k + 1 };
+    }
+    if (tokens[k]!.kind === 'punct' && tokens[k]!.text === ':') {
+      if (allowBlockWithoutArrow ? k < noDeclTargetBefore : k < noArrowTargetBefore) {
+        return null;
+      }
+      k++;
+      while (k < tokens.length) {
+        const tk = tokens[k]!;
+        if (tk.kind === 'punct') {
+          if (tk.text === '{') {
+            const close = matchClose[k] ?? -1;
+            const afterBrace = close !== -1 ? tokens[close + 1] : undefined;
+            if (
+              afterBrace?.kind === 'punct' &&
+              (afterBrace.text === '{' || afterBrace.text === '=>' || afterBrace.text === '|' || afterBrace.text === '&' || afterBrace.text === '[')
+            ) {
+              k = close + 1;
+              continue;
+            }
+            if (allowBlockWithoutArrow) return { kind: 'brace', idx: k };
+            noArrowTargetBefore = Math.max(noArrowTargetBefore, k);
+            return null;
+          }
+          if (tk.text === '=>') {
+            if (k + 1 >= tokens.length) return null;
+            return tokens[k + 1]!.kind === 'punct' && tokens[k + 1]!.text === '{'
+              ? { kind: 'brace', idx: k + 1 }
+              : { kind: 'expr', idx: k + 1 };
+          }
+          if (tk.text === '(' || tk.text === '[') {
+            const close = matchClose[k] ?? -1;
+            if (close === -1) return null;
+            if (
+              tk.text === '(' &&
+              tokens[close + 1]?.kind === 'punct' &&
+              tokens[close + 1]!.text === '=>'
+            ) {
+              let hasInnerArrow = false;
+              let scan = k + 1;
+              while (scan < close) {
+                const st = tokens[scan]!;
+                if (st.kind === 'punct') {
+                  if (st.text === '(' || st.text === '[' || st.text === '{') {
+                    const innerClose = matchClose[scan] ?? -1;
+                    if (innerClose === -1 || innerClose >= close) break;
+                    scan = innerClose + 1;
+                    continue;
+                  }
+                  if (st.text === '=>') {
+                    hasInnerArrow = true;
+                    break;
+                  }
+                }
+                scan++;
+              }
+              if (!hasInnerArrow) {
+                k = close + 2;
+                continue;
+              }
+            }
+            k = close + 1;
+            continue;
+          }
+          if (
+            tk.text === '?' ||
+            tk.text === ':' ||
+            tk.text === ';' ||
+            tk.text === '=' ||
+            tk.text === ',' ||
+            tk.text === ')' ||
+            tk.text === '}'
+          ) {
+            if (allowBlockWithoutArrow) noDeclTargetBefore = Math.max(noDeclTargetBefore, k);
+            else noArrowTargetBefore = Math.max(noArrowTargetBefore, k);
+            return null;
+          }
+        }
+        k++;
+      }
+      if (allowBlockWithoutArrow) noDeclTargetBefore = tokens.length;
+      else noArrowTargetBefore = tokens.length;
+    }
+    return null;
+  };
+
+  const bindAlias = (name: string, kind: AliasKind): void => {
+    const top = scopeUndoStack[scopeUndoStack.length - 1]!;
+    top.push([name, activeAliases.get(name)]);
+    activeAliases.set(name, kind);
+  };
+
+  let dynamicDelete = false;
+  let legacyHasOwn = false;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const closeCount = exprScopeEndCounts.get(i);
+    if (closeCount !== undefined) {
+      exprScopeEndCounts.delete(i);
+      for (let c = 0; c < closeCount; c++) popScope();
+    }
+    const exprStart = exprScopeStarts.get(i);
+    if (exprStart !== undefined) {
+      exprScopeStarts.delete(i);
+      scopeUndoStack.push([]);
+      for (const param of exprStart.params) bindAlias(param, 'shadowed');
+      exprScopeEndCounts.set(exprStart.end, (exprScopeEndCounts.get(exprStart.end) ?? 0) + 1);
+    }
+
+    const t = tokens[i]!;
+
+    if (t.kind === 'ident' && t.text === 'interface' && !isMemberSep(tokens[i - 1])) {
+      let k = i + 1;
+      while (k < tokens.length && !(tokens[k]!.kind === 'punct' && (tokens[k]!.text === '{' || tokens[k]!.text === ';'))) {
+        k++;
+      }
+      if (k < tokens.length && tokens[k]!.text === '{' && matchClose[k] !== -1) {
+        i = matchClose[k]!;
+        continue;
+      }
+    }
+
+    if (t.kind === 'ident' && t.text === 'type') {
+      const endType = skipTypeAliasDecl(tokens, i, matchClose);
+      if (endType !== -1) {
+        i = endType;
+        continue;
+      }
+    }
+
+    if (t.kind === 'ident' && tokens[i + 1]?.kind === 'punct' && tokens[i + 1]!.text === '=>') {
+      const bodyIdx = i + 2;
+      if (bodyIdx < tokens.length) {
+        if (tokens[bodyIdx]!.kind === 'punct' && tokens[bodyIdx]!.text === '{') {
+          paramShadowsAtBrace.set(bodyIdx, [t.text]);
+        } else {
+          const end = nextDelim[bodyIdx]!;
+          if (end > bodyIdx) {
+            exprScopeStarts.set(bodyIdx, { params: [t.text], end });
+          }
+        }
+      }
+    }
+
+    if (t.kind === 'punct' && t.text === '(' && matchClose[i] !== -1) {
+      const parenKind = classifyParamParen(tokens, i, genericOpenCache);
+      if (parenKind !== 'none') {
+        const close = matchClose[i]!;
+        const target = findFnBodyTarget(close, parenKind === 'decl');
+        if (target !== null) {
+          const params = collectParamNames(tokens, i, close, matchClose);
+          if (params.length > 0) {
+            if (target.kind === 'brace') {
+              paramShadowsAtBrace.set(target.idx, params);
+            } else {
+              const end = nextDelim[target.idx]!;
+              if (end > target.idx) {
+                exprScopeStarts.set(target.idx, { params, end });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (t.kind === 'punct' && t.text === '{') {
+      scopeUndoStack.push([]);
+      const params = paramShadowsAtBrace.get(i);
+      if (params !== undefined) {
+        paramShadowsAtBrace.delete(i);
+        for (const param of params) bindAlias(param, 'shadowed');
+      }
+      const close = matchClose[i] ?? -1;
+      if (close !== -1) {
+        const eqIdx = skipOptionalTypeAnnotation(tokens, close + 1, nextDelim);
+        if (eqIdx < tokens.length && tokens[eqIdx]!.kind === 'punct' && tokens[eqIdx]!.text === '=') {
+          const rhsStart = eqIdx + 1;
+          const rhsEnd = rhsStart < tokens.length ? nextDelim[rhsStart]! : tokens.length;
+          if (rhsEnd > rhsStart) {
+            if (
+              mayHaveDelete &&
+              !allowReflectDelete &&
+              !dynamicDelete &&
+              isReflectExpr(tokens, rhsStart, rhsEnd, matchClose, activeAliases) &&
+              destructuringContainsPropertyKey(tokens, i, close, matchClose, 'deleteProperty')
+            ) {
+              dynamicDelete = true;
+            }
+            if (
+              mayHaveHasOwn &&
+              !legacyHasOwn &&
+              isObjectProtoExpr(tokens, rhsStart, rhsEnd, matchClose, activeAliases, true) &&
+              destructuringContainsPropertyKey(tokens, i, close, matchClose, 'hasOwnProperty')
+            ) {
+              legacyHasOwn = true;
+            }
+          }
+        }
+      }
+      continue;
+    }
+
+    if (t.kind === 'punct' && t.text === '}') {
+      popScope();
+      continue;
+    }
+
+    if (t.kind === 'ident' && !isMemberSep(tokens[i - 1])) {
+      const eqIdx = skipOptionalTypeAnnotation(tokens, i + 1, nextDelim);
+      if (eqIdx < tokens.length && tokens[eqIdx]!.kind === 'punct' && tokens[eqIdx]!.text === '=') {
+        const rhsStart = eqIdx + 1;
+        const rhsEnd = rhsStart < tokens.length ? nextDelim[rhsStart]! : tokens.length;
+        if (rhsEnd > rhsStart) {
+          if (isReflectExpr(tokens, rhsStart, rhsEnd, matchClose, activeAliases)) {
+            bindAlias(t.text, 'reflect');
+          } else if (isObjectProtoExpr(tokens, rhsStart, rhsEnd, matchClose, activeAliases, false)) {
+            bindAlias(t.text, 'proto');
+          } else if (isDetachedHasOwnExpr(tokens, rhsStart, rhsEnd, matchClose, activeAliases)) {
+            bindAlias(t.text, 'hasOwnFn');
+          } else if (activeAliases.has(t.text)) {
+            bindAlias(t.text, 'shadowed');
+          }
+        }
+      }
+    }
+
+    if (mayHaveHasOwn && !legacyHasOwn && t.kind === 'ident' && activeAliases.get(t.text) === 'hasOwnFn') {
+      if (!isMemberSep(tokens[i - 1]) && isCallLikeMemberSuffix(tokens, i + 1, genericCache)) {
+        legacyHasOwn = true;
+      }
+    }
+
+    if (mayHaveDelete && !dynamicDelete && t.kind === 'ident' && t.text === 'delete') {
+      const prev = tokens[i - 1];
+      const next = tokens[i + 1];
+      if (!isMemberSep(prev) && !(next?.kind === 'punct' && next.text === ':')) {
+        let isMethodDef = false;
+        if (next?.kind === 'punct' && next.text === '(') {
+          const close = matchClose[i + 1] ?? -1;
+          const after = close !== -1 ? tokens[close + 1] : undefined;
+          if (after?.kind === 'punct' && (after.text === '{' || after.text === ':')) {
+            isMethodDef = true;
+          }
+        }
+        if (
+          !isMethodDef &&
+          isDynamicDeleteOperandTokens(tokens, i + 1, matchClose, genericCache)
+        ) {
+          dynamicDelete = true;
+        }
+      }
+    }
+
+    if (mayHaveDelete && !allowReflectDelete && !dynamicDelete) {
+      if (isMemberSep(t)) {
+        const next = tokens[i + 1];
+        const isDeleteProp =
+          (next?.kind === 'ident' && next.text === 'deleteProperty') ||
+          (next?.kind === 'punct' &&
+            next.text === '[' &&
+            tokens[i + 2]?.kind === 'str' &&
+            tokens[i + 2]!.text === 'deleteProperty' &&
+            tokens[i + 3]?.kind === 'punct' &&
+            tokens[i + 3]!.text === ']');
+        if (
+          isDeleteProp &&
+          receiverEndsWithReflect(tokens, i, matchOpen, matchClose, activeAliases)
+        ) {
+          dynamicDelete = true;
+        }
+      } else if (
+        t.kind === 'punct' &&
+        t.text === '[' &&
+        tokens[i + 1]?.kind === 'str' &&
+        tokens[i + 1]!.text === 'deleteProperty' &&
+        tokens[i + 2]?.kind === 'punct' &&
+        tokens[i + 2]!.text === ']' &&
+        receiverEndsWithReflect(tokens, i, matchOpen, matchClose, activeAliases)
+      ) {
+        dynamicDelete = true;
+      }
+    }
+
+    if (mayHaveHasOwn && !legacyHasOwn) {
+      if (isMemberSep(t) && tokens[i + 1]?.kind === 'ident' && tokens[i + 1]!.text === 'hasOwnProperty') {
+        if (!isShadowedGlobalObjectReceiver(tokens, i, activeAliases)) {
+          const isCallLike = isCallLikeMemberSuffix(tokens, i + 2, genericCache);
+          const isProtoReceiver = receiverEndsWithObjectProto(
+            tokens,
+            i,
+            matchOpen,
+            matchClose,
+            activeAliases
+          );
+          if (isCallLike || isProtoReceiver) {
+            legacyHasOwn = true;
+          }
+        }
+      } else if (
+        t.kind === 'punct' &&
+        t.text === '[' &&
+        tokens[i + 1]?.kind === 'str' &&
+        tokens[i + 1]!.text === 'hasOwnProperty' &&
+        tokens[i + 2]?.kind === 'punct' &&
+        tokens[i + 2]!.text === ']' &&
+        canPrecedeComputedMember(tokens[i - 1])
+      ) {
+        const receiverEnd = tokens[i - 1]?.kind === 'punct' && tokens[i - 1]!.text === '?.' ? i - 1 : i;
+        if (!isShadowedGlobalObjectReceiver(tokens, receiverEnd, activeAliases)) {
+          const isCallLike = isCallLikeMemberSuffix(tokens, i + 3, genericCache);
+          const isProtoReceiver = receiverEndsWithObjectProto(
+            tokens,
+            receiverEnd,
+            matchOpen,
+            matchClose,
+            activeAliases
+          );
+          if (isCallLike || isProtoReceiver) {
+            legacyHasOwn = true;
+          }
+        }
+      }
+    }
+
+    if ((!mayHaveDelete || dynamicDelete) && (!mayHaveHasOwn || legacyHasOwn)) {
+      break;
+    }
+  }
+
+  return { dynamicDelete, legacyHasOwn };
 }
 
 export function checkV5InvariantsInSource(
@@ -227,6 +1776,32 @@ export function checkV5InvariantsInSource(
         detail: `Phase 3 analytics/anomaly symbol "${phase3Match[0]}" is out of scope.`,
       });
     }
+    if (!isTestPath) {
+      const checkDynamicDelete = HOT_PATH_NO_DYNAMIC_DELETE_PREFIXES.some((prefix) =>
+        normalized.startsWith(prefix)
+      );
+      const tokenCheck = scanTokenInvariants(
+        source,
+        checkDynamicDelete,
+        REFLECT_DELETE_ALLOW.has(normalized)
+      );
+      if (tokenCheck.dynamicDelete) {
+        violations.push({
+          rule: 'no-dynamic-delete-hotpath',
+          file: normalized,
+          detail:
+            'Dynamic property delete (delete obj[key] / Reflect.deleteProperty) triggers V8 dictionary-mode transitions in hot-path packages; use Map or explicit reset.',
+        });
+      }
+      if (tokenCheck.legacyHasOwn) {
+        violations.push({
+          rule: 'no-hasown-legacy',
+          file: normalized,
+          detail:
+            'Use ES2022 Object.hasOwn(obj, key) instead of legacy hasOwnProperty.call/apply(...).',
+        });
+      }
+    }
   }
 
   return violations;
@@ -278,7 +1853,9 @@ function main(): void {
     }
     process.exit(1);
   }
-  console.log('v5 invariants OK (0 @deprecated, 0 no-deprecated disables, 0 unauthorized Symbol.for, L1 portable purity verified).');
+  console.log(
+    'v5 invariants OK (0 @deprecated, 0 no-deprecated disables, 0 unauthorized Symbol.for, L1 portable purity, 0 hot-path dynamic deletes, 0 legacy hasOwnProperty).'
+  );
 }
 
 const isEntry =
