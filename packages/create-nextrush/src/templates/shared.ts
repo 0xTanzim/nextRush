@@ -1,3 +1,4 @@
+import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions, Runtime } from '../types.js';
 import { getRunCommand } from '../utils.js';
 import { getExampleReadmeSection } from './example.js';
@@ -225,6 +226,53 @@ export function getServeEntrypointImports(runtime: Runtime): string[] {
 
   imports.push(`import { serve } from '${adapterPackage}';`);
   return imports;
+}
+
+export interface AppTemplateSpec {
+  readonly leadingImports?: readonly string[];
+  readonly localImports?: readonly string[];
+  readonly beforeMiddleware?: readonly string[];
+  readonly middlewareHeading?: string;
+  readonly routes: readonly string[];
+}
+
+export function generateAppTemplate(options: ProjectOptions, spec: AppTemplateSpec): string {
+  const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
+  const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
+  const lines: string[] = [...getAppImports(['errorHandler']), ...(spec.leadingImports ?? [])];
+
+  if (middlewareImports) {
+    lines.push(middlewareImports);
+  }
+
+  lines.push("import { config } from './config/index.js';");
+  if (spec.localImports) {
+    lines.push(...spec.localImports);
+  }
+  lines.push('');
+  lines.push('const router = createRouter();');
+  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
+  lines.push('');
+  lines.push('// Error handling (first middleware — catches all downstream errors)');
+  lines.push(
+    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
+  );
+  lines.push('');
+
+  if (spec.beforeMiddleware) {
+    lines.push(...spec.beforeMiddleware);
+  }
+
+  if (middlewareSetup) {
+    lines.push(`// ${spec.middlewareHeading ?? 'Middleware'}`);
+    lines.push(middlewareSetup);
+    lines.push('');
+  }
+
+  lines.push(...spec.routes);
+  lines.push('');
+
+  return lines.join('\n');
 }
 
 export function getServerStartLine(): string {

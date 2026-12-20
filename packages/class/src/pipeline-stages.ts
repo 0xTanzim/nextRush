@@ -461,12 +461,6 @@ export function composeMiddlewares(
 ): PipelineFn {
   const mwLen = compiledMiddlewares.length;
   if (mwLen === 0) return nextStage;
-  if (mwLen === 1) {
-    const m0 = compiledMiddlewares[0]!;
-    return needsSlotArray
-      ? (ctx, slots) => m0(ctx, () => nextStage(ctx, slots))
-      : (ctx) => m0(ctx, () => nextStage(ctx));
-  }
   let current: PipelineFn = nextStage;
   for (let i = mwLen - 1; i >= 0; i--) {
     const mw = compiledMiddlewares[i]!;

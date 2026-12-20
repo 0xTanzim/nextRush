@@ -1,3 +1,42 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+
+export interface StructuredErrorOptions {
+  readonly status?: number;
+  readonly cause?: unknown;
+}
+
+export interface StructuredErrorJSON {
+  readonly schema: 'nextrush.error.v1';
+  readonly code: string;
+  readonly message: string;
+  readonly status: number;
+}
+
+export class StructuredError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
+  readonly schema = 'nextrush.error.v1' as const;
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, options?: StructuredErrorOptions) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'StructuredError';
+    this.code = code;
+    this.status = options?.status ?? 500;
+  }
+
+  toJSON(): StructuredErrorJSON {
+    return {
+      schema: this.schema,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
+Object.defineProperty(StructuredError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
+
 const UNCONVERTIBLE_THROWN = 'Non-Error value thrown (not convertible to string)';
 
 export function describeThrown(value: unknown): string {

@@ -23,6 +23,7 @@ describe('Public API surface (runtime exports)', () => {
     const expectedRuntime = [
       'MULTIPLE_NEXT_MESSAGE',
       'RESOLVED_PROMISE',
+      'StructuredError',
       'appendStagesWithAfter',
       'classifyStageEffects',
       'classifyStageKind',
@@ -138,7 +139,7 @@ describe('Public API surface (runtime exports)', () => {
       ['RESOLVED_PROMISE', 'settleHandlerReturn'].sort(),
     );
     expect(Object.keys(sharedErrorApi).sort()).toEqual(
-      ['describeThrown', 'toError'].sort(),
+      ['StructuredError', 'describeThrown', 'toError'].sort(),
     );
     expect(Object.keys(sharedHttpApi).sort()).toEqual(
       ['hdrBit', 'isBodylessMethod', 'methodToId'].sort(),
