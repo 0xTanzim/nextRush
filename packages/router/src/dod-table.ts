@@ -399,66 +399,15 @@ function validateRouteConstraints(
   return decodedCache ?? VALID_NO_CACHE;
 }
 
-export function probeDodSplit(
-  split: DodSplitBucket,
+function probeDodSlice(
+  routes: readonly DodRoute[],
   startIdx: number,
   lookupPath: string,
   valuePath: string,
   ctx: Context,
-  decodeValues = false
+  decodeValues: boolean
 ): HandlerEntry | undefined {
-  const idx = split[0];
-  const s = SEG_STARTS[idx] ?? 0;
-  const e = SEG_ENDS[idx] ?? 0;
-  const sub = split[1].get(lookupPath.slice(s, e));
-  if (sub !== undefined) {
-    if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
-    for (const r of sub) {
-      if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
-      const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
-      if (preDecoded !== undefined) {
-        ctx.params = buildParams(
-          r[1],
-          r[2],
-          valuePath,
-          decodeValues,
-          preDecoded === VALID_NO_CACHE ? undefined : preDecoded
-        );
-        return r[3];
-      }
-    }
-  }
-  const tail = split[2];
-  if (tail !== undefined) {
-    for (const r of tail) {
-      if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
-      const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
-      if (preDecoded !== undefined) {
-        ctx.params = buildParams(
-          r[1],
-          r[2],
-          valuePath,
-          decodeValues,
-          preDecoded === VALID_NO_CACHE ? undefined : preDecoded
-        );
-        return r[3];
-      }
-    }
-  }
-  return undefined;
-}
-
-export function probeDodList(
-  list: readonly DodRoute[] | undefined,
-  startIdx: number,
-  lookupPath: string,
-  valuePath: string,
-  ctx: Context,
-  decodeValues = false
-): HandlerEntry | undefined {
-  if (list === undefined) return undefined;
-  if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
-  for (const r of list) {
+  for (const r of routes) {
     if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
     const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
     if (preDecoded !== undefined) {
@@ -473,4 +422,40 @@ export function probeDodList(
     }
   }
   return undefined;
+}
+
+export function probeDodSplit(
+  split: DodSplitBucket,
+  startIdx: number,
+  lookupPath: string,
+  valuePath: string,
+  ctx: Context,
+  decodeValues = false
+): HandlerEntry | undefined {
+  const idx = split[0];
+  const s = SEG_STARTS[idx] ?? 0;
+  const e = SEG_ENDS[idx] ?? 0;
+  const sub = split[1].get(lookupPath.slice(s, e));
+  if (sub !== undefined) {
+    if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
+    const hit = probeDodSlice(sub, startIdx, lookupPath, valuePath, ctx, decodeValues);
+    if (hit !== undefined) return hit;
+  }
+  const tail = split[2];
+  return tail !== undefined
+    ? probeDodSlice(tail, startIdx, lookupPath, valuePath, ctx, decodeValues)
+    : undefined;
+}
+
+export function probeDodList(
+  list: readonly DodRoute[] | undefined,
+  startIdx: number,
+  lookupPath: string,
+  valuePath: string,
+  ctx: Context,
+  decodeValues = false
+): HandlerEntry | undefined {
+  if (list === undefined) return undefined;
+  if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
+  return probeDodSlice(list, startIdx, lookupPath, valuePath, ctx, decodeValues);
 }

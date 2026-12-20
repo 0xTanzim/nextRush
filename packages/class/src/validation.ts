@@ -248,40 +248,45 @@ function readAndValidateBodyAsync(
     .then((rawBody) => validateRawBody(rawBody, ctx, bodyStd, errorStatus, shortCircuit));
 }
 
-async function finishQueryAsync(
+async function finishFieldAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
+  target: 'query' | 'params' | 'headers',
+  commit: (ctx: RouteContext, value: unknown) => void,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
   const res = await pending;
-  if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
-  commitQuery(ctx, res.value);
+  if (res.issues) return failValidation(ctx, target, res.issues, errorStatus, shortCircuit);
+  commit(ctx, res.value);
   return undefined;
 }
 
-async function finishParamsAsync(
+function finishQueryAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
-  commitParams(ctx, res.value);
-  return undefined;
+  return finishFieldAsync(ctx, pending, 'query', commitQuery, errorStatus, shortCircuit);
 }
 
-async function finishHeadersAsync(
+function finishParamsAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const res = await pending;
-  if (res.issues) return failValidation(ctx, 'headers', res.issues, errorStatus, shortCircuit);
-  commitHeaders(ctx, res.value);
-  return undefined;
+  return finishFieldAsync(ctx, pending, 'params', commitParams, errorStatus, shortCircuit);
+}
+
+function finishHeadersAsync(
+  ctx: RouteContext,
+  pending: PromiseLike<StandardSchemaResult<unknown>>,
+  errorStatus: number,
+  shortCircuit: boolean,
+): Promise<ValidationOutcome> {
+  return finishFieldAsync(ctx, pending, 'headers', commitHeaders, errorStatus, shortCircuit);
 }
 
 async function resumeMultiAsync(
