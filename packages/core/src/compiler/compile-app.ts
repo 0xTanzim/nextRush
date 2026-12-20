@@ -43,6 +43,48 @@ export interface CompileAppOptions {
   readonly extraPasses?: readonly IrPass[];
 }
 
+function resolveEffectiveRouterAndSegments(app: CompilableApplication): {
+  router: Router | undefined;
+  segments: PipelineSegment[];
+  precompiledRoutes: readonly CompiledRouteIR[] | undefined;
+} {
+  const segments = app._segments.slice();
+  if (app.router !== undefined) {
+    return { router: app.router, segments, precompiledRoutes: undefined };
+  }
+  let rootMountIdx = -1;
+  let unbakedCount = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    if (seg.kind === 'unbaked-mount') {
+      unbakedCount++;
+      if (seg.prefixes.length === 1 && seg.prefixes[0] === '/') {
+        rootMountIdx = i;
+      }
+    }
+  }
+  if (unbakedCount !== 1 || rootMountIdx === -1) {
+    return { router: undefined, segments, precompiledRoutes: undefined };
+  }
+  const candidate = segments[rootMountIdx] as Extract<PipelineSegment, { kind: 'unbaked-mount' }>;
+  const subRouter = candidate.router;
+  if (
+    typeof subRouter.compileRoutes !== 'function' ||
+    typeof subRouter.compileMatcher !== 'function'
+  ) {
+    return { router: undefined, segments, precompiledRoutes: undefined };
+  }
+  if ((matchingOptionsOf(subRouter)?.prefix ?? '') !== '') {
+    return { router: undefined, segments, precompiledRoutes: undefined };
+  }
+  const precompiledRoutes = assertCompiledRoutes(subRouter.compileRoutes(), 'app.compile()');
+  if (precompiledRoutes.length === 0) {
+    return { router: undefined, segments, precompiledRoutes: undefined };
+  }
+  segments[rootMountIdx] = { kind: 'root', seq: candidate.seq };
+  return { router: subRouter, segments, precompiledRoutes };
+}
+
 export function compileApp(
   app: CompilableApplication,
   options?: CompileAppOptions
@@ -50,12 +92,21 @@ export function compileApp(
   const warnDoubleResponse = !app.isProduction;
   const hasTelemetry = app._telemetryObserver !== undefined;
   const runnerManagedErrors = options?.runnerManagedErrors === true;
-  if (app.router !== undefined) {
-    assertCompilableRouter(app.router, 'app.compile()');
+  const {
+    router: effectiveRouter,
+    segments: effectiveSegments,
+    precompiledRoutes,
+  } = resolveEffectiveRouterAndSegments(app);
+  if (effectiveRouter !== undefined) {
+    assertCompilableRouter(effectiveRouter, 'app.compile()');
   }
   const rawRoutes =
-    app.router !== undefined ? assertCompiledRoutes(app.router.compileRoutes(), 'app.compile()') : [];
-  let stackModel = buildSegmentStackModel(app._segments.slice(), rawRoutes);
+    precompiledRoutes !== undefined
+      ? precompiledRoutes
+      : effectiveRouter !== undefined
+        ? assertCompiledRoutes(effectiveRouter.compileRoutes(), 'app.compile()')
+        : [];
+  let stackModel = buildSegmentStackModel(effectiveSegments, rawRoutes);
 
   const rawCount = rawRoutes.length;
   const compiledRoutes = new Array<CompiledRouteIR>(rawCount);
@@ -103,7 +154,7 @@ export function compileApp(
     compiledRoutes[idx] = compiled;
   }
 
-  const routerOpts = matchingOptionsOf(app.router);
+  const routerOpts = matchingOptionsOf(effectiveRouter);
   const fallbackStages = stackModel.fallbackStages;
 
   const rawIr: CompiledAppIR = {
@@ -188,7 +239,7 @@ export function compileApp(
     ir.fallbackStages.length === 0 &&
     !postHasPreStages &&
     !stackModel.hasUnbakedMounts &&
-    app.router !== undefined;
+    effectiveRouter !== undefined;
 
   verifyIR(ir, {
     stage: 'final',
@@ -201,8 +252,8 @@ export function compileApp(
   const observer = app._telemetryObserver;
   const mountCaseSensitive = routerOpts?.caseSensitive === true;
   const mountEquivalence =
-    app.router !== undefined && typeof app.router.matchesMountPrefix === 'function'
-      ? (path: string, prefix: string) => app.router!.matchesMountPrefix!(path, prefix)
+    effectiveRouter !== undefined && typeof effectiveRouter.matchesMountPrefix === 'function'
+      ? (path: string, prefix: string) => effectiveRouter.matchesMountPrefix!(path, prefix)
       : undefined;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
@@ -224,7 +275,7 @@ export function compileApp(
       if (mountEquivalence !== undefined) {
         const mountPrefix = compiled.mountPrefix;
         baseStageOpts.resolveMountPath = (path: string): string | undefined =>
-          mountEquivalence.call(app.router, path, mountPrefix);
+          mountEquivalence.call(effectiveRouter, path, mountPrefix);
       }
     }
     const preStages = resolvedPreStages;
@@ -289,8 +340,8 @@ export function compileApp(
   }
 
   const matcher =
-    app.router !== undefined
-      ? assertCompiledMatcher(app.router.compileMatcher(ir.routes), 'app.compile()')
+    effectiveRouter !== undefined
+      ? assertCompiledMatcher(effectiveRouter.compileMatcher(ir.routes), 'app.compile()')
       : null;
   const fallbackExec = compileStageExecutor(ir.fallbackStages, { warnDoubleResponse });
 
