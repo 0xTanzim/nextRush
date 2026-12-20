@@ -70,12 +70,6 @@ export function buildCompiledRoutes(
       : false;
 
   const segs: (string | null)[] = [];
-  const walkNull = (child: TrieNode | undefined): void => {
-    if (child === undefined) return;
-    segs.push(null);
-    walk(child);
-    segs.pop();
-  };
 
   const walk = (node: TrieNode): void => {
     if (node.handlers.size > 0) {
@@ -175,10 +169,22 @@ export function buildCompiledRoutes(
     }
 
     if (node.constrainedParamChildren !== undefined) {
-      for (const child of node.constrainedParamChildren) walkNull(child);
+      for (const child of node.constrainedParamChildren) {
+        segs.push(null);
+        walk(child);
+        segs.pop();
+      }
     }
-    walkNull(node.paramChild);
-    walkNull(node.wildcardChild);
+    if (node.paramChild !== undefined) {
+      segs.push(null);
+      walk(node.paramChild);
+      segs.pop();
+    }
+    if (node.wildcardChild !== undefined) {
+      segs.push(null);
+      walk(node.wildcardChild);
+      segs.pop();
+    }
   };
 
   walk(root);
