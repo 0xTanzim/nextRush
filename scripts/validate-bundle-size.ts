@@ -41,7 +41,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 63_800,
+    maxMinifiedBytes: 64_100,
     maxGzipBytes: 21_500,
   },
   {
@@ -59,8 +59,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 189_500,
-    maxGzipBytes: 62_800,
+    maxMinifiedBytes: 190_300,
+    maxGzipBytes: 63_200,
   },
   {
     id: 'node-root',
@@ -68,8 +68,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 209_900,
-    maxGzipBytes: 69_400,
+    maxMinifiedBytes: 210_700,
+    maxGzipBytes: 69_700,
   },
   {
     id: 'edge-adapter',
@@ -77,8 +77,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 193_300,
-    maxGzipBytes: 64_400,
+    maxMinifiedBytes: 194_100,
+    maxGzipBytes: 64_700,
   },
   {
     id: 'class-di',
@@ -86,8 +86,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 292_900,
-    maxGzipBytes: 95_000,
+    maxMinifiedBytes: 293_700,
+    maxGzipBytes: 95_300,
   },
 ]);
 

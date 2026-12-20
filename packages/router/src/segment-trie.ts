@@ -36,6 +36,7 @@ export interface TrieNode {
   wildcardChild?: TrieNode;
   paramChild?: TrieNode;
   constrainedParamChildren?: TrieNode[];
+  constrainedParamMap?: Map<string, TrieNode>;
   depthMask?: number;
 }
 
@@ -86,6 +87,7 @@ export function clearNode(node: TrieNode): void {
   node.postEntry = undefined;
   node.paramChild = undefined;
   node.constrainedParamChildren = undefined;
+  node.constrainedParamMap = undefined;
   node.wildcardChild = undefined;
   node.depthMask = -1;
 }

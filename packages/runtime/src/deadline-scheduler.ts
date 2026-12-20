@@ -50,6 +50,7 @@ export class DeadlineScheduler {
   private _ct = 0;
   private _tm: TimerHandle | undefined = undefined;
   private _au = 0;
+  private _minDueMs = Infinity;
   private readonly _ot = (): void => {
     this._tick();
   };
@@ -99,6 +100,11 @@ export class DeadlineScheduler {
     w32[bOff + W_NEXT] = this._freeHead;
     this._freeHead = slot;
     this._ac -= 1;
+    if (this._ac === 0) {
+      this._minDueMs = Infinity;
+    } else if (this._d !== undefined && this._d[slot] === this._minDueMs) {
+      this._minDueMs = Number.NaN;
+    }
   }
 
   private _maybeArm(targetMs: number, delayMs: number, nowMs: number): void {
@@ -133,14 +139,16 @@ export class DeadlineScheduler {
     const start = span >= WHEEL_SIZE ? 0 : this._ct;
     fireQ.length = 0;
 
-    for (let k = 0; k < steps; k++) {
-      let s = bh[(start + k) & WHEEL_MASK]!;
-      while (s !== -1) {
-        const nx = w32[(s << 2) + W_NEXT]!;
-        if (dueMs[s]! <= nowMs) {
-          fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
+    if (!(this._minDueMs > nowMs)) {
+      for (let k = 0; k < steps; k++) {
+        let s = bh[(start + k) & WHEEL_MASK]!;
+        while (s !== -1) {
+          const nx = w32[(s << 2) + W_NEXT]!;
+          if (dueMs[s]! <= nowMs) {
+            fireQ.push(s, w32[(s << 2) + W_HANDLE]!);
+          }
+          s = nx;
         }
-        s = nx;
       }
     }
     this._ct = targetTick;
@@ -174,12 +182,14 @@ export class DeadlineScheduler {
       if (this._ac > 0) {
         const endNow = nw();
         let nextWake = endNow + IDLE_WINDOW_MS;
-        for (let off = 0; off <= 10; off++) {
-          let s = bh[(targetTick + off) & WHEEL_MASK]!;
-          while (s !== -1) {
-            const d = dueMs[s]!;
-            if (d < nextWake) nextWake = d;
-            s = w32[(s << 2) + W_NEXT]!;
+        if (!(this._minDueMs > nextWake)) {
+          for (let off = 0; off <= 10; off++) {
+            let s = bh[(targetTick + off) & WHEEL_MASK]!;
+            while (s !== -1) {
+              const d = dueMs[s]!;
+              if (d < nextWake) nextWake = d;
+              s = w32[(s << 2) + W_NEXT]!;
+            }
           }
         }
         this._maybeArm(nextWake, nextWake - endNow, endNow);
@@ -232,6 +242,7 @@ export class DeadlineScheduler {
     w32After[bOff + W_PREV] = -1;
     w32After[bOff + W_NEXT] = prevHead;
     this._d![slot] = due;
+    if (due < this._minDueMs) this._minDueMs = due;
     this._c[slot] = onDeadline as DeadlineCallback;
     this._a[slot] = arg;
     this._ac += 1;
@@ -257,6 +268,7 @@ export class DeadlineScheduler {
     }
     this._au = 0;
     this._ac = 0;
+    this._minDueMs = Infinity;
     if (this._bh !== undefined) this._bh.fill(-1);
     if (this._w32 !== undefined) this._w32.fill(0);
     this._c.length = 0;

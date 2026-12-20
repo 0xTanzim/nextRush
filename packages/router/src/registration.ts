@@ -185,11 +185,13 @@ export function addRoute(
         ranks.push(1);
         const cKey = constraintKey(parsed.constraint);
         const list = (node.constrainedParamChildren ??= []);
-        let existing: TrieNode | undefined;
-        for (const child of list) {
-          if (child.constraintKey === cKey) {
-            existing = child;
-            break;
+        let existing = node.constrainedParamMap?.get(cKey);
+        if (existing === undefined && node.constrainedParamMap === undefined) {
+          for (const child of list) {
+            if (child.constraintKey === cKey) {
+              existing = child;
+              break;
+            }
           }
         }
         if (existing === undefined) {
@@ -199,6 +201,15 @@ export function addRoute(
           child.constraintKey = cKey;
           child.constraintValidator = parsed.validator;
           list.push(child);
+          if (node.constrainedParamMap !== undefined) {
+            node.constrainedParamMap.set(cKey, child);
+          } else if (list.length > 4) {
+            const map = new Map<string, TrieNode>();
+            for (const item of list) {
+              if (item.constraintKey !== undefined) map.set(item.constraintKey, item);
+            }
+            node.constrainedParamMap = map;
+          }
           node = child;
         } else if (existing.paramName !== paramName) {
           throw new RouterError(

@@ -324,4 +324,22 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(10_000);
     expect(onDeadline).not.toHaveBeenCalled();
   });
+
+  it('skips wheel scanning on idle ticks when _minDueMs is far in the future and still fires after min-slot cancel', () => {
+    const scheduler = makeScheduler();
+    const minCb = vi.fn();
+    const laterCb = vi.fn();
+
+    const minId = scheduler.registerArg(50, minCb, 'min');
+    scheduler.registerArg(2_000, laterCb, 'later');
+    scheduler.cancelId(minId);
+
+    vi.advanceTimersByTime(1_999);
+    expect(minCb).not.toHaveBeenCalled();
+    expect(laterCb).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(laterCb).toHaveBeenCalledWith('later');
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
