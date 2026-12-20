@@ -50,6 +50,23 @@ export const median = (nums) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
+export function trimmedMean(nums, trimFraction = 0.2) {
+  if (nums.length === 0) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const trim = Math.floor(sorted.length * trimFraction);
+  const slice = trim > 0 && trim * 2 < sorted.length ? sorted.slice(trim, sorted.length - trim) : sorted;
+  const sum = slice.reduce((a, b) => a + b, 0);
+  return Math.round((sum / slice.length) * 10000) / 10000;
+}
+
+export function mad(nums) {
+  const med = median(nums);
+  if (med === null) return null;
+  const deviations = nums.map((n) => Math.abs(n - med));
+  const raw = median(deviations);
+  return raw === null ? null : Math.round(raw * 10000) / 10000;
+}
+
 export function parseLatencyToMs(str) {
   if (typeof str !== 'string') return null;
   const m = str.match(/^([\d.]+)\s*(us|µs|ms|s|m)?$/);

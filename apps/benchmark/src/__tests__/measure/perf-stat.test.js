@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { EXTENDED_PERF_EVENTS, TMA_L1_PERF_EVENTS, parsePerfStatCsv } from '../../measure/perf-stat.js';
+import {
+  EXTENDED_PERF_EVENTS,
+  TMA_L1_PART_A_EVENTS,
+  TMA_L1_PART_B_EVENTS,
+  TMA_L1_PERF_EVENTS,
+  computeTmaL1FromParts,
+  parsePerfStatCsv,
+} from '../../measure/perf-stat.js';
 
 test('parsePerfStatCsv parses counters, computes IPC, miss rates, and ignores unsupported lines', () => {
   const sampleCsv = [
@@ -157,4 +164,32 @@ test('TMA_L1_PERF_EVENTS exposes verified Coffee Lake user-space events and pars
   const partial = parsePerfStatCsv('100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,\n', 1000);
   assert.equal(partial.tma, null);
   assert.equal(partial.minMuxPct, 100);
+});
+
+test('computeTmaL1FromParts merges two non-multiplexed sub-passes normalized by each pass clock', () => {
+  assert.equal(TMA_L1_PART_A_EVENTS.split(',').length, 3);
+  assert.equal(TMA_L1_PART_B_EVENTS.split(',').length, 3);
+
+  const partA = parsePerfStatCsv([
+    '100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,',
+    '220000000,,uops_issued.any:u,50000000,100.00,,',
+    '180000000,,uops_retired.retire_slots:u,50000000,100.00,,',
+  ].join('\n'), 1000);
+  const partB = parsePerfStatCsv([
+    '200000000,,cpu_clk_unhalted.thread:u,100000000,100.00,,',
+    '240000000,,idq_uops_not_delivered.core:u,100000000,100.00,,',
+    '10000000,,int_misc.recovery_cycles:u,100000000,100.00,,',
+  ].join('\n'), 2000);
+
+  const merged = computeTmaL1FromParts(partA, partB);
+  assert.deepEqual(merged, {
+    totalSlots: 400_000_000,
+    retiringPct: 45,
+    badSpecPct: 15,
+    frontendBoundPct: 30,
+    backendBoundPct: 10,
+    minMuxPct: 100,
+    split: true,
+  });
+  assert.equal(computeTmaL1FromParts(null, partB), null);
 });

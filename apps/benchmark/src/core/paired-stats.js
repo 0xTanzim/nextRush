@@ -1,4 +1,4 @@
-import { median } from './stats.js';
+import { mad, median } from './stats.js';
 
 export function createSeededRng(seed = 42) {
   let state = seed >>> 0;
@@ -95,6 +95,8 @@ export function pairedBootstrapCI(
     ciHighPct: round2((ciHigh / baselineMedian) * 100),
     iqrBaseline: round4(iqr(baselineValues)),
     iqrCandidate: round4(iqr(candidateValues)),
+    madBaseline: round4(mad(baselineValues) ?? 0),
+    madCandidate: round4(mad(candidateValues) ?? 0),
     signConsistency: round4(favored / n),
     containsZero: ciLow <= 0 && ciHigh >= 0,
   };

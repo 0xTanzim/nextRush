@@ -8,6 +8,7 @@ import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, wrkArgs, wrkPostScript } from '../wrk.mjs';
 import { parseWrkOutput } from '../../../../src/drivers/wrk.js';
+import { mad, trimmedMean } from '../../../../src/core/stats.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, selectQuietestDisjointPins, startInterferenceWindow } from '../../../../src/measure/cpu-busy.js';
 import { wrapWithTaskset } from '../../../../src/exec/pinning.js';
 import { checkCpuGovernorAndTurbo, expandCpuList } from '../../../../src/exec/system.js';
@@ -145,6 +146,8 @@ export function stageInproc(ctx) {
     return {
       us: min,
       medianUs: median(values),
+      madUs: mad(values),
+      trimmedMeanUs: trimmedMean(values),
       spreadPct,
       adapter: runs[0].adapter,
       count: runs[0].count,
@@ -168,7 +171,7 @@ export function stageInproc(ctx) {
   const web = summarize(collected.web);
   ctx.row('INFO', 'inproc.raw.us', `${raw.toFixed(2)} us/req (floor)`);
   ctx.row('INFO', 'inproc.hono.us', `${hono.toFixed(2)} us/req`);
-  ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter}, med=${mine.medianUs.toFixed(2)}, spread=${mine.spreadPct}%)`);
+  ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter}, med=${mine.medianUs.toFixed(2)}, mad=${(mine.madUs ?? 0).toFixed(2)}, spread=${mine.spreadPct}%)`);
   ctx.row('INFO', 'inproc.class.us', `${cls.toFixed(2)} us/req (${(cls / nr).toFixed(2)}x vs functional)`);
   ctx.row('INFO', 'inproc.nextrush.web.us', `${web.us.toFixed(2)} us/req (${web.adapter} — control, same runtime)`);
   ctx.row('INFO', 'inproc.nextrush.no-timeout.us', `${nrNt.toFixed(2)} us/req (timeout race cost = ${(nr - nrNt).toFixed(2)} us)`);
@@ -202,8 +205,8 @@ export function stageInproc(ctx) {
   if (post.count !== postHono.count) {
     throw new Error(`POST arms measured different request counts: ${post.count} vs ${postHono.count}`);
   }
-  ctx.row('INFO', 'inproc.post.nextrush.us', `${post.us.toFixed(2)} us/req (${String(post.count)} req, med=${post.medianUs.toFixed(2)}, spread=${post.spreadPct}%)`);
-  ctx.row('INFO', 'inproc.post.hono.us', `${postHono.us.toFixed(2)} us/req (${String(postHono.count)} req, med=${postHono.medianUs.toFixed(2)}, spread=${postHono.spreadPct}%)`);
+  ctx.row('INFO', 'inproc.post.nextrush.us', `${post.us.toFixed(2)} us/req (${String(post.count)} req, med=${post.medianUs.toFixed(2)}, mad=${(post.madUs ?? 0).toFixed(2)}, spread=${post.spreadPct}%)`);
+  ctx.row('INFO', 'inproc.post.hono.us', `${postHono.us.toFixed(2)} us/req (${String(postHono.count)} req, med=${postHono.medianUs.toFixed(2)}, mad=${(postHono.madUs ?? 0).toFixed(2)}, spread=${postHono.spreadPct}%)`);
   const postRule = ctx.budgets.ratios?.['inproc.post.nextrush.vs_hono'];
   let postRatio = Number((post.us / postHono.us).toFixed(2));
   if (ctx.rt === 'bun') {
@@ -234,8 +237,8 @@ export function stageInproc(ctx) {
   );
   const nr12 = summarize(h12Collected.nr12);
   const hono12 = summarize(h12Collected.hono12);
-  ctx.row('INFO', 'inproc.nextrush.h12.us', `${nr12.us.toFixed(2)} us/req (med=${nr12.medianUs.toFixed(2)}, spread=${nr12.spreadPct}%)`);
-  ctx.row('INFO', 'inproc.hono.h12.us', `${hono12.us.toFixed(2)} us/req (med=${hono12.medianUs.toFixed(2)}, spread=${hono12.spreadPct}%)`);
+  ctx.row('INFO', 'inproc.nextrush.h12.us', `${nr12.us.toFixed(2)} us/req (med=${nr12.medianUs.toFixed(2)}, mad=${(nr12.madUs ?? 0).toFixed(2)}, spread=${nr12.spreadPct}%)`);
+  ctx.row('INFO', 'inproc.hono.h12.us', `${hono12.us.toFixed(2)} us/req (med=${hono12.medianUs.toFixed(2)}, mad=${(hono12.madUs ?? 0).toFixed(2)}, spread=${hono12.spreadPct}%)`);
   const ratio12 = Number((nr12.us / hono12.us).toFixed(2));
   if (ctx.rt === 'bun') {
     ctx.gate('inproc.nextrush.vs_hono.h12', ratio12, ctx.budgets.ratios?.['inproc.nextrush.vs_hono.h12']);

@@ -27,7 +27,9 @@ import {
   CACHE_PERF_EVENTS,
   CORE_PERF_EVENTS,
   FRONTEND_PERF_EVENTS,
-  TMA_L1_PERF_EVENTS,
+  TMA_L1_PART_A_EVENTS,
+  TMA_L1_PART_B_EVENTS,
+  computeTmaL1FromParts,
   hasPerf,
   parsePerfStatCsv,
 } from '../src/measure/perf-stat.js';
@@ -64,6 +66,7 @@ Options:
   --diag-warmup <dur>         Isolated diagnostic Pass 2-4 warmup (default: 6s)
   --connections <n>           Client connections (default: 64)
   --rate <rps>                Open-loop oha offered RPS (auto-paced if omitted)
+  --rate-sweep [csv]          Run open-loop oha rate sweep (default factors: 0.35,0.55,0.75 of wrk RPS)
   --extended-pmu              Also capture isolated L1d/L1i/dTLB/LLC cache sub-pass in Pass 2
   --tma                       Also run isolated Coffee Lake Intel TMA L1 pass in Pass 2
   --frontend-pmu              Also run isolated iTLB/DSB/L1i frontend sub-pass in Pass 2
@@ -314,6 +317,16 @@ export function classifyWireClientSaturation({ wrkClientCpuPct = null, ohaClient
   };
 }
 
+export function parseRateSweepFactors(raw) {
+  if (!raw) return [];
+  if (raw === true) return [0.35, 0.55, 0.75];
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 1);
+}
+
 export function resolvePass5Timings(diagDurationSec) {
   const safe = Number.isFinite(diagDurationSec) ? Math.round(diagDurationSec) : 15;
   const straceSec = Math.max(5, Math.min(safe, 15));
@@ -326,7 +339,7 @@ export function resolvePass5Timings(diagDurationSec) {
   };
 }
 
-async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir }) {
+async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration = '15s', offeredRate, rateSweepFactors = [], pins, workDir }) {
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
   const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
@@ -367,6 +380,7 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
     let ohaRes = null;
     let ohaIntf = null;
     let serverCpuUsPerReq = null;
+    const rateSweep = [];
     if (hasOha()) {
       const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.55)) : null);
       const t0 = readProcCpuTicks(srv.child.pid);
@@ -379,6 +393,46 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
         serverCpuUsPerReq = Math.round(((cpuSec * 1e6) / ohaRes.requests) * 100) / 100;
       }
       ohaRes.offeredRate = targetRate;
+
+      if (rateSweepFactors.length > 0 && wrkRes?.rps) {
+        for (const factor of rateSweepFactors) {
+          const sweepRate = Math.max(1000, Math.round(wrkRes.rps * factor));
+          if (Math.abs(sweepRate - (targetRate ?? 0)) <= 1) {
+            rateSweep.push({
+              factor,
+              offeredRate: targetRate,
+              rps: Math.round(ohaRes.rps),
+              p50: ohaRes.latency?.p50 ?? null,
+              p95Ms: ohaRes.p95Ms,
+              p99: ohaRes.latency?.p99 ?? null,
+              p999: ohaRes.latency?.p999 ?? null,
+              clientCpuPct: ohaIntf?.clientCpuPct ?? null,
+              clientSiblingNoisePct: ohaIntf?.clientSiblingNoisePct ?? null,
+              serverCpuPct: ohaIntf?.serverCpuPct ?? null,
+              reusedPrimary: true,
+            });
+            continue;
+          }
+          await SLEEP(250);
+          const sWin = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
+          const sRes = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, rate: sweepRate, clientPin: pins.clientPin });
+          const sIntf = sWin?.stop() ?? null;
+          rateSweep.push({
+            factor,
+            offeredRate: sweepRate,
+            rps: Math.round(sRes.rps),
+            p50: sRes.latency?.p50 ?? null,
+            p95Ms: sRes.p95Ms,
+            p99: sRes.latency?.p99 ?? null,
+            p999: sRes.latency?.p999 ?? null,
+            clientCpuPct: sIntf?.clientCpuPct ?? null,
+            clientSiblingNoisePct: sIntf?.clientSiblingNoisePct ?? null,
+            serverCpuPct: sIntf?.serverCpuPct ?? null,
+            reusedPrimary: false,
+          });
+        }
+        rateSweep.sort((a, b) => a.factor - b.factor);
+      }
     }
 
     const wrkClientCpu = wrkIntf?.clientCpuPct ?? null;
@@ -401,6 +455,7 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
       },
       wrk: wrkRes ? { rps: wrkRes.rps, requests: wrkRes.requests, latency: wrkRes.latency, errors: wrkRes.errors, clientCpuPct: wrkClientCpu, clientSiblingNoisePct: wrkSiblingNoise } : null,
       oha: ohaRes ? { rps: ohaRes.rps, offeredRate: ohaRes.offeredRate, requests: ohaRes.requests, latency: ohaRes.latency, p95Ms: ohaRes.p95Ms, errors: ohaRes.errors, statusCodes: ohaRes.statusCodes, clientCpuPct: ohaClientCpu, clientSiblingNoisePct: ohaSiblingNoise } : null,
+      rateSweep,
       serverCpuUsPerReq,
     };
   } finally {
@@ -509,10 +564,17 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     }
   }
   if (enableTma) {
-    const tmaRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PERF_EVENTS, tag: 'p2-tma', rate: offeredRate });
-    base.tma = tmaRun.status === 'OK' ? tmaRun.tma : null;
-    base.tmaStatus = tmaRun.status;
-    if (tmaRun.status === 'OK') mergeMux(tmaRun.minMuxPct);
+    const tmaA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_A_EVENTS, tag: 'p2-tma-a', rate: offeredRate });
+    const tmaB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_B_EVENTS, tag: 'p2-tma-b', rate: offeredRate });
+    if (tmaA.status === 'OK' && tmaB.status === 'OK') {
+      base.tma = computeTmaL1FromParts(tmaA, tmaB);
+      base.tmaStatus = base.tma ? 'OK' : 'PARTIAL';
+      mergeMux(tmaA.minMuxPct);
+      mergeMux(tmaB.minMuxPct);
+    } else {
+      base.tma = null;
+      base.tmaStatus = tmaA.status !== 'OK' ? tmaA.status : tmaB.status;
+    }
   }
   if (frontendPmu) {
     const feRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PERF_EVENTS, tag: 'p2-fe', rate: offeredRate });
@@ -980,6 +1042,7 @@ export async function runXray(rawArgs = {}) {
   const diagWarmup = typeof rawArgs['diag-warmup'] === 'string' ? rawArgs['diag-warmup'] : '6s';
   const connections = Number(rawArgs.connections ?? 64);
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
+  const rateSweepFactors = parseRateSweepFactors(rawArgs['rate-sweep']);
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
   if (durSec < 30) {
@@ -1062,7 +1125,7 @@ export async function runXray(rawArgs = {}) {
       passes: {},
     };
 
-    if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir });
+    if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration, offeredRate, rateSweepFactors, pins, workDir });
     if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
     if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
     if (passes.has(4)) out.passes.mem = await runPass4Mem({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir });
@@ -1140,6 +1203,18 @@ export async function runXray(rawArgs = {}) {
         : []),
       `- **Pass 4 Memory & GC:** ${out.passes.mem?.gc ? `minor=${out.passes.mem.gc.minorCount}, major=${out.passes.mem.gc.majorCount}, totalPause=${out.passes.mem.gc.totalPauseMs}ms, maxPause=${out.passes.mem.gc.maxPauseMs}ms, eluP99=${out.passes.mem.eventLoop?.p99Ms ?? 'n/a'}ms, privateDirty=${out.passes.mem.smapsAfter?.privateDirtyKb ?? 'n/a'} KB` : `privateDirty=${out.passes.mem?.smapsAfter?.privateDirtyKb ?? 'n/a'} KB`}`,
       `- **Pass 5 OS & Startup:** syscalls/req=${out.passes.os?.strace?.syscallsPerReq ?? 'n/a'}, cswch/s=${out.passes.os?.pidstat?.cswchPerSec ?? 'n/a'}, coldStart=${out.passes.os?.hyperfine?.medianMs ?? 'n/a'}ms`,
+      ...((out.passes.wire?.rateSweep ?? []).length > 0
+        ? [
+            '',
+            '## Open-Loop Rate Sweep (`oha`)',
+            '',
+            '| Load Factor | Offered RPS | Actual RPS | p50 | p95 | p99 | p99.9 | Client CPU | Server CPU |',
+            '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+            ...out.passes.wire.rateSweep.map(
+              (pt) => `| ${pt.factor}x | ${pt.offeredRate} | ${pt.rps} | ${pt.p50 ?? '-'} | ${pt.p95Ms ?? '-'}ms | ${pt.p99 ?? '-'} | ${pt.p999 ?? '-'} | ${pt.clientCpuPct ?? '-'}% | ${pt.serverCpuPct ?? '-'}% |`
+            ),
+          ]
+        : []),
       '',
       '## Top CPU Hotspots (AI-Readable)',
       '',

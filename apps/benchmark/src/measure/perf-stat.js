@@ -22,6 +22,12 @@ export const EXTENDED_PERF_EVENTS =
 export const TMA_L1_PERF_EVENTS =
   'cpu_clk_unhalted.thread:u,uops_issued.any:u,uops_retired.retire_slots:u,idq_uops_not_delivered.core:u,int_misc.recovery_cycles:u';
 
+export const TMA_L1_PART_A_EVENTS =
+  'cpu_clk_unhalted.thread:u,uops_issued.any:u,uops_retired.retire_slots:u';
+
+export const TMA_L1_PART_B_EVENTS =
+  'cpu_clk_unhalted.thread:u,idq_uops_not_delivered.core:u,int_misc.recovery_cycles:u';
+
 function computeTmaL1(counters, minMuxPct) {
   const clk = counters['cpu_clk_unhalted.thread']?.value;
   const issued = counters['uops_issued.any']?.value;
@@ -51,6 +57,32 @@ function computeTmaL1(counters, minMuxPct) {
     frontendBoundPct,
     backendBoundPct,
     minMuxPct,
+  };
+}
+
+export function computeTmaL1FromParts(partA, partB) {
+  const a = partA?.tmaRaw;
+  const b = partB?.tmaRaw;
+  if (!a || !b) return null;
+  if (!a.clk || !b.clk || a.clk <= 0 || b.clk <= 0) return null;
+  if (a.issued === null || a.retired === null || b.notDelivered === null || b.recovery === null) return null;
+  const slotsA = a.clk * 4;
+  const slotsB = b.clk * 4;
+  const roundPct = (v) => Math.round(v * 10000) / 100;
+  const retiringPct = roundPct(a.retired / slotsA);
+  const badSpecPct = roundPct((a.issued - a.retired) / slotsA + (4 * b.recovery) / slotsB);
+  const frontendBoundPct = roundPct(b.notDelivered / slotsB);
+  const backendBoundPct = Math.round((100 - retiringPct - badSpecPct - frontendBoundPct) * 100) / 100;
+  const muxCandidates = [partA.minMuxPct, partB.minMuxPct].filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const minMuxPct = muxCandidates.length > 0 ? Math.min(...muxCandidates) : null;
+  return {
+    totalSlots: slotsA,
+    retiringPct,
+    badSpecPct,
+    frontendBoundPct,
+    backendBoundPct,
+    minMuxPct,
+    split: true,
   };
 }
 
@@ -127,6 +159,13 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     muxByEvent,
     hasMuxWarning: minMuxPct !== null && minMuxPct < MIN_PMU_MUX_PCT,
     tma: computeTmaL1(counters, minMuxPct),
+    tmaRaw: {
+      clk: counters['cpu_clk_unhalted.thread']?.value ?? null,
+      issued: counters['uops_issued.any']?.value ?? null,
+      retired: counters['uops_retired.retire_slots']?.value ?? null,
+      notDelivered: counters['idq_uops_not_delivered.core']?.value ?? null,
+      recovery: counters['int_misc.recovery_cycles']?.value ?? null,
+    },
   };
 }
 
