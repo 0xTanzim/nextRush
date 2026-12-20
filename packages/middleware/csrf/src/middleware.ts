@@ -27,7 +27,7 @@ import type {
 
 
 function isTrimSpace(code: number): boolean {
-  return code === 0x20 || code === 0x09 || code <= 0x1f;
+  return code === 0x20 || code === 0x09;
 }
 
 /**

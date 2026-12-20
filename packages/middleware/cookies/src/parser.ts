@@ -14,7 +14,7 @@ export interface ParseOptions {
 }
 
 function isTrimSpace(code: number): boolean {
-  return code === 0x20 || code === 0x09 || code <= 0x1f || code === 0xa0;
+  return code === 0x20 || code === 0x09;
 }
 
 function decodeAndSanitize(raw: string, decode: boolean, sanitize: boolean): string {

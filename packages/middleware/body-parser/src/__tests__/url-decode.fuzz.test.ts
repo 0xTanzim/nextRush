@@ -92,4 +92,34 @@ describe('setNestedValue() — fuzz invariants (task 8.4)', () => {
     expect((items as unknown as Record<string, unknown>)['0foo']).toBeUndefined();
     expect((items[1] as Record<string, unknown>)['bar']).toBe('valid');
   });
+
+  it('enforces maxDepth deterministically on arbitrary bracket-heavy keys', () => {
+    const maxDepth = 5;
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('a', '[', ']', '0', '[]', '__proto__'), {
+          minLength: 1,
+          maxLength: 40,
+        }),
+        fc.string({ maxLength: 20 }),
+        (tokens, value) => {
+          const key = tokens.join('');
+          const bag = Object.create(null) as Record<string, unknown>;
+          expectOnlyTypedThrow(() => {
+            setNestedValue(bag, key, value, maxDepth);
+          });
+        }
+      ),
+      { seed: 0x5eeda11, numRuns: 500 }
+    );
+  });
+
+  it('terminates in bounded time on pathological nested-bracket input', () => {
+    const deep = 'a' + '[b]'.repeat(10_000);
+    const start = performance.now();
+    expect(() => setNestedValue(Object.create(null) as Record<string, unknown>, deep, 'x', 10)).toThrow(
+      BodyParserError
+    );
+    expect(performance.now() - start).toBeLessThan(100);
+  });
 });
