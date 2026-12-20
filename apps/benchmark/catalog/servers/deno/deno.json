@@ -1,0 +1,24 @@
+{
+  "imports": {
+    "@nextrush/adapter-deno": "../../../../../packages/adapters/deno/dist/index.js",
+    "@nextrush/body-parser": "../../../../../packages/middleware/body-parser/dist/index.js",
+    "@nextrush/core": "../../../../../packages/core/dist/index.js",
+    "@nextrush/errors": "../../../../../packages/errors/dist/index.js",
+    "@nextrush/router": "../../../../../packages/router/dist/index.js",
+    "@nextrush/runtime": "../../../../../packages/runtime/dist/index.js",
+    "@nextrush/shared": "../../../../../packages/shared/dist/index.js",
+    "@nextrush/shared/executor": "../../../../../packages/shared/dist/executor.js",
+    "@nextrush/shared/settle": "../../../../../packages/shared/dist/settle.js",
+    "@nextrush/shared/error": "../../../../../packages/shared/dist/error.js",
+    "@nextrush/shared/http": "../../../../../packages/shared/dist/http.js",
+    "@nextrush/shared/time": "../../../../../packages/shared/dist/time.js",
+    "@nextrush/shared/encoding": "../../../../../packages/shared/dist/encoding.js",
+    "@nextrush/shared/net": "../../../../../packages/shared/dist/net.js",
+    "@nextrush/shared/text": "../../../../../packages/shared/dist/text.js",
+    "@nextrush/shared/schema": "../../../../../packages/shared/dist/schema.js",
+    "@nextrush/shared/thenable": "../../../../../packages/shared/dist/thenable.js",
+    "@nextrush/stream": "../../../../../packages/stream/dist/index.js",
+    "@nextrush/types": "../../../../../packages/types/dist/index.js",
+    "@nextrush/types/symbols": "../../../../../packages/types/dist/symbols.js"
+  }
+}

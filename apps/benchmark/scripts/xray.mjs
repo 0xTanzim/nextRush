@@ -3,7 +3,7 @@ import { execSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { LISTEN_HOST, NODE_SERVER_FLAGS } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
@@ -138,11 +138,15 @@ function resolveTargetLaunch(rt, { serverRel, entry, built = false }, tmpWorkDir
   if (!existsSync(serverPath)) {
     throw new Error(`Server file not found: ${serverPath}`);
   }
+  const denoConfigPath = join(dirname(serverPath), 'deno.json');
+  const denoArgs = existsSync(denoConfigPath)
+    ? ['run', '--allow-all', '--quiet', '--config', denoConfigPath, serverPath]
+    : ['run', '--allow-all', '--quiet', serverPath];
   return {
     mode: 'catalog-server',
     server: rel,
     file: serverPath,
-    baseArgs: rt === 'node' ? [...NODE_SERVER_FLAGS, serverPath] : rt === 'bun' ? ['run', serverPath] : ['run', '--allow-all', '--quiet', serverPath],
+    baseArgs: rt === 'node' ? [...NODE_SERVER_FLAGS, serverPath] : rt === 'bun' ? ['run', serverPath] : denoArgs,
   };
 }
 
