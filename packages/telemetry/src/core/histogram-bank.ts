@@ -213,6 +213,26 @@ export class HistogramBank {
     return out;
   }
 
+  getAllExemplars(): ExemplarRecord[] {
+    const out: ExemplarRecord[] = [];
+    for (let i = 0; i < this.exemplarCap; i++) {
+      const slot = this.exemplarSlots[i]!;
+      if (slot < 0) continue;
+      const traceId = this.exemplarTraceIds[i];
+      const spanId = this.exemplarSpanIds[i];
+      if (traceId !== undefined && spanId !== undefined) {
+        out.push({
+          slotIndex: slot,
+          traceId,
+          spanId,
+          valueMs: this.exemplarValues[i]!,
+          timestampMs: this.exemplarTimestamps[i]!,
+        });
+      }
+    }
+    return out;
+  }
+
   reset(): void {
     this.u32.fill(0);
     this.exemplarSlots.fill(-1);

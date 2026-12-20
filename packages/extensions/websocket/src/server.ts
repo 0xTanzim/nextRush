@@ -167,6 +167,7 @@ export class WebSocketServer {
   >;
   private readonly allowAllOrigins: boolean;
   private readonly exactOrigins: Set<string>;
+  private readonly singleWildcardOrigins: readonly [prefix: string, suffix: string][];
   private readonly wildcardOriginRegexes: RegExp[];
   private pendingConnections = 0;
   private readonly customCallbacks: Pick<
@@ -196,19 +197,28 @@ export class WebSocketServer {
     }
     let allowAll = false;
     const exact = new Set<string>();
+    const singleWildcards: [string, string][] = [];
     const regexes: RegExp[] = [];
     for (const allowed of this.resolvedOptions.allowedOrigins) {
       if (allowed === '*') {
         allowAll = true;
-      } else if (allowed.includes('*')) {
-        const escaped = escapeRegex(allowed).replace(/\\\*/g, '[^/?#@:\\s]+');
-        regexes.push(new RegExp('^' + escaped + '$'));
       } else {
-        exact.add(allowed);
+        const starIdx = allowed.indexOf('*');
+        if (starIdx !== -1) {
+          if (allowed.indexOf('*', starIdx + 1) === -1) {
+            singleWildcards.push([allowed.slice(0, starIdx), allowed.slice(starIdx + 1)]);
+          } else {
+            const escaped = escapeRegex(allowed).replace(/\\\*/g, '[^/?#@:\\s]+');
+            regexes.push(new RegExp('^' + escaped + '$'));
+          }
+        } else {
+          exact.add(allowed);
+        }
       }
     }
     this.allowAllOrigins = allowAll;
     this.exactOrigins = exact;
+    this.singleWildcardOrigins = singleWildcards;
     this.wildcardOriginRegexes = regexes;
     this.customCallbacks = {
       verifyClient: options.verifyClient,
@@ -558,7 +568,9 @@ export class WebSocketServer {
     if (!origin) return false;
     if (this.exactOrigins.has(origin)) return true;
 
-    if (this.wildcardOriginRegexes.length === 0) return false;
+    if (this.singleWildcardOrigins.length === 0 && this.wildcardOriginRegexes.length === 0) {
+      return false;
+    }
     let parsedOrigin: string;
     try {
       parsedOrigin = new URL(origin).origin;
@@ -567,6 +579,25 @@ export class WebSocketServer {
     }
     if (parsedOrigin !== origin) return false;
 
+    for (let i = 0; i < this.singleWildcardOrigins.length; i++) {
+      const [prefix, suffix] = this.singleWildcardOrigins[i]!;
+      if (
+        origin.length > prefix.length + suffix.length &&
+        origin.startsWith(prefix) &&
+        origin.endsWith(suffix)
+      ) {
+        let valid = true;
+        const end = origin.length - suffix.length;
+        for (let j = prefix.length; j < end; j++) {
+          const ch = origin.charCodeAt(j);
+          if (ch <= 0x20 || ch === 0x2f || ch === 0x3f || ch === 0x23 || ch === 0x40 || ch === 0x3a) {
+            valid = false;
+            break;
+          }
+        }
+        if (valid) return true;
+      }
+    }
     for (const regex of this.wildcardOriginRegexes) {
       if (regex.test(origin)) return true;
     }

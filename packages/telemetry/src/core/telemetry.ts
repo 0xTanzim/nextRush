@@ -1700,19 +1700,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       });
     },
     getExemplars(): readonly ExemplarRecord[] {
-      const out: ExemplarRecord[] = [];
-      for (const routeId of activeRouteIds) {
-        for (let t = 0; t < tierNames.length; t++) {
-          for (let s = 0; s < STATUS_CLASSES.length; s++) {
-            const slot = slotIndexFor(routeId, s, t);
-            const list = bank.getExemplarsForSlot(slot);
-            for (const item of list) {
-              out.push(item);
-            }
-          }
-        }
-      }
-      return out;
+      return bank.getAllExemplars();
     },
     isClsAvailable(): boolean {
       return sampledClsStore !== undefined;

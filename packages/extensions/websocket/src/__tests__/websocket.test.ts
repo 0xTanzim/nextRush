@@ -345,17 +345,17 @@ describe('WebSocketServer options', () => {
     const internals = wss as unknown as {
       allowAllOrigins: boolean;
       exactOrigins: Set<string>;
-      wildcardOriginRegexes: RegExp[];
+      singleWildcardOrigins: readonly [string, string][];
       resolvedOptions: { allowedOrigins: string[] };
+      verifyOrigin: (req: unknown) => boolean;
     };
     expect(internals.resolvedOptions.allowedOrigins).toEqual(['https://example.com', 'https://*.example.com']);
     expect([...internals.exactOrigins]).toEqual(['https://example.com']);
-    expect(
-      internals.wildcardOriginRegexes.map((regex) => [
-        regex.test('https://app.example.com'),
-        regex.test('https://evil.example.com.attacker.test'),
-      ]),
-    ).toEqual([[true, false]]);
+    expect(internals.singleWildcardOrigins).toEqual([['https://', '.example.com']]);
+    expect([
+      internals.verifyOrigin({ headers: { origin: 'https://app.example.com' } }),
+      internals.verifyOrigin({ headers: { origin: 'https://evil.example.com.attacker.test' } }),
+    ]).toEqual([true, false]);
     expect(internals.allowAllOrigins).toBe(false);
   });
 });
@@ -812,5 +812,23 @@ describe('WebSocketServer adversarial exact behaviour', () => {
       expect(server.getRooms()).toEqual([]);
       expect(closeCounts).toEqual(Array.from({ length: 50 }, () => 1));
     });
+  });
+
+  it('matches single-wildcard origins without RegExp while blocking delimiter smuggling', () => {
+    const server = new WebSocketServer({
+      allowedOrigins: ['https://*.example.com'],
+    });
+    const verify = (origin: string | undefined) =>
+      (server as unknown as { verifyOrigin: (req: unknown) => boolean }).verifyOrigin({
+        headers: origin === undefined ? {} : { origin },
+      });
+
+    expect(verify('https://app.example.com')).toBe(true);
+    expect(verify('https://sub.app.example.com')).toBe(true);
+    expect(verify('https://.example.com')).toBe(false);
+    expect(verify('https://evil.example.com.attacker.com')).toBe(false);
+    expect(verify('https://user@app.example.com')).toBe(false);
+    expect(verify('https://app.example.com:8443')).toBe(false);
+    expect(verify(undefined)).toBe(false);
   });
 });
