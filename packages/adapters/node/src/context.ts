@@ -270,6 +270,8 @@ export class NodeContext implements AdapterContext {
   declare private _abortCtrl: AbortController | undefined;
   declare private _raw: NodeRawHttp | undefined;
   declare private _originalPath: string | undefined;
+  declare private _canonicalValuePath: string | undefined;
+  declare private _canonicalForPath: string | undefined;
   declare private _headersOverride: IncomingHeaders | undefined;
   declare private _telCarrier: unknown;
   declare private _telStreamObs: unknown;
@@ -311,8 +313,8 @@ export class NodeContext implements AdapterContext {
     this._abortCtrl = undefined;
     this._raw = undefined;
     this._originalPath = undefined;
-    (this as { _canonicalValuePath?: string })._canonicalValuePath = undefined;
-    (this as { _canonicalForPath?: string })._canonicalForPath = undefined;
+    this._canonicalValuePath = undefined;
+    this._canonicalForPath = undefined;
     this._headersOverride = undefined;
     this._telCarrier = undefined;
     this._telStreamObs = undefined;
