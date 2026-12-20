@@ -259,7 +259,7 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     nextRank: 0,
   };
   collectTrieDod(root, [], [], [], [], false, out);
-  if ((root.wildcardChild !== undefined || out.wildcardUnderParam) && out.prefixWildcards !== undefined) {
+  if (out.wildcardUnderParam && out.prefixWildcards !== undefined) {
     out.prefixWildcards = undefined;
   }
   for (const depths of out.byMethod) {

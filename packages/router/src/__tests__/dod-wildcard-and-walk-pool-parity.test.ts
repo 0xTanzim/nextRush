@@ -53,6 +53,26 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
     expect(hit).toBe(DOD_FALLBACK);
   });
 
+  it('keeps unambiguous prefix-wildcard fast path active even when a root /* wildcard is registered', () => {
+    const root: TrieNode = createNode('');
+    const opts = resolveRouterOptions({});
+    const state = createRouterState(root, opts, new Map(), []);
+    const rootWc = makeHandler('rootWc');
+    const assetsWc = makeHandler('assetsWc');
+
+    addRoute('GET', '/*', [rootWc], [], state);
+    addRoute('GET', '/assets/*', [assetsWc], [], state);
+
+    const ctx = { params: EMPTY_PARAMS } as Context;
+    const lookupPath = '/assets/css/app.min.css';
+    const hit = probeDodDispatch(state, 'GET', lookupPath, lookupPath, 3, 0, ctx);
+
+    expect(hit).toBeDefined();
+    expect(hit).not.toBe(DOD_FALLBACK);
+    expect(hit?.handler).toBe(assetsWc);
+    expect(ctx.params).toEqual({ '*': 'css/app.min.css' });
+  });
+
   it('rejects empty wildcard remainder in strict mode across compiled matcher, match(), and routes()', () => {
     const strictRouter = createRouter({ strict: true });
     strictRouter.route('GET', '/assets/*', makeHandler('assets'));
