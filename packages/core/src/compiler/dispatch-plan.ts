@@ -252,10 +252,9 @@ export function buildCompiledDispatchPlan(
     if (!hasUnsafeStatic) {
       const staticSlot = resolveStaticSlot(method, path);
       if (staticSlot !== undefined) {
-        if (ctx.originalPath === ctx.path) {
+        if (ctx.path !== path) {
           (ctx as { originalPath: string }).originalPath = path;
         }
-        ctx.params = EMPTY_PARAMS;
         return staticSlot;
       }
     }

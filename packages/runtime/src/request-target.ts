@@ -75,6 +75,11 @@ function parseTargetSlow(rawUrl: string): number {
 
 export function parseTargetInto(rawUrl: string): number {
   const len = rawUrl.length;
+  if (len === 1 && rawUrl.charCodeAt(0) === SLASH) {
+    TARGET_SLOT.path = '/';
+    TARGET_SLOT.url = '/';
+    return -1;
+  }
   if (rawUrl.charCodeAt(0) === SLASH && !rawUrl.includes('#', 1)) {
     const q = rawUrl.indexOf('?', 1);
     TARGET_SLOT.path = q === -1 ? rawUrl : rawUrl.slice(0, q);

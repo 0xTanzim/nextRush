@@ -1029,6 +1029,16 @@ export class NodeContext implements AdapterContext {
   }
 
   /** @internal */
+  _canFlushSync(): boolean {
+    return (
+      (this._record !== undefined
+        ? this._record.committed
+        : (this._resFlags & NODE_RES_COMMITTED) !== 0) ||
+      (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0
+    );
+  }
+
+  /** @internal */
   get _resSettleDone(): boolean {
     return (this._resFlags & NODE_RES_SETTLE_DONE) !== 0;
   }

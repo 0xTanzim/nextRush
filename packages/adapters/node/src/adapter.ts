@@ -18,7 +18,7 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import { AX_CAPTURE, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type AdapterContextFactory, type DispatchMarkerCarrier, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
+import { AX_CAPTURE, INGRESS_TIME_KEY, type AdapterContextFactory, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
   type IncomingMessage,
@@ -186,11 +186,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         }
         ctx._settleDeadlineId = id;
       };
-      if (
-        ctx.responded ||
-        res.headersSent ||
-        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
-      ) {
+      if (ctx._canFlushSync() || res.headersSent) {
         deferMicrotasks(
           SETTLE_TURNS + 1,
           () => ctx._resSettleDone || res.writableEnded || res.destroyed,
@@ -318,12 +314,7 @@ function createNodeHandler(
       );
       return;
     }
-    if (
-      handlerPromise === RESOLVED_PROMISE &&
-      (syncDispatchSafe ||
-        ctx.responded ||
-        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
-    ) {
+    if (handlerPromise === RESOLVED_PROMISE && (syncDispatchSafe || ctx._canFlushSync())) {
       ctx.flushResponse();
       return;
     }
