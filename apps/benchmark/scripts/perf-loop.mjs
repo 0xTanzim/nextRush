@@ -15,9 +15,9 @@ import { buildOhaArgs, hasOha, parseOhaJson } from '../src/drivers/oha.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
-import { allocateDisjointPins, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, MAX_CLIENT_SIBLING_NOISE_PCT, MAX_HOST_LOAD_AVG, VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC } from '../src/gates/evidence-contract.js';
-import { startInterferenceWindow } from '../src/measure/cpu-busy.js';
+import { expandCpuList, hostLoadAverage } from '../src/exec/system.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, MAX_CLIENT_SIBLING_NOISE_PCT, VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC, maxHostLoadForCpus } from '../src/gates/evidence-contract.js';
+import { selectQuietestDisjointPins, startInterferenceWindow } from '../src/measure/cpu-busy.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from './xray-diff.mjs';
 import { runXray } from './xray.mjs';
 
@@ -50,8 +50,51 @@ Options:
   --pair-duration <dur>    Per-trial interleaved A/B sample duration (default: 6s -> 6s x 10 trials >= 60s total)
   --pairs <n>              Interleaved A/B pairs (default: 5, min: 5)
   --threshold <pct>        Practical improvement threshold % (default: 2.0)
+  --mode <dev|ci>          dev (default: quietest core, warns on sibling/load drift) or ci (strict rejection)
+  --diag-duration <dur>    Diagnostic Pass 2-5 duration forwarded to X-Ray (default: 15s)
   --auto-rollback          Restore snapshots/best automatically on REJECT_* verdicts
 `);
+}
+
+export function evaluateEnvironmentHealth({
+  mode = 'dev',
+  saturatedTrials = [],
+  noisyTrials = [],
+  staleCount = 0,
+  loadNow = null,
+  logicalCpus = null,
+} = {}) {
+  const isDev = mode === 'dev';
+  const loadCap = maxHostLoadForCpus(logicalCpus);
+  const loadOverCap = typeof loadNow === 'number' && Number.isFinite(loadNow) && loadNow > loadCap;
+  const hardReasons = [];
+  const warnings = [];
+
+  if (saturatedTrials.length > 0) {
+    hardReasons.push(`client CPU saturated (${saturatedTrials.join(',')}; limit <${MAX_CLIENT_CPU_BUSY_PCT}%)`);
+  }
+  if (staleCount > 0) {
+    hardReasons.push(`stale dist/ build (${staleCount} package(s))`);
+  }
+
+  if (noisyTrials.length > 0) {
+    const msg = `client HT-sibling interference (${noisyTrials.join(',')}; limit <${MAX_CLIENT_SIBLING_NOISE_PCT}%)`;
+    if (isDev) warnings.push(msg);
+    else hardReasons.push(msg);
+  }
+  if (loadOverCap) {
+    const msg = `host load ${loadNow} > ${loadCap}`;
+    if (isDev) warnings.push(msg);
+    else hardReasons.push(msg);
+  }
+
+  return {
+    envInvalid: hardReasons.length > 0,
+    loadCap,
+    loadOverCap,
+    warnings,
+    reason: hardReasons.join('; '),
+  };
 }
 
 export function stripAnsi(s) {
@@ -226,8 +269,17 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
       return parseOhaJson(r.stdout);
     };
 
-    await runDriver('2s');
-    const win = clientCpus.length > 0 ? startInterferenceWindow({ clientCpus, clientSiblingCpus: pins.clientSiblingCpus ?? [], osCpus: pins.osCpus ?? [] }) : null;
+    await runDriver('3s');
+    const serverCpus = pins.serverCpus ?? (pins.serverPin ? expandCpuList(pins.serverPin) : []);
+    const win = clientCpus.length > 0
+      ? startInterferenceWindow({
+          clientCpus,
+          clientSiblingCpus: pins.clientSiblingCpus ?? [],
+          serverCpus,
+          serverSiblingCpus: pins.serverSiblingCpus ?? [],
+          osCpus: pins.osCpus ?? [],
+        })
+      : null;
     const res = await runDriver(pairDuration);
     const intf = win?.stop() ?? null;
     return {
@@ -236,6 +288,8 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
       p999Ms: parseLatencyToMs(res.latency?.p999),
       clientCpu: intf?.clientCpuPct ?? null,
       clientSiblingNoisePct: intf?.clientSiblingNoisePct ?? null,
+      serverCpuPct: intf?.serverCpuPct ?? null,
+      serverSiblingNoisePct: intf?.serverSiblingNoisePct ?? null,
       saturated: Boolean(intf?.saturated),
       noisy: Boolean(intf?.noisy),
     };
@@ -275,6 +329,14 @@ async function cmdInit(args) {
   const pkgFilter = typeof args.pkg === 'string' ? args.pkg : null;
   const warmup = typeof args.warmup === 'string' ? args.warmup : '15s';
   const duration = typeof args.duration === 'string' ? args.duration : '30s';
+  const diagDuration = typeof args['diag-duration'] === 'string' ? args['diag-duration'] : '15s';
+  const mode = args.mode === 'ci' || args.mode === 'dev' ? args.mode : 'dev';
+  if (parseDuration(duration) < MIN_STEADY_SEC) {
+    console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — use >=30s for reliable verdicts.`);
+  }
+  if (parseDuration(warmup) < MIN_WARMUP_SEC) {
+    console.warn(`WARNING: warmup "${warmup}" < ${MIN_WARMUP_SEC}s — use >=15s so JIT tiers stabilize.`);
+  }
 
   mkdirSync(join(loopDir, 'iterations'), { recursive: true });
   snapshotFiles(owned, join(loopDir, 'snapshots/best'));
@@ -292,6 +354,8 @@ async function cmdInit(args) {
     server: typeof args.server === 'string' ? args.server : null,
     warmup,
     duration,
+    'diag-duration': diagDuration,
+    mode,
     out: baseDir,
   });
 
@@ -326,6 +390,11 @@ async function cmdEvaluate(args) {
   const hypothesis = typeof args.hypothesis === 'string' ? args.hypothesis : 'Unspecified structural hypothesis';
   const warmup = typeof args.warmup === 'string' ? args.warmup : '15s';
   const duration = typeof args.duration === 'string' ? args.duration : '30s';
+  const diagDuration = typeof args['diag-duration'] === 'string' ? args['diag-duration'] : '15s';
+  const mode = args.mode === 'ci' || args.mode === 'dev' ? args.mode : 'dev';
+  if (parseDuration(duration) < MIN_STEADY_SEC) {
+    console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — evaluate will return SMOKE_ONLY.`);
+  }
   const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : '6s';
   const pairs = Math.max(PAIR_COUNT_MIN, Number(args.pairs ?? PAIR_COUNT_MIN));
   const thresholdPct = Number(args.threshold ?? 2.0);
@@ -356,13 +425,14 @@ async function cmdEvaluate(args) {
   if (!oracle.passed || !oracleMetaValid) {
     if (autoRollback) restoreSnapshot(join(loopDir, 'snapshots/best'));
   } else {
-    const pins = allocateDisjointPins();
+    const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
     const scenarioObj = SCENARIOS.find((s) => s.id === state.scenario);
     const rng = createSeededRng(seed);
     const beforeVals = [];
     const afterVals = [];
-    const badTrials = [];
-    const tsvLines = ['workload\tside\ttrial\tvalue\tclientCpu\tsiblingNoise'];
+    const saturatedTrials = [];
+    const noisyTrials = [];
+    const tsvLines = ['workload\tside\ttrial\tvalue\tclientCpu\tsiblingNoise\tserverCpu'];
     const extractValue = (trial) => {
       if (metric === 'p99') return trial.p99Ms;
       if (metric === 'p999') return trial.p999Ms;
@@ -389,8 +459,11 @@ async function cmdEvaluate(args) {
           connections: 64,
           pins,
         });
-        if (trial.saturated || trial.noisy) {
-          badTrials.push(`${side}#${i}(client=${trial.clientCpu}%,sib=${trial.clientSiblingNoisePct}%)`);
+        if (trial.saturated) {
+          saturatedTrials.push(`${side}#${i}(client=${trial.clientCpu}%)`);
+        }
+        if (trial.noisy) {
+          noisyTrials.push(`${side}#${i}(sib=${trial.clientSiblingNoisePct}%)`);
         }
         const v = extractValue(trial);
         if (typeof v !== 'number' || !Number.isFinite(v)) {
@@ -398,7 +471,7 @@ async function cmdEvaluate(args) {
         }
         if (side === 'before') bVal = v;
         else aVal = v;
-        tsvLines.push(`${state.scenario}\t${side}\t${i}\t${v.toFixed(4)}\t${trial.clientCpu ?? ''}\t${trial.clientSiblingNoisePct ?? ''}`);
+        tsvLines.push(`${state.scenario}\t${side}\t${i}\t${v.toFixed(4)}\t${trial.clientCpu ?? ''}\t${trial.clientSiblingNoisePct ?? ''}\t${trial.serverCpuPct ?? ''}`);
       }
       beforeVals.push(bVal);
       afterVals.push(aVal);
@@ -417,7 +490,6 @@ async function cmdEvaluate(args) {
       seed,
       direction: higherIsBetter ? 'higher' : 'lower',
     });
-    statsJson = { metric, seed, badTrials, ...ci };
     const medianDiffPct = ci.medianDeltaPct;
     const ciLowPct = ci.ciLowPct;
     const ciHighPct = ci.ciHighPct;
@@ -431,6 +503,8 @@ async function cmdEvaluate(args) {
       passes: '1,2,3,4',
       warmup,
       duration,
+      'diag-duration': diagDuration,
+      mode,
       out: candXrayDir,
       compare: state.bestXrayPath,
     });
@@ -441,9 +515,17 @@ async function cmdEvaluate(args) {
 
     const freshness = state.entry ? { staleCount: 0 } : collectBuildFreshness(REPO_ROOT);
     const loadNow = hostLoadAverage();
-    const envInvalid = badTrials.length > 0 || freshness.staleCount > 0 || (typeof loadNow === 'number' && loadNow > MAX_HOST_LOAD_AVG);
+    const env = evaluateEnvironmentHealth({
+      mode,
+      saturatedTrials,
+      noisyTrials,
+      staleCount: freshness.staleCount,
+      loadNow,
+      logicalCpus: pins.logicalCpus ?? null,
+    });
+    statsJson = { metric, mode, seed, loadNow, loadCap: env.loadCap, saturatedTrials, noisyTrials, warnings: env.warnings, ...ci };
 
-    if (envInvalid) {
+    if (env.envInvalid) {
       verdict = 'REJECT_ENVIRONMENT';
     } else {
       verdict = decideVerdict({
@@ -470,7 +552,7 @@ async function cmdEvaluate(args) {
         engine: state.runtime,
         hypothesis: `${candidateName}: ${hypothesis}`,
         result: `${verdict} (${metric} median=${medianDiffPct.toFixed(2)}%, CI=[${ciLowPct.toFixed(2)}%, ${ciHighPct.toFixed(2)}%])`,
-        reason: verdict === 'REJECT_ENVIRONMENT' ? `badTrials=${badTrials.join(',')}; stale=${freshness.staleCount}; load=${loadNow}; limit=${MAX_CLIENT_CPU_BUSY_PCT}/${MAX_CLIENT_SIBLING_NOISE_PCT}` : verdict,
+        reason: verdict === 'REJECT_ENVIRONMENT' ? `mode=${mode}; ${env.reason}` : verdict,
         artifactRef: iterDir,
       });
     }

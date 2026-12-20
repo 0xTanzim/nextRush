@@ -60,7 +60,8 @@ Options:
   --passes <csv>              Comma passes 1..5 or wire,pmu,cpu,mem,os (default: 1,2,3,4,5)
   --warmup <dur>              Clean Pass 1 warmup (default: 15s)
   --duration <dur>            Clean Pass 1 duration (default: 30s; >=30s required for verdict)
-  --diag-duration <dur>       Isolated diagnostic Pass 2-5 duration (default: 12s)
+  --diag-duration <dur>       Isolated diagnostic Pass 2-5 duration (default: 15s)
+  --diag-warmup <dur>         Isolated diagnostic Pass 2-4 warmup (default: 6s)
   --connections <n>           Client connections (default: 64)
   --rate <rps>                Open-loop oha offered RPS (auto-paced if omitted)
   --extended-pmu              Also capture isolated L1d/L1i/dTLB/LLC cache sub-pass in Pass 2
@@ -313,6 +314,18 @@ export function classifyWireClientSaturation({ wrkClientCpuPct = null, ohaClient
   };
 }
 
+export function resolvePass5Timings(diagDurationSec) {
+  const safe = Number.isFinite(diagDurationSec) ? Math.round(diagDurationSec) : 15;
+  const straceSec = Math.max(5, Math.min(safe, 15));
+  const pidstatSamples = Math.max(4, Math.min(safe - 1, 14));
+  return {
+    straceWarmup: '3s',
+    straceDuration: `${straceSec}s`,
+    pidstatSamples,
+    pidstatWrkDuration: `${pidstatSamples + 1}s`,
+  };
+}
+
 async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir }) {
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
@@ -355,7 +368,7 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
     let ohaIntf = null;
     let serverCpuUsPerReq = null;
     if (hasOha()) {
-      const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.6)) : null);
+      const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.55)) : null);
       const t0 = readProcCpuTicks(srv.child.pid);
       const win = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
       ohaRes = await runOhaLoad({ url, scenario, connections, threads, duration, rate: targetRate, clientPin: pins.clientPin });
@@ -847,10 +860,11 @@ async function runPass4Mem({ target, rt, scenario, connections, threads, warmup,
   }
 }
 
-async function runPass5Os({ target, rt, scenario, connections, threads, diagDuration: _diagDuration, pins, outDir, workDir }) {
+async function runPass5Os({ target, rt, scenario, connections, threads, diagDuration, pins, outDir, workDir }) {
   const osDir = join(outDir, 'os');
   mkdirSync(osDir, { recursive: true });
   const result = { status: 'OK', strace: null, pidstat: null, hyperfine: null };
+  const timings = resolvePass5Timings(parseDuration(diagDuration));
 
   if (hasBinary('strace')) {
     const port = await getFreePort(LISTEN_HOST);
@@ -864,8 +878,8 @@ async function runPass5Os({ target, rt, scenario, connections, threads, diagDura
     });
     let loadStats = null;
     try {
-      await runWrkLoad({ url, scenario, connections, threads, duration: '2s', clientPin: pins.clientPin, workDir, name: 'p5-warm' });
-      loadStats = await runWrkLoad({ url, scenario, connections, threads, duration: '5s', clientPin: pins.clientPin, workDir, name: 'p5-strace' });
+      await runWrkLoad({ url, scenario, connections, threads, duration: timings.straceWarmup, clientPin: pins.clientPin, workDir, name: 'p5-warm' });
+      loadStats = await runWrkLoad({ url, scenario, connections, threads, duration: timings.straceDuration, clientPin: pins.clientPin, workDir, name: 'p5-strace' });
     } finally {
       try { process.kill(srv.child.pid, 'SIGTERM'); await SLEEP(400); } catch {}
       await killProcessGroup(srv.child, 800);
@@ -880,10 +894,10 @@ async function runPass5Os({ target, rt, scenario, connections, threads, diagDura
     const url = buildScenarioUrl(scenario, port);
     const srv = await startIsolatedServer({ cmd: commandForRuntime(rt), args: target.baseArgs, port, pinCores: pins.serverPin });
     try {
-      const pidChild = spawnDetached('pidstat', ['-w', '-p', String(srv.child.pid), '1', '4'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const pidChild = spawnDetached('pidstat', ['-w', '-p', String(srv.child.pid), '1', String(timings.pidstatSamples)], { stdio: ['ignore', 'pipe', 'ignore'] });
       let pidOut = '';
       pidChild.stdout?.on('data', (d) => { pidOut += d.toString(); });
-      await runWrkLoad({ url, scenario, connections, threads, duration: '5s', clientPin: pins.clientPin, workDir, name: 'p5-pidstat' });
+      await runWrkLoad({ url, scenario, connections, threads, duration: timings.pidstatWrkDuration, clientPin: pins.clientPin, workDir, name: 'p5-pidstat' });
       await new Promise((r) => {
         const t = setTimeout(r, 1500);
         pidChild.once('exit', () => { clearTimeout(t); r(); });
@@ -962,18 +976,22 @@ export async function runXray(rawArgs = {}) {
   const passes = resolvePasses(rawArgs.passes);
   const warmup = typeof rawArgs.warmup === 'string' ? rawArgs.warmup : '15s';
   const duration = typeof rawArgs.duration === 'string' ? rawArgs.duration : '30s';
-  const diagDuration = typeof rawArgs['diag-duration'] === 'string' ? rawArgs['diag-duration'] : '12s';
+  const diagDuration = typeof rawArgs['diag-duration'] === 'string' ? rawArgs['diag-duration'] : '15s';
+  const diagWarmup = typeof rawArgs['diag-warmup'] === 'string' ? rawArgs['diag-warmup'] : '6s';
   const connections = Number(rawArgs.connections ?? 64);
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
+  if (durSec < 30) {
+    console.warn(`WARNING: steady duration "${duration}" (${durSec}s) < 30s — on a noisy developer host use --duration 30s or longer for accurate results.`);
+  }
   const mode =
     rawArgs.mode === 'ci' || rawArgs.mode === 'dev'
       ? rawArgs.mode
       : rawArgs.strict === true
         ? 'ci'
         : 'dev';
-  const pins = await selectQuietestDisjointPins({ sampleMs: 250 });
+  const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
   const outDir = typeof rawArgs.out === 'string' ? resolve(rawArgs.out) : join(RESULTS_DIR, `xray-${timestamp()}`);
@@ -1008,6 +1026,8 @@ export async function runXray(rawArgs = {}) {
       verdictWarnings: [],
       warmup,
       duration,
+      diagDuration,
+      diagWarmup,
       connections,
       pinning: {
         server: pins.serverPin,
@@ -1043,9 +1063,9 @@ export async function runXray(rawArgs = {}) {
     };
 
     if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir });
-    if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: '3s', diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
-    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: '4s', diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
-    if (passes.has(4)) out.passes.mem = await runPass4Mem({ target, rt, scenario, connections, threads, warmup: '3s', diagDuration, pins, outDir, workDir });
+    if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
+    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
+    if (passes.has(4)) out.passes.mem = await runPass4Mem({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir });
     if (passes.has(5)) out.passes.os = await runPass5Os({ target, rt, scenario, connections, threads, diagDuration, pins, outDir, workDir });
 
     out.host.loadAvgEnd = hostLoadAverage();
@@ -1068,29 +1088,51 @@ export async function runXray(rawArgs = {}) {
     });
     out.verdictClass = tierInfo.tier;
     out.verdictReasons = tierInfo.reasons;
-    out.verdictWarnings = tierInfo.warnings ?? [];
+    const warnings = [...(tierInfo.warnings ?? [])];
+    if (durSec < 30) {
+      warnings.push(`short steady window (${durSec}s < 30s) — use --duration 30s or higher on noisy developer hosts`);
+    }
+    const nearSat = [
+      out.passes.wire?.wrk?.clientCpuPct >= 63 ? `wrk(${out.passes.wire.wrk.clientCpuPct}%)` : null,
+      out.passes.wire?.oha?.clientCpuPct >= 63 ? `oha(${out.passes.wire.oha.clientCpuPct}%)` : null,
+    ].filter(Boolean);
+    if (nearSat.length > 0 && out.passes.wire?.status !== 'INVALID_CLIENT_SATURATED') {
+      warnings.push(`client CPU nearing saturation ceiling (${nearSat.join(', ')}; limit <${MAX_CLIENT_CPU_BUSY_PCT}%)`);
+    }
+    out.verdictWarnings = warnings;
     out.host.logicalCpus = logicalCpus;
     out.host.loadCap = maxHostLoadForCpus(logicalCpus);
 
     const outJsonPath = join(outDir, 'xray.json');
     writeFileSync(outJsonPath, JSON.stringify(out, null, 2) + '\n', 'utf8');
 
+    const coreSnapText = (out.pinning.coreBusySnapshot ?? []).map((c) => `${c.cpus}:${c.busyPct}%`).join(', ');
+    const serverCpuNote = [
+      typeof out.passes.wire?.interference?.wrk?.serverCpuPct === 'number' ? `wrk=${out.passes.wire.interference.wrk.serverCpuPct}%` : null,
+      typeof out.passes.wire?.interference?.oha?.serverCpuPct === 'number' ? `oha=${out.passes.wire.interference.oha.serverCpuPct}%` : null,
+      typeof out.passes.pmu?.serverCpuPct === 'number' ? `pmu=${out.passes.pmu.serverCpuPct}%` : null,
+    ].filter(Boolean).join(', ');
     const mdLines = [
       `# 5-Layer X-Ray Report (${rt} / ${scenarioId})`,
       '',
-      `- **Verdict Eligibility:** \`${out.verdictClass}\` (warmup \`${warmup}\`, steady \`${duration}\`, connections \`${connections}\`)${out.verdictReasons.length > 0 ? ` — ${out.verdictReasons.join('; ')}` : ''}`,
+      `- **Verdict Eligibility:** \`${out.verdictClass}\` (warmup \`${warmup}\`, steady \`${duration}\`, diag \`${diagWarmup}/${diagDuration}\`, connections \`${connections}\`)${out.verdictReasons.length > 0 ? ` — ${out.verdictReasons.join('; ')}` : ''}`,
+      ...(out.verdictWarnings.length > 0
+        ? [`- **Warnings:** ${out.verdictWarnings.join('; ')}`]
+        : []),
       ...(out.passes.wire?.status === 'INVALID_CLIENT_SATURATED' || out.passes.wire?.status === 'HOST_INTERFERENCE_DETECTED'
         ? [
             `- **Pass 1 Status:** \`${out.passes.wire.status}\` (${(out.passes.wire.saturatedTools ?? []).join(', ') || `siblingNoise=${out.passes.wire.interference?.clientSiblingNoisePct}%`})`,
           ]
         : []),
       `- **Commit:** \`${out.git.commit}${out.git.dirty ? '-dirty' : ''}\` | **Mode:** \`${mode}\` | **Runtime:** \`${out.runtimeVersion}\` | **dist:** \`${out.host.distFingerprint ?? 'src'}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\` os=\`${pins.reservedPin}\` | **load:** \`${out.host.loadAvgStart} -> ${out.host.loadAvgEnd}\` (cap \`${out.host.loadCap}\` for \`${out.host.logicalCpus ?? '?'}\` CPUs)`,
+      ...(coreSnapText ? [`- **Startup Core Busy Snapshot:** ${coreSnapText}`] : []),
+      ...(serverCpuNote ? [`- **Server Core CPU:** ${serverCpuNote}`] : []),
       '',
       '## Summary',
       '',
       `- **Pass 1 Closed-Loop (wrk):** ${out.passes.wire?.wrk ? `${Math.round(out.passes.wire.wrk.rps)} rps (p50=${out.passes.wire.wrk.latency?.p50}, p99=${out.passes.wire.wrk.latency?.p99}, clientCPU=${out.passes.wire.wrk.clientCpuPct}%)` : 'n/a'}`,
       `- **Pass 1 Open-Loop (oha):** ${out.passes.wire?.oha ? `rate=${out.passes.wire.oha.offeredRate} -> p50=${out.passes.wire.oha.latency?.p50}, p95=${out.passes.wire.oha.p95Ms}ms, p99=${out.passes.wire.oha.latency?.p99}, p99.9=${out.passes.wire.oha.latency?.p999}, serverCPU=${out.passes.wire.serverCpuUsPerReq} us/req, clientCPU=${out.passes.wire.oha.clientCpuPct}%` : 'n/a'}`,
-      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, branchMiss=${out.passes.pmu.branchMissPct}%, minMux=${out.passes.pmu.minMuxPct ?? 'n/a'}%` : (out.passes.pmu?.status || 'skipped')}`,
+      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, branchMiss=${out.passes.pmu.branchMissPct}%, minMux=${out.passes.pmu.minMuxPct ?? 'n/a'}%${typeof out.passes.pmu.frontendMinMuxPct === 'number' ? ` (feMux=${out.passes.pmu.frontendMinMuxPct}%)` : ''}` : (out.passes.pmu?.status || 'skipped')}`,
       ...(out.passes.pmu?.tma
         ? [
             `- **Pass 2b Intel TMA L1:** Retiring=\`${out.passes.pmu.tma.retiringPct}%\`, BadSpec=\`${out.passes.pmu.tma.badSpecPct}%\`, Frontend=\`${out.passes.pmu.tma.frontendBoundPct}%\`, Backend=\`${out.passes.pmu.tma.backendBoundPct}%\` (minMux=\`${out.passes.pmu.tma.minMuxPct}%\`)`,

@@ -90,7 +90,7 @@ const byNumber = (x, y) => x - y;
 
 export async function selectQuietestDisjointPins({
   serverCount = 1,
-  sampleMs = 250,
+  sampleMs = 500,
   groups = readPhysicalCoreGroups(),
   logicalCpus = os.cpus().length,
   read = readProcStat,

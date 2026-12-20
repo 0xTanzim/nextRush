@@ -13,8 +13,8 @@ import {
   parseTraceGcOutput,
 } from '../../measure/xray-parsers.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from '../../../scripts/xray-diff.mjs';
-import { buildBunPass3Args, classifyWireClientSaturation } from '../../../scripts/xray.mjs';
-import { decideVerdict, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
+import { buildBunPass3Args, classifyWireClientSaturation, resolvePass5Timings } from '../../../scripts/xray.mjs';
+import { decideVerdict, evaluateEnvironmentHealth, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
 
 test('parseTraceGcOutput parses Node 26 --trace-gc-nvp JSON lines accurately', () => {
   const stderr = [
@@ -226,5 +226,87 @@ test('parseHwlocSummary extracts core, PU, and cache sizes from lstopo-no-graphi
     l1iKb: 32,
     l2Kb: 256,
     l3Kb: 8192,
+  });
+});
+
+test('evaluateEnvironmentHealth normalizes load cap by CPU count and distinguishes dev warnings from ci rejections', () => {
+  const devLaptop = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: [],
+    noisyTrials: ['before#1(sib=22%)'],
+    staleCount: 0,
+    loadNow: 1.85,
+    logicalCpus: 8,
+  });
+  assert.equal(devLaptop.envInvalid, false);
+  assert.equal(devLaptop.loadCap, 2.8);
+  assert.equal(devLaptop.loadOverCap, false);
+  assert.equal(devLaptop.warnings.length, 1);
+  assert.match(devLaptop.warnings[0], /sibling/i);
+
+  const devHighLoad = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: [],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 3.4,
+    logicalCpus: 8,
+  });
+  assert.equal(devHighLoad.envInvalid, false);
+  assert.equal(devHighLoad.loadOverCap, true);
+  assert.match(devHighLoad.warnings.join(' '), /3\.4.*2\.8/);
+
+  const devSaturated = evaluateEnvironmentHealth({
+    mode: 'dev',
+    saturatedTrials: ['after#2(client=74%)'],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 1.2,
+    logicalCpus: 8,
+  });
+  assert.equal(devSaturated.envInvalid, true);
+  assert.match(devSaturated.reason, /saturated/i);
+
+  const ciNoisy = evaluateEnvironmentHealth({
+    mode: 'ci',
+    saturatedTrials: [],
+    noisyTrials: ['before#1(sib=22%)'],
+    staleCount: 0,
+    loadNow: 1.2,
+    logicalCpus: 8,
+  });
+  assert.equal(ciNoisy.envInvalid, true);
+  assert.match(ciNoisy.reason, /sibling/i);
+
+  const ciLoadOver = evaluateEnvironmentHealth({
+    mode: 'ci',
+    saturatedTrials: [],
+    noisyTrials: [],
+    staleCount: 0,
+    loadNow: 3.2,
+    logicalCpus: 8,
+  });
+  assert.equal(ciLoadOver.envInvalid, true);
+  assert.match(ciLoadOver.reason, /load/i);
+});
+
+test('resolvePass5Timings derives bounded strace and pidstat windows from diagDuration', () => {
+  assert.deepEqual(resolvePass5Timings(15), {
+    straceWarmup: '3s',
+    straceDuration: '15s',
+    pidstatSamples: 14,
+    pidstatWrkDuration: '15s',
+  });
+  assert.deepEqual(resolvePass5Timings(3), {
+    straceWarmup: '3s',
+    straceDuration: '5s',
+    pidstatSamples: 4,
+    pidstatWrkDuration: '5s',
+  });
+  assert.deepEqual(resolvePass5Timings(40), {
+    straceWarmup: '3s',
+    straceDuration: '15s',
+    pidstatSamples: 14,
+    pidstatWrkDuration: '15s',
   });
 });
