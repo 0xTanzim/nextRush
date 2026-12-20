@@ -134,15 +134,27 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
   if (typeof baseline[budget.primaryMetric] !== 'number' || typeof candidate[budget.primaryMetric] !== 'number') {
     missingMetrics.push(budget.primaryMetric);
   }
+  const optionalSet = new Set(budget.optionalMetrics ?? []);
   const guardrailViolations = [];
   for (const metric of budget.guardrailMetrics) {
-    const regPct = metricRegressionPct(metric, baseline[metric], candidate[metric]);
+    const baseVal = baseline[metric];
+    const candVal = candidate[metric];
+    const missing =
+      typeof baseVal !== 'number' ||
+      typeof candVal !== 'number' ||
+      !Number.isFinite(baseVal) ||
+      !Number.isFinite(candVal);
+    if (missing) {
+      if (!optionalSet.has(metric)) missingMetrics.push(metric);
+      continue;
+    }
+    const regPct = metricRegressionPct(metric, baseVal, candVal);
     const cap = budget.maxAllowedRegressionPct[metric] ?? 10;
     if (regPct !== null && regPct > cap) {
       guardrailViolations.push({
         metric,
-        baseline: baseline[metric],
-        candidate: candidate[metric],
+        baseline: baseVal,
+        candidate: candVal,
         regressionPct: regPct,
         maxAllowedPct: cap,
       });
@@ -163,7 +175,7 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
   let verdict = 'PASS';
   if (primaryRegressed || guardrailViolations.length > 0) {
     verdict = 'REJECT_REGRESSION';
-  } else if (primaryRegPct === null) {
+  } else if (missingMetrics.length > 0 || primaryRegPct === null) {
     verdict = 'INCONCLUSIVE';
   }
 
@@ -175,7 +187,7 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
     minPracticalImprovementPct: budget.minPracticalImprovementPct,
     meetsPracticalImprovement,
     guardrailViolations,
-    missingMetrics,
+    missingMetrics: [...new Set(missingMetrics)],
     verdict,
   };
 }

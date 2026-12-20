@@ -6,7 +6,7 @@ import { RESULTS_DIR } from '../core/paths.js';
 import { parseLatencyToMs } from '../core/stats.js';
 
 export const DEFAULT_LEDGER_PATH = join(RESULTS_DIR, 'ledger.sqlite');
-export const LEDGER_SCHEMA_VERSION = 2;
+export const LEDGER_SCHEMA_VERSION = 3;
 
 const ALLOWED_EXPORT_TABLES = new Set([
   'perf_runs',
@@ -160,6 +160,18 @@ const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'add_experiment_hash_v3',
+    up(db) {
+      const existingCols = new Set(
+        db.prepare('PRAGMA table_info(perf_runs)').all().map((c) => c.name)
+      );
+      if (!existingCols.has('experiment_hash')) {
+        db.exec('ALTER TABLE perf_runs ADD COLUMN experiment_hash TEXT;');
+      }
+    },
+  },
 ];
 
 function applyMigrations(db) {
@@ -220,6 +232,7 @@ export function rowFromXray(xray, artifactPath = null) {
     git_dirty: xray?.git?.dirty == null ? null : xray.git.dirty ? 1 : 0,
     dist_fingerprint: xray?.host?.distFingerprint ?? null,
     manifest_hash: xray?.scenarioManifest?.manifestHash ?? null,
+    experiment_hash: xray?.experimentManifest?.experimentHash ?? null,
     runtime: xray?.runtime ?? 'unknown',
     runtime_version: xray?.runtimeVersion ?? null,
     target: xray?.target ?? null,
@@ -262,7 +275,7 @@ export function rowFromXray(xray, artifactPath = null) {
 }
 
 const COLUMNS = [
-  'created_at', 'source', 'commit_sha', 'git_dirty', 'dist_fingerprint', 'manifest_hash', 'runtime', 'runtime_version',
+  'created_at', 'source', 'commit_sha', 'git_dirty', 'dist_fingerprint', 'manifest_hash', 'experiment_hash', 'runtime', 'runtime_version',
   'target', 'scenario', 'verdict_tier', 'governor', 'no_turbo', 'host_load', 'server_pin', 'client_pin',
   'rps', 'p50_ms', 'p95_ms', 'p99_ms', 'p999_ms', 'server_cpu_us', 'insn_per_req', 'cyc_per_req', 'ipc',
   'l1i_per_req', 'l1d_per_req', 'llc_per_req', 'dtlb_per_req', 'branch_miss_pct', 'min_mux_pct',
@@ -474,6 +487,16 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
       source: 'perf_stat',
       scope: 'pass2_pmu',
     });
+  }
+  const ohaSuccessHist = oha?.raw?.responseTimeHistogramSuccessful;
+  if (ohaSuccessHist && typeof ohaSuccessHist === 'object') {
+    for (const [secStr, countRaw] of Object.entries(ohaSuccessHist)) {
+      const sec = Number(secStr);
+      const count = Number(countRaw);
+      if (Number.isFinite(sec) && sec >= 0 && Number.isInteger(count) && count >= 0) {
+        writer.addHistogram({ driver: 'oha', scope: 'success', bucket_ms: Math.round(sec * 100000) / 100, count });
+      }
+    }
   }
   const memSamples = xray?.passes?.mem?.timeSeries ?? [];
   for (const s of memSamples) {

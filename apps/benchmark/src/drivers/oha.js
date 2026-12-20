@@ -70,10 +70,37 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
     };
   }
 
-  const buckets = Object.entries(successHist)
-    .map(([secStr, count]) => ({ sec: Number(secStr), count: Number(count) || 0 }))
-    .filter((b) => Number.isFinite(b.sec) && b.count >= 0)
-    .sort((a, b) => a.sec - b.sec);
+  const rawEntries = Object.entries(successHist);
+  const buckets = [];
+  let malformedCount = 0;
+  for (const [secStr, countRaw] of rawEntries) {
+    const sec = Number(secStr);
+    const count = typeof countRaw === 'number' ? countRaw : Number(countRaw);
+    if (!Number.isFinite(sec) || sec < 0 || !Number.isInteger(count) || count < 0) {
+      malformedCount += 1;
+      continue;
+    }
+    buckets.push({ sec, count });
+  }
+  buckets.sort((a, b) => a.sec - b.sec);
+
+  if (malformedCount > 0) {
+    return {
+      sloMs,
+      withinSloSuccessCount: null,
+      totalSuccessCount: null,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.FAILED,
+        value: null,
+        unit: 'req/s',
+        source: 'oha_success_histogram',
+        scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+        limitations: [`malformed_buckets=${malformedCount}`],
+        error: 'malformed_success_histogram',
+      }),
+    };
+  }
 
   if (buckets.length === 0) {
     return {

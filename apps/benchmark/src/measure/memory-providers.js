@@ -70,6 +70,9 @@ function dump() {
     const eluEnd = performance.eventLoopUtilization(eluStart);
     if (outFile) {
       writeFileSync(outFile, JSON.stringify({
+        metricName: 'node.event_loop_delay.p99_ms',
+        comparableAcrossRuntimes: false,
+        resolutionMs: 20,
         utilization: Math.round(eluEnd.utilization * 1000) / 1000,
         p50Ms: Math.round((h.percentile(50) / 1e6) * 1000) / 1000,
         p95Ms: Math.round((h.percentile(95) / 1e6) * 1000) / 1000,
@@ -175,6 +178,9 @@ function dump() {
     const sorted = [...lagsMs].sort((a, b) => a - b);
     if (outFile) {
       writeFileSync(outFile, JSON.stringify({
+        metricName: 'bun.timer_wakeup_lag.p99_ms',
+        comparableAcrossRuntimes: false,
+        resolutionMs: 50,
         utilization: null,
         p50Ms: pct(sorted, 50),
         p95Ms: pct(sorted, 95),
@@ -251,7 +257,8 @@ function summarizeSeriesMetric(samples, key, minPlateauSec = 120) {
   }
   const slopeKbPerMin = Math.round((den > 0 ? num / den : 0) * 60 * 100) / 100;
   const sampleVariance = Math.round((varSum / Math.max(1, n - 1)) * 100) / 100;
-  const plateauReached = Math.abs(slopeKbPerMin) <= Math.max(256, meanY * 0.01);
+  const meetsHorizon = spanSec >= minPlateauSec;
+  const plateauReached = meetsHorizon && Math.abs(slopeKbPerMin) <= Math.max(256, meanY * 0.01);
   return {
     status: METRIC_STATUS.MEASURED,
     idleSettledKb,
@@ -260,6 +267,7 @@ function summarizeSeriesMetric(samples, key, minPlateauSec = 120) {
     slopeKbPerMin,
     sampleVariance,
     plateauReached,
+    horizonSatisfied: meetsHorizon,
     spanSec: Math.round(spanSec * 10) / 10,
     minPlateauSec,
     sampleCount: valid.length,
@@ -308,10 +316,16 @@ export function analyzeSoakMemorySeries(
   const kbPerMillionReq =
     requestCount > 0 ? Math.round((growthKb / (requestCount / 1_000_000)) * 100) / 100 : null;
 
+  const meetsHorizon = spanSec >= minPlateauSec;
+  const plateauReached = meetsHorizon && rssStats.plateauReached;
   let assessment = 'plateau_stable';
-  if (!rssStats.plateauReached && rssStats.slopeKbPerMin > 0) {
-    assessment = spanSec < minPlateauSec ? 'short_window_growth_unconfirmed' : 'sustained_growth_candidate';
-  } else if (!rssStats.plateauReached && rssStats.slopeKbPerMin < 0) {
+  if (!meetsHorizon) {
+    assessment = rssStats.slopeKbPerMin > Math.max(256, rssStats.finalSettledKb * 0.01)
+      ? 'short_window_growth_unconfirmed'
+      : 'SHORT_WINDOW_UNCONFIRMED';
+  } else if (!plateauReached && rssStats.slopeKbPerMin > 0) {
+    assessment = 'sustained_growth_candidate';
+  } else if (!plateauReached && rssStats.slopeKbPerMin < 0) {
     assessment = 'reclaiming_memory';
   }
 
@@ -326,9 +340,11 @@ export function analyzeSoakMemorySeries(
     slopeKbPerMin: rssStats.slopeKbPerMin,
     sampleVariance: rssStats.sampleVariance,
     soakDurationSec: Math.round(spanSec * 10) / 10,
+    minPlateauSec,
+    horizonSatisfied: meetsHorizon,
     requestCount,
     kbPerMillionReq,
-    plateauReached: rssStats.plateauReached,
+    plateauReached,
     assessment,
     sampleCount: rssStats.sampleCount,
     pss: pssStats,

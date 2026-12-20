@@ -26,7 +26,18 @@ function throughputReport({ mean = 1000, framework = 'raw-node', scenario = 'hel
     configuration: { runs: 3, connections: [64, 256], duration: '10s' },
     results: {
       [framework]: {
-        scenarios: { [scenario]: { concurrencyResults: { [conn]: { stats: { mean }, runs: [{ errors: {} }] } } } },
+        scenarios: {
+          [scenario]: {
+            concurrencyResults: {
+              [conn]: {
+                stats: { mean },
+                latency: { p99: '1.00ms' },
+                rssKb: 45000,
+                runs: [{ errors: { total: 0, nonOk: 0 }, requests: 1000 }],
+              },
+            },
+          },
+        },
       },
     },
   };

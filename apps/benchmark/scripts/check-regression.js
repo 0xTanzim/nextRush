@@ -120,11 +120,44 @@ function main() {
         }
         const nowCell = fwLatest.scenarios[scenarioId].concurrencyResults[conn];
         const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
+        if (nowCell?.invalid === true || baseCell?.invalid === true) {
+          inconclusive.push(`${cellKey} (invalid cell)`);
+          continue;
+        }
         const nowP99 = parseLatencyToMs(nowCell?.latency?.p99);
         const baseP99 = parseLatencyToMs(baseCell?.latency?.p99);
+        const extractRssKb = (cell, report, fw) => {
+          if (typeof cell?.rssKb === 'number') return cell.rssKb;
+          const mem = report.results?.[fw]?.memory;
+          if (typeof mem?.rssPeakBytes === 'number') return Math.round(mem.rssPeakBytes / 1024);
+          return null;
+        };
+        const extractErrPct = (cell) => {
+          if (typeof cell?.errorRatePct === 'number') return cell.errorRatePct;
+          const runs = Array.isArray(cell?.runs) ? cell.runs : [];
+          if (runs.length === 0) return null;
+          let errs = 0;
+          let reqs = 0;
+          for (const r of runs) {
+            errs += (r?.errors?.total ?? 0) + (r?.errors?.nonOk ?? 0);
+            reqs += r?.requests ?? 0;
+          }
+          if (reqs > 0) return Math.round((errs / reqs) * 10000) / 100;
+          return errs === 0 ? 0 : null;
+        };
         const budgetEval = evaluateWorkloadBudget(scenarioId, {
-          baseline: { rps: base, p99Ms: baseP99 },
-          candidate: { rps: now, p99Ms: nowP99 },
+          baseline: {
+            rps: base,
+            p99Ms: baseP99,
+            rssKb: extractRssKb(baseCell, baseline, fwId),
+            errorRatePct: extractErrPct(baseCell),
+          },
+          candidate: {
+            rps: now,
+            p99Ms: nowP99,
+            rssKb: extractRssKb(nowCell, latest, fwId),
+            errorRatePct: extractErrPct(nowCell),
+          },
         });
         if (budgetEval.verdict === 'REJECT_REGRESSION') {
           for (const v of budgetEval.guardrailViolations) {

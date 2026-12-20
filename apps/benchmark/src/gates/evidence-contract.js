@@ -28,6 +28,7 @@ export function classifyEvidenceTier({
   clientSiblingNoisePeaks = [],
   serverSiblingNoisePeaks = [],
   minMuxPct = null,
+  pmuMuxValidity = null,
   publishable = false,
   mode = 'ci',
 } = {}) {
@@ -62,6 +63,7 @@ export function classifyEvidenceTier({
     const msg = `server HT-sibling interference (${Math.max(...maxServerSibling)}% >= ${MAX_CLIENT_SIBLING_NOISE_PCT}%)`;
     warnings.push(msg);
     if (isDev) diagnosticReasons.push(msg);
+    else invalidReasons.push(msg);
   }
 
   if (invalidReasons.length > 0) {
@@ -94,7 +96,26 @@ export function classifyEvidenceTier({
     diagnosticReasons.push(loadLabel);
     warnings.push(loadLabel);
   }
-  if (typeof minMuxPct === 'number' && Number.isFinite(minMuxPct) && minMuxPct < MIN_PMU_MUX_PCT) {
+  if (pmuMuxValidity && typeof pmuMuxValidity === 'object') {
+    const entries = [
+      pmuMuxValidity.core,
+      pmuMuxValidity.cache?.partA,
+      pmuMuxValidity.cache?.partB,
+      pmuMuxValidity.tma?.partA,
+      pmuMuxValidity.tma?.partB,
+      pmuMuxValidity.frontend?.partA,
+      pmuMuxValidity.frontend?.partB,
+    ].filter(Boolean);
+    for (const entry of entries) {
+      if (entry.valid === false) {
+        const detail =
+          entry.missingEvents?.length > 0
+            ? `missing [${entry.missingEvents.join(',')}]`
+            : `mux ${entry.minMuxPct ?? 'n/a'}% < ${entry.thresholdPct}%`;
+        diagnosticReasons.push(`PMU group ${entry.group} invalid (${detail})`);
+      }
+    }
+  } else if (typeof minMuxPct === 'number' && Number.isFinite(minMuxPct) && minMuxPct < MIN_PMU_MUX_PCT) {
     diagnosticReasons.push(`PMU mux ${minMuxPct}% < ${MIN_PMU_MUX_PCT}%`);
   }
 

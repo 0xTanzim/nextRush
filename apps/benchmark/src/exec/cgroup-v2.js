@@ -158,32 +158,63 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
   };
 }
 
+function isNestedPath(a, b) {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
 export function verifyCgroupMembership({
   serverCgroupDir = null,
   clientCgroupDir = null,
   parentCgroupDir = null,
+  expectedScopeUnit = null,
 } = {}) {
   if (!serverCgroupDir) {
-    return { isolated: false, reason: 'server_cgroup_unavailable', serverCgroupDir, clientCgroupDir, parentCgroupDir };
+    return {
+      isolated: false,
+      status: 'failed',
+      reason: 'server_cgroup_unavailable',
+      serverCgroupDir,
+      clientCgroupDir,
+      parentCgroupDir,
+      expectedScopeUnit,
+    };
   }
-  const sameAsParent = Boolean(parentCgroupDir && serverCgroupDir === parentCgroupDir);
-  const sameAsClient = Boolean(clientCgroupDir && serverCgroupDir === clientCgroupDir);
-  const isDedicatedScope = /\/nextrush-bench-[^/]+\.scope$/.test(serverCgroupDir) || (!sameAsParent && !sameAsClient);
-  const isolated = !sameAsParent && !sameAsClient && isDedicatedScope;
+  const normalizedServer = serverCgroupDir.replace(/\/+$/, '');
+  const normalizedParent = parentCgroupDir ? parentCgroupDir.replace(/\/+$/, '') : null;
+  const normalizedClient = clientCgroupDir ? clientCgroupDir.replace(/\/+$/, '') : null;
+
+  const sameAsParent = Boolean(normalizedParent && normalizedServer === normalizedParent);
+  const sameAsClient = Boolean(normalizedClient && normalizedServer === normalizedClient);
+  const nestedWithParent = Boolean(normalizedParent && !sameAsParent && isNestedPath(normalizedServer, normalizedParent));
+  const nestedWithClient = Boolean(normalizedClient && !sameAsClient && isNestedPath(normalizedServer, normalizedClient));
+
+  const scopeBase = normalizedServer.split('/').pop() ?? '';
+  const matchesExpected = expectedScopeUnit
+    ? scopeBase === `${expectedScopeUnit}.scope` || scopeBase === expectedScopeUnit
+    : /^nextrush-bench-[^/]+\.scope$/.test(scopeBase);
+
+  let reason = null;
+  if (sameAsParent) reason = 'server_shares_parent_cgroup';
+  else if (sameAsClient) reason = 'server_shares_client_cgroup';
+  else if (nestedWithParent) reason = 'server_nested_with_parent_cgroup';
+  else if (nestedWithClient) reason = 'server_nested_with_client_cgroup';
+  else if (!matchesExpected) reason = expectedScopeUnit ? 'server_scope_unit_mismatch' : 'server_not_in_benchmark_scope';
+
+  const isolated = reason === null;
   return {
     isolated,
+    status: isolated ? 'verified' : 'failed',
     sameAsParent,
     sameAsClient,
-    reason: isolated
-      ? null
-      : sameAsParent
-        ? 'server_shares_parent_cgroup'
-        : sameAsClient
-          ? 'server_shares_client_cgroup'
-          : 'server_not_in_dedicated_scope',
-    serverCgroupDir,
-    clientCgroupDir,
-    parentCgroupDir,
+    nestedWithParent,
+    nestedWithClient,
+    matchesExpected,
+    reason,
+    serverCgroupDir: normalizedServer,
+    clientCgroupDir: normalizedClient,
+    parentCgroupDir: normalizedParent,
+    expectedScopeUnit,
   };
 }
 

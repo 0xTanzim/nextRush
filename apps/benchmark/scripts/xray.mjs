@@ -473,11 +473,14 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
               offeredRate: targetRate,
               rps: Math.round(ohaRes.rps),
               goodputRps: ohaRes.rates?.goodputRps?.value ?? null,
+              goodputStatus: ohaRes.rates?.goodputRps?.status ?? 'unavailable',
               p50: ohaRes.latency?.p50 ?? null,
               p95Ms: ohaRes.p95Ms,
               p99: ohaRes.latency?.p99 ?? null,
               p999: ohaRes.latency?.p999 ?? null,
               nonOk: ohaRes.errors?.nonOk ?? 0,
+              errorsTotal: ohaRes.errors?.total ?? 0,
+              saturated: Boolean(ohaIntf?.saturated),
               clientCpuPct: ohaIntf?.clientCpuPct ?? null,
               clientSiblingNoisePct: ohaIntf?.clientSiblingNoisePct ?? null,
               serverCpuPct: ohaIntf?.serverCpuPct ?? null,
@@ -494,11 +497,14 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
             offeredRate: sweepRate,
             rps: Math.round(sRes.rps),
             goodputRps: sRes.rates?.goodputRps?.value ?? null,
+            goodputStatus: sRes.rates?.goodputRps?.status ?? 'unavailable',
             p50: sRes.latency?.p50 ?? null,
             p95Ms: sRes.p95Ms,
             p99: sRes.latency?.p99 ?? null,
             p999: sRes.latency?.p999 ?? null,
             nonOk: sRes.errors?.nonOk ?? 0,
+            errorsTotal: sRes.errors?.total ?? 0,
+            saturated: Boolean(sIntf?.saturated),
             clientCpuPct: sIntf?.clientCpuPct ?? null,
             clientSiblingNoisePct: sIntf?.clientSiblingNoisePct ?? null,
             serverCpuPct: sIntf?.serverCpuPct ?? null,
@@ -513,7 +519,13 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
         }
         rateSweep.sort((a, b) => a.offeredRate - b.offeredRate);
 
-        const passesSlo = (pt) => pt.nonOk === 0 && (typeof pt.p95Ms === 'number' ? pt.p95Ms <= sloMs : true);
+        const passesSlo = (pt) => {
+          if (typeof pt.p95Ms !== 'number' || !Number.isFinite(pt.p95Ms)) return false;
+          if (pt.goodputStatus !== 'measured') return false;
+          if ((pt.nonOk ?? 0) > 0 || (pt.errorsTotal ?? 0) > 0) return false;
+          if (pt.saturated === true) return false;
+          return pt.p95Ms <= sloMs;
+        };
         let highestPass = null;
         let lowestFail = null;
         for (const pt of rateSweep) {
@@ -689,8 +701,8 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
       mergeMux(cacheB.minMuxPct);
     }
     const cacheMuxValidity = {
-      partA: cacheA.status === 'OK' ? evaluateEventMuxValidity(cacheA, 'CACHE_SPLIT') : null,
-      partB: cacheB.status === 'OK' ? evaluateEventMuxValidity(cacheB, 'CACHE_SPLIT') : null,
+      partA: cacheA.status === 'OK' ? evaluateEventMuxValidity(cacheA, 'CACHE_SPLIT_A') : null,
+      partB: cacheB.status === 'OK' ? evaluateEventMuxValidity(cacheB, 'CACHE_SPLIT_B') : null,
     };
     base.cacheMuxValidity = cacheMuxValidity;
     const cacheMuxes = [cacheA.status === 'OK' ? cacheA.minMuxPct : null, cacheB.status === 'OK' ? cacheB.minMuxPct : null].filter((v) => typeof v === 'number');
@@ -700,8 +712,8 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     const tmaA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_A_EVENTS, tag: 'p2-tma-a', rate: offeredRate });
     const tmaB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_B_EVENTS, tag: 'p2-tma-b', rate: offeredRate });
     base.tmaMuxValidity = {
-      partA: tmaA.status === 'OK' ? evaluateEventMuxValidity(tmaA, 'TMA_L1_SPLIT') : null,
-      partB: tmaB.status === 'OK' ? evaluateEventMuxValidity(tmaB, 'TMA_L1_SPLIT') : null,
+      partA: tmaA.status === 'OK' ? evaluateEventMuxValidity(tmaA, 'TMA_L1_SPLIT_A') : null,
+      partB: tmaB.status === 'OK' ? evaluateEventMuxValidity(tmaB, 'TMA_L1_SPLIT_B') : null,
     };
     if (tmaA.status === 'OK' && tmaB.status === 'OK') {
       base.tma = computeTmaL1FromParts(tmaA, tmaB);
@@ -1104,6 +1116,7 @@ async function runPass4Mem({
       serverCgroupDir: cgroupDir,
       clientCgroupDir: parentCgroupDir,
       parentCgroupDir,
+      expectedScopeUnit: srv.scopeUnit,
     });
     if (cgroupDir && cgroupMembership.isolated) {
       cgroupV2 = readCgroupV2Metrics(cgroupDir);
@@ -1358,17 +1371,37 @@ export async function runXray(rawArgs = {}) {
     const perfCapabilities = probePerfCapabilities();
     const telemetryStart = captureHostTelemetrySnapshot();
     const runStartMs = Date.now();
+    const runtimeVersion = execSync(`${commandForRuntime(rt)} --version`, { encoding: 'utf8' }).trim().split('\n')[0];
+    const toolsInfo = {
+      wrk: hasBinary('wrk') ? readWrkVersion() : null,
+      wrk2: hasBinary('wrk2'),
+      oha: hasOha() ? readOhaVersion() : null,
+      h2load: hasBinary('h2load'),
+      inferno: hasBinary('inferno-collapse-perf'),
+      hwloc: hasBinary('lstopo-no-graphics'),
+      hotspot: hasBinary('hotspot'),
+      traceCmd: hasBinary('trace-cmd'),
+      bpftool: hasBinary('bpftool'),
+    };
     const scenarioManifest = buildScenarioManifest(scenario);
     const experimentManifest = buildExperimentManifest({
       scenarioManifestHash: scenarioManifest.manifestHash,
       runtime: rt,
+      runtimeVersion,
       driver: hasBinary('wrk') ? 'wrk+oha' : 'oha',
+      driverVersion: { wrk: toolsInfo.wrk, oha: toolsInfo.oha },
       warmup,
       duration,
       connections,
       offeredRate,
       pinning: { server: pins.serverPin, client: pins.clientPin },
       buildFingerprint: buildFreshness.fingerprint ?? null,
+      sloPolicy: { sloMs },
+      hostFingerprint: {
+        noTurbo: readSysctlFile('/sys/devices/system/cpu/intel_pstate/no_turbo'),
+        governor: gov.governors,
+        perfEventParanoid: perfCapabilities.perfEventParanoid,
+      },
     });
     const memIntervalMs = Math.max(250, Number(rawArgs['mem-interval-ms'] ?? 1000) || 1000);
     const soakDuration = typeof rawArgs.soak === 'string' ? rawArgs.soak : null;
@@ -1378,8 +1411,9 @@ export async function runXray(rawArgs = {}) {
       timestamp: new Date().toISOString(),
       git: readGitInfo(),
       runtime: rt,
-      runtimeVersion: execSync(`${commandForRuntime(rt)} --version`, { encoding: 'utf8' }).trim().split('\n')[0],
+      runtimeVersion,
       mode: target.mode,
+      targetVersion: target.mode === 'entry' ? 'v5-source' : 'v4-catalog',
       profileMode: mode,
       scenario: scenarioId,
       scenarioManifest,
@@ -1472,6 +1506,7 @@ export async function runXray(rawArgs = {}) {
       clientSiblingNoisePeaks,
       serverSiblingNoisePeaks,
       minMuxPct: out.passes.pmu?.minMuxPct ?? null,
+      pmuMuxValidity: out.passes.pmu?.muxValidity ?? null,
       mode,
     });
     out.verdictClass = tierInfo.tier;
@@ -1592,8 +1627,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     .then(({ outDir, data }) => {
       if (args.json) console.log(JSON.stringify(data, null, 2));
       else console.log(`X-Ray complete (${data.verdictClass}) -> ${outDir}/xray.md`);
-      if (args.strict === true && data.verdictClass === 'INVALID') {
-        console.error(`Strict mode rejected INVALID run: ${(data.verdictReasons ?? []).join('; ')}`);
+      if (args.strict === true && !['VERDICT_ELIGIBLE', 'PUBLISHABLE'].includes(data.verdictClass)) {
+        console.error(`Strict mode rejected ${data.verdictClass} run: ${(data.verdictReasons ?? []).join('; ')}`);
         process.exit(1);
       }
     })

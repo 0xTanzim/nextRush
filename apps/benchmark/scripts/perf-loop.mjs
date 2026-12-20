@@ -277,7 +277,17 @@ function snapshotsAreIdentical(ownedPaths, snapA, snapB) {
 
 const LOOP_PMU_EVENTS = 'task-clock:u,cycles:u,instructions:u,context-switches:u,cpu-migrations:u';
 
-async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, connections, pins, capturePmu = false }) {
+async function measureOneTrial({
+  rt,
+  scenario,
+  entry,
+  serverRel,
+  pairWarmup = '3s',
+  pairDuration,
+  connections,
+  pins,
+  capturePmu = false,
+}) {
   const port = await getFreePort(LISTEN_HOST);
   let cmd = rt;
   let args;
@@ -323,7 +333,7 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
 
     const warmupStartedAt = new Date().toISOString();
     const warmupStartMs = Date.now();
-    await runDriver('3s');
+    await runDriver(pairWarmup);
     const warmupEndedAt = new Date().toISOString();
     const actualWarmupSec = Math.round(((Date.now() - warmupStartMs) / 1000) * 100) / 100;
 
@@ -502,7 +512,8 @@ async function cmdEvaluate(args) {
   if (parseDuration(duration) < MIN_STEADY_SEC) {
     console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — evaluate will return SMOKE_ONLY.`);
   }
-  const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : '6s';
+  const pairWarmup = typeof args['pair-warmup'] === 'string' ? args['pair-warmup'] : (mode === 'ci' ? '15s' : '3s');
+  const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : (mode === 'ci' ? '30s' : '6s');
   const pairs = Math.max(PAIR_COUNT_MIN, Number(args.pairs ?? PAIR_COUNT_MIN));
   const thresholdPct = Number(args.threshold ?? 2.0);
   const autoRollback = args['auto-rollback'] === true;
@@ -570,6 +581,7 @@ async function cmdEvaluate(args) {
           scenario: scenarioObj,
           entry: state.entry,
           serverRel: state.server,
+          pairWarmup,
           pairDuration,
           connections: 64,
           pins,

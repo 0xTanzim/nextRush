@@ -8,9 +8,25 @@ export const MIN_PMU_MUX_PCT = 90;
 export const PMU_GROUP_MUX_THRESHOLDS = Object.freeze({
   CORE: 95,
   TMA_L1_SPLIT: 95,
+  TMA_L1_SPLIT_A: 95,
+  TMA_L1_SPLIT_B: 95,
   CACHE_SPLIT: 90,
+  CACHE_SPLIT_A: 90,
+  CACHE_SPLIT_B: 90,
   FRONTEND_SPLIT: 80,
+  FRONTEND_SPLIT_A: 80,
+  FRONTEND_SPLIT_B: 80,
   DEFAULT: MIN_PMU_MUX_PCT,
+});
+
+export const PMU_GROUP_REQUIRED_EVENTS = Object.freeze({
+  CORE: Object.freeze(['task-clock', 'cycles', 'instructions', 'branches', 'branch-misses', 'context-switches', 'cpu-migrations', 'page-faults']),
+  CACHE_SPLIT_A: Object.freeze(['cache-references', 'cache-misses', 'LLC-load-misses']),
+  CACHE_SPLIT_B: Object.freeze(['L1-dcache-load-misses', 'L1-icache-load-misses', 'dTLB-load-misses']),
+  TMA_L1_SPLIT_A: Object.freeze(['cpu_clk_unhalted.thread', 'uops_issued.any', 'uops_retired.retire_slots']),
+  TMA_L1_SPLIT_B: Object.freeze(['cpu_clk_unhalted.thread', 'idq_uops_not_delivered.core', 'int_misc.recovery_cycles']),
+  FRONTEND_SPLIT_A: Object.freeze(['itlb-load-misses', 'cycle_activity.stalls_l3_miss', 'frontend_retired.l1i_miss']),
+  FRONTEND_SPLIT_B: Object.freeze(['frontend_retired.dsb_miss']),
 });
 
 export const CORE_PERF_EVENTS =
@@ -134,9 +150,14 @@ function parseEventScope(rawEvent) {
   return 'all';
 }
 
-export function evaluateEventMuxValidity(parsed, group = 'DEFAULT') {
+export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEvents = null } = {}) {
   const thresholdPct = PMU_GROUP_MUX_THRESHOLDS[group] ?? PMU_GROUP_MUX_THRESHOLDS.DEFAULT;
+  const required = Array.isArray(requiredEvents)
+    ? [...requiredEvents]
+    : [...(PMU_GROUP_REQUIRED_EVENTS[group] ?? [])];
   const events = parsed?.events ?? {};
+  const observedEvents = Object.keys(events);
+  const missingEvents = required.filter((name) => !Object.hasOwn(events, name));
   const invalidEvents = [];
   let minMuxPct = null;
   for (const [name, detail] of Object.entries(events)) {
@@ -146,10 +167,22 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT') {
       if (mux < thresholdPct) invalidEvents.push(name);
     }
   }
+  const hasAnyEvent = observedEvents.length > 0;
+  const valid = hasAnyEvent && missingEvents.length === 0 && invalidEvents.length === 0;
   return {
     group,
     thresholdPct,
-    valid: invalidEvents.length === 0,
+    valid,
+    status: !hasAnyEvent
+      ? 'unavailable'
+      : missingEvents.length > 0
+        ? 'invalid_missing_events'
+        : invalidEvents.length > 0
+          ? 'invalid_low_mux'
+          : 'valid',
+    requiredEvents: required,
+    observedEvents,
+    missingEvents,
     invalidEvents,
     minMuxPct,
   };
