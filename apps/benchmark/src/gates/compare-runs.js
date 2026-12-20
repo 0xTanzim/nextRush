@@ -1,4 +1,5 @@
 import { bootstrapRatio, hashSeed } from '../report/ratio.js';
+import { evaluateMandatoryCellCoverage } from './workload-budgets.js';
 
 export const COMPARE_SCHEMA = 'nextrush-benchmark-compare/v1';
 
@@ -43,7 +44,7 @@ function verdictOf(ci) {
   return 'tie';
 }
 
-export function compareRuns(reportA, reportB, { samples } = {}) {
+export function compareRuns(reportA, reportB, { samples, mandatoryCells = null } = {}) {
   const cellsA = collectCells(reportA);
   const cellsB = collectCells(reportB);
   const summary = { faster: 0, slower: 0, tie: 0, unresolved: 0, invalid: 0, onlyInA: 0, onlyInB: 0 };
@@ -76,13 +77,20 @@ export function compareRuns(reportA, reportB, { samples } = {}) {
   }
   for (const key of cellsB.keys()) if (!cellsA.has(key)) summary.onlyInB += 1;
 
+  const comparedKeys = cells.map((c) => `${c.framework}|${c.scenario}|${c.connections}`);
+  const coverage = Array.isArray(mandatoryCells)
+    ? evaluateMandatoryCellCoverage(comparedKeys, mandatoryCells)
+    : { verdict: 'COMPLETE', requiredCount: 0, presentCount: 0, missingCells: [] };
+
   return {
     schema: COMPARE_SCHEMA,
+    comparisonMode: 'advisory_unpaired',
     a: { runId: reportA.runId, commit: reportA.git?.commit ?? null },
     b: { runId: reportB.runId, commit: reportB.git?.commit ?? null },
     direction: 'ratio is B over A: above 1 means B is faster',
     interval: '95% percentile bootstrap over per-run throughput',
     caveats: caveatsFor(reportA, reportB),
+    coverage,
     summary,
     cells,
   };

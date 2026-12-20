@@ -1,0 +1,134 @@
+export const WORKLOAD_BUDGETS_VERSION = 1;
+
+export const WORKLOAD_BUDGETS = Object.freeze({
+  'hello-world': Object.freeze({
+    primaryMetric: 'rps',
+    higherIsBetter: true,
+    secondaryMetrics: Object.freeze(['cyclesPerReq', 'instructionsPerReq', 'p99Ms']),
+    guardrailMetrics: Object.freeze(['p99Ms', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 10, rssKb: 15, cyclesPerReq: 5, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['hello-world@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+  'realistic-api': Object.freeze({
+    primaryMetric: 'p99Ms',
+    higherIsBetter: false,
+    secondaryMetrics: Object.freeze(['p999Ms', 'goodputRps', 'cyclesPerReq']),
+    guardrailMetrics: Object.freeze(['rps', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 8, p999Ms: 12, rssKb: 15, cyclesPerReq: 5, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['realistic-api@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+  'post-json': Object.freeze({
+    primaryMetric: 'p99Ms',
+    higherIsBetter: false,
+    secondaryMetrics: Object.freeze(['rps', 'bytesAllocatedPerReq']),
+    guardrailMetrics: Object.freeze(['rps', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 10, rssKb: 15, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['post-json@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+  'json-serialize': Object.freeze({
+    primaryMetric: 'rps',
+    higherIsBetter: true,
+    secondaryMetrics: Object.freeze(['p99Ms', 'cyclesPerReq']),
+    guardrailMetrics: Object.freeze(['p99Ms', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 10, rssKb: 15, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['json-serialize@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+  'route-params': Object.freeze({
+    primaryMetric: 'rps',
+    higherIsBetter: true,
+    secondaryMetrics: Object.freeze(['p99Ms', 'cyclesPerReq']),
+    guardrailMetrics: Object.freeze(['p99Ms', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 10, rssKb: 15, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['route-params@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+  'middleware-stack': Object.freeze({
+    primaryMetric: 'p99Ms',
+    higherIsBetter: false,
+    secondaryMetrics: Object.freeze(['rps', 'cyclesPerReq']),
+    guardrailMetrics: Object.freeze(['rps', 'rssKb', 'errorRatePct']),
+    maxAllowedRegressionPct: Object.freeze({ rps: 5, p99Ms: 10, rssKb: 15, errorRatePct: 0.1 }),
+    minPracticalImprovementPct: 2.0,
+    mandatoryCells: Object.freeze(['middleware-stack@64']),
+    multipleComparisonPolicy: 'holm-bonferroni_for_multi_candidate_sweeps',
+  }),
+});
+
+const HIGHER_IS_BETTER_METRICS = new Set(['rps', 'goodputRps', 'ipc']);
+
+export function evaluateMandatoryCellCoverage(presentCellKeys, mandatoryCellKeys) {
+  const present = new Set(presentCellKeys ?? []);
+  const required = [...new Set(mandatoryCellKeys ?? [])];
+  const missingCells = required.filter((key) => !present.has(key));
+  return {
+    verdict: missingCells.length === 0 ? 'COMPLETE' : 'INCONCLUSIVE',
+    requiredCount: required.length,
+    presentCount: required.length - missingCells.length,
+    missingCells,
+  };
+}
+
+function metricRegressionPct(metric, baseVal, candVal) {
+  if (typeof baseVal !== 'number' || typeof candVal !== 'number' || !Number.isFinite(baseVal) || !Number.isFinite(candVal)) {
+    return null;
+  }
+  if (metric === 'errorRatePct') {
+    return Math.round((candVal - baseVal) * 1000) / 1000;
+  }
+  if (baseVal <= 0) return null;
+  const pct = HIGHER_IS_BETTER_METRICS.has(metric)
+    ? ((baseVal - candVal) / baseVal) * 100
+    : ((candVal - baseVal) / baseVal) * 100;
+  return Math.round(pct * 100) / 100;
+}
+
+export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = {} } = {}) {
+  const budget = WORKLOAD_BUDGETS[scenarioId] ?? WORKLOAD_BUDGETS['hello-world'];
+  const guardrailViolations = [];
+  for (const metric of budget.guardrailMetrics) {
+    const regPct = metricRegressionPct(metric, baseline[metric], candidate[metric]);
+    const cap = budget.maxAllowedRegressionPct[metric] ?? 10;
+    if (regPct !== null && regPct > cap) {
+      guardrailViolations.push({
+        metric,
+        baseline: baseline[metric],
+        candidate: candidate[metric],
+        regressionPct: regPct,
+        maxAllowedPct: cap,
+      });
+    }
+  }
+
+  const primaryRegPct = metricRegressionPct(
+    budget.primaryMetric,
+    baseline[budget.primaryMetric],
+    candidate[budget.primaryMetric]
+  );
+  const primaryCap = budget.maxAllowedRegressionPct[budget.primaryMetric] ?? 5;
+  const primaryRegressed = primaryRegPct !== null && primaryRegPct > primaryCap;
+
+  let verdict = 'PASS';
+  if (primaryRegressed || guardrailViolations.length > 0) {
+    verdict = 'REJECT_REGRESSION';
+  } else if (primaryRegPct === null) {
+    verdict = 'INCONCLUSIVE';
+  }
+
+  return {
+    budgetVersion: WORKLOAD_BUDGETS_VERSION,
+    scenarioId,
+    primaryMetric: budget.primaryMetric,
+    primaryRegressionPct: primaryRegPct,
+    guardrailViolations,
+    verdict,
+  };
+}

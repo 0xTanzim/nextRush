@@ -1,5 +1,8 @@
 import { mad, median } from './stats.js';
 
+export const FORMAL_WILCOXON_MIN_PAIRS = 8;
+export const EXPLORATORY_MIN_PAIRS = 5;
+
 export function createSeededRng(seed = 42) {
   let state = seed >>> 0;
   return () => {
@@ -33,6 +36,130 @@ function assertFiniteArray(values, label) {
       throw new Error(`${label}[${i}] must be a finite number`);
     }
   }
+}
+
+export function wilcoxonSignedRank(beforeValues, afterValues, { alpha = 0.05 } = {}) {
+  assertFiniteArray(beforeValues, 'beforeValues');
+  assertFiniteArray(afterValues, 'afterValues');
+  if (beforeValues.length !== afterValues.length) {
+    throw new Error(`Paired sample length mismatch: ${beforeValues.length} vs ${afterValues.length}`);
+  }
+
+  const n = beforeValues.length;
+  const nonZero = [];
+  for (let i = 0; i < n; i++) {
+    const diff = afterValues[i] - beforeValues[i];
+    if (diff !== 0) {
+      nonZero.push({ diff, abs: Math.abs(diff) });
+    }
+  }
+
+  const nonZeroN = nonZero.length;
+  if (nonZeroN === 0) {
+    return {
+      n,
+      nonZeroN: 0,
+      wPlus: 0,
+      wMinus: 0,
+      wStat: 0,
+      exactPValue: 1,
+      minAchievableP: 1,
+      alpha,
+      significantAtAlpha: false,
+      formalVerdictEligible: false,
+      method: 'exact',
+    };
+  }
+
+  nonZero.sort((a, b) => a.abs - b.abs);
+  const ranks = new Array(nonZeroN);
+  let i = 0;
+  while (i < nonZeroN) {
+    let j = i;
+    while (j + 1 < nonZeroN && nonZero[j + 1].abs === nonZero[i].abs) j++;
+    const avgRank = (i + 1 + (j + 1)) / 2;
+    for (let k = i; k <= j; k++) ranks[k] = avgRank;
+    i = j + 1;
+  }
+
+  let wPlus = 0;
+  let wMinus = 0;
+  for (let k = 0; k < nonZeroN; k++) {
+    if (nonZero[k].diff > 0) wPlus += ranks[k];
+    else wMinus += ranks[k];
+  }
+  const wStat = Math.min(wPlus, wMinus);
+  const minAchievableP = nonZeroN <= 20 ? 2 / 2 ** nonZeroN : 2 / 2 ** 20;
+
+  let exactPValue;
+  let method;
+  if (nonZeroN <= 20) {
+    method = 'exact';
+    const totalAssignments = 1 << nonZeroN;
+    let extremeCount = 0;
+    const totalRankSum = (nonZeroN * (nonZeroN + 1)) / 2;
+    for (let mask = 0; mask < totalAssignments; mask++) {
+      let sum = 0;
+      for (let bit = 0; bit < nonZeroN; bit++) {
+        if ((mask & (1 << bit)) !== 0) sum += ranks[bit];
+      }
+      const stat = Math.min(sum, totalRankSum - sum);
+      if (stat <= wStat + 1e-12) extremeCount += 1;
+    }
+    exactPValue = Math.min(1, extremeCount / totalAssignments);
+  } else {
+    method = 'exact_monte_carlo';
+    const rng = createSeededRng(104729);
+    const totalRankSum = (nonZeroN * (nonZeroN + 1)) / 2;
+    const draws = 20000;
+    let extremeCount = 0;
+    for (let d = 0; d < draws; d++) {
+      let sum = 0;
+      for (let bit = 0; bit < nonZeroN; bit++) {
+        if (rng() < 0.5) sum += ranks[bit];
+      }
+      const stat = Math.min(sum, totalRankSum - sum);
+      if (stat <= wStat + 1e-12) extremeCount += 1;
+    }
+    exactPValue = Math.min(1, (extremeCount + 1) / (draws + 1));
+  }
+
+  return {
+    n,
+    nonZeroN,
+    wPlus,
+    wMinus,
+    wStat,
+    exactPValue,
+    minAchievableP,
+    alpha,
+    significantAtAlpha: exactPValue < alpha,
+    formalVerdictEligible: nonZeroN >= FORMAL_WILCOXON_MIN_PAIRS,
+    method,
+  };
+}
+
+export function detectWarmupConvergence(
+  windowMetrics,
+  { minWarmupSec = 15, maxDeltaPct = 2.0, maxWarmupSec = 45 } = {}
+) {
+  const valid = (Array.isArray(windowMetrics) ? windowMetrics : []).filter(
+    (w) => typeof w?.elapsedSec === 'number' && typeof w?.rps === 'number' && Number.isFinite(w.rps) && w.rps > 0
+  );
+  if (valid.length < 2) {
+    return { converged: false, status: 'WARMING', elapsedSec: valid[0]?.elapsedSec ?? 0, lastDeltaPct: null };
+  }
+  const latest = valid[valid.length - 1];
+  const prev = valid[valid.length - 2];
+  const lastDeltaPct = Math.round((Math.abs(latest.rps - prev.rps) / prev.rps) * 1000) / 10;
+
+  if (latest.elapsedSec >= minWarmupSec && lastDeltaPct < maxDeltaPct) {
+    return { converged: true, status: 'CONVERGED', elapsedSec: latest.elapsedSec, lastDeltaPct };
+  }
+  if (latest.elapsedSec >= maxWarmupSec) {
+    return { converged: false, status: 'WARMUP_UNSTABLE', elapsedSec: latest.elapsedSec, lastDeltaPct };
+  }
+  return { converged: false, status: 'WARMING', elapsedSec: latest.elapsedSec, lastDeltaPct };
 }
 
 export function pairedBootstrapCI(

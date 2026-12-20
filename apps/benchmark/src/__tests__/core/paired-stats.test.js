@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createSeededRng, pairedBootstrapCI } from '../../core/paired-stats.js';
+import {
+  createSeededRng,
+  detectWarmupConvergence,
+  pairedBootstrapCI,
+  wilcoxonSignedRank,
+} from '../../core/paired-stats.js';
 
 test('createSeededRng is deterministic for the same seed', () => {
   const a = createSeededRng(1337);
@@ -49,4 +54,54 @@ test('pairedBootstrapCI throws loudly on empty, mismatched, non-finite, or zero 
   assert.throws(() => pairedBootstrapCI([1, 2], [1]), /length/i);
   assert.throws(() => pairedBootstrapCI([1, Number.NaN], [1, 2]), /finite/i);
   assert.throws(() => pairedBootstrapCI([0, 0], [1, 2]), /baseline median/i);
+});
+
+test('wilcoxonSignedRank computes exact two-sided p-value: n=5 has p_min=0.0625 > 0.05, n=6 has 0.03125', () => {
+  const w5 = wilcoxonSignedRank([100, 100, 100, 100, 100], [105, 106, 104, 107, 108]);
+  assert.equal(w5.n, 5);
+  assert.equal(w5.nonZeroN, 5);
+  assert.equal(w5.minAchievableP, 0.0625);
+  assert.equal(w5.exactPValue, 0.0625);
+  assert.equal(w5.significantAtAlpha, false);
+  assert.equal(w5.formalVerdictEligible, false);
+
+  const w6 = wilcoxonSignedRank([100, 100, 100, 100, 100, 100], [105, 106, 104, 107, 108, 109]);
+  assert.equal(w6.exactPValue, 0.03125);
+  assert.equal(w6.minAchievableP, 0.03125);
+  assert.equal(w6.significantAtAlpha, true);
+  assert.equal(w6.formalVerdictEligible, false);
+
+  const w8 = wilcoxonSignedRank(
+    [100, 100, 100, 100, 100, 100, 100, 100],
+    [105, 106, 104, 107, 108, 109, 103, 105]
+  );
+  assert.equal(w8.formalVerdictEligible, true);
+  assert.equal(w8.exactPValue, 2 / 256);
+  assert.equal(w8.significantAtAlpha, true);
+
+  const aaNull = wilcoxonSignedRank([100, 102, 99, 101, 100, 98, 103, 97], [100, 102, 99, 101, 100, 98, 103, 97]);
+  assert.equal(aaNull.nonZeroN, 0);
+  assert.equal(aaNull.exactPValue, 1);
+  assert.equal(aaNull.significantAtAlpha, false);
+});
+
+test('detectWarmupConvergence detects stable rolling windows and caps unstable warmup', () => {
+  const stable = detectWarmupConvergence([
+    { elapsedSec: 12, rps: 38000 },
+    { elapsedSec: 15, rps: 40000 },
+    { elapsedSec: 18, rps: 40300 },
+  ]);
+  assert.equal(stable.converged, true);
+  assert.equal(stable.status, 'CONVERGED');
+
+  const unstable = detectWarmupConvergence(
+    [
+      { elapsedSec: 39, rps: 35000 },
+      { elapsedSec: 42, rps: 41000 },
+      { elapsedSec: 45, rps: 34000 },
+    ],
+    { maxWarmupSec: 45 }
+  );
+  assert.equal(unstable.converged, false);
+  assert.equal(unstable.status, 'WARMUP_UNSTABLE');
 });

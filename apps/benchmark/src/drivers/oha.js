@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process';
 
 import { hasBinary } from '../core/binary.js';
+import { METRIC_STATUS, createMetricEnvelope } from '../core/metric-status.js';
 import { execDetached } from '../exec/process-supervisor.js';
 import { wrapWithTaskset } from '../exec/pinning.js';
 import { formatBytes } from '../exec/system.js';
@@ -23,20 +24,147 @@ function fmtSecAsMs(sec) {
   return typeof sec === 'number' && Number.isFinite(sec) ? `${(sec * 1000).toFixed(2)}ms` : null;
 }
 
-export function parseOhaJson(jsonText) {
+export function computeExactGoodput(data, { sloMs = null, windowSec = null, successStatuses = null } = {}) {
+  const effectiveWindowSec =
+    typeof windowSec === 'number' && Number.isFinite(windowSec) && windowSec > 0
+      ? windowSec
+      : Number(data?.summary?.total) > 0
+        ? Number(data.summary.total)
+        : null;
+
+  if (
+    typeof sloMs !== 'number' ||
+    !Number.isFinite(sloMs) ||
+    sloMs <= 0 ||
+    effectiveWindowSec === null
+  ) {
+    return {
+      sloMs,
+      withinSloSuccessCount: null,
+      totalSuccessCount: null,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.UNAVAILABLE,
+        value: null,
+        unit: 'req/s',
+        source: 'oha',
+        error: 'missing_slo_or_window_duration',
+      }),
+    };
+  }
+
+  const successHist = data?.responseTimeHistogramSuccessful;
+  if (!successHist || typeof successHist !== 'object') {
+    return {
+      sloMs,
+      withinSloSuccessCount: null,
+      totalSuccessCount: null,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.UNAVAILABLE,
+        value: null,
+        unit: 'req/s',
+        source: 'oha',
+        error: 'missing_success_breakdown_histogram',
+      }),
+    };
+  }
+
+  const buckets = Object.entries(successHist)
+    .map(([secStr, count]) => ({ sec: Number(secStr), count: Number(count) || 0 }))
+    .filter((b) => Number.isFinite(b.sec) && b.count >= 0)
+    .sort((a, b) => a.sec - b.sec);
+
+  if (buckets.length === 0) {
+    return {
+      sloMs,
+      withinSloSuccessCount: 0,
+      totalSuccessCount: 0,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.MEASURED,
+        value: 0,
+        unit: 'req/s',
+        source: 'oha_success_histogram',
+        scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+      }),
+    };
+  }
+
+  const sloSec = sloMs / 1000;
+  let totalSuccessCount = 0;
+  let withinSloSuccessCount = 0;
+  for (const bucket of buckets) {
+    totalSuccessCount += bucket.count;
+    if (bucket.sec <= sloSec) {
+      withinSloSuccessCount += bucket.count;
+    }
+  }
+
+  const goodputVal = Math.round((withinSloSuccessCount / effectiveWindowSec) * 100) / 100;
+  return {
+    sloMs,
+    withinSloSuccessCount,
+    totalSuccessCount,
+    goodputRps: createMetricEnvelope({
+      name: 'goodput_rps',
+      status: METRIC_STATUS.MEASURED,
+      value: goodputVal,
+      unit: 'req/s',
+      source: 'oha_success_histogram',
+      scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+    }),
+  };
+}
+
+export function planRefinedRateSweep({
+  peakRps,
+  coarseFactors = [0.25, 0.4, 0.55, 0.7, 0.85],
+  minRate = 100,
+  confirmRepeats = 2,
+} = {}) {
+  const validPeak = typeof peakRps === 'number' && Number.isFinite(peakRps) && peakRps > 0 ? peakRps : 0;
+  const coarseRates = coarseFactors
+    .filter((f) => typeof f === 'number' && Number.isFinite(f) && f > 0 && f <= 1)
+    .map((f) => Math.max(minRate, Math.round(validPeak * f)));
+  return {
+    coarseRates: [...new Set(coarseRates)].sort((a, b) => a - b),
+    confirmRepeats: Math.max(2, Number(confirmRepeats) || 2),
+  };
+}
+
+export function refineKneeMidpoint({ highestPassingRps, lowestFailingRps, minStepRps = 50 } = {}) {
+  if (
+    typeof highestPassingRps !== 'number' ||
+    typeof lowestFailingRps !== 'number' ||
+    !Number.isFinite(highestPassingRps) ||
+    !Number.isFinite(lowestFailingRps) ||
+    lowestFailingRps - highestPassingRps < minStepRps * 2
+  ) {
+    return null;
+  }
+  return Math.round((highestPassingRps + lowestFailingRps) / 2);
+}
+
+export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, successStatuses = null } = {}) {
   const data = typeof jsonText === 'string' ? JSON.parse(jsonText) : jsonText;
   const summary = data?.summary ?? {};
   const pct = data?.latencyPercentiles ?? {};
+  const pctOk = data?.latencyPercentilesSuccessful ?? null;
   const statusDist = data?.statusCodeDistribution ?? {};
   const errorDist = data?.errorDistribution ?? {};
+  const allowedStatuses = Array.isArray(successStatuses) && successStatuses.length > 0 ? new Set(successStatuses) : null;
 
   let totalRequests = 0;
   let nonOk = 0;
+  let okRequests = 0;
   for (const [codeStr, count] of Object.entries(statusDist)) {
     const c = Number(count) || 0;
     totalRequests += c;
     const code = Number(codeStr);
-    if (code < 200 || code >= 300) nonOk += c;
+    const isOk = allowedStatuses ? allowedStatuses.has(code) : code >= 200 && code < 300;
+    if (isOk) okRequests += c;
+    else nonOk += c;
   }
 
   let totalErrors = 0;
@@ -49,11 +177,24 @@ export function parseOhaJson(jsonText) {
 
   const rps = Number(summary.requestsPerSec) || 0;
   const bytesPerSec = Number(summary.sizePerSec) || 0;
+  const windowSec = Number(summary.total) || null;
+  const completedRps = rps;
+  const goodput = computeExactGoodput(data, { sloMs, windowSec, successStatuses });
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const hasOffered = typeof offeredRps === 'number' && Number.isFinite(offeredRps) && offeredRps > 0;
+  const scheduleShortfallPct = hasOffered ? round2(Math.max(0, (1 - completedRps / offeredRps) * 100)) : null;
+  const completionGapPct =
+    totalRequests + totalErrors > 0 ? round2((totalErrors / (totalRequests + totalErrors)) * 100) : 0;
+  const rateDropPct =
+    hasOffered && goodput.goodputRps.status === METRIC_STATUS.MEASURED
+      ? round2(Math.max(0, (1 - goodput.goodputRps.value / offeredRps) * 100))
+      : null;
 
   return {
     driver: 'oha',
     rps,
     requests: totalRequests || Math.round(rps * (Number(summary.total) || 0)),
+    okRequests,
     transferPerSec: `${formatBytes(bytesPerSec)}/s`,
     latency: {
       avg: fmtSecAsMs(summary.average),
@@ -63,7 +204,32 @@ export function parseOhaJson(jsonText) {
       p95: fmtSecAsMs(pct.p95),
       p99: fmtSecAsMs(pct.p99),
       p999: fmtSecAsMs(pct['p99.9']),
+      p9999: fmtSecAsMs(pct['p99.99']),
       max: fmtSecAsMs(summary.slowest),
+    },
+    actualObservedLatency: pctOk
+      ? {
+          p50: fmtSecAsMs(pctOk.p50),
+          p95: fmtSecAsMs(pctOk.p95),
+          p99: fmtSecAsMs(pctOk.p99),
+          p999: fmtSecAsMs(pctOk['p99.9']),
+        }
+      : null,
+    scheduledStartToCompletionLatency: hasOffered
+      ? {
+          p50: fmtSecAsMs(pct.p50),
+          p95: fmtSecAsMs(pct.p95),
+          p99: fmtSecAsMs(pct.p99),
+          p999: fmtSecAsMs(pct['p99.9']),
+        }
+      : null,
+    rates: {
+      offeredRps: hasOffered ? offeredRps : null,
+      completedRps,
+      goodputRps: goodput.goodputRps,
+      scheduleShortfallPct,
+      completionGapPct,
+      rateDropPct,
     },
     errors: {
       total: totalErrors,
@@ -86,6 +252,8 @@ export function buildOhaArgs({
   duration,
   requestTimeout = '10s',
   rate = null,
+  disableKeepalive = false,
+  http2 = false,
 }) {
   const durSec = parseDuration(duration);
   const args = [
@@ -98,12 +266,15 @@ export function buildOhaArgs({
     '-m',
     method,
     '--no-tui',
+    '--stats-success-breakdown',
     '--output-format',
     'json',
   ];
   if (typeof threads === 'number' && threads > 0) {
     args.push('--worker-threads', String(Math.max(1, Math.min(threads, connections))));
   }
+  if (disableKeepalive) args.push('--disable-keepalive');
+  if (http2) args.push('--http2');
   if (rate) args.push('-q', String(rate), '--latency-correction', '-w');
   for (const [k, v] of Object.entries(headers || {})) {
     args.push('-H', `${k}: ${v}`);
@@ -115,7 +286,7 @@ export function buildOhaArgs({
   return args;
 }
 
-export async function runOha({ pinCores = null, ...options }) {
+export async function runOha({ pinCores = null, sloMs = null, successStatuses = null, ...options }) {
   const args = buildOhaArgs(options);
   const durSec = parseDuration(options.duration);
 
@@ -125,7 +296,7 @@ export async function runOha({ pinCores = null, ...options }) {
     timeoutMs: (durSec + 20) * 1000,
     maxBuffer: 16 * 1024 * 1024,
   });
-  return parseOhaJson(stdout);
+  return parseOhaJson(stdout, { offeredRps: options.rate ?? null, sloMs, successStatuses });
 }
 
 export const ohaDriver = Object.freeze({

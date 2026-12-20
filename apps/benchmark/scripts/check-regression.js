@@ -5,15 +5,35 @@ import { join } from 'node:path';
 
 import { REGRESSION_TOLERANCE } from '../catalog/constants.js';
 import { UsageError, parseArgsOrExit } from '../src/core/args.js';
+import { parseLatencyToMs } from '../src/core/stats.js';
 import { withRecomputedPublishable } from '../src/gates/publishable.js';
 import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from '../src/gates/regression-gate.js';
+import { evaluateMandatoryCellCoverage, evaluateWorkloadBudget } from '../src/gates/workload-budgets.js';
 import { RESULTS_DIR } from '../src/core/paths.js';
 import { log, logError, logHeader, logWarn } from '../src/core/logging.js';
 
+const HELP = `Usage: node scripts/check-regression.js [options]
+
+Checks a candidate benchmark run against a stored baseline across throughput and workload guardrails.
+Unpaired batch comparisons are advisory only; missing mandatory cells yield INCONCLUSIVE (exit 1).
+
+  --baseline <dir>          Baseline results directory (default: results/baseline)
+  --latest <dir>            Latest results directory (default: results/latest)
+  --tolerance <fraction>    Allowed RPS drop fraction 0..1 (default: ${REGRESSION_TOLERANCE})
+  --mandatory-cells <csv>   Comma-separated fw|scenario|conn cells required for a complete verdict
+  --allow-mismatch          Warn instead of exiting on environment fingerprint mismatches
+  --help                    Print this help
+`;
+
 const args = parseArgsOrExit({
-  values: ['baseline', 'latest', 'tolerance'],
-  booleans: ['allow-mismatch'],
+  values: ['baseline', 'latest', 'tolerance', 'mandatory-cells'],
+  booleans: ['allow-mismatch', 'help'],
 });
+
+if (args.help === true) {
+  process.stdout.write(HELP);
+  process.exit(EXIT.PASS);
+}
 
 let tolerance;
 try {
@@ -76,6 +96,7 @@ function main() {
   logHeader(`Regression Check (tolerance ${(tolerance * 100).toFixed(0)}%)`);
 
   const regressions = [];
+  const comparedKeys = [];
   let compared = 0;
 
   for (const fwId of Object.keys(latest.results || {})) {
@@ -88,13 +109,40 @@ function main() {
         const base = meanRps(baseline, fwId, scenarioId, conn);
         if (typeof now !== 'number' || typeof base !== 'number' || base <= 0) continue;
         compared++;
+        comparedKeys.push(`${fwId}|${scenarioId}|${conn}`);
         const drop = 1 - now / base;
         if (drop > tolerance) {
           regressions.push(
             `${fwId} · ${scenarioId} @${conn}c: ${Math.round(base).toLocaleString()} → ${Math.round(now).toLocaleString()} RPS (−${(drop * 100).toFixed(1)}%)`
           );
         }
+        const nowCell = fwLatest.scenarios[scenarioId].concurrencyResults[conn];
+        const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
+        const nowP99 = parseLatencyToMs(nowCell?.latency?.p99);
+        const baseP99 = parseLatencyToMs(baseCell?.latency?.p99);
+        if (nowP99 !== null && baseP99 !== null) {
+          const budgetEval = evaluateWorkloadBudget(scenarioId, {
+            baseline: { rps: base, p99Ms: baseP99 },
+            candidate: { rps: now, p99Ms: nowP99 },
+          });
+          for (const v of budgetEval.guardrailViolations) {
+            if (v.metric === 'p99Ms') {
+              logWarn(
+                `Guardrail advisory (${fwId} · ${scenarioId} @${conn}c): p99 ${v.baseline}ms -> ${v.candidate}ms (+${v.regressionPct}% > ${v.maxAllowedPct}%)`
+              );
+            }
+          }
+        }
       }
+    }
+  }
+
+  if (typeof args['mandatory-cells'] === 'string' && args['mandatory-cells'].trim()) {
+    const required = args['mandatory-cells'].split(',').map((s) => s.trim()).filter(Boolean);
+    const cov = evaluateMandatoryCellCoverage(comparedKeys, required);
+    if (cov.verdict === 'INCONCLUSIVE') {
+      logError(`INCONCLUSIVE: missing mandatory cell(s): ${cov.missingCells.join(', ')}`);
+      process.exit(EXIT.REGRESSION);
     }
   }
 

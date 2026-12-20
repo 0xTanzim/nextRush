@@ -137,7 +137,7 @@ test('decideVerdict enforces oracle, >=30s duration floor, and statistical noise
   );
   assert.equal(
     decideVerdict({ oraclePassed: true, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: -1.5, ciHighPct: 3.2, medianDiffPct: 1.1 }),
-    'REJECT_NOISE'
+    'NO_DETECTED_EFFECT'
   );
   assert.equal(
     decideVerdict({ oraclePassed: false, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: 5, ciHighPct: 12, medianDiffPct: 8 }),

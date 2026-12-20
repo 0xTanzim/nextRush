@@ -17,6 +17,8 @@ const THROUGHPUT_FIELDS = [
   { field: 'nodeVersion', required: true },
   { field: 'bunVersion', required: false },
   { field: 'toolVersion', required: true },
+  { field: 'manifestHash', required: false },
+  { field: 'governor', required: false },
 ];
 
 const ALLOC_FIELDS = [
