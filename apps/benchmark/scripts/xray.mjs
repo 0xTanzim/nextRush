@@ -10,19 +10,30 @@ import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { parseArgs } from '../src/core/args.js';
 import { hasBinary } from '../src/core/binary.js';
+import { METRIC_STATUS } from '../src/core/metric-status.js';
 import { ROOT_DIR, REPO_ROOT, RESULTS_DIR, SERVERS_DIR } from '../src/core/paths.js';
+import { buildScenarioManifest } from '../src/core/scenario-manifest.js';
 import { timestamp } from '../src/core/time.js';
 import { parseDuration } from '../src/core/time.js';
 import { buildOhaArgs, hasOha, parseOhaJson, readOhaVersion } from '../src/drivers/oha.js';
 import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/wrk.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
+import { readCgroupV2Metrics, resolveProcessCgroupV2Dir } from '../src/exec/cgroup-v2.js';
+import { captureHostTelemetrySnapshot, summarizeHostTelemetryDelta } from '../src/exec/host-telemetry.js';
+import { probePerfCapabilities } from '../src/exec/perf-capabilities.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
 import { checkCpuGovernorAndTurbo, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
 import { classifyEvidenceTier, maxHostLoadForCpus } from '../src/gates/evidence-contract.js';
 import { recordXrayRun } from '../src/ledger/ledger.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, selectQuietestDisjointPins, startInterferenceWindow } from '../src/measure/cpu-busy.js';
-import { clockTicksPerSecond, parseProcStatTicks } from '../src/measure/metrics.js';
+import {
+  BunMemoryProvider,
+  NodeMemoryProvider,
+  analyzeSoakMemorySeries,
+  computeObserverOverhead,
+} from '../src/measure/memory-providers.js';
+import { VM_HWM_LIMITATIONS, clockTicksPerSecond, parseProcStatTicks, startMetricsSampling } from '../src/measure/metrics.js';
 import {
   CACHE_PART_A_EVENTS,
   CACHE_PART_B_EVENTS,
@@ -74,6 +85,9 @@ Options:
   --frontend-pmu              Also run isolated iTLB/DSB/L1i frontend sub-pass in Pass 2
   --native                    Also capture native+JIT trace via samply
   --jit-flame                 Capture Node V8 --perf-prof + perf inject --jit + inferno folded/SVG
+  --mem-interval-ms <ms>      Memory sampling interval in Pass 4 (default: 1000)
+  --soak <dur>                Override Pass 4 steady duration for memory soak analysis (e.g. 120s)
+  --heaptrack                 Run isolated native heaptrack sub-pass in Pass 4 when installed
   --strict                    Exit non-zero if verdictClass is INVALID (stale dist, saturation, noise)
   --mode <dev|ci>             dev (default laptop: quietest core, non-blocking sibling warnings) or ci (strict release gate)
   --bpf                       Also run bpftrace off-CPU/syscall probe when permitted
@@ -264,34 +278,6 @@ async function runOhaLoad({ url, scenario, connections, threads, duration, rate 
   const pct = parsed.raw?.latencyPercentiles ?? {};
   const p95Ms = typeof pct.p95 === 'number' ? Math.round(pct.p95 * 100000) / 100 : null;
   return { ...parsed, p95Ms };
-}
-
-function computeEluPreloadScript() {
-  return `import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
-import { writeFileSync } from 'node:fs';
-const outFile = process.env.NR_XRAY_ELU_OUT;
-const h = monitorEventLoopDelay({ resolution: 20 });
-h.enable();
-const eluStart = performance.eventLoopUtilization();
-function dump() {
-  if (!outFile) return;
-  try {
-    h.disable();
-    const eluEnd = performance.eventLoopUtilization(eluStart);
-    const data = {
-      utilization: Math.round(eluEnd.utilization * 1000) / 1000,
-      p50Ms: Math.round((h.percentile(50) / 1e6) * 1000) / 1000,
-      p95Ms: Math.round((h.percentile(95) / 1e6) * 1000) / 1000,
-      p99Ms: Math.round((h.percentile(99) / 1e6) * 1000) / 1000,
-      maxMs: Math.round((h.max / 1e6) * 1000) / 1000,
-    };
-    writeFileSync(outFile, JSON.stringify(data));
-  } catch {}
-}
-process.on('exit', dump);
-process.on('SIGTERM', () => { dump(); process.exit(0); });
-process.on('SIGINT', () => { dump(); process.exit(0); });
-`;
 }
 
 export function buildBunPass3Args(baseArgs, cpuDir, preloadPath) {
@@ -887,22 +873,42 @@ async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup,
   };
 }
 
-async function runPass4Mem({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, outDir, workDir }) {
+async function runPass4Mem({
+  target,
+  rt,
+  scenario,
+  connections,
+  threads,
+  warmup,
+  diagDuration,
+  soakDuration = null,
+  memIntervalMs = 1000,
+  enableHeaptrack = false,
+  baselineWrkRps = null,
+  pins,
+  outDir,
+  workDir,
+}) {
   const memDir = join(outDir, 'mem');
   mkdirSync(memDir, { recursive: true });
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
   const eluOut = join(memDir, 'elu.json');
-  const eluPreload = join(workDir, 'elu-preload.mjs');
+  const runtimeMemOut = join(memDir, 'runtime-mem.json');
+  const preloadPath = join(workDir, `mem-preload-${rt}.mjs`);
+  const effectiveDuration = soakDuration || diagDuration;
   let args = [...target.baseArgs];
   let env = {};
 
   if (rt === 'node') {
-    writeFileSync(eluPreload, computeEluPreloadScript());
-    args = ['--trace-gc', '--trace-gc-nvp', '--import', eluPreload, ...target.baseArgs];
-    env = { NR_XRAY_ELU_OUT: eluOut };
+    writeFileSync(preloadPath, NodeMemoryProvider.generatePreloadScript({ sampleIntervalMs: memIntervalMs }));
+    args = ['--trace-gc', '--trace-gc-nvp', '--import', preloadPath, ...target.baseArgs];
+    env = { NR_XRAY_ELU_OUT: eluOut, NR_XRAY_MEM_OUT: runtimeMemOut };
   } else if (rt === 'bun') {
-    args = ['--heap-prof-md', `--heap-prof-dir=${memDir}`, ...target.baseArgs];
+    writeFileSync(preloadPath, BunMemoryProvider.generatePreloadScript({ sampleIntervalMs: memIntervalMs }));
+    const rest = target.baseArgs[0] === 'run' ? target.baseArgs.slice(1) : [...target.baseArgs];
+    args = ['--heap-prof-md', `--heap-prof-dir=${memDir}`, '--preload', preloadPath, ...rest];
+    env = { NR_XRAY_ELU_OUT: eluOut, NR_XRAY_MEM_OUT: runtimeMemOut };
   }
 
   const srv = await startIsolatedServer({
@@ -914,25 +920,104 @@ async function runPass4Mem({ target, rt, scenario, connections, threads, warmup,
     collectOutput: true,
   });
 
+  let wrkStats = null;
+  let cgroupV2 = { available: false, cgroupDir: null };
+  let sampler = null;
   try {
     if (hasBinary('wrk')) {
       await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: 'p4-warmup' });
     }
     const smapsBefore = readSmapsFile(srv.child.pid);
-    await runWrkLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin, workDir, name: 'p4-mem' });
+    sampler = startMetricsSampling(srv.child.pid, memIntervalMs);
+    await sampler.sampleOnce();
+    const loadStartMs = Date.now();
+    wrkStats = await runWrkLoad({ url, scenario, connections, threads, duration: effectiveDuration, clientPin: pins.clientPin, workDir, name: 'p4-mem' });
+    await sampler.sampleOnce();
+    const loadDurSec = Math.max(0.1, (Date.now() - loadStartMs) / 1000);
     const smapsAfter = readSmapsFile(srv.child.pid);
+    const cgroupDir = resolveProcessCgroupV2Dir(srv.child.pid);
+    if (cgroupDir) cgroupV2 = readCgroupV2Metrics(cgroupDir);
+    const rawSamples = sampler.stop();
+    const samplerMeta = sampler.getMeta();
 
     let eventLoop = null;
+    let runtimeMemory = null;
     try {
       process.kill(srv.child.pid, 'SIGTERM');
-      await SLEEP(300);
+      await SLEEP(400);
       if (existsSync(eluOut)) eventLoop = JSON.parse(readFileSync(eluOut, 'utf8'));
+      if (existsSync(runtimeMemOut)) runtimeMemory = JSON.parse(readFileSync(runtimeMemOut, 'utf8'));
     } catch {}
 
-    const gc = rt === 'node' ? parseTraceGcOutput(srv.getStdout() + '\n' + srv.getStderr()) : null;
-    const heapFiles = readdirSync(memDir).filter((f) => f.endsWith('.md')).map((f) => join(memDir, f));
-    return { status: 'OK', gc, eventLoop, smapsBefore, smapsAfter, heapFiles };
+    const baseTs = rawSamples[0]?.timestamp ?? loadStartMs;
+    const timeSeries = rawSamples
+      .filter((s) => typeof s.rss === 'number' && Number.isFinite(s.rss))
+      .map((s) => ({
+        elapsedSec: Math.round(((s.timestamp - baseTs) / 1000) * 100) / 100,
+        rssKb: Math.round(s.rss / 1024),
+        pssKb: s.pssBytes !== null ? Math.round(s.pssBytes / 1024) : null,
+        ussKb: s.ussBytes !== null ? Math.round(s.ussBytes / 1024) : null,
+      }));
+    const vmHwmKb = samplerMeta.vmHwmBytes !== null ? Math.round(samplerMeta.vmHwmBytes / 1024) : null;
+    const soak = analyzeSoakMemorySeries(timeSeries, {
+      vmHwmKb,
+      requestCount: wrkStats?.requests ?? 0,
+      durationSec: loadDurSec,
+    });
+    const observerOverhead = computeObserverOverhead({
+      baselineRps: baselineWrkRps,
+      observedRps: wrkStats?.rps ?? null,
+    });
+    const gc =
+      rt === 'node'
+        ? parseTraceGcOutput(srv.getStdout() + '\n' + srv.getStderr(), wrkStats?.requests ?? 0)
+        : { status: METRIC_STATUS.UNSUPPORTED, reason: `GC stream unsupported on ${rt}`, totalEvents: null };
+    const heapFiles = readdirSync(memDir)
+      .filter((f) => f.endsWith('.md') || f.endsWith('.heapprofile'))
+      .map((f) => join(memDir, f));
+
+    let heaptrackArtifact = null;
+    if (enableHeaptrack && hasBinary('heaptrack')) {
+      const htPort = await getFreePort(LISTEN_HOST);
+      const htUrl = buildScenarioUrl(scenario, htPort);
+      const htBase = join(memDir, 'heaptrack-out');
+      const htSrv = await startIsolatedServer({
+        cmd: 'heaptrack',
+        args: ['-o', htBase, commandForRuntime(rt), ...target.baseArgs],
+        port: htPort,
+        pinCores: pins.serverPin,
+      });
+      try {
+        await runWrkLoad({ url: htUrl, scenario, connections, threads, duration: '5s', clientPin: pins.clientPin, workDir, name: 'p4-heaptrack' });
+      } finally {
+        try { process.kill(htSrv.child.pid, 'SIGTERM'); await SLEEP(400); } catch {}
+        await killProcessGroup(htSrv.child, 1000);
+      }
+      const htFile = readdirSync(memDir).find((f) => f.startsWith('heaptrack-out'));
+      if (htFile) heaptrackArtifact = join(memDir, htFile);
+    }
+
+    return {
+      status: samplerMeta.pidReused ? 'INVALID_PID_REUSED' : 'OK',
+      gc,
+      eventLoop,
+      smapsBefore,
+      smapsAfter,
+      vmHwmKb,
+      vmHwmLimitations: VM_HWM_LIMITATIONS,
+      cgroupV2,
+      runtimeMemory,
+      timeSeries,
+      soak,
+      observerOverhead,
+      samplerMeta,
+      requestsSampled: wrkStats?.requests ?? 0,
+      observedRps: wrkStats?.rps ?? null,
+      heapFiles,
+      heaptrackArtifact,
+    };
   } finally {
+    sampler?.stop();
     await killProcessGroup(srv.child, 800);
   }
 }
@@ -1088,6 +1173,12 @@ export async function runXray(rawArgs = {}) {
     );
     const buildFreshness = target.mode === 'catalog-server' ? collectBuildFreshness(REPO_ROOT) : { checked: false, staleCount: 0, stale: [], fingerprint: null };
     const loadAvgStart = hostLoadAverage();
+    const perfCapabilities = probePerfCapabilities();
+    const telemetryStart = captureHostTelemetrySnapshot();
+    const runStartMs = Date.now();
+    const scenarioManifest = buildScenarioManifest(scenario);
+    const memIntervalMs = Math.max(250, Number(rawArgs['mem-interval-ms'] ?? 1000) || 1000);
+    const soakDuration = typeof rawArgs.soak === 'string' ? rawArgs.soak : null;
 
     const out = {
       schema: 'nextrush-xray/v1',
@@ -1098,6 +1189,7 @@ export async function runXray(rawArgs = {}) {
       mode: target.mode,
       profileMode: mode,
       scenario: scenarioId,
+      scenarioManifest,
       target: target.server || target.entry,
       verdictClass: 'PENDING',
       verdictReasons: [],
@@ -1124,6 +1216,10 @@ export async function runXray(rawArgs = {}) {
         noTurbo: readSysctlFile('/sys/devices/system/cpu/intel_pstate/no_turbo'),
         epp: readSysctlFile('/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference'),
         perfEventParanoid: readSysctlFile('/proc/sys/kernel/perf_event_paranoid'),
+        perfCapabilities,
+        telemetryStart,
+        telemetryEnd: null,
+        telemetryDelta: null,
         distFingerprint: buildFreshness.fingerprint ?? null,
       },
       tools: {
@@ -1143,10 +1239,29 @@ export async function runXray(rawArgs = {}) {
     if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration, offeredRate, rateSweepFactors, pins, workDir });
     if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
     if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
-    if (passes.has(4)) out.passes.mem = await runPass4Mem({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir });
+    if (passes.has(4)) {
+      out.passes.mem = await runPass4Mem({
+        target,
+        rt,
+        scenario,
+        connections,
+        threads,
+        warmup: diagWarmup,
+        diagDuration,
+        soakDuration,
+        memIntervalMs,
+        enableHeaptrack: rawArgs.heaptrack === true,
+        baselineWrkRps: out.passes.wire?.wrk?.rps ?? null,
+        pins,
+        outDir,
+        workDir,
+      });
+    }
     if (passes.has(5)) out.passes.os = await runPass5Os({ target, rt, scenario, connections, threads, diagDuration, pins, outDir, workDir });
 
     out.host.loadAvgEnd = hostLoadAverage();
+    out.host.telemetryEnd = captureHostTelemetrySnapshot();
+    out.host.telemetryDelta = summarizeHostTelemetryDelta(telemetryStart, out.host.telemetryEnd, Date.now() - runStartMs);
     const clientCpuPeaks = [out.passes.wire?.wrk?.clientCpuPct, out.passes.wire?.oha?.clientCpuPct, out.passes.pmu?.clientCpuPct].filter((v) => typeof v === 'number');
     const clientSiblingNoisePeaks = [out.passes.wire?.wrk?.clientSiblingNoisePct, out.passes.wire?.oha?.clientSiblingNoisePct, out.passes.pmu?.clientSiblingNoisePct].filter((v) => typeof v === 'number');
     const serverSiblingNoisePeaks = [out.passes.wire?.interference?.wrk?.serverSiblingNoisePct, out.passes.wire?.interference?.oha?.serverSiblingNoisePct, out.passes.pmu?.serverSiblingNoisePct].filter((v) => typeof v === 'number');
@@ -1210,13 +1325,14 @@ export async function runXray(rawArgs = {}) {
       '',
       `- **Pass 1 Closed-Loop (wrk):** ${out.passes.wire?.wrk ? `${Math.round(out.passes.wire.wrk.rps)} rps (p50=${out.passes.wire.wrk.latency?.p50}, p99=${out.passes.wire.wrk.latency?.p99}, clientCPU=${out.passes.wire.wrk.clientCpuPct}%)` : 'n/a'}`,
       `- **Pass 1 Open-Loop (oha):** ${out.passes.wire?.oha ? `rate=${out.passes.wire.oha.offeredRate} -> p50=${out.passes.wire.oha.latency?.p50}, p95=${out.passes.wire.oha.p95Ms}ms, p99=${out.passes.wire.oha.latency?.p99}, p99.9=${out.passes.wire.oha.latency?.p999}, serverCPU=${out.passes.wire.serverCpuUsPerReq} us/req, clientCPU=${out.passes.wire.oha.clientCpuPct}%` : 'n/a'}`,
-      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, branchMiss=${out.passes.pmu.branchMissPct}%, minMux=${out.passes.pmu.minMuxPct ?? 'n/a'}%${typeof out.passes.pmu.frontendMinMuxPct === 'number' ? ` (feMux=${out.passes.pmu.frontendMinMuxPct}%)` : ''}` : (out.passes.pmu?.status || 'skipped')}`,
+      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, effGHz=${out.passes.pmu.userEffectiveGhz?.value ?? 'n/a'}, migrations=${out.passes.pmu.cpuMigrations ?? 'n/a'}, branchMiss=${out.passes.pmu.branchMissPct}%, minMux=${out.passes.pmu.minMuxPct ?? 'n/a'}%${typeof out.passes.pmu.frontendMinMuxPct === 'number' ? ` (feMux=${out.passes.pmu.frontendMinMuxPct}%)` : ''}` : (out.passes.pmu?.status || 'skipped')}`,
       ...(out.passes.pmu?.tma
         ? [
             `- **Pass 2b Intel TMA L1:** Retiring=\`${out.passes.pmu.tma.retiringPct}%\`, BadSpec=\`${out.passes.pmu.tma.badSpecPct}%\`, Frontend=\`${out.passes.pmu.tma.frontendBoundPct}%\`, Backend=\`${out.passes.pmu.tma.backendBoundPct}%\` (minMux=\`${out.passes.pmu.tma.minMuxPct}%\`)`,
           ]
         : []),
-      `- **Pass 4 Memory & GC:** ${out.passes.mem?.gc ? `minor=${out.passes.mem.gc.minorCount}, major=${out.passes.mem.gc.majorCount}, totalPause=${out.passes.mem.gc.totalPauseMs}ms, maxPause=${out.passes.mem.gc.maxPauseMs}ms, eluP99=${out.passes.mem.eventLoop?.p99Ms ?? 'n/a'}ms, privateDirty=${out.passes.mem.smapsAfter?.privateDirtyKb ?? 'n/a'} KB` : `privateDirty=${out.passes.mem?.smapsAfter?.privateDirtyKb ?? 'n/a'} KB`}`,
+      `- **Pass 4 Memory & GC:** ${out.passes.mem?.gc && out.passes.mem.gc.status !== 'unsupported' ? `minor=${out.passes.mem.gc.minorCount}, major=${out.passes.mem.gc.majorCount}, totalPause=${out.passes.mem.gc.totalPauseMs}ms, maxPause=${out.passes.mem.gc.maxPauseMs}ms, alloc/req=${out.passes.mem.gc.bytesAllocatedPerReq ?? 'n/a'}B, eluP99=${out.passes.mem.eventLoop?.p99Ms ?? 'n/a'}ms, PSS=${out.passes.mem.smapsAfter?.pssKb ?? 'n/a'}KB, USS=${out.passes.mem.smapsAfter?.ussKb ?? 'n/a'}KB, VmHWM=${out.passes.mem.vmHwmKb ?? 'n/a'}KB (approx), observerOverhead=${out.passes.mem.observerOverhead?.overheadPct ?? 'n/a'}%` : `GC=unsupported (${rt}), eluP99=${out.passes.mem?.eventLoop?.p99Ms ?? 'n/a'}ms, PSS=${out.passes.mem?.smapsAfter?.pssKb ?? 'n/a'}KB, USS=${out.passes.mem?.smapsAfter?.ussKb ?? 'n/a'}KB, VmHWM=${out.passes.mem?.vmHwmKb ?? 'n/a'}KB (approx), observerOverhead=${out.passes.mem?.observerOverhead?.overheadPct ?? 'n/a'}%`}`,
+      `- **Host Telemetry:** thermal=\`${out.host.telemetryDelta?.thermalFreq?.status ?? 'n/a'}\` (${out.host.telemetryStart?.packageTempC?.value ?? 'n/a'}C -> ${out.host.telemetryEnd?.packageTempC?.value ?? 'n/a'}C, freq=${out.host.telemetryStart?.cpuFreqMhz?.value ?? 'n/a'} -> ${out.host.telemetryEnd?.cpuFreqMhz?.value ?? 'n/a'} MHz), PSI cpuSome=\`${out.host.telemetryDelta?.psiCpu?.somePct ?? 'n/a'}%\`, memSome=\`${out.host.telemetryDelta?.psiMemory?.somePct ?? 'n/a'}%\`, manifest=\`${out.scenarioManifest.manifestHash.slice(0, 12)}\``,
       `- **Pass 5 OS & Startup:** syscalls/req=${out.passes.os?.strace?.syscallsPerReq ?? 'n/a'}, cswch/s=${out.passes.os?.pidstat?.cswchPerSec ?? 'n/a'}, coldStart=${out.passes.os?.hyperfine?.medianMs ?? 'n/a'}ms`,
       ...((out.passes.wire?.rateSweep ?? []).length > 0
         ? [
