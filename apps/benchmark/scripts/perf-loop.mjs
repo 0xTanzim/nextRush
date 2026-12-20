@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import { execSync, spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -20,7 +21,7 @@ import { expandCpuList, hostLoadAverage } from '../src/exec/system.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, MAX_CLIENT_SIBLING_NOISE_PCT, VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC, maxHostLoadForCpus } from '../src/gates/evidence-contract.js';
 import { createBufferedRunWriter } from '../src/ledger/ledger.js';
 import { selectQuietestDisjointPins, startInterferenceWindow } from '../src/measure/cpu-busy.js';
-import { hasPerf, parsePerfStatCsv } from '../src/measure/perf-stat.js';
+import { hasPerf, parsePerfStatCsv, evaluateEventMuxValidity } from '../src/measure/perf-stat.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from './xray-diff.mjs';
 import { runXray } from './xray.mjs';
 
@@ -246,6 +247,22 @@ function runOracleChecks({ pkgFilter, runtimes }) {
   return results;
 }
 
+function hashOwnedPaths(ownedPaths) {
+  const hash = createHash('sha256');
+  for (const rel of [...ownedPaths].sort()) {
+    const abs = resolve(REPO_ROOT, rel);
+    hash.update(rel);
+    hash.update('\0');
+    if (existsSync(abs)) {
+      hash.update(readFileSync(abs));
+    } else {
+      hash.update('<missing>');
+    }
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
 function snapshotsAreIdentical(ownedPaths, snapA, snapB) {
   for (const rel of ownedPaths) {
     const fileA = join(snapA, rel);
@@ -349,6 +366,12 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
         try { perfChild.kill('SIGINT'); } catch { clearTimeout(t); resolveStop(); }
       });
       pmuParsed = parsePerfStatCsv(perfStderr, res.requests || 0);
+      pmuParsed.muxValidity = evaluateEventMuxValidity(pmuParsed, 'CORE');
+      if (!pmuParsed.muxValidity.valid) {
+        pmuParsed.cyclesPerReq = null;
+        pmuParsed.userCyclesPerReq = null;
+        pmuParsed.instructionsPerReq = null;
+      }
     }
 
     return {
@@ -363,6 +386,7 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
       actualMeasureSec,
       cyclesPerReq: pmuParsed?.userCyclesPerReq ?? pmuParsed?.cyclesPerReq ?? null,
       instructionsPerReq: pmuParsed?.instructionsPerReq ?? null,
+      pmuMuxValidity: pmuParsed?.muxValidity ?? null,
       userEffectiveGhz: pmuParsed?.userEffectiveGhz?.value ?? null,
       cpuMigrations: pmuParsed?.cpuMigrations ?? null,
       contextSwitches: pmuParsed?.contextSwitches ?? null,
@@ -540,6 +564,7 @@ async function cmdEvaluate(args) {
             if (rb.status !== 0) throw new Error(`--rebuild-cmd failed for ${side}: ${rb.stderr || rb.stdout}`);
           }
         }
+        const sideSourceHash = hashOwnedPaths(state.ownedPaths);
         const trial = await measureOneTrial({
           rt: state.runtime,
           scenario: scenarioObj,
@@ -569,6 +594,8 @@ async function cmdEvaluate(args) {
           value: v,
           unit: metric === 'rps' ? 'req/s' : metric === 'cyc' ? 'cycles/req' : metric === 'insn' ? 'insn/req' : 'ms',
           metadata: {
+            sourceHash: sideSourceHash,
+            pmuMuxValidity: trial.pmuMuxValidity,
             warmupStartedAt: trial.warmupStartedAt,
             warmupEndedAt: trial.warmupEndedAt,
             actualWarmupSec: trial.actualWarmupSec,

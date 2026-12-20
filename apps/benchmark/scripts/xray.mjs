@@ -31,7 +31,14 @@ import {
   hasPerf,
   parsePerfStatCsv,
 } from '../src/measure/perf-stat.js';
-import { buildOhaArgs, hasOha, parseOhaJson, readOhaVersion } from '../src/drivers/oha.js';
+import {
+  buildOhaArgs,
+  hasOha,
+  parseOhaJson,
+  planRefinedRateSweep,
+  readOhaVersion,
+  refineKneeMidpoint,
+} from '../src/drivers/oha.js';
 import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/wrk.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import {
@@ -88,7 +95,8 @@ Options:
   --diag-warmup <dur>         Isolated diagnostic Pass 2-4 warmup (default: 6s)
   --connections <n>           Client connections (default: 64)
   --rate <rps>                Open-loop oha offered RPS (auto-paced if omitted)
-  --rate-sweep [csv]          Run open-loop oha rate sweep (default factors: 0.35,0.55,0.75 of wrk RPS)
+  --slo-ms <ms>               Target SLO latency in ms for exact goodputRps (default: 5)
+  --rate-sweep [csv]          Run open-loop oha rate sweep (default: 0.25,0.4,0.55,0.7,0.85 + midpoint knee)
   --extended-pmu              Also capture isolated L1d/L1i/dTLB/LLC cache sub-pass in Pass 2
   --tma                       Also run isolated Coffee Lake Intel TMA L1 pass in Pass 2
   --frontend-pmu              Also run isolated iTLB/DSB/L1i frontend sub-pass in Pass 2
@@ -265,7 +273,7 @@ async function runWrkLoad({ url, scenario, connections, threads, duration, clien
   return parseWrkOutput(stdout);
 }
 
-async function runOhaLoad({ url, scenario, connections, threads, duration, rate = null, clientPin }) {
+async function runOhaLoad({ url, scenario, connections, threads, duration, rate = null, sloMs = 5, clientPin }) {
   const args = buildOhaArgs({
     url,
     method: scenario.method,
@@ -299,7 +307,7 @@ async function runOhaLoad({ url, scenario, connections, threads, duration, rate 
     });
   });
   if (code !== 0) throw new Error(`oha exited ${code}: ${stderr}`);
-  const parsed = parseOhaJson(stdout);
+  const parsed = parseOhaJson(stdout, { offeredRps: rate, sloMs });
   const pct = parsed.raw?.latencyPercentiles ?? {};
   const p95Ms = typeof pct.p95 === 'number' ? Math.round(pct.p95 * 100000) / 100 : null;
   return { ...parsed, p95Ms };
@@ -381,7 +389,7 @@ export function classifyWireClientSaturation({
 
 export function parseRateSweepFactors(raw) {
   if (!raw) return [];
-  if (raw === true) return [0.35, 0.55, 0.75];
+  if (raw === true) return [0.25, 0.4, 0.55, 0.7, 0.85];
   if (typeof raw !== 'string') return [];
   return raw
     .split(',')
@@ -401,7 +409,7 @@ export function resolvePass5Timings(diagDurationSec) {
   };
 }
 
-async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration = '15s', offeredRate, rateSweepFactors = [], pins, workDir }) {
+async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration = '15s', offeredRate, sloMs = 5, rateSweepFactors = [], pins, workDir }) {
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
   const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
@@ -447,7 +455,7 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
       const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.55)) : null);
       const t0 = readProcCpuTicks(srv.child.pid);
       const win = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
-      ohaRes = await runOhaLoad({ url, scenario, connections, threads, duration, rate: targetRate, clientPin: pins.clientPin });
+      ohaRes = await runOhaLoad({ url, scenario, connections, threads, duration, rate: targetRate, sloMs, clientPin: pins.clientPin });
       ohaIntf = win?.stop() ?? null;
       const t1 = readProcCpuTicks(srv.child.pid);
       if (t0 !== null && t1 !== null && ohaRes.requests > 0) {
@@ -457,43 +465,73 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
       ohaRes.offeredRate = targetRate;
 
       if (rateSweepFactors.length > 0 && wrkRes?.rps) {
-        for (const factor of rateSweepFactors) {
-          const sweepRate = Math.max(1000, Math.round(wrkRes.rps * factor));
-          if (Math.abs(sweepRate - (targetRate ?? 0)) <= 1) {
-            rateSweep.push({
+        const sweepPlan = planRefinedRateSweep({ peakRps: wrkRes.rps, coarseFactors: rateSweepFactors });
+        const runSweepPoint = async (sweepRate, factor, reusedPrimary = false) => {
+          if (reusedPrimary) {
+            return {
               factor,
               offeredRate: targetRate,
               rps: Math.round(ohaRes.rps),
+              goodputRps: ohaRes.rates?.goodputRps?.value ?? null,
               p50: ohaRes.latency?.p50 ?? null,
               p95Ms: ohaRes.p95Ms,
               p99: ohaRes.latency?.p99 ?? null,
               p999: ohaRes.latency?.p999 ?? null,
+              nonOk: ohaRes.errors?.nonOk ?? 0,
               clientCpuPct: ohaIntf?.clientCpuPct ?? null,
               clientSiblingNoisePct: ohaIntf?.clientSiblingNoisePct ?? null,
               serverCpuPct: ohaIntf?.serverCpuPct ?? null,
               reusedPrimary: true,
-            });
-            continue;
+              phase: 'coarse',
+            };
           }
           await SLEEP(250);
           const sWin = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
-          const sRes = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, rate: sweepRate, clientPin: pins.clientPin });
+          const sRes = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, rate: sweepRate, sloMs, clientPin: pins.clientPin });
           const sIntf = sWin?.stop() ?? null;
-          rateSweep.push({
+          return {
             factor,
             offeredRate: sweepRate,
             rps: Math.round(sRes.rps),
+            goodputRps: sRes.rates?.goodputRps?.value ?? null,
             p50: sRes.latency?.p50 ?? null,
             p95Ms: sRes.p95Ms,
             p99: sRes.latency?.p99 ?? null,
             p999: sRes.latency?.p999 ?? null,
+            nonOk: sRes.errors?.nonOk ?? 0,
             clientCpuPct: sIntf?.clientCpuPct ?? null,
             clientSiblingNoisePct: sIntf?.clientSiblingNoisePct ?? null,
             serverCpuPct: sIntf?.serverCpuPct ?? null,
             reusedPrimary: false,
-          });
+            phase: 'coarse',
+          };
+        };
+
+        for (const sweepRate of sweepPlan.coarseRates) {
+          const factor = Math.round((sweepRate / wrkRes.rps) * 100) / 100;
+          rateSweep.push(await runSweepPoint(sweepRate, factor, Math.abs(sweepRate - (targetRate ?? 0)) <= 1));
         }
-        rateSweep.sort((a, b) => a.factor - b.factor);
+        rateSweep.sort((a, b) => a.offeredRate - b.offeredRate);
+
+        const passesSlo = (pt) => pt.nonOk === 0 && (typeof pt.p95Ms === 'number' ? pt.p95Ms <= sloMs : true);
+        let highestPass = null;
+        let lowestFail = null;
+        for (const pt of rateSweep) {
+          if (passesSlo(pt)) highestPass = pt;
+          else if (lowestFail === null) lowestFail = pt;
+        }
+        if (highestPass && lowestFail) {
+          const midRate = refineKneeMidpoint({
+            highestPassingRps: highestPass.offeredRate,
+            lowestFailingRps: lowestFail.offeredRate,
+          });
+          if (midRate !== null) {
+            const midPt = await runSweepPoint(midRate, Math.round((midRate / wrkRes.rps) * 100) / 100, false);
+            midPt.phase = 'midpoint_refinement';
+            rateSweep.push(midPt);
+            rateSweep.sort((a, b) => a.offeredRate - b.offeredRate);
+          }
+        }
       }
     }
 
@@ -650,12 +688,21 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
       base.dtlbLoadMissesPerReq = cacheB.dtlbLoadMissesPerReq;
       mergeMux(cacheB.minMuxPct);
     }
+    const cacheMuxValidity = {
+      partA: cacheA.status === 'OK' ? evaluateEventMuxValidity(cacheA, 'CACHE_SPLIT') : null,
+      partB: cacheB.status === 'OK' ? evaluateEventMuxValidity(cacheB, 'CACHE_SPLIT') : null,
+    };
+    base.cacheMuxValidity = cacheMuxValidity;
     const cacheMuxes = [cacheA.status === 'OK' ? cacheA.minMuxPct : null, cacheB.status === 'OK' ? cacheB.minMuxPct : null].filter((v) => typeof v === 'number');
     if (cacheMuxes.length > 0) base.cacheMinMuxPct = Math.min(...cacheMuxes);
   }
   if (enableTma) {
     const tmaA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_A_EVENTS, tag: 'p2-tma-a', rate: offeredRate });
     const tmaB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_B_EVENTS, tag: 'p2-tma-b', rate: offeredRate });
+    base.tmaMuxValidity = {
+      partA: tmaA.status === 'OK' ? evaluateEventMuxValidity(tmaA, 'TMA_L1_SPLIT') : null,
+      partB: tmaB.status === 'OK' ? evaluateEventMuxValidity(tmaB, 'TMA_L1_SPLIT') : null,
+    };
     if (tmaA.status === 'OK' && tmaB.status === 'OK') {
       base.tma = computeTmaL1FromParts(tmaA, tmaB);
       base.tmaStatus = base.tma ? 'OK' : 'PARTIAL';
@@ -686,8 +733,17 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
   base.minMuxPct = overallMinMux;
   base.muxValidity = {
     core: evaluateEventMuxValidity(base, 'CORE'),
+    ...(base.cacheMuxValidity ? { cache: base.cacheMuxValidity } : {}),
+    ...(base.tmaMuxValidity ? { tma: base.tmaMuxValidity } : {}),
   };
-  base.hasMuxWarning = !base.muxValidity.core.valid || (overallMinMux !== null && overallMinMux < 90);
+  const anyGroupInvalid = [
+    base.muxValidity.core,
+    base.muxValidity.cache?.partA,
+    base.muxValidity.cache?.partB,
+    base.muxValidity.tma?.partA,
+    base.muxValidity.tma?.partB,
+  ].some((g) => g && g.valid === false);
+  base.hasMuxWarning = anyGroupInvalid;
   return base;
 }
 
@@ -775,7 +831,7 @@ async function runNodeJitFlameSubpass({ target, scenario, connections, threads, 
   };
 }
 
-async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, outDir, workDir, enableNative, enableJitFlame = false }) {
+async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, outDir, workDir, enableNative, enableJitFlame = false, perfCapabilities = null }) {
   const cpuDir = join(outDir, 'cpu');
   mkdirSync(cpuDir, { recursive: true });
   const port = await getFreePort(LISTEN_HOST);
@@ -958,6 +1014,7 @@ async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup,
       pins,
       cpuDir,
       workDir,
+      perfCapabilities,
     });
     if (jitFlame.foldedPath) artifacts.push(jitFlame.foldedPath);
     if (jitFlame.svgPath) artifacts.push(jitFlame.svgPath);
@@ -1030,12 +1087,16 @@ async function runPass4Mem({
       await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: 'p4-warmup' });
     }
     const smapsBefore = readSmapsFile(srv.child.pid);
+    const gcStdoutStartOffset = srv.getStdout().length;
+    const gcStderrStartOffset = srv.getStderr().length;
     sampler = startMetricsSampling(srv.child.pid, memIntervalMs);
     await sampler.sampleOnce();
     const loadStartMs = Date.now();
     wrkStats = await runWrkLoad({ url, scenario, connections, threads, duration: effectiveDuration, clientPin: pins.clientPin, workDir, name: 'p4-mem' });
     await sampler.sampleOnce();
     const loadDurSec = Math.max(0.1, (Date.now() - loadStartMs) / 1000);
+    const gcStdoutSteady = srv.getStdout().slice(gcStdoutStartOffset);
+    const gcStderrSteady = srv.getStderr().slice(gcStderrStartOffset);
     const smapsAfter = readSmapsFile(srv.child.pid);
     const parentCgroupDir = resolveProcessCgroupV2Dir(process.pid);
     const cgroupDir = resolveProcessCgroupV2Dir(srv.child.pid);
@@ -1086,7 +1147,10 @@ async function runPass4Mem({
     });
     const gc =
       rt === 'node'
-        ? parseTraceGcOutput(srv.getStdout() + '\n' + srv.getStderr(), wrkStats?.requests ?? 0)
+        ? {
+            ...parseTraceGcOutput(gcStdoutSteady + '\n' + gcStderrSteady, wrkStats?.requests ?? 0),
+            phaseScope: 'steady_state_only',
+          }
         : { status: METRIC_STATUS.UNSUPPORTED, reason: `GC stream unsupported on ${rt}`, totalEvents: null };
     const heapFiles = readdirSync(memDir)
       .filter((f) => f.endsWith('.md') || f.endsWith('.heapprofile'))
@@ -1259,6 +1323,7 @@ export async function runXray(rawArgs = {}) {
   const diagWarmup = typeof rawArgs['diag-warmup'] === 'string' ? rawArgs['diag-warmup'] : '6s';
   const connections = Number(rawArgs.connections ?? 64);
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
+  const sloMs = rawArgs['slo-ms'] ? Number(rawArgs['slo-ms']) : 5;
   const rateSweepFactors = parseRateSweepFactors(rawArgs['rate-sweep']);
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
@@ -1365,9 +1430,9 @@ export async function runXray(rawArgs = {}) {
       passes: {},
     };
 
-    if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration, offeredRate, rateSweepFactors, pins, workDir });
+    if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, diagDuration, offeredRate, sloMs, rateSweepFactors, pins, workDir });
     if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
-    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
+    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: diagWarmup, diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true, perfCapabilities });
     if (passes.has(4)) {
       out.passes.mem = await runPass4Mem({
         target,

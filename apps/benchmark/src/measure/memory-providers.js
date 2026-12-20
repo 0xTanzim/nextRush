@@ -80,6 +80,7 @@ function dump() {
       takeSample();
       writeFileSync(memOutFile, JSON.stringify({
         runtime: 'node',
+        lifecycleScope: 'process_lifetime_includes_startup_and_warmup',
         arrayBuffersSubsetOfExternal: true,
         sampleIntervalMs: ${interval},
         samples: memSamples,
@@ -185,6 +186,7 @@ function dump() {
     if (memOutFile) {
       writeFileSync(memOutFile, JSON.stringify({
         runtime: 'bun',
+        lifecycleScope: 'process_lifetime_includes_startup_and_warmup',
         sampleIntervalMs: ${interval},
         samples: memSamples,
         heapStatsBefore: {

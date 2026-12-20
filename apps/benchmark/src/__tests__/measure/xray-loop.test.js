@@ -316,7 +316,7 @@ test('resolvePass5Timings derives bounded strace and pidstat windows from diagDu
 test('parseRateSweepFactors handles disabled, boolean default, and explicit bounded CSV ratios', () => {
   assert.deepEqual(parseRateSweepFactors(undefined), []);
   assert.deepEqual(parseRateSweepFactors(false), []);
-  assert.deepEqual(parseRateSweepFactors(true), [0.35, 0.55, 0.75]);
+  assert.deepEqual(parseRateSweepFactors(true), [0.25, 0.4, 0.55, 0.7, 0.85]);
   assert.deepEqual(parseRateSweepFactors('0.3, 0.5, 0.7'), [0.3, 0.5, 0.7]);
   assert.deepEqual(parseRateSweepFactors('0, 0.4, 1.5, bad, 0.6'), [0.4, 0.6]);
 });
