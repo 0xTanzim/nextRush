@@ -16,7 +16,7 @@ import {
   buildExperimentManifest,
   buildScenarioManifest,
 } from '../src/core/scenario-manifest.js';
-import { parseDuration, timestamp } from '../src/core/time.js';
+import { parseDuration } from '../src/core/time.js';
 import { evaluateQuantileEligibility } from '../src/gates/quantile-eligibility.js';
 import {
   CACHE_PART_A_EVENTS,
@@ -42,11 +42,14 @@ import {
 import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/wrk.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import {
+  computeCgroupV2Delta,
+  readAncestorCpuMax,
   readCgroupV2Metrics,
   resolveProcessCgroupV2Dir,
   verifyCgroupMembership,
   wrapWithSystemdUserScope,
 } from '../src/exec/cgroup-v2.js';
+import { acquireRunLease, createUniqueOutputDir } from '../src/exec/run-lease.js';
 import { captureHostTelemetrySnapshot, summarizeHostTelemetryDelta } from '../src/exec/host-telemetry.js';
 import { probePerfCapabilities } from '../src/exec/perf-capabilities.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
@@ -1092,11 +1095,26 @@ async function runPass4Mem({
 
   let wrkStats = null;
   let cgroupV2 = { available: false, cgroupDir: null };
+  let cgroupV2Start = null;
+  let cgroupV2Delta = null;
+  let ancestorCpuMax = [];
   let cgroupMembership = null;
   let sampler = null;
   try {
     if (hasBinary('wrk')) {
       await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: 'p4-warmup' });
+    }
+    const parentCgroupDir = resolveProcessCgroupV2Dir(process.pid);
+    const cgroupDir = resolveProcessCgroupV2Dir(srv.child.pid);
+    cgroupMembership = verifyCgroupMembership({
+      serverCgroupDir: cgroupDir,
+      clientCgroupDir: parentCgroupDir,
+      parentCgroupDir,
+      expectedScopeUnit: srv.scopeUnit,
+    });
+    if (cgroupDir && cgroupMembership.isolated) {
+      cgroupV2Start = readCgroupV2Metrics(cgroupDir);
+      ancestorCpuMax = readAncestorCpuMax(cgroupDir);
     }
     const smapsBefore = readSmapsFile(srv.child.pid);
     const gcStdoutStartOffset = srv.getStdout().length;
@@ -1110,16 +1128,9 @@ async function runPass4Mem({
     const gcStdoutSteady = srv.getStdout().slice(gcStdoutStartOffset);
     const gcStderrSteady = srv.getStderr().slice(gcStderrStartOffset);
     const smapsAfter = readSmapsFile(srv.child.pid);
-    const parentCgroupDir = resolveProcessCgroupV2Dir(process.pid);
-    const cgroupDir = resolveProcessCgroupV2Dir(srv.child.pid);
-    cgroupMembership = verifyCgroupMembership({
-      serverCgroupDir: cgroupDir,
-      clientCgroupDir: parentCgroupDir,
-      parentCgroupDir,
-      expectedScopeUnit: srv.scopeUnit,
-    });
     if (cgroupDir && cgroupMembership.isolated) {
       cgroupV2 = readCgroupV2Metrics(cgroupDir);
+      cgroupV2Delta = computeCgroupV2Delta(cgroupV2Start, cgroupV2);
     } else {
       cgroupV2 = {
         available: false,
@@ -1199,6 +1210,8 @@ async function runPass4Mem({
       vmHwmKb,
       vmHwmLimitations: VM_HWM_LIMITATIONS,
       cgroupV2,
+      cgroupV2Delta,
+      ancestorCpuMax,
       cgroupMembership,
       runtimeMemory,
       timeSeries,
@@ -1352,8 +1365,18 @@ export async function runXray(rawArgs = {}) {
   const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
-  const outDir = typeof rawArgs.out === 'string' ? resolve(rawArgs.out) : join(RESULTS_DIR, `xray-${timestamp()}`);
+  const outDir = typeof rawArgs.out === 'string'
+    ? resolve(rawArgs.out)
+    : createUniqueOutputDir(RESULTS_DIR, 'xray');
   mkdirSync(outDir, { recursive: true });
+  const gitInfo = readGitInfo();
+  const leaseHandle = acquireRunLease({
+    runId: `xray-${process.pid}-${Date.now()}`,
+    cpuReservation: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin },
+    outputDir: outDir,
+    branch: gitInfo.branch ?? null,
+    commit: gitInfo.commit ?? null,
+  });
   const workDir = mkdtempSync(join(tmpdir(), 'nextrush-xray-'));
 
   try {
@@ -1406,14 +1429,19 @@ export async function runXray(rawArgs = {}) {
     const memIntervalMs = Math.max(250, Number(rawArgs['mem-interval-ms'] ?? 1000) || 1000);
     const soakDuration = typeof rawArgs.soak === 'string' ? rawArgs.soak : null;
 
+    let corePkgVersion = 'unknown';
+    try {
+      const corePkg = JSON.parse(readFileSync(join(REPO_ROOT, 'packages/core/package.json'), 'utf8'));
+      if (typeof corePkg.version === 'string' && corePkg.version.trim()) corePkgVersion = corePkg.version.trim();
+    } catch {}
     const out = {
       schema: 'nextrush-xray/v1',
       timestamp: new Date().toISOString(),
-      git: readGitInfo(),
+      git: gitInfo,
       runtime: rt,
       runtimeVersion,
       mode: target.mode,
-      targetVersion: target.mode === 'entry' ? 'v5-source' : 'v4-catalog',
+      targetVersion: target.mode === 'entry' ? `workspace-${corePkgVersion}-source` : `workspace-${corePkgVersion}-catalog`,
       profileMode: mode,
       scenario: scenarioId,
       scenarioManifest,
@@ -1613,6 +1641,7 @@ export async function runXray(rawArgs = {}) {
 
     return { outDir, outJsonPath, data: out };
   } finally {
+    leaseHandle.release();
     rmSync(workDir, { recursive: true, force: true });
   }
 }

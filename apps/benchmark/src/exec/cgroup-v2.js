@@ -108,6 +108,12 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     unit: 'psi',
     parse: parsePsiText,
   });
+  const memoryStat = probeCgroupFile(cgroupDir, 'memory.stat', {
+    readFile,
+    name: 'cgroup_memory_stat',
+    unit: 'stat_map',
+    parse: parseKeyValueLines,
+  });
   const cpuStat = probeCgroupFile(cgroupDir, 'cpu.stat', {
     readFile,
     name: 'cgroup_cpu_stat',
@@ -138,6 +144,7 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     memoryPeak,
     memoryEvents,
     memoryPressure,
+    memoryStat,
     cpuStat,
     cpuMax,
     cpuPressure,
@@ -151,10 +158,69 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     memoryPeak,
     memoryEvents,
     memoryPressure,
+    memoryStat,
     cpuStat,
     cpuMax,
     cpuPressure,
     cpusetEffective,
+  };
+}
+
+export function readAncestorCpuMax(cgroupDir, { readFile = readFileSync, cgroupRoot = '/sys/fs/cgroup' } = {}) {
+  if (!cgroupDir) return [];
+  const rootNorm = cgroupRoot.replace(/\/+$/, '');
+  let curr = cgroupDir.replace(/\/+$/, '');
+  const chain = [];
+  for (let depth = 0; depth < 32; depth++) {
+    const parent = curr.slice(0, curr.lastIndexOf('/'));
+    if (!parent || parent.length < rootNorm.length || curr === rootNorm) break;
+    const cpuMaxPath = join(parent, 'cpu.max');
+    try {
+      const value = String(readFile(cpuMaxPath, 'utf8')).trim();
+      const [quotaStr, periodStr] = value.split(/\s+/);
+      const throttledConfig = quotaStr && quotaStr !== 'max' && Number(quotaStr) > 0 && Number(periodStr) > 0;
+      chain.push({ cgroupDir: parent, cpuMax: value, throttledConfig: Boolean(throttledConfig) });
+    } catch {
+      chain.push({ cgroupDir: parent, cpuMax: null, throttledConfig: false });
+    }
+    if (parent === rootNorm) break;
+    curr = parent;
+  }
+  return chain;
+}
+
+function diffStatMaps(beforeMap, afterMap, keys) {
+  if (!beforeMap || !afterMap) return null;
+  const delta = {};
+  for (const key of keys) {
+    if (typeof beforeMap[key] === 'number' && typeof afterMap[key] === 'number') {
+      delta[key] = afterMap[key] - beforeMap[key];
+    }
+  }
+  return Object.keys(delta).length > 0 ? delta : null;
+}
+
+export function computeCgroupV2Delta(before, after) {
+  if (!before?.available || !after?.available) return null;
+  const cpuStatDelta = diffStatMaps(
+    before.cpuStat?.status === METRIC_STATUS.MEASURED ? before.cpuStat.value : null,
+    after.cpuStat?.status === METRIC_STATUS.MEASURED ? after.cpuStat.value : null,
+    ['usage_usec', 'user_usec', 'system_usec', 'nr_periods', 'nr_throttled', 'throttled_usec']
+  );
+  const memoryStatDelta = diffStatMaps(
+    before.memoryStat?.status === METRIC_STATUS.MEASURED ? before.memoryStat.value : null,
+    after.memoryStat?.status === METRIC_STATUS.MEASURED ? after.memoryStat.value : null,
+    ['anon', 'file', 'kernel', 'slab', 'pgfault', 'pgmajfault']
+  );
+  const memoryEventsDelta = diffStatMaps(
+    before.memoryEvents?.status === METRIC_STATUS.MEASURED ? before.memoryEvents.value : null,
+    after.memoryEvents?.status === METRIC_STATUS.MEASURED ? after.memoryEvents.value : null,
+    ['low', 'high', 'max', 'oom', 'oom_kill']
+  );
+  return {
+    cpuStatDelta,
+    memoryStatDelta,
+    memoryEventsDelta,
   };
 }
 

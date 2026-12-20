@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { computeExactGoodput } from '../../drivers/oha.js';
-import { verifyCgroupMembership } from '../../exec/cgroup-v2.js';
+import { computeCgroupV2Delta, readAncestorCpuMax, readCgroupV2Metrics, verifyCgroupMembership } from '../../exec/cgroup-v2.js';
 import { acquireRunLease, createUniqueOutputDir } from '../../exec/run-lease.js';
 import { classifyEvidenceTier } from '../../gates/evidence-contract.js';
 import { evaluateWorkloadBudget } from '../../gates/workload-budgets.js';
@@ -204,4 +204,55 @@ test('S9.11: ledger v3 persists experiment_hash and OHA success histograms', () 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('S9.12: cgroup v2 phase deltas and ancestor cpu.max chain are computed accurately', () => {
+  const beforeFiles = {
+    '/cg/parent/cpu.max': '200000 100000\n',
+    '/sys/fs/cgroup/cpu.max': 'max 100000\n',
+    '/cg/parent/child/cpu.stat': 'usage_usec 1000\nuser_usec 800\nsystem_usec 200\nnr_periods 10\nnr_throttled 1\nthrottled_usec 50\n',
+    '/cg/parent/child/memory.stat': 'anon 1024\nfile 2048\nkernel 512\nslab 256\npgfault 10\npgmajfault 0\n',
+    '/cg/parent/child/memory.events': 'low 0\nhigh 1\nmax 0\noom 0\noom_kill 0\n',
+  };
+  const afterFiles = {
+    ...beforeFiles,
+    '/cg/parent/child/cpu.stat': 'usage_usec 3500\nuser_usec 2800\nsystem_usec 700\nnr_periods 15\nnr_throttled 3\nthrottled_usec 150\n',
+    '/cg/parent/child/memory.stat': 'anon 2048\nfile 2048\nkernel 612\nslab 256\npgfault 25\npgmajfault 1\n',
+    '/cg/parent/child/memory.events': 'low 0\nhigh 2\nmax 0\noom 0\noom_kill 0\n',
+  };
+  const before = readCgroupV2Metrics('/cg/parent/child', {
+    readFile: (p) => {
+      if (!(p in beforeFiles)) throw new Error('ENOENT');
+      return beforeFiles[p];
+    },
+  });
+  const after = readCgroupV2Metrics('/cg/parent/child', {
+    readFile: (p) => {
+      if (!(p in afterFiles)) throw new Error('ENOENT');
+      return afterFiles[p];
+    },
+  });
+  const delta = computeCgroupV2Delta(before, after);
+  assert.deepEqual(delta.cpuStatDelta, {
+    usage_usec: 2500,
+    user_usec: 2000,
+    system_usec: 500,
+    nr_periods: 5,
+    nr_throttled: 2,
+    throttled_usec: 100,
+  });
+  assert.equal(delta.memoryStatDelta.anon, 1024);
+  assert.equal(delta.memoryStatDelta.pgmajfault, 1);
+  assert.equal(delta.memoryEventsDelta.high, 1);
+
+  const chain = readAncestorCpuMax('/cg/parent/child', {
+    cgroupRoot: '/cg',
+    readFile: (p) => {
+      if (!(p in beforeFiles)) throw new Error('ENOENT');
+      return beforeFiles[p];
+    },
+  });
+  assert.equal(chain[0].cgroupDir, '/cg/parent');
+  assert.equal(chain[0].throttledConfig, true);
+  assert.equal(chain[0].cpuMax, '200000 100000');
 });
