@@ -1,3 +1,4 @@
+import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
 import { MAX_COOKIES_PER_DOMAIN } from './constants.js';
 import { sanitizeCookieValue } from './validation.js';
 
@@ -11,10 +12,6 @@ export interface ParseOptions {
   sanitize?: boolean;
 
   maxCookies?: number;
-}
-
-function isTrimSpace(code: number): boolean {
-  return code === 0x20 || code === 0x09;
 }
 
 function decodeAndSanitize(raw: string, decode: boolean, sanitize: boolean): string {

@@ -1,6 +1,7 @@
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import { resolveGlobalWaitUntilContext } from '@nextrush/runtime';
+import { firstHeaderValue } from './mappers/_shared';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from './platform-shapes';
 import type {
   AppSource,
@@ -10,10 +11,6 @@ import type {
   VercelRouteHandlers,
   VercelWebHandler,
 } from './types';
-
-function firstHeaderValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
 
 function sanitizeProto(raw: string | undefined): 'http' | 'https' {
   if (!raw) return 'https';

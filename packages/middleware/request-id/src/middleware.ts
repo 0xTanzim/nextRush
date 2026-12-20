@@ -1,6 +1,6 @@
 import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { hdrBit } from '@nextrush/shared/http';
+import { hdrBit, isHttpToken } from '@nextrush/shared/http';
 
 import {
   CORRELATION_HEADER,
@@ -23,7 +23,6 @@ import { defaultValidator, isValidUuid, validateId } from './validation';
 const HAS_NATIVE_RANDOM_UUID =
   typeof globalThis.crypto.randomUUID === 'function';
 
-const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
 type TrustedHeadersFn = (
@@ -63,7 +62,7 @@ class RequestIdConfigError extends Error {
 }
 
 function validateHeaderName(name: string): void {
-  if (!HEADER_TOKEN_PATTERN.test(name)) {
+  if (!isHttpToken(name)) {
     throw new RequestIdConfigError(
       'REQUEST_ID_INVALID_HEADER',
       `[@nextrush/request-id] Invalid header name: "${name}". Header names must be valid HTTP tokens.`

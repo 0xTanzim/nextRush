@@ -57,6 +57,8 @@ describe('Public API surface (runtime exports)', () => {
       'invokeTerminalStep',
       'invokeUnrolledStep',
       'isBodylessMethod',
+      'isCookieOws',
+      'isHttpToken',
       'isIpInCidr',
       'isMiddleware',
       'isNodeReadable',
@@ -82,6 +84,9 @@ describe('Public API surface (runtime exports)', () => {
       'resetRouteMiss404',
       'resolveMountPathEquivalence',
       'runStandardSchemaSyncOrAsync',
+      'safeDecodeURIComponent',
+      'safeReadNumber',
+      'safeReadString',
       'settleHandlerReturn',
       'stageToMiddleware',
       'stampMiddlewareMeta',
@@ -139,10 +144,10 @@ describe('Public API surface (runtime exports)', () => {
       ['RESOLVED_PROMISE', 'settleHandlerReturn'].sort(),
     );
     expect(Object.keys(sharedErrorApi).sort()).toEqual(
-      ['StructuredError', 'describeThrown', 'toError'].sort(),
+      ['StructuredError', 'describeThrown', 'safeReadNumber', 'safeReadString', 'toError'].sort(),
     );
     expect(Object.keys(sharedHttpApi).sort()).toEqual(
-      ['hdrBit', 'isBodylessMethod', 'methodToId'].sort(),
+      ['hdrBit', 'isBodylessMethod', 'isCookieOws', 'isHttpToken', 'methodToId'].sort(),
     );
     expect(Object.keys(sharedTimeApi).sort()).toEqual(['monotonicNowMs']);
     expect(Object.keys(sharedEncodingApi).sort()).toEqual(
@@ -178,6 +183,7 @@ describe('Public API surface (runtime exports)', () => {
         'normalizeExplainPath',
         'parseSizeLimit',
         'resolveMountPathEquivalence',
+        'safeDecodeURIComponent',
         'utf8ByteLength',
       ].sort(),
     );

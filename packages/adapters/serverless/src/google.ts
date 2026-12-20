@@ -5,7 +5,7 @@ import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse, type PlatformResponse } from './direct';
 import { gcf, gcfUrl, type GcfEvent, type GcfResult } from './mappers/gcf';
-import { buildServerlessHeaders, buildServerlessRequest } from './mappers/_shared';
+import { buildServerlessHeaders, buildServerlessRequest, firstHeaderValue } from './mappers/_shared';
 import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
 import type { GcfHttpRequest, GcfHttpResponse } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
@@ -39,10 +39,6 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
     headers,
     ...(body !== undefined ? { body, isBase64Encoded } : {}),
   };
-}
-
-function firstHeaderValue(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
 }
 
 function toGcfBinaryPayload(bytes: Uint8Array): Uint8Array {

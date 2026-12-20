@@ -1,4 +1,4 @@
-import { describeThrown, toError } from '@nextrush/shared/error';
+import { describeThrown, safeReadNumber, safeReadString, toError } from '@nextrush/shared/error';
 
 export { describeThrown, toError };
 
@@ -10,24 +10,6 @@ export interface ErrorChainEntry {
 }
 
 const MAX_CHAIN_DEPTH = 5;
-
-function safeReadString(record: Record<string, unknown>, key: string): string | undefined {
-  try {
-    const v = record[key];
-    return typeof v === 'string' ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function safeReadNumber(record: Record<string, unknown>, key: string): number | undefined {
-  try {
-    const v = record[key];
-    return typeof v === 'number' ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export function getErrorStatus(error: unknown): number {
   if (error !== null && typeof error === 'object') {

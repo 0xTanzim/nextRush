@@ -92,6 +92,10 @@ export function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+export function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export function collectResponseHeaders(response: Response): {
   headers: Record<string, string>;
   cookies: string[];

@@ -2,6 +2,7 @@ import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, StageEffects } from '@nextrush/typ
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
 import {
   CSRF_FIELD,
   CSRF_HEADER,
@@ -25,10 +26,6 @@ import type {
   TokenExtractor,
 } from './types.js';
 
-
-function isTrimSpace(code: number): boolean {
-  return code === 0x20 || code === 0x09;
-}
 
 /**
  * Zero-split single-cookie scanner avoiding array allocation and V8 map transitions.

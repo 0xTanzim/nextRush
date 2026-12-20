@@ -1,5 +1,5 @@
 import { SET_TRUSTED_HEADERS, type Context, type Middleware } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
+import { hdrBit, isHttpToken } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { TelemetryError } from './errors';
 import { describeThrownRecord } from './span-record';
@@ -32,7 +32,6 @@ const MAX_PRECISION = 6;
 const DEFAULT_STATE_KEY = 'responseTime';
 const DEFAULT_METRIC = 'total';
 
-const HTTP_TOKEN_RE = /^[!#$%&'*+.^_`|~\w-]+$/;
 const SAFE_SUFFIX_RE = /^[\w.%\- ]*$/;
 
 const FRAC2: readonly string[] = Array.from({ length: 100 }, (_, i) =>
@@ -49,7 +48,7 @@ const perf = typeof globalThis.performance !== 'undefined' ? globalThis.performa
 export const defaultTimeGetter: TimeGetter = perf?.now ? () => perf.now() : () => Date.now();
 
 function validateHeaderName(name: string): void {
-  if (!HTTP_TOKEN_RE.test(name)) {
+  if (!isHttpToken(name)) {
     throw new TelemetryError(
       'TELEMETRY_INVALID_HEADER_NAME',
       `Invalid header name "${name}": must contain only HTTP token characters`,

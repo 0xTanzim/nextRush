@@ -48,7 +48,7 @@ export function describeThrown(value: unknown): string {
   }
 }
 
-function safeReadString(record: Record<string, unknown>, key: string): string | undefined {
+export function safeReadString(record: Record<string, unknown>, key: string): string | undefined {
   try {
     const v = record[key];
     return typeof v === 'string' ? v : undefined;
@@ -57,7 +57,7 @@ function safeReadString(record: Record<string, unknown>, key: string): string | 
   }
 }
 
-function safeReadNumber(record: Record<string, unknown>, key: string): number | undefined {
+export function safeReadNumber(record: Record<string, unknown>, key: string): number | undefined {
   try {
     const v = record[key];
     return typeof v === 'number' ? v : undefined;

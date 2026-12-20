@@ -89,6 +89,15 @@ export function isValidUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
 
+export function safeDecodeURIComponent(str: string): string {
+  if (!str.includes('%') && !str.includes('+')) return str;
+  try {
+    return decodeURIComponent(str.includes('+') ? str.replace(/\+/g, ' ') : str);
+  } catch {
+    return str;
+  }
+}
+
 
 const SIZE_LIMIT_RE = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i;
 const SIZE_UNITS: Readonly<Record<string, number>> = {
