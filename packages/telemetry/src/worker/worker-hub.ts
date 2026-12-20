@@ -1,7 +1,7 @@
 import { TelemetryError } from '../core/errors';
 import { describeThrownRecord } from '../core/span-record';
 import { HISTOGRAM_SLOT_BYTES, HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
-import type { SpanExportRecord, TelemetrySink } from '../core/types';
+import type { TelemetrySink } from '../core/types';
 import {
   SpscRingBuffer,
   computeSpscHeaderBytes,
@@ -54,23 +54,7 @@ export interface SharedTelemetryHub {
   stats(): SharedTelemetryHubStats;
 }
 
-const textDecoder = new TextDecoder();
-
-function decodeSpanRecord(payload: Uint8Array): SpanExportRecord | undefined {
-  try {
-    const parsed = JSON.parse(textDecoder.decode(payload)) as Partial<SpanExportRecord>;
-    if (
-      typeof parsed.traceId === 'string' &&
-      typeof parsed.spanId === 'string' &&
-      typeof parsed.name === 'string'
-    ) {
-      return parsed as SpanExportRecord;
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
+import { decodeSpanRecord } from './_decode';
 
 export function createSharedTelemetryHub(
   options: SharedTelemetryHubOptions = {},

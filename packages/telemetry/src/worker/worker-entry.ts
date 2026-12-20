@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { isMainThread, parentPort } from 'node:worker_threads';
 
 import { HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
-import type { SpanExportRecord, TelemetrySink } from '../core/types';
+import type { TelemetrySink } from '../core/types';
 import { postPayloadWithTransfer, type MessagePortLike } from './slab-pool';
 import { SpscRingBuffer, type CachePaddingStride } from './spsc-ring';
 
@@ -63,25 +63,9 @@ interface WorkerSlotEntry {
   readonly histogramBank?: HistogramBank;
 }
 
-const textDecoder = new TextDecoder();
-const textEncoder = new TextEncoder();
+import { decodeSpanRecord } from './_decode';
 
-function decodeSpanRecord(payload: Uint8Array): SpanExportRecord | undefined {
-  try {
-    const json = textDecoder.decode(payload);
-    const parsed = JSON.parse(json) as Partial<SpanExportRecord>;
-    if (
-      typeof parsed.traceId === 'string' &&
-      typeof parsed.spanId === 'string' &&
-      typeof parsed.name === 'string'
-    ) {
-      return parsed as SpanExportRecord;
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
+const textEncoder = new TextEncoder();
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

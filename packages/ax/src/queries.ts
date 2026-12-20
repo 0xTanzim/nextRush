@@ -214,12 +214,7 @@ interface LiveMatchableRouter {
   matchesMountPrefix?: (path: string, prefix: string) => string | undefined;
 }
 
-function joinMountPattern(prefix: string, pattern: string): string {
-  if (!prefix || prefix === '/') return pattern || '/';
-  const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
-  const cleanPath = pattern.startsWith('/') ? pattern : `/${pattern}`;
-  return cleanPath === '/' ? cleanPrefix : `${cleanPrefix}${cleanPath}`;
-}
+import { joinPaths as joinMountPattern } from './model';
 
 function stripMountPrefix(router: LiveMatchableRouter, path: string, prefix: string): string | undefined {
   if (!prefix || prefix === '/') return path;

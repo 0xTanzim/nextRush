@@ -158,7 +158,7 @@ function toMiddlewareNameList(value: unknown): { readonly names: string[]; reado
   return { names, securitySignals };
 }
 
-function joinPaths(prefix: string, path: string): string {
+export function joinPaths(prefix: string, path: string): string {
   if (!prefix || prefix === '/') return path || '/';
   const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
