@@ -9,18 +9,36 @@ import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
 import { HdrHistogram } from './hdr-histogram';
-import { DEFAULT_HISTOGRAM_BOUNDS_MS, HistogramBank, type ExemplarRecord } from './histogram-bank';
+import { HistogramBank, type ExemplarRecord } from './histogram-bank';
 import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
+import {
+  buildTelemetrySnapshot,
+  createBoundedCounter,
+  createBoundedGauge,
+  createBoundedHistogram,
+  TELEMETRY_STATUS_CLASSES as STATUS_CLASSES,
+  type CounterEntry,
+  type GaugeEntry,
+  type HistogramEntry,
+} from './telemetry-snapshot';
+import {
+  buildExceptionEvents,
+  compileIgnoreMatcher,
+  computeErrorFingerprint,
+  detectClockClamped,
+  hashUserIdSync,
+  statusClassIndex,
+} from './telemetry-utils';
 import {
   buildSpanRecord,
   describeThrownRecord,
   executeWithSpan,
   executeWithSpanSync,
   toSpanError,
-  unwrapErrorChain,
   type ActiveSpanContextRef,
 } from './span-record';
+export { computeErrorFingerprint };
 import { appendServerTimingHeader, formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
@@ -35,13 +53,10 @@ import {
   type CustomMetricOptions,
   type EndpointAuthOptions,
   type FlushResult,
-  type IgnoreRule,
-  type MetricLabels,
   type ObserveRuntimePatch,
   type PipelineStage,
   type PrometheusFormatOptions,
   type RequestUserContext,
-  type RouteMetricSnapshot,
   type RouteTelemetryMeta,
   type SpanEventRecord,
   type SpanExportRecord,
@@ -99,77 +114,6 @@ export function getTelemetryInternal(tel: TelemetryInstance): TelemetryInternalA
   return TELEMETRY_INTERNAL_MAP.get(tel);
 }
 
-export function computeErrorFingerprint(error: unknown, routePattern = ''): string {
-  const described = describeThrownRecord(error);
-  const firstFrame =
-    typeof described.stack === 'string'
-      ? (described.stack.split('\n')[1]?.trim() ?? '')
-      : '';
-  const input = `${described.name}|${routePattern}|${described.message.slice(0, 120)}|${firstFrame.slice(0, 120)}`;
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `err_${(hash >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function hashUserIdSync(userId: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < userId.length; i++) {
-    const ch = userId.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193);
-    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
-  }
-  return `usr_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-function compileIgnoreMatcher(
-  rules: readonly IgnoreRule[] | undefined,
-  onPredicateError?: (err: unknown) => void,
-): ((ctx: Context) => boolean) | undefined {
-  if (!rules || rules.length === 0) return undefined;
-  const exactPaths = new Set<string>();
-  const prefixes: string[] = [];
-  const regexes: RegExp[] = [];
-  const predicates: ((ctx: Context) => boolean)[] = [];
-
-  for (const rule of rules) {
-    if (typeof rule === 'string') {
-      if (rule.endsWith('*')) {
-        prefixes.push(rule.slice(0, -1));
-      } else {
-        exactPaths.add(rule);
-      }
-    } else if (rule instanceof RegExp) {
-      regexes.push(rule);
-    } else if (typeof rule === 'function') {
-      predicates.push(rule);
-    }
-  }
-
-  return (ctx: Context): boolean => {
-    const p = ctx.path;
-    if (exactPaths.has(p)) return true;
-    for (const prefix of prefixes) {
-      if (p.startsWith(prefix)) return true;
-    }
-    for (const re of regexes) {
-      if (re.test(p)) return true;
-    }
-    for (const pred of predicates) {
-      try {
-        if (pred(ctx)) return true;
-      } catch (err: unknown) {
-        onPredicateError?.(err);
-        continue;
-      }
-    }
-    return false;
-  };
-}
-
 export interface TelemetryInternalApi {
   addSink(sink: TelemetrySink): void;
   setObserveHandle(handle: unknown): void;
@@ -210,9 +154,6 @@ const TOK_HAS_MIDDLEWARE = 1 << 3;
 const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
 
-const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
-type StatusClass = (typeof STATUS_CLASSES)[number];
-
 interface StageToken {
   readonly stage: PipelineStage;
   readonly name: string;
@@ -250,40 +191,6 @@ interface RequestToken {
   pendingStages: number;
   activeSpanIds: string[];
   clsRef: (ActiveSpanContextRef & { requestSeqId?: number }) | undefined;
-}
-
-interface CounterEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  value: number;
-}
-
-interface GaugeEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  value: number;
-}
-
-interface HistogramEntry {
-  readonly labels: Readonly<Record<string, string>>;
-  count: number;
-  sum: number;
-  max: number;
-}
-
-function detectClockClamped(): boolean {
-  if (typeof globalThis.performance === 'undefined' || typeof globalThis.performance.now !== 'function') {
-    return false;
-  }
-  const t0 = globalThis.performance.now();
-  const t1 = globalThis.performance.now();
-  return t0 === t1 && t0 === 0;
-}
-
-function statusClassIndex(statusCode: number, aborted: boolean): number {
-  if (aborted) return 4;
-  if (statusCode >= 500) return 3;
-  if (statusCode >= 400) return 2;
-  if (statusCode >= 300) return 1;
-  return 0;
 }
 
 export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
@@ -505,24 +412,6 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if (nextCount >= 5) {
       token.flags |= TOK_N_PLUS_ONE;
     }
-  };
-
-  const buildExceptionEvents = (error: unknown, timeMs: number): SpanEventRecord[] => {
-    const chain = unwrapErrorChain(error, 5);
-    const events: SpanEventRecord[] = [];
-    for (const node of chain) {
-      const described = describeThrownRecord(node);
-      events.push({
-        name: 'exception',
-        timeMs,
-        attributes: {
-          'exception.type': described.name,
-          'exception.message': described.message,
-          ...(described.stack ? { 'exception.stacktrace': described.stack } : {}),
-        },
-      });
-    }
-    return events;
   };
 
   const recycleToken = (token: RequestToken): void => {
@@ -1211,90 +1100,27 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
 
     snapshot(): TelemetrySnapshot {
-      const routes: RouteMetricSnapshot[] = [];
-      for (const routeId of activeRouteIds) {
-        const pattern = routePatterns.get(routeId) ?? `route_${String(routeId)}`;
-        for (let t = 0; t < tierNames.length; t++) {
-          const tier = tierNames[t] ?? 'default';
-          for (let s = 0; s < STATUS_CLASSES.length; s++) {
-            const statusClass: StatusClass = STATUS_CLASSES[s] ?? '2xx';
-            const slot = slotIndexFor(routeId, s, t);
-            const data = bank.readSlot(slot);
-            if (data.count === 0) continue;
-            routes.push({
-              routeId,
-              routePattern: pattern,
-              statusClass,
-              tier,
-              count: data.count,
-              sumMs: data.sumMs,
-              maxMs: data.maxMs,
-              reqBytes: data.reqBytes,
-              resBytes: data.resBytes,
-              buckets: Array.from(data.buckets),
-            });
-          }
-        }
-      }
-
-      const counterOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly value: number }[]> = {};
-      for (const [name, map] of counters) {
-        counterOut[name] = Array.from(map.values());
-      }
-
-      const gaugeOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly value: number }[]> = {};
-      for (const [name, map] of gauges) {
-        gaugeOut[name] = Array.from(map.values());
-      }
-
-      const histOut: Record<string, { readonly labels: Readonly<Record<string, string>>; readonly count: number; readonly sum: number; readonly max: number }[]> = {};
-      for (const [name, map] of customHistograms) {
-        histOut[name] = Array.from(map.values());
-      }
-
-      return {
-        schemaVersion: '1.0',
-        service: {
-          name: options.serviceName,
-          version: options.serviceVersion ?? '0.0.0',
-          environment: options.environment ?? 'development',
-          clockClamped: getClockClamped(),
-        },
-        capturedAt: new Date().toISOString(),
-        uptimeSeconds: Math.max(0, (monotonicNowMs() - startMonoMs) / 1000 || (Date.now() - startWallMs) / 1000),
+      return buildTelemetrySnapshot({
+        options,
+        activeRouteIds,
+        routePatterns,
+        tierNames,
+        slotIndexFor,
+        bank,
+        hdr,
+        counters,
+        gauges,
+        customHistograms,
+        clockClamped: getClockClamped(),
+        startMonoMs,
+        startWallMs,
         inFlight,
-        bucketBoundsMs: options.bucketsMs ?? DEFAULT_HISTOGRAM_BOUNDS_MS,
-        routes,
-        ...(hdr
-          ? {
-              hdr: {
-                significantDigits: hdr.significantDigits,
-                count: hdr.totalCount(),
-                minMs: hdr.minUs() / 1000,
-                p50Ms: hdr.percentileMs(50),
-                p95Ms: hdr.percentileMs(95),
-                p99Ms: hdr.percentileMs(99),
-                maxMs: hdr.maxUs() / 1000,
-                meanMs: hdr.meanUs() / 1000,
-              },
-            }
-          : {}),
-        customMetrics: {
-          counters: counterOut,
-          gauges: gaugeOut,
-          histograms: histOut,
-        },
-        selfTelemetry: {
-          droppedSpans,
-          droppedLogs,
-          sinkErrors,
-          errorStormThrottled: sampler.errorStormThrottled,
-          cardinalityOverflows: cardinalityGuard.overflowCount,
-          activeSeries: cardinalityGuard.size,
-          maxSeries: cardinalityGuard.maxSeries,
-          activeRoutes: activeRouteIds.size,
-        },
-      };
+        droppedSpans,
+        droppedLogs,
+        sinkErrors,
+        errorStormThrottled: sampler.errorStormThrottled,
+        cardinalityGuard,
+      });
     },
 
     toPrometheus(promOptions?: PrometheusFormatOptions): string {
@@ -1334,79 +1160,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
 
     counter(name: string, _opts?: CustomMetricOptions): BoundedCounter {
-      let map = counters.get(name);
-      if (!map) {
-        map = new Map<string, CounterEntry>();
-        counters.set(name, map);
-      }
-      const targetMap = map;
-      return {
-        inc(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value) || value < 0) return;
-          const resolved = cardinalityGuard.resolve(name, labels);
-          let entry = targetMap.get(resolved.key);
-          if (!entry) {
-            entry = { labels: resolved.labels, value: 0 };
-            targetMap.set(resolved.key, entry);
-          }
-          entry.value += value;
-        },
-      };
+      return createBoundedCounter(counters, cardinalityGuard, name);
     },
 
     histogram(name: string, _opts?: CustomMetricOptions): BoundedHistogram {
-      let map = customHistograms.get(name);
-      if (!map) {
-        map = new Map<string, HistogramEntry>();
-        customHistograms.set(name, map);
-      }
-      const targetMap = map;
-      return {
-        observe(value: number, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          const resolved = cardinalityGuard.resolve(name, labels);
-          let entry = targetMap.get(resolved.key);
-          if (!entry) {
-            entry = { labels: resolved.labels, count: 0, sum: 0, max: Number.NEGATIVE_INFINITY };
-            targetMap.set(resolved.key, entry);
-          }
-          entry.count += 1;
-          entry.sum += value;
-          if (value > entry.max) entry.max = value;
-        },
-      };
+      return createBoundedHistogram(customHistograms, cardinalityGuard, name);
     },
 
     gauge(name: string, _opts?: CustomMetricOptions): BoundedGauge {
-      let map = gauges.get(name);
-      if (!map) {
-        map = new Map<string, GaugeEntry>();
-        gauges.set(name, map);
-      }
-      const targetMap = map;
-      const getEntry = (labels?: MetricLabels): GaugeEntry => {
-        const resolved = cardinalityGuard.resolve(name, labels);
-        let entry = targetMap.get(resolved.key);
-        if (!entry) {
-          entry = { labels: resolved.labels, value: 0 };
-          targetMap.set(resolved.key, entry);
-        }
-        return entry;
-      };
-      return {
-        set(value: number, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value = value;
-        },
-        inc(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value += value;
-        },
-        dec(value = 1, labels?: MetricLabels) {
-          if (!Number.isFinite(value)) return;
-          getEntry(labels).value -= value;
-        },
-      };
+      return createBoundedGauge(gauges, cardinalityGuard, name);
     },
 
     async flush(timeoutMs = 2500): Promise<FlushResult> {
