@@ -885,3 +885,28 @@ NextRush `Application` registration, boot, and compilation now use a single type
 - W5: `@nextrush/ax` (`cb275837`)
 - W6: conformance split + permanent gates + this journey entry
 
+---
+
+## 15 — Profiling Platform Upgrade, Deduplication & Algorithmic Hardening
+
+**Branch:** `fix/redteam-remediation-129-141` (`41a1ffdc` … `9dd5f1c1`)  
+**Runtimes Verified:** Node `v26.15.1` · Bun `1.5.0` · Deno `2.9.9` (`i5-8300H`)
+
+### 1. What shipped
+
+1. **Two-speed benchmark & hardware telemetry platform (`aaffea5b`, `706a6b5c`):** Added Coffee Lake Intel TMA L1 (`--tma`), extended PMU counters, HT-sibling interference guard (`MAX_CLIENT_SIBLING_NOISE_PCT=15`), `wrk2` open-loop driver, `perf-loop.mjs` (`pairedBootstrapCI`), `bench:history` (`node:sqlite` ledger), `bench:host-prep`, and unblocked `deno/nextrush-deno.js` via workspace `dist/` import map.
+2. **Router, Runtime & Security hardening (`41a1ffdc`, `6dcbd796`, `8ef85cad`, `6a26ba88`):**
+   - Strict RFC 6265 OWS trimming (`0x20`/`0x09` only) across `@nextrush/cookies` + `@nextrush/csrf` and seeded `fast-check` fuzz tests for `url-decode.ts`.
+   - `DeadlineScheduler._minDueMs` idle wheel skip (`@nextrush/runtime`), single-pass `validMask` constraint backtracking (`@nextrush/router/walk-pool.ts`), lazy `constrainedParamMap` (`@nextrush/router/registration.ts`), and preserved `/prefix/*` DOD fast path alongside root `/*` (`@nextrush/router/dod-table.ts`).
+   - Zero-RegExp single-wildcard origin matcher (`@nextrush/websocket`), single-pass `getAllExemplars()` (`@nextrush/telemetry`), single-pass OpenAPI path parser (`@nextrush/openapi`), and `> 8` header index promotion (`@nextrush/adapter-deno`).
+3. **Cross-package deduplication & cycle removal (`1fea683c`, `78b309ae`, `d4bd5fcb`, `9c1178cd`, `9dd5f1c1`):** Consolidated `isCookieOws`, `isHttpToken`, `safeDecodeURIComponent`, `safeReadString`/`safeReadNumber`, `firstHeaderValue`, `waitWithSignal`, `decodeSpanRecord`, `aggregateHistogramSlot`, `toBase64`, `describeMissingPeerError`, `joinPaths`, `probeDodSlice`, and `finishFieldAsync`; eliminated `walkNull ↔ walk` mutual recursion cycle (`cycles_total: 14 → 13`).
+
+### 2. Measured evidence
+
+- **Security & Conformance:** `pnpm security:codeql` (`0` alerts across `827/827` JS/TS files + `6/6` GitHub Actions files); `@nextrush/adapter-conformance` (`15/15` files, `816/816` tests across Node, Bun, Deno, Edge, Next.js); all 6 `validate:*` gates + `pnpm test:scripts` exited `0`.
+- **Sequential isolated X-Ray (`HEAD 9dd5f1c1`, `8s`, `clientSiblingNoisePct: 8.0%–13.8%`):**
+  - Node `v26.15.1` (`SMOKE_ONLY`): `50,612 cyc/req` (`-229`), `43,136 insn/req` (`-630`), `0.40%` branchMiss, `41,624` `wrk` rps.
+  - Bun `1.5.0` (`INVALID` — Pass 2 client CPU `77.1%`): `12,781 cyc/req` (`-260` vs Cut #1), `1.06 IPC`, `53.24%` TMA Frontend, `80,241` `wrk` rps.
+  - Deno `2.9.9` (`INVALID` — Pass 2 client CPU `73.1%`): `19,634 cyc/req` (`-1,444` / `-6.85%`), `1.04 IPC`, `65.45%` TMA Frontend, `65,972` `wrk` rps.
+
+

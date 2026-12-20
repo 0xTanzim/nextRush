@@ -193,5 +193,22 @@ describe('DenoContext', () => {
       carrier[REMOVE_RESPONSE_HEADER_KEY]!('X-Beta');
       expect((ctx as unknown as { _fastHdrMask: number })._fastHdrMask).toBe(0);
     });
+
+    it('promotes fast header lookup to O(1) index when more than 8 headers are set and preserves overwrite/remove parity', async () => {
+      const { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/types/symbols');
+      const { DenoContextCtor } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      for (let i = 0; i < 15; i++) {
+        ctx.set(`X-H-${i}`, `v${i}`);
+      }
+      ctx.set('x-h-3', 'updated-3');
+      const carrier = ctx as unknown as Record<symbol, (name: string) => unknown>;
+      expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('X-H-3')).toBe(
+        'updated-3'
+      );
+      (carrier[REMOVE_RESPONSE_HEADER_KEY] as (n: string) => void)('X-H-7');
+      expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('x-h-7')).toBeUndefined();
+      expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('x-h-14')).toBe('v14');
+    });
   });
 });

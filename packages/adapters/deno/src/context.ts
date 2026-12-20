@@ -29,6 +29,7 @@ const DENO_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
 export class DenoContext extends WebContextBase {
   declare private _denoJsonBody: string | null;
   private _fastHdrMask = 0;
+  private _fastHdrIdx: Map<string, number> | undefined = undefined;
 
   constructor(
     request: Request,
@@ -103,6 +104,21 @@ export class DenoContext extends WebContextBase {
 
   protected override _setFastHeader(cold: unknown[], field: string, str: string): void {
     const pairs = (cold[13] ??= []) as [string, string][];
+    const idxMap = this._fastHdrIdx;
+    if (idxMap !== undefined) {
+      const lower = field.toLowerCase();
+      const existingIdx = idxMap.get(lower);
+      if (existingIdx !== undefined) {
+        const pair = pairs[existingIdx]!;
+        pair[0] = field;
+        pair[1] = str;
+        return;
+      }
+      idxMap.set(lower, pairs.length);
+      this._fastHdrMask |= hdrBit(field);
+      pairs.push([field, str]);
+      return;
+    }
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
       for (const pair of pairs) {
@@ -115,6 +131,13 @@ export class DenoContext extends WebContextBase {
     }
     this._fastHdrMask |= bit;
     pairs.push([field, str]);
+    if (pairs.length > 8) {
+      const map = new Map<string, number>();
+      for (let i = 0; i < pairs.length; i++) {
+        map.set(pairs[i]![0].toLowerCase(), i);
+      }
+      this._fastHdrIdx = map;
+    }
   }
 
   protected override _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
@@ -139,6 +162,10 @@ export class DenoContext extends WebContextBase {
     }
     const pairs = cold?.[13] as [string, string][] | undefined;
     if (pairs === undefined) return undefined;
+    if (this._fastHdrIdx !== undefined) {
+      const idx = this._fastHdrIdx.get(field.toLowerCase());
+      return idx !== undefined ? pairs[idx]![1] : undefined;
+    }
     for (let i = pairs.length - 1; i >= 0; i--) {
       if (sameHeaderName(pairs[i]![0], field)) return pairs[i]![1];
     }
@@ -161,8 +188,12 @@ export class DenoContext extends WebContextBase {
     }
     if (removed) {
       let mask = 0;
+      const idxMap = this._fastHdrIdx;
+      if (idxMap !== undefined) idxMap.clear();
       for (let i = 0; i < pairs.length; i++) {
-        mask |= hdrBit(pairs[i]![0]);
+        const name = pairs[i]![0];
+        mask |= hdrBit(name);
+        if (idxMap !== undefined) idxMap.set(name.toLowerCase(), i);
       }
       this._fastHdrMask = mask;
     }
