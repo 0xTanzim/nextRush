@@ -54,7 +54,7 @@ export interface SharedTelemetryHub {
   stats(): SharedTelemetryHubStats;
 }
 
-import { decodeSpanRecord } from './_decode';
+import { aggregateHistogramSlot, decodeSpanRecord } from './_decode';
 
 export function createSharedTelemetryHub(
   options: SharedTelemetryHubOptions = {},
@@ -190,31 +190,8 @@ export function createSharedTelemetryHub(
     return channel;
   };
 
-  const aggregateSlot = (slotIndex: number): HistogramSlotData | undefined => {
-    let buckets: Uint32Array | undefined;
-    let count = 0;
-    let sumMs = 0;
-    let maxMs = 0;
-    let reqBytes = 0;
-    let resBytes = 0;
-
-    for (const ch of channels.values()) {
-      if (!ch.histogramBank || slotIndex >= ch.histogramBank.slotCount) continue;
-      const slot = ch.histogramBank.readSlot(slotIndex);
-      buckets ??= new Uint32Array(slot.buckets.length);
-      for (let i = 0; i < buckets.length; i++) {
-        buckets[i] = ((buckets[i] ?? 0) + (slot.buckets[i] ?? 0)) >>> 0;
-      }
-      count += slot.count;
-      sumMs += slot.sumMs;
-      if (slot.maxMs > maxMs) maxMs = slot.maxMs;
-      reqBytes += slot.reqBytes;
-      resBytes += slot.resBytes;
-    }
-
-    if (!buckets) return undefined;
-    return { buckets, count, sumMs, maxMs, reqBytes, resBytes };
-  };
+  const aggregateSlot = (slotIndex: number): HistogramSlotData | undefined =>
+    aggregateHistogramSlot(channels.values(), slotIndex);
 
   return {
     start,

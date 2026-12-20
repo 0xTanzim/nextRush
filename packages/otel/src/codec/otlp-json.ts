@@ -1,3 +1,4 @@
+import { toBase64 } from '@nextrush/shared/encoding';
 import {
   OTEL_INSTRUMENTATION_SCOPE_NAME,
   OTEL_SEMCONV_SCHEMA_URL,
@@ -66,12 +67,7 @@ function numToTemporality(n: unknown): AggregationTemporalityIR {
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
-  if (bytes.byteLength === 0) return '';
-  let bin = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    bin += String.fromCharCode(bytes[i] ?? 0);
-  }
-  return btoa(bin);
+  return bytes.byteLength === 0 ? '' : toBase64(bytes);
 }
 
 function base64ToBytes(b64: string): Uint8Array {
