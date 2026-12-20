@@ -21,6 +21,7 @@ import {
 } from './lifecycle.js';
 import { getServiceScope, isDelayedToken, unwrapDelayedToken } from './metadata.js';
 import { compileRoutePlanForGraph, type SlotDisposerFn } from './route-planner.js';
+import { buildContainerInspection } from './compiler-diagnostics.js';
 import {
   ResolutionChains,
   buildArgBindings,
@@ -42,7 +43,6 @@ import type {
   Constructor,
   Container,
   ContainerInspection,
-  ProviderInspection,
   RequestScope,
   RoutePlanOptions,
   Scope,
@@ -552,47 +552,17 @@ export function compileContainerGraph(
     compileRoutePlan,
 
     inspect(): ContainerInspection {
-      const providers: ProviderInspection[] = [];
-      for (const token of topoOrder) {
-        const record = records.get(token);
-        if (!record) continue;
-        const declaredScope = record.declaredScope;
-        const effectiveScope = effectiveScopes.get(token) ?? declaredScope;
-        const bubbled = declaredScope === 'singleton' && effectiveScope === 'request';
-        const deps = depsByToken.get(token) ?? [];
-        const depLabels: string[] = [];
-        let bubbledFrom: string | undefined;
-        for (const dep of deps) {
-          const raw = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
-          depLabels.push(formatToken(raw));
-          if (bubbled && bubbledFrom === undefined && usesRequestScope.get(raw)) {
-            bubbledFrom = formatToken(raw);
-          }
-        }
-        const singletonInst = singletons.get(token);
-        const hasInit = singletonInst !== undefined && isOnInit(singletonInst);
-        const hasShutdown = singletonInst !== undefined && isOnShutdown(singletonInst);
-        const hasRequestEnd = isTokenPotentiallyDisposable(record);
-        providers.push(
-          Object.freeze({
-            token: formatToken(token),
-            declaredScope,
-            effectiveScope,
-            bubbled,
-            ...(bubbledFrom !== undefined ? { bubbledFrom } : {}),
-            dependencies: Object.freeze(depLabels),
-            hasInit,
-            hasShutdown,
-            hasRequestEnd,
-          }),
-        );
-      }
-      return Object.freeze({
+      return buildContainerInspection(
+        topoOrder,
+        records,
+        effectiveScopes,
+        depsByToken,
+        usesRequestScope,
+        singletons,
         requestSlotCount,
         hasLifecycleHooks,
         hasRequestDisposers,
-        providers: Object.freeze(providers),
-      });
+      );
     },
 
     init(): Promise<void> {

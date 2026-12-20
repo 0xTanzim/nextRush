@@ -7,6 +7,7 @@ import {
   type TrieNode,
 } from './segment-trie';
 import { decodeParam, foldSegment } from './matching';
+import { scanConstrainedChildren, shouldReplaceBestMatch } from './walk-pool-ambiguity';
 
 export type { PrecedenceKey };
 
@@ -178,7 +179,7 @@ export function matchNodeIndexedPooled(
           if (handler !== undefined && !isTrailingMismatch(strictTrailing, pathTrailing, handler)) {
             if (!collectBest) return handler;
             const key = precedenceOf(handler);
-            if (bestEntry === null || comparePrecedenceKeys(key, bestKey!) < 0) {
+            if (shouldReplaceBestMatch(bestEntry, bestKey, key, comparePrecedenceKeys)) {
               bestEntry = handler;
               bestKey = key;
               bestNames = bindNames.slice();
@@ -212,28 +213,9 @@ export function matchNodeIndexedPooled(
         if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
           const decoded = frame.decodedSeg ?? (frame.decodedSeg = decodeParam(frame.seg, decode));
           if (frame.constrainedIdx === 0 && constrained.length > 1 && !collectBest) {
-            let firstValidIdx = -1;
-            let validMask = 0;
-            let scannedTo = -1;
-            for (let i = 0; i < constrained.length; i++) {
-              scannedTo = i;
-              const childNode = constrained[i]!;
-              if (
-                ((childNode.depthMask ?? -1) & remMask) !== 0 &&
-                (childNode.constraintValidator === undefined ||
-                  childNode.constraintValidator(decoded))
-              ) {
-                if (i < 31) validMask |= 1 << i;
-                if (firstValidIdx === -1) {
-                  firstValidIdx = i;
-                } else {
-                  collectBest = true;
-                  break;
-                }
-              }
-            }
-            frame.constrainedValidMask = validMask;
-            frame.constrainedScannedTo = scannedTo;
+            const scanIdx = scanConstrainedChildren(frame, constrained, remMask, decoded);
+            const firstValidIdx = scanIdx <= -2 ? -scanIdx - 2 : scanIdx;
+            if (scanIdx <= -2) collectBest = true;
             if (firstValidIdx === -1) {
               frame.constrainedIdx = constrained.length;
             } else {
