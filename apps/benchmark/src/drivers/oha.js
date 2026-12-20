@@ -94,11 +94,42 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
   const sloSec = sloMs / 1000;
   let totalSuccessCount = 0;
   let withinSloSuccessCount = 0;
-  for (const bucket of buckets) {
+  for (let i = 0; i < buckets.length; i++) {
+    const bucket = buckets[i];
     totalSuccessCount += bucket.count;
     if (bucket.sec <= sloSec) {
       withinSloSuccessCount += bucket.count;
     }
+  }
+
+  let straddlingIdx = -1;
+  for (let i = 0; i < buckets.length - 1; i++) {
+    if (buckets[i].sec < sloSec && buckets[i + 1].sec > sloSec) {
+      const gapSec = buckets[i + 1].sec - buckets[i].sec;
+      if (gapSec > 0.005) {
+        straddlingIdx = i;
+        break;
+      }
+    }
+  }
+  if (straddlingIdx >= 0 && totalSuccessCount > 0) {
+    const lo = buckets[straddlingIdx];
+    const hi = buckets[straddlingIdx + 1];
+    return {
+      sloMs,
+      withinSloSuccessCount: null,
+      totalSuccessCount,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.UNAVAILABLE,
+        value: null,
+        unit: 'req/s',
+        source: 'oha_success_histogram',
+        scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+        limitations: [`bin_lower_ms=${(lo.sec * 1000).toFixed(2)}`, `bin_upper_ms=${(hi.sec * 1000).toFixed(2)}`],
+        error: 'histogram_bucket_straddles_slo',
+      }),
+    };
   }
 
   const goodputVal = Math.round((withinSloSuccessCount / effectiveWindowSec) * 100) / 100;

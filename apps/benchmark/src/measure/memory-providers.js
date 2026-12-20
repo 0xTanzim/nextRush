@@ -1,4 +1,5 @@
 import { METRIC_STATUS, createMetricEnvelope } from '../core/metric-status.js';
+import { pairedBootstrapCI } from '../core/paired-stats.js';
 import { VM_HWM_LIMITATIONS } from './metrics.js';
 
 export const NodeMemoryProvider = Object.freeze({
@@ -364,5 +365,46 @@ export function computeObserverOverhead({ baselineRps, observedRps, maxOverheadP
     overheadPct,
     maxOverheadPct,
     withinBudget: overheadPct <= maxOverheadPct,
+  };
+}
+
+export function evaluateObserverCalibration({
+  offRps = [],
+  onRps = [],
+  maxOverheadPct = 15,
+  seed = 42,
+  observerName = 'unknown',
+} = {}) {
+  if (!Array.isArray(offRps) || !Array.isArray(onRps) || offRps.length < 3 || offRps.length !== onRps.length) {
+    return {
+      status: METRIC_STATUS.UNAVAILABLE,
+      method: 'paired_on_off_bootstrap',
+      observerName,
+      n: Math.min(offRps?.length ?? 0, onRps?.length ?? 0),
+      overheadPct: null,
+      ciLowPct: null,
+      ciHighPct: null,
+      withinBudget: null,
+      error: 'requires_at_least_3_paired_on_off_samples',
+    };
+  }
+  const ci = pairedBootstrapCI(offRps, onRps, { direction: 'lower', seed, iterations: 4000 });
+  const overheadPct = Math.round(-ci.medianDeltaPct * 100) / 100;
+  const overheadCiLowPct = Math.round(-ci.ciHighPct * 100) / 100;
+  const overheadCiHighPct = Math.round(-ci.ciLowPct * 100) / 100;
+  return {
+    status: METRIC_STATUS.MEASURED,
+    method: 'paired_on_off_bootstrap',
+    observerName,
+    n: ci.n,
+    seed,
+    baselineMedianRps: ci.baselineMedian,
+    observedMedianRps: ci.candidateMedian,
+    overheadPct,
+    ciLowPct: overheadCiLowPct,
+    ciHighPct: overheadCiHighPct,
+    maxOverheadPct,
+    containsZero: ci.containsZero,
+    withinBudget: overheadCiHighPct <= maxOverheadPct,
   };
 }

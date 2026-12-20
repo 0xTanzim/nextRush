@@ -38,7 +38,7 @@ test('computeExactGoodput returns unavailable when success breakdown histogram i
 
   const exactPass = {
     summary: { requestsPerSec: 1000, total: 10, successRate: 1 },
-    responseTimeHistogramSuccessful: { '0.001': 6000, '0.004': 3000, '0.010': 1000 },
+    responseTimeHistogramSuccessful: { '0.001': 6000, '0.004': 3000, '0.005': 0, '0.010': 1000 },
     statusCodeDistribution: { '200': 10000 },
   };
   const ok = computeExactGoodput(exactPass, { sloMs: 5, windowSec: 10 });
@@ -62,6 +62,18 @@ test('parseOhaJson separates offeredRps, completedRps, goodputRps and computes 3
   assert.equal(parsed.rates.goodputRps.value, 7000);
   assert.equal(parsed.rates.scheduleShortfallPct, 20);
   assert.equal(parsed.rates.rateDropPct, 30);
+});
+
+test('computeExactGoodput returns unavailable when wide histogram bin straddles SLO instead of fake 0.2 rps', () => {
+  const wideBinData = {
+    summary: { requestsPerSec: 24825, total: 5, successRate: 1 },
+    responseTimeHistogramSuccessful: { '0.0002': 1, '0.0140': 124120, '0.0280': 4 },
+    statusCodeDistribution: { '200': 124125 },
+  };
+  const res = computeExactGoodput(wideBinData, { sloMs: 5, windowSec: 5 });
+  assert.equal(res.goodputRps.status, 'unavailable');
+  assert.equal(res.goodputRps.value, null);
+  assert.equal(res.goodputRps.error, 'histogram_bucket_straddles_slo');
 });
 
 test('buildOhaArgs supports --stats-success-breakdown, --disable-keepalive, and --http2', () => {

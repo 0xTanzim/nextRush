@@ -6,6 +6,7 @@ import {
   NodeMemoryProvider,
   analyzeSoakMemorySeries,
   computeObserverOverhead,
+  evaluateObserverCalibration,
 } from '../../measure/memory-providers.js';
 
 test('NodeMemoryProvider preserves arrayBuffers subset of external without double-counting', () => {
@@ -101,4 +102,24 @@ test('computeObserverOverhead quantifies Pass 4 vs Pass 1 RPS overhead accuratel
   const missing = computeObserverOverhead({ baselineRps: null, observedRps: 40_000 });
   assert.equal(missing.status, 'unavailable');
   assert.equal(missing.overheadPct, null);
+});
+
+test('evaluateObserverCalibration computes paired ON/OFF bootstrap overhead CI and rejects <3 pairs', () => {
+  const tooFew = evaluateObserverCalibration({ offRps: [40000, 40500], onRps: [38000, 38200] });
+  assert.equal(tooFew.status, 'unavailable');
+  assert.equal(tooFew.overheadPct, null);
+
+  const cal = evaluateObserverCalibration({
+    observerName: 'node_trace_gc_and_elu',
+    offRps: [45000, 45200, 44900, 45100, 45300],
+    onRps: [42800, 42900, 42700, 42950, 43050],
+    maxOverheadPct: 10,
+    seed: 7,
+  });
+  assert.equal(cal.status, 'measured');
+  assert.equal(cal.method, 'paired_on_off_bootstrap');
+  assert.equal(cal.observerName, 'node_trace_gc_and_elu');
+  assert.ok(cal.overheadPct > 4 && cal.overheadPct < 6);
+  assert.equal(cal.withinBudget, true);
+  assert.equal(cal.containsZero, false);
 });
