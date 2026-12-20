@@ -70,7 +70,7 @@ test('wrapWithSystemdUserScope wraps command with MemoryAccounting and CPUAccoun
   assert.ok(wrapped.args.includes('--user'));
   assert.ok(wrapped.args.includes('--scope'));
   assert.ok(wrapped.args.includes('MemoryAccounting=yes'));
-  assert.ok(wrapped.args.includes('CPUAccounting=yes'));
+  assert.ok(!wrapped.args.includes('CPUAccounting=yes'));
   assert.equal(wrapped.args[wrapped.args.length - 2], 'node');
   assert.equal(wrapped.args[wrapped.args.length - 1], 'server.js');
 

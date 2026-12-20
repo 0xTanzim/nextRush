@@ -79,8 +79,9 @@ function main() {
   const latest = loadReport(latestDir);
   if (!baseline || !latest) process.exit(EXIT.USAGE);
 
-  if (!baseline.publishable || !latest.publishable) {
-    logWarn('Baseline or latest was produced by a non-publishable run — comparison is advisory only.');
+  const advisoryNonPublishable = !baseline.publishable || !latest.publishable;
+  if (advisoryNonPublishable) {
+    logWarn('Baseline or latest was produced by a non-publishable run — outcome is ADVISORY_NON_PUBLISHABLE (not a formal regression gate).');
   }
 
   const mismatches = diffFingerprints(throughputFingerprint(baseline), throughputFingerprint(latest));
@@ -96,6 +97,7 @@ function main() {
   logHeader(`Regression Check (tolerance ${(tolerance * 100).toFixed(0)}%)`);
 
   const regressions = [];
+  const inconclusive = [];
   const comparedKeys = [];
   let compared = 0;
 
@@ -109,7 +111,7 @@ function main() {
         const base = meanRps(baseline, fwId, scenarioId, conn);
         if (typeof now !== 'number' || typeof base !== 'number' || base <= 0) continue;
         compared++;
-        comparedKeys.push(`${fwId}|${scenarioId}|${conn}`);
+        const cellKey = `${fwId}|${scenarioId}|${conn}`;
         const drop = 1 - now / base;
         if (drop > tolerance) {
           regressions.push(
@@ -120,18 +122,25 @@ function main() {
         const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
         const nowP99 = parseLatencyToMs(nowCell?.latency?.p99);
         const baseP99 = parseLatencyToMs(baseCell?.latency?.p99);
-        if (nowP99 !== null && baseP99 !== null) {
-          const budgetEval = evaluateWorkloadBudget(scenarioId, {
-            baseline: { rps: base, p99Ms: baseP99 },
-            candidate: { rps: now, p99Ms: nowP99 },
-          });
+        const budgetEval = evaluateWorkloadBudget(scenarioId, {
+          baseline: { rps: base, p99Ms: baseP99 },
+          candidate: { rps: now, p99Ms: nowP99 },
+        });
+        if (budgetEval.verdict === 'REJECT_REGRESSION') {
           for (const v of budgetEval.guardrailViolations) {
-            if (v.metric === 'p99Ms') {
-              logWarn(
-                `Guardrail advisory (${fwId} · ${scenarioId} @${conn}c): p99 ${v.baseline}ms -> ${v.candidate}ms (+${v.regressionPct}% > ${v.maxAllowedPct}%)`
-              );
-            }
+            regressions.push(
+              `${fwId} · ${scenarioId} @${conn}c [budget:${v.metric}]: ${v.baseline} → ${v.candidate} (+${v.regressionPct}% > max ${v.maxAllowedPct}%)`
+            );
           }
+          if (budgetEval.guardrailViolations.length === 0) {
+            regressions.push(
+              `${fwId} · ${scenarioId} @${conn}c [budget:${budgetEval.primaryMetric}]: regression ${budgetEval.primaryRegressionPct}%`
+            );
+          }
+        } else if (budgetEval.verdict === 'INCONCLUSIVE') {
+          inconclusive.push(`${cellKey} (${budgetEval.reason ?? `missing: ${budgetEval.missingMetrics.join(',')}`})`);
+        } else {
+          comparedKeys.push(cellKey);
         }
       }
     }
@@ -141,7 +150,7 @@ function main() {
     const required = args['mandatory-cells'].split(',').map((s) => s.trim()).filter(Boolean);
     const cov = evaluateMandatoryCellCoverage(comparedKeys, required);
     if (cov.verdict === 'INCONCLUSIVE') {
-      logError(`INCONCLUSIVE: missing mandatory cell(s): ${cov.missingCells.join(', ')}`);
+      logError(`INCONCLUSIVE: missing or invalid mandatory cell(s): ${cov.missingCells.join(', ')}`);
       process.exit(EXIT.REGRESSION);
     }
   }
@@ -155,14 +164,24 @@ function main() {
     process.exit(EXIT.REGRESSION);
   }
 
-  if (regressions.length === 0) {
-    log('✓ No regressions beyond tolerance.');
-    process.exit(EXIT.PASS);
+  if (regressions.length > 0) {
+    logError(`${regressions.length} regression(s) detected:`);
+    for (const r of regressions) log(`  ✗ ${r}`);
+    process.exit(EXIT.REGRESSION);
   }
 
-  logError(`${regressions.length} regression(s) detected:`);
-  for (const r of regressions) log(`  ✗ ${r}`);
-  process.exit(EXIT.REGRESSION);
+  if (inconclusive.length > 0) {
+    logWarn(`INCONCLUSIVE: ${inconclusive.length} cell(s) lacked valid policy/metrics: ${inconclusive.join('; ')}`);
+    process.exit(EXIT.REGRESSION);
+  }
+
+  if (advisoryNonPublishable) {
+    logWarn('ADVISORY_NON_PUBLISHABLE: no regressions in advisory data, but run is not eligible as a formal gate.');
+    process.exit(EXIT.ENVIRONMENT_MISMATCH);
+  }
+
+  log('✓ No regressions beyond tolerance.');
+  process.exit(EXIT.PASS);
 }
 
 main();

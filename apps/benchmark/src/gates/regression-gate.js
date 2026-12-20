@@ -17,7 +17,12 @@ const THROUGHPUT_FIELDS = [
   { field: 'nodeVersion', required: true },
   { field: 'bunVersion', required: false },
   { field: 'toolVersion', required: true },
+  { field: 'kernelVersion', required: false },
+  { field: 'turboDisabled', required: false },
+  { field: 'gitDirty', required: false },
+  { field: 'distFingerprint', required: false },
   { field: 'manifestHash', required: false },
+  { field: 'experimentHash', required: false },
   { field: 'governor', required: false },
 ];
 

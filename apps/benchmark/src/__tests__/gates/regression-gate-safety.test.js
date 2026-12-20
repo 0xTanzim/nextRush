@@ -49,11 +49,12 @@ function checkRegression(args) {
   return spawnSync(process.execPath, [join(ROOT_DIR, 'scripts/check-regression.js'), ...args], { encoding: 'utf8' });
 }
 
-test('control: matching fingerprints and a real comparison pass with exit 0', () => {
+test('control: matching fingerprints and a real comparison return ADVISORY_NON_PUBLISHABLE (exit 3) for non-publishable fixtures', () => {
   withReports(throughputReport(), throughputReport({ mean: 990 }), ({ baselineDir, latestDir }) => {
     const result = checkRegression(['--baseline', baselineDir, '--latest', latestDir]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(result.status, 3, result.stderr + result.stdout);
     assert.match(result.stdout, /Compared 1 data point/);
+    assert.match(result.stderr, /ADVISORY_NON_PUBLISHABLE/);
   });
 });
 
@@ -92,8 +93,8 @@ test('M6: a bare --tolerance with no value is a usage error', () => {
 
 test('M6: tolerance 0 and tolerance 1 are valid boundaries', () => {
   withReports(throughputReport(), throughputReport(), ({ baselineDir, latestDir }) => {
-    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '0']).status, 0);
-    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '1']).status, 0);
+    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '0']).status, 3);
+    assert.equal(checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--tolerance', '1']).status, 3);
   });
 });
 
@@ -133,8 +134,9 @@ test('G5: a report with no recorded environment cannot be compared and fails clo
 test('G5: --allow-mismatch downgrades a fingerprint mismatch to a warning for diagnostic comparisons', () => {
   withReports(throughputReport({ tool: 'wrk' }), throughputReport({ tool: 'oha' }), ({ baselineDir, latestDir }) => {
     const result = checkRegression(['--baseline', baselineDir, '--latest', latestDir, '--allow-mismatch']);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.status, 3, result.stdout + result.stderr);
     assert.match(result.stderr, /mismatch/i);
+    assert.match(result.stderr, /ADVISORY_NON_PUBLISHABLE/);
   });
 });
 

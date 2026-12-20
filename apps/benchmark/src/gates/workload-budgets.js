@@ -91,8 +91,49 @@ function metricRegressionPct(metric, baseVal, candVal) {
   return Math.round(pct * 100) / 100;
 }
 
+export function holmBonferroniAdjust(pValues, alpha = 0.05) {
+  const m = pValues.length;
+  if (m === 0) return [];
+  const indexed = pValues.map((p, idx) => ({ p: Number.isFinite(p) ? p : 1, idx }));
+  indexed.sort((a, b) => a.p - b.p);
+  const results = new Array(m);
+  let runningMax = 0;
+  let rejectedSoFar = true;
+  for (let i = 0; i < m; i++) {
+    const rawAdj = indexed[i].p * (m - i);
+    const adjustedP = Math.min(1, Math.max(runningMax, rawAdj));
+    runningMax = adjustedP;
+    const reject = rejectedSoFar && indexed[i].p <= alpha / (m - i);
+    if (!reject) rejectedSoFar = false;
+    results[indexed[i].idx] = {
+      originalP: indexed[i].p,
+      adjustedP: Math.round(adjustedP * 1000000) / 1000000,
+      rank: i + 1,
+      threshold: Math.round((alpha / (m - i)) * 1000000) / 1000000,
+      significant: reject,
+    };
+  }
+  return results;
+}
+
 export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = {} } = {}) {
-  const budget = WORKLOAD_BUDGETS[scenarioId] ?? WORKLOAD_BUDGETS['hello-world'];
+  const budget = Object.hasOwn(WORKLOAD_BUDGETS, scenarioId) ? WORKLOAD_BUDGETS[scenarioId] : null;
+  if (!budget) {
+    return {
+      budgetVersion: WORKLOAD_BUDGETS_VERSION,
+      scenarioId,
+      primaryMetric: null,
+      primaryRegressionPct: null,
+      guardrailViolations: [],
+      missingMetrics: [],
+      verdict: 'INCONCLUSIVE',
+      reason: 'unknown_workload_budget',
+    };
+  }
+  const missingMetrics = [];
+  if (typeof baseline[budget.primaryMetric] !== 'number' || typeof candidate[budget.primaryMetric] !== 'number') {
+    missingMetrics.push(budget.primaryMetric);
+  }
   const guardrailViolations = [];
   for (const metric of budget.guardrailMetrics) {
     const regPct = metricRegressionPct(metric, baseline[metric], candidate[metric]);
@@ -115,6 +156,9 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
   );
   const primaryCap = budget.maxAllowedRegressionPct[budget.primaryMetric] ?? 5;
   const primaryRegressed = primaryRegPct !== null && primaryRegPct > primaryCap;
+  const improvementPct = primaryRegPct !== null ? -primaryRegPct : null;
+  const meetsPracticalImprovement =
+    improvementPct !== null && improvementPct >= budget.minPracticalImprovementPct;
 
   let verdict = 'PASS';
   if (primaryRegressed || guardrailViolations.length > 0) {
@@ -128,7 +172,10 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
     scenarioId,
     primaryMetric: budget.primaryMetric,
     primaryRegressionPct: primaryRegPct,
+    minPracticalImprovementPct: budget.minPracticalImprovementPct,
+    meetsPracticalImprovement,
     guardrailViolations,
+    missingMetrics,
     verdict,
   };
 }

@@ -21,10 +21,18 @@ function readSysctl(path, readFile) {
 function classifyPerfProbe(result, perfEventParanoid) {
   const stderr = String(result?.stderr ?? '').trim();
   if (result && result.status === 0) {
+    let permissionMechanism = 'unknown';
+    if (typeof process.geteuid === 'function' && process.geteuid() === 0) {
+      permissionMechanism = 'root';
+    } else if (perfEventParanoid !== null && perfEventParanoid <= 1) {
+      permissionMechanism = 'unprivileged_or_cap_perfmon';
+    } else if (perfEventParanoid !== null && perfEventParanoid >= 2) {
+      permissionMechanism = 'cap_perfmon_or_user_only';
+    }
     return {
       available: true,
       status: METRIC_STATUS.MEASURED,
-      permissionMechanism: perfEventParanoid !== null && perfEventParanoid >= 2 ? 'unprivileged' : 'unprivileged',
+      permissionMechanism,
       reason: null,
     };
   }

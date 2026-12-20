@@ -43,7 +43,7 @@ test('probePerfCapabilities tests perf stat and perf record independently via li
   assert.equal(cap.unprivilegedBpfDisabled, 2);
   assert.equal(cap.perfStat.available, true);
   assert.equal(cap.perfStat.status, 'measured');
-  assert.equal(cap.perfStat.permissionMechanism, 'unprivileged');
+  assert.equal(cap.perfStat.permissionMechanism, 'cap_perfmon_or_user_only');
   assert.equal(cap.perfRecord.available, false);
   assert.equal(cap.perfRecord.status, 'unavailable');
   assert.equal(cap.perfRecord.permissionMechanism, 'blocked');

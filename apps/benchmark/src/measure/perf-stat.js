@@ -104,6 +104,23 @@ export function computeTmaL1FromParts(partA, partB) {
     backendBoundPct,
     minMuxPct,
     split: true,
+    method: 'split_composite_estimate',
+    partA: {
+      clk: a.clk,
+      issued: a.issued,
+      retired: a.retired,
+      taskClockMs: partA.taskClockMs ?? null,
+      requestsSampled: partA.requestsSampled ?? null,
+      minMuxPct: partA.minMuxPct ?? null,
+    },
+    partB: {
+      clk: b.clk,
+      notDelivered: b.notDelivered,
+      recovery: b.recovery,
+      taskClockMs: partB.taskClockMs ?? null,
+      requestsSampled: partB.requestsSampled ?? null,
+      minMuxPct: partB.minMuxPct ?? null,
+    },
   };
 }
 

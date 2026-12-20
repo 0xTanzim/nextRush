@@ -432,6 +432,49 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
   if (artifactPath) {
     writer.addArtifact({ kind: 'xray_json', path: artifactPath });
   }
+  const wrk = xray?.passes?.wire?.wrk;
+  const oha = xray?.passes?.wire?.oha;
+  if (typeof wrk?.rps === 'number' && Number.isFinite(wrk.rps)) {
+    writer.addMetric({
+      name: 'wrk.closed_loop.rps',
+      status: 'measured',
+      value: wrk.rps,
+      unit: 'req/s',
+      source: 'wrk',
+      scope: 'pass1_closed_loop',
+    });
+  }
+  if (typeof oha?.p95Ms === 'number' && Number.isFinite(oha.p95Ms)) {
+    writer.addMetric({
+      name: 'oha.open_loop.p95_ms',
+      status: 'measured',
+      value: oha.p95Ms,
+      unit: 'ms',
+      source: 'oha',
+      scope: 'pass1_open_loop',
+    });
+  }
+  if (typeof oha?.rps === 'number' && Number.isFinite(oha.rps)) {
+    writer.addMetric({
+      name: 'oha.open_loop.rps',
+      status: 'measured',
+      value: oha.rps,
+      unit: 'req/s',
+      source: 'oha',
+      scope: 'pass1_open_loop',
+    });
+  }
+  const pmu = xray?.passes?.pmu;
+  if (typeof pmu?.cyclesPerReq === 'number' && Number.isFinite(pmu.cyclesPerReq)) {
+    writer.addMetric({
+      name: 'perf.cycles_per_req',
+      status: 'measured',
+      value: pmu.cyclesPerReq,
+      unit: 'cycles/req',
+      source: 'perf_stat',
+      scope: 'pass2_pmu',
+    });
+  }
   const memSamples = xray?.passes?.mem?.timeSeries ?? [];
   for (const s of memSamples) {
     if (typeof s?.rssKb === 'number') {

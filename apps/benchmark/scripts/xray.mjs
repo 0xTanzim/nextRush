@@ -12,13 +12,34 @@ import { parseArgs } from '../src/core/args.js';
 import { hasBinary } from '../src/core/binary.js';
 import { METRIC_STATUS } from '../src/core/metric-status.js';
 import { ROOT_DIR, REPO_ROOT, RESULTS_DIR, SERVERS_DIR } from '../src/core/paths.js';
-import { buildScenarioManifest } from '../src/core/scenario-manifest.js';
-import { timestamp } from '../src/core/time.js';
-import { parseDuration } from '../src/core/time.js';
+import {
+  buildExperimentManifest,
+  buildScenarioManifest,
+} from '../src/core/scenario-manifest.js';
+import { parseDuration, timestamp } from '../src/core/time.js';
+import { evaluateQuantileEligibility } from '../src/gates/quantile-eligibility.js';
+import {
+  CACHE_PART_A_EVENTS,
+  CACHE_PART_B_EVENTS,
+  CORE_PERF_EVENTS,
+  FRONTEND_PART_A_EVENTS,
+  FRONTEND_PART_B_EVENTS,
+  TMA_L1_PART_A_EVENTS,
+  TMA_L1_PART_B_EVENTS,
+  computeTmaL1FromParts,
+  evaluateEventMuxValidity,
+  hasPerf,
+  parsePerfStatCsv,
+} from '../src/measure/perf-stat.js';
 import { buildOhaArgs, hasOha, parseOhaJson, readOhaVersion } from '../src/drivers/oha.js';
 import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/wrk.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
-import { readCgroupV2Metrics, resolveProcessCgroupV2Dir } from '../src/exec/cgroup-v2.js';
+import {
+  readCgroupV2Metrics,
+  resolveProcessCgroupV2Dir,
+  verifyCgroupMembership,
+  wrapWithSystemdUserScope,
+} from '../src/exec/cgroup-v2.js';
 import { captureHostTelemetrySnapshot, summarizeHostTelemetryDelta } from '../src/exec/host-telemetry.js';
 import { probePerfCapabilities } from '../src/exec/perf-capabilities.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
@@ -34,18 +55,6 @@ import {
   computeObserverOverhead,
 } from '../src/measure/memory-providers.js';
 import { VM_HWM_LIMITATIONS, clockTicksPerSecond, parseProcStatTicks, startMetricsSampling } from '../src/measure/metrics.js';
-import {
-  CACHE_PART_A_EVENTS,
-  CACHE_PART_B_EVENTS,
-  CORE_PERF_EVENTS,
-  FRONTEND_PART_A_EVENTS,
-  FRONTEND_PART_B_EVENTS,
-  TMA_L1_PART_A_EVENTS,
-  TMA_L1_PART_B_EVENTS,
-  computeTmaL1FromParts,
-  hasPerf,
-  parsePerfStatCsv,
-} from '../src/measure/perf-stat.js';
 import {
   parseCpuProfileMarkdown,
   parseDeoptLog,
@@ -176,11 +185,25 @@ function commandForRuntime(rt) {
   throw new Error(`Unsupported runtime "${rt}". Use node, bun, or deno.`);
 }
 
-async function startIsolatedServer({ cmd, args, port, pinCores, env = {}, cwd = ROOT_DIR, collectOutput = false }) {
-  const { command, args: cmdArgs } = wrapWithTaskset(cmd, args, pinCores, { label: 'Server' });
+async function startIsolatedServer({
+  cmd,
+  args,
+  port,
+  pinCores,
+  env = {},
+  cwd = ROOT_DIR,
+  collectOutput = false,
+  isolateCgroup = false,
+}) {
+  const pinned = wrapWithTaskset(cmd, args, pinCores, { label: 'Server' });
+  const scoped = isolateCgroup
+    ? wrapWithSystemdUserScope(pinned.command, pinned.args, {
+        scopeUnit: `nextrush-bench-${process.pid}-${Date.now()}`,
+      })
+    : { wrapped: false, scopeUnit: null, command: pinned.command, args: pinned.args };
   let stderr = '';
   let stdout = '';
-  const child = spawnDetached(command, cmdArgs, {
+  const child = spawnDetached(scoped.command, scoped.args, {
     cwd,
     env: { ...process.env, PORT: String(port), NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -202,6 +225,8 @@ async function startIsolatedServer({ cmd, args, port, pinCores, env = {}, cwd = 
   });
   return {
     child,
+    scopeUnit: scoped.scopeUnit,
+    cgroupWrapped: scoped.wrapped,
     getStdout: () => stdout,
     getStderr: () => stderr,
   };
@@ -291,13 +316,62 @@ export function buildBunPass3Args(baseArgs, cpuDir, preloadPath) {
   ];
 }
 
-export function classifyWireClientSaturation({ wrkClientCpuPct = null, ohaClientCpuPct = null } = {}) {
+export function collectInterferencePeaks(wirePass, pmuPass) {
+  const onlyFinite = (values) => values.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const wrkIntf = wirePass?.interference?.wrk;
+  const ohaIntf = wirePass?.interference?.oha;
+  return {
+    clientCpuPeaks: onlyFinite([
+      wirePass?.wrk?.clientCpuPct,
+      wirePass?.oha?.clientCpuPct,
+      wrkIntf?.clientCpuPct,
+      wrkIntf?.clientMaxSingleCpuPct,
+      ohaIntf?.clientCpuPct,
+      ohaIntf?.clientMaxSingleCpuPct,
+      pmuPass?.clientCpuPct,
+      pmuPass?.clientMaxSingleCpuPct,
+    ]),
+    clientSiblingNoisePeaks: onlyFinite([
+      wirePass?.wrk?.clientSiblingNoisePct,
+      wirePass?.oha?.clientSiblingNoisePct,
+      wrkIntf?.clientSiblingNoisePct,
+      wrkIntf?.clientSiblingPeakPct,
+      ohaIntf?.clientSiblingNoisePct,
+      ohaIntf?.clientSiblingPeakPct,
+      pmuPass?.clientSiblingNoisePct,
+      pmuPass?.clientSiblingPeakPct,
+    ]),
+    serverSiblingNoisePeaks: onlyFinite([
+      wrkIntf?.serverSiblingNoisePct,
+      wrkIntf?.serverSiblingPeakPct,
+      ohaIntf?.serverSiblingNoisePct,
+      ohaIntf?.serverSiblingPeakPct,
+      pmuPass?.serverSiblingNoisePct,
+      pmuPass?.serverSiblingPeakPct,
+    ]),
+  };
+}
+
+export function classifyWireClientSaturation({
+  wrkClientCpuPct = null,
+  wrkClientMaxSingleCpuPct = null,
+  ohaClientCpuPct = null,
+  ohaClientMaxSingleCpuPct = null,
+} = {}) {
   const saturatedTools = [];
-  if (typeof wrkClientCpuPct === 'number' && wrkClientCpuPct >= MAX_CLIENT_CPU_BUSY_PCT) {
-    saturatedTools.push(`wrk(${wrkClientCpuPct}%)`);
+  const wrkPeak = Math.max(
+    typeof wrkClientCpuPct === 'number' ? wrkClientCpuPct : -1,
+    typeof wrkClientMaxSingleCpuPct === 'number' ? wrkClientMaxSingleCpuPct : -1
+  );
+  const ohaPeak = Math.max(
+    typeof ohaClientCpuPct === 'number' ? ohaClientCpuPct : -1,
+    typeof ohaClientMaxSingleCpuPct === 'number' ? ohaClientMaxSingleCpuPct : -1
+  );
+  if (wrkPeak >= MAX_CLIENT_CPU_BUSY_PCT) {
+    saturatedTools.push(`wrk(${wrkPeak}%)`);
   }
-  if (typeof ohaClientCpuPct === 'number' && ohaClientCpuPct >= MAX_CLIENT_CPU_BUSY_PCT) {
-    saturatedTools.push(`oha(${ohaClientCpuPct}%)`);
+  if (ohaPeak >= MAX_CLIENT_CPU_BUSY_PCT) {
+    saturatedTools.push(`oha(${ohaPeak}%)`);
   }
   return {
     status: saturatedTools.length > 0 ? 'INVALID_CLIENT_SATURATED' : 'OK',
@@ -429,7 +503,9 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
     const ohaSiblingNoise = ohaIntf?.clientSiblingNoisePct ?? null;
     const saturation = classifyWireClientSaturation({
       wrkClientCpuPct: wrkClientCpu,
+      wrkClientMaxSingleCpuPct: wrkIntf?.clientMaxSingleCpuPct ?? null,
       ohaClientCpuPct: ohaClientCpu,
+      ohaClientMaxSingleCpuPct: ohaIntf?.clientMaxSingleCpuPct ?? null,
     });
     const hostNoisy = Boolean(wrkIntf?.noisy || ohaIntf?.noisy);
 
@@ -442,7 +518,28 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
         oha: ohaIntf,
       },
       wrk: wrkRes ? { rps: wrkRes.rps, requests: wrkRes.requests, latency: wrkRes.latency, errors: wrkRes.errors, clientCpuPct: wrkClientCpu, clientSiblingNoisePct: wrkSiblingNoise } : null,
-      oha: ohaRes ? { rps: ohaRes.rps, offeredRate: ohaRes.offeredRate, requests: ohaRes.requests, latency: ohaRes.latency, p95Ms: ohaRes.p95Ms, errors: ohaRes.errors, statusCodes: ohaRes.statusCodes, clientCpuPct: ohaClientCpu, clientSiblingNoisePct: ohaSiblingNoise } : null,
+      oha: ohaRes
+        ? {
+            rps: ohaRes.rps,
+            offeredRate: ohaRes.offeredRate,
+            requests: ohaRes.requests,
+            okRequests: ohaRes.okRequests,
+            latency: ohaRes.latency,
+            actualObservedLatency: ohaRes.actualObservedLatency ?? null,
+            scheduledStartToCompletionLatency: ohaRes.scheduledStartToCompletionLatency ?? null,
+            rates: ohaRes.rates ?? null,
+            quantileEligibility: evaluateQuantileEligibility({
+              okRequests: ohaRes.okRequests ?? ohaRes.requests ?? 0,
+              driver: 'oha',
+              trialCount: 1,
+            }),
+            p95Ms: ohaRes.p95Ms,
+            errors: ohaRes.errors,
+            statusCodes: ohaRes.statusCodes,
+            clientCpuPct: ohaClientCpu,
+            clientSiblingNoisePct: ohaSiblingNoise,
+          }
+        : null,
       rateSweep,
       serverCpuUsPerReq,
     };
@@ -587,19 +684,22 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     if (Object.keys(feCounters).length > 0) base.frontendCounters = feCounters;
   }
   base.minMuxPct = overallMinMux;
-  base.hasMuxWarning = overallMinMux !== null && overallMinMux < 90;
+  base.muxValidity = {
+    core: evaluateEventMuxValidity(base, 'CORE'),
+  };
+  base.hasMuxWarning = !base.muxValidity.core.valid || (overallMinMux !== null && overallMinMux < 90);
   return base;
 }
 
-async function runNodeJitFlameSubpass({ target, scenario, connections, threads, warmup, diagDuration, pins, cpuDir, workDir }) {
+async function runNodeJitFlameSubpass({ target, scenario, connections, threads, warmup, diagDuration, pins, cpuDir, workDir, perfCapabilities = null }) {
   if (!hasPerf() || !hasBinary('inferno-collapse-perf')) {
     return { status: 'UNAVAILABLE', reason: 'perf or inferno-collapse-perf missing' };
   }
-  const paranoid = Number(readSysctlFile('/proc/sys/kernel/perf_event_paranoid'));
-  if (Number.isFinite(paranoid) && paranoid >= 2) {
+  const cap = perfCapabilities ?? probePerfCapabilities();
+  if (!cap.perfRecord?.available) {
     return {
       status: 'BLOCKED',
-      reason: `perf record requires perf_event_paranoid <= 1 or CAP_PERFMON (current: ${paranoid}); run "sudo sysctl -w kernel.perf_event_paranoid=1" for this session`,
+      reason: cap.perfRecord?.reason ?? 'perf record capability probe failed',
     };
   }
   const jitDir = join(cpuDir, 'jit');
@@ -918,10 +1018,12 @@ async function runPass4Mem({
     pinCores: pins.serverPin,
     env,
     collectOutput: true,
+    isolateCgroup: true,
   });
 
   let wrkStats = null;
   let cgroupV2 = { available: false, cgroupDir: null };
+  let cgroupMembership = null;
   let sampler = null;
   try {
     if (hasBinary('wrk')) {
@@ -935,8 +1037,22 @@ async function runPass4Mem({
     await sampler.sampleOnce();
     const loadDurSec = Math.max(0.1, (Date.now() - loadStartMs) / 1000);
     const smapsAfter = readSmapsFile(srv.child.pid);
+    const parentCgroupDir = resolveProcessCgroupV2Dir(process.pid);
     const cgroupDir = resolveProcessCgroupV2Dir(srv.child.pid);
-    if (cgroupDir) cgroupV2 = readCgroupV2Metrics(cgroupDir);
+    cgroupMembership = verifyCgroupMembership({
+      serverCgroupDir: cgroupDir,
+      clientCgroupDir: parentCgroupDir,
+      parentCgroupDir,
+    });
+    if (cgroupDir && cgroupMembership.isolated) {
+      cgroupV2 = readCgroupV2Metrics(cgroupDir);
+    } else {
+      cgroupV2 = {
+        available: false,
+        cgroupDir,
+        reason: cgroupMembership.reason ?? 'not_isolated',
+      };
+    }
     const rawSamples = sampler.stop();
     const samplerMeta = sampler.getMeta();
 
@@ -1006,6 +1122,7 @@ async function runPass4Mem({
       vmHwmKb,
       vmHwmLimitations: VM_HWM_LIMITATIONS,
       cgroupV2,
+      cgroupMembership,
       runtimeMemory,
       timeSeries,
       soak,
@@ -1177,6 +1294,17 @@ export async function runXray(rawArgs = {}) {
     const telemetryStart = captureHostTelemetrySnapshot();
     const runStartMs = Date.now();
     const scenarioManifest = buildScenarioManifest(scenario);
+    const experimentManifest = buildExperimentManifest({
+      scenarioManifestHash: scenarioManifest.manifestHash,
+      runtime: rt,
+      driver: hasBinary('wrk') ? 'wrk+oha' : 'oha',
+      warmup,
+      duration,
+      connections,
+      offeredRate,
+      pinning: { server: pins.serverPin, client: pins.clientPin },
+      buildFingerprint: buildFreshness.fingerprint ?? null,
+    });
     const memIntervalMs = Math.max(250, Number(rawArgs['mem-interval-ms'] ?? 1000) || 1000);
     const soakDuration = typeof rawArgs.soak === 'string' ? rawArgs.soak : null;
 
@@ -1190,6 +1318,7 @@ export async function runXray(rawArgs = {}) {
       profileMode: mode,
       scenario: scenarioId,
       scenarioManifest,
+      experimentManifest,
       target: target.server || target.entry,
       verdictClass: 'PENDING',
       verdictReasons: [],
@@ -1262,9 +1391,10 @@ export async function runXray(rawArgs = {}) {
     out.host.loadAvgEnd = hostLoadAverage();
     out.host.telemetryEnd = captureHostTelemetrySnapshot();
     out.host.telemetryDelta = summarizeHostTelemetryDelta(telemetryStart, out.host.telemetryEnd, Date.now() - runStartMs);
-    const clientCpuPeaks = [out.passes.wire?.wrk?.clientCpuPct, out.passes.wire?.oha?.clientCpuPct, out.passes.pmu?.clientCpuPct].filter((v) => typeof v === 'number');
-    const clientSiblingNoisePeaks = [out.passes.wire?.wrk?.clientSiblingNoisePct, out.passes.wire?.oha?.clientSiblingNoisePct, out.passes.pmu?.clientSiblingNoisePct].filter((v) => typeof v === 'number');
-    const serverSiblingNoisePeaks = [out.passes.wire?.interference?.wrk?.serverSiblingNoisePct, out.passes.wire?.interference?.oha?.serverSiblingNoisePct, out.passes.pmu?.serverSiblingNoisePct].filter((v) => typeof v === 'number');
+    const { clientCpuPeaks, clientSiblingNoisePeaks, serverSiblingNoisePeaks } = collectInterferencePeaks(
+      out.passes.wire,
+      out.passes.pmu
+    );
     const logicalCpus = pins.logicalCpus ?? null;
     const tierInfo = classifyEvidenceTier({
       passesRun: [...passes],

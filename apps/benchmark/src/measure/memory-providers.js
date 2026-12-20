@@ -211,6 +211,58 @@ process.on('SIGINT', () => { dump(); process.exit(0); });
   },
 });
 
+function summarizeSeriesMetric(samples, key, minPlateauSec = 120) {
+  const valid = (Array.isArray(samples) ? samples : []).filter(
+    (s) => typeof s?.elapsedSec === 'number' && typeof s?.[key] === 'number' && Number.isFinite(s[key])
+  );
+  if (valid.length < 2) {
+    return {
+      status: METRIC_STATUS.UNAVAILABLE,
+      idleSettledKb: null,
+      peakKb: null,
+      finalSettledKb: null,
+      slopeKbPerMin: null,
+      sampleVariance: null,
+      plateauReached: false,
+      sampleCount: valid.length,
+    };
+  }
+  const idleSettledKb = valid[0][key];
+  const finalSettledKb = valid[valid.length - 1][key];
+  const peakKb = Math.max(...valid.map((s) => s[key]));
+  const spanSec = Math.max(0, valid[valid.length - 1].elapsedSec - valid[0].elapsedSec);
+  const steadyStartIdx = Math.min(valid.length - 2, Math.floor(valid.length * 0.2));
+  const steady = valid.slice(steadyStartIdx);
+  const n = steady.length;
+  const meanX = steady.reduce((acc, s) => acc + s.elapsedSec, 0) / n;
+  const meanY = steady.reduce((acc, s) => acc + s[key], 0) / n;
+  let num = 0;
+  let den = 0;
+  let varSum = 0;
+  for (const s of steady) {
+    const dx = s.elapsedSec - meanX;
+    const dy = s[key] - meanY;
+    num += dx * dy;
+    den += dx * dx;
+    varSum += dy * dy;
+  }
+  const slopeKbPerMin = Math.round((den > 0 ? num / den : 0) * 60 * 100) / 100;
+  const sampleVariance = Math.round((varSum / Math.max(1, n - 1)) * 100) / 100;
+  const plateauReached = Math.abs(slopeKbPerMin) <= Math.max(256, meanY * 0.01);
+  return {
+    status: METRIC_STATUS.MEASURED,
+    idleSettledKb,
+    peakKb,
+    finalSettledKb,
+    slopeKbPerMin,
+    sampleVariance,
+    plateauReached,
+    spanSec: Math.round(spanSec * 10) / 10,
+    minPlateauSec,
+    sampleCount: valid.length,
+  };
+}
+
 export function analyzeSoakMemorySeries(
   samples,
   {
@@ -240,61 +292,44 @@ export function analyzeSoakMemorySeries(
       kbPerMillionReq: null,
       plateauReached: false,
       assessment: 'insufficient_samples',
+      pss: summarizeSeriesMetric(samples, 'pssKb', minPlateauSec),
+      uss: summarizeSeriesMetric(samples, 'ussKb', minPlateauSec),
     };
   }
 
-  const idleSettledKb = valid[0].rssKb;
-  const finalSettledKb = valid[valid.length - 1].rssKb;
-  const peakKb = Math.max(...valid.map((s) => s.rssKb));
-  const spanSec =
-    durationSec > 0 ? durationSec : Math.max(0, valid[valid.length - 1].elapsedSec - valid[0].elapsedSec);
-
-  const steadyStartIdx = Math.min(valid.length - 2, Math.floor(valid.length * 0.2));
-  const steady = valid.slice(steadyStartIdx);
-  const n = steady.length;
-  const meanX = steady.reduce((acc, s) => acc + s.elapsedSec, 0) / n;
-  const meanY = steady.reduce((acc, s) => acc + s.rssKb, 0) / n;
-  let num = 0;
-  let den = 0;
-  let varSum = 0;
-  for (const s of steady) {
-    const dx = s.elapsedSec - meanX;
-    const dy = s.rssKb - meanY;
-    num += dx * dy;
-    den += dx * dx;
-    varSum += dy * dy;
-  }
-  const slopeKbPerSec = den > 0 ? num / den : 0;
-  const slopeKbPerMin = Math.round(slopeKbPerSec * 60 * 100) / 100;
-  const sampleVariance = Math.round((varSum / Math.max(1, n - 1)) * 100) / 100;
-  const growthKb = finalSettledKb - idleSettledKb;
+  const rssStats = summarizeSeriesMetric(samples, 'rssKb', minPlateauSec);
+  const pssStats = summarizeSeriesMetric(samples, 'pssKb', minPlateauSec);
+  const ussStats = summarizeSeriesMetric(samples, 'ussKb', minPlateauSec);
+  const spanSec = durationSec > 0 ? durationSec : rssStats.spanSec;
+  const growthKb = rssStats.finalSettledKb - rssStats.idleSettledKb;
   const kbPerMillionReq =
     requestCount > 0 ? Math.round((growthKb / (requestCount / 1_000_000)) * 100) / 100 : null;
 
-  const plateauReached = Math.abs(slopeKbPerMin) <= Math.max(256, meanY * 0.01);
   let assessment = 'plateau_stable';
-  if (!plateauReached && slopeKbPerMin > 0) {
+  if (!rssStats.plateauReached && rssStats.slopeKbPerMin > 0) {
     assessment = spanSec < minPlateauSec ? 'short_window_growth_unconfirmed' : 'sustained_growth_candidate';
-  } else if (!plateauReached && slopeKbPerMin < 0) {
+  } else if (!rssStats.plateauReached && rssStats.slopeKbPerMin < 0) {
     assessment = 'reclaiming_memory';
   }
 
   return {
     status: METRIC_STATUS.MEASURED,
-    idleSettledKb,
-    peakKb,
+    idleSettledKb: rssStats.idleSettledKb,
+    peakKb: rssStats.peakKb,
     vmHwmKb,
     vmHwmLimitations: VM_HWM_LIMITATIONS,
-    finalSettledKb,
+    finalSettledKb: rssStats.finalSettledKb,
     postGcDiagnosticKb,
-    slopeKbPerMin,
-    sampleVariance,
+    slopeKbPerMin: rssStats.slopeKbPerMin,
+    sampleVariance: rssStats.sampleVariance,
     soakDurationSec: Math.round(spanSec * 10) / 10,
     requestCount,
     kbPerMillionReq,
-    plateauReached,
+    plateauReached: rssStats.plateauReached,
     assessment,
-    sampleCount: valid.length,
+    sampleCount: rssStats.sampleCount,
+    pss: pssStats,
+    uss: ussStats,
   };
 }
 
@@ -309,6 +344,7 @@ export function computeObserverOverhead({ baselineRps, observedRps, maxOverheadP
   ) {
     return {
       status: METRIC_STATUS.UNAVAILABLE,
+      method: 'single_unpaired_diagnostic',
       baselineRps: null,
       observedRps: null,
       overheadPct: null,
@@ -319,6 +355,8 @@ export function computeObserverOverhead({ baselineRps, observedRps, maxOverheadP
   const overheadPct = Math.round(((baselineRps - observedRps) / baselineRps) * 1000) / 10;
   return {
     status: METRIC_STATUS.MEASURED,
+    method: 'single_unpaired_diagnostic',
+    limitations: ['unpaired_single_comparison_pass4_vs_pass1_not_causal_ci'],
     baselineRps: Math.round(baselineRps),
     observedRps: Math.round(observedRps),
     overheadPct,

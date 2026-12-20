@@ -26,15 +26,16 @@ export function evaluateQuantileEligibility({
     const tailFraction = QUANTILE_TAIL_FRACTION[q];
     const minTailObs = QUANTILE_MIN_TAIL_SAMPLES[q] ?? 20;
     if (tailFraction === undefined) continue;
-    const expectedTailObs = Math.round(nOk * tailFraction * 100) / 100;
-    const eligible = expectedTailObs >= minTailObs;
+    const rawExpectedTailObs = nOk * tailFraction;
+    const expectedTailObs = Math.round(rawExpectedTailObs * 100) / 100;
+    const eligible = rawExpectedTailObs >= minTailObs;
     out[q] = {
       quantile: q,
       expectedTailObs,
       minTailObs,
       minOkRequestsRequired: Math.ceil(minTailObs / tailFraction),
       status: eligible ? 'eligible' : 'diagnostic_insufficient_samples',
-      publishable: eligible && trialCount >= 1,
+      publishable: eligible && trialCount >= 3,
     };
   }
 

@@ -143,7 +143,9 @@ export function decideVerdict({
   pairCount = null,
   requireFormalWilcoxon = false,
   experimentInvalid = false,
+  mode = 'ci',
 }) {
+  const isDev = mode === 'dev';
   if (experimentInvalid) return 'INVALID_EXPERIMENT';
   if (!oraclePassed || !oracleMetaValid) return 'REJECT_CORRECTNESS';
   if (durSec < MIN_STEADY_SEC || warmSec < MIN_WARMUP_SEC) return 'SMOKE_ONLY';
@@ -165,7 +167,7 @@ export function decideVerdict({
     ) {
       return 'INCONCLUSIVE';
     }
-    return 'ACCEPT';
+    return isDev ? 'DIRECTIONAL_WIN' : 'ACCEPT';
   }
   return 'NO_DETECTED_EFFECT';
 }
@@ -302,8 +304,14 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
       return parseOhaJson(r.stdout);
     };
 
+    const warmupStartedAt = new Date().toISOString();
+    const warmupStartMs = Date.now();
     await runDriver('3s');
+    const warmupEndedAt = new Date().toISOString();
+    const actualWarmupSec = Math.round(((Date.now() - warmupStartMs) / 1000) * 100) / 100;
+
     const telemetryStart = captureHostTelemetrySnapshot();
+    const measureStartedAt = new Date().toISOString();
     const trialStartMs = Date.now();
     const serverCpus = pins.serverCpus ?? (pins.serverPin ? expandCpuList(pins.serverPin) : []);
     const win = clientCpus.length > 0
@@ -327,6 +335,8 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
     }
 
     const res = await runDriver(pairDuration);
+    const measureEndedAt = new Date().toISOString();
+    const actualMeasureSec = Math.round(((Date.now() - trialStartMs) / 1000) * 100) / 100;
     const intf = win?.stop() ?? null;
     const telemetryEnd = captureHostTelemetrySnapshot();
     const telemetryDelta = summarizeHostTelemetryDelta(telemetryStart, telemetryEnd, Date.now() - trialStartMs);
@@ -345,6 +355,12 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
       rps: res.rps,
       p99Ms: parseLatencyToMs(res.latency?.p99),
       p999Ms: parseLatencyToMs(res.latency?.p999),
+      warmupStartedAt,
+      warmupEndedAt,
+      actualWarmupSec,
+      measureStartedAt,
+      measureEndedAt,
+      actualMeasureSec,
       cyclesPerReq: pmuParsed?.userCyclesPerReq ?? pmuParsed?.cyclesPerReq ?? null,
       instructionsPerReq: pmuParsed?.instructionsPerReq ?? null,
       userEffectiveGhz: pmuParsed?.userEffectiveGhz?.value ?? null,
@@ -553,6 +569,12 @@ async function cmdEvaluate(args) {
           value: v,
           unit: metric === 'rps' ? 'req/s' : metric === 'cyc' ? 'cycles/req' : metric === 'insn' ? 'insn/req' : 'ms',
           metadata: {
+            warmupStartedAt: trial.warmupStartedAt,
+            warmupEndedAt: trial.warmupEndedAt,
+            actualWarmupSec: trial.actualWarmupSec,
+            measureStartedAt: trial.measureStartedAt,
+            measureEndedAt: trial.measureEndedAt,
+            actualMeasureSec: trial.actualMeasureSec,
             userEffectiveGhz: trial.userEffectiveGhz,
             cpuMigrations: trial.cpuMigrations,
             contextSwitches: trial.contextSwitches,
@@ -624,14 +646,19 @@ async function cmdEvaluate(args) {
     });
     statsJson = { metric, mode, seed, isNullAA, loadNow, loadCap: env.loadCap, saturatedTrials, noisyTrials, warnings: env.warnings, wilcoxon, ...ci };
 
+    const actualWarmupSecs = trialRecords.map((t) => t.metadata.actualWarmupSec).filter((v) => typeof v === 'number');
+    const actualMeasureSecs = trialRecords.map((t) => t.metadata.actualMeasureSec).filter((v) => typeof v === 'number');
+    const minActualWarmupSec = actualWarmupSecs.length > 0 ? Math.min(...actualWarmupSecs) : 0;
+    const minActualMeasureSec = actualMeasureSecs.length > 0 ? Math.min(...actualMeasureSecs) : 0;
+
     if (env.envInvalid) {
       verdict = 'INVALID_EXPERIMENT';
     } else {
       verdict = decideVerdict({
         oraclePassed: oracle.passed,
         oracleMetaValid,
-        durSec: parseDuration(duration),
-        warmSec: parseDuration(warmup),
+        durSec: minActualMeasureSec,
+        warmSec: minActualWarmupSec,
         ciLowPct,
         ciHighPct,
         medianDiffPct,
@@ -641,6 +668,7 @@ async function cmdEvaluate(args) {
         wilcoxonPValue: wilcoxon.exactPValue,
         pairCount: pairs,
         requireFormalWilcoxon: mode === 'ci',
+        mode,
       });
     }
 
@@ -661,10 +689,10 @@ async function cmdEvaluate(args) {
       writer.flush();
     } catch {}
 
-    if (verdict === 'ACCEPT' && candXray) {
+    if (verdict === 'ACCEPT' && mode === 'ci' && candXray) {
       snapshotFiles(state.ownedPaths, join(loopDir, 'snapshots/best'));
       state.bestXrayPath = candXray.outJsonPath;
-    } else if (!isNullAA) {
+    } else if (!isNullAA && verdict !== 'DIRECTIONAL_WIN') {
       if (autoRollback) restoreSnapshot(join(loopDir, 'snapshots/best'));
       appendDeadEndTsv({
         commit: state.commit,

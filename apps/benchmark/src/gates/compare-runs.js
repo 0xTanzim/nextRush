@@ -77,9 +77,11 @@ export function compareRuns(reportA, reportB, { samples, mandatoryCells = null }
   }
   for (const key of cellsB.keys()) if (!cellsA.has(key)) summary.onlyInB += 1;
 
-  const comparedKeys = cells.map((c) => `${c.framework}|${c.scenario}|${c.connections}`);
+  const validComparedKeys = cells
+    .filter((c) => c.verdict !== 'invalid' && c.verdict !== 'unresolved')
+    .map((c) => `${c.framework}|${c.scenario}|${c.connections}`);
   const coverage = Array.isArray(mandatoryCells)
-    ? evaluateMandatoryCellCoverage(comparedKeys, mandatoryCells)
+    ? evaluateMandatoryCellCoverage(validComparedKeys, mandatoryCells)
     : { verdict: 'COMPLETE', requiredCount: 0, presentCount: 0, missingCells: [] };
 
   return {

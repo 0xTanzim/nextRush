@@ -89,10 +89,13 @@ export function wilcoxonSignedRank(beforeValues, afterValues, { alpha = 0.05 } =
     else wMinus += ranks[k];
   }
   const wStat = Math.min(wPlus, wMinus);
-  const minAchievableP = nonZeroN <= 20 ? 2 / 2 ** nonZeroN : 2 / 2 ** 20;
+  const minAchievableP = nonZeroN <= 20 ? 2 / 2 ** nonZeroN : null;
 
   let exactPValue;
   let method;
+  let mcDraws = null;
+  let mcSeed = null;
+  let mcStandardError = null;
   if (nonZeroN <= 20) {
     method = 'exact';
     const totalAssignments = 1 << nonZeroN;
@@ -108,12 +111,13 @@ export function wilcoxonSignedRank(beforeValues, afterValues, { alpha = 0.05 } =
     }
     exactPValue = Math.min(1, extremeCount / totalAssignments);
   } else {
-    method = 'exact_monte_carlo';
-    const rng = createSeededRng(104729);
+    method = 'monte_carlo_approx';
+    mcSeed = 104729;
+    mcDraws = 20000;
+    const rng = createSeededRng(mcSeed);
     const totalRankSum = (nonZeroN * (nonZeroN + 1)) / 2;
-    const draws = 20000;
     let extremeCount = 0;
-    for (let d = 0; d < draws; d++) {
+    for (let d = 0; d < mcDraws; d++) {
       let sum = 0;
       for (let bit = 0; bit < nonZeroN; bit++) {
         if (rng() < 0.5) sum += ranks[bit];
@@ -121,7 +125,8 @@ export function wilcoxonSignedRank(beforeValues, afterValues, { alpha = 0.05 } =
       const stat = Math.min(sum, totalRankSum - sum);
       if (stat <= wStat + 1e-12) extremeCount += 1;
     }
-    exactPValue = Math.min(1, (extremeCount + 1) / (draws + 1));
+    exactPValue = Math.min(1, (extremeCount + 1) / (mcDraws + 1));
+    mcStandardError = Math.round(Math.sqrt((exactPValue * (1 - exactPValue)) / (mcDraws + 1)) * 1_000_000) / 1_000_000;
   }
 
   return {
@@ -136,6 +141,7 @@ export function wilcoxonSignedRank(beforeValues, afterValues, { alpha = 0.05 } =
     significantAtAlpha: exactPValue < alpha,
     formalVerdictEligible: nonZeroN >= FORMAL_WILCOXON_MIN_PAIRS,
     method,
+    ...(mcDraws !== null ? { mcDraws, mcSeed, mcStandardError } : {}),
   };
 }
 

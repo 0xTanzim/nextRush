@@ -185,15 +185,16 @@ test('computeTmaL1FromParts merges two non-multiplexed sub-passes normalized by 
   ].join('\n'), 2000);
 
   const merged = computeTmaL1FromParts(partA, partB);
-  assert.deepEqual(merged, {
-    totalSlots: 400_000_000,
-    retiringPct: 45,
-    badSpecPct: 15,
-    frontendBoundPct: 30,
-    backendBoundPct: 10,
-    minMuxPct: 100,
-    split: true,
-  });
+  assert.equal(merged.totalSlots, 400_000_000);
+  assert.equal(merged.retiringPct, 45);
+  assert.equal(merged.badSpecPct, 15);
+  assert.equal(merged.frontendBoundPct, 30);
+  assert.equal(merged.backendBoundPct, 10);
+  assert.equal(merged.minMuxPct, 100);
+  assert.equal(merged.split, true);
+  assert.equal(merged.method, 'split_composite_estimate');
+  assert.equal(merged.partA.clk, 100_000_000);
+  assert.equal(merged.partB.notDelivered, 240_000_000);
   assert.equal(computeTmaL1FromParts(null, partB), null);
 });
 

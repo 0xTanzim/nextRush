@@ -158,6 +158,35 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
   };
 }
 
+export function verifyCgroupMembership({
+  serverCgroupDir = null,
+  clientCgroupDir = null,
+  parentCgroupDir = null,
+} = {}) {
+  if (!serverCgroupDir) {
+    return { isolated: false, reason: 'server_cgroup_unavailable', serverCgroupDir, clientCgroupDir, parentCgroupDir };
+  }
+  const sameAsParent = Boolean(parentCgroupDir && serverCgroupDir === parentCgroupDir);
+  const sameAsClient = Boolean(clientCgroupDir && serverCgroupDir === clientCgroupDir);
+  const isDedicatedScope = /\/nextrush-bench-[^/]+\.scope$/.test(serverCgroupDir) || (!sameAsParent && !sameAsClient);
+  const isolated = !sameAsParent && !sameAsClient && isDedicatedScope;
+  return {
+    isolated,
+    sameAsParent,
+    sameAsClient,
+    reason: isolated
+      ? null
+      : sameAsParent
+        ? 'server_shares_parent_cgroup'
+        : sameAsClient
+          ? 'server_shares_client_cgroup'
+          : 'server_not_in_dedicated_scope',
+    serverCgroupDir,
+    clientCgroupDir,
+    parentCgroupDir,
+  };
+}
+
 export function wrapWithSystemdUserScope(
   command,
   args,
@@ -177,8 +206,6 @@ export function wrapWithSystemdUserScope(
       `--unit=${scopeUnit}`,
       '-p',
       'MemoryAccounting=yes',
-      '-p',
-      'CPUAccounting=yes',
       '--',
       command,
       ...args,
