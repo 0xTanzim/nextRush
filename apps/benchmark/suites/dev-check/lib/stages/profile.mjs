@@ -19,14 +19,12 @@ function newest(dir, pattern) {
 }
 
 export function stageProfile(ctx) {
-  if (ctx.rt === 'deno') {
-    return ctx.row('WARN', 'profile', 'skipped', 'Deno CPU profiling is not supported by this stage');
-  }
   const entry = ctx.flag('entry', 'inproc-nextrush');
   const file = join(ctx.out, `prof-${entry}.${ctx.rt}.js`);
-  bundle(ctx, entry, ctx.rt, file);
+  bundle(ctx, entry, ctx.rt === 'deno' ? 'bun' : ctx.rt, file);
 
   if (ctx.rt === 'node') return profileOnNode(ctx, entry, file);
+  if (ctx.rt === 'deno') return profileOnDeno(ctx, entry, file);
 
   const dir = join(ctx.out, 'prof');
   mkdirSync(dir, { recursive: true });
@@ -54,6 +52,20 @@ function profileOnNode(ctx, entry, file) {
   const raw = newest(dir, '*.cpuprofile');
   if (!raw) throw new Error('node wrote no .cpuprofile');
   console.log(`\nNode profile of ${entry} (raw file: ${raw})\n`);
+  console.log(spawnSync('node', [join(ctx.here, 'lib/cpuprofile-top.mjs'), raw, '15'], { encoding: 'utf8' }).stdout);
+  ctx.row('INFO', 'profile', raw);
+}
+
+function profileOnDeno(ctx, entry, file) {
+  const dir = join(ctx.out, 'prof-deno');
+  mkdirSync(dir, { recursive: true });
+  spawnSync('deno', ['run', '--allow-all', '--quiet', `--v8-flags=--cpu-prof,--cpu-prof-dir=${dir}`, file], {
+    env: { ...process.env, N: process.env.N ?? '150000' },
+    encoding: 'utf8',
+  });
+  const raw = newest(dir, '*.cpuprofile');
+  if (!raw) return ctx.row('WARN', 'profile', 'skipped', 'deno wrote no .cpuprofile');
+  console.log(`\nDeno profile of ${entry} (raw file: ${raw})\n`);
   console.log(spawnSync('node', [join(ctx.here, 'lib/cpuprofile-top.mjs'), raw, '15'], { encoding: 'utf8' }).stdout);
   ctx.row('INFO', 'profile', raw);
 }

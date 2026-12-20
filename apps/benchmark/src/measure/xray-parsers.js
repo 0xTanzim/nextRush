@@ -279,3 +279,60 @@ export function computeDifferentialHotspots(beforeList = [], afterList = []) {
 
   return rows.sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct));
 }
+
+export function parseFoldedStacks(foldedText, limit = 20) {
+  const selfCounts = new Map();
+  const totalCounts = new Map();
+  let grandTotal = 0;
+
+  for (const rawLine of String(foldedText ?? '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const sep = line.lastIndexOf(' ');
+    if (sep <= 0) continue;
+    const count = Number(line.slice(sep + 1));
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const frames = line.slice(0, sep).split(';').filter(Boolean);
+    if (frames.length === 0) continue;
+    grandTotal += count;
+    const leaf = frames[frames.length - 1];
+    selfCounts.set(leaf, (selfCounts.get(leaf) ?? 0) + count);
+    const seen = new Set();
+    for (const frame of frames) {
+      if (seen.has(frame)) continue;
+      seen.add(frame);
+      totalCounts.set(frame, (totalCounts.get(frame) ?? 0) + count);
+    }
+  }
+
+  if (grandTotal === 0) return [];
+  const pct = (v) => Math.round((v / grandTotal) * 1000) / 10;
+  return [...totalCounts.keys()]
+    .map((name) => ({
+      name,
+      selfPct: pct(selfCounts.get(name) ?? 0),
+      totalPct: pct(totalCounts.get(name) ?? 0),
+      location: 'folded',
+    }))
+    .sort((a, b) => b.selfPct - a.selfPct || b.totalPct - a.totalPct || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
+export function parseHwlocSummary(consoleText) {
+  const text = String(consoleText ?? '');
+  if (!text.trim()) return null;
+  const cores = (text.match(/\bCore L#\d+/g) ?? []).length;
+  const pus = (text.match(/\bPU L#\d+/g) ?? []).length;
+  const matchKb = (re) => {
+    const m = re.exec(text);
+    return m ? Number(m[1]) : null;
+  };
+  return {
+    cores: cores || null,
+    pus: pus || null,
+    l1dKb: matchKb(/\bL1d L#\d+ \((\d+)KB\)/),
+    l1iKb: matchKb(/\bL1i L#\d+ \((\d+)KB\)/),
+    l2Kb: matchKb(/\bL2 L#\d+ \((\d+)KB\)/),
+    l3Kb: matchKb(/\bL3 L#\d+ \((\d+)KB\)/),
+  };
+}

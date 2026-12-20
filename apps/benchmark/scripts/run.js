@@ -158,7 +158,7 @@ function assertToolAvailable() {
   throw new CliError({
     code: 'E_TOOL_MISSING',
     message: `load driver "${toolName}"${requestedTool ? ' (requested with --tool)' : ''} is not installed`,
-    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6).`,
+    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, wrk2).`,
     exitCode: EXIT.MISSING_TOOL,
   });
 }

@@ -9,6 +9,7 @@ const DOCS = [
   'README.md',
   'apps/benchmark/README.md',
   'apps/benchmark/GUIDE.md',
+  'apps/benchmark/suites/dev-check/README.md',
   '.agents/skills/framework-profiling/SKILL.md',
   'docs/engineering/agent-evidence-and-tooling-guideline.md',
   'docs/engineering/tools-preference.md',

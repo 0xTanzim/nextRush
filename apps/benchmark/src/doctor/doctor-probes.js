@@ -8,7 +8,21 @@ import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
 
-const HOST_BINARIES = ['perf', 'taskset', 'hyperfine', 'strace', 'pidstat', 'samply'];
+const HOST_BINARIES = [
+  'perf',
+  'taskset',
+  'hyperfine',
+  'strace',
+  'pidstat',
+  'samply',
+  'inferno-collapse-perf',
+  'lstopo-no-graphics',
+  'bpftool',
+  'hotspot',
+  'trace-cmd',
+  'vegeta',
+  'h2load',
+];
 
 function readRuntimeVersion(binary) {
   const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 3000 });
@@ -44,5 +58,7 @@ export function readLiveProbes() {
     buildFreshness: collectBuildFreshness(REPO_ROOT),
     pinning: { ...pinning, reservedPin },
     physicalCores: readPhysicalCoreGroups().length,
+    perfEventParanoid: null,
+    unprivilegedBpfDisabled: null,
   };
 }

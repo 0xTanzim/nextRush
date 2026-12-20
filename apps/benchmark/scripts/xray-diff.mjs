@@ -33,6 +33,16 @@ export function buildXrayDiff(before, after) {
     instructionsPerReq: numDelta(before?.passes?.pmu?.instructionsPerReq, after?.passes?.pmu?.instructionsPerReq, { lowerIsBetter: true }),
     cyclesPerReq: numDelta(before?.passes?.pmu?.cyclesPerReq, after?.passes?.pmu?.cyclesPerReq, { lowerIsBetter: true }),
     branchMissPct: numDelta(before?.passes?.pmu?.branchMissPct, after?.passes?.pmu?.branchMissPct, { lowerIsBetter: true }),
+    l1iLoadMissesPerReq: numDelta(before?.passes?.pmu?.l1iLoadMissesPerReq, after?.passes?.pmu?.l1iLoadMissesPerReq, { lowerIsBetter: true }),
+    l1dLoadMissesPerReq: numDelta(before?.passes?.pmu?.l1dLoadMissesPerReq, after?.passes?.pmu?.l1dLoadMissesPerReq, { lowerIsBetter: true }),
+    dtlbLoadMissesPerReq: numDelta(before?.passes?.pmu?.dtlbLoadMissesPerReq, after?.passes?.pmu?.dtlbLoadMissesPerReq, { lowerIsBetter: true }),
+    llcLoadMissesPerReq: numDelta(before?.passes?.pmu?.llcLoadMissesPerReq, after?.passes?.pmu?.llcLoadMissesPerReq, { lowerIsBetter: true }),
+    tmaRetiringPct: numDelta(before?.passes?.pmu?.tma?.retiringPct, after?.passes?.pmu?.tma?.retiringPct),
+    tmaBadSpecPct: numDelta(before?.passes?.pmu?.tma?.badSpecPct, after?.passes?.pmu?.tma?.badSpecPct, { lowerIsBetter: true }),
+    tmaFrontendBoundPct: numDelta(before?.passes?.pmu?.tma?.frontendBoundPct, after?.passes?.pmu?.tma?.frontendBoundPct, { lowerIsBetter: true }),
+    tmaBackendBoundPct: numDelta(before?.passes?.pmu?.tma?.backendBoundPct, after?.passes?.pmu?.tma?.backendBoundPct, { lowerIsBetter: true }),
+    deoptCount: numDelta(before?.passes?.cpu?.deopts?.deoptCount, after?.passes?.cpu?.deopts?.deoptCount, { lowerIsBetter: true }),
+    bailoutCount: numDelta(before?.passes?.cpu?.deopts?.bailoutCount, after?.passes?.cpu?.deopts?.bailoutCount, { lowerIsBetter: true }),
     gcPauseMs: numDelta(before?.passes?.mem?.gc?.totalPauseMs, after?.passes?.mem?.gc?.totalPauseMs, { lowerIsBetter: true }),
     gcMaxPauseMs: numDelta(before?.passes?.mem?.gc?.maxPauseMs, after?.passes?.mem?.gc?.maxPauseMs, { lowerIsBetter: true }),
     eluP99Ms: numDelta(before?.passes?.mem?.eventLoop?.p99Ms, after?.passes?.mem?.eventLoop?.p99Ms, { lowerIsBetter: true }),
@@ -58,6 +68,29 @@ export function buildXrayDiff(before, after) {
   const diffFlame = computeDifferentialHotspots(before?.passes?.cpu?.hotspots ?? [], after?.passes?.cpu?.hotspots ?? []);
   const remainingTop = (after?.passes?.cpu?.hotspots ?? []).slice(0, 10);
 
+  const environmentMismatches = [];
+  if (before?.runtime && after?.runtime && before.runtime !== after.runtime) {
+    environmentMismatches.push(`runtime: ${before.runtime} vs ${after.runtime}`);
+  }
+  if (before?.runtimeVersion && after?.runtimeVersion && before.runtimeVersion !== after.runtimeVersion) {
+    environmentMismatches.push(`runtimeVersion: ${before.runtimeVersion} vs ${after.runtimeVersion}`);
+  }
+  if (before?.scenario && after?.scenario && before.scenario !== after.scenario) {
+    environmentMismatches.push(`scenario: ${before.scenario} vs ${after.scenario}`);
+  }
+  if (before?.mode && after?.mode && before.mode !== after.mode) {
+    environmentMismatches.push(`mode: ${before.mode} vs ${after.mode}`);
+  }
+  if (before?.host?.noTurbo != null && after?.host?.noTurbo != null && before.host.noTurbo !== after.host.noTurbo) {
+    environmentMismatches.push(`noTurbo: ${before.host.noTurbo} vs ${after.host.noTurbo}`);
+  }
+  if ((before?.governor ?? []).join(',') !== (after?.governor ?? []).join(',')) {
+    environmentMismatches.push(`governor: ${(before?.governor ?? []).join(',')} vs ${(after?.governor ?? []).join(',')}`);
+  }
+  if ((before?.passes?.pmu?.minMuxPct ?? 100) < 90 || (after?.passes?.pmu?.minMuxPct ?? 100) < 90) {
+    environmentMismatches.push(`low PMU mux: before=${before?.passes?.pmu?.minMuxPct ?? 'n/a'}% after=${after?.passes?.pmu?.minMuxPct ?? 'n/a'}%`);
+  }
+
   return {
     schema: 'nextrush-xray-diff/v1',
     createdAt: new Date().toISOString(),
@@ -67,6 +100,8 @@ export function buildXrayDiff(before, after) {
     afterCommit: after?.git?.commit,
     beforeMode: before?.verdictClass,
     afterMode: after?.verdictClass,
+    comparable: environmentMismatches.length === 0,
+    environmentMismatches,
     crossMetricAgreement,
     metrics,
     differentialFlamegraph: diffFlame.slice(0, 20),
@@ -90,6 +125,12 @@ export function renderXrayDiffMarkdown(diff) {
     `- **Commits:** \`${diff.beforeCommit || 'unknown'}\` -> \`${diff.afterCommit || 'unknown'}\``,
     `- **Mode:** \`${diff.beforeMode}\` -> \`${diff.afterMode}\``,
     `- **Cross-Metric Agreement (G4):** \`${diff.crossMetricAgreement}\``,
+    ...(diff.environmentMismatches?.length > 0
+      ? [
+          '',
+          `> **WARNING — UNCOMPARABLE RUNS:** ${diff.environmentMismatches.join(' | ')}`,
+        ]
+      : []),
     '',
     '## Multi-Layer Comparison',
     '',
@@ -104,6 +145,16 @@ export function renderXrayDiffMarkdown(diff) {
     `| Pass 2 PMU instructions:u/req ${fmtDelta(m.instructionsPerReq)}`,
     `| Pass 2 PMU cycles:u/req ${fmtDelta(m.cyclesPerReq)}`,
     `| Pass 2 Branch Miss % ${fmtDelta(m.branchMissPct)}`,
+    `| Pass 2 L1i misses/req ${fmtDelta(m.l1iLoadMissesPerReq)}`,
+    `| Pass 2 L1d misses/req ${fmtDelta(m.l1dLoadMissesPerReq)}`,
+    `| Pass 2 dTLB misses/req ${fmtDelta(m.dtlbLoadMissesPerReq)}`,
+    `| Pass 2 LLC misses/req ${fmtDelta(m.llcLoadMissesPerReq)}`,
+    `| Pass 2 TMA Retiring % ${fmtDelta(m.tmaRetiringPct)}`,
+    `| Pass 2 TMA Bad Spec % ${fmtDelta(m.tmaBadSpecPct)}`,
+    `| Pass 2 TMA Frontend Bound % ${fmtDelta(m.tmaFrontendBoundPct)}`,
+    `| Pass 2 TMA Backend Bound % ${fmtDelta(m.tmaBackendBoundPct)}`,
+    `| Pass 3 V8 Deopts ${fmtDelta(m.deoptCount)}`,
+    `| Pass 3 V8 Bailouts ${fmtDelta(m.bailoutCount)}`,
     `| Pass 4 Total GC Pause ms ${fmtDelta(m.gcPauseMs)}`,
     `| Pass 4 Max GC Pause ms ${fmtDelta(m.gcMaxPauseMs)}`,
     `| Pass 4 Event-Loop p99 Lag ms ${fmtDelta(m.eluP99Ms)}`,

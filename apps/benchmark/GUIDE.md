@@ -181,3 +181,19 @@ cd apps/benchmark && node --test src/__tests__/core/layout.test.js # layout and 
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.
+
+## Two-Speed Trustworthy Workflow (2026-12-20)
+
+| Tier | Command | Typical Time | What It Enforces |
+| --- | --- | --- | --- |
+| Inner edit loop | `pnpm --filter nextrush-benchmark bench:dev:quick` | ~15-20s | `bundle`, `inproc` (with `spread%`), `probe` |
+| Daily dev check | `pnpm --filter nextrush-benchmark bench:dev` | ~35-60s | Above + `cold` + randomized 3s `wire` with HT-sibling noise guard (`HOST_NOISY` / `SATURATED`) |
+| Tail-latency / verdict X-Ray | `pnpm --filter nextrush-benchmark bench:xray -- --tma --extended-pmu --strict` | ~3-5 min | `>=30s` steady / `>=15s` warmup, fresh `dist/`, `minMuxPct >= 90%`, `clientCpu < 70%`, `clientSiblingNoise < 15%`, auto-logged to `results/ledger.sqlite` |
+| Paired A/B tournament | `pnpm --filter nextrush-benchmark bench:loop -- evaluate --metric p99` | ~5-8 min | Seeded randomized `n>=5` pairs, zero-dep JS bootstrap 95% CI (`src/core/paired-stats.js`), G4 cross-metric gate |
+| Run history query | `pnpm --filter nextrush-benchmark bench:history -- --rt node --last 15` | <1s | Queries local `node:sqlite` ledger (`apps/benchmark/results/ledger.sqlite`) |
+| Optional session host prep | `pnpm --filter nextrush-benchmark bench:host-prep` | <1s | Print-only by default; run `--apply` / `--revert` directly in your terminal |
+
+- **Evidence tiers (`src/gates/evidence-contract.js`):** `INVALID` (stale `dist/`, `clientCpu >= 70%`, or HT-sibling noise `>= 15%`), `SMOKE_ONLY` (`< 30s` steady or `< 15s` warmup), `DIAGNOSTIC_ONLY` (no Pass 1 wire, `load > 1.0`, or `minMuxPct < 90%`), `VERDICT_ELIGIBLE`, and `PUBLISHABLE`.
+- **Retired `k6`:** Replaced in the driver registry by `wrk2` (C / HdrHistogram open-loop tail-latency cross-check against Rust `oha`).
+- **Tool inventory & empirical traps:** See `docs/engineering/tools-preference.md`.
+- **Statistical & gate contract:** See `docs/engineering/agent-evidence-and-tooling-guideline.md`.

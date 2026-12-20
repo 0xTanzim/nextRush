@@ -52,3 +52,29 @@ export function startCpuWindow(cpus, { read = readProcStat } = {}) {
     },
   };
 }
+
+export function startInterferenceWindow(
+  { clientCpus = [], clientSiblingCpus = [], osCpus = [] } = {},
+  { read = readProcStat, maxClientBusyPct = MAX_CLIENT_CPU_BUSY_PCT, maxSiblingNoisePct = 15 } = {}
+) {
+  const startText = read();
+  if (startText === null || startText === undefined) return { stop: () => null };
+  const before = parseProcStatCpus(startText);
+  return {
+    stop() {
+      const endText = read();
+      if (endText === null || endText === undefined) return null;
+      const after = parseProcStatCpus(endText);
+      const clientCpuPct = clientCpus.length > 0 ? cpuBusyPct(before, after, clientCpus) : null;
+      const clientSiblingNoisePct = clientSiblingCpus.length > 0 ? cpuBusyPct(before, after, clientSiblingCpus) : null;
+      const osCpuPct = osCpus.length > 0 ? cpuBusyPct(before, after, osCpus) : null;
+      return {
+        clientCpuPct,
+        clientSiblingNoisePct,
+        osCpuPct,
+        saturated: typeof clientCpuPct === 'number' && clientCpuPct >= maxClientBusyPct,
+        noisy: typeof clientSiblingNoisePct === 'number' && clientSiblingNoisePct >= maxSiblingNoisePct,
+      };
+    },
+  };
+}

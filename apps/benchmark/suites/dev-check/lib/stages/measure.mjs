@@ -7,7 +7,7 @@ import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, wrkArgs, wrkPostScript } from '../wrk.mjs';
 import { parseWrkOutput } from '../../../../src/drivers/wrk.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../../../../src/measure/cpu-busy.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startInterferenceWindow } from '../../../../src/measure/cpu-busy.js';
 import { wrapWithTaskset } from '../../../../src/exec/pinning.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList } from '../../../../src/exec/system.js';
 
@@ -119,8 +119,13 @@ export function stageInproc(ctx) {
   };
   const best = (f, env) => {
     const runs = [inprocUs(ctx, f, env), inprocUs(ctx, f, env), inprocUs(ctx, f, env)];
+    const values = runs.map((run) => run.us);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const spreadPct = min > 0 ? Math.round(((max - min) / min) * 1000) / 10 : 0;
     return {
-      us: Math.min(...runs.map((run) => run.us)),
+      us: min,
+      spreadPct,
       adapter: runs[0].adapter,
       count: runs[0].count,
     };
@@ -134,7 +139,7 @@ export function stageInproc(ctx) {
   const web = best(files.web, {});
   ctx.row('INFO', 'inproc.raw.us', `${raw.toFixed(2)} us/req (floor)`);
   ctx.row('INFO', 'inproc.hono.us', `${hono.toFixed(2)} us/req`);
-  ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter})`);
+  ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter}, spread=${mine.spreadPct}%)`);
   ctx.row('INFO', 'inproc.class.us', `${cls.toFixed(2)} us/req (${(cls / nr).toFixed(2)}x vs functional)`);
   ctx.row('INFO', 'inproc.nextrush.web.us', `${web.us.toFixed(2)} us/req (${web.adapter} — control, same runtime)`);
   ctx.row('INFO', 'inproc.nextrush.no-timeout.us', `${nrNt.toFixed(2)} us/req (timeout race cost = ${(nr - nrNt).toFixed(2)} us)`);
@@ -202,22 +207,30 @@ export function stageInproc(ctx) {
   }
 }
 
-function wrkRun(port, options = {}, clientCpus = []) {
-  const { clientPin } = allocateDisjointPins();
+function wrkRun(port, options = {}, pins = {}) {
+  const clientPin = pins.clientPin ?? null;
+  const clientCpus = pins.clientCpus ?? [];
   const { command, args } = wrapWithTaskset('wrk', wrkArgs({ url: `http://127.0.0.1:${port}/`, latency: true, ...options }), clientPin, { label: 'Client' });
-  const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
+  const win = clientCpus.length > 0 ? startInterferenceWindow({ clientCpus, clientSiblingCpus: pins.clientSiblingCpus ?? [], osCpus: pins.osCpus ?? [] }) : null;
   const r = spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 });
-  const cpu = win?.stop() ?? null;
+  const intf = win?.stop() ?? null;
   if (r.error || r.status !== 0) {
     throw new Error(`wrk failed (${r.error?.message || `exit ${r.status}`}): ${r.stderr || ''}`);
   }
   const parsed = parseWrkOutput(r.stdout);
-  return { rps: parsed.rps, p50: parsed.latency.p50 ?? null, p99: parsed.latency.p99 ?? null, clientCpuPct: cpu?.busyPct ?? null };
+  return {
+    rps: parsed.rps,
+    p50: parsed.latency.p50 ?? null,
+    p99: parsed.latency.p99 ?? null,
+    clientCpuPct: intf?.clientCpuPct ?? null,
+    clientSiblingNoisePct: intf?.clientSiblingNoisePct ?? null,
+  };
 }
 
-function threeRuns(port, options, clientCpus) {
-  const samples = [wrkRun(port, options, clientCpus), wrkRun(port, options, clientCpus), wrkRun(port, options, clientCpus)];
+function threeRuns(port, options, pins) {
+  const samples = [wrkRun(port, options, pins), wrkRun(port, options, pins), wrkRun(port, options, pins)];
   const cpuSamples = samples.map((s) => s.clientCpuPct).filter((v) => typeof v === 'number');
+  const sibSamples = samples.map((s) => s.clientSiblingNoisePct).filter((v) => typeof v === 'number');
   const midIdx = Math.floor(samples.length / 2);
   const byRps = [...samples].sort((a, b) => a.rps - b.rps);
   return {
@@ -225,6 +238,7 @@ function threeRuns(port, options, clientCpus) {
     p50: byRps[midIdx].p50,
     p99: byRps[midIdx].p99,
     maxClientCpuPct: cpuSamples.length > 0 ? Math.max(...cpuSamples) : null,
+    maxSiblingNoisePct: sibSamples.length > 0 ? Math.max(...sibSamples) : null,
   };
 }
 
@@ -250,10 +264,16 @@ export async function stageWire(ctx) {
   const pins = allocateDisjointPins();
   const gov = checkCpuGovernorAndTurbo();
   const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
+  const pinCtx = {
+    clientPin: pins.clientPin,
+    clientCpus,
+    clientSiblingCpus: pins.clientSiblingCpus ?? [],
+    osCpus: pins.osCpus ?? [],
+  };
   if (pins.serverPin && pins.clientPin) {
-    ctx.row('INFO', 'wire.pinning', `server=${pins.serverPin} client=${pins.clientPin} (${pins.physicalCores} physical cores)`);
+    ctx.row('INFO', 'wire.pinning', `server=${pins.serverPin} client=${pins.clientPin} os=${pins.reservedPin ?? '-'} (${pins.physicalCores} physical cores)`);
   }
-  ctx.row('INFO', 'wire.scope', 'directional 3s dev-check only; use bench:xray / bench:loop (>=30s) for claims');
+  ctx.row('INFO', 'wire.scope', 'directional 3s dev-check only; use bench:xray --tma / bench:loop --metric p99 (>=30s) for verdicts');
   for (const w of gov.warnings) ctx.row('WARN', 'wire.governor', 'powersave/turbo', w);
   const postScript = join(ctx.out, 'wrk-post.lua');
   writeFileSync(postScript, wrkPostScript());
@@ -263,8 +283,8 @@ export async function stageWire(ctx) {
     const { out } = ctx.build(entry, ctx.target);
     port += 1;
     return ctx.withServer(out, port, env, () => {
-      wrkRun(port, { duration: '1s', connections: 64, ...options });
-      return threeRuns(port, options, clientCpus);
+      wrkRun(port, { duration: '1s', connections: 64, ...options }, pinCtx);
+      return threeRuns(port, options, pinCtx);
     });
   };
   const runPost = async (entry) => {
@@ -272,8 +292,8 @@ export async function stageWire(ctx) {
     port += 1;
     return ctx.withServer(out, port, {}, async () => {
       await assertPostAnswers(port, entry);
-      wrkRun(port, { duration: '1s', connections: 64, script: postScript });
-      return threeRuns(port, { script: postScript }, clientCpus);
+      wrkRun(port, { duration: '1s', connections: 64, script: postScript }, pinCtx);
+      return threeRuns(port, { script: postScript }, pinCtx);
     });
   };
   const cases = [
@@ -283,6 +303,11 @@ export async function stageWire(ctx) {
     ['nr0', 'serve-nextrush', { TIMEOUT: '0' }],
   ];
   if (ctx.rt === 'bun') cases.push(['elysia', 'serve-elysia', {}]);
+  for (let i = cases.length - 1; i > 0; i--) {
+    const j = (Date.now() + i) % (i + 1);
+    [cases[i], cases[j]] = [cases[j], cases[i]];
+  }
+  ctx.row('INFO', 'wire.order', cases.map(([k]) => k).join(' -> '));
   for (const [key, entry, env] of cases) {
     res[key] = await run(entry, env);
   }
@@ -291,6 +316,7 @@ export async function stageWire(ctx) {
   const nr = summarizeWire(res.nr.rps);
   const nr0 = summarizeWire(res.nr0.rps);
   const clientPeaks = [res.raw, res.hono, res.nr, res.nr0].map((r) => r.maxClientCpuPct).filter((v) => typeof v === 'number');
+  const siblingPeaks = [res.raw, res.hono, res.nr, res.nr0].map((r) => r.maxSiblingNoisePct).filter((v) => typeof v === 'number');
   ctx.row('INFO', 'wire.raw.rps', `${raw.display} p50=${res.raw.p50 ?? '-'} p99=${res.raw.p99 ?? '-'} (floor, client=${res.raw.maxClientCpuPct ?? '?'}%)`);
   ctx.row('INFO', 'wire.hono.rps', `${hono.display} p50=${res.hono.p50 ?? '-'} p99=${res.hono.p99 ?? '-'}`);
   const nrText = ctx.record('wire.nextrush.rps', Math.round(nr.median));
@@ -316,7 +342,12 @@ export async function stageWire(ctx) {
     const peakClient = Math.max(...clientPeaks);
     const recordedPeak = ctx.record('wire.client_cpu_pct', peakClient);
     const saturated = peakClient >= MAX_CLIENT_CPU_BUSY_PCT;
-    ctx.row(saturated ? 'WARN' : 'INFO', 'wire.client_cpu_pct', `${recordedPeak}% (limit <${MAX_CLIENT_CPU_BUSY_PCT}%)`);
+    ctx.row(saturated ? 'WARN' : 'INFO', 'wire.client_cpu_pct', `${recordedPeak}% (limit <${MAX_CLIENT_CPU_BUSY_PCT}%)${saturated ? ' [SATURATED — directional invalid]' : ''}`);
+  }
+  if (siblingPeaks.length > 0) {
+    const peakSib = Math.max(...siblingPeaks);
+    const noisy = peakSib >= 15;
+    ctx.row(noisy ? 'WARN' : 'INFO', 'wire.client_sibling_noise_pct', `${peakSib}% (limit <15%)${noisy ? ' [HOST_NOISY — background app interference]' : ''}`);
   }
   if (ctx.rt === 'bun') {
     const postElysiaRun = await runPost('serve-elysia-post');

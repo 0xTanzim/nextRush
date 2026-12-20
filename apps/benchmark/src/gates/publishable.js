@@ -1,4 +1,5 @@
 import { MAX_CLIENT_CPU_BUSY_PCT } from '../measure/cpu-busy.js';
+import { MAX_HOST_LOAD_AVG } from './evidence-contract.js';
 import { parseDuration } from '../core/time.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
@@ -7,7 +8,7 @@ const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
 const MIN_DURATION_SECONDS = 10;
 const MIN_WARMUP_SECONDS = 1;
-export const MAX_HOST_LOAD_AVG_AT_START = 1.0;
+export const MAX_HOST_LOAD_AVG_AT_START = MAX_HOST_LOAD_AVG;
 
 const fail = (reason) => ({ publishable: false, reason });
 

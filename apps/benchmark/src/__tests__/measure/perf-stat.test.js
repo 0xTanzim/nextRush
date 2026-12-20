@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { parsePerfStatCsv } from '../../measure/perf-stat.js';
+import { EXTENDED_PERF_EVENTS, TMA_L1_PERF_EVENTS, parsePerfStatCsv } from '../../measure/perf-stat.js';
 
 test('parsePerfStatCsv parses counters, computes IPC, miss rates, and ignores unsupported lines', () => {
   const sampleCsv = [
@@ -28,6 +28,37 @@ test('parsePerfStatCsv parses counters, computes IPC, miss rates, and ignores un
   assert.equal(res.pageFaults, 3548);
   assert.equal(res.cyclesPerReq, 500);
   assert.equal(res.instructionsPerReq, 1000);
+  assert.equal(res.l1dLoadMisses, null);
+  assert.equal(res.l1iLoadMisses, null);
+  assert.equal(res.dtlbLoadMisses, null);
+  assert.equal(res.llcLoadMisses, null);
+});
+
+test('EXTENDED_PERF_EVENTS includes L1/dTLB/LLC user-space events and parsePerfStatCsv computes per-req counts', () => {
+  assert.match(EXTENDED_PERF_EVENTS, /L1-dcache-load-misses:u/);
+  assert.match(EXTENDED_PERF_EVENTS, /L1-icache-load-misses:u/);
+  assert.match(EXTENDED_PERF_EVENTS, /dTLB-load-misses:u/);
+  assert.match(EXTENDED_PERF_EVENTS, /LLC-load-misses:u/);
+
+  const csv = [
+    '1000000,,L1-dcache-load-misses:u,10000000,100.00,,',
+    '250000,,L1-icache-load-misses:u,10000000,100.00,,',
+    '50000,,dTLB-load-misses:u,10000000,100.00,,',
+    '10000,,LLC-load-misses:u,10000000,100.00,,',
+  ].join('\n');
+
+  const res = parsePerfStatCsv(csv, 10_000);
+  assert.equal(res.l1dLoadMisses, 1_000_000);
+  assert.equal(res.l1iLoadMisses, 250_000);
+  assert.equal(res.dtlbLoadMisses, 50_000);
+  assert.equal(res.llcLoadMisses, 10_000);
+  assert.equal(res.l1dLoadMissesPerReq, 100);
+  assert.equal(res.l1iLoadMissesPerReq, 25);
+  assert.equal(res.dtlbLoadMissesPerReq, 5);
+  assert.equal(res.llcLoadMissesPerReq, 1);
+
+  const zeroReq = parsePerfStatCsv(csv, 0);
+  assert.equal(zeroReq.l1dLoadMissesPerReq, null);
 });
 
 test('generateArtifacts renders perf stat hardware counter table and CSV columns when result.perf is present', async () => {
@@ -95,4 +126,35 @@ test('startPerfStat stop() is idempotent when called multiple times', async () =
   const second = await handle.stop(100);
   assert.equal(second, null);
   assert.ok(first === null || typeof first === 'object');
+});
+
+test('TMA_L1_PERF_EVENTS exposes verified Coffee Lake user-space events and parsePerfStatCsv computes TMA L1 breakdown and minMuxPct', () => {
+  assert.match(TMA_L1_PERF_EVENTS, /cpu_clk_unhalted\.thread:u/);
+  assert.match(TMA_L1_PERF_EVENTS, /uops_issued\.any:u/);
+  assert.match(TMA_L1_PERF_EVENTS, /uops_retired\.retire_slots:u/);
+  assert.match(TMA_L1_PERF_EVENTS, /idq_uops_not_delivered\.core:u/);
+  assert.match(TMA_L1_PERF_EVENTS, /int_misc\.recovery_cycles:u/);
+
+  const csv = [
+    '100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,',
+    '220000000,,uops_issued.any:u,50000000,100.00,,',
+    '180000000,,uops_retired.retire_slots:u,50000000,100.00,,',
+    '120000000,,idq_uops_not_delivered.core:u,40000000,80.00,,',
+    '5000000,,int_misc.recovery_cycles:u,50000000,100.00,,',
+  ].join('\n');
+
+  const res = parsePerfStatCsv(csv, 1000);
+  assert.equal(res.minMuxPct, 80);
+  assert.deepEqual(res.tma, {
+    totalSlots: 400_000_000,
+    retiringPct: 45,
+    badSpecPct: 15,
+    frontendBoundPct: 30,
+    backendBoundPct: 10,
+    minMuxPct: 80,
+  });
+
+  const partial = parsePerfStatCsv('100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,\n', 1000);
+  assert.equal(partial.tma, null);
+  assert.equal(partial.minMuxPct, 100);
 });

@@ -26,7 +26,13 @@ Prerequisites: `bun` (bundler and default runtime), Node 24 or newer, `wrk` (onl
 
 ## Shared code
 
-`dev-check` imports the harness primitives it needs from `src/core/` (`args`, `binary`, `stats`), `src/exec/` (`process-supervisor`, `pinning`, `system`, `built-outputs`) and nothing else from `src/`. Import the concrete file; there are no barrels.
+`dev-check` imports the harness primitives it needs from `src/core/` (`args`, `binary`, `stats`), `src/exec/` (`process-supervisor`, `pinning`, `system`, `built-outputs`), `src/drivers/wrk.js`, and `src/measure/cpu-busy.js`. Import the concrete file; there are no barrels.
+
+### Two-Speed Checks & Interference Detection
+- Use `pnpm --filter nextrush-benchmark bench:dev:quick` (`bundle inproc probe`, ~15-20s) on every edit.
+- `inproc` reports `spread=<pct>%` alongside `min` so GC/JIT jitter stays visible.
+- `wire` randomizes arm order (`wire.order`), pins explicitly, and monitors both client CPUs (`<70%`, tagged `[SATURATED]` if exceeded) and client SMT siblings (`<15%`, tagged `[HOST_NOISY]` if background laptop apps interfere).
+- `profile` supports `bun` (`--cpu-prof-md`), `node` (`--cpu-prof`), and `deno` (`--v8-flags=--cpu-prof`).
 
 ## Budgets
 

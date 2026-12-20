@@ -5,6 +5,8 @@ import {
   computeDifferentialHotspots,
   parseCpuProfileMarkdown,
   parseDeoptLog,
+  parseFoldedStacks,
+  parseHwlocSummary,
   parsePidstatWait,
   parseSmapsRollup,
   parseStraceSummary,
@@ -183,5 +185,46 @@ test('classifyWireClientSaturation flags clientCpuPct >= 70 across wrk and oha',
   assert.deepEqual(classifyWireClientSaturation({ wrkClientCpuPct: 70, ohaClientCpuPct: null }), {
     status: 'INVALID_CLIENT_SATURATED',
     saturatedTools: ['wrk(70%)'],
+  });
+});
+
+test('parseFoldedStacks aggregates leaf self% and inclusive total% from inferno folded output', () => {
+  const folded = [
+    'node;JS:dispatchRaw;JS:handleGet 50',
+    'node;JS:dispatchRaw;uv__io_poll 30',
+    'node;JS:handleGet 20',
+    'bad line without count',
+    '',
+  ].join('\n');
+
+  const out = parseFoldedStacks(folded, 10);
+  assert.equal(out.length, 4);
+  assert.deepEqual(out[0], { name: 'JS:handleGet', selfPct: 70, totalPct: 70, location: 'folded' });
+  assert.deepEqual(out[1], { name: 'uv__io_poll', selfPct: 30, totalPct: 30, location: 'folded' });
+  assert.deepEqual(out[2], { name: 'node', selfPct: 0, totalPct: 100, location: 'folded' });
+  assert.deepEqual(out[3], { name: 'JS:dispatchRaw', selfPct: 0, totalPct: 80, location: 'folded' });
+});
+
+test('parseHwlocSummary extracts core, PU, and cache sizes from lstopo-no-graphics console output', () => {
+  const consoleOut = [
+    'Machine (15GB total)',
+    '  Package L#0',
+    '    NUMANode L#0 (P#0 15GB)',
+    '    L3 L#0 (8192KB)',
+    '      L2 L#0 (256KB) + L1d L#0 (32KB) + L1i L#0 (32KB) + Core L#0',
+    '        PU L#0 (P#0)',
+    '        PU L#1 (P#4)',
+    '      L2 L#1 (256KB) + L1d L#1 (32KB) + L1i L#1 (32KB) + Core L#1',
+    '        PU L#2 (P#1)',
+    '        PU L#3 (P#5)',
+  ].join('\n');
+
+  assert.deepEqual(parseHwlocSummary(consoleOut), {
+    cores: 2,
+    pus: 4,
+    l1dKb: 32,
+    l1iKb: 32,
+    l2Kb: 256,
+    l3Kb: 8192,
   });
 });

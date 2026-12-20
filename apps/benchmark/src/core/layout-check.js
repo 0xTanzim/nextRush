@@ -39,6 +39,7 @@ export const LAYERS = Object.freeze({
   cli: Object.freeze(['core', 'exec', 'drivers', 'measure', 'gates', 'catalog']),
   doctor: Object.freeze(['core', 'cli', 'exec', 'drivers', 'gates', 'catalog']),
   cloud: Object.freeze(['core', 'cli', 'exec']),
+  ledger: Object.freeze(['core', 'gates']),
 });
 
 const TESTS_DIR = '__tests__';

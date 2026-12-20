@@ -69,9 +69,9 @@ function freshRoot(name) {
   return root;
 }
 
-test('src holds only the nine domain folders and the tests folder, with no loose source files', () => {
+test('src holds only the ten domain folders and the tests folder, with no loose source files', () => {
   assert.deepEqual(findMisplacedSources(SRC_DIR), []);
-  assert.deepEqual(Object.keys(LAYERS).sort(), ['cli', 'cloud', 'core', 'doctor', 'drivers', 'exec', 'gates', 'measure', 'report']);
+  assert.deepEqual(Object.keys(LAYERS).sort(), ['cli', 'cloud', 'core', 'doctor', 'drivers', 'exec', 'gates', 'ledger', 'measure', 'report']);
 });
 
 test('the placement scanner reports a loose source file, an unknown folder, and a loose test file', () => {

@@ -10,20 +10,32 @@ import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { parseArgs } from '../src/core/args.js';
 import { hasBinary } from '../src/core/binary.js';
-import { ROOT_DIR, RESULTS_DIR, SERVERS_DIR } from '../src/core/paths.js';
+import { ROOT_DIR, REPO_ROOT, RESULTS_DIR, SERVERS_DIR } from '../src/core/paths.js';
 import { timestamp } from '../src/core/time.js';
 import { parseDuration } from '../src/core/time.js';
 import { buildOhaArgs, hasOha, parseOhaJson, readOhaVersion } from '../src/drivers/oha.js';
 import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/wrk.js';
+import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
-import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList } from '../src/exec/system.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../src/measure/cpu-busy.js';
-import { parseProcStatTicks } from '../src/measure/metrics.js';
-import { DEFAULT_PERF_EVENTS, hasPerf, parsePerfStatCsv } from '../src/measure/perf-stat.js';
+import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
+import { classifyEvidenceTier } from '../src/gates/evidence-contract.js';
+import { recordXrayRun } from '../src/ledger/ledger.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startInterferenceWindow } from '../src/measure/cpu-busy.js';
+import { clockTicksPerSecond, parseProcStatTicks } from '../src/measure/metrics.js';
+import {
+  CACHE_PERF_EVENTS,
+  CORE_PERF_EVENTS,
+  FRONTEND_PERF_EVENTS,
+  TMA_L1_PERF_EVENTS,
+  hasPerf,
+  parsePerfStatCsv,
+} from '../src/measure/perf-stat.js';
 import {
   parseCpuProfileMarkdown,
   parseDeoptLog,
+  parseFoldedStacks,
+  parseHwlocSummary,
   parsePidstatWait,
   parseSmapsRollup,
   parseStraceSummary,
@@ -33,8 +45,6 @@ import {
 import { buildXrayDiff, renderXrayDiffMarkdown } from './xray-diff.mjs';
 
 const SLEEP = (ms) => new Promise((r) => setTimeout(r, ms));
-const MIN_VERDICT_DURATION_SEC = 30;
-const MIN_VERDICT_WARMUP_SEC = 15;
 
 function printHelp() {
   console.log(`Usage: node scripts/xray.mjs [options]
@@ -53,7 +63,12 @@ Options:
   --diag-duration <dur>       Isolated diagnostic Pass 2-5 duration (default: 12s)
   --connections <n>           Client connections (default: 64)
   --rate <rps>                Open-loop oha offered RPS (auto-paced if omitted)
-  --native                    Also capture native+JIT trace via samply or perf record
+  --extended-pmu              Also capture isolated L1d/L1i/dTLB/LLC cache sub-pass in Pass 2
+  --tma                       Also run isolated Coffee Lake Intel TMA L1 pass in Pass 2
+  --frontend-pmu              Also run isolated iTLB/DSB/L1i frontend sub-pass in Pass 2
+  --native                    Also capture native+JIT trace via samply
+  --jit-flame                 Capture Node V8 --perf-prof + perf inject --jit + inferno folded/SVG
+  --strict                    Exit non-zero if verdictClass is INVALID (stale dist, saturation, noise)
   --bpf                       Also run bpftrace off-CPU/syscall probe when permitted
   --compare <baseline.json>   Emit Before-vs-After xray-diff.json and xray-diff.md
   --out <dir>                 Output directory (default: results/xray-<ts>)
@@ -76,9 +91,10 @@ function readGitInfo() {
   try {
     const commit = execSync('git rev-parse --short HEAD', { cwd: ROOT_DIR, encoding: 'utf8' }).trim();
     const branch = execSync('git rev-parse --abbrev-ref HEAD', { cwd: ROOT_DIR, encoding: 'utf8' }).trim();
-    return { commit, branch };
+    const dirty = execSync('git status --porcelain', { cwd: REPO_ROOT, encoding: 'utf8' }).trim().length > 0;
+    return { commit, branch, dirty };
   } catch {
-    return { commit: 'unknown', branch: 'unknown' };
+    return { commit: 'unknown', branch: 'unknown', dirty: null };
   }
 }
 
@@ -87,15 +103,6 @@ function readProcCpuTicks(pid) {
     return parseProcStatTicks(readFileSync(`/proc/${pid}/stat`, 'utf8'))?.ticks ?? null;
   } catch {
     return null;
-  }
-}
-
-function readClkTck() {
-  try {
-    const v = Number(execSync('getconf CLK_TCK', { encoding: 'utf8' }).trim());
-    return Number.isFinite(v) && v > 0 ? v : 100;
-  } catch {
-    return 100;
   }
 }
 
@@ -122,7 +129,7 @@ function resolveTargetLaunch(rt, { serverRel, entry, built = false }, tmpWorkDir
     return { mode: 'entry', entry, file: outFile, baseArgs: rt === 'deno' ? ['run', '--allow-all', '--quiet', outFile] : [outFile] };
   }
 
-  const defaultMap = { node: 'node/nextrush-v4.js', bun: 'bun/nextrush-bun.js', deno: null };
+  const defaultMap = { node: 'node/nextrush-v4.js', bun: 'bun/nextrush-bun.js', deno: 'deno/nextrush-deno.js' };
   const rel = serverRel || defaultMap[rt];
   if (!rel) {
     return resolveTargetLaunch(rt, { entry: 'serve-nextrush' }, tmpWorkDir);
@@ -305,7 +312,12 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
   const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
-  const clkTck = readClkTck();
+  const winConfig = {
+    clientCpus,
+    clientSiblingCpus: pins.clientSiblingCpus ?? [],
+    osCpus: pins.osCpus ?? [],
+  };
+  const clkTck = clockTicksPerSecond().hz;
   const srv = await startIsolatedServer({
     cmd: commandForRuntime(rt),
     args: target.baseArgs,
@@ -324,23 +336,23 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
     }
 
     let wrkRes = null;
-    let wrkClientCpu = null;
+    let wrkIntf = null;
     if (hasBinary('wrk')) {
-      const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
+      const win = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
       wrkRes = await runWrkLoad({ url, scenario, connections, threads, duration, clientPin: pins.clientPin, workDir, name: 'p1-wrk' });
-      wrkClientCpu = win?.stop()?.busyPct ?? null;
+      wrkIntf = win?.stop() ?? null;
       await SLEEP(300);
     }
 
     let ohaRes = null;
-    let ohaClientCpu = null;
+    let ohaIntf = null;
     let serverCpuUsPerReq = null;
     if (hasOha()) {
       const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.75)) : null);
       const t0 = readProcCpuTicks(srv.child.pid);
-      const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
+      const win = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
       ohaRes = await runOhaLoad({ url, scenario, connections, threads, duration, rate: targetRate, clientPin: pins.clientPin });
-      ohaClientCpu = win?.stop()?.busyPct ?? null;
+      ohaIntf = win?.stop() ?? null;
       const t1 = readProcCpuTicks(srv.child.pid);
       if (t0 !== null && t1 !== null && ohaRes.requests > 0) {
         const cpuSec = (t1 - t0) / clkTck;
@@ -349,16 +361,26 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
       ohaRes.offeredRate = targetRate;
     }
 
+    const wrkClientCpu = wrkIntf?.clientCpuPct ?? null;
+    const ohaClientCpu = ohaIntf?.clientCpuPct ?? null;
+    const wrkSiblingNoise = wrkIntf?.clientSiblingNoisePct ?? null;
+    const ohaSiblingNoise = ohaIntf?.clientSiblingNoisePct ?? null;
     const saturation = classifyWireClientSaturation({
       wrkClientCpuPct: wrkClientCpu,
       ohaClientCpuPct: ohaClientCpu,
     });
+    const hostNoisy = Boolean(wrkIntf?.noisy || ohaIntf?.noisy);
 
     return {
-      status: saturation.status,
+      status: saturation.status === 'OK' && hostNoisy ? 'HOST_INTERFERENCE_DETECTED' : saturation.status,
       saturatedTools: saturation.saturatedTools,
-      wrk: wrkRes ? { rps: wrkRes.rps, requests: wrkRes.requests, latency: wrkRes.latency, errors: wrkRes.errors, clientCpuPct: wrkClientCpu } : null,
-      oha: ohaRes ? { rps: ohaRes.rps, offeredRate: ohaRes.offeredRate, requests: ohaRes.requests, latency: ohaRes.latency, p95Ms: ohaRes.p95Ms, errors: ohaRes.errors, statusCodes: ohaRes.statusCodes, clientCpuPct: ohaClientCpu } : null,
+      interference: {
+        clientSiblingNoisePct: [wrkSiblingNoise, ohaSiblingNoise].filter((v) => typeof v === 'number').reduce((m, v) => Math.max(m, v), null),
+        wrk: wrkIntf,
+        oha: ohaIntf,
+      },
+      wrk: wrkRes ? { rps: wrkRes.rps, requests: wrkRes.requests, latency: wrkRes.latency, errors: wrkRes.errors, clientCpuPct: wrkClientCpu, clientSiblingNoisePct: wrkSiblingNoise } : null,
+      oha: ohaRes ? { rps: ohaRes.rps, offeredRate: ohaRes.offeredRate, requests: ohaRes.requests, latency: ohaRes.latency, p95Ms: ohaRes.p95Ms, errors: ohaRes.errors, statusCodes: ohaRes.statusCodes, clientCpuPct: ohaClientCpu, clientSiblingNoisePct: ohaSiblingNoise } : null,
       serverCpuUsPerReq,
     };
   } finally {
@@ -366,29 +388,49 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
   }
 }
 
-async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir }) {
-  if (!hasPerf()) return { status: 'UNAVAILABLE', reason: 'perf binary not available on this platform' };
+function readSysctlFile(path) {
+  try {
+    return readFileSync(path, 'utf8').trim();
+  } catch {
+    return null;
+  }
+}
+
+function readHwlocTopology() {
+  if (!hasBinary('lstopo-no-graphics')) return null;
+  try {
+    const res = spawnSync('lstopo-no-graphics', ['--of', 'console'], { encoding: 'utf8', timeout: 5_000 });
+    return res.status === 0 ? parseHwlocSummary(res.stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents, tag, rate = null }) {
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
+  const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
   const srv = await startIsolatedServer({ cmd: commandForRuntime(rt), args: target.baseArgs, port, pinCores: pins.serverPin });
 
   try {
     if (hasBinary('wrk')) {
-      await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: 'p2-warmup' });
+      await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: `${tag}-warmup` });
     }
     let perfStderr = '';
-    const perfChild = spawnDetached('perf', ['stat', '-p', String(srv.child.pid), '-x', ',', '-e', DEFAULT_PERF_EVENTS], {
+    const perfChild = spawnDetached('perf', ['stat', '-p', String(srv.child.pid), '-x', ',', '-e', perfEvents], {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     perfChild.stderr?.on('data', (d) => { perfStderr += d.toString(); });
     await SLEEP(200);
 
+    const win = clientCpus.length > 0 ? startInterferenceWindow({ clientCpus, clientSiblingCpus: pins.clientSiblingCpus ?? [], osCpus: pins.osCpus ?? [] }) : null;
     let loadStats;
     if (hasOha()) {
-      loadStats = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin });
+      loadStats = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, rate, clientPin: pins.clientPin });
     } else {
-      loadStats = await runWrkLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin, workDir, name: 'p2-wrk' });
+      loadStats = await runWrkLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin, workDir, name: `${tag}-wrk` });
     }
+    const interference = win?.stop() ?? null;
 
     await new Promise((resolveStop) => {
       const t = setTimeout(() => { try { perfChild.kill('SIGKILL'); } catch {} resolveStop(); }, 1500);
@@ -400,13 +442,143 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
       return { status: 'BLOCKED', reason: perfStderr.trim() };
     }
     const parsed = parsePerfStatCsv(perfStderr, loadStats.requests || 0);
-    return { status: 'OK', ...parsed, requestsSampled: loadStats.requests || 0 };
+    return { status: 'OK', ...parsed, requestsSampled: loadStats.requests || 0, clientCpuPct: interference?.clientCpuPct ?? null, clientSiblingNoisePct: interference?.clientSiblingNoisePct ?? null };
   } finally {
     await killProcessGroup(srv.child, 800);
   }
 }
 
-async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, outDir, workDir, enableNative }) {
+async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, extendedPmu = false, enableTma = false, frontendPmu = false, offeredRate = null }) {
+  if (!hasPerf()) return { status: 'UNAVAILABLE', reason: 'perf binary not available on this platform' };
+  const base = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: CORE_PERF_EVENTS, tag: 'p2-core', rate: offeredRate });
+  if (base.status !== 'OK') return base;
+  let overallMinMux = base.minMuxPct;
+  const mergeMux = (val) => {
+    if (typeof val === 'number') overallMinMux = overallMinMux === null ? val : Math.min(overallMinMux, val);
+  };
+  if (extendedPmu) {
+    const cacheRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: CACHE_PERF_EVENTS, tag: 'p2-cache', rate: offeredRate });
+    if (cacheRun.status === 'OK') {
+      base.cacheReferences = cacheRun.cacheReferences;
+      base.cacheMisses = cacheRun.cacheMisses;
+      base.cacheMissPct = cacheRun.cacheMissPct;
+      base.l1dLoadMisses = cacheRun.l1dLoadMisses;
+      base.l1iLoadMisses = cacheRun.l1iLoadMisses;
+      base.dtlbLoadMisses = cacheRun.dtlbLoadMisses;
+      base.llcLoadMisses = cacheRun.llcLoadMisses;
+      base.l1dLoadMissesPerReq = cacheRun.l1dLoadMissesPerReq;
+      base.l1iLoadMissesPerReq = cacheRun.l1iLoadMissesPerReq;
+      base.dtlbLoadMissesPerReq = cacheRun.dtlbLoadMissesPerReq;
+      base.llcLoadMissesPerReq = cacheRun.llcLoadMissesPerReq;
+      base.cacheMinMuxPct = cacheRun.minMuxPct;
+      mergeMux(cacheRun.minMuxPct);
+    }
+  }
+  if (enableTma) {
+    const tmaRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PERF_EVENTS, tag: 'p2-tma', rate: offeredRate });
+    base.tma = tmaRun.status === 'OK' ? tmaRun.tma : null;
+    base.tmaStatus = tmaRun.status;
+    if (tmaRun.status === 'OK') mergeMux(tmaRun.minMuxPct);
+  }
+  if (frontendPmu) {
+    const feRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PERF_EVENTS, tag: 'p2-fe', rate: offeredRate });
+    base.frontendStatus = feRun.status;
+    if (feRun.status === 'OK') {
+      base.frontendMinMuxPct = feRun.minMuxPct;
+      base.frontendCounters = feRun.muxByEvent;
+      mergeMux(feRun.minMuxPct);
+    }
+  }
+  base.minMuxPct = overallMinMux;
+  base.hasMuxWarning = overallMinMux !== null && overallMinMux < 90;
+  return base;
+}
+
+async function runNodeJitFlameSubpass({ target, scenario, connections, threads, warmup, diagDuration, pins, cpuDir, workDir }) {
+  if (!hasPerf() || !hasBinary('inferno-collapse-perf')) {
+    return { status: 'UNAVAILABLE', reason: 'perf or inferno-collapse-perf missing' };
+  }
+  const paranoid = Number(readSysctlFile('/proc/sys/kernel/perf_event_paranoid'));
+  if (Number.isFinite(paranoid) && paranoid >= 2) {
+    return {
+      status: 'BLOCKED',
+      reason: `perf record requires perf_event_paranoid <= 1 or CAP_PERFMON (current: ${paranoid}); run "sudo sysctl -w kernel.perf_event_paranoid=1" for this session`,
+    };
+  }
+  const jitDir = join(cpuDir, 'jit');
+  mkdirSync(jitDir, { recursive: true });
+  const rawData = join(jitDir, 'perf-raw.data');
+  const jitData = join(jitDir, 'perf-jit.data');
+  const foldedPath = join(cpuDir, 'perf-jit.folded');
+  const svgPath = join(cpuDir, 'perf-jit.svg');
+  const port = await getFreePort(LISTEN_HOST);
+  const url = buildScenarioUrl(scenario, port);
+  const nodeArgs = [
+    '--perf-prof',
+    '--perf-prof-unwinding-info',
+    '--interpreted-frames-native-stack',
+    `--perf-prof-path=${jitDir}`,
+    ...target.baseArgs,
+  ];
+  const perfArgs = ['record', '-k', '1', '-e', 'cycles:u', '-F', '999', '-g', '-o', rawData, '--', 'node', ...nodeArgs];
+  let srv;
+  try {
+    srv = await startIsolatedServer({ cmd: 'perf', args: perfArgs, port, pinCores: pins.serverPin });
+  } catch (err) {
+    return { status: 'BLOCKED', reason: err.message };
+  }
+  try {
+    if (hasBinary('wrk')) {
+      await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: 'p3-jit-warm' });
+      await runWrkLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin, workDir, name: 'p3-jit-run' });
+    } else if (hasOha()) {
+      await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, clientPin: pins.clientPin });
+    }
+  } finally {
+    try { process.kill(srv.child.pid, 'SIGINT'); } catch {}
+    await SLEEP(500);
+    await killProcessGroup(srv.child, 1500);
+  }
+  if (!existsSync(rawData)) {
+    return { status: 'FAILED', reason: 'perf-raw.data not created' };
+  }
+  const inj = spawnSync('perf', ['inject', '--jit', '-i', rawData, '-o', jitData], { cwd: jitDir, encoding: 'utf8', timeout: 60_000 });
+  if (inj.status !== 0 || !existsSync(jitData)) {
+    return { status: 'FAILED', reason: (inj.stderr || inj.stdout || 'perf inject --jit failed').trim() };
+  }
+  const scr = spawnSync('perf', ['script', '-i', jitData], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, timeout: 60_000 });
+  if (scr.status !== 0 || !scr.stdout.trim()) {
+    return { status: 'FAILED', reason: (scr.stderr || 'perf script produced no samples').trim() };
+  }
+  const col = spawnSync('inferno-collapse-perf', [], { input: scr.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 30_000 });
+  if (col.status !== 0 || !col.stdout.trim()) {
+    return { status: 'FAILED', reason: (col.stderr || 'inferno-collapse-perf failed').trim() };
+  }
+  writeFileSync(foldedPath, col.stdout, 'utf8');
+  let svgFile = null;
+  if (hasBinary('inferno-flamegraph')) {
+    const fg = spawnSync('inferno-flamegraph', ['--title', `NextRush ${scenario.id} (native+JIT)`], {
+      input: col.stdout,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 30_000,
+    });
+    if (fg.status === 0 && fg.stdout.trim()) {
+      writeFileSync(svgPath, fg.stdout, 'utf8');
+      svgFile = svgPath;
+    }
+  }
+  try { rmSync(rawData, { force: true }); } catch {}
+  return {
+    status: 'OK',
+    dataPath: jitData,
+    foldedPath,
+    svgPath: svgFile,
+    hotspots: parseFoldedStacks(col.stdout, 20),
+  };
+}
+
+async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, outDir, workDir, enableNative, enableJitFlame = false }) {
   const cpuDir = join(outDir, 'cpu');
   mkdirSync(cpuDir, { recursive: true });
   const port = await getFreePort(LISTEN_HOST);
@@ -577,12 +749,30 @@ async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup,
     if (existsSync(samplyOut)) nativeArtifact = samplyOut;
   }
 
+  let jitFlame = null;
+  if (enableJitFlame && rt === 'node') {
+    jitFlame = await runNodeJitFlameSubpass({
+      target,
+      scenario,
+      connections,
+      threads,
+      warmup,
+      diagDuration,
+      pins,
+      cpuDir,
+      workDir,
+    });
+    if (jitFlame.foldedPath) artifacts.push(jitFlame.foldedPath);
+    if (jitFlame.svgPath) artifacts.push(jitFlame.svgPath);
+  }
+
   return {
     status: hotspots.length > 0 ? 'OK' : 'PARTIAL',
     hotspots: hotspots.slice(0, 20),
     deopts,
     artifacts,
     nativeArtifact,
+    jitFlame,
   };
 }
 
@@ -756,8 +946,6 @@ export async function runXray(rawArgs = {}) {
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
-  const verdictClass = durSec >= MIN_VERDICT_DURATION_SEC && warmSec >= MIN_VERDICT_WARMUP_SEC ? 'VERDICT_ELIGIBLE' : 'SMOKE_ONLY';
-
   const pins = allocateDisjointPins();
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
@@ -775,6 +963,8 @@ export async function runXray(rawArgs = {}) {
       },
       workDir
     );
+    const buildFreshness = target.mode === 'catalog-server' ? collectBuildFreshness(REPO_ROOT) : { checked: false, staleCount: 0, stale: [], fingerprint: null };
+    const loadAvgStart = hostLoadAverage();
 
     const out = {
       schema: 'nextrush-xray/v1',
@@ -782,23 +972,61 @@ export async function runXray(rawArgs = {}) {
       git: readGitInfo(),
       runtime: rt,
       runtimeVersion: execSync(`${commandForRuntime(rt)} --version`, { encoding: 'utf8' }).trim().split('\n')[0],
+      mode: target.mode,
       scenario: scenarioId,
       target: target.server || target.entry,
-      verdictClass,
+      verdictClass: 'PENDING',
+      verdictReasons: [],
       warmup,
       duration,
       connections,
-      pinning: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin },
+      pinning: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin, clientSiblings: pins.clientSiblingCpus },
       governor: gov.governors,
-      tools: { wrk: hasBinary('wrk') ? readWrkVersion() : null, oha: hasOha() ? readOhaVersion() : null },
+      buildFreshness,
+      host: {
+        hwloc: readHwlocTopology(),
+        loadAvgStart,
+        loadAvgEnd: null,
+        noTurbo: readSysctlFile('/sys/devices/system/cpu/intel_pstate/no_turbo'),
+        epp: readSysctlFile('/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference'),
+        perfEventParanoid: readSysctlFile('/proc/sys/kernel/perf_event_paranoid'),
+        distFingerprint: buildFreshness.fingerprint ?? null,
+      },
+      tools: {
+        wrk: hasBinary('wrk') ? readWrkVersion() : null,
+        wrk2: hasBinary('wrk2'),
+        oha: hasOha() ? readOhaVersion() : null,
+        h2load: hasBinary('h2load'),
+        inferno: hasBinary('inferno-collapse-perf'),
+        hwloc: hasBinary('lstopo-no-graphics'),
+        hotspot: hasBinary('hotspot'),
+        traceCmd: hasBinary('trace-cmd'),
+        bpftool: hasBinary('bpftool'),
+      },
       passes: {},
     };
 
     if (passes.has(1)) out.passes.wire = await runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir });
-    if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: '3s', diagDuration, pins, workDir });
-    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: '4s', diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true });
+    if (passes.has(2)) out.passes.pmu = await runPass2Pmu({ target, rt, scenario, connections, threads, warmup: '3s', diagDuration, pins, workDir, extendedPmu: rawArgs['extended-pmu'] === true, enableTma: rawArgs.tma === true, frontendPmu: rawArgs['frontend-pmu'] === true, offeredRate });
+    if (passes.has(3)) out.passes.cpu = await runPass3Cpu({ target, rt, scenario, connections, threads, warmup: '4s', diagDuration, pins, outDir, workDir, enableNative: rawArgs.native === true, enableJitFlame: rawArgs['jit-flame'] === true });
     if (passes.has(4)) out.passes.mem = await runPass4Mem({ target, rt, scenario, connections, threads, warmup: '3s', diagDuration, pins, outDir, workDir });
     if (passes.has(5)) out.passes.os = await runPass5Os({ target, rt, scenario, connections, threads, diagDuration, pins, outDir, workDir });
+
+    out.host.loadAvgEnd = hostLoadAverage();
+    const clientCpuPeaks = [out.passes.wire?.wrk?.clientCpuPct, out.passes.wire?.oha?.clientCpuPct, out.passes.pmu?.clientCpuPct].filter((v) => typeof v === 'number');
+    const clientSiblingNoisePeaks = [out.passes.wire?.wrk?.clientSiblingNoisePct, out.passes.wire?.oha?.clientSiblingNoisePct, out.passes.pmu?.clientSiblingNoisePct].filter((v) => typeof v === 'number');
+    const tierInfo = classifyEvidenceTier({
+      passesRun: [...passes],
+      durationSec: durSec,
+      warmupSec: warmSec,
+      buildFreshness,
+      hostLoadAvg: loadAvgStart,
+      clientCpuPeaks,
+      clientSiblingNoisePeaks,
+      minMuxPct: out.passes.pmu?.minMuxPct ?? null,
+    });
+    out.verdictClass = tierInfo.tier;
+    out.verdictReasons = tierInfo.reasons;
 
     const outJsonPath = join(outDir, 'xray.json');
     writeFileSync(outJsonPath, JSON.stringify(out, null, 2) + '\n', 'utf8');
@@ -806,19 +1034,24 @@ export async function runXray(rawArgs = {}) {
     const mdLines = [
       `# 5-Layer X-Ray Report (${rt} / ${scenarioId})`,
       '',
-      `- **Verdict Eligibility:** \`${verdictClass}\` (warmup \`${warmup}\`, steady \`${duration}\`, connections \`${connections}\`)`,
-      ...(out.passes.wire?.status === 'INVALID_CLIENT_SATURATED'
+      `- **Verdict Eligibility:** \`${out.verdictClass}\` (warmup \`${warmup}\`, steady \`${duration}\`, connections \`${connections}\`)${out.verdictReasons.length > 0 ? ` — ${out.verdictReasons.join('; ')}` : ''}`,
+      ...(out.passes.wire?.status === 'INVALID_CLIENT_SATURATED' || out.passes.wire?.status === 'HOST_INTERFERENCE_DETECTED'
         ? [
-            `- **Pass 1 Status:** \`INVALID_CLIENT_SATURATED\` (${(out.passes.wire.saturatedTools ?? []).join(', ')} >= ${MAX_CLIENT_CPU_BUSY_PCT}%)`,
+            `- **Pass 1 Status:** \`${out.passes.wire.status}\` (${(out.passes.wire.saturatedTools ?? []).join(', ') || `siblingNoise=${out.passes.wire.interference?.clientSiblingNoisePct}%`})`,
           ]
         : []),
-      `- **Commit:** \`${out.git.commit}\` | **Runtime:** \`${out.runtimeVersion}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\``,
+      `- **Commit:** \`${out.git.commit}${out.git.dirty ? '-dirty' : ''}\` | **Runtime:** \`${out.runtimeVersion}\` | **dist:** \`${out.host.distFingerprint ?? 'src'}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\` os=\`${pins.reservedPin}\` | **load:** \`${out.host.loadAvgStart} -> ${out.host.loadAvgEnd}\``,
       '',
       '## Summary',
       '',
       `- **Pass 1 Closed-Loop (wrk):** ${out.passes.wire?.wrk ? `${Math.round(out.passes.wire.wrk.rps)} rps (p50=${out.passes.wire.wrk.latency?.p50}, p99=${out.passes.wire.wrk.latency?.p99}, clientCPU=${out.passes.wire.wrk.clientCpuPct}%)` : 'n/a'}`,
       `- **Pass 1 Open-Loop (oha):** ${out.passes.wire?.oha ? `rate=${out.passes.wire.oha.offeredRate} -> p50=${out.passes.wire.oha.latency?.p50}, p95=${out.passes.wire.oha.p95Ms}ms, p99=${out.passes.wire.oha.latency?.p99}, p99.9=${out.passes.wire.oha.latency?.p999}, serverCPU=${out.passes.wire.serverCpuUsPerReq} us/req, clientCPU=${out.passes.wire.oha.clientCpuPct}%` : 'n/a'}`,
-      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, branchMiss=${out.passes.pmu.branchMissPct}%` : (out.passes.pmu?.status || 'skipped')}`,
+      `- **Pass 2 PMU (perf stat):** ${out.passes.pmu?.status === 'OK' ? `${out.passes.pmu.instructionsPerReq} insn/req, ${out.passes.pmu.cyclesPerReq} cyc/req, IPC=${out.passes.pmu.ipc}, branchMiss=${out.passes.pmu.branchMissPct}%, minMux=${out.passes.pmu.minMuxPct ?? 'n/a'}%` : (out.passes.pmu?.status || 'skipped')}`,
+      ...(out.passes.pmu?.tma
+        ? [
+            `- **Pass 2b Intel TMA L1:** Retiring=\`${out.passes.pmu.tma.retiringPct}%\`, BadSpec=\`${out.passes.pmu.tma.badSpecPct}%\`, Frontend=\`${out.passes.pmu.tma.frontendBoundPct}%\`, Backend=\`${out.passes.pmu.tma.backendBoundPct}%\` (minMux=\`${out.passes.pmu.tma.minMuxPct}%\`)`,
+          ]
+        : []),
       `- **Pass 4 Memory & GC:** ${out.passes.mem?.gc ? `minor=${out.passes.mem.gc.minorCount}, major=${out.passes.mem.gc.majorCount}, totalPause=${out.passes.mem.gc.totalPauseMs}ms, maxPause=${out.passes.mem.gc.maxPauseMs}ms, eluP99=${out.passes.mem.eventLoop?.p99Ms ?? 'n/a'}ms, privateDirty=${out.passes.mem.smapsAfter?.privateDirtyKb ?? 'n/a'} KB` : `privateDirty=${out.passes.mem?.smapsAfter?.privateDirtyKb ?? 'n/a'} KB`}`,
       `- **Pass 5 OS & Startup:** syscalls/req=${out.passes.os?.strace?.syscallsPerReq ?? 'n/a'}, cswch/s=${out.passes.os?.pidstat?.cswchPerSec ?? 'n/a'}, coldStart=${out.passes.os?.hyperfine?.medianMs ?? 'n/a'}ms`,
       '',
@@ -827,6 +1060,18 @@ export async function runXray(rawArgs = {}) {
       '| Rank | Self% | Total% | Function | Location |',
       '| ---: | ---: | ---: | --- | --- |',
       ...(out.passes.cpu?.hotspots ?? []).slice(0, 15).map((h, i) => `| ${i + 1} | ${h.selfPct}% | ${h.totalPct ?? '-'}% | \`${h.name}\` | \`${h.location || '-'}\` |`),
+      ...(out.passes.cpu?.jitFlame?.status === 'OK'
+        ? [
+            '',
+            '## Top Native + V8 JIT Frames (`perf inject --jit` + `inferno`)',
+            '',
+            `- **Open in Hotspot:** \`hotspot ${out.passes.cpu.jitFlame.dataPath}\``,
+            '',
+            '| Rank | Self% | Total% | Frame |',
+            '| ---: | ---: | ---: | --- |',
+            ...(out.passes.cpu.jitFlame.hotspots ?? []).slice(0, 15).map((h, i) => `| ${i + 1} | ${h.selfPct}% | ${h.totalPct ?? '-'}% | \`${h.name}\` |`),
+          ]
+        : []),
       '',
     ];
     writeFileSync(join(outDir, 'xray.md'), mdLines.join('\n'), 'utf8');
@@ -836,6 +1081,12 @@ export async function runXray(rawArgs = {}) {
       const diff = buildXrayDiff(before, out);
       writeFileSync(join(outDir, 'xray-diff.json'), JSON.stringify(diff, null, 2) + '\n', 'utf8');
       writeFileSync(join(outDir, 'xray-diff.md'), renderXrayDiffMarkdown(diff), 'utf8');
+    }
+
+    if (rawArgs['no-ledger'] !== true) {
+      try {
+        recordXrayRun(out, { artifactPath: outJsonPath });
+      } catch {}
     }
 
     return { outDir, outJsonPath, data: out };
@@ -854,6 +1105,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     .then(({ outDir, data }) => {
       if (args.json) console.log(JSON.stringify(data, null, 2));
       else console.log(`X-Ray complete (${data.verdictClass}) -> ${outDir}/xray.md`);
+      if (args.strict === true && data.verdictClass === 'INVALID') {
+        console.error(`Strict mode rejected INVALID run: ${(data.verdictReasons ?? []).join('; ')}`);
+        process.exit(1);
+      }
     })
     .catch((err) => {
       console.error(`xray.mjs failed: ${err.message}`);

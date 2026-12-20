@@ -142,6 +142,13 @@ export function diagnose(
     optionalTool(probes, 'strace', { id: 'tool.strace', purpose: 'X-Ray Pass 5 syscall breakdown' }),
     optionalTool(probes, 'pidstat', { id: 'tool.pidstat', purpose: 'X-Ray Pass 5 scheduler/wait stats' }),
     optionalTool(probes, 'samply', { id: 'tool.samply', purpose: 'X-Ray --native Rust/C++/JIT flamegraph' }),
+    optionalTool(probes, 'inferno-collapse-perf', { id: 'tool.inferno', purpose: 'X-Ray --jit-flame folded stack + diff SVG' }),
+    optionalTool(probes, 'lstopo-no-graphics', { id: 'tool.hwloc', purpose: 'exact cache/SMT/PCI topology provenance' }),
+    optionalTool(probes, 'bpftool', { id: 'tool.bpftool', purpose: 'BPF/BTF inspection (requires sudo)' }),
+    optionalTool(probes, 'hotspot', { id: 'tool.hotspot', purpose: 'desktop GUI viewer for perf-jit.data' }),
+    optionalTool(probes, 'trace-cmd', { id: 'tool.trace_cmd', purpose: 'ftrace wake-up latency for p99 tail spikes' }),
+    optionalTool(probes, 'vegeta', { id: 'tool.vegeta', purpose: 'ad-hoc CLI HTTP rate driver' }),
+    optionalTool(probes, 'h2load', { id: 'tool.h2load', purpose: 'HTTP/2 multiplex tail-latency check' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
     ...runtimeSpecs.map((spec) =>
       optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })

@@ -7,20 +7,23 @@ import { stripVTControlCharacters } from 'node:util';
 import { LISTEN_HOST } from '../catalog/constants.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { parseArgs } from '../src/core/args.js';
-import { hasBinary } from '../src/core/binary.js';
+import { createSeededRng, pairedBootstrapCI } from '../src/core/paired-stats.js';
+import { parseLatencyToMs } from '../src/core/stats.js';
 import { REPO_ROOT, ROOT_DIR } from '../src/core/paths.js';
 import { parseDuration } from '../src/core/time.js';
 import { buildOhaArgs, hasOha, parseOhaJson } from '../src/drivers/oha.js';
+import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
-import { allocateDisjointPins, expandCpuList } from '../src/exec/system.js';
-import { startCpuWindow } from '../src/measure/cpu-busy.js';
+import { allocateDisjointPins, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, MAX_CLIENT_SIBLING_NOISE_PCT, MAX_HOST_LOAD_AVG, VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC } from '../src/gates/evidence-contract.js';
+import { startInterferenceWindow } from '../src/measure/cpu-busy.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from './xray-diff.mjs';
 import { runXray } from './xray.mjs';
 
-const MIN_STEADY_SEC = 30;
-const MIN_WARMUP_SEC = 15;
-const PAIR_COUNT_MIN = 5;
+const MIN_STEADY_SEC = VERDICT_MIN_DURATION_SEC;
+const MIN_WARMUP_SEC = VERDICT_MIN_WARMUP_SEC;
+const PAIR_COUNT_MIN = VERDICT_MIN_PAIRS;
 
 function printHelp() {
   console.log(`Usage: node scripts/perf-loop.mjs <init|evaluate|status|rollback> [options]
@@ -213,25 +216,29 @@ async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, c
 
     const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
     const threads = Math.max(1, clientCpus.length || 2);
-    const driver = hasOha() ? 'oha' : hasBinary('wrk') ? 'wrk' : null;
-    if (!driver) throw new Error('Neither oha nor wrk installed');
+    if (!hasOha()) throw new Error('Interleaved wire requires oha to be installed');
 
     const runDriver = async (dur) => {
-      if (driver === 'oha') {
-        const oArgs = buildOhaArgs({ url, method: scenario.method, headers: scenario.headers ?? {}, body: scenario.body, connections, threads, duration: dur });
-        const { command, args: cArgs } = wrapWithTaskset('oha', oArgs, pins.clientPin, { label: 'Client' });
-        const r = spawnSync(command, cArgs, { encoding: 'utf8', timeout: (parseDuration(dur) + 20) * 1000 });
-        if (r.status !== 0) throw new Error(`oha failed: ${r.stderr}`);
-        return parseOhaJson(r.stdout).rps;
-      }
-      throw new Error('Interleaved wire requires oha');
+      const oArgs = buildOhaArgs({ url, method: scenario.method, headers: scenario.headers ?? {}, body: scenario.body, connections, threads, duration: dur });
+      const { command, args: cArgs } = wrapWithTaskset('oha', oArgs, pins.clientPin, { label: 'Client' });
+      const r = spawnSync(command, cArgs, { encoding: 'utf8', timeout: (parseDuration(dur) + 20) * 1000 });
+      if (r.status !== 0) throw new Error(`oha failed: ${r.stderr}`);
+      return parseOhaJson(r.stdout);
     };
 
     await runDriver('2s');
-    const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
-    const rps = await runDriver(pairDuration);
-    const clientCpu = win?.stop()?.busyPct ?? null;
-    return { rps, clientCpu };
+    const win = clientCpus.length > 0 ? startInterferenceWindow({ clientCpus, clientSiblingCpus: pins.clientSiblingCpus ?? [], osCpus: pins.osCpus ?? [] }) : null;
+    const res = await runDriver(pairDuration);
+    const intf = win?.stop() ?? null;
+    return {
+      rps: res.rps,
+      p99Ms: parseLatencyToMs(res.latency?.p99),
+      p999Ms: parseLatencyToMs(res.latency?.p999),
+      clientCpu: intf?.clientCpuPct ?? null,
+      clientSiblingNoisePct: intf?.clientSiblingNoisePct ?? null,
+      saturated: Boolean(intf?.saturated),
+      noisy: Boolean(intf?.noisy),
+    };
   } finally {
     await killProcessGroup(child, 700);
     if (tmpOut && existsSync(tmpOut)) rmSync(tmpOut, { force: true });
@@ -323,6 +330,17 @@ async function cmdEvaluate(args) {
   const pairs = Math.max(PAIR_COUNT_MIN, Number(args.pairs ?? PAIR_COUNT_MIN));
   const thresholdPct = Number(args.threshold ?? 2.0);
   const autoRollback = args['auto-rollback'] === true;
+  const metric = typeof args.metric === 'string' ? args.metric : 'rps';
+  const higherIsBetter = metric === 'rps';
+  const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 42;
+  const rebuildCmd = typeof args['rebuild-cmd'] === 'string' ? args['rebuild-cmd'] : null;
+
+  if (!state.entry && !rebuildCmd) {
+    throw new Error('Server mode requires --rebuild-cmd so before/after snapshots rebuild dist/. Prefer --entry source mode.');
+  }
+  if (!hasOha()) {
+    throw new Error('perf-loop evaluate requires oha to be installed');
+  }
 
   const iterDir = join(loopDir, 'iterations', `${String(state.iterations.length + 1).padStart(2, '0')}-${candidateName}`);
   mkdirSync(iterDir, { recursive: true });
@@ -340,13 +358,28 @@ async function cmdEvaluate(args) {
   } else {
     const pins = allocateDisjointPins();
     const scenarioObj = SCENARIOS.find((s) => s.id === state.scenario);
-    const tsvLines = ['workload\tside\ttrial\tvalue'];
+    const rng = createSeededRng(seed);
+    const beforeVals = [];
+    const afterVals = [];
+    const badTrials = [];
+    const tsvLines = ['workload\tside\ttrial\tvalue\tclientCpu\tsiblingNoise'];
+    const extractValue = (trial) => {
+      if (metric === 'p99') return trial.p99Ms;
+      if (metric === 'p999') return trial.p999Ms;
+      return trial.rps;
+    };
 
     for (let i = 1; i <= pairs; i++) {
-      const candidateFirst = Math.random() < 0.5;
+      const candidateFirst = rng() < 0.5;
       const order = candidateFirst ? ['after', 'before'] : ['before', 'after'];
+      let bVal = null;
+      let aVal = null;
       for (const side of order) {
         restoreSnapshot(side === 'before' ? join(loopDir, 'snapshots/best') : join(iterDir, 'candidate-snap'));
+        if (rebuildCmd) {
+          const rb = spawnSync('bash', ['-c', rebuildCmd], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
+          if (rb.status !== 0) throw new Error(`--rebuild-cmd failed for ${side}: ${rb.stderr || rb.stdout}`);
+        }
         const trial = await measureOneTrial({
           rt: state.runtime,
           scenario: scenarioObj,
@@ -356,38 +389,38 @@ async function cmdEvaluate(args) {
           connections: 64,
           pins,
         });
-        tsvLines.push(`${state.scenario}\t${side}\t${i}\t${trial.rps.toFixed(2)}`);
+        if (trial.saturated || trial.noisy) {
+          badTrials.push(`${side}#${i}(client=${trial.clientCpu}%,sib=${trial.clientSiblingNoisePct}%)`);
+        }
+        const v = extractValue(trial);
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+          throw new Error(`Metric "${metric}" missing in ${side} trial #${i}`);
+        }
+        if (side === 'before') bVal = v;
+        else aVal = v;
+        tsvLines.push(`${state.scenario}\t${side}\t${i}\t${v.toFixed(4)}\t${trial.clientCpu ?? ''}\t${trial.clientSiblingNoisePct ?? ''}`);
       }
+      beforeVals.push(bVal);
+      afterVals.push(aVal);
     }
 
     restoreSnapshot(join(iterDir, 'candidate-snap'));
+    if (rebuildCmd) {
+      const rb = spawnSync('bash', ['-c', rebuildCmd], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
+      if (rb.status !== 0) throw new Error(`--rebuild-cmd failed restoring candidate: ${rb.stderr || rb.stdout}`);
+    }
     const tsvPath = join(iterDir, 'paired-samples.tsv');
     writeFileSync(tsvPath, tsvLines.join('\n') + '\n', 'utf8');
 
-    const py = spawnSync(
-      'python3',
-      [
-        join(REPO_ROOT, '.playbook/bin/analyze_paired_samples.py'),
-        tsvPath,
-        '--metric',
-        'rps',
-        '--direction',
-        'higher',
-        '--min-effect',
-        '0',
-      ],
-      { encoding: 'utf8', timeout: 30_000 }
-    );
-    if (py.status !== 0 && py.status !== 1) {
-      throw new Error(`analyze_paired_samples.py failed: ${py.stderr}`);
-    }
-    statsJson = JSON.parse(py.stdout);
-    const wl = statsJson.results?.[0] || {};
-    const beforeMed = wl.baseline_median || 1;
-    const medianDiff = wl.median_delta_candidate_minus_baseline ?? 0;
-    const medianDiffPct = (medianDiff / beforeMed) * 100;
-    const ciLowPct = ((wl.ci_low ?? 0) / beforeMed) * 100;
-    const ciHighPct = ((wl.ci_high ?? 0) / beforeMed) * 100;
+    const ci = pairedBootstrapCI(beforeVals, afterVals, {
+      iterations: 4000,
+      seed,
+      direction: higherIsBetter ? 'higher' : 'lower',
+    });
+    statsJson = { metric, seed, badTrials, ...ci };
+    const medianDiffPct = ci.medianDeltaPct;
+    const ciLowPct = ci.ciLowPct;
+    const ciHighPct = ci.ciHighPct;
 
     const candXrayDir = join(iterDir, 'xray');
     const candXray = await runXray({
@@ -406,17 +439,26 @@ async function cmdEvaluate(args) {
     writeFileSync(join(iterDir, 'xray-diff.json'), JSON.stringify(xrayDiff, null, 2) + '\n');
     writeFileSync(join(iterDir, 'xray-diff.md'), renderXrayDiffMarkdown(xrayDiff));
 
-    verdict = decideVerdict({
-      oraclePassed: oracle.passed,
-      oracleMetaValid,
-      durSec: parseDuration(duration),
-      warmSec: parseDuration(warmup),
-      ciLowPct,
-      ciHighPct,
-      medianDiffPct,
-      thresholdPct,
-      higherIsBetter: true,
-    });
+    const freshness = state.entry ? { staleCount: 0 } : collectBuildFreshness(REPO_ROOT);
+    const loadNow = hostLoadAverage();
+    const envInvalid = badTrials.length > 0 || freshness.staleCount > 0 || (typeof loadNow === 'number' && loadNow > MAX_HOST_LOAD_AVG);
+
+    if (envInvalid) {
+      verdict = 'REJECT_ENVIRONMENT';
+    } else {
+      verdict = decideVerdict({
+        oraclePassed: oracle.passed,
+        oracleMetaValid,
+        durSec: parseDuration(duration),
+        warmSec: parseDuration(warmup),
+        ciLowPct,
+        ciHighPct,
+        medianDiffPct,
+        thresholdPct,
+        higherIsBetter,
+        guardrailRegressed: xrayDiff.crossMetricAgreement === 'AGREED_REGRESSION',
+      });
+    }
 
     if (verdict === 'ACCEPT') {
       snapshotFiles(state.ownedPaths, join(loopDir, 'snapshots/best'));
@@ -427,8 +469,8 @@ async function cmdEvaluate(args) {
         commit: state.commit,
         engine: state.runtime,
         hypothesis: `${candidateName}: ${hypothesis}`,
-        result: `${verdict} (median=${medianDiffPct.toFixed(2)}%, CI=[${ciLowPct.toFixed(2)}%, ${ciHighPct.toFixed(2)}%])`,
-        reason: verdict,
+        result: `${verdict} (${metric} median=${medianDiffPct.toFixed(2)}%, CI=[${ciLowPct.toFixed(2)}%, ${ciHighPct.toFixed(2)}%])`,
+        reason: verdict === 'REJECT_ENVIRONMENT' ? `badTrials=${badTrials.join(',')}; stale=${freshness.staleCount}; load=${loadNow}; limit=${MAX_CLIENT_CPU_BUSY_PCT}/${MAX_CLIENT_SIBLING_NOISE_PCT}` : verdict,
         artifactRef: iterDir,
       });
     }
@@ -442,7 +484,7 @@ async function cmdEvaluate(args) {
     oracleExecuted: oracle.totalExecuted,
     oracleSkipped: oracle.totalSkipped,
     oracleFailures: oracle.failures,
-    stats: statsJson?.results?.[0] ?? null,
+    stats: statsJson,
     crossMetricAgreement: xrayDiff?.crossMetricAgreement ?? null,
     remainingTopHotspots: xrayDiff?.remainingTopHotspots?.slice(0, 5) ?? [],
     timestamp: new Date().toISOString(),

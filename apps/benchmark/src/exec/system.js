@@ -140,10 +140,19 @@ export function allocateDisjointPins({
     const remaining = groups.slice(0, groups.length - serverCount);
     const reservedGroup = reserveForOs ? remaining[0] : null;
     const clientGroups = reserveForOs ? remaining.slice(1) : remaining;
+    const serverPinCpus = serverGroups.flat().sort(byNumber);
+    const clientPinCpus = clientGroups.map((g) => g[0]);
+    const clientSet = new Set(clientPinCpus);
+    const clientSiblingCpus = clientGroups.flat().filter((c) => !clientSet.has(c)).sort(byNumber);
+    const osCpus = reservedGroup ? [...reservedGroup].sort(byNumber) : [];
+    const allNonServerCpus = [...new Set([...osCpus, ...clientSiblingCpus])].sort(byNumber);
     return {
-      serverPin: serverGroups.flat().sort(byNumber).join(','),
-      clientPin: clientGroups.map((g) => g[0]).join(','),
-      reservedPin: reservedGroup ? [...reservedGroup].sort(byNumber).join(',') : null,
+      serverPin: serverPinCpus.join(','),
+      clientPin: clientPinCpus.join(','),
+      reservedPin: reservedGroup ? osCpus.join(',') : null,
+      clientSiblingCpus,
+      osCpus,
+      allNonServerCpus,
       physicalCores: groups.length,
       logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
     };

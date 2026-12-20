@@ -2,8 +2,57 @@ import { logWarn } from '../core/logging.js';
 import { hasBinary } from '../core/binary.js';
 import { appendTail, spawnDetached } from '../exec/process-supervisor.js';
 
+export const MIN_PMU_MUX_PCT = 90;
+
+export const CORE_PERF_EVENTS =
+  'task-clock:u,cycles:u,instructions:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
+
+export const CACHE_PERF_EVENTS =
+  'cache-references:u,cache-misses:u,L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u';
+
+export const FRONTEND_PERF_EVENTS =
+  'itlb-load-misses:u,cycle_activity.stalls_l3_miss:u,frontend_retired.l1i_miss:u,frontend_retired.dsb_miss:u';
+
 export const DEFAULT_PERF_EVENTS =
   'task-clock:u,cycles:u,instructions:u,cache-references:u,cache-misses:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
+
+export const EXTENDED_PERF_EVENTS =
+  `${DEFAULT_PERF_EVENTS},L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u`;
+
+export const TMA_L1_PERF_EVENTS =
+  'cpu_clk_unhalted.thread:u,uops_issued.any:u,uops_retired.retire_slots:u,idq_uops_not_delivered.core:u,int_misc.recovery_cycles:u';
+
+function computeTmaL1(counters, minMuxPct) {
+  const clk = counters['cpu_clk_unhalted.thread']?.value;
+  const issued = counters['uops_issued.any']?.value;
+  const retired = counters['uops_retired.retire_slots']?.value;
+  const notDelivered = counters['idq_uops_not_delivered.core']?.value;
+  const recovery = counters['int_misc.recovery_cycles']?.value;
+  if (
+    clk === undefined ||
+    issued === undefined ||
+    retired === undefined ||
+    notDelivered === undefined ||
+    recovery === undefined ||
+    clk <= 0
+  ) {
+    return null;
+  }
+  const totalSlots = clk * 4;
+  const roundPct = (v) => Math.round((v / totalSlots) * 10000) / 100;
+  const retiringPct = roundPct(retired);
+  const badSpecPct = roundPct(issued - retired + 4 * recovery);
+  const frontendBoundPct = roundPct(notDelivered);
+  const backendBoundPct = Math.round((100 - retiringPct - badSpecPct - frontendBoundPct) * 100) / 100;
+  return {
+    totalSlots,
+    retiringPct,
+    badSpecPct,
+    frontendBoundPct,
+    backendBoundPct,
+    minMuxPct,
+  };
+}
 
 export function hasPerf() {
   return process.platform === 'linux' && hasBinary('perf');
@@ -11,6 +60,8 @@ export function hasPerf() {
 
 export function parsePerfStatCsv(csvText, totalRequests = 0) {
   const counters = {};
+  const muxByEvent = {};
+  let minMuxPct = null;
   for (const rawLine of String(csvText || '').split('\n')) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
@@ -24,6 +75,12 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
 
     const num = Number(rawVal);
     if (!Number.isFinite(num)) continue;
+    const muxRaw = cols[4]?.trim();
+    const muxVal = muxRaw ? Number(muxRaw) : Number.NaN;
+    if (Number.isFinite(muxVal)) {
+      muxByEvent[event] = muxVal;
+      minMuxPct = minMuxPct === null ? muxVal : Math.min(minMuxPct, muxVal);
+    }
     counters[event] = { value: num, unit };
   }
 
@@ -38,6 +95,11 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
   const cacheMissPct = cacheRefs && cacheMisses ? Math.round((cacheMisses / cacheRefs) * 10000) / 100 : null;
   const branchMissPct = branches && branchMisses ? Math.round((branchMisses / branches) * 10000) / 100 : null;
 
+  const l1dLoadMisses = counters['L1-dcache-load-misses']?.value ?? null;
+  const l1iLoadMisses = counters['L1-icache-load-misses']?.value ?? null;
+  const dtlbLoadMisses = counters['dTLB-load-misses']?.value ?? null;
+  const llcLoadMisses = counters['LLC-load-misses']?.value ?? null;
+
   return {
     taskClockMs: counters['task-clock']?.value ?? null,
     cycles,
@@ -51,8 +113,20 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     branchMissPct,
     contextSwitches: counters['context-switches']?.value ?? null,
     pageFaults: counters['page-faults']?.value ?? null,
+    l1dLoadMisses,
+    l1iLoadMisses,
+    dtlbLoadMisses,
+    llcLoadMisses,
+    l1dLoadMissesPerReq: totalRequests > 0 && l1dLoadMisses !== null ? Math.round(l1dLoadMisses / totalRequests) : null,
+    l1iLoadMissesPerReq: totalRequests > 0 && l1iLoadMisses !== null ? Math.round(l1iLoadMisses / totalRequests) : null,
+    dtlbLoadMissesPerReq: totalRequests > 0 && dtlbLoadMisses !== null ? Math.round(dtlbLoadMisses / totalRequests) : null,
+    llcLoadMissesPerReq: totalRequests > 0 && llcLoadMisses !== null ? Math.round(llcLoadMisses / totalRequests) : null,
     cyclesPerReq: totalRequests > 0 && cycles !== null ? Math.round(cycles / totalRequests) : null,
     instructionsPerReq: totalRequests > 0 && instructions !== null ? Math.round(instructions / totalRequests) : null,
+    minMuxPct,
+    muxByEvent,
+    hasMuxWarning: minMuxPct !== null && minMuxPct < MIN_PMU_MUX_PCT,
+    tma: computeTmaL1(counters, minMuxPct),
   };
 }
 
