@@ -308,7 +308,7 @@ export function analyzeHeapDiff(
     }
   }
 
-  entries.sort((a, b) => b.persistentGrowth - a.persistentGrowth || a.name.localeCompare(b.name));
+  entries.sort((a, b) => b.persistentGrowth - a.persistentGrowth || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   const topNames = entries
     .slice(0, 5)

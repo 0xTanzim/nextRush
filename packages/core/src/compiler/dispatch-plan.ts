@@ -471,6 +471,10 @@ export function buildCompiledDispatchPlan(
       carrier._canonicalForPath = cached.canonicalForPath;
     };
 
+    const useGuardCache = guardSegments.length > 1;
+    const clearGuardCache = (c: Context): void => {
+      if (useGuardCache) GUARD_MATCH_CACHE.delete(c);
+    };
     const storeMatchCache = (
       carrier: CanonicalCarrier,
       inputMethod: HttpMethod,
@@ -480,6 +484,7 @@ export function buildCompiledDispatchPlan(
       originalPath: string | undefined,
       params: Record<string, string>
     ): void => {
+      if (!useGuardCache) return;
       GUARD_MATCH_CACHE.set(carrier, {
         inputMethod,
         inputPath,
@@ -506,23 +511,25 @@ export function buildCompiledDispatchPlan(
         const carrier = ctx as CanonicalCarrier;
         const method = ctx.method;
         const path = ctx.path;
-        const cached = GUARD_MATCH_CACHE.get(ctx);
-        if (cached?.inputMethod === method && cached.inputPath === path) {
-          if (
-            cached.slot !== undefined &&
-            guardOwnsRouteWithPrefixes(assignment, cached.slot.route, foldedPrefixes)
-          ) {
-            GUARD_MATCH_CACHE.delete(ctx);
-            applyCachedMatch(carrier, cached);
-            return execMatchedSlot(ctx, cached.slot);
+        if (useGuardCache) {
+          const cached = GUARD_MATCH_CACHE.get(ctx);
+          if (cached?.inputMethod === method && cached.inputPath === path) {
+            if (
+              cached.slot !== undefined &&
+              guardOwnsRouteWithPrefixes(assignment, cached.slot.route, foldedPrefixes)
+            ) {
+              GUARD_MATCH_CACHE.delete(ctx);
+              applyCachedMatch(carrier, cached);
+              return execMatchedSlot(ctx, cached.slot);
+            }
+            return next !== undefined ? next() : RESOLVED_PROMISE;
           }
-          return next !== undefined ? next() : RESOLVED_PROMISE;
         }
         if (!hasUnsafeStatic) {
           const staticSlot = resolveStaticSlot(method, path);
           if (staticSlot !== undefined) {
             if (guardOwnsRouteWithPrefixes(assignment, staticSlot.route, foldedPrefixes)) {
-              GUARD_MATCH_CACHE.delete(ctx);
+              clearGuardCache(ctx);
               if (ctx.originalPath === ctx.path) {
                 (ctx as { originalPath: string }).originalPath = path;
               }
@@ -544,7 +551,7 @@ export function buildCompiledDispatchPlan(
         if (matcher.matchRouteId === undefined) {
           const res = resolveMatchOnly(method, path, matcher, caseSensitive);
           if (res.rejected) {
-            GUARD_MATCH_CACHE.delete(ctx);
+            clearGuardCache(ctx);
             return markDotSegmentReject(ctx);
           }
           const resolved =
@@ -553,7 +560,7 @@ export function buildCompiledDispatchPlan(
             resolved !== undefined &&
             guardOwnsRouteWithPrefixes(assignment, resolved.route, foldedPrefixes)
           ) {
-            GUARD_MATCH_CACHE.delete(ctx);
+            clearGuardCache(ctx);
             if (ctx.originalPath === ctx.path) {
               (ctx as { originalPath: string }).originalPath = path;
             }
@@ -580,7 +587,7 @@ export function buildCompiledDispatchPlan(
           const prevCanonicalForPath = carrier._canonicalForPath;
           const id = matcher.matchRouteId(method, path, ctx, skipCleanStatic);
           if (id === -2) {
-            GUARD_MATCH_CACHE.delete(ctx);
+            clearGuardCache(ctx);
             return markDotSegmentReject(ctx);
           }
           let resolved: CompiledSlot | undefined;
@@ -603,7 +610,7 @@ export function buildCompiledDispatchPlan(
             resolved !== undefined &&
             guardOwnsRouteWithPrefixes(assignment, resolved.route, foldedPrefixes)
           ) {
-            GUARD_MATCH_CACHE.delete(ctx);
+            clearGuardCache(ctx);
             return execMatchedSlot(ctx, resolved);
           }
           storeMatchCache(
@@ -636,15 +643,17 @@ export function buildCompiledDispatchPlan(
     }
 
     const dispatchTerminalGuarded = (ctx: Context): Promise<void> => {
-      const cached = GUARD_MATCH_CACHE.get(ctx);
-      if (cached !== undefined) {
-        GUARD_MATCH_CACHE.delete(ctx);
-        if (cached.inputMethod === ctx.method && cached.inputPath === ctx.path) {
-          if (cached.slot !== undefined) {
-            applyCachedMatch(ctx, cached);
-            return execMatchedSlot(ctx, cached.slot);
+      if (useGuardCache) {
+        const cached = GUARD_MATCH_CACHE.get(ctx);
+        if (cached !== undefined) {
+          GUARD_MATCH_CACHE.delete(ctx);
+          if (cached.inputMethod === ctx.method && cached.inputPath === ctx.path) {
+            if (cached.slot !== undefined) {
+              applyCachedMatch(ctx, cached);
+              return execMatchedSlot(ctx, cached.slot);
+            }
+            return dispatchMiss(ctx);
           }
-          return dispatchMiss(ctx);
         }
       }
       return dispatchTerminal(ctx);
@@ -685,7 +694,8 @@ export function buildCompiledDispatchPlan(
   };
 
   let rawDispatch = withPublishedPath(fullDispatch);
-  if (hasAnyBodylessSkip(stackModel)) {
+  const anyBodylessSkip = hasAnyBodylessSkip(stackModel);
+  if (anyBodylessSkip) {
     const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
       preStages: filterBodylessStages(seg.preStages),
       assignment: seg.assignment,
@@ -702,8 +712,19 @@ export function buildCompiledDispatchPlan(
       isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : publishedFull(ctx);
   }
 
+  const directGet =
+    !hasGlobalPre &&
+    !hasUnsafeStatic &&
+    !anyBodylessSkip &&
+    stackModel.postStages.length === 0 &&
+    baseOverflowSlots.size === 0;
+
   const dispatchRaw = (ctx: Context): Promise<void> => {
     try {
+      if (directGet && ctx.method === 'GET') {
+        const slot = staticGet.get(ctx.path);
+        if (slot !== undefined) return slot.exec(ctx);
+      }
       return rawDispatch(ctx);
     } catch (err: unknown) {
       return rejectSyncError(err);

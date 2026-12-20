@@ -182,18 +182,18 @@ function parseHeader(raw: string): readonly [string, string] | undefined {
 }
 
 export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope {
-  const queue = [...args];
   const rawPositionals: string[] = [];
   const values = new Map<string, string>();
   const headers: Record<string, string> = Object.create(null) as Record<string, string>;
   const exclude: string[] = [];
   const flags = new Set<string>();
 
-  let token = queue.shift();
+  let cursor = 0;
+  let token = args[cursor++];
   while (token !== undefined) {
     const normalized = SHORT_ALIASES[token] ?? token;
     if (VALUE_FLAGS.has(normalized)) {
-      const value = queue.shift();
+      const value = args[cursor++];
       if (value === undefined) return usage(`${normalized} requires a value`, `Pass ${normalized} followed by its value.`);
       if (normalized === '--header') {
         const header = parseHeader(value);
@@ -211,7 +211,7 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     } else {
       rawPositionals.push(token);
     }
-    token = queue.shift();
+    token = args[cursor++];
   }
 
   const tokens = rawPositionals.flatMap(splitMethodPair);

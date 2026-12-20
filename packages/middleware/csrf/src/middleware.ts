@@ -105,29 +105,67 @@ function checkOrigin(ctx: Context, allowedOriginsSet: Set<string>): boolean {
   return allowedOriginsSet.has(origin);
 }
 
+function firstExcludeSegment(path: string): string {
+  if (path.length === 0 || path.charCodeAt(0) !== 0x2f) return '';
+  const slash = path.indexOf('/', 1);
+  return slash === -1 ? path.slice(1) : path.slice(1, slash);
+}
+
 interface CompiledExcludeMatcher {
   exact: Set<string>;
-  singleWildcardPrefixes: string[];
-  doubleWildcardPrefixes: string[];
+  rootSingleWildcard: boolean;
+  rootDoubleWildcard: boolean;
+  singleWildcardByFirstSeg: Map<string, string[]>;
+  doubleWildcardByFirstSeg: Map<string, string[]>;
 }
 
 function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | undefined {
   if (excludePaths.length === 0) return undefined;
   const exact = new Set<string>();
-  const singleWildcardPrefixes: string[] = [];
-  const doubleWildcardPrefixes: string[] = [];
+  let rootSingleWildcard = false;
+  let rootDoubleWildcard = false;
+  const singleWildcardByFirstSeg = new Map<string, string[]>();
+  const doubleWildcardByFirstSeg = new Map<string, string[]>();
 
   for (const pattern of excludePaths) {
     if (pattern.endsWith('/*')) {
-      singleWildcardPrefixes.push(pattern.slice(0, -2));
+      const prefix = pattern.slice(0, -2);
+      if (prefix === '' || prefix === '/') {
+        rootSingleWildcard = true;
+      } else {
+        const seg = firstExcludeSegment(prefix);
+        let list = singleWildcardByFirstSeg.get(seg);
+        if (list === undefined) {
+          list = [];
+          singleWildcardByFirstSeg.set(seg, list);
+        }
+        list.push(prefix);
+      }
     } else if (pattern.endsWith('/**')) {
-      doubleWildcardPrefixes.push(pattern.slice(0, -3));
+      const prefix = pattern.slice(0, -3);
+      if (prefix === '' || prefix === '/') {
+        rootDoubleWildcard = true;
+      } else {
+        const seg = firstExcludeSegment(prefix);
+        let list = doubleWildcardByFirstSeg.get(seg);
+        if (list === undefined) {
+          list = [];
+          doubleWildcardByFirstSeg.set(seg, list);
+        }
+        list.push(prefix);
+      }
     } else {
       exact.add(pattern);
     }
   }
 
-  return { exact, singleWildcardPrefixes, doubleWildcardPrefixes };
+  return {
+    exact,
+    rootSingleWildcard,
+    rootDoubleWildcard,
+    singleWildcardByFirstSeg,
+    doubleWildcardByFirstSeg,
+  };
 }
 
 const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -157,16 +195,27 @@ function hasUnsafePathSegments(path: string): boolean {
 function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
   if (hasUnsafePathSegments(path)) return false;
   if (matcher.exact.has(path)) return true;
+  if (matcher.rootDoubleWildcard) return true;
+  if (matcher.rootSingleWildcard && path.startsWith('/') && !path.includes('/', 1)) return true;
 
-  for (const prefix of matcher.singleWildcardPrefixes) {
-    if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
-      if (!path.includes('/', prefix.length + 1)) return true;
+  const firstSeg = firstExcludeSegment(path);
+  const singleList = matcher.singleWildcardByFirstSeg.get(firstSeg);
+  if (singleList !== undefined) {
+    for (let i = 0; i < singleList.length; i++) {
+      const prefix = singleList[i]!;
+      if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
+        if (!path.includes('/', prefix.length + 1)) return true;
+      }
     }
   }
 
-  for (const prefix of matcher.doubleWildcardPrefixes) {
-    if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
-      return true;
+  const doubleList = matcher.doubleWildcardByFirstSeg.get(firstSeg);
+  if (doubleList !== undefined) {
+    for (let i = 0; i < doubleList.length; i++) {
+      const prefix = doubleList[i]!;
+      if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
+        return true;
+      }
     }
   }
 

@@ -385,12 +385,13 @@ function resetBootStacks(target: ApplicationBootTarget): void {
     const seg = tail[i];
     if (seg?.kind !== 'baked-mount') continue;
     if (b && seg.applied === true) {
-      retained.unshift(seg);
+      retained.push(seg);
     } else if (seg.claimedDuringBoot === true && seg.applied !== true) {
       for (const prefix of seg.prefixes) releaseRoutedRouterClaim(seg.router, target, prefix);
       if (!b) tail.splice(i, 1);
     }
   }
+  if (retained.length > 1) retained.reverse();
   if (!b) return;
   bootStacks(target).forEach((s, i) => {
     const n = b[i] ?? s.length;

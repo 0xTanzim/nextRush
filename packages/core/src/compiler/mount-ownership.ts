@@ -59,9 +59,7 @@ export function assignMountOwnership(
     if (spec.index <= maxIndex) {
       if (spec.ordinals !== undefined) {
         for (const ord of spec.ordinals) ordinals.add(ord);
-        if (spec.ordinals.length > 0) {
-          ordinalCursor = Math.max(ordinalCursor, ...spec.ordinals) + 1;
-        }
+        for (const ord of spec.ordinals) if (ord >= ordinalCursor) ordinalCursor = ord + 1;
       } else if (spec.patterns === undefined || spec.patterns.length > 0) {
         for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
       }
@@ -75,13 +73,15 @@ export function assignMountOwnership(
     specOrdinals.push(ordinals);
   }
 
+  const specFoldedPrefixes = new Array<string[]>(specs.length);
   const specResolvedKeys = new Array<string[] | undefined>(specs.length);
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
+    const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
+    specFoldedPrefixes[si] = foldedPrefixes;
     if (spec.patterns !== undefined) {
       const ordinals = specOrdinals[si]!;
-      const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
       const resolved: string[] = [];
       for (const key of spec.patterns) {
         if (lastClaimSpecIndex.get(key) !== si) continue;
@@ -127,7 +127,7 @@ export function assignMountOwnership(
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
-    const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
+    const foldedPrefixes = specFoldedPrefixes[si] ?? spec.prefixes.map((p) => p.toLowerCase());
     const ordinals = specOrdinals[si]!;
     const patterns = new Set<string>();
     const routeIds = new Set<number>();

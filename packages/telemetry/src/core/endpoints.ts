@@ -97,10 +97,21 @@ import { scrubUrlCredentials } from './redactor';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
   const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
-  if (init?.headers !== undefined) {
-    new Headers(init.headers).forEach((v, k) => {
-      merged.set(k, v);
-    });
+  const extra = init?.headers;
+  if (extra !== undefined) {
+    if (extra instanceof Headers) {
+      for (const [k, v] of extra) merged.set(k, v);
+    } else if (Array.isArray(extra)) {
+      for (let i = 0; i < extra.length; i++) {
+        const pair = extra[i];
+        if (pair !== undefined) merged.set(pair[0], pair[1]);
+      }
+    } else {
+      for (const key of Object.keys(extra)) {
+        const val = (extra as Record<string, string | undefined>)[key];
+        if (val !== undefined) merged.set(key, val);
+      }
+    }
   }
   return merged;
 }

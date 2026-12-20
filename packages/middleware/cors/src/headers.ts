@@ -46,6 +46,8 @@ function normalizeExistingVary(raw: string): string {
   const len = raw.length;
   let out = '';
   let pos = 0;
+  let count = 0;
+  let seenLower: Set<string> | undefined;
   while (pos < len) {
     let comma = raw.indexOf(',', pos);
     if (comma === -1) comma = len;
@@ -58,8 +60,32 @@ function normalizeExistingVary(raw: string): string {
       const token = raw.slice(s, e);
       if (out === '') {
         out = token;
-      } else if (!hasCommaToken(out, token.toLowerCase())) {
-        out = `${out}, ${token}`;
+        count = 1;
+      } else {
+        const lower = token.toLowerCase();
+        if (seenLower !== undefined) {
+          if (!seenLower.has(lower)) {
+            seenLower.add(lower);
+            out = `${out}, ${token}`;
+          }
+        } else if (!hasCommaToken(out, lower)) {
+          out = `${out}, ${token}`;
+          count++;
+          if (count > 4) {
+            seenLower = new Set<string>();
+            let p = 0;
+            while (p < out.length) {
+              let c = out.indexOf(',', p);
+              if (c === -1) c = out.length;
+              let ts = p;
+              let te = c;
+              while (ts < te && out.charCodeAt(ts) <= 0x20) ts++;
+              while (te > ts && out.charCodeAt(te - 1) <= 0x20) te--;
+              if (ts < te) seenLower.add(out.slice(ts, te).toLowerCase());
+              p = c + 1;
+            }
+          }
+        }
       }
     }
     pos = comma + 1;
@@ -173,7 +199,8 @@ function sameAsciiLowerRange(src: string, start: number, end: number, lowerTarge
 export function intersectRequestedHeaders(
   requestedHeaders: string | undefined,
   allowlist: readonly string[],
-  preLoweredAllowlist?: readonly string[]
+  preLoweredAllowlist?: readonly string[],
+  allowIndexMap?: ReadonlyMap<string, number>
 ): string | undefined {
   if (!requestedHeaders) return undefined;
   const len = requestedHeaders.length;
@@ -181,8 +208,17 @@ export function intersectRequestedHeaders(
 
   const n = allowlist.length;
   if (n === 0) return undefined;
-  const lowerList = preLoweredAllowlist ?? allowlist.map((h) => h.toLowerCase());
   const overflowFlags = n > 31 ? new Uint8Array(n) : undefined;
+  let indexMap = allowIndexMap;
+  if (indexMap === undefined && n >= 8) {
+    const built = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const lower = preLoweredAllowlist !== undefined ? preLoweredAllowlist[i]! : allowlist[i]!.toLowerCase();
+      if (!built.has(lower)) built.set(lower, i);
+    }
+    indexMap = built;
+  }
+  const lowerList = indexMap === undefined ? (preLoweredAllowlist ?? allowlist.map((h) => h.toLowerCase())) : undefined;
 
   let matchedMask = 0;
   let hasMatch = false;
@@ -195,13 +231,22 @@ export function intersectRequestedHeaders(
     while (s < e && requestedHeaders.charCodeAt(s) <= 0x20) s++;
     while (e > s && requestedHeaders.charCodeAt(e - 1) <= 0x20) e--;
     if (s < e) {
-      for (let i = 0; i < n; i++) {
-        const seen = overflowFlags ? overflowFlags[i] === 1 : (matchedMask & (1 << i)) !== 0;
-        if (!seen && sameAsciiLowerRange(requestedHeaders, s, e, lowerList[i]!)) {
-          if (overflowFlags) overflowFlags[i] = 1;
-          else matchedMask |= 1 << i;
+      if (indexMap !== undefined) {
+        const idx = indexMap.get(requestedHeaders.slice(s, e).toLowerCase());
+        if (idx !== undefined) {
+          if (overflowFlags) overflowFlags[idx] = 1;
+          else matchedMask |= 1 << idx;
           hasMatch = true;
-          break;
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          const seen = overflowFlags ? overflowFlags[i] === 1 : (matchedMask & (1 << i)) !== 0;
+          if (!seen && sameAsciiLowerRange(requestedHeaders, s, e, lowerList![i]!)) {
+            if (overflowFlags) overflowFlags[i] = 1;
+            else matchedMask |= 1 << i;
+            hasMatch = true;
+            break;
+          }
         }
       }
     }

@@ -496,8 +496,10 @@ function findDoublePrefixRoute(
   upperMethod: string,
   path: string,
 ): ApplicationModel['routes'][number] | undefined {
+  const candidateRoutes: ApplicationModel['routes'][number][] = [];
   for (const r of routes) {
     if (r.method !== upperMethod && r.method !== '*') continue;
+    candidateRoutes.push(r);
     if (
       r.mountPrefix &&
       r.mountPrefix !== '/' &&
@@ -509,13 +511,17 @@ function findDoublePrefixRoute(
       }
     }
   }
+  if (candidateRoutes.length === 0) return undefined;
+  const byExactPath = new Map<string, ApplicationModel['routes'][number]>();
+  for (const r of candidateRoutes) {
+    if (!byExactPath.has(r.path)) byExactPath.set(r.path, r);
+  }
   for (const collapsed of collectCollapsedDuplicatePaths(path)) {
-    const hit = routes.find(
-      (r) =>
-        (r.method === upperMethod || r.method === '*') &&
-        matchExplainPattern(r.path, collapsed) !== null,
-    );
-    if (hit !== undefined) return hit;
+    const exact = byExactPath.get(collapsed);
+    if (exact !== undefined) return exact;
+    for (const r of candidateRoutes) {
+      if (matchExplainPattern(r.path, collapsed) !== null) return r;
+    }
   }
   return undefined;
 }

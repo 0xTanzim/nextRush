@@ -424,7 +424,7 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     },
 
     closeAll(): void {
-      for (const client of Array.from(clients)) {
+      for (const client of clients) {
         removeClient(client);
       }
     },

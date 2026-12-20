@@ -11,7 +11,7 @@ import type { AzureCookieLike, AzureHttpRequestLike, AzureHttpResponseLike } fro
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
 export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEvent> {
-  const headers: Record<string, string | undefined> = {};
+  const headers = Object.create(null) as Record<string, string | undefined>;
   for (const [name, value] of req.headers) headers[name] = value;
 
   const method = req.method;

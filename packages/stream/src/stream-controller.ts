@@ -51,6 +51,7 @@ export class StreamController {
   private _heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private _lastWriteMs = 0;
   private _pullWaiters: (() => void)[] = [];
+  private _pullWaitersHead = 0;
   private _abortCallbacks: (() => void)[] = [];
   private _slab: Uint8Array | null = null;
   private _slabOffset = 0;
@@ -407,16 +408,24 @@ export class StreamController {
   };
 
   private _resolveOnePull(): void {
-    const resolve = this._pullWaiters.shift();
-    if (resolve !== undefined) resolve();
+    const waiters = this._pullWaiters;
+    if (this._pullWaitersHead >= waiters.length) return;
+    const resolve = waiters[this._pullWaitersHead++]!;
+    if (this._pullWaitersHead >= waiters.length) {
+      waiters.length = 0;
+      this._pullWaitersHead = 0;
+    }
+    resolve();
   }
 
   private _resolveAllPulls(): void {
     const waiters = this._pullWaiters;
-    if (waiters.length === 0) return;
+    const head = this._pullWaitersHead;
+    if (head >= waiters.length) return;
     this._pullWaiters = [];
-    for (const resolve of waiters) {
-      resolve();
+    this._pullWaitersHead = 0;
+    for (let i = head; i < waiters.length; i++) {
+      waiters[i]!();
     }
   }
 

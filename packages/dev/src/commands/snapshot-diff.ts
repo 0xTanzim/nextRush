@@ -287,19 +287,31 @@ function diNames(
     .filter((name) => name.length > 0);
 }
 
-function stableJson(value: unknown): string {
+function stableJson(value: unknown, seen = new WeakSet<object>()): string {
   if (value === undefined) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  const rec = value as Record<string, unknown>;
-  const keys = Object.keys(rec).sort();
-  const entries: string[] = [];
-  for (const k of keys) {
-    const v = rec[k];
-    if (v === undefined) continue;
-    entries.push(`${JSON.stringify(k)}:${stableJson(v)}`);
+  if (seen.has(value)) return '"[Circular]"';
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const items: string[] = new Array<string>(value.length);
+      for (let i = 0; i < value.length; i++) {
+        items[i] = stableJson(value[i], seen);
+      }
+      return `[${items.join(',')}]`;
+    }
+    const rec = value as Record<string, unknown>;
+    const keys = Object.keys(rec).sort();
+    const entries: string[] = [];
+    for (const k of keys) {
+      const v = rec[k];
+      if (v === undefined) continue;
+      entries.push(`${JSON.stringify(k)}:${stableJson(v, seen)}`);
+    }
+    return `{${entries.join(',')}}`;
+  } finally {
+    seen.delete(value);
   }
-  return `{${entries.join(',')}}`;
 }
 
 function routeKey(route: RouteLike): string {

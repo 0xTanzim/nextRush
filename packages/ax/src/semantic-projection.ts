@@ -530,7 +530,7 @@ export function projectAppWithRoutes(ir: CompiledAppIR): ProjectedAppWithRoutes 
       strict: readPropertyValue(ir, 'strict') === true,
       caseSensitive: readPropertyValue(ir, 'caseSensitive') === true,
       staticRoutes,
-      dynamicRoutes: dynamicRoutes.sort((a, b) => a.pattern.localeCompare(b.pattern) || a.method.localeCompare(b.method)),
+      dynamicRoutes: dynamicRoutes.sort((a, b) => compareText(a.pattern, b.pattern) || compareText(a.method, b.method)),
       fallbackStages,
     },
   };

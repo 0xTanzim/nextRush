@@ -722,8 +722,14 @@ function renderPartial(node: PartialNode, ctx: RenderContext): string {
     partialData = toObject(contextValue);
   }
 
-  for (const [key, arg] of Object.entries(node.hash)) {
-    partialData = { ...partialData, [key]: resolveArg(arg, ctx.data, ctx.root) };
+  const hashEntries = Object.entries(node.hash);
+  if (hashEntries.length > 0) {
+    const cloned = { ...partialData };
+    for (const [key, arg] of hashEntries) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      cloned[key] = resolveArg(arg, ctx.data, ctx.root);
+    }
+    partialData = cloned;
   }
 
   if (typeof partial === 'string') {
@@ -757,8 +763,14 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
     partialData = toObject(contextValue);
   }
 
-  for (const [key, arg] of Object.entries(node.hash)) {
-    partialData = { ...partialData, [key]: resolveArg(arg, ctx.data, ctx.root) };
+  const hashEntries = Object.entries(node.hash);
+  if (hashEntries.length > 0) {
+    const cloned = { ...partialData };
+    for (const [key, arg] of hashEntries) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      cloned[key] = resolveArg(arg, ctx.data, ctx.root);
+    }
+    partialData = cloned;
   }
 
   if (typeof partial === 'string') {

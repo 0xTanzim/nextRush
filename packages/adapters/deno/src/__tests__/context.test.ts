@@ -180,5 +180,18 @@ describe('DenoContext', () => {
       const record = (second as unknown as { _ensureRecord(): { body: string | null } })._ensureRecord();
       expect(record.body).toBe('{"ok":true}');
     });
+
+    it('recomputes _fastHdrMask when removing a fast header so no stale bit remains', async () => {
+      const { REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/types/symbols');
+      const { DenoContextCtor } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      ctx.set('X-Alpha', '1');
+      ctx.set('X-Beta', '2');
+      expect((ctx as unknown as { _fastHdrMask: number })._fastHdrMask).not.toBe(0);
+      const carrier = ctx as unknown as Record<symbol, (name: string) => void>;
+      carrier[REMOVE_RESPONSE_HEADER_KEY]!('X-Alpha');
+      carrier[REMOVE_RESPONSE_HEADER_KEY]!('X-Beta');
+      expect((ctx as unknown as { _fastHdrMask: number })._fastHdrMask).toBe(0);
+    });
   });
 });

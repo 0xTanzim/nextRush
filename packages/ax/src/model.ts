@@ -493,12 +493,18 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
     if (!childRes.providerFound) {
       missingProviders.push(`mount:${m.prefix}`);
     }
+    const childGetPaths = new Set<string>();
+    for (const route of childRes.routes) {
+      if (route.method === 'GET') childGetPaths.add(route.path);
+    }
+    let childrenCount = 0;
+    for (const route of childRes.routes) {
+      if (route.method !== 'HEAD' || !childGetPaths.has(route.path)) childrenCount++;
+    }
     return {
       prefix: m.prefix,
       state: m.state,
-      childrenCount: childRes.routes.filter((route) =>
-        route.method !== 'HEAD' || !childRes.routes.some((candidate) => candidate.method === 'GET' && candidate.path === route.path),
-      ).length,
+      childrenCount,
     };
   });
 
@@ -520,7 +526,10 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
     .map((m) => m.seq)
     .filter((s): s is number => typeof s === 'number');
   if (mountSeqs.length > 0) {
-    const firstMountSeq = Math.min(...mountSeqs);
+    let firstMountSeq = mountSeqs[0]!;
+    for (let i = 1; i < mountSeqs.length; i++) {
+      if (mountSeqs[i]! < firstMountSeq) firstMountSeq = mountSeqs[i]!;
+    }
     const misordered = ledger.middleware.some(
       (m) => m.category === 'error-handling' && typeof m.seq === 'number' && m.seq > firstMountSeq
     );
@@ -541,7 +550,7 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
 
   const seenRouteKeys = new Set<string>();
   const duplicateKeys = new Set<string>();
-  const rootWildcards: WildcardPrefixEntry[] = [];
+  const rootWildcardsByMethod = new Map<string, WildcardPrefixEntry[]>();
   const segmentedWildcards = new Map<string, WildcardPrefixEntry[]>();
   for (const cur of allRoutes) {
     const key = `${cur.method} ${cur.path}`;
@@ -583,7 +592,10 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
         }
       }
     };
-    checkWildcards(rootWildcards);
+    checkWildcards(rootWildcardsByMethod.get(cur.method));
+    if (cur.method !== '*') {
+      checkWildcards(rootWildcardsByMethod.get('*'));
+    }
     const firstSeg = firstStaticSegment(cur.path);
     if (firstSeg.length > 0) {
       checkWildcards(segmentedWildcards.get(firstSeg));
@@ -593,7 +605,12 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
     if (wcPrefix !== undefined) {
       const entry: WildcardPrefixEntry = { method: cur.method, path: cur.path, prefix: wcPrefix };
       if (wcPrefix === '/') {
-        rootWildcards.push(entry);
+        let methodBucket = rootWildcardsByMethod.get(cur.method);
+        if (methodBucket === undefined) {
+          methodBucket = [];
+          rootWildcardsByMethod.set(cur.method, methodBucket);
+        }
+        methodBucket.push(entry);
       } else {
         const seg = firstStaticSegment(wcPrefix);
         let bucket = segmentedWildcards.get(seg);

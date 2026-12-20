@@ -187,22 +187,26 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
     if (counts.size < 2 || nullCount > DOD_BUCKET_CAP) continue;
 
     if (nullCount > 0) {
-      let precedenceSafe = true;
-      for (let i = 0; i < list.length && precedenceSafe; i++) {
-        const tailRoute = list[i]!;
-        if (tailRoute[0][idx] !== null) continue;
-        for (const splitRoute of list) {
-          if (splitRoute[0][idx] === null) continue;
-          for (let p = 1; p < idx; p++) {
-            if (
-              (precedenceOf(tailRoute[3]).ranks[p] ?? 2) <
-              (precedenceOf(splitRoute[3]).ranks[p] ?? 2)
-            ) {
-              precedenceSafe = false;
-              break;
-            }
+      const minTailRank = new Int8Array(idx).fill(127);
+      const maxSplitRank = new Int8Array(idx).fill(-1);
+      for (let i = 0; i < list.length; i++) {
+        const route = list[i]!;
+        const ranks = precedenceOf(route[3]).ranks;
+        const isTail = route[0][idx] === null;
+        for (let p = 1; p < idx; p++) {
+          const rank = ranks[p] ?? 2;
+          if (isTail) {
+            if (rank < minTailRank[p]!) minTailRank[p] = rank;
+          } else if (rank > maxSplitRank[p]!) {
+            maxSplitRank[p] = rank;
           }
-          if (!precedenceSafe) break;
+        }
+      }
+      let precedenceSafe = true;
+      for (let p = 1; p < idx; p++) {
+        if (minTailRank[p]! < maxSplitRank[p]!) {
+          precedenceSafe = false;
+          break;
         }
       }
       if (!precedenceSafe) continue;

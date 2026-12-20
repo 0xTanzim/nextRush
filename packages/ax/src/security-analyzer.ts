@@ -24,10 +24,6 @@ function effectsOf(stage: StageIR): number {
   return stage.effects ?? 0;
 }
 
-function hasEffect(stage: StageIR, mask: number): boolean {
-  return (effectsOf(stage) & mask) !== 0;
-}
-
 function hasInlineBodySchema(route: CompiledRouteIR): boolean {
   const metadata = route.metadata;
   if (metadata === undefined) return false;
@@ -96,12 +92,40 @@ export function analyzeSecurityPolicy(
 
     const target = `${route.method} ${route.pattern}`;
     const authPolicy = readRouteAuthPolicy(route);
-    const nonHandlerStages = route.stages.filter((stage) => stage.kind !== StageKind.HANDLER);
+    const stages = route.stages;
     let combinedEffects = 0;
-    const handlerIndex = route.stages.findIndex((stage) => stage.kind === StageKind.HANDLER);
-    const securityStages = handlerIndex === -1 ? route.stages : route.stages.slice(0, handlerIndex);
-    for (const stage of securityStages) {
-      combinedEffects |= effectsOf(stage);
+    let handlerIndex = -1;
+    let readBodyIdx = -1;
+    let firstGateIdx = -1;
+    let lastGateIdx = -1;
+    const untaggedGuards: StageIR[] = [];
+    const untaggedCustom: StageIR[] = [];
+    for (let i = 0; i < stages.length; i++) {
+      const stage = stages[i]!;
+      const eff = effectsOf(stage);
+      if (stage.kind === StageKind.HANDLER) {
+        if (handlerIndex === -1) handlerIndex = i;
+      } else {
+        if (handlerIndex === -1) combinedEffects |= eff;
+        if (eff === 0) {
+          if (stage.kind === StageKind.GUARD) {
+            untaggedGuards.push(stage);
+          } else if (stage.kind === StageKind.ONION || stage.kind === StageKind.BEFORE) {
+            untaggedCustom.push(stage);
+          }
+        }
+      }
+      if (readBodyIdx === -1 && (eff & StageEffects.READS_BODY) !== 0) readBodyIdx = i;
+      if ((eff & GATE_EFFECTS) !== 0) {
+        if (firstGateIdx === -1) firstGateIdx = i;
+        lastGateIdx = i;
+      }
+    }
+    if (handlerIndex === -1) {
+      combinedEffects = 0;
+      for (let i = 0; i < stages.length; i++) {
+        combinedEffects |= effectsOf(stages[i]!);
+      }
     }
 
     const hasAuthN = (combinedEffects & StageEffects.ENFORCES_AUTHN) !== 0;
@@ -159,43 +183,24 @@ export function analyzeSecurityPolicy(
       });
     }
 
-    if (!isWebhookHmac) {
-      const readBodyIdx = route.stages.findIndex((stage) =>
-        hasEffect(stage, StageEffects.READS_BODY),
-      );
-      if (readBodyIdx !== -1) {
-        let gateBeforeOrAt = false;
-        for (let i = 0; i <= readBodyIdx; i++) {
-          const stage = route.stages[i];
-          if (stage !== undefined && hasEffect(stage, GATE_EFFECTS)) {
-            gateBeforeOrAt = true;
-            break;
-          }
-        }
-        let gateAfter = false;
-        for (let i = readBodyIdx + 1; i < route.stages.length; i++) {
-          const stage = route.stages[i];
-          if (stage !== undefined && hasEffect(stage, GATE_EFFECTS)) {
-            gateAfter = true;
-            break;
-          }
-        }
-        if (!gateBeforeOrAt && (gateAfter || !isPublic)) {
-          const message = gateAfter
-            ? `Route "${target}" reads the request body (READS_BODY) before ENFORCES_AUTHN or RATE_LIMITS middleware runs.`
-            : `Route "${target}" reads the request body (READS_BODY) without a preceding ENFORCES_AUTHN or RATE_LIMITS gate.`;
-          push({
-            id: `sec-body-before-auth-${route.method}-${route.pattern}`,
-            code: 'NR_SEC_BODY_BEFORE_AUTH',
-            severity: policySeverity,
-            confidence: 'high',
-            target,
-            message,
-            fix: "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) or tagStageEffects(rateLimiter, StageEffects.RATE_LIMITS) before the body-reading middleware, or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks.",
-            retryable: false,
-            state: 'observed',
-          });
-        }
+    if (!isWebhookHmac && readBodyIdx !== -1) {
+      const gateBeforeOrAt = firstGateIdx !== -1 && firstGateIdx <= readBodyIdx;
+      const gateAfter = lastGateIdx > readBodyIdx;
+      if (!gateBeforeOrAt && (gateAfter || !isPublic)) {
+        const message = gateAfter
+          ? `Route "${target}" reads the request body (READS_BODY) before ENFORCES_AUTHN or RATE_LIMITS middleware runs.`
+          : `Route "${target}" reads the request body (READS_BODY) without a preceding ENFORCES_AUTHN or RATE_LIMITS gate.`;
+        push({
+          id: `sec-body-before-auth-${route.method}-${route.pattern}`,
+          code: 'NR_SEC_BODY_BEFORE_AUTH',
+          severity: policySeverity,
+          confidence: 'high',
+          target,
+          message,
+          fix: "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) or tagStageEffects(rateLimiter, StageEffects.RATE_LIMITS) before the body-reading middleware, or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks.",
+          retryable: false,
+          state: 'observed',
+        });
       }
     }
 
@@ -213,25 +218,28 @@ export function analyzeSecurityPolicy(
       });
     }
 
-    const untaggedGuards = nonHandlerStages.filter(
-      (stage) => stage.kind === StageKind.GUARD && effectsOf(stage) === 0,
-    );
     const routeRequiresAuth =
       authPolicy === 'authenticated' ||
       authPolicy === 'authorized' ||
       (isMutation && !isPublic && !isWebhookHmac);
-    const untaggedCustom =
-      routeRequiresAuth && !hasAuthN
-        ? nonHandlerStages.filter(
-            (stage) =>
-              effectsOf(stage) === 0 &&
-              stage.kind !== StageKind.GUARD &&
-              (stage.kind === StageKind.ONION || stage.kind === StageKind.BEFORE),
-          )
-        : [];
-    const opaqueStages = [...untaggedGuards, ...untaggedCustom];
-    if (opaqueStages.length > 0) {
-      const names = [...new Set(opaqueStages.map((stage) => stage.name))];
+    const includeCustom = routeRequiresAuth && !hasAuthN && untaggedCustom.length > 0;
+    if (untaggedGuards.length > 0 || includeCustom) {
+      const seenNames = new Set<string>();
+      const names: string[] = [];
+      for (const stage of untaggedGuards) {
+        if (!seenNames.has(stage.name)) {
+          seenNames.add(stage.name);
+          names.push(stage.name);
+        }
+      }
+      if (includeCustom) {
+        for (const stage of untaggedCustom) {
+          if (!seenNames.has(stage.name)) {
+            seenNames.add(stage.name);
+            names.push(stage.name);
+          }
+        }
+      }
       const joined = names.join(', ');
       push({
         id: `sec-opaque-guard-${route.method}-${route.pattern}`,

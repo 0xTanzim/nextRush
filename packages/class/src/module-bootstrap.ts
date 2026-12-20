@@ -439,24 +439,25 @@ interface ObserveAsyncFactoryDescriptor {
   readonly createHandle: (opts?: unknown) => ObserveHandleLike;
 }
 
-function findObserveAsyncFactoryInModule(
+function findSymbolInModuleGraph<T>(
   input: ModuleInput,
+  key: symbol,
   seen = new WeakSet<object>(),
-): ObserveAsyncFactoryDescriptor | undefined {
+): T | undefined {
   if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, ObserveAsyncFactoryDescriptor>>;
-    if (modRec[OBSERVE_ASYNC_FACTORY_KEY] !== undefined) {
-      return modRec[OBSERVE_ASYNC_FACTORY_KEY];
+    const modRec = input as unknown as Partial<Record<symbol, T>>;
+    if (modRec[key] !== undefined) {
+      return modRec[key];
     }
     if (seen.has(input)) return undefined;
     seen.add(input);
     for (const imp of input.imports ?? []) {
-      const found = findObserveAsyncFactoryInModule(imp, seen);
+      const found = findSymbolInModuleGraph<T>(imp, key, seen);
       if (found) return found;
     }
     const staticMeta = getModuleMetadata(input.module);
     for (const imp of staticMeta?.imports ?? []) {
-      const found = findObserveAsyncFactoryInModule(imp, seen);
+      const found = findSymbolInModuleGraph<T>(imp, key, seen);
       if (found) return found;
     }
     return undefined;
@@ -465,39 +466,21 @@ function findObserveAsyncFactoryInModule(
   seen.add(input);
   const meta = getModuleMetadata(input);
   for (const imp of meta?.imports ?? []) {
-    const found = findObserveAsyncFactoryInModule(imp, seen);
+    const found = findSymbolInModuleGraph<T>(imp, key, seen);
     if (found) return found;
   }
   return undefined;
 }
 
+function findObserveAsyncFactoryInModule(
+  input: ModuleInput,
+  seen = new WeakSet<object>(),
+): ObserveAsyncFactoryDescriptor | undefined {
+  return findSymbolInModuleGraph<ObserveAsyncFactoryDescriptor>(input, OBSERVE_ASYNC_FACTORY_KEY, seen);
+}
+
 function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object>()): ObserveHandleLike | undefined {
-  if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, ObserveHandleLike>>;
-    if (modRec[OBSERVE_MODULE_HANDLE_KEY] !== undefined) {
-      return modRec[OBSERVE_MODULE_HANDLE_KEY];
-    }
-    if (seen.has(input)) return undefined;
-    seen.add(input);
-    for (const imp of input.imports ?? []) {
-      const found = findObserveHandleInModule(imp, seen);
-      if (found) return found;
-    }
-    const staticMeta = getModuleMetadata(input.module);
-    for (const imp of staticMeta?.imports ?? []) {
-      const found = findObserveHandleInModule(imp, seen);
-      if (found) return found;
-    }
-    return undefined;
-  }
-  if (seen.has(input)) return undefined;
-  seen.add(input);
-  const meta = getModuleMetadata(input);
-  for (const imp of meta?.imports ?? []) {
-    const found = findObserveHandleInModule(imp, seen);
-    if (found) return found;
-  }
-  return undefined;
+  return findSymbolInModuleGraph<ObserveHandleLike>(input, OBSERVE_MODULE_HANDLE_KEY, seen);
 }
 
 function resolveDiContainer(explicit: Container | undefined, appContainer: AppLike['container']): Container {

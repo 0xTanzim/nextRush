@@ -348,26 +348,23 @@ export function createFourMiddlewareRunner(
   };
 }
 
+interface CursorConfig {
+  readonly stack: readonly Middleware[];
+  readonly warnDoubleResponse: boolean;
+  readonly terminalLast: boolean;
+  readonly overflowWords: number;
+}
+
 class CursorDispatch {
-  private readonly stack: readonly Middleware[];
-  private readonly warnDoubleResponse: boolean;
-  private readonly terminalLast: boolean;
+  private readonly cfg: CursorConfig;
   private readonly ctx: Context;
   private readonly outer: Next | undefined;
   private calledMask = 0;
   private calledCount = 0;
   private overflowBits: Uint32Array | undefined = undefined;
 
-  constructor(
-    stack: readonly Middleware[],
-    warnDoubleResponse: boolean,
-    terminalLast: boolean,
-    ctx: Context,
-    outer: Next | undefined
-  ) {
-    this.stack = stack;
-    this.warnDoubleResponse = warnDoubleResponse;
-    this.terminalLast = terminalLast;
+  constructor(cfg: CursorConfig, ctx: Context, outer: Next | undefined) {
+    this.cfg = cfg;
     this.ctx = ctx;
     this.outer = outer;
   }
@@ -385,7 +382,7 @@ class CursorDispatch {
     } else {
       let bits = this.overflowBits;
       if (bits === undefined) {
-        bits = new Uint32Array(Math.ceil((this.stack.length - 29) / 32));
+        bits = new Uint32Array(this.cfg.overflowWords);
         this.overflowBits = bits;
       }
       const offset = i - 30;
@@ -397,15 +394,16 @@ class CursorDispatch {
       bits[word] = bits[word]! | bit;
     }
     this.calledCount++;
-    checkDoubleResponse(this.warnDoubleResponse, this.ctx, i);
+    checkDoubleResponse(this.cfg.warnDoubleResponse, this.ctx, i);
     return this.step(i + 1);
   }
 
   step(i: number): Promise<void> {
-    const stack = this.stack;
+    const cfg = this.cfg;
+    const stack = cfg.stack;
     const len = stack.length;
     const outer = this.outer;
-    if (this.terminalLast && i === len - 1 && outer === undefined) {
+    if (cfg.terminalLast && i === len - 1 && outer === undefined) {
       return invokeTerminalStep(stack[i]!, this.ctx);
     }
     const fn = i < len ? stack[i] : i === len ? outer : undefined;
@@ -423,7 +421,7 @@ class CursorDispatch {
       this.calledMask |= SETTLED_BIT;
       return RESOLVED;
     }
-    const expectedNexts = this.terminalLast && outer === undefined ? len - 1 : len;
+    const expectedNexts = cfg.terminalLast && outer === undefined ? len - 1 : len;
     return outer === undefined && this.calledCount === expectedNexts
       ? res
       : settleEntryPromise(res, () => {
@@ -437,7 +435,13 @@ export function createCursorMiddlewareRunner(
   warnDoubleResponse: boolean,
   terminalLast = false
 ): ComposedMiddleware {
+  const cfg: CursorConfig = {
+    stack,
+    warnDoubleResponse,
+    terminalLast,
+    overflowWords: Math.max(0, Math.ceil((stack.length - 29) / 32)),
+  };
   return function composedCursor(ctx: Context, outer?: Next): Promise<void> {
-    return new CursorDispatch(stack, warnDoubleResponse, terminalLast, ctx, outer).step(0);
+    return new CursorDispatch(cfg, ctx, outer).step(0);
   };
 }

@@ -1275,16 +1275,20 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       ) {
         return report;
       }
+      const emptyNameReport = {
+        ...report,
+        service: { ...report.service, name: '' },
+      };
+      const baseBytes = REPORT_ENCODER.encode(JSON.stringify(emptyNameReport)).byteLength;
+      const nameBudget = maxBytes - baseBytes;
+      if (nameBudget <= 0) return emptyNameReport;
       const codePoints = Array.from(report.service.name);
       let lo = 0;
       let hi = codePoints.length;
       while (lo < hi) {
         const mid = (lo + hi + 1) >>> 1;
-        const candidate = {
-          ...report,
-          service: { ...report.service, name: codePoints.slice(0, mid).join('') },
-        };
-        if (REPORT_ENCODER.encode(JSON.stringify(candidate)).byteLength <= maxBytes) {
+        const sliceJson = JSON.stringify(codePoints.slice(0, mid).join(''));
+        if (REPORT_ENCODER.encode(sliceJson).byteLength - 2 <= nameBudget) {
           lo = mid;
         } else {
           hi = mid - 1;

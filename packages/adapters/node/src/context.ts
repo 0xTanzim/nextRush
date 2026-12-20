@@ -811,11 +811,12 @@ export class NodeContext implements AdapterContext {
     res: ServerResponse,
     status: number,
     head: OutgoingHttpHeaders | undefined,
-    body: string | Uint8Array | null
+    body: string | Uint8Array | null,
+    bodyless?: boolean
   ): void {
     if (head !== undefined) res.writeHead(status, head);
     else res.writeHead(status);
-    if (body === null || isBodylessResponse(this._method, status)) res.end();
+    if (body === null || (bodyless ?? isBodylessResponse(this._method, status))) res.end();
     else res.end(body);
   }
 
@@ -825,12 +826,14 @@ export class NodeContext implements AdapterContext {
     this._resFlags = flags | NODE_RES_FLUSHING;
     let nextFlags = flags & ~NODE_RES_FLUSHING;
     try {
-      const draining = this._drain?.draining === true;
-      const bodyless = isBodylessResponse('', status);
+      const drain = this._drain;
+      const draining = drain !== undefined && drain.draining === true;
+      const statusBodyless = isBodylessResponse('', status);
+      const suppressBody = statusBodyless || this._method === 'HEAD';
       const arr = this._fastHeaders;
       let head: OutgoingHttpHeaders | undefined;
       if (arr !== undefined) {
-        if (!bodyless) {
+        if (!statusBodyless) {
           arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', String(utf8ByteLength(body)));
         }
         if (draining) arr.push('Connection', 'close');
@@ -840,7 +843,7 @@ export class NodeContext implements AdapterContext {
           head = createNullProtoBag();
           for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
         }
-      } else if (!bodyless) {
+      } else if (!statusBodyless) {
         const byteLen = String(utf8ByteLength(body));
         if (!draining && isNativeWriteHead(res)) {
           head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
@@ -853,7 +856,7 @@ export class NodeContext implements AdapterContext {
       } else if (draining) {
         res.setHeader('Connection', 'close');
       }
-      this.writeHeadAndEnd(res, status, head, bodyless ? null : body);
+      this.writeHeadAndEnd(res, status, head, suppressBody ? null : body, suppressBody);
       nextFlags = (flags & ~NODE_RES_FLUSHING) | NODE_RES_FLUSHED;
     } finally {
       this._resFlags = nextFlags;

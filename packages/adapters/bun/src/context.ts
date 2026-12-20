@@ -68,7 +68,8 @@ export class BunContext extends WebContextBase {
     const MAX_PENDING_BYTES = 64 * 1024 * 1024;
     const PENDING_HIGH_WATER_BYTES = 1024 * 1024;
     const pendingChunks: Uint8Array[] = [];
-    let pullWaiters: { resolve: () => void; reject: (err: Error) => void }[] = [];
+    let waiterResolves: (() => void)[] = [];
+    let waiterRejects: ((err: Error) => void)[] = [];
     let pendingHead = 0;
     let pendingBytes = 0;
     let resolveFinish: (() => void) | undefined;
@@ -102,13 +103,14 @@ export class BunContext extends WebContextBase {
                 pendingBytes = 0;
                 pendingError = err;
                 hasPendingError = true;
-                const waiters = pullWaiters;
-                pullWaiters = [];
+                const rejects = waiterRejects;
+                waiterResolves = [];
+                waiterRejects = [];
                 const reason =
                   err instanceof Error
                     ? err
                     : new Error(typeof err === 'string' ? err : 'Direct stream write failed');
-                for (const waiter of waiters) waiter.reject(reason);
+                for (let i = 0; i < rejects.length; i++) rejects[i]!(reason);
                 try {
                   directCtrl.close(err);
                 } catch {
@@ -123,10 +125,11 @@ export class BunContext extends WebContextBase {
               pendingHead = 0;
               pendingBytes = 0;
             }
-            if (pullWaiters.length > 0) {
-              const waiters = pullWaiters;
-              pullWaiters = [];
-              for (const waiter of waiters) waiter.resolve();
+            if (waiterResolves.length > 0) {
+              const resolves = waiterResolves;
+              waiterResolves = [];
+              waiterRejects = [];
+              for (let i = 0; i < resolves.length; i++) resolves[i]!();
             }
             if (closed) {
               try {
@@ -144,12 +147,13 @@ export class BunContext extends WebContextBase {
             pendingChunks.length = 0;
             pendingHead = 0;
             pendingBytes = 0;
-            if (pullWaiters.length > 0) {
+            if (waiterRejects.length > 0) {
               const err = new Error('Cannot write to stream: client has disconnected.');
               err.name = 'StreamAbortedError';
-              const waiters = pullWaiters;
-              pullWaiters = [];
-              for (const waiter of waiters) waiter.reject(err);
+              const rejects = waiterRejects;
+              waiterResolves = [];
+              waiterRejects = [];
+              for (let i = 0; i < rejects.length; i++) rejects[i]!(err);
             }
             resolveFinish?.();
             onCancelFn?.();
@@ -181,7 +185,8 @@ export class BunContext extends WebContextBase {
         pendingBytes += bytes.byteLength;
         if (pendingBytes <= PENDING_HIGH_WATER_BYTES) return BUN_RESOLVED_VOID;
         return new Promise<void>((resolve, reject) => {
-          pullWaiters.push({ resolve, reject });
+          waiterResolves.push(resolve);
+          waiterRejects.push(reject);
         });
       }
       const res = ctrl.write(bytes);

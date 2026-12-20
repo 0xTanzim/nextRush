@@ -271,27 +271,36 @@ export function parseBaggage(
   const allowSet = getAllowKeysSet(policy.allowKeys);
   const out = new Map<string, string>();
 
-  const parts = header.split(',');
-  for (const part of parts) {
+  let pos = 0;
+  const hLen = header.length;
+  while (pos < hLen) {
     if (out.size >= maxEntries) break;
-    const rawPair = part.trim();
-    if (rawPair.length === 0) continue;
+    let comma = header.indexOf(',', pos);
+    if (comma === -1) comma = hLen;
+    let pStart = pos;
+    let pEnd = comma;
+    pos = comma + 1;
+    while (pStart < pEnd && header.charCodeAt(pStart) <= 0x20) pStart++;
+    while (pEnd > pStart && header.charCodeAt(pEnd - 1) <= 0x20) pEnd--;
+    if (pStart >= pEnd) continue;
 
-    const semi = rawPair.indexOf(';');
-    const kv = semi === -1 ? rawPair : rawPair.slice(0, semi);
-    const eq = kv.indexOf('=');
-    if (eq <= 0) continue;
+    const semi = header.indexOf(';', pStart);
+    const kvEnd = semi !== -1 && semi < pEnd ? semi : pEnd;
+    const eq = header.indexOf('=', pStart);
+    if (eq <= pStart || eq >= kvEnd) continue;
 
-    const key = kv.slice(0, eq).trim();
-    const val = kv.slice(eq + 1).trim();
+    const key = header.slice(pStart, eq).trim();
+    const val = header.slice(eq + 1, kvEnd).trim();
     if (!isValidTcharKey(key)) continue;
     if (allowSet !== undefined && !allowSet.has(key)) continue;
 
     let decoded = val;
-    try {
-      decoded = decodeURIComponent(val);
-    } catch {
-      decoded = val;
+    if (val.includes('%')) {
+      try {
+        decoded = decodeURIComponent(val);
+      } catch {
+        decoded = val;
+      }
     }
     if (hasControlChars(decoded)) continue;
     out.set(key, decoded);

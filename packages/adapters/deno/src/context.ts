@@ -152,10 +152,19 @@ export class DenoContext extends WebContextBase {
     }
     const pairs = cold?.[13] as [string, string][] | undefined;
     if (pairs === undefined) return;
+    let removed = false;
     for (let i = pairs.length - 1; i >= 0; i--) {
       if (sameHeaderName(pairs[i]![0], field)) {
         pairs.splice(i, 1);
+        removed = true;
       }
+    }
+    if (removed) {
+      let mask = 0;
+      for (let i = 0; i < pairs.length; i++) {
+        mask |= hdrBit(pairs[i]![0]);
+      }
+      this._fastHdrMask = mask;
     }
   }
 }

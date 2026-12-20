@@ -311,6 +311,17 @@ interface PartHeaders {
   encoding: string | undefined;
 }
 
+function eqAsciiLower(src: string, start: number, end: number, lowerTarget: string): boolean {
+  const len = end - start;
+  if (len !== lowerTarget.length) return false;
+  for (let i = 0; i < len; i++) {
+    const c = src.charCodeAt(start + i);
+    const lc = c >= 65 && c <= 90 ? c + 32 : c;
+    if (lc !== lowerTarget.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): PartHeaders {
   const headerText = decoder.decode(headerBytes);
   const len = headerText.length;
@@ -330,12 +341,16 @@ function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): PartHeader
 
       const colonIdx = headerText.indexOf(':', pos);
       if (colonIdx !== -1 && colonIdx < lineEnd) {
-        const key = headerText.slice(pos, colonIdx).trim().toLowerCase();
-        if (key === 'content-disposition') {
+        let ks = pos;
+        let ke = colonIdx;
+        while (ks < ke && headerText.charCodeAt(ks) <= 0x20) ks++;
+        while (ke > ks && headerText.charCodeAt(ke - 1) <= 0x20) ke--;
+        const kLen = ke - ks;
+        if (kLen === 19 && eqAsciiLower(headerText, ks, ke, 'content-disposition')) {
           disposition = headerText.slice(colonIdx + 1, lineEnd).trim();
-        } else if (key === 'content-type') {
+        } else if (kLen === 12 && eqAsciiLower(headerText, ks, ke, 'content-type')) {
           contentType = headerText.slice(colonIdx + 1, lineEnd).trim();
-        } else if (key === 'content-transfer-encoding') {
+        } else if (kLen === 25 && eqAsciiLower(headerText, ks, ke, 'content-transfer-encoding')) {
           encoding = headerText.slice(colonIdx + 1, lineEnd).trim();
         }
       }

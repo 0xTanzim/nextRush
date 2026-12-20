@@ -143,12 +143,12 @@ export function summarizeCpuProfile(
 
   const topSelfFrames = frames
     .filter((f) => f.selfHits > 0)
-    .sort((a, b) => b.selfHits - a.selfHits || a.functionName.localeCompare(b.functionName))
+    .sort((a, b) => b.selfHits - a.selfHits || (a.functionName < b.functionName ? -1 : a.functionName > b.functionName ? 1 : 0))
     .slice(0, topN);
 
   const topTotalFrames = frames
     .filter((f) => f.totalHits > 0)
-    .sort((a, b) => b.totalHits - a.totalHits || a.functionName.localeCompare(b.functionName))
+    .sort((a, b) => b.totalHits - a.totalHits || (a.functionName < b.functionName ? -1 : a.functionName > b.functionName ? 1 : 0))
     .slice(0, topN);
 
   return {

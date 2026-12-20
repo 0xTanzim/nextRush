@@ -112,6 +112,7 @@ export function getCookie(
   if (!cookieHeader || typeof cookieHeader !== 'string' || !name) {
     return undefined;
   }
+  if (!cookieHeader.includes(name)) return undefined;
   const { decode = true, sanitize = true, maxCookies = MAX_COOKIES_PER_DOMAIN } = options;
   if (maxCookies <= 0) return undefined;
 
