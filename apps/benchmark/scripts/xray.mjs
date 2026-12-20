@@ -24,9 +24,11 @@ import { recordXrayRun } from '../src/ledger/ledger.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, selectQuietestDisjointPins, startInterferenceWindow } from '../src/measure/cpu-busy.js';
 import { clockTicksPerSecond, parseProcStatTicks } from '../src/measure/metrics.js';
 import {
-  CACHE_PERF_EVENTS,
+  CACHE_PART_A_EVENTS,
+  CACHE_PART_B_EVENTS,
   CORE_PERF_EVENTS,
-  FRONTEND_PERF_EVENTS,
+  FRONTEND_PART_A_EVENTS,
+  FRONTEND_PART_B_EVENTS,
   TMA_L1_PART_A_EVENTS,
   TMA_L1_PART_B_EVENTS,
   computeTmaL1FromParts,
@@ -546,22 +548,27 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     if (typeof val === 'number') overallMinMux = overallMinMux === null ? val : Math.min(overallMinMux, val);
   };
   if (extendedPmu) {
-    const cacheRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: CACHE_PERF_EVENTS, tag: 'p2-cache', rate: offeredRate });
-    if (cacheRun.status === 'OK') {
-      base.cacheReferences = cacheRun.cacheReferences;
-      base.cacheMisses = cacheRun.cacheMisses;
-      base.cacheMissPct = cacheRun.cacheMissPct;
-      base.l1dLoadMisses = cacheRun.l1dLoadMisses;
-      base.l1iLoadMisses = cacheRun.l1iLoadMisses;
-      base.dtlbLoadMisses = cacheRun.dtlbLoadMisses;
-      base.llcLoadMisses = cacheRun.llcLoadMisses;
-      base.l1dLoadMissesPerReq = cacheRun.l1dLoadMissesPerReq;
-      base.l1iLoadMissesPerReq = cacheRun.l1iLoadMissesPerReq;
-      base.dtlbLoadMissesPerReq = cacheRun.dtlbLoadMissesPerReq;
-      base.llcLoadMissesPerReq = cacheRun.llcLoadMissesPerReq;
-      base.cacheMinMuxPct = cacheRun.minMuxPct;
-      mergeMux(cacheRun.minMuxPct);
+    const cacheA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: CACHE_PART_A_EVENTS, tag: 'p2-cache-a', rate: offeredRate });
+    const cacheB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: CACHE_PART_B_EVENTS, tag: 'p2-cache-b', rate: offeredRate });
+    if (cacheA.status === 'OK') {
+      base.cacheReferences = cacheA.cacheReferences;
+      base.cacheMisses = cacheA.cacheMisses;
+      base.cacheMissPct = cacheA.cacheMissPct;
+      base.llcLoadMisses = cacheA.llcLoadMisses;
+      base.llcLoadMissesPerReq = cacheA.llcLoadMissesPerReq;
+      mergeMux(cacheA.minMuxPct);
     }
+    if (cacheB.status === 'OK') {
+      base.l1dLoadMisses = cacheB.l1dLoadMisses;
+      base.l1iLoadMisses = cacheB.l1iLoadMisses;
+      base.dtlbLoadMisses = cacheB.dtlbLoadMisses;
+      base.l1dLoadMissesPerReq = cacheB.l1dLoadMissesPerReq;
+      base.l1iLoadMissesPerReq = cacheB.l1iLoadMissesPerReq;
+      base.dtlbLoadMissesPerReq = cacheB.dtlbLoadMissesPerReq;
+      mergeMux(cacheB.minMuxPct);
+    }
+    const cacheMuxes = [cacheA.status === 'OK' ? cacheA.minMuxPct : null, cacheB.status === 'OK' ? cacheB.minMuxPct : null].filter((v) => typeof v === 'number');
+    if (cacheMuxes.length > 0) base.cacheMinMuxPct = Math.min(...cacheMuxes);
   }
   if (enableTma) {
     const tmaA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: TMA_L1_PART_A_EVENTS, tag: 'p2-tma-a', rate: offeredRate });
@@ -577,13 +584,21 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     }
   }
   if (frontendPmu) {
-    const feRun = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PERF_EVENTS, tag: 'p2-fe', rate: offeredRate });
-    base.frontendStatus = feRun.status;
-    if (feRun.status === 'OK') {
-      base.frontendMinMuxPct = feRun.minMuxPct;
-      base.frontendCounters = feRun.muxByEvent;
-      mergeMux(feRun.minMuxPct);
+    const feA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PART_A_EVENTS, tag: 'p2-fe-a', rate: offeredRate });
+    const feB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PART_B_EVENTS, tag: 'p2-fe-b', rate: offeredRate });
+    base.frontendStatus = feA.status === 'OK' && feB.status === 'OK' ? 'OK' : feA.status !== 'OK' ? feA.status : feB.status;
+    const feMuxes = [];
+    const feCounters = {};
+    if (feA.status === 'OK') {
+      Object.assign(feCounters, feA.muxByEvent);
+      if (typeof feA.minMuxPct === 'number') { feMuxes.push(feA.minMuxPct); mergeMux(feA.minMuxPct); }
     }
+    if (feB.status === 'OK') {
+      Object.assign(feCounters, feB.muxByEvent);
+      if (typeof feB.minMuxPct === 'number') { feMuxes.push(feB.minMuxPct); mergeMux(feB.minMuxPct); }
+    }
+    if (feMuxes.length > 0) base.frontendMinMuxPct = Math.min(...feMuxes);
+    if (Object.keys(feCounters).length > 0) base.frontendCounters = feCounters;
   }
   base.minMuxPct = overallMinMux;
   base.hasMuxWarning = overallMinMux !== null && overallMinMux < 90;

@@ -10,8 +10,20 @@ export const CORE_PERF_EVENTS =
 export const CACHE_PERF_EVENTS =
   'cache-references:u,cache-misses:u,L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u';
 
+export const CACHE_PART_A_EVENTS =
+  'cache-references:u,cache-misses:u,LLC-load-misses:u';
+
+export const CACHE_PART_B_EVENTS =
+  'L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u';
+
 export const FRONTEND_PERF_EVENTS =
   'itlb-load-misses:u,cycle_activity.stalls_l3_miss:u,frontend_retired.l1i_miss:u,frontend_retired.dsb_miss:u';
+
+export const FRONTEND_PART_A_EVENTS =
+  'itlb-load-misses:u,cycle_activity.stalls_l3_miss:u,frontend_retired.l1i_miss:u';
+
+export const FRONTEND_PART_B_EVENTS =
+  'frontend_retired.dsb_miss:u';
 
 export const DEFAULT_PERF_EVENTS =
   'task-clock:u,cycles:u,instructions:u,cache-references:u,cache-misses:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
