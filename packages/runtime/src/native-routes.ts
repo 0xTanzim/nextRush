@@ -1,4 +1,4 @@
-import { ROUTE_PATH_RESTORE_KEY, type CompiledApp, type CompiledRouteIR, type Context, type RouteParams } from '@nextrush/types';
+import { ROUTE_PATH_RESTORE_KEY, type CompiledApp, type CompiledRouteIR, type Context, type HttpMethod, type RouteParams } from '@nextrush/types';
 import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
 import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import { DEFAULT_TIMEOUT_MS } from './constants';
@@ -18,7 +18,7 @@ export type NativeRouteHandlerFn = (
 ) => Response | Promise<Response>;
 
 export interface NativeRouteTableOptions {
-  makeContext(req: Request, server: unknown): Context;
+  makeContext(req: Request, server: unknown, knownMethod?: HttpMethod, knownPath?: string): Context;
   onError(err: unknown, ctx: Context): Promise<Response>;
   onFormatterError?: (formatterErr: unknown, originalErr: unknown) => void;
   fallbackFetch?: NativeRouteHandlerFn;
@@ -335,7 +335,9 @@ export function createNativeRouteHandler(
       return fallbackFetch(req, server);
     }
 
-    const ctx = options.makeContext(req, server) as NativeContext;
+    const ctx = hasParams
+      ? (options.makeContext(req, server) as NativeContext)
+      : (options.makeContext(req, server, route.method as HttpMethod, route.pattern) as NativeContext);
     if (rawParams !== undefined) {
       const safeParams = Object.create(null) as Record<string, string>;
       if (paramNames !== undefined) {

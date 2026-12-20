@@ -242,10 +242,17 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     runtime: Runtime,
     streamRunners: WebStreamRunnersOrLoader,
     platform?: PlatformId,
-    maxBodySize?: number
+    maxBodySize?: number,
+    knownMethod?: HttpMethod,
+    knownPath?: string
   ) {
-    const method = normalizeMethod(request.method);
-    const qStart = parseTargetInto(request.url);
+    const hasKnownTarget =
+      knownMethod !== undefined &&
+      knownPath !== undefined &&
+      !request.url.includes('?') &&
+      !request.url.includes('#');
+    const method = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
+    const qStart = hasKnownTarget ? -1 : parseTargetInto(request.url);
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
@@ -257,7 +264,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._resFlags = flags;
     this._req = request;
     this._method = method;
-    this.path = TARGET_SLOT.path;
+    this.path = hasKnownTarget ? knownPath : TARGET_SLOT.path;
     this._resBody = null;
     this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
     this.status = 200;

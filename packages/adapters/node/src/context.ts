@@ -213,6 +213,12 @@ function normalizeMethod(raw: string | undefined): HttpMethod {
   return (raw ? raw.toUpperCase() : 'GET') as HttpMethod;
 }
 
+const CONTENT_LENGTH_STR: string[] = Array.from({ length: 257 }, (_, i) => String(i));
+
+function contentLengthHeader(len: number): string {
+  return len <= 256 ? CONTENT_LENGTH_STR[len]! : String(len);
+}
+
 function utf8ByteLength(str: string): number {
   const len = str.length;
   if (len > 18) return Buffer.byteLength(str);
@@ -834,7 +840,7 @@ export class NodeContext implements AdapterContext {
       let head: OutgoingHttpHeaders | undefined;
       if (arr !== undefined) {
         if (!statusBodyless) {
-          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', String(utf8ByteLength(body)));
+          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', contentLengthHeader(utf8ByteLength(body)));
         }
         if (draining) arr.push('Connection', 'close');
         if (isNativeWriteHead(res)) {
@@ -844,7 +850,7 @@ export class NodeContext implements AdapterContext {
           for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
         }
       } else if (!statusBodyless) {
-        const byteLen = String(utf8ByteLength(body));
+        const byteLen = contentLengthHeader(utf8ByteLength(body));
         if (!draining && isNativeWriteHead(res)) {
           head = { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': byteLen };
         } else {

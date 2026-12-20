@@ -1,5 +1,5 @@
 import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
-import type { ProxyTrust } from '@nextrush/types';
+import type { HttpMethod, ProxyTrust } from '@nextrush/types';
 import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 
 let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
@@ -28,7 +28,9 @@ export class BunContext extends WebContextBase {
     proxy: ProxyTrust = false,
     server?: ReturnType<typeof Bun.serve>,
     ipState?: BunIpState,
-    maxBodySize?: number
+    maxBodySize?: number,
+    knownMethod?: HttpMethod,
+    knownPath?: string
   ) {
     const direct = clientIp ?? '';
     const ip: unknown =
@@ -40,7 +42,16 @@ export class BunContext extends WebContextBase {
           : () => getClientIp(request, typeof direct === 'string' ? direct : direct(), proxy));
 
     // WHY: Inline runtime literal when executing under native Bun avoids a cross-package call per request.
-    super(request, ip, IS_BUN ? 'bun' : getRuntime(), BUN_STREAMS, undefined, maxBodySize);
+    super(
+      request,
+      ip,
+      IS_BUN ? 'bun' : getRuntime(),
+      BUN_STREAMS,
+      undefined,
+      maxBodySize,
+      knownMethod,
+      knownPath
+    );
   }
 
   override get ip(): string {
@@ -282,7 +293,9 @@ export function createBunContext(
   proxy: ProxyTrust = false,
   server?: ReturnType<typeof Bun.serve>,
   ipState?: BunIpState,
-  maxBodySize?: number
+  maxBodySize?: number,
+  knownMethod?: HttpMethod,
+  knownPath?: string
 ): BunContext {
-  return new BunContext(request, clientIp, proxy, server, ipState, maxBodySize);
+  return new BunContext(request, clientIp, proxy, server, ipState, maxBodySize, knownMethod, knownPath);
 }

@@ -153,17 +153,17 @@ export function buildBunNativeRoutes(
       fallbackFetch !== undefined
         ? (req, srv) => fallbackFetch(req, srv as ReturnType<typeof Bun.serve> | undefined)
         : undefined,
-    makeContext: (req, srv) => {
+    makeContext: (req, srv, knownMethod, knownPath) => {
       const maxBodySize = readLimit();
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
-        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize);
+        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize, knownMethod, knownPath);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize);
+      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize, knownMethod, knownPath);
     },
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
