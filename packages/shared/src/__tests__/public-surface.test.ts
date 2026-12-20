@@ -26,6 +26,7 @@ describe('Public API surface (runtime exports)', () => {
       'appendStagesWithAfter',
       'classifyStageEffects',
       'classifyStageKind',
+      'collectCollapsedDuplicatePaths',
       'compileSlotWithPrefix',
       'compileStageExecutor',
       'compose',
@@ -65,6 +66,8 @@ describe('Public API surface (runtime exports)', () => {
       'isValidIpv6',
       'isValidUuid',
       'isWildcardShadowing',
+      'matchExplainPattern',
+      'matchesPatternCaseInsensitive',
       'matchesSegmentPrefix',
       'methodToId',
       'monotonicNowMs',
@@ -156,6 +159,7 @@ describe('Public API surface (runtime exports)', () => {
     );
     expect(Object.keys(sharedTextApi).sort()).toEqual(
       [
+        'collectCollapsedDuplicatePaths',
         'encodeLiteralUriSpecials',
         'escapeHtml',
         'formatBytes',
@@ -166,6 +170,8 @@ describe('Public API surface (runtime exports)', () => {
         'readStreamBounded',
         'isValidUuid',
         'isWildcardShadowing',
+        'matchExplainPattern',
+        'matchesPatternCaseInsensitive',
         'matchesSegmentPrefix',
         'normalizeAxExplainPath',
         'normalizeExplainPath',

@@ -36,6 +36,7 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
 
   const rawHeaders = req.headers;
   for (const key in rawHeaders) {
+    if (!Object.hasOwn(rawHeaders, key)) continue;
     const value = rawHeaders[key];
     if (value === undefined) continue;
     if (Array.isArray(value)) {

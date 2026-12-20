@@ -1,6 +1,13 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_shared';
+import {
+  base64ToBytes,
+  buildServerlessHeaders,
+  buildServerlessRequest,
+  collectResponseHeaders,
+  normalizeAzureUrl,
+  readResponsePayload,
+} from './_shared';
 
 export interface AzureEvent {
   method: string;
@@ -35,14 +42,7 @@ function toRequest(event: AzureEvent): Request {
       { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
-  const headers = new Headers();
-  const rawHeaders = event.headers;
-  if (rawHeaders !== undefined) {
-    for (const name in rawHeaders) {
-      const value = rawHeaders[name];
-      if (value !== undefined) headers.set(name, value);
-    }
-  }
+  const headers = buildServerlessHeaders('azure', event.headers);
 
   const method = event.method.toUpperCase();
   const bodilessMethod = method === 'GET' || method === 'HEAD';
@@ -51,8 +51,7 @@ function toRequest(event: AzureEvent): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  const url = /^https?:\/\//i.test(event.url) ? event.url : `http://localhost${event.url}`;
-  return new Request(url, { method, headers, body });
+  return buildServerlessRequest('azure', normalizeAzureUrl(event.url), { method, headers, body });
 }
 
 async function fromResponse(response: Response): Promise<AzureResult> {

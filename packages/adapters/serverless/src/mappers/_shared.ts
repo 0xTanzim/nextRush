@@ -1,5 +1,58 @@
+import { NextRushError } from '@nextrush/errors';
+
 export const TEXT_CONTENT_TYPE =
   /^text\/|^application\/(json|xml|javascript|graphql|x-www-form-urlencoded)|\+json|\+xml/i;
+
+export function normalizeAzureUrl(rawUrl: string): string {
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  return `http://localhost${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`;
+}
+
+export function buildServerlessHeaders(
+  provider: string,
+  source:
+    | Iterable<readonly [string, string]>
+    | Record<string, string | string[] | undefined>
+    | null
+    | undefined
+): Headers {
+  const headers = new Headers();
+  if (source == null) return headers;
+  try {
+    if (Symbol.iterator in source) {
+      for (const [name, value] of source) headers.append(name, value);
+      return headers;
+    }
+    for (const name in source) {
+      if (!Object.hasOwn(source, name)) continue;
+      const value = source[name];
+      if (value === undefined) continue;
+      if (Array.isArray(value)) for (const v of value) headers.append(name, v);
+      else headers.set(name, value);
+    }
+    return headers;
+  } catch (err: unknown) {
+    throw new NextRushError(
+      `[nextrush/serverless] The ${provider} mapper received an invalid HTTP header.`,
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400, cause: err }
+    );
+  }
+}
+
+export function buildServerlessRequest(
+  provider: string,
+  url: string,
+  init: RequestInit
+): Request {
+  try {
+    return new Request(url, init);
+  } catch (err: unknown) {
+    throw new NextRushError(
+      `[nextrush/serverless] The ${provider} mapper received an invalid HTTP method or URL.`,
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400, cause: err }
+    );
+  }
+}
 
 const HAS_NATIVE_TO_BASE64 =
   typeof (Uint8Array.prototype as unknown as { toBase64?: unknown }).toBase64 === 'function';
@@ -50,6 +103,14 @@ export function collectResponseHeaders(response: Response): {
   return { headers, cookies: response.headers.getSetCookie() };
 }
 
+export function isTextualContentType(contentType: string): boolean {
+  return (
+    contentType.startsWith('application/json') ||
+    contentType.startsWith('text/') ||
+    TEXT_CONTENT_TYPE.test(contentType)
+  );
+}
+
 export async function readResponsePayload(
   response: Response
 ): Promise<{ body: string; isBase64Encoded: boolean }> {
@@ -57,11 +118,7 @@ export async function readResponsePayload(
     return { body: '', isBase64Encoded: false };
   }
   const contentType = response.headers.get('content-type') ?? '';
-  if (
-    contentType.startsWith('application/json') ||
-    contentType.startsWith('text/') ||
-    TEXT_CONTENT_TYPE.test(contentType)
-  ) {
+  if (isTextualContentType(contentType)) {
     return { body: await response.text(), isBase64Encoded: false };
   }
   const bytes = new Uint8Array(await response.arrayBuffer());

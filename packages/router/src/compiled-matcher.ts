@@ -69,7 +69,15 @@ export function buildCompiledRoutes(
       ? buildMiddlewareStages(routerMiddleware, baseRouterStages, false)
       : false;
 
-  const walk = (node: TrieNode, segs: (string | null)[]): void => {
+  const segs: (string | null)[] = [];
+  const walkNull = (child: TrieNode | undefined): void => {
+    if (child === undefined) return;
+    segs.push(null);
+    walk(child);
+    segs.pop();
+  };
+
+  const walk = (node: TrieNode): void => {
     if (node.handlers.size > 0) {
       let allowHeader = '';
       for (const key of node.handlers.keys()) {
@@ -161,17 +169,11 @@ export function buildCompiledRoutes(
           visited.add(child);
         }
         segs.push(child.segment);
-        walk(child, segs);
+        walk(child);
         segs.pop();
       }
     }
 
-    const walkNull = (child: TrieNode | undefined): void => {
-      if (child === undefined) return;
-      segs.push(null);
-      walk(child, segs);
-      segs.pop();
-    };
     if (node.constrainedParamChildren !== undefined) {
       for (const child of node.constrainedParamChildren) walkNull(child);
     }
@@ -179,7 +181,7 @@ export function buildCompiledRoutes(
     walkNull(node.wildcardChild);
   };
 
-  walk(root, []);
+  walk(root);
   return routes;
 }
 

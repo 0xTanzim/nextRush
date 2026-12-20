@@ -45,6 +45,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
     let out = '';
     let fallback = false;
     for (const key in single) {
+      if (!Object.hasOwn(single, key)) continue;
       const value = single[key];
       if (value === undefined) continue;
       if (!isSimpleQueryToken(key) || !isSimpleQueryToken(value)) {
@@ -58,6 +59,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
   const params = new URLSearchParams();
   if (multi) {
     for (const key in multi) {
+      if (!Object.hasOwn(multi, key)) continue;
       const values = multi[key];
       if (values !== undefined) {
         for (const value of values) params.append(key, value);
@@ -65,6 +67,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
     }
   } else if (single) {
     for (const key in single) {
+      if (!Object.hasOwn(single, key)) continue;
       const value = single[key];
       if (value !== undefined) params.append(key, value);
     }
@@ -98,11 +101,13 @@ function toRequest(event: ApiGatewayV1Event): Request {
   const headers = new Headers();
   if (event.multiValueHeaders) {
     for (const name in event.multiValueHeaders) {
+      if (!Object.hasOwn(event.multiValueHeaders, name)) continue;
       const values = event.multiValueHeaders[name];
       if (values !== undefined) for (const value of values) headers.append(name, value);
     }
   } else if (event.headers) {
     for (const name in event.headers) {
+      if (!Object.hasOwn(event.headers, name)) continue;
       const value = event.headers[name];
       if (value !== undefined) headers.set(name, value);
     }

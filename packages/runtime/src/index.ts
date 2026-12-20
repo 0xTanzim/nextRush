@@ -86,10 +86,12 @@ export { LAST_RESORT_ERROR_STATUS, unansweredErrorBody } from './unanswered-resp
 
 export {
   applyResponseHeaders,
+  applyStatusOrOptions,
   assertResponseStatus,
+  readContextBody,
   resolveResponseArgs,
 } from './response-args';
-export type { HeaderWriter, ResolvedResponseArgs } from './response-args';
+export type { HeaderWriter, ResolvedResponseArgs, StatusResponseTarget } from './response-args';
 
 
 export { createBootGate } from './boot-gate';
@@ -97,7 +99,11 @@ export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
 export { createWebRunner, SETTLE_TURNS } from './web-runner';
 export { buildNativeRouteTable, createNativeRouteHandler, isNativeRouteEligible } from './native-routes';
 export type { NativeRouteHandlerFn, NativeRouteTableOptions } from './native-routes';
-export { DeadlineScheduler } from './deadline-scheduler';
+export {
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
+  DeadlineScheduler,
+  deferMicrotasks,
+} from './deadline-scheduler';
 export type {
   WebRunnerApp,
   WebRunnerContext,
@@ -138,9 +144,11 @@ export type {
 export { memoizeAppSource, resolveAppSourceSync } from './memoize-app';
 export {
   createLoadShedder,
+  createServerErrorHandler,
   createServiceUnavailableResponse,
   extractLoadShedPath,
   SERVICE_UNAVAILABLE_JSON,
+  wrapWithLoadShedder,
   type LoadShedder,
   type LoadSheddingOptions,
 } from './load-shedder';

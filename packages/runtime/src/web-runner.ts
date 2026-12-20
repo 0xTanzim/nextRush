@@ -4,7 +4,11 @@ import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type DispatchMarkerCarrier } f
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import { createBootGate, type BootableApp } from './boot-gate';
-import { DeadlineScheduler } from './deadline-scheduler';
+import {
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
+  DeadlineScheduler,
+  deferMicrotasks,
+} from './deadline-scheduler';
 import { createServiceUnavailableResponse } from './load-shedder';
 import { jsonErrorResponse } from './response-builder';
 
@@ -251,7 +255,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
 
   return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
-    let turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
+    const turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
     const promise = new Promise<Response>(captureSettleResolve);
     const resolve = capturedSettleResolve;
     capturedSettleResolve = NOOP_SETTLE_RESOLVE;
@@ -269,7 +273,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
       if (id === -1) {
         if (!state.d) {
           state.d = true;
-          logger.error('Deadline scheduler capacity exceeded; returning 503.');
+          logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
           settleTelemetry(ctx, 503);
           state.r(createServiceUnavailableResponse());
         }
@@ -277,19 +281,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
       }
       state.id = id;
     };
-    if (turns === 0) {
-      registerOrShed();
-      return promise;
-    }
-    const step = (): void => {
-      if (state.d) return;
-      if (--turns > 0) {
-        queueMicrotask(step);
-        return;
-      }
-      registerOrShed();
-    };
-    queueMicrotask(step);
+    deferMicrotasks(turns, () => state.d, registerOrShed);
     return promise;
   };
 }

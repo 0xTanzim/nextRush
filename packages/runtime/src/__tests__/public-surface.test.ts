@@ -106,7 +106,9 @@ describe('Public API surface (runtime exports)', () => {
       'UNINITIALIZED_SIGNED_COOKIES',
 
       'applyResponseHeaders',
+      'applyStatusOrOptions',
       'assertResponseStatus',
+      'readContextBody',
       'resolveResponseArgs',
 
       'assertHeaderSafe',
@@ -127,7 +129,9 @@ describe('Public API surface (runtime exports)', () => {
 
       'createBootGate',
 
+      'DEADLINE_CAPACITY_EXCEEDED_MESSAGE',
       'DeadlineScheduler',
+      'deferMicrotasks',
       'createUniversalFetchHandler',
       'buildNativeRouteTable',
       'createNativeRouteHandler',
@@ -141,8 +145,10 @@ describe('Public API surface (runtime exports)', () => {
       'SERVICE_UNAVAILABLE_JSON',
       'TARGET_SLOT',
       'createLoadShedder',
+      'createServerErrorHandler',
       'createServiceUnavailableResponse',
       'extractLoadShedPath',
+      'wrapWithLoadShedder',
       'decodeTextBytes',
       'drainTrackedPromises',
       'parseTargetInto',

@@ -8,7 +8,11 @@ import {
   type RouteExplainReport,
   type SecurityProfile,
 } from '@nextrush/types';
-import { normalizeAxExplainPath } from '@nextrush/shared/text';
+import {
+  collectCollapsedDuplicatePaths,
+  matchExplainPattern,
+  normalizeAxExplainPath,
+} from '@nextrush/shared/text';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
 import {
   buildApplicationModel,
@@ -200,31 +204,6 @@ export function doctor(app: Application, options?: DoctorOptions): DoctorReport 
   return doctorFromBuildResult(buildApplicationModelInternal(app), options);
 }
 
-function matchPattern(pattern: string, path: string): Record<string, string> | null {
-  if ((pattern.length > 1 && pattern.endsWith('/')) !== (path.length > 1 && path.endsWith('/'))) {
-    return null;
-  }
-  const pSegs = pattern.split('/').filter(Boolean);
-  const uSegs = path.split('/').filter(Boolean);
-  const params: Record<string, string> = {};
-  for (let i = 0; i < pSegs.length; i++) {
-    const p = pSegs[i];
-    if (p === undefined) return null;
-    const u = uSegs[i];
-    if (u === undefined) return null;
-    if (p === '*' || p.startsWith('*')) {
-      Object.defineProperty(params, '*', { value: uSegs.slice(i).join('/'), enumerable: true, writable: true, configurable: true });
-      return params;
-    }
-    if (p.startsWith(':')) {
-      Object.defineProperty(params, p.slice(1), { value: u, enumerable: true, writable: true, configurable: true });
-    } else if (p !== u) {
-      return null;
-    }
-  }
-  return pSegs.length === uSegs.length ? params : null;
-}
-
 interface LiveMatchResult {
   readonly routePattern?: string;
   readonly params?: Readonly<Record<string, string>>;
@@ -311,7 +290,7 @@ function liveMatchApplication(
       const childRoutes = extractRoutesFromRouter(mount.router, mount.prefix).routes;
       for (const r of childRoutes) {
         if (r.method !== method && r.method !== '*') continue;
-        const params = matchPattern(r.path, path);
+        const params = matchExplainPattern(r.path, path);
         if (params !== null) {
           return {
             anyLiveRouter,
@@ -352,7 +331,7 @@ function liveMatchApplication(
     const rootRoutes = extractRoutesFromRouter(rootRouter).routes;
     for (const r of rootRoutes) {
       if (r.method !== method && r.method !== '*') continue;
-      const params = matchPattern(r.path, path);
+      const params = matchExplainPattern(r.path, path);
       if (params !== null) {
         return {
           anyLiveRouter,
@@ -449,7 +428,7 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   }
 
   const lowerPath = path.toLowerCase();
-  if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path.toLowerCase(), lowerPath) !== null)) {
+  if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchExplainPattern(r.path.toLowerCase(), lowerPath) !== null)) {
     const routerOpts = (app as unknown as { router?: { readonly options?: { readonly caseSensitive?: boolean } } }).router?.options;
     const isCaseSensitive = routerOpts?.caseSensitive === true;
     return {
@@ -525,29 +504,18 @@ function findDoublePrefixRoute(
       (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
     ) {
       const doubled = `${r.mountPrefix}${path}`;
-      if (matchPattern(r.path, doubled) !== null) {
+      if (matchExplainPattern(r.path, doubled) !== null) {
         return r;
       }
     }
   }
-  const segments = path.split('/').filter(Boolean);
-  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
-    for (let i = 0; i + 2 * w <= segments.length; i++) {
-      let repeated = true;
-      for (let k = 0; k < w; k++) {
-        if (segments[i + k] !== segments[i + w + k]) {
-          repeated = false;
-          break;
-        }
-      }
-      if (repeated) {
-        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
-        const hit = routes.find(
-          (r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, collapsed) !== null,
-        );
-        if (hit !== undefined) return hit;
-      }
-    }
+  for (const collapsed of collectCollapsedDuplicatePaths(path)) {
+    const hit = routes.find(
+      (r) =>
+        (r.method === upperMethod || r.method === '*') &&
+        matchExplainPattern(r.path, collapsed) !== null,
+    );
+    if (hit !== undefined) return hit;
   }
   return undefined;
 }
@@ -567,7 +535,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
     const filterPath = parts.length === 2 ? (parts[1] ?? rawRoute) : rawRoute;
     const next = routes.filter((r) => {
       const methodOk = filterMethod === undefined || r.method === filterMethod || r.method === '*';
-      const pathOk = r.path === filterPath || r.path.includes(filterPath) || matchPattern(r.path, filterPath) !== null;
+      const pathOk = r.path === filterPath || r.path.includes(filterPath) || matchExplainPattern(r.path, filterPath) !== null;
       return methodOk && pathOk;
     });
     if (next.length < routes.length) omitted.push(`routes:route!=${rawRoute}`);

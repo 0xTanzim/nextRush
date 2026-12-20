@@ -1,8 +1,7 @@
 import { HttpError, toError as coerceError } from '@nextrush/errors';
 import {
-  applyResponseHeaders,
+  applyStatusOrOptions,
   assertHeaderSafe,
-  assertResponseStatus,
   BodyConsumedError,
   BodyTooLargeError,
   createNullProtoBag,
@@ -14,10 +13,10 @@ import {
   OutgoingResponse,
   parseQueryRange,
   parseTargetInto,
+  readContextBody,
   RequestAbortedError,
   resolveBodyLimit,
   resolveClientIp,
-  resolveResponseArgs,
   sameHeaderName,
   serializeJson,
   specialHeaderMask,
@@ -26,7 +25,7 @@ import {
   UNINITIALIZED_COOKIES,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodyReaderCarrier, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
 import { hdrBit } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
@@ -505,9 +504,7 @@ export class NodeContext implements AdapterContext {
   }
 
   readBody<T = unknown>(): Promise<T> {
-    const reader = (this as BodyReaderCarrier)[BODY_READER];
-    if (reader === undefined) return Promise.resolve(this.body as T);
-    return reader.read<T>();
+    return readContextBody<T>(this);
   }
 
   get responded(): boolean {
@@ -661,17 +658,7 @@ export class NodeContext implements AdapterContext {
     statusOrOptions: number | ResponseOptions | undefined,
     method: 'json' | 'send' | 'html'
   ): boolean {
-    if (this.responded) return false;
-    if (statusOrOptions === undefined) return true;
-    if (typeof statusOrOptions === 'number') {
-      assertResponseStatus(statusOrOptions, method);
-      this.status = statusOrOptions;
-      return true;
-    }
-    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
-    applyResponseHeaders(this, resolved.headers);
-    this.status = resolved.status;
-    return true;
+    return applyStatusOrOptions(this, statusOrOptions, method);
   }
 
   private _commitFastKind(body: string, kindFlag: number): boolean {

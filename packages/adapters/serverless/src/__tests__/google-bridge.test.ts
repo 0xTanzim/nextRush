@@ -174,4 +174,21 @@ describe('writeGcfResult', () => {
       'send:text:ok',
     ]);
   });
+
+  it('ignores inherited enumerable properties on result.headers', () => {
+    const res = mockRes();
+    const headers = Object.create({ 'x-inherited': 'leaked' }) as Record<string, string>;
+    headers['content-type'] = 'text/plain';
+    writeGcfResult(res, {
+      statusCode: 200,
+      headers,
+      body: 'ok',
+      isBase64Encoded: false,
+    });
+    expect(res.calls).toEqual([
+      'status:200',
+      'setHeader:content-type=text/plain',
+      'send:text:ok',
+    ]);
+  });
 });

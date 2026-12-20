@@ -1,9 +1,13 @@
+import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
 import type { Application } from '@nextrush/core';
+import { NextRushError } from '@nextrush/errors';
 import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
+import { dispatchToPlatformResponse } from './direct';
 import { azure, type AzureEvent, type AzureResult } from './mappers/azure';
+import { buildServerlessHeaders, buildServerlessRequest, normalizeAzureUrl } from './mappers/_shared';
 import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
-import type { AzureHttpRequestLike, AzureHttpResponseLike } from './platform-shapes';
+import type { AzureCookieLike, AzureHttpRequestLike, AzureHttpResponseLike } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
 export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEvent> {
@@ -34,34 +38,14 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
   };
 }
 
-function parseSetCookie(line: string): {
-  name: string;
-  value: string;
-  domain?: string;
-  path?: string;
-  expires?: Date;
-  maxAge?: number;
-  secure?: boolean;
-  httpOnly?: boolean;
-  sameSite?: 'Strict' | 'Lax' | 'None';
-} {
+function parseSetCookie(line: string): AzureCookieLike {
   let end = line.indexOf(';');
   const first = (end === -1 ? line : line.slice(0, end)).trim();
   const eqIdx = first.indexOf('=');
   const name = eqIdx === -1 ? first : first.slice(0, eqIdx).trim();
   const value = eqIdx === -1 ? '' : first.slice(eqIdx + 1).trim();
 
-  const cookie: {
-    name: string;
-    value: string;
-    domain?: string;
-    path?: string;
-    expires?: Date;
-    maxAge?: number;
-    secure?: boolean;
-    httpOnly?: boolean;
-    sameSite?: 'Strict' | 'Lax' | 'None';
-  } = { name, value };
+  const cookie: AzureCookieLike = { name, value };
 
   while (end !== -1) {
     const start = end + 1;
@@ -128,12 +112,63 @@ export function createAzureHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {}
 ): (req: AzureHttpRequestLike, ctx?: unknown) => Promise<AzureHttpResponseLike> {
-  const eventHandler = createAzureEventHandler(app, options);
+  const engine = createEdgeFetchHandler(app, {
+    platform: 'azure',
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.onError !== undefined ? { onError: options.onError } : {}),
+  });
   return async (req: AzureHttpRequestLike, ctx?: unknown): Promise<AzureHttpResponseLike> => {
-    const event = await toAzureEvent(req);
-    const result = await eventHandler(event, ctx);
-    return toAzureResponse(result);
+    if (ctx !== null && typeof ctx === 'object' && 'callbackWaitsForEmptyEventLoop' in ctx) {
+      (ctx as { callbackWaitsForEmptyEventLoop: boolean }).callbackWaitsForEmptyEventLoop = false;
+    }
+    const out = await dispatchToPlatformResponse(
+      engine,
+      await toAzureRequest(req),
+      ctx,
+      options.waitUntilTimeout
+    );
+    return {
+      status: out.status,
+      headers: out.headers,
+      ...(out.cookies.length > 0 ? { cookies: out.cookies.map(parseSetCookie) } : {}),
+      body: out.body,
+    };
   };
+}
+
+async function toAzureRequest(req: AzureHttpRequestLike): Promise<Request> {
+  if (typeof req.method !== 'string') {
+    throw new NextRushError(
+      '[nextrush/serverless] The azure mapper received an event with no method. This usually means ' +
+        "the request-to-event bridge at your function's entry point is incomplete — check that it maps " +
+        "req.method onto the event's method field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+  if (typeof req.url !== 'string') {
+    throw new NextRushError(
+      '[nextrush/serverless] The azure mapper received an event with no url. This usually means the ' +
+        "request-to-event bridge at your function's entry point is incomplete — check that it maps " +
+        "req.url onto the event's url field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+
+  const headers = buildServerlessHeaders('azure', req.headers);
+
+  const method = req.method.toUpperCase();
+  const bodilessMethod = method === 'GET' || method === 'HEAD';
+  let body: BodyInit | undefined;
+  if (!bodilessMethod) {
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.length > 0) body = bytes as unknown as BodyInit;
+  }
+
+  return buildServerlessRequest('azure', normalizeAzureUrl(req.url), {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+  });
 }
 
 /**

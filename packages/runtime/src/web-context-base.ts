@@ -1,6 +1,5 @@
 import { HttpError, NextRushError } from '@nextrush/errors';
 import {
-  BODY_READER,
   DISPATCH_SETTLED_SYNC,
   INGRESS_TIME_KEY,
   OUTGOING_RESPONSE,
@@ -19,7 +18,6 @@ import {
 } from '@nextrush/types/symbols';
 import type {
   BaseStreamWriter,
-  BodyReaderCarrier,
   BodySource,
   ContextState,
   CookieCapability,
@@ -68,7 +66,7 @@ import { isHeaderField, specialHeaderMask } from './outgoing-headers';
 import { OutgoingResponse } from './outgoing-response';
 import { serializeJson } from './serialize-json';
 import { headersToRecord } from './headers';
-import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
+import { applyStatusOrOptions, readContextBody } from './response-args';
 export type ClientAddress = string | (() => string);
 import { NULL_PROTO } from './null-proto';
 import { EMPTY_QUERY, parseQueryRange } from './query';
@@ -582,17 +580,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     statusOrOptions: number | ResponseOptions | undefined,
     method: 'json' | 'send' | 'html'
   ): boolean {
-    if (this.responded) return false;
-    if (statusOrOptions === undefined) return true;
-    if (typeof statusOrOptions === 'number') {
-      assertResponseStatus(statusOrOptions, method);
-      this.status = statusOrOptions;
-      return true;
-    }
-    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
-    applyResponseHeaders(this, resolved.headers);
-    this.status = resolved.status;
-    return true;
+    return applyStatusOrOptions(this, statusOrOptions, method);
   }
 
   /** @internal */
@@ -888,9 +876,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   readBody<T = unknown>(): Promise<T> {
-    const reader = (this as BodyReaderCarrier)[BODY_READER];
-    if (reader === undefined) return Promise.resolve(this.body as T);
-    return reader.read<T>();
+    return readContextBody<T>(this);
   }
 
   next(): Promise<void> {

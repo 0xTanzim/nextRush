@@ -1,7 +1,11 @@
+import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
 import type { Application } from '@nextrush/core';
+import { NextRushError } from '@nextrush/errors';
 import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
-import { gcf, type GcfEvent, type GcfResult } from './mappers/gcf';
+import { dispatchToPlatformResponse, type PlatformResponse } from './direct';
+import { gcf, gcfUrl, type GcfEvent, type GcfResult } from './mappers/gcf';
+import { buildServerlessHeaders, buildServerlessRequest } from './mappers/_shared';
 import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
 import type { GcfHttpRequest, GcfHttpResponse } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
@@ -24,14 +28,7 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
     } else if (typeof req.body === 'string') {
       body = req.body;
     } else if (req.body !== undefined) {
-      console.warn(
-        '[nextrush/serverless] createGoogleHandler received a request whose body was already ' +
-          "parsed (functions-framework's req.body) with no req.rawBody available. The raw bytes " +
-          "can't be recovered from a parsed object, so the body was omitted rather than sending a " +
-          "corrupted \"[object Object]\" string. This usually means a non-standard host populated " +
-          'req.body without rawBody — use createGoogleEventHandler with your own bridge if this ' +
-          'host never provides rawBody.'
-      );
+      warnParsedBodyWithoutRawBytes();
     }
   }
 
@@ -48,11 +45,18 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
   return Array.isArray(value) ? value[0] : value;
 }
 
+function toGcfBinaryPayload(bytes: Uint8Array): Uint8Array {
+  return typeof Buffer !== 'undefined' && !Buffer.isBuffer(bytes)
+    ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    : bytes;
+}
+
 export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.status(result.statusCode);
   const hdrs = result.headers;
   let mergedCookies: string[] | undefined;
   for (const name in hdrs) {
+    if (!Object.hasOwn(hdrs, name)) continue;
     const value = hdrs[name];
     if (value === undefined) continue;
     if (name.length === 10 && name.toLowerCase() === 'set-cookie') {
@@ -73,18 +77,23 @@ export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   } else if (resultCookies !== undefined && resultCookies.length > 0) {
     res.setHeader('Set-Cookie', resultCookies);
   }
-  res.send(result.isBase64Encoded ? base64ToBytes(result.body) : result.body);
+  res.send(result.isBase64Encoded ? toGcfBinaryPayload(base64ToBytes(result.body)) : result.body);
 }
 
 export function createGoogleHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {}
 ): (req: GcfHttpRequest, res: GcfHttpResponse) => Promise<void> {
-  const eventHandler = createGoogleEventHandler(app, options);
+  const engine = createEdgeFetchHandler(app, {
+    platform: 'gcf',
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.onError !== undefined ? { onError: options.onError } : {}),
+  });
   return async (req: GcfHttpRequest, res: GcfHttpResponse): Promise<void> => {
+    const request = toGcfRequest(req);
+    let out: PlatformResponse;
     try {
-      const result = await eventHandler(toGcfEvent(req));
-      writeGcfResult(res, result);
+      out = await dispatchToPlatformResponse(engine, request, undefined, options.waitUntilTimeout);
     } catch (err) {
       console.error('[nextrush/serverless] Unhandled error in Google Cloud Function handler:', err);
       if (!res.headersSent) {
@@ -92,8 +101,65 @@ export function createGoogleHandler(
         res.setHeader('content-type', 'application/json; charset=utf-8');
         res.send(JSON.stringify({ error: 'Internal Server Error' }));
       }
+      return;
     }
+    res.status(out.status);
+    for (const [name, value] of Object.entries(out.headers)) {
+      res.setHeader(name, value);
+    }
+    if (out.cookies.length > 0) res.setHeader('Set-Cookie', out.cookies);
+    res.send(out.body instanceof Uint8Array ? toGcfBinaryPayload(out.body) : out.body);
   };
+}
+
+function toGcfRequest(req: GcfHttpRequest): Request {
+  if (typeof req.method !== 'string') {
+    throw new NextRushError(
+      '[nextrush/serverless] The gcf mapper received an event with no method. This usually means the ' +
+        "request-to-event bridge at your function's entry point is incomplete — check that it maps " +
+        "req.method onto the event's method field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+
+  const headers = buildServerlessHeaders(
+    'gcf',
+    req.headers as Record<string, string | string[] | undefined> | null | undefined
+  );
+
+  const method = req.method.toUpperCase();
+  const bodilessMethod = method === 'GET' || method === 'HEAD';
+  let body: BodyInit | undefined;
+  if (!bodilessMethod) {
+    if (req.rawBody !== undefined) {
+      if (req.rawBody.length > 0) body = req.rawBody as unknown as BodyInit;
+    } else if (typeof req.body === 'string' && req.body !== '') {
+      body = req.body;
+    } else if (req.body !== undefined) {
+      warnParsedBodyWithoutRawBytes();
+    }
+  }
+
+  return buildServerlessRequest(
+    'gcf',
+    gcfUrl(req.path ?? req.originalUrl ?? req.url ?? '/', req.query),
+    {
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+    }
+  );
+}
+
+function warnParsedBodyWithoutRawBytes(): void {
+  console.warn(
+    '[nextrush/serverless] createGoogleHandler received a request whose body was already ' +
+      "parsed (functions-framework's req.body) with no req.rawBody available. The raw bytes " +
+      "can't be recovered from a parsed object, so the body was omitted rather than sending a " +
+      "corrupted \"[object Object]\" string. This usually means a non-standard host populated " +
+      'req.body without rawBody — use createGoogleEventHandler with your own bridge if this ' +
+      'host never provides rawBody.'
+  );
 }
 
 /**

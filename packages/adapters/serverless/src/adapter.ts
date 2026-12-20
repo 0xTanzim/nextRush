@@ -27,7 +27,7 @@ function resolveMapper<Event, Result, Ctx>(
   );
 }
 
-class ServerlessWaitTracker implements EdgeExecutionContext {
+export class ServerlessWaitTracker implements EdgeExecutionContext {
   tracked: Promise<unknown>[] | undefined = undefined;
 
   waitUntil(promise: Promise<unknown>): void {
@@ -38,10 +38,13 @@ class ServerlessWaitTracker implements EdgeExecutionContext {
   }
 }
 
-async function drainTrackedWaitUntils<Result>(
+const MAX_WAIT_UNTIL_TIMEOUT_MS = 2_147_483_647;
+
+export async function drainTrackedWaitUntils<Result>(
   result: Result,
   trackedTasks: Promise<unknown>[],
-  platformCtx: unknown
+  platformCtx: unknown,
+  waitUntilTimeoutMs = 5000
 ): Promise<Result> {
   const lambdaRemainingMs =
     typeof (platformCtx as { getRemainingTimeInMillis?: () => number } | null | undefined)
@@ -49,10 +52,17 @@ async function drainTrackedWaitUntils<Result>(
       ? (platformCtx as { getRemainingTimeInMillis: () => number }).getRemainingTimeInMillis() - 500
       : undefined;
 
+  const boundedWaitMs =
+    waitUntilTimeoutMs === Infinity
+      ? MAX_WAIT_UNTIL_TIMEOUT_MS
+      : Number.isFinite(waitUntilTimeoutMs)
+        ? Math.min(Math.max(0, waitUntilTimeoutMs), MAX_WAIT_UNTIL_TIMEOUT_MS)
+        : 0;
+
   const maxWaitMs =
     lambdaRemainingMs !== undefined
-      ? Math.max(0, Math.min(lambdaRemainingMs, 5000))
-      : 5000;
+      ? Math.max(0, Math.min(lambdaRemainingMs, boundedWaitMs))
+      : boundedWaitMs;
 
   if (maxWaitMs > 0) {
     let timerId: ReturnType<typeof setTimeout> | undefined;

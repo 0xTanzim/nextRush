@@ -282,3 +282,27 @@ export class DeadlineScheduler {
     };
   }
 }
+
+export const DEADLINE_CAPACITY_EXCEEDED_MESSAGE =
+  'Deadline scheduler capacity exceeded; returning 503.';
+
+export function deferMicrotasks(
+  turns: number,
+  isDone: () => boolean,
+  run: () => void
+): void {
+  if (turns <= 0) {
+    if (!isDone()) run();
+    return;
+  }
+  let remaining = turns;
+  const step = (): void => {
+    if (isDone()) return;
+    if (--remaining > 0) {
+      queueMicrotask(step);
+      return;
+    }
+    run();
+  };
+  queueMicrotask(step);
+}

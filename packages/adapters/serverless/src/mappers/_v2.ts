@@ -90,6 +90,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
   const rawHeaders = event.headers;
   if (rawHeaders !== undefined) {
     for (const name in rawHeaders) {
+      if (!Object.hasOwn(rawHeaders, name)) continue;
       const value = rawHeaders[name];
       if (value !== undefined) headers.set(name, value);
     }

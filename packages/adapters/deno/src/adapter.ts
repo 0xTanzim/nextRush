@@ -2,15 +2,15 @@ import type { Application, Logger } from '@nextrush/core';
 import {
   assertValidMaxBodySize,
   createLoadShedder,
-  createServiceUnavailableResponse,
+  createServerErrorHandler,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  extractLoadShedPath,
-  jsonErrorResponse,
+  drainAndCloseServer,
   normalizeStartupError,
   ServerStartError,
   wireGracefulShutdown,
+  wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
@@ -71,36 +71,6 @@ export function createHandler(
   });
 }
 
-async function drainAndClose(
-  abortController: AbortController,
-  server: DenoServer,
-  app: Application,
-  shutdownTimeout: number,
-  stopShedder?: () => void
-): Promise<void> {
-  stopShedder?.();
-
-  const timeoutState = { fired: false };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      server.shutdown(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          timeoutState.fired = true;
-          resolve();
-        }, shutdownTimeout);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-  if (timeoutState.fired) {
-    abortController.abort();
-  }
-  await app.close({ timeout: shutdownTimeout });
-}
-
 export async function serve(
   app: Application,
   options: ServeOptions = {}
@@ -145,14 +115,7 @@ export async function serve(
   const shedder = options.loadShedding
     ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
     : undefined;
-  const handler = shedder
-    ? (req: Request, info?: DenoServeHandlerInfo) => {
-        if (shedder.sheds(extractLoadShedPath(req.url))) {
-          return createServiceUnavailableResponse();
-        }
-        return baseHandler(req, info);
-      }
-    : baseHandler;
+  const handler = wrapWithLoadShedder(baseHandler, shedder);
 
   const abortController = new AbortController();
 
@@ -172,15 +135,7 @@ export async function serve(
         throw error;
       }
     },
-    onError: (error) => {
-      if (onError) {
-        onError(error as Error);
-      } else {
-        app.logger.error('Server error:', error);
-      }
-
-      return jsonErrorResponse(500, 'Internal Server Error');
-    },
+    onError: createServerErrorHandler(app.logger, onError),
   };
 
   if (effectiveCert && effectiveKey) {
@@ -207,7 +162,18 @@ export async function serve(
       hostname: server.addr.hostname,
     }),
     close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndClose(abortController, server, app, effectiveTimeout, shedder ? () => { shedder.stop(); } : undefined)
+      drainAndCloseServer(
+        (force) => {
+          if (force) {
+            abortController.abort();
+            return Promise.resolve();
+          }
+          return server.shutdown();
+        },
+        () => app.close({ timeout: effectiveTimeout }),
+        effectiveTimeout,
+        shedder ? () => { shedder.stop(); } : undefined
+      )
     ),
     finished: server.finished,
   };

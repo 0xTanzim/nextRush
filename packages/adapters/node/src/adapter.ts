@@ -5,11 +5,13 @@ import {
   assertValidMaxBodySize,
   createBootGate,
   createLoadShedder,
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
   DeadlineScheduler,
   DEFAULT_BODY_LIMIT,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  deferMicrotasks,
   normalizeStartupError,
   SETTLE_TURNS,
   wireGracefulShutdown,
@@ -173,7 +175,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
         if (id === -1) {
           if (claimSettle(ctx)) {
-            logger.error('Deadline scheduler capacity exceeded; returning 503.');
+            logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
             finalizeTelemetry(ctx, 503);
             if (!res.headersSent && !res.writableEnded && !res.destroyed) {
               res.setHeader('Retry-After', '1');
@@ -189,13 +191,11 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         res.headersSent ||
         (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
       ) {
-        let turn = SETTLE_TURNS;
-        const step = (): void => {
-          if (ctx._resSettleDone || res.writableEnded || res.destroyed) return;
-          if (turn-- > 0) queueMicrotask(step);
-          else registerOrShed();
-        };
-        queueMicrotask(step);
+        deferMicrotasks(
+          SETTLE_TURNS + 1,
+          () => ctx._resSettleDone || res.writableEnded || res.destroyed,
+          registerOrShed
+        );
       } else {
         registerOrShed();
       }

@@ -15,7 +15,11 @@ import {
   type RouteMetadata,
   type SourceOrigin,
 } from '@nextrush/types';
-import { normalizeAxExplainPath } from '@nextrush/shared/text';
+import {
+  collectCollapsedDuplicatePaths,
+  matchesPatternCaseInsensitive,
+  normalizeAxExplainPath,
+} from '@nextrush/shared/text';
 import type { Router, RouterLedgerSnapshot } from './router';
 
 export interface InspectedRoute {
@@ -180,46 +184,16 @@ function findDoublePrefixTarget(
       }
     }
   }
-  const segments = path.split('/').filter(Boolean);
-  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
-    for (let i = 0; i <= segments.length - 2 * w; i++) {
-      let matches = true;
-      for (let k = 0; k < w; k++) {
-        if (segments[i + k] !== segments[i + w + k]) {
-          matches = false;
-          break;
-        }
-      }
-      if (matches) {
-        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
-        const match = router.match(upperMethod, collapsed);
-        if (match) {
-          return match.routePattern ?? collapsed;
-        }
-        if (routes.some((r) => r.pattern === collapsed)) {
-          return collapsed;
-        }
-      }
+  for (const collapsed of collectCollapsedDuplicatePaths(path)) {
+    const match = router.match(upperMethod, collapsed);
+    if (match) {
+      return match.routePattern ?? collapsed;
+    }
+    if (routes.some((r) => r.pattern === collapsed)) {
+      return collapsed;
     }
   }
   return undefined;
-}
-
-function matchesPatternCaseInsensitive(pattern: string, path: string): boolean {
-  const pSegs = pattern.split('/').filter(Boolean);
-  const uSegs = path.split('/').filter(Boolean);
-  let hasCaseDiff = false;
-  for (let i = 0; i < pSegs.length; i++) {
-    const p = pSegs[i];
-    if (p === undefined) return false;
-    const u = uSegs[i];
-    if (u === undefined) return false;
-    if (p === '*' || p.startsWith('*')) return hasCaseDiff;
-    if (p.startsWith(':')) continue;
-    if (p.toLowerCase() !== u.toLowerCase()) return false;
-    if (p !== u) hasCaseDiff = true;
-  }
-  return pSegs.length === uSegs.length && hasCaseDiff;
 }
 
 export function explainRoute(

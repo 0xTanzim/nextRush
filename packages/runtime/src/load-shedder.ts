@@ -1,3 +1,5 @@
+import { jsonErrorResponse } from './response-builder';
+
 export interface LoadSheddingOptions {
   /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
   maxEventLoopDelayMs?: number;
@@ -84,5 +86,32 @@ export function createLoadShedder(
       }
       return false;
     },
+  };
+}
+
+export function wrapWithLoadShedder<TExtra>(
+  base: (request: Request, extra?: TExtra) => Response | Promise<Response>,
+  shedder: LoadShedder | undefined
+): (request: Request, extra?: TExtra) => Response | Promise<Response> {
+  if (shedder === undefined) return base;
+  return (request, extra) => {
+    if (shedder.sheds(extractLoadShedPath(request.url))) {
+      return createServiceUnavailableResponse();
+    }
+    return base(request, extra);
+  };
+}
+
+export function createServerErrorHandler(
+  logger: { error(...args: unknown[]): void },
+  onError?: (error: Error) => void
+): (error: unknown) => Response {
+  return (error: unknown): Response => {
+    if (onError) {
+      onError(error as Error);
+    } else {
+      logger.error('Server error:', error);
+    }
+    return jsonErrorResponse(500, 'Internal Server Error');
   };
 }

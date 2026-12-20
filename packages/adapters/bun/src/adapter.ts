@@ -3,17 +3,17 @@ import {
   assertValidMaxBodySize,
   buildNativeRouteTable,
   createLoadShedder,
+  createServerErrorHandler,
   drainAndCloseServer,
-  createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  extractLoadShedPath,
   jsonErrorResponse,
   normalizeStartupError,
   resolveBodyLimit,
   ServerStartError,
   wireGracefulShutdown,
+  wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
@@ -238,23 +238,11 @@ export async function serve(
   );
   let shedder: ReturnType<typeof createLoadShedder> | undefined;
   const totalMemBytes = (await import('node:os')).totalmem();
-  const buildFetchHandler = (
-    activeBase: BunFetchHandler,
-    activeShedder: ReturnType<typeof createLoadShedder> | undefined
-  ): BunFetchHandler =>
-    activeShedder !== undefined
-      ? (req, srv) => {
-          if (activeShedder.sheds(extractLoadShedPath(req.url))) {
-            return createServiceUnavailableResponse();
-          }
-          return activeBase(req, srv);
-        }
-      : activeBase;
 
   if (currentLoadShedding) {
     shedder = createLoadShedder(currentLoadShedding, totalMemBytes);
   }
-  const fetchHandler: BunFetchHandler = buildFetchHandler(currentBaseHandler, shedder);
+  const fetchHandler: BunFetchHandler = wrapWithLoadShedder(currentBaseHandler, shedder);
   let currentFetch: BunFetchHandler = fetchHandler;
 
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
@@ -294,15 +282,7 @@ export async function serve(
     (bunOptions as unknown as Record<string, unknown>).reusePort = options.reusePort;
   }
 
-  bunOptions.error = (error: Error): Response => {
-    if (onError) {
-      onError(error);
-    } else {
-      app.logger.error('Server error:', error);
-    }
-
-    return jsonErrorResponse(500, 'Internal Server Error');
-  };
+  bunOptions.error = createServerErrorHandler(app.logger, onError);
 
   let server: ReturnType<typeof Bun.serve>;
   try {
@@ -366,7 +346,7 @@ export async function serve(
       }
       const nextFetch: BunFetchHandler =
         newOptions?.timeout !== undefined || loadSheddingChanged
-          ? buildFetchHandler(rebuiltBase, nextShedder)
+          ? wrapWithLoadShedder(rebuiltBase, nextShedder)
           : currentFetch;
       const reloadOptions: Record<string, unknown> = {
         ...bunOptions,

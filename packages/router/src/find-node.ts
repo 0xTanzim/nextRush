@@ -130,8 +130,11 @@ export function findAllowedRouteInfo(
     const slashIdx = normalized.indexOf('/', 1);
     const firstSeg = slashIdx === -1 ? normalized.slice(1) : normalized.slice(1, slashIdx);
     if (firstSeg === '') {
+      if (root.handlers.size === 0) return EMPTY_ALLOWED_INFO;
+      const rootAllowed: HttpMethod[] = [];
+      for (const method of root.handlers.keys()) rootAllowed.push(method);
       return {
-        allowed: Array.from(root.handlers.keys()),
+        allowed: rootAllowed,
         acceptQuery: root.handlers.get('QUERY')?.metadata?.acceptQuery,
       };
     }
