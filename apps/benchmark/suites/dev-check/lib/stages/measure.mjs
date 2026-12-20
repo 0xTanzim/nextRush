@@ -117,26 +117,43 @@ export function stageInproc(ctx) {
     post: ctx.build('inproc-nextrush-post', ctx.target).out,
     postHono: ctx.build('inproc-hono-post', ctx.target).out,
   };
-  const best = (f, env) => {
-    const runs = [inprocUs(ctx, f, env), inprocUs(ctx, f, env), inprocUs(ctx, f, env)];
+  const summarize = (runs) => {
     const values = runs.map((run) => run.us);
     const min = Math.min(...values);
     const max = Math.max(...values);
     const spreadPct = min > 0 ? Math.round(((max - min) / min) * 1000) / 10 : 0;
     return {
       us: min,
+      medianUs: median(values),
       spreadPct,
       adapter: runs[0].adapter,
       count: runs[0].count,
     };
   };
-  const raw = best(files.raw, {}).us;
-  const hono = best(files.hono, {}).us;
-  const mine = best(files.nr, {});
+  const arms = [
+    ['raw', files.raw, {}],
+    ['hono', files.hono, {}],
+    ['nr', files.nr, {}],
+    ['nrNt', files.nr, { TIMEOUT: '0' }],
+    ['cls', files.cls, {}],
+    ['web', files.web, {}],
+  ];
+  const collected = Object.fromEntries(arms.map(([k]) => [k, []]));
+  for (let round = 0; round < 3; round++) {
+    const order = round % 2 === 1 ? [...arms].reverse() : arms;
+    for (const [key, file, env] of order) {
+      collected[key].push(inprocUs(ctx, file, env));
+    }
+  }
+  const best = (f, env) =>
+    summarize([inprocUs(ctx, f, env), inprocUs(ctx, f, env), inprocUs(ctx, f, env)]);
+  const raw = summarize(collected.raw).us;
+  const hono = summarize(collected.hono).us;
+  const mine = summarize(collected.nr);
   const nr = mine.us;
-  const nrNt = best(files.nr, { TIMEOUT: '0' }).us;
-  const cls = best(files.cls, {}).us;
-  const web = best(files.web, {});
+  const nrNt = summarize(collected.nrNt).us;
+  const cls = summarize(collected.cls).us;
+  const web = summarize(collected.web);
   ctx.row('INFO', 'inproc.raw.us', `${raw.toFixed(2)} us/req (floor)`);
   ctx.row('INFO', 'inproc.hono.us', `${hono.toFixed(2)} us/req`);
   ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter}, spread=${mine.spreadPct}%)`);

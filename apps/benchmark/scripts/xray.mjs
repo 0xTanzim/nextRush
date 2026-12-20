@@ -18,10 +18,10 @@ import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/w
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
-import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
-import { classifyEvidenceTier } from '../src/gates/evidence-contract.js';
+import { checkCpuGovernorAndTurbo, expandCpuList, hostLoadAverage } from '../src/exec/system.js';
+import { classifyEvidenceTier, maxHostLoadForCpus } from '../src/gates/evidence-contract.js';
 import { recordXrayRun } from '../src/ledger/ledger.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, startInterferenceWindow } from '../src/measure/cpu-busy.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, selectQuietestDisjointPins, startInterferenceWindow } from '../src/measure/cpu-busy.js';
 import { clockTicksPerSecond, parseProcStatTicks } from '../src/measure/metrics.js';
 import {
   CACHE_PERF_EVENTS,
@@ -69,6 +69,7 @@ Options:
   --native                    Also capture native+JIT trace via samply
   --jit-flame                 Capture Node V8 --perf-prof + perf inject --jit + inferno folded/SVG
   --strict                    Exit non-zero if verdictClass is INVALID (stale dist, saturation, noise)
+  --mode <dev|ci>             dev (default laptop: quietest core, non-blocking sibling warnings) or ci (strict release gate)
   --bpf                       Also run bpftrace off-CPU/syscall probe when permitted
   --compare <baseline.json>   Emit Before-vs-After xray-diff.json and xray-diff.md
   --out <dir>                 Output directory (default: results/xray-<ts>)
@@ -319,6 +320,8 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
   const winConfig = {
     clientCpus,
     clientSiblingCpus: pins.clientSiblingCpus ?? [],
+    serverCpus: pins.serverCpus ?? (pins.serverPin ? expandCpuList(pins.serverPin) : []),
+    serverSiblingCpus: pins.serverSiblingCpus ?? [],
     osCpus: pins.osCpus ?? [],
   };
   const clkTck = clockTicksPerSecond().hz;
@@ -352,7 +355,7 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
     let ohaIntf = null;
     let serverCpuUsPerReq = null;
     if (hasOha()) {
-      const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.75)) : null);
+      const targetRate = offeredRate || (wrkRes?.rps ? Math.max(1000, Math.round(wrkRes.rps * 0.6)) : null);
       const t0 = readProcCpuTicks(srv.child.pid);
       const win = clientCpus.length > 0 ? startInterferenceWindow(winConfig) : null;
       ohaRes = await runOhaLoad({ url, scenario, connections, threads, duration, rate: targetRate, clientPin: pins.clientPin });
@@ -427,7 +430,13 @@ async function runPerfStatSubpass({ target, rt, scenario, connections, threads, 
     perfChild.stderr?.on('data', (d) => { perfStderr += d.toString(); });
     await SLEEP(200);
 
-    const win = clientCpus.length > 0 ? startInterferenceWindow({ clientCpus, clientSiblingCpus: pins.clientSiblingCpus ?? [], osCpus: pins.osCpus ?? [] }) : null;
+    const win = clientCpus.length > 0 ? startInterferenceWindow({
+      clientCpus,
+      clientSiblingCpus: pins.clientSiblingCpus ?? [],
+      serverCpus: pins.serverCpus ?? (pins.serverPin ? expandCpuList(pins.serverPin) : []),
+      serverSiblingCpus: pins.serverSiblingCpus ?? [],
+      osCpus: pins.osCpus ?? [],
+    }) : null;
     let loadStats;
     if (hasOha()) {
       loadStats = await runOhaLoad({ url, scenario, connections, threads, duration: diagDuration, rate, clientPin: pins.clientPin });
@@ -446,7 +455,15 @@ async function runPerfStatSubpass({ target, rt, scenario, connections, threads, 
       return { status: 'BLOCKED', reason: perfStderr.trim() };
     }
     const parsed = parsePerfStatCsv(perfStderr, loadStats.requests || 0);
-    return { status: 'OK', ...parsed, requestsSampled: loadStats.requests || 0, clientCpuPct: interference?.clientCpuPct ?? null, clientSiblingNoisePct: interference?.clientSiblingNoisePct ?? null };
+    return {
+      status: 'OK',
+      ...parsed,
+      requestsSampled: loadStats.requests || 0,
+      clientCpuPct: interference?.clientCpuPct ?? null,
+      clientSiblingNoisePct: interference?.clientSiblingNoisePct ?? null,
+      serverCpuPct: interference?.serverCpuPct ?? null,
+      serverSiblingNoisePct: interference?.serverSiblingNoisePct ?? null,
+    };
   } finally {
     await killProcessGroup(srv.child, 800);
   }
@@ -950,7 +967,13 @@ export async function runXray(rawArgs = {}) {
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
-  const pins = allocateDisjointPins();
+  const mode =
+    rawArgs.mode === 'ci' || rawArgs.mode === 'dev'
+      ? rawArgs.mode
+      : rawArgs.strict === true
+        ? 'ci'
+        : 'dev';
+  const pins = await selectQuietestDisjointPins({ sampleMs: 250 });
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
   const outDir = typeof rawArgs.out === 'string' ? resolve(rawArgs.out) : join(RESULTS_DIR, `xray-${timestamp()}`);
@@ -977,14 +1000,23 @@ export async function runXray(rawArgs = {}) {
       runtime: rt,
       runtimeVersion: execSync(`${commandForRuntime(rt)} --version`, { encoding: 'utf8' }).trim().split('\n')[0],
       mode: target.mode,
+      profileMode: mode,
       scenario: scenarioId,
       target: target.server || target.entry,
       verdictClass: 'PENDING',
       verdictReasons: [],
+      verdictWarnings: [],
       warmup,
       duration,
       connections,
-      pinning: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin, clientSiblings: pins.clientSiblingCpus },
+      pinning: {
+        server: pins.serverPin,
+        client: pins.clientPin,
+        reserved: pins.reservedPin,
+        clientSiblings: pins.clientSiblingCpus,
+        serverCpus: pins.serverCpus ?? [],
+        coreBusySnapshot: pins.coreBusySnapshot ?? [],
+      },
       governor: gov.governors,
       buildFreshness,
       host: {
@@ -1019,18 +1051,26 @@ export async function runXray(rawArgs = {}) {
     out.host.loadAvgEnd = hostLoadAverage();
     const clientCpuPeaks = [out.passes.wire?.wrk?.clientCpuPct, out.passes.wire?.oha?.clientCpuPct, out.passes.pmu?.clientCpuPct].filter((v) => typeof v === 'number');
     const clientSiblingNoisePeaks = [out.passes.wire?.wrk?.clientSiblingNoisePct, out.passes.wire?.oha?.clientSiblingNoisePct, out.passes.pmu?.clientSiblingNoisePct].filter((v) => typeof v === 'number');
+    const serverSiblingNoisePeaks = [out.passes.wire?.interference?.wrk?.serverSiblingNoisePct, out.passes.wire?.interference?.oha?.serverSiblingNoisePct, out.passes.pmu?.serverSiblingNoisePct].filter((v) => typeof v === 'number');
+    const logicalCpus = pins.logicalCpus ?? null;
     const tierInfo = classifyEvidenceTier({
       passesRun: [...passes],
       durationSec: durSec,
       warmupSec: warmSec,
       buildFreshness,
       hostLoadAvg: loadAvgStart,
+      logicalCpus,
       clientCpuPeaks,
       clientSiblingNoisePeaks,
+      serverSiblingNoisePeaks,
       minMuxPct: out.passes.pmu?.minMuxPct ?? null,
+      mode,
     });
     out.verdictClass = tierInfo.tier;
     out.verdictReasons = tierInfo.reasons;
+    out.verdictWarnings = tierInfo.warnings ?? [];
+    out.host.logicalCpus = logicalCpus;
+    out.host.loadCap = maxHostLoadForCpus(logicalCpus);
 
     const outJsonPath = join(outDir, 'xray.json');
     writeFileSync(outJsonPath, JSON.stringify(out, null, 2) + '\n', 'utf8');
@@ -1044,7 +1084,7 @@ export async function runXray(rawArgs = {}) {
             `- **Pass 1 Status:** \`${out.passes.wire.status}\` (${(out.passes.wire.saturatedTools ?? []).join(', ') || `siblingNoise=${out.passes.wire.interference?.clientSiblingNoisePct}%`})`,
           ]
         : []),
-      `- **Commit:** \`${out.git.commit}${out.git.dirty ? '-dirty' : ''}\` | **Runtime:** \`${out.runtimeVersion}\` | **dist:** \`${out.host.distFingerprint ?? 'src'}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\` os=\`${pins.reservedPin}\` | **load:** \`${out.host.loadAvgStart} -> ${out.host.loadAvgEnd}\``,
+      `- **Commit:** \`${out.git.commit}${out.git.dirty ? '-dirty' : ''}\` | **Mode:** \`${mode}\` | **Runtime:** \`${out.runtimeVersion}\` | **dist:** \`${out.host.distFingerprint ?? 'src'}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\` os=\`${pins.reservedPin}\` | **load:** \`${out.host.loadAvgStart} -> ${out.host.loadAvgEnd}\` (cap \`${out.host.loadCap}\` for \`${out.host.logicalCpus ?? '?'}\` CPUs)`,
       '',
       '## Summary',
       '',

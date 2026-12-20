@@ -5,11 +5,13 @@ import {
   MAX_CLIENT_CPU_BUSY_PCT,
   MAX_CLIENT_SIBLING_NOISE_PCT,
   MAX_HOST_LOAD_AVG,
+  MAX_HOST_LOAD_PER_CPU,
   MIN_PMU_MUX_PCT,
   VERDICT_MIN_DURATION_SEC,
   VERDICT_MIN_PAIRS,
   VERDICT_MIN_WARMUP_SEC,
   classifyEvidenceTier,
+  maxHostLoadForCpus,
 } from '../../gates/evidence-contract.js';
 
 test('evidence contract exposes canonical thresholds', () => {
@@ -110,4 +112,40 @@ test('classifyEvidenceTier downgrades to DIAGNOSTIC_ONLY or SMOKE_ONLY honestly'
   });
   assert.equal(shortRun.tier, 'SMOKE_ONLY');
   assert.match(shortRun.reasons.join(' '), /duration|warmup/i);
+});
+
+test('maxHostLoadForCpus scales load ceiling by logical CPU count and dev mode warns on sibling noise', () => {
+  assert.equal(MAX_HOST_LOAD_PER_CPU, 0.35);
+  assert.equal(maxHostLoadForCpus(8), 2.8);
+  assert.equal(maxHostLoadForCpus(4), 1.4);
+  assert.equal(maxHostLoadForCpus(null), MAX_HOST_LOAD_AVG);
+
+  const laptopOk = classifyEvidenceTier({
+    passesRun: ['wire'],
+    durationSec: 30,
+    warmupSec: 15,
+    pairs: 5,
+    buildFreshness: { checked: true, staleCount: 0 },
+    hostLoadAvg: 1.65,
+    logicalCpus: 8,
+    clientCpuPeaks: [38],
+    clientSiblingNoisePeaks: [6],
+    mode: 'dev',
+  });
+  assert.equal(laptopOk.tier, 'VERDICT_ELIGIBLE');
+
+  const devSibling = classifyEvidenceTier({
+    passesRun: ['wire'],
+    durationSec: 30,
+    warmupSec: 15,
+    pairs: 5,
+    buildFreshness: { checked: true, staleCount: 0 },
+    hostLoadAvg: 1.2,
+    logicalCpus: 8,
+    clientCpuPeaks: [38],
+    clientSiblingNoisePeaks: [22],
+    mode: 'dev',
+  });
+  assert.equal(devSibling.tier, 'DIAGNOSTIC_ONLY');
+  assert.ok(devSibling.warnings.length > 0);
 });

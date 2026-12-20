@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { allocateDisjointPins, expandCpuList, pinsSharePhysicalCore } from '../../exec/system.js';
+import { selectQuietestDisjointPins } from '../../measure/cpu-busy.js';
 
 test('expandCpuList expands comma lists and ranges accurately', () => {
   assert.deepEqual(expandCpuList('0,2-4,6'), [0, 2, 3, 4, 6]);
@@ -69,4 +70,39 @@ test('the synthetic 4C/8T allocation never shares a physical core between server
   const pins = allocateDisjointPins({ groups: SMT_4C });
   assert.equal(pinsSharePhysicalCore(pins.serverPin, pins.clientPin, { groups: SMT_4C }), false);
   assert.equal(pinsSharePhysicalCore('0', '4', { groups: SMT_4C }), true);
+});
+
+test('selectQuietestDisjointPins picks the least busy physical core for the server and busiest for OS', async () => {
+  const reads = [
+    [
+      'cpu0 0 0 0 0 0 0 0 0 0 0',
+      'cpu1 0 0 0 0 0 0 0 0 0 0',
+      'cpu2 0 0 0 0 0 0 0 0 0 0',
+      'cpu3 0 0 0 0 0 0 0 0 0 0',
+      'cpu4 0 0 0 0 0 0 0 0 0 0',
+      'cpu5 0 0 0 0 0 0 0 0 0 0',
+      'cpu6 0 0 0 0 0 0 0 0 0 0',
+      'cpu7 0 0 0 0 0 0 0 0 0 0',
+    ].join('\n'),
+    [
+      'cpu0 40 0 0 60 0 0 0 0 0 0',
+      'cpu1 10 0 0 90 0 0 0 0 0 0',
+      'cpu2 2 0 0 98 0 0 0 0 0 0',
+      'cpu3 25 0 0 75 0 0 0 0 0 0',
+      'cpu4 40 0 0 60 0 0 0 0 0 0',
+      'cpu5 10 0 0 90 0 0 0 0 0 0',
+      'cpu6 2 0 0 98 0 0 0 0 0 0',
+      'cpu7 25 0 0 75 0 0 0 0 0 0',
+    ].join('\n'),
+  ];
+  const pins = await selectQuietestDisjointPins({
+    groups: SMT_4C,
+    sampleMs: 0,
+    read: () => reads.shift(),
+  });
+  assert.equal(pins.serverPin, '2,6');
+  assert.equal(pins.reservedPin, '0,4');
+  assert.equal(pins.clientPin, '1,3');
+  assert.equal(pinsSharePhysicalCore(pins.serverPin, pins.clientPin, { groups: SMT_4C }), false);
+  assert.equal(pins.coreBusySnapshot.length, 4);
 });
