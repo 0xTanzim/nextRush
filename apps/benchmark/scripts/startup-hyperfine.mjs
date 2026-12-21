@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -8,6 +8,7 @@ import { parseArgs } from '../src/core/args.js';
 import { hasBinary } from '../src/core/binary.js';
 import { RESULTS_DIR, ROOT_DIR } from '../src/core/paths.js';
 import { timestamp } from '../src/core/time.js';
+import { acquireRunLease } from '../src/exec/run-lease.js';
 
 const args = parseArgs();
 if (args.help) {
@@ -24,6 +25,11 @@ const rt = typeof args.rt === 'string' ? args.rt : 'bun';
 const warmup = String(args.warmup ?? '5');
 const runs = String(args.runs ?? '30');
 const outDir = typeof args.out === 'string' ? resolve(args.out) : join(RESULTS_DIR, `startup-${timestamp()}`);
+if (typeof args.out === 'string' && existsSync(outDir) && args.overwrite !== true && readdirSync(outDir).length > 0) {
+  console.error(`Output directory ${outDir} is not empty. Pass --overwrite to reuse it.`);
+  process.exit(2);
+}
+const lease = acquireRunLease({ runId: `startup-hyperfine-${process.pid}-${Date.now()}`, outputDir: outDir });
 mkdirSync(outDir, { recursive: true });
 const workDir = mkdtempSync(join(tmpdir(), 'nextrush-hf-'));
 
@@ -83,10 +89,14 @@ createHandler(app);
     ['--warmup', warmup, '--runs', runs, '--export-json', hfJson, '--export-markdown', hfMd, ...cmds],
     { encoding: 'utf8', stdio: 'inherit' }
   );
-  if (res.status !== 0) process.exit(res.status ?? 1);
-  console.log(`\nStartup results written -> ${hfMd}`);
-  if (existsSync(hfMd)) console.log(readFileSync(hfMd, 'utf8'));
-  writeFileSync(join(outDir, 'meta.json'), JSON.stringify({ runtime: rt, warmup: Number(warmup), runs: Number(runs), timestamp: new Date().toISOString() }, null, 2));
+  if (res.status !== 0) {
+    process.exitCode = res.status ?? 1;
+  } else {
+    console.log(`\nStartup results written -> ${hfMd}`);
+    if (existsSync(hfMd)) console.log(readFileSync(hfMd, 'utf8'));
+    writeFileSync(join(outDir, 'meta.json'), JSON.stringify({ runtime: rt, warmup: Number(warmup), runs: Number(runs), timestamp: new Date().toISOString() }, null, 2));
+  }
 } finally {
+  lease.release();
   rmSync(workDir, { recursive: true, force: true });
 }

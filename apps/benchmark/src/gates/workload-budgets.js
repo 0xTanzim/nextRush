@@ -152,6 +152,17 @@ export function evaluateWorkloadBudget(scenarioId, { baseline = {}, candidate = 
       if (!optionalSet.has(metric)) missingMetrics.push(metric);
       continue;
     }
+    if (!HIGHER_IS_BETTER_METRICS.has(metric) && baseVal === 0 && candVal > 0) {
+      guardrailViolations.push({
+        metric,
+        baseline: baseVal,
+        candidate: candVal,
+        regressionPct: null,
+        maxAllowedPct: budget.maxAllowedRegressionPct[metric] ?? 10,
+        reason: 'increased_from_zero_baseline',
+      });
+      continue;
+    }
     const regPct = metricRegressionPct(metric, baseVal, candVal);
     const cap = budget.maxAllowedRegressionPct[metric] ?? 10;
     if (regPct !== null && regPct > cap) {

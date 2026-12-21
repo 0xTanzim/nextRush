@@ -10,12 +10,17 @@ export function parseSysctlInt(text) {
   return Number.parseInt(trimmed, 10);
 }
 
-function readSysctl(path, readFile) {
+export function readSysctlText(path, readFile = readFileSync) {
   try {
-    return parseSysctlInt(readFile(path, 'utf8'));
+    return String(readFile(path, 'utf8')).trim();
   } catch {
     return null;
   }
+}
+
+function readSysctl(path, readFile) {
+  const text = readSysctlText(path, readFile);
+  return text === null ? null : parseSysctlInt(text);
 }
 
 function classifyPerfProbe(result, perfEventParanoid) {

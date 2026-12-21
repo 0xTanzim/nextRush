@@ -208,10 +208,12 @@ export async function selectQuietestDisjointPins({
   if (!endText) return fallback();
   const after = parseProcStatCpus(endText);
 
-  const scored = groups.map((group) => {
+  const rawScored = groups.map((group) => {
     const busy = cpuBusyPct(before, after, group);
-    return { group, busyPct: busy ?? 0, firstCpu: group[0] };
+    return { group, busyPct: busy, firstCpu: group[0] };
   });
+  const scored = rawScored.filter((s) => typeof s.busyPct === 'number' && Number.isFinite(s.busyPct));
+  if (scored.length < serverCount + 1) return fallback();
 
   const sortedByQuiet = [...scored].sort((a, b) => a.busyPct - b.busyPct || b.firstCpu - a.firstCpu);
   const reserveForOs = groups.length >= serverCount + 3;

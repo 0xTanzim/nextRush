@@ -35,6 +35,9 @@ test('classifyEvidenceTier returns VERDICT_ELIGIBLE when all verdict gates pass'
     clientCpuPeaks: [42.1, 38.0],
     clientSiblingNoisePeaks: [3.2, 4.1],
     minMuxPct: 95,
+    pmuMuxValidity: {
+      core: { group: 'CORE', valid: true, status: 'valid', minMuxPct: 95, thresholdPct: 95 },
+    },
   });
   assert.equal(res.tier, 'VERDICT_ELIGIBLE');
   assert.deepEqual(res.reasons, []);

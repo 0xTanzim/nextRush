@@ -235,7 +235,8 @@ async function main() {
       logError('Parity validation failed — servers are not doing identical work. Aborting.');
       for (const failure of failures) logError(failure);
       logError('Fix the mismatches (or re-run with --no-validate to bypass, not advised).');
-      process.exit(EXIT.FAILURE);
+      process.exitCode = EXIT.FAILURE;
+      return;
     }
     parityOutcome = { validated: true, passed: true, skippedReason: null, failures: [], backlog };
   }
@@ -430,12 +431,14 @@ async function main() {
         'Refusing to overwrite or duplicate — this is the exact defect that produced ' +
         '2026-07-27T15-42-22/15-42-50 as two directories embedding the same run_id.'
     );
-    process.exit(EXIT.FAILURE);
+    process.exitCode = EXIT.FAILURE;
+    return;
   }
   if (collision.collision && collision.identical) {
     logWarn(`Run ID "${runId}" already exists as "${collision.existingDir}" with identical content — not duplicating.`);
     rmSync(resultsDir, { recursive: true, force: true });
-    process.exit(EXIT.PASS);
+    process.exitCode = EXIT.PASS;
+    return;
   }
 
   saveResults(resultsDir, 'results.json', report);

@@ -85,12 +85,14 @@ function main() {
   }
 
   const mismatches = diffFingerprints(throughputFingerprint(baseline), throughputFingerprint(latest));
+  let mismatchAllowed = false;
   if (mismatches.length > 0) {
     const detail = `baseline and latest were not measured in the same environment:\n${formatMismatches(mismatches)}`;
     if (args['allow-mismatch'] !== true) {
       logError(`${detail}\nA throughput comparison across environments is meaningless. Re-measure the baseline here, or pass --allow-mismatch for a diagnostic-only comparison.`);
       process.exit(EXIT.ENVIRONMENT_MISMATCH);
     }
+    mismatchAllowed = true;
     logWarn(`--allow-mismatch: ${detail}`);
   }
 
@@ -101,17 +103,30 @@ function main() {
   const comparedKeys = [];
   let compared = 0;
 
-  for (const fwId of Object.keys(latest.results || {})) {
-    const fwLatest = latest.results[fwId];
-    if (fwLatest.error) continue;
-    for (const scenarioId of Object.keys(fwLatest.scenarios || {})) {
-      const conns = Object.keys(fwLatest.scenarios[scenarioId].concurrencyResults || {});
+  const allFwIds = new Set([...Object.keys(baseline.results || {}), ...Object.keys(latest.results || {})]);
+  for (const fwId of allFwIds) {
+    const fwLatest = latest.results?.[fwId];
+    const fwBase = baseline.results?.[fwId];
+    if (fwLatest?.error) continue;
+    const allScenarios = new Set([
+      ...Object.keys(fwBase?.scenarios || {}),
+      ...Object.keys(fwLatest?.scenarios || {}),
+    ]);
+    for (const scenarioId of allScenarios) {
+      const conns = new Set([
+        ...Object.keys(fwBase?.scenarios?.[scenarioId]?.concurrencyResults || {}),
+        ...Object.keys(fwLatest?.scenarios?.[scenarioId]?.concurrencyResults || {}),
+      ]);
       for (const conn of conns) {
         const now = meanRps(latest, fwId, scenarioId, conn);
         const base = meanRps(baseline, fwId, scenarioId, conn);
+        const cellKey = `${fwId}|${scenarioId}|${conn}`;
+        if (typeof base === 'number' && base > 0 && typeof now !== 'number') {
+          inconclusive.push(`${cellKey} (missing in candidate)`);
+          continue;
+        }
         if (typeof now !== 'number' || typeof base !== 'number' || base <= 0) continue;
         compared++;
-        const cellKey = `${fwId}|${scenarioId}|${conn}`;
         const drop = 1 - now / base;
         if (drop > tolerance) {
           regressions.push(
@@ -139,7 +154,12 @@ function main() {
           let errs = 0;
           let reqs = 0;
           for (const r of runs) {
-            errs += (r?.errors?.total ?? 0) + (r?.errors?.nonOk ?? 0);
+            const e = r?.errors ?? {};
+            const errCount =
+              typeof e.total === 'number'
+                ? e.total
+                : (e.connect ?? 0) + (e.read ?? 0) + (e.write ?? 0) + (e.timeout ?? 0);
+            errs += errCount + (e.nonOk ?? 0);
             reqs += r?.requests ?? 0;
           }
           if (reqs > 0) return Math.round((errs / reqs) * 10000) / 100;
@@ -206,6 +226,11 @@ function main() {
   if (inconclusive.length > 0) {
     logWarn(`INCONCLUSIVE: ${inconclusive.length} cell(s) lacked valid policy/metrics: ${inconclusive.join('; ')}`);
     process.exit(EXIT.REGRESSION);
+  }
+
+  if (mismatchAllowed) {
+    logWarn('ADVISORY_ENV_MISMATCH: --allow-mismatch was used; comparison is diagnostic-only and cannot return formal PASS.');
+    process.exit(EXIT.ENVIRONMENT_MISMATCH);
   }
 
   if (advisoryNonPublishable) {

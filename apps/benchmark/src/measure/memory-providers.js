@@ -311,18 +311,22 @@ export function analyzeSoakMemorySeries(
   const rssStats = summarizeSeriesMetric(samples, 'rssKb', minPlateauSec);
   const pssStats = summarizeSeriesMetric(samples, 'pssKb', minPlateauSec);
   const ussStats = summarizeSeriesMetric(samples, 'ussKb', minPlateauSec);
-  const spanSec = durationSec > 0 ? durationSec : rssStats.spanSec;
+  const spanSec = rssStats.spanSec ?? 0;
   const growthKb = rssStats.finalSettledKb - rssStats.idleSettledKb;
   const kbPerMillionReq =
     requestCount > 0 ? Math.round((growthKb / (requestCount / 1_000_000)) * 100) / 100 : null;
 
   const meetsHorizon = spanSec >= minPlateauSec;
-  const plateauReached = meetsHorizon && rssStats.plateauReached;
+  const pssGrowing = pssStats.status === METRIC_STATUS.MEASURED && pssStats.horizonSatisfied && !pssStats.plateauReached && pssStats.slopeKbPerMin > 0;
+  const ussGrowing = ussStats.status === METRIC_STATUS.MEASURED && ussStats.horizonSatisfied && !ussStats.plateauReached && ussStats.slopeKbPerMin > 0;
+  const plateauReached = meetsHorizon && rssStats.plateauReached && !pssGrowing && !ussGrowing;
   let assessment = 'plateau_stable';
   if (!meetsHorizon) {
     assessment = rssStats.slopeKbPerMin > Math.max(256, rssStats.finalSettledKb * 0.01)
       ? 'short_window_growth_unconfirmed'
       : 'SHORT_WINDOW_UNCONFIRMED';
+  } else if (pssGrowing || ussGrowing) {
+    assessment = 'private_memory_growth_candidate';
   } else if (!plateauReached && rssStats.slopeKbPerMin > 0) {
     assessment = 'sustained_growth_candidate';
   } else if (!plateauReached && rssStats.slopeKbPerMin < 0) {

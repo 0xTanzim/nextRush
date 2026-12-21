@@ -43,6 +43,12 @@ export function filterValidRuns(scenario, runResults) {
   };
 }
 
+export function percentile(sorted, p) {
+  if (!Array.isArray(sorted) || sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
 export const median = (nums) => {
   if (nums.length === 0) return null;
   const sorted = [...nums].sort((a, b) => a - b);

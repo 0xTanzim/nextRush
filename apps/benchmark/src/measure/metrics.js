@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
 import { logWarn } from '../core/logging.js';
@@ -136,6 +137,22 @@ export function aggregateProcessTreeMemory(procEntries) {
   };
 }
 
+export function readProcCpuTicks(pid, readFn = readFileSync) {
+  try {
+    return parseProcStatTicks(readFn(`/proc/${pid}/stat`, 'utf8'))?.ticks ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function readSmapsFile(pid, readFn = readFileSync) {
+  try {
+    return parseSmapsRollup(readFn(`/proc/${pid}/smaps_rollup`, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 export function startMetricsSampling(
   pid,
   intervalMs = 1000,
@@ -147,6 +164,7 @@ export function startMetricsSampling(
     );
     return {
       stop: () => [],
+      stopAndDrain: async () => [],
       getSamples: () => [],
       sampleOnce: async () => null,
       getMeta: () => ({
@@ -163,6 +181,7 @@ export function startMetricsSampling(
 
   const samples = [];
   let inFlight = false;
+  let inFlightPromise = null;
   let stopped = false;
   let readErrors = 0;
   let expectedStarttime = null;
@@ -172,7 +191,8 @@ export function startMetricsSampling(
   async function sampleOnce() {
     if (inFlight || stopped || pidReused) return null;
     inFlight = true;
-    try {
+    const p = (async () => {
+      try {
       const [statusText, procStat] = await Promise.all([
         readFileFn(`/proc/${pid}/status`, 'utf-8'),
         readFileFn(`/proc/${pid}/stat`, 'utf-8'),
@@ -224,7 +244,11 @@ export function startMetricsSampling(
       return null;
     } finally {
       inFlight = false;
+      inFlightPromise = null;
     }
+    })();
+    inFlightPromise = p;
+    return p;
   }
 
   const timer =
@@ -242,13 +266,27 @@ export function startMetricsSampling(
       if (timer) clearInterval(timer);
       return samples;
     },
+    async stopAndDrain() {
+      if (timer) clearInterval(timer);
+      if (inFlightPromise) {
+        try {
+          await inFlightPromise;
+        } catch {
+        }
+      }
+      if (!stopped && !pidReused) {
+        await sampleOnce();
+      }
+      stopped = true;
+      return samples;
+    },
     getSamples() {
       return [...samples];
     },
     getMeta() {
       const status = pidReused
         ? METRIC_STATUS.INVALID
-        : samples.length === 0
+        : samples.length === 0 || readErrors >= samples.length
           ? METRIC_STATUS.FAILED
           : METRIC_STATUS.MEASURED;
       return {
@@ -294,7 +332,7 @@ export function analyzeMemorySamples(samples) {
 }
 
 export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
-  if (samples.length < 2) return { cpuAvgPct: 0, cpuMaxPct: 0, samples: samples.length };
+  if (samples.length < 2) return { cpuAvgPct: null, cpuMaxPct: null, samples: samples.length };
 
   const pcts = [];
   for (let i = 1; i < samples.length; i++) {
@@ -302,7 +340,7 @@ export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
     const dTicks = samples[i].cpuTicks - samples[i - 1].cpuTicks;
     if (dtSec > 0 && dTicks >= 0) pcts.push((dTicks / hz / dtSec) * 100);
   }
-  if (pcts.length === 0) return { cpuAvgPct: 0, cpuMaxPct: 0, samples: samples.length };
+  if (pcts.length === 0) return { cpuAvgPct: null, cpuMaxPct: null, samples: samples.length };
 
   const avg = pcts.reduce((a, b) => a + b, 0) / pcts.length;
   return {

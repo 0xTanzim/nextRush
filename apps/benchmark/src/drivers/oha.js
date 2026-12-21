@@ -26,10 +26,12 @@ function fmtSecAsMs(sec) {
 
 function countSuccessfulStatusRequests(data, successStatuses = null) {
   const statusDist = data?.statusCodeDistribution;
-  if (!statusDist || typeof statusDist !== 'object') return null;
+  if (!statusDist || typeof statusDist !== 'object' || Array.isArray(statusDist)) return null;
+  const entries = Object.entries(statusDist);
+  if (entries.length === 0) return null;
   const allowedStatuses = Array.isArray(successStatuses) && successStatuses.length > 0 ? new Set(successStatuses) : null;
   let ok = 0;
-  for (const [codeStr, count] of Object.entries(statusDist)) {
+  for (const [codeStr, count] of entries) {
     const code = Number(codeStr);
     const c = Number(count);
     if (!Number.isInteger(code) || !Number.isInteger(c) || c < 0) return null;
@@ -117,9 +119,26 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
     };
   }
 
+  const expectedOk = countSuccessfulStatusRequests(data, successStatuses);
+  if (data?.statusCodeDistribution !== undefined && expectedOk === null) {
+    return {
+      sloMs,
+      withinSloSuccessCount: null,
+      totalSuccessCount: null,
+      goodputRps: createMetricEnvelope({
+        name: 'goodput_rps',
+        status: METRIC_STATUS.FAILED,
+        value: null,
+        unit: 'req/s',
+        source: 'oha_success_histogram',
+        scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+        error: 'invalid_status_distribution',
+      }),
+    };
+  }
+
   if (buckets.length === 0) {
-    const expectedOk = countSuccessfulStatusRequests(data, successStatuses);
-    if (expectedOk > 0) {
+    if (expectedOk === null || expectedOk > 0) {
       return {
         sloMs,
         withinSloSuccessCount: null,
@@ -131,8 +150,8 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
           unit: 'req/s',
           source: 'oha_success_histogram',
           scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
-          limitations: [`expected_ok=${expectedOk}`, 'histogram_count=0'],
-          error: 'empty_success_histogram',
+          limitations: [`expected_ok=${expectedOk ?? 'unknown'}`, 'histogram_count=0'],
+          error: expectedOk === null ? 'empty_success_histogram_unverified' : 'empty_success_histogram',
         }),
       };
     }
@@ -162,7 +181,6 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
     }
   }
 
-  const expectedOk = countSuccessfulStatusRequests(data, successStatuses);
   if (expectedOk !== null && expectedOk > 0) {
     const diff = Math.abs(totalSuccessCount - expectedOk);
     const tolerance = Math.max(5, Math.round(expectedOk * 0.01));

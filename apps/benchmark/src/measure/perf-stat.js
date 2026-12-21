@@ -160,9 +160,14 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEv
   const missingEvents = required.filter((name) => !Object.hasOwn(events, name));
   const missingMuxEvents = [];
   const malformedMuxEvents = [];
+  const invalidCounterEvents = [];
   const invalidEvents = [];
   let minMuxPct = null;
   for (const [name, detail] of Object.entries(events)) {
+    const scaledCount = detail?.scaledCount;
+    if (scaledCount !== undefined && scaledCount !== null && (typeof scaledCount !== 'number' || !Number.isFinite(scaledCount) || scaledCount < 0)) {
+      invalidCounterEvents.push(name);
+    }
     const mux = detail?.muxPct;
     if (mux === null || mux === undefined) {
       missingMuxEvents.push(name);
@@ -179,6 +184,7 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEv
   const valid =
     hasAnyEvent &&
     missingEvents.length === 0 &&
+    invalidCounterEvents.length === 0 &&
     missingMuxEvents.length === 0 &&
     malformedMuxEvents.length === 0 &&
     invalidEvents.length === 0;
@@ -186,13 +192,15 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEv
     ? 'unavailable'
     : missingEvents.length > 0
       ? 'invalid_missing_events'
-      : malformedMuxEvents.length > 0
-        ? 'invalid_malformed_mux'
-        : missingMuxEvents.length > 0
-          ? 'invalid_missing_mux'
-          : invalidEvents.length > 0
-            ? 'invalid_low_mux'
-            : 'valid';
+      : invalidCounterEvents.length > 0
+        ? 'invalid_counter_values'
+        : malformedMuxEvents.length > 0
+          ? 'invalid_malformed_mux'
+          : missingMuxEvents.length > 0
+            ? 'invalid_missing_mux'
+            : invalidEvents.length > 0
+              ? 'invalid_low_mux'
+              : 'valid';
   return {
     group,
     thresholdPct,
@@ -203,6 +211,7 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEv
     missingEvents,
     missingMuxEvents,
     malformedMuxEvents,
+    invalidCounterEvents,
     invalidEvents,
     minMuxPct,
   };
@@ -256,24 +265,31 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     };
   }
 
-  const cycles = counters.cycles?.value ?? null;
+  const validNonNeg = (val) => (typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : null);
+  const cycles = validNonNeg(counters.cycles?.value);
   const cyclesScope = counters.cycles?.scope ?? null;
-  const taskClockMs = counters['task-clock']?.value ?? null;
+  const taskClockMs = validNonNeg(counters['task-clock']?.value);
   const taskClockScope = counters['task-clock']?.scope ?? null;
-  const instructions = counters.instructions?.value ?? null;
-  const cacheRefs = counters['cache-references']?.value ?? null;
-  const cacheMisses = counters['cache-misses']?.value ?? null;
-  const branches = counters.branches?.value ?? null;
-  const branchMisses = counters['branch-misses']?.value ?? null;
+  const instructions = validNonNeg(counters.instructions?.value);
+  const cacheRefs = validNonNeg(counters['cache-references']?.value);
+  const cacheMisses = validNonNeg(counters['cache-misses']?.value);
+  const branches = validNonNeg(counters.branches?.value);
+  const branchMisses = validNonNeg(counters['branch-misses']?.value);
 
-  const ipc = cycles && instructions ? Math.round((instructions / cycles) * 100) / 100 : null;
-  const cacheMissPct = cacheRefs && cacheMisses ? Math.round((cacheMisses / cacheRefs) * 10000) / 100 : null;
-  const branchMissPct = branches && branchMisses ? Math.round((branchMisses / branches) * 10000) / 100 : null;
+  const ipc = cycles && cycles > 0 && instructions !== null ? Math.round((instructions / cycles) * 100) / 100 : null;
+  const cacheMissPct =
+    cacheRefs && cacheRefs > 0 && cacheMisses !== null && cacheMisses <= cacheRefs
+      ? Math.round((cacheMisses / cacheRefs) * 10000) / 100
+      : null;
+  const branchMissPct =
+    branches && branches > 0 && branchMisses !== null && branchMisses <= branches
+      ? Math.round((branchMisses / branches) * 10000) / 100
+      : null;
 
-  const l1dLoadMisses = counters['L1-dcache-load-misses']?.value ?? null;
-  const l1iLoadMisses = counters['L1-icache-load-misses']?.value ?? null;
-  const dtlbLoadMisses = counters['dTLB-load-misses']?.value ?? null;
-  const llcLoadMisses = counters['LLC-load-misses']?.value ?? null;
+  const l1dLoadMisses = validNonNeg(counters['L1-dcache-load-misses']?.value);
+  const l1iLoadMisses = validNonNeg(counters['L1-icache-load-misses']?.value);
+  const dtlbLoadMisses = validNonNeg(counters['dTLB-load-misses']?.value);
+  const llcLoadMisses = validNonNeg(counters['LLC-load-misses']?.value);
 
   const perReq = (val) => (totalRequests > 0 && val !== null ? Math.round(val / totalRequests) : null);
   const cyclesPerReq = perReq(cycles);
@@ -343,10 +359,15 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
   const child = spawnDetached('perf', ['stat', '-p', String(pid), '-x', ',', '-e', events], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
+  let spawnError = null;
   child.stderr.on('data', (d) => {
     stderr = appendTail(stderr, d.toString(), 32_768);
   });
-  child.once('exit', () => {
+  child.once('error', (err) => {
+    spawnError = err;
+    exited = true;
+  });
+  child.once('close', () => {
     exited = true;
   });
 
@@ -355,6 +376,10 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
     async stop(totalRequests = 0) {
       if (stopped) return null;
       stopped = true;
+      if (spawnError) {
+        logWarn(`perf stat failed to spawn: ${spawnError.message}`);
+        return null;
+      }
       if (!exited) {
         await new Promise((resolve) => {
           const timer = setTimeout(() => {
@@ -365,7 +390,7 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
             resolve();
           }, 1000);
           timer.unref?.();
-          child.once('exit', () => {
+          child.once('close', () => {
             clearTimeout(timer);
             resolve();
           });

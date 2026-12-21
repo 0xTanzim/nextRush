@@ -447,7 +447,7 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
   }
   const wrk = xray?.passes?.wire?.wrk;
   const oha = xray?.passes?.wire?.oha;
-  if (typeof wrk?.rps === 'number' && Number.isFinite(wrk.rps)) {
+  if (typeof wrk?.rps === 'number' && Number.isFinite(wrk.rps) && wrk.rps >= 0) {
     writer.addMetric({
       name: 'wrk.closed_loop.rps',
       status: 'measured',
@@ -457,7 +457,7 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
       scope: 'pass1_closed_loop',
     });
   }
-  if (typeof oha?.p95Ms === 'number' && Number.isFinite(oha.p95Ms)) {
+  if (typeof oha?.p95Ms === 'number' && Number.isFinite(oha.p95Ms) && oha.p95Ms >= 0) {
     writer.addMetric({
       name: 'oha.open_loop.p95_ms',
       status: 'measured',
@@ -467,7 +467,7 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
       scope: 'pass1_open_loop',
     });
   }
-  if (typeof oha?.rps === 'number' && Number.isFinite(oha.rps)) {
+  if (typeof oha?.rps === 'number' && Number.isFinite(oha.rps) && oha.rps >= 0) {
     writer.addMetric({
       name: 'oha.open_loop.rps',
       status: 'measured',
@@ -477,8 +477,20 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
       scope: 'pass1_open_loop',
     });
   }
+  const goodput = oha?.rates?.goodputRps;
+  if (goodput && typeof goodput === 'object') {
+    writer.addMetric({
+      name: 'oha.open_loop.goodput_rps',
+      status: goodput.status ?? 'unavailable',
+      value: typeof goodput.value === 'number' && Number.isFinite(goodput.value) && goodput.value >= 0 ? goodput.value : null,
+      unit: goodput.unit ?? 'req/s',
+      source: goodput.source ?? 'oha_success_histogram',
+      scope: goodput.scope ?? 'pass1_open_loop',
+      error: goodput.error ?? null,
+    });
+  }
   const pmu = xray?.passes?.pmu;
-  if (typeof pmu?.cyclesPerReq === 'number' && Number.isFinite(pmu.cyclesPerReq)) {
+  if (typeof pmu?.cyclesPerReq === 'number' && Number.isFinite(pmu.cyclesPerReq) && pmu.cyclesPerReq >= 0) {
     writer.addMetric({
       name: 'perf.cycles_per_req',
       status: 'measured',
@@ -489,12 +501,13 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
     });
   }
   const ohaSuccessHist = oha?.successHistogram ?? oha?.raw?.responseTimeHistogramSuccessful;
-  if (ohaSuccessHist && typeof ohaSuccessHist === 'object') {
+  const goodputMeasured = !goodput || goodput.status === 'measured';
+  if (goodputMeasured && ohaSuccessHist && typeof ohaSuccessHist === 'object') {
     for (const [secStr, countRaw] of Object.entries(ohaSuccessHist)) {
       const sec = Number(secStr);
       const count = Number(countRaw);
       if (Number.isFinite(sec) && sec >= 0 && Number.isInteger(count) && count >= 0) {
-        writer.addHistogram({ driver: 'oha', scope: 'success', bucket_ms: Math.round(sec * 100000) / 100, count });
+        writer.addHistogram({ driver: 'oha', scope: 'success', bucket_ms: Math.round(sec * 1_000_000) / 1000, count });
       }
     }
   }

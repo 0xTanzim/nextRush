@@ -81,20 +81,29 @@ export function classifyEvidenceTier({
   }
 
   const ranWire = passesRun.includes('wire') || passesRun.includes(1);
+  const ranPmu = passesRun.includes('pmu') || passesRun.includes(2);
   if (!ranWire) {
     diagnosticReasons.push('Pass 1 wire was not run');
+  }
+  if (!isDev && ranWire && maxClient.length === 0) {
+    diagnosticReasons.push('missing client CPU telemetry');
   }
   if (pairs !== null && pairs < VERDICT_MIN_PAIRS) {
     diagnosticReasons.push(`paired trials ${pairs} < ${VERDICT_MIN_PAIRS}`);
   }
   const loadCap = maxHostLoadForCpus(logicalCpus);
-  if (typeof hostLoadAvg === 'number' && Number.isFinite(hostLoadAvg) && hostLoadAvg > loadCap) {
+  if (!isDev && (typeof hostLoadAvg !== 'number' || !Number.isFinite(hostLoadAvg))) {
+    diagnosticReasons.push('missing host load telemetry');
+  } else if (typeof hostLoadAvg === 'number' && Number.isFinite(hostLoadAvg) && hostLoadAvg > loadCap) {
     const loadLabel =
       typeof logicalCpus === 'number' && logicalCpus > 0
         ? `host load ${hostLoadAvg} > ${loadCap} (${logicalCpus} CPUs x ${MAX_HOST_LOAD_PER_CPU})`
         : `host load ${hostLoadAvg} > ${loadCap}`;
     diagnosticReasons.push(loadLabel);
     warnings.push(loadLabel);
+  }
+  if (ranPmu && (!pmuMuxValidity || typeof pmuMuxValidity !== 'object' || !pmuMuxValidity.core)) {
+    diagnosticReasons.push('PMU CORE validity missing for requested Pass 2');
   }
   if (pmuMuxValidity && typeof pmuMuxValidity === 'object') {
     const entries = [
@@ -111,6 +120,8 @@ export function classifyEvidenceTier({
         let detail;
         if (entry.missingEvents?.length > 0) {
           detail = `missing [${entry.missingEvents.join(',')}]`;
+        } else if (entry.invalidCounterEvents?.length > 0) {
+          detail = `invalid counters [${entry.invalidCounterEvents.join(',')}]`;
         } else if (entry.malformedMuxEvents?.length > 0) {
           detail = `malformed mux [${entry.malformedMuxEvents.join(',')}]`;
         } else if (entry.missingMuxEvents?.length > 0) {

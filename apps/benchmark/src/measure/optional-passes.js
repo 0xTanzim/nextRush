@@ -63,7 +63,7 @@ export async function runRateSweepPass({
   }
 
   logHeader('Optional Pass: Open-Loop Latency vs RPS (--rate-sweep)');
-  const sweepScenarios = scenarios.slice(0, 3);
+  const sweepScenarios = scenarios;
   const rows = [];
   const primaryConn = connections[connections.length - 1] ?? 64;
   const stepSec = Math.max(5, parseDuration(duration));
@@ -144,7 +144,7 @@ export function normalizeGcPassRow({
       rssPeak: rssPeak || null,
     };
   }
-  const hasGc = gc !== null && gc !== undefined;
+  const hasGc = gc !== null && gc !== undefined && typeof gc.count === 'number' && Number.isFinite(gc.count);
   return {
     frameworkId,
     framework,

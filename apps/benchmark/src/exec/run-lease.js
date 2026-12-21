@@ -1,17 +1,44 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const DEFAULT_LEASE_PATH = join(tmpdir(), 'nextrush-bench-run.lease.json');
 
-function isPidAlive(pid) {
+function readBootId() {
+  try {
+    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function readProcessStarttime(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = stat.lastIndexOf(')');
+    if (closeParen < 0) return null;
+    const fields = stat.slice(closeParen + 2).trim().split(/\s+/);
+    const starttime = Number(fields[19]);
+    return Number.isFinite(starttime) ? starttime : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPidAlive(pid, expectedStarttime = null, expectedBootId = null) {
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false;
+  const currentBootId = readBootId();
+  if (expectedBootId && currentBootId && expectedBootId !== currentBootId) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (err) {
     return err?.code === 'EPERM';
   }
+  if (typeof expectedStarttime === 'number' && Number.isFinite(expectedStarttime)) {
+    const currentStarttime = readProcessStarttime(pid);
+    if (currentStarttime !== null && currentStarttime !== expectedStarttime) return false;
+  }
+  return true;
 }
 
 export function acquireRunLease({
@@ -27,6 +54,8 @@ export function acquireRunLease({
   const payload = {
     runId,
     pid,
+    bootId: readBootId(),
+    processStarttime: readProcessStarttime(pid),
     hostname: hostname(),
     startedAt: new Date().toISOString(),
     branch,
@@ -36,11 +65,17 @@ export function acquireRunLease({
   };
 
   const tryCreate = () => {
-    const fd = openSync(leasePath, 'wx');
+    const tmpPath = `${leasePath}.tmp.${pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
+    const fd = openSync(tmpPath, 'wx');
     try {
       writeFileSync(fd, JSON.stringify(payload, null, 2) + '\n', 'utf8');
     } finally {
       closeSync(fd);
+    }
+    try {
+      linkSync(tmpPath, leasePath);
+    } finally {
+      rmSync(tmpPath, { force: true });
     }
   };
 
@@ -52,9 +87,11 @@ export function acquireRunLease({
     try {
       existing = JSON.parse(readFileSync(leasePath, 'utf8'));
     } catch {
-      existing = null;
+      const conflict = new Error(`Benchmark run lease at ${leasePath} is unreadable or corrupted; remove manually after confirming no run is active.`);
+      conflict.code = 'E_BENCH_LEASE_BUSY';
+      throw conflict;
     }
-    if (existing && pidAlive(existing.pid)) {
+    if (existing && pidAlive(existing.pid, existing.processStarttime ?? null, existing.bootId ?? null)) {
       const conflict = new Error(
         `Benchmark run lease held by pid=${existing.pid} (runId=${existing.runId}, startedAt=${existing.startedAt})`
       );

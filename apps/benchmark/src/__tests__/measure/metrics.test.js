@@ -13,11 +13,11 @@ import {
   summarizeWindow,
 } from '../../measure/metrics.js';
 
-test('analyzeCpuSamples: <2 samples yields 0%', () => {
-  assert.deepEqual(analyzeCpuSamples([]), { cpuAvgPct: 0, cpuMaxPct: 0, samples: 0 });
+test('analyzeCpuSamples: <2 samples yields null (unavailable, never fake 0%)', () => {
+  assert.deepEqual(analyzeCpuSamples([]), { cpuAvgPct: null, cpuMaxPct: null, samples: 0 });
   assert.deepEqual(analyzeCpuSamples([{ timestamp: 0, cpuTicks: 0 }]), {
-    cpuAvgPct: 0,
-    cpuMaxPct: 0,
+    cpuAvgPct: null,
+    cpuMaxPct: null,
     samples: 1,
   });
 });

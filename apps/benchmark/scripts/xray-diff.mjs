@@ -23,6 +23,12 @@ function latDelta(beforeStr, afterStr) {
 }
 
 export function buildXrayDiff(before, after) {
+  const bEl = before?.passes?.mem?.eventLoop;
+  const aEl = after?.passes?.mem?.eventLoop;
+  const elComparable =
+    (!bEl?.metricName && !aEl?.metricName) ||
+    (bEl?.metricName === aEl?.metricName && bEl?.comparableAcrossRuntimes !== false && aEl?.comparableAcrossRuntimes !== false);
+  const eluMetric = elComparable ? numDelta(bEl?.p99Ms, aEl?.p99Ms, { lowerIsBetter: true }) : null;
   const metrics = {
     closedLoopRps: numDelta(before?.passes?.wire?.wrk?.rps, after?.passes?.wire?.wrk?.rps),
     openLoopP50Ms: latDelta(before?.passes?.wire?.oha?.latency?.p50, after?.passes?.wire?.oha?.latency?.p50),
@@ -45,7 +51,8 @@ export function buildXrayDiff(before, after) {
     bailoutCount: numDelta(before?.passes?.cpu?.deopts?.bailoutCount, after?.passes?.cpu?.deopts?.bailoutCount, { lowerIsBetter: true }),
     gcPauseMs: numDelta(before?.passes?.mem?.gc?.totalPauseMs, after?.passes?.mem?.gc?.totalPauseMs, { lowerIsBetter: true }),
     gcMaxPauseMs: numDelta(before?.passes?.mem?.gc?.maxPauseMs, after?.passes?.mem?.gc?.maxPauseMs, { lowerIsBetter: true }),
-    eluP99Ms: numDelta(before?.passes?.mem?.eventLoop?.p99Ms, after?.passes?.mem?.eventLoop?.p99Ms, { lowerIsBetter: true }),
+    eventLoopP99Ms: eluMetric,
+    eluP99Ms: eluMetric,
     privateDirtyKb: numDelta(before?.passes?.mem?.smapsAfter?.privateDirtyKb, after?.passes?.mem?.smapsAfter?.privateDirtyKb, { lowerIsBetter: true }),
     syscallsPerReq: numDelta(before?.passes?.os?.strace?.syscallsPerReq, after?.passes?.os?.strace?.syscallsPerReq, { lowerIsBetter: true }),
     coldStartMs: numDelta(before?.passes?.os?.hyperfine?.medianMs, after?.passes?.os?.hyperfine?.medianMs, { lowerIsBetter: true }),
@@ -87,8 +94,12 @@ export function buildXrayDiff(before, after) {
   if ((before?.governor ?? []).join(',') !== (after?.governor ?? []).join(',')) {
     environmentMismatches.push(`governor: ${(before?.governor ?? []).join(',')} vs ${(after?.governor ?? []).join(',')}`);
   }
-  if ((before?.passes?.pmu?.minMuxPct ?? 100) < 90 || (after?.passes?.pmu?.minMuxPct ?? 100) < 90) {
-    environmentMismatches.push(`low PMU mux: before=${before?.passes?.pmu?.minMuxPct ?? 'n/a'}% after=${after?.passes?.pmu?.minMuxPct ?? 'n/a'}%`);
+  if (before?.passes?.pmu || after?.passes?.pmu) {
+    const bMux = before?.passes?.pmu?.minMuxPct;
+    const aMux = after?.passes?.pmu?.minMuxPct;
+    if (typeof bMux !== 'number' || typeof aMux !== 'number' || bMux < 90 || aMux < 90) {
+      environmentMismatches.push(`invalid or low PMU mux: before=${bMux ?? 'n/a'}% after=${aMux ?? 'n/a'}%`);
+    }
   }
 
   return {
@@ -111,9 +122,13 @@ export function buildXrayDiff(before, after) {
 
 function fmtDelta(row) {
   if (!row) return '| n/a | n/a | n/a |';
+  if (row.pct === null || row.pct === undefined) {
+    const tag = row.improved ? 'IMPROVED' : row.abs === 0 ? 'FLAT' : 'WORSE';
+    return `| ${row.before} | ${row.after} | n/a (${tag}) |`;
+  }
   const sign = row.pct > 0 ? '+' : '';
   const tag = row.improved ? 'IMPROVED' : row.pct === 0 ? 'FLAT' : 'WORSE';
-  return `| ${row.before} | ${row.after} | ${sign}${row.pct ?? 0}% (${tag}) |`;
+  return `| ${row.before} | ${row.after} | ${sign}${row.pct}% (${tag}) |`;
 }
 
 export function renderXrayDiffMarkdown(diff) {

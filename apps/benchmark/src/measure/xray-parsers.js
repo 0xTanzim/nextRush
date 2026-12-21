@@ -1,31 +1,38 @@
-import { median } from '../core/stats.js';
-
-function percentile(sorted, p) {
-  if (sorted.length === 0) return null;
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[idx];
-}
+import { median, percentile } from '../core/stats.js';
 
 export function parseTraceGcOutput(stderrText, totalRequests = 0) {
   const events = [];
+  let malformedEvents = 0;
   for (const rawLine of String(stderrText ?? '').split('\n')) {
     const gcJsonMarker = rawLine.indexOf('GC: {');
     if (gcJsonMarker >= 0) {
       try {
         const obj = JSON.parse(rawLine.slice(gcJsonMarker + 4));
         const pauseMs = Number(obj.pause);
-        if (Number.isFinite(pauseMs)) {
+        const allocatedRaw = obj.allocated === undefined ? 0 : Number(obj.allocated);
+        const promotedRaw = obj.promoted === undefined ? 0 : Number(obj.promoted);
+        if (
+          Number.isFinite(pauseMs) &&
+          pauseMs >= 0 &&
+          Number.isFinite(allocatedRaw) &&
+          allocatedRaw >= 0 &&
+          Number.isFinite(promotedRaw) &&
+          promotedRaw >= 0
+        ) {
           const kind = obj.gc === 's' ? 'Scavenge' : obj.gc === 'mc' ? 'Mark-Compact' : String(obj.gc || 'GC');
           events.push({
             type: kind,
             pauseMs,
-            allocatedBytes: Number(obj.allocated) || 0,
-            promotedBytes: Number(obj.promoted) || 0,
+            allocatedBytes: allocatedRaw,
+            promotedBytes: promotedRaw,
             reason: obj.reason || '',
           });
+        } else {
+          malformedEvents++;
         }
         continue;
       } catch {
+        malformedEvents++;
       }
     }
     const textMatch =
@@ -85,6 +92,7 @@ export function parseTraceGcOutput(stderrText, totalRequests = 0) {
     totalPromotedBytes,
     bytesAllocatedPerReq,
     bytesPromotedPerReq,
+    malformedEvents,
   };
 }
 
