@@ -72,7 +72,7 @@ test('runBenchmark records nothing when the client is not pinned, so there is no
   assert.equal('clientCpu' in result, false);
 });
 
-const cellsWith = (runs) => ({ 'raw-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: { runs } } } } } });
+const cellsWith = (runs) => ({ 'raw-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 3, runs } } } } } });
 const run = (busyPct) => ({ errors: { timeout: 0 }, clientCpu: busyPct === undefined ? undefined : { cpus: [1, 2], busyPct } });
 
 test('a pinned run whose client was saturated is not publishable', () => {
@@ -110,7 +110,7 @@ test('startInterferenceWindow flags single-core client saturation even when mult
   );
   win.sampleNow();
   const res = win.stop();
-  assert.equal(res.clientCpuAvgPct, 38);
+  assert.equal(res.clientCpuPct, 38);
   assert.equal(res.clientMaxSingleCpuPct, 92);
   assert.equal(res.smtSiblingPeakPct, 40);
   assert.equal(res.saturated, true, '92% peak on CPU1 must mark client saturated despite 38% average');

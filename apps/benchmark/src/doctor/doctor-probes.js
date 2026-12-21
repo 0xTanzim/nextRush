@@ -23,7 +23,6 @@ const HOST_BINARIES = [
   'trace-cmd',
   'vegeta',
   'h2load',
-  'bombardier',
 ];
 
 function readRuntimeVersion(binary) {

@@ -500,13 +500,15 @@ const report = {
   profiles: enrichedReports,
 };
 
-const outDir = path.join(HERE, 'baselines');
-mkdirSync(outDir, { recursive: true });
-writeFileSync(
-  path.join(outDir, 'wave10-lab-v1.json'),
-  `${JSON.stringify(report, null, 2)}\n`,
-  'utf8'
-);
+if (process.argv.includes('--write-baseline')) {
+  const outDir = path.join(HERE, 'baselines');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(
+    path.join(outDir, 'wave10-lab-v1.json'),
+    `${JSON.stringify(report, null, 2)}\n`,
+    'utf8'
+  );
+}
 
 console.log(JSON.stringify(report, null, 2));
 process.exitCode = fullPass ? 0 : 1;

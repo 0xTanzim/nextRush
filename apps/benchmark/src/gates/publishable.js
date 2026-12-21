@@ -3,6 +3,8 @@ import { MAX_HOST_LOAD_AVG } from './evidence-contract.js';
 import { parseDuration } from '../core/time.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
+import { getScenario } from '../../catalog/scenarios.js';
+import { connectionsForScenario } from '../measure/scenario-connections.js';
 
 const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
@@ -69,8 +71,70 @@ function findClientCpuProblem(results) {
   return null;
 }
 
+function hasValidMeasurement(framework) {
+  if (!framework || typeof framework !== 'object' || framework.error) return false;
+  const scenarios = framework.scenarios;
+  if (!scenarios || typeof scenarios !== 'object') return false;
+  for (const scenario of Object.values(scenarios)) {
+    for (const cell of Object.values(scenario?.concurrencyResults ?? {})) {
+      if (cell && cell.allInvalid !== true && typeof cell.stats?.mean === 'number' && Number.isFinite(cell.stats.mean)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function countMeasuredFrameworks(results) {
-  return Object.values(results).filter((framework) => !framework.error).length;
+  return Object.values(results).filter(hasValidMeasurement).length;
+}
+
+function findCellValidityProblem(results, config) {
+  const minRuns = config.runs ?? MIN_RUNS;
+  const expectedScenarios = Array.isArray(config.scenarios) && config.scenarios.length > 0 ? config.scenarios : null;
+  const expectedConnections = Array.isArray(config.connections) && config.connections.length > 0 ? config.connections : null;
+
+  for (const [fwId, framework] of Object.entries(results)) {
+    if (!framework || framework.error) continue;
+    if (expectedScenarios && expectedConnections) {
+      for (const scenarioId of expectedScenarios) {
+        const scObj = framework.scenarios?.[scenarioId];
+        if (!scObj) {
+          return `missing required scenario "${scenarioId}" for framework "${fwId}"`;
+        }
+        const scenarioMeta = getScenario(scenarioId) ?? { id: scenarioId };
+        const reqConns = connectionsForScenario(scenarioMeta, expectedConnections);
+        for (const conn of reqConns) {
+          const cell = scObj.concurrencyResults?.[conn];
+          if (!cell) {
+            return `missing required cell ${fwId}/${scenarioId}@${conn}`;
+          }
+          if (typeof cell.stats?.mean !== 'number' || !Number.isFinite(cell.stats.mean)) {
+            return `missing valid stats.mean for ${fwId}/${scenarioId}@${conn}`;
+          }
+        }
+      }
+    }
+    for (const [scenarioId, scenario] of Object.entries(framework.scenarios ?? {})) {
+      for (const [conn, cell] of Object.entries(scenario?.concurrencyResults ?? {})) {
+        const where = `${fwId}/${scenarioId}@${conn}`;
+        if (!cell) continue;
+        if (cell.allInvalid === true) {
+          return `all runs invalid for ${where} — a failed participant cannot back a publishable ranking`;
+        }
+        if (cell.invalid === true) {
+          return `invalid run(s) recorded for ${where} — a publishable run requires clean valid cells`;
+        }
+        if (cell.warmup?.failed === true) {
+          return `warmup failed for ${where} — a publishable run requires clean warmup`;
+        }
+        if (typeof cell.validRuns === 'number' && cell.validRuns < minRuns) {
+          return `only ${cell.validRuns}/${minRuns} valid run(s) achieved for ${where}`;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function checkRecordedEvidence(config, measuredFrameworks) {
@@ -156,6 +220,10 @@ export function derivePublishable(config, results, options = {}) {
     }
   }
 
+  if (measuredFrameworks <= 0) {
+    return fail('no frameworks completed measurement — zero measured frameworks cannot back a publishable run');
+  }
+
   if (measuredFrameworks > 1 && config.positionControl !== 'rotated') {
     return fail(
       `position control was "${config.positionControl ?? 'not recorded'}" — a cross-framework ` +
@@ -167,13 +235,18 @@ export function derivePublishable(config, results, options = {}) {
   if (typeof loadAvg !== 'number' || !Number.isFinite(loadAvg)) {
     return fail('host load average at run start was not recorded — a publishable run must prove the host was idle');
   }
-  if (loadAvg > MAX_HOST_LOAD_AVG_AT_START) {
+  const loadEnd = config.environmentEnd?.hostLoadAvg ?? config.hostLoadAvgAtEnd;
+  const worstLoad = typeof loadEnd === 'number' && Number.isFinite(loadEnd) ? Math.max(loadAvg, loadEnd) : loadAvg;
+  if (worstLoad > MAX_HOST_LOAD_AVG_AT_START) {
     return fail(
-      `host 1-minute load average was ${loadAvg} at run start, above the ` +
+      `host 1-minute load average reached ${worstLoad} (start=${loadAvg}${typeof loadEnd === 'number' ? `, end=${loadEnd}` : ''}), above the ` +
         `${MAX_HOST_LOAD_AVG_AT_START} ceiling for a publishable run — competing work on the same ` +
         'cores inflates run-to-run variance beyond the differences being compared'
     );
   }
+
+  const cellProblem = findCellValidityProblem(results, config);
+  if (cellProblem) return fail(cellProblem);
 
   const starved = Object.values(results).filter((framework) => framework?.sampleCoverage?.starved).length;
   if (starved > 0) {

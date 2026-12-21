@@ -149,7 +149,6 @@ export function startInterferenceWindow(
 
       return {
         clientCpuPct,
-        clientCpuAvgPct: clientCpuPct,
         clientMaxSingleCpuPct,
         clientPeakIntervalCpuPct,
         clientSiblingNoisePct,

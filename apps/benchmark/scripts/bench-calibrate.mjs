@@ -2,37 +2,33 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { parseArgsOrExit } from '../src/core/args.js';
 import { evaluateObserverCalibration } from '../src/measure/memory-providers.js';
 
-const args = process.argv.slice(2);
-const wantJson = args.includes('--json');
-const samplesIdx = args.indexOf('--samples');
-const maxIdx = args.indexOf('--max-overhead-pct');
-const maxOverheadPct = maxIdx >= 0 ? Number(args[maxIdx + 1]) : 5;
+const CALIBRATE_FLAGS = {
+  values: ['samples', 'max-overhead-pct'],
+  booleans: ['json', 'help'],
+};
 
-if (args.includes('--help')) {
+const args = parseArgsOrExit(CALIBRATE_FLAGS);
+const wantJson = args.json === true;
+const maxOverheadPct = args['max-overhead-pct'] !== undefined ? Number(args['max-overhead-pct']) : 5;
+
+if (args.help) {
   console.log('Usage: node scripts/bench-calibrate.mjs --samples <file.json> [--max-overhead-pct 5] [--json]');
   console.log('Expected JSON: { "offRps": [..], "onRps": [..] }');
   process.exit(0);
 }
 
-if (samplesIdx < 0 || !args[samplesIdx + 1]) {
+if (typeof args.samples !== 'string' || !args.samples) {
   console.error('Error: --samples <file.json> is required (contains { offRps: [], onRps: [] }).');
   process.exit(2);
 }
 
-const inputPath = resolve(args[samplesIdx + 1]);
+const inputPath = resolve(args.samples);
 const payload = JSON.parse(readFileSync(inputPath, 'utf8'));
-const offRps = Array.isArray(payload.offRps)
-  ? payload.offRps
-  : Array.isArray(payload.baselineRps)
-    ? payload.baselineRps
-    : [];
-const onRps = Array.isArray(payload.onRps)
-  ? payload.onRps
-  : Array.isArray(payload.observedRps)
-    ? payload.observedRps
-    : [];
+const offRps = Array.isArray(payload.offRps) ? payload.offRps : [];
+const onRps = Array.isArray(payload.onRps) ? payload.onRps : [];
 
 const result = evaluateObserverCalibration({ offRps, onRps, maxOverheadPct });
 const report = {

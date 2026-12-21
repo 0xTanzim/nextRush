@@ -147,8 +147,18 @@ export async function runPass4Mem({
       if (htFile) heaptrackArtifact = join(memDir, htFile);
     }
 
+    const pass4Status = samplerMeta.pidReused
+      ? 'INVALID_PID_REUSED'
+      : samplerMeta.status === 'failed'
+        ? 'INVALID_SAMPLER_FAILED'
+        : cgroupMembership && !cgroupMembership.isolated
+          ? 'UNISOLATED_CGROUP'
+          : soak?.status === 'failed' || soak?.status === 'unavailable'
+            ? 'PARTIAL_SOAK_UNAVAILABLE'
+            : 'OK';
+
     return {
-      status: samplerMeta.pidReused ? 'INVALID_PID_REUSED' : 'OK',
+      status: pass4Status,
       gc,
       eventLoop,
       smapsBefore,

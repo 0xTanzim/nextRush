@@ -100,7 +100,12 @@ const server = Bun.serve({
         return jsonResponse(searchResponse(params.get('q'), params.get('limit')));
       }
       if (path.startsWith(UNICODE_PREFIX)) {
-        const id = decodeURIComponent(path.slice(UNICODE_PREFIX.length));
+        let id;
+        try {
+          id = decodeURIComponent(path.slice(UNICODE_PREFIX.length));
+        } catch {
+          return jsonResponse({ error: 'Bad Request' }, 400);
+        }
         if (id && !id.includes('/')) return jsonResponse(userById(id));
       }
       if (path.startsWith('/users/')) {

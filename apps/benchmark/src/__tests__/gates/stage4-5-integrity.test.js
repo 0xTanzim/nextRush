@@ -28,6 +28,7 @@ test('passesSweepSlo rejects negative p95, large rate drop, malformed dist, miss
     errorsTotal: 0,
     malformedStatusCount: 0,
     malformedErrorCount: 0,
+    distributionIntegrityValid: true,
     clientCpuPct: 40,
     clientSiblingNoisePct: 2,
     serverSiblingNoisePct: 1,
@@ -54,6 +55,7 @@ test('analyzeRateSweep classifies lower_bound_only, non_monotonic_unstable, and 
     errorsTotal: 0,
     malformedStatusCount: 0,
     malformedErrorCount: 0,
+    distributionIntegrityValid: true,
     clientCpuPct: 35,
     clientSiblingNoisePct: 1,
     serverSiblingNoisePct: 1,
@@ -205,6 +207,6 @@ test('bench-calibrate exits 1 on high overhead and xray-diff blocks cross-runtim
     { runtime: 'node', passes: { mem: { eventLoop: { metricName: 'node.event_loop_delay.p99_ms', comparableAcrossRuntimes: false, p99Ms: 1.2 } }, pmu: { minMuxPct: null } } },
     { runtime: 'bun', passes: { mem: { eventLoop: { metricName: 'bun.timer_wakeup_lag.p99_ms', comparableAcrossRuntimes: false, p99Ms: 2.5 } }, pmu: { minMuxPct: 100 } } }
   );
-  assert.equal(diff.metrics.eluP99Ms, null);
+  assert.equal(diff.metrics.eventLoopP99Ms, null);
   assert.equal(diff.comparable, false);
 });

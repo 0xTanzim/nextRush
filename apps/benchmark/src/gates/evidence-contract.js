@@ -29,6 +29,7 @@ export function classifyEvidenceTier({
   serverSiblingNoisePeaks = [],
   minMuxPct = null,
   pmuMuxValidity = null,
+  wireResponseIssues = [],
   publishable = false,
   mode = 'ci',
 } = {}) {
@@ -66,15 +67,19 @@ export function classifyEvidenceTier({
     else invalidReasons.push(msg);
   }
 
+  if (Array.isArray(wireResponseIssues) && wireResponseIssues.length > 0) {
+    for (const issue of wireResponseIssues) invalidReasons.push(issue);
+  }
+
   if (invalidReasons.length > 0) {
     return { tier: 'INVALID', reasons: invalidReasons, warnings };
   }
 
-  if (durationSec < VERDICT_MIN_DURATION_SEC) {
-    smokeReasons.push(`steady duration ${durationSec}s < ${VERDICT_MIN_DURATION_SEC}s`);
+  if (!Number.isFinite(durationSec) || durationSec < VERDICT_MIN_DURATION_SEC) {
+    smokeReasons.push(`steady duration ${Number.isFinite(durationSec) ? durationSec : 'invalid'}s < ${VERDICT_MIN_DURATION_SEC}s`);
   }
-  if (warmupSec < VERDICT_MIN_WARMUP_SEC) {
-    smokeReasons.push(`warmup ${warmupSec}s < ${VERDICT_MIN_WARMUP_SEC}s`);
+  if (!Number.isFinite(warmupSec) || warmupSec < VERDICT_MIN_WARMUP_SEC) {
+    smokeReasons.push(`warmup ${Number.isFinite(warmupSec) ? warmupSec : 'invalid'}s < ${VERDICT_MIN_WARMUP_SEC}s`);
   }
   if (smokeReasons.length > 0) {
     return { tier: 'SMOKE_ONLY', reasons: smokeReasons, warnings };
@@ -88,7 +93,7 @@ export function classifyEvidenceTier({
   if (!isDev && ranWire && maxClient.length === 0) {
     diagnosticReasons.push('missing client CPU telemetry');
   }
-  if (pairs !== null && pairs < VERDICT_MIN_PAIRS) {
+  if (pairs !== null && (!Number.isFinite(pairs) || pairs < VERDICT_MIN_PAIRS)) {
     diagnosticReasons.push(`paired trials ${pairs} < ${VERDICT_MIN_PAIRS}`);
   }
   const loadCap = maxHostLoadForCpus(logicalCpus);

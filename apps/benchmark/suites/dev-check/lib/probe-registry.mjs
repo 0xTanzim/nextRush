@@ -74,7 +74,7 @@ export const PROBES = [
     desc: 'GET /files/../admin: Node/Deno 400; Bun/Edge platform-normalised (documented)',
     run: async (ctx, port) => {
       const r = await rawRequest(port, { target: '/files/../admin' });
-      return [ctx.rt === 'node' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
+      return [ctx.rt === 'node' || ctx.rt === 'deno' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
     },
   },
   {
@@ -83,7 +83,7 @@ export const PROBES = [
     desc: 'GET /files/%2e%2e/admin must be 400 (Node/Deno); Bun normalises first',
     run: async (ctx, port) => {
       const r = await rawRequest(port, { target: '/files/%2e%2e/admin' });
-      return [ctx.rt === 'node' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
+      return [ctx.rt === 'node' || ctx.rt === 'deno' ? r.status === 400 : [200, 400].includes(r.status), `status=${r.status} rt=${ctx.rt}`];
     },
   },
   {

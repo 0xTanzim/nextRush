@@ -2,8 +2,8 @@ import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../../catalog/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../../catalog/profiles.js';
 import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalog/scenarios.js';
 import { describeEstimate, estimateRuntime, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
-import { UsageError, unknownNameMessage } from '../core/args.js';
-import { CliError } from '../core/cli-error.js';
+import { unknownNameMessage } from '../core/args.js';
+import { CliError, UsageError } from '../core/cli-error.js';
 import { selectFrameworkIds } from './framework-selection.js';
 import { RUN_OPTIONS } from './run-cli.js';
 import {
@@ -13,7 +13,6 @@ import {
   publishBlockers,
 } from '../gates/publish-mode.js';
 import {
-  getRequestedTool,
   parseConnectionsOverride,
   parseDurationOverride,
   parseRateOverride,
@@ -74,7 +73,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
   const profile = resolveTimingOverrides(baseProfile, args);
   const perfConfig = resolvePerfConfig(args);
 
-  const requestedTool = getRequestedTool(args);
+  const requestedTool = args.tool;
   let toolName;
   try {
     toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
@@ -145,8 +144,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 
   const connections = connectionsOverride || profile.connections;
   const duration = durationOverride || profile.duration;
-  const baseRuns = runsOverride || profile.runs;
-  const runs = baseRuns;
+  const runs = runsOverride || profile.runs;
   const rotated = frameworkIds.length > 1 && runs > 1 && (args.rotate === true || profile.publishable);
 
   return {
@@ -164,7 +162,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
     rateSweep,
     sweepRates,
     gcPass,
-    baseRuns,
+    baseRuns: runs,
     runs,
     rotated,
     frameworkIds,

@@ -95,13 +95,6 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       why: 'keeps the application middleware stack at one entry so `compose()` stays on its single-middleware fast path; fastify, hono and koa scope static per-route in this suite too, but Express uses `app.use(path, ...)` because that is its own idiomatic form',
     }),
     Object.freeze({
-      setting: 'Diagnostic `/__elu-sample` route',
-      from: 'n/a',
-      to: 'mounted only when ENABLE_ELU_SAMPLE=1 (profiler mode)',
-      direction: 'neutral',
-      why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
-    }),
-    Object.freeze({
       setting: 'Per-request deadline and socket timeouts',
       from: 'raw `node:http` has no per-request deadline and leaves server timeouts at Node defaults',
       to: 'the adapter schedules a per-request deadline (effective value recorded in the report) and sets `server.timeout`, `requestTimeout` and `headersTimeout` itself',
@@ -125,13 +118,6 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: 'registered as a router route on `/static/*`',
       direction: 'favours',
       why: 'keeps the application middleware stack at one entry matching `nextrush-v4.js`, fastify, hono, and koa',
-    }),
-    Object.freeze({
-      setting: 'Diagnostic `/__elu-sample` route',
-      from: 'n/a',
-      to: 'mounted only when ENABLE_ELU_SAMPLE=1 (profiler mode)',
-      direction: 'neutral',
-      why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
     }),
     Object.freeze({
       setting: 'Per-request deadline and socket timeouts',

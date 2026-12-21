@@ -1,4 +1,4 @@
-import { UsageError } from './args.js';
+import { UsageError } from './cli-error.js';
 
 export function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));

@@ -33,6 +33,10 @@ function caveatsFor(a, b) {
   differs('CPU', a.system?.cpuModel, b.system?.cpuModel);
   differs('Node.js version', a.system?.nodeVersion, b.system?.nodeVersion);
   differs('CPU pinning', a.system?.cpuPinning, b.system?.cpuPinning);
+  differs('client pinning', a.system?.clientPinCores, b.system?.clientPinCores);
+  differs('governor', JSON.stringify(a.configuration?.environmentStart?.governor ?? null), JSON.stringify(b.configuration?.environmentStart?.governor ?? null));
+  differs('noTurbo', a.configuration?.environmentStart?.turboDisabled, b.configuration?.environmentStart?.turboDisabled);
+  differs('profile', a.profile, b.profile);
   differs('run duration', a.configuration?.duration, b.configuration?.duration);
   return caveats;
 }

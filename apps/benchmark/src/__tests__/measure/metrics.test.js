@@ -47,7 +47,6 @@ test('analyzeMemorySamples: empty yields failed status with null stats (never fa
   const res = analyzeMemorySamples([]);
   assert.equal(res.status, 'failed');
   assert.equal(res.rssMin, null);
-  assert.equal(res.rssMax, null);
   assert.equal(res.rssAvg, null);
   assert.equal(res.rssPeak, null);
   assert.equal(res.samples, 0);

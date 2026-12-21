@@ -17,7 +17,7 @@ import { resolveRunInvocation, buildRunPlan } from '../../cli/run-plan.js';
 
 test('resolveTimingOverrides applies CLI timing overrides deterministically', () => {
   const effective = resolveTimingOverrides(PROFILES.modern, {
-    time: 5,
+    duration: 5,
     warmup: '1s',
     'scenario-warmup': '0s',
     cooldown: '250',

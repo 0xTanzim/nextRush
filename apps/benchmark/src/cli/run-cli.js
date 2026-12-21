@@ -15,9 +15,7 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'framework', type: 'value', metavar: 'id', publishSafe: true, group: 'selection', description: 'Single target id; same as --frameworks with one id.' },
   { name: 'compare', type: 'boolean', publishSafe: true, group: 'selection', description: 'Use the default comparison set of targets.' },
   { name: 'tool', type: 'value', metavar: choices(driverIds), publishSafe: true, group: 'driver', description: 'Load generator. Defaults to the highest-ranked installed driver (wrk when installed).' },
-  { name: 'tools', type: 'value', metavar: 'name', publishSafe: true, group: 'driver', description: 'Alias of --tool.' },
-  { name: 'time', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
-  { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Alias of --time; --time wins if both are given.' },
+  { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
   { name: 'runs', type: 'value', metavar: 'N', group: 'timing', description: 'Measured repetitions per configuration.' },
   { name: 'connections', type: 'value', metavar: '64,256', group: 'timing', description: 'Comma-separated concurrency levels.' },
   { name: 'warmup', type: 'value', metavar: '2s', group: 'timing', description: 'Per-framework warmup duration; 0 turns it off.' },
@@ -98,8 +96,8 @@ ${exits}
 Examples:
   node scripts/run.js --plan --profile modern --suite core
   node scripts/run.js --publish --suite core --rotate
-  node scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64
-  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --time 5s --runs 1 --connections 64 --json
+  node scripts/run.js --frameworks nextrush-v4,hono --suite core --duration 5s --runs 1 --connections 64
+  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --duration 5s --runs 1 --connections 64 --json
 
 Related commands (pnpm --filter nextrush-benchmark <script>):
   describe, smoke-test, bench:validate, bench:validate:bun, bench:modern, bench:modern:bun

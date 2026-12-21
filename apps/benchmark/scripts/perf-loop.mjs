@@ -78,9 +78,51 @@ function appendDeadEndTsv({ commit, engine, hypothesis, result, reason, artifact
   appendFileSync(tsvPath, row + '\n', 'utf8');
 }
 
+const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+export const METRIC_REGISTRY = Object.freeze({
+  rps: Object.freeze({ unit: 'req/s', higherIsBetter: true, extract: (t) => t.rps }),
+  p99: Object.freeze({ unit: 'ms', higherIsBetter: false, extract: (t) => t.p99Ms }),
+  p999: Object.freeze({ unit: 'ms', higherIsBetter: false, extract: (t) => t.p999Ms }),
+  cyc: Object.freeze({ unit: 'cycles/req', higherIsBetter: false, extract: (t) => t.cyclesPerReq }),
+  insn: Object.freeze({ unit: 'insn/req', higherIsBetter: false, extract: (t) => t.instructionsPerReq }),
+});
+
+function assertSafeId(value, label) {
+  if (typeof value !== 'string' || !SAFE_ID_RE.test(value) || value.includes('..')) {
+    throw new Error(`Invalid ${label} "${String(value)}": expected /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/ without ".."`);
+  }
+  return value;
+}
+
+function resolveLoopMode(raw) {
+  if (raw === undefined || raw === null || raw === '') return 'dev';
+  if (raw === 'ci' || raw === 'dev') return raw;
+  throw new Error(`Invalid --mode "${String(raw)}". Valid: dev, ci`);
+}
+
+function parsePairsArg(raw, mode) {
+  const minPairs = mode === 'ci' ? 8 : PAIR_COUNT_MIN;
+  if (raw === undefined || raw === null || raw === '') return minPairs;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < minPairs) {
+    throw new Error(`Invalid --pairs "${String(raw)}" for mode "${mode}": expected integer >= ${minPairs}`);
+  }
+  return n;
+}
+
+function parseThresholdArg(raw) {
+  if (raw === undefined || raw === null || raw === '') return 2.0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`Invalid --threshold "${String(raw)}": expected finite number >= 0`);
+  }
+  return n;
+}
+
 function readLoopDir(task) {
-  if (!task || typeof task !== 'string') throw new Error('--task <id> is required');
-  return join(REPO_ROOT, '.playbook-work', task);
+  const safeTask = assertSafeId(task, '--task');
+  return join(REPO_ROOT, '.playbook-work', safeTask);
 }
 
 async function cmdInit(args) {
@@ -150,22 +192,29 @@ async function cmdEvaluate(args) {
   if (!existsSync(statePath)) throw new Error(`Loop not initialized: missing ${statePath}`);
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
 
-  const candidateName = typeof args.candidate === 'string' ? args.candidate : `iter-${state.iterations.length + 1}`;
+  const candidateName = assertSafeId(
+    typeof args.candidate === 'string' ? args.candidate : `iter-${state.iterations.length + 1}`,
+    '--candidate'
+  );
   const hypothesis = typeof args.hypothesis === 'string' ? args.hypothesis : 'Unspecified structural hypothesis';
   const warmup = typeof args.warmup === 'string' ? args.warmup : '15s';
   const duration = typeof args.duration === 'string' ? args.duration : '30s';
   const diagDuration = typeof args['diag-duration'] === 'string' ? args['diag-duration'] : '15s';
-  const mode = args.mode === 'ci' || args.mode === 'dev' ? args.mode : 'dev';
+  const mode = resolveLoopMode(args.mode);
   if (parseDuration(duration) < MIN_STEADY_SEC) {
     console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — evaluate will return SMOKE_ONLY.`);
   }
   const pairWarmup = typeof args['pair-warmup'] === 'string' ? args['pair-warmup'] : (mode === 'ci' ? '15s' : '3s');
   const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : (mode === 'ci' ? '30s' : '6s');
-  const pairs = Math.max(PAIR_COUNT_MIN, Number(args.pairs ?? PAIR_COUNT_MIN));
-  const thresholdPct = Number(args.threshold ?? 2.0);
+  const pairs = parsePairsArg(args.pairs, mode);
+  const thresholdPct = parseThresholdArg(args.threshold);
   const autoRollback = args['auto-rollback'] === true;
   const metric = typeof args.metric === 'string' ? args.metric : 'rps';
-  const higherIsBetter = metric === 'rps';
+  if (!Object.hasOwn(METRIC_REGISTRY, metric)) {
+    throw new Error(`Invalid --metric "${metric}". Valid: ${Object.keys(METRIC_REGISTRY).join(', ')}`);
+  }
+  const metricSpec = METRIC_REGISTRY[metric];
+  const higherIsBetter = metricSpec.higherIsBetter;
   const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 42;
   const rebuildCmd = typeof args['rebuild-cmd'] === 'string' ? args['rebuild-cmd'] : null;
 
@@ -201,13 +250,7 @@ async function cmdEvaluate(args) {
     const saturatedTrials = [];
     const noisyTrials = [];
     const tsvLines = ['workload\tside\ttrial\tvalue\tclientCpu\tsiblingNoise\tserverCpu\teffGhz\tmigrations\ttempC'];
-    const extractValue = (trial) => {
-      if (metric === 'p99') return trial.p99Ms;
-      if (metric === 'p999') return trial.p999Ms;
-      if (metric === 'cyc') return trial.cyclesPerReq;
-      if (metric === 'insn') return trial.instructionsPerReq;
-      return trial.rps;
-    };
+    const extractValue = metricSpec.extract;
 
     for (let i = 1; i <= pairs; i++) {
       const candidateFirst = rng() < 0.5;
@@ -234,6 +277,9 @@ async function cmdEvaluate(args) {
           pins,
           capturePmu,
         });
+        if (trial.invalidResponse) {
+          throw new Error(`Invalid HTTP/transport response in ${side} trial #${i} (errors=${JSON.stringify(trial.errors)})`);
+        }
         if (trial.saturated) {
           saturatedTrials.push(`${side}#${i}(client=${trial.clientCpu}%)`);
         }
@@ -403,7 +449,7 @@ async function cmdEvaluate(args) {
     oracleSkipped: oracle.totalSkipped,
     oracleFailures: oracle.failures,
     stats: statsJson,
-    crossMetricAgreement: xrayDiff?.crossMetricAgreement ?? null,
+    crossMetricAgreement: xrayDiff?.comparable === true ? (xrayDiff?.crossMetricAgreement ?? null) : null,
     remainingTopHotspots: xrayDiff?.remainingTopHotspots?.slice(0, 5) ?? [],
     timestamp: new Date().toISOString(),
   };
@@ -412,10 +458,38 @@ async function cmdEvaluate(args) {
   console.log(JSON.stringify(record, null, 2));
 }
 
+const PERF_LOOP_FLAGS = {
+  values: [
+    'task',
+    'rt',
+    'scenario',
+    'entry',
+    'server',
+    'owned',
+    'pkg',
+    'candidate',
+    'hypothesis',
+    'metric',
+    'warmup',
+    'duration',
+    'pair-duration',
+    'pair-warmup',
+    'pairs',
+    'threshold',
+    'mode',
+    'diag-duration',
+    'rebuild-cmd',
+    'seed',
+  ],
+  booleans: ['auto-rollback', 'help'],
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
-  const args = parseArgs(argv);
-  const cmd = argv.find((a) => ['init', 'evaluate', 'status', 'rollback'].includes(a));
+  const cmds = new Set(['init', 'evaluate', 'status', 'rollback']);
+  const cmd = argv.find((a) => cmds.has(a));
+  const restArgv = cmd ? argv.filter((a, idx) => idx !== argv.indexOf(cmd)) : argv;
+  const args = parseArgs(restArgv, PERF_LOOP_FLAGS);
   if (args.help || !cmd) {
     printHelp();
     process.exit(args.help ? 0 : 1);

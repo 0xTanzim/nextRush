@@ -99,15 +99,59 @@ export function acquireRunLease({
       conflict.holder = existing;
       throw conflict;
     }
+    const recoverLockPath = `${leasePath}.recover`;
+    const acquireRecoverLock = () => {
+      const fd = openSync(recoverLockPath, 'wx');
+      writeFileSync(fd, JSON.stringify({ pid, bootId: payload.bootId, processStarttime: payload.processStarttime, startedAt: payload.startedAt }) + '\n', 'utf8');
+      return fd;
+    };
+    let recoverFd = null;
+    try {
+      recoverFd = acquireRecoverLock();
+    } catch {
+      let recOwner = null;
+      try {
+        recOwner = JSON.parse(readFileSync(recoverLockPath, 'utf8'));
+      } catch {
+        recOwner = null;
+      }
+      if (recOwner && !pidAlive(recOwner.pid, recOwner.processStarttime ?? null, recOwner.bootId ?? null)) {
+        rmSync(recoverLockPath, { force: true });
+        recoverFd = acquireRecoverLock();
+      } else {
+        const conflict = new Error(`Benchmark run lease recovery already in progress at ${leasePath}`);
+        conflict.code = 'E_BENCH_LEASE_BUSY';
+        throw conflict;
+      }
+    }
     const quarantinePath = `${leasePath}.stale.${process.pid}.${Date.now()}`;
     try {
-      renameSync(leasePath, quarantinePath);
-    } catch {
-    }
-    try {
-      tryCreate();
+      let current = null;
+      try {
+        current = JSON.parse(readFileSync(leasePath, 'utf8'));
+      } catch {
+        current = null;
+      }
+      if (current && pidAlive(current.pid, current.processStarttime ?? null, current.bootId ?? null)) {
+        const conflict = new Error(
+          `Benchmark run lease held by pid=${current.pid} (runId=${current.runId}, startedAt=${current.startedAt})`
+        );
+        conflict.code = 'E_BENCH_LEASE_BUSY';
+        conflict.holder = current;
+        throw conflict;
+      }
+      try {
+        renameSync(leasePath, quarantinePath);
+      } catch {
+      }
+      try {
+        tryCreate();
+      } finally {
+        rmSync(quarantinePath, { force: true });
+      }
     } finally {
-      rmSync(quarantinePath, { force: true });
+      closeSync(recoverFd);
+      rmSync(recoverLockPath, { force: true });
     }
   }
 

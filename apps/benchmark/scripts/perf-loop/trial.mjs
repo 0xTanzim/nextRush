@@ -65,7 +65,7 @@ export async function measureOneTrial({
 
     if (capturePmu) {
       if (!hasPerf()) throw new Error('--metric cyc/insn requires Linux perf');
-      perfHandle = startPerfStat(srv.child.pid, { events: CORE_PERF_EVENTS.join(',') });
+      perfHandle = startPerfStat(srv.child.pid, { events: CORE_PERF_EVENTS });
     }
 
     const res = await runOhaLoad({ url, scenario, connections, threads, duration: pairDuration, clientPin: pins.clientPin });
@@ -90,10 +90,17 @@ export async function measureOneTrial({
       }
     }
 
+    const hasResponseErrors =
+      (res.errors?.nonOk ?? 0) > 0 ||
+      (res.errors?.total ?? 0) > 0 ||
+      res.distributionIntegrity?.valid === false;
+
     return {
       rps: res.rps,
       p99Ms: parseLatencyToMs(res.latency?.p99),
       p999Ms: parseLatencyToMs(res.latency?.p999),
+      invalidResponse: hasResponseErrors,
+      errors: res.errors ?? null,
       warmupStartedAt,
       warmupEndedAt,
       actualWarmupSec,
@@ -113,8 +120,8 @@ export async function measureOneTrial({
       clientSiblingNoisePct: intf?.clientSiblingNoisePct ?? null,
       serverCpuPct: intf?.serverCpuPct ?? null,
       serverSiblingNoisePct: intf?.serverSiblingNoisePct ?? null,
-      saturated: Boolean(intf?.saturated),
-      noisy: Boolean(intf?.noisy),
+      saturated: intf ? Boolean(intf.saturated) : null,
+      noisy: intf ? Boolean(intf.noisy) : null,
     };
   } finally {
     win?.stop();

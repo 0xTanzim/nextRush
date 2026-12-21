@@ -15,7 +15,15 @@ bench('router.match.param', () => router.match('GET', '/api/v1/users/42/posts/99
 bench('router.match.miss', () => router.match('GET', '/api/v1/nonexistent/route'));
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const result = await run({ colors: false });
+  const jsonMode = process.argv.includes('--json');
+  const origWrite = process.stdout.write.bind(process.stdout);
+  if (jsonMode) process.stdout.write = () => true;
+  let result;
+  try {
+    result = await run({ colors: false });
+  } finally {
+    process.stdout.write = origWrite;
+  }
   const envelopes = (result?.benchmarks ?? []).map((b) =>
     formatMitataEnvelope({
       name: b.alias,
@@ -27,7 +35,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       runtimeVersion: typeof Bun !== 'undefined' ? Bun.version : process.version,
     })
   );
-  if (process.argv.includes('--json')) {
+  if (jsonMode) {
     console.log(JSON.stringify({ schema: 'nextrush-mitata/v1', evidenceTier: 'DIAGNOSTIC_ONLY', envelopes }, null, 2));
   }
 }

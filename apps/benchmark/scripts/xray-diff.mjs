@@ -25,9 +25,10 @@ function latDelta(beforeStr, afterStr) {
 export function buildXrayDiff(before, after) {
   const bEl = before?.passes?.mem?.eventLoop;
   const aEl = after?.passes?.mem?.eventLoop;
+  const sameRuntime = Boolean(before?.runtime && after?.runtime && before.runtime === after.runtime);
   const elComparable =
     (!bEl?.metricName && !aEl?.metricName) ||
-    (bEl?.metricName === aEl?.metricName && bEl?.comparableAcrossRuntimes !== false && aEl?.comparableAcrossRuntimes !== false);
+    (bEl?.metricName === aEl?.metricName && (sameRuntime || (bEl?.comparableAcrossRuntimes !== false && aEl?.comparableAcrossRuntimes !== false)));
   const eluMetric = elComparable ? numDelta(bEl?.p99Ms, aEl?.p99Ms, { lowerIsBetter: true }) : null;
   const metrics = {
     closedLoopRps: numDelta(before?.passes?.wire?.wrk?.rps, after?.passes?.wire?.wrk?.rps),
@@ -52,7 +53,6 @@ export function buildXrayDiff(before, after) {
     gcPauseMs: numDelta(before?.passes?.mem?.gc?.totalPauseMs, after?.passes?.mem?.gc?.totalPauseMs, { lowerIsBetter: true }),
     gcMaxPauseMs: numDelta(before?.passes?.mem?.gc?.maxPauseMs, after?.passes?.mem?.gc?.maxPauseMs, { lowerIsBetter: true }),
     eventLoopP99Ms: eluMetric,
-    eluP99Ms: eluMetric,
     privateDirtyKb: numDelta(before?.passes?.mem?.smapsAfter?.privateDirtyKb, after?.passes?.mem?.smapsAfter?.privateDirtyKb, { lowerIsBetter: true }),
     syscallsPerReq: numDelta(before?.passes?.os?.strace?.syscallsPerReq, after?.passes?.os?.strace?.syscallsPerReq, { lowerIsBetter: true }),
     coldStartMs: numDelta(before?.passes?.os?.hyperfine?.medianMs, after?.passes?.os?.hyperfine?.medianMs, { lowerIsBetter: true }),
@@ -68,6 +68,7 @@ export function buildXrayDiff(before, after) {
     else crossMetricAgreement = 'DIVERGENT_INSPECT';
   } else if (typeof metrics.serverCpuUsPerReq?.pct === 'number' && typeof rpsChange === 'number') {
     if (rpsChange > 1 && metrics.serverCpuUsPerReq.pct < -1) crossMetricAgreement = 'AGREED_WIN';
+    else if (rpsChange < -1 && metrics.serverCpuUsPerReq.pct > 1) crossMetricAgreement = 'AGREED_REGRESSION';
     else if (Math.abs(rpsChange) <= 3) crossMetricAgreement = 'WITHIN_NOISE';
     else crossMetricAgreement = 'PARTIAL_SIGNAL';
   }
@@ -87,6 +88,28 @@ export function buildXrayDiff(before, after) {
   }
   if (before?.mode && after?.mode && before.mode !== after.mode) {
     environmentMismatches.push(`mode: ${before.mode} vs ${after.mode}`);
+  }
+  if (before?.target && after?.target && before.target !== after.target) {
+    environmentMismatches.push(`target: ${before.target} vs ${after.target}`);
+  }
+  if (before?.connections != null && after?.connections != null && before.connections !== after.connections) {
+    environmentMismatches.push(`connections: ${before.connections} vs ${after.connections}`);
+  }
+  if (before?.duration && after?.duration && before.duration !== after.duration) {
+    environmentMismatches.push(`duration: ${before.duration} vs ${after.duration}`);
+  }
+  if (before?.warmup && after?.warmup && before.warmup !== after.warmup) {
+    environmentMismatches.push(`warmup: ${before.warmup} vs ${after.warmup}`);
+  }
+  const bRate = before?.passes?.wire?.oha?.offeredRate ?? null;
+  const aRate = after?.passes?.wire?.oha?.offeredRate ?? null;
+  if (bRate !== aRate) {
+    environmentMismatches.push(`offeredRate: ${bRate ?? 'auto'} vs ${aRate ?? 'auto'}`);
+  }
+  const bHash = before?.scenarioManifest?.manifestHash;
+  const aHash = after?.scenarioManifest?.manifestHash;
+  if (bHash && aHash && bHash !== aHash) {
+    environmentMismatches.push(`scenarioManifestHash: ${bHash} vs ${aHash}`);
   }
   if (before?.host?.noTurbo != null && after?.host?.noTurbo != null && before.host.noTurbo !== after.host.noTurbo) {
     environmentMismatches.push(`noTurbo: ${before.host.noTurbo} vs ${after.host.noTurbo}`);
@@ -172,7 +195,7 @@ export function renderXrayDiffMarkdown(diff) {
     `| Pass 3 V8 Bailouts ${fmtDelta(m.bailoutCount)}`,
     `| Pass 4 Total GC Pause ms ${fmtDelta(m.gcPauseMs)}`,
     `| Pass 4 Max GC Pause ms ${fmtDelta(m.gcMaxPauseMs)}`,
-    `| Pass 4 Event-Loop p99 Lag ms ${fmtDelta(m.eluP99Ms)}`,
+    `| Pass 4 Event-Loop p99 Lag ms ${fmtDelta(m.eventLoopP99Ms)}`,
     `| Pass 4 Private_Dirty KB ${fmtDelta(m.privateDirtyKb)}`,
     `| Pass 5 Syscalls/req ${fmtDelta(m.syscallsPerReq)}`,
     `| Pass 5 Cold Start ms (hyperfine) ${fmtDelta(m.coldStartMs)}`,
@@ -195,8 +218,13 @@ export function renderXrayDiffMarkdown(diff) {
   return lines.join('\n') + '\n';
 }
 
+const XRAY_DIFF_FLAGS = {
+  values: ['before', 'after', 'out'],
+  booleans: ['help', 'json'],
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = parseArgs();
+  const args = parseArgs(process.argv.slice(2), XRAY_DIFF_FLAGS);
   if (args.help || typeof args.before !== 'string' || typeof args.after !== 'string') {
     console.log('Usage: node scripts/xray-diff.mjs --before <before-xray.json> --after <after-xray.json> [--out <dir>]');
     process.exit(args.help ? 0 : 1);

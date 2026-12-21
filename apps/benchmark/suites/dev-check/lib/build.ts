@@ -80,7 +80,7 @@ const alias: Bun.BunPlugin = {
   },
 };
 
-const [entry, out, target = 'bun'] = argv;
+const [entry, out, target = 'bun'] = argv.filter((a) => !a.startsWith('--'));
 if (!entry || !out) {
   console.error('usage: bun lib/build.ts <entry.ts> <out.js> <bun|node> [--no-minify] [--built]');
   process.exit(2);

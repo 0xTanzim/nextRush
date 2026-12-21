@@ -48,24 +48,28 @@ function cellResources(runs) {
 
 function readCell(fwResult, scenarioId, conn) {
   const result = fwResult.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
-  if (!result || typeof result.stats?.mean !== 'number') return null;
+  if (!result || result.allInvalid === true || typeof result.stats?.mean !== 'number') return null;
 
   const runs = result.runs || [];
   const perfRuns = runs.map((r) => r.perf).filter(Boolean);
+  const avgField = (key) => {
+    const vals = perfRuns.map((p) => p[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+  };
   const perf = perfRuns.length
     ? {
-        ipc: round1((perfRuns.reduce((s, p) => s + (p.ipc || 0), 0) / perfRuns.length) * 10) / 10,
-        cyclesPerReq: Math.round(perfRuns.reduce((s, p) => s + (p.cyclesPerReq || 0), 0) / perfRuns.length),
-        cacheMisses: Math.round(perfRuns.reduce((s, p) => s + (p.cacheMisses || 0), 0) / perfRuns.length),
-        instructions: Math.round(perfRuns.reduce((s, p) => s + (p.instructions || 0), 0) / perfRuns.length),
+        ipc: avgField('ipc') !== null ? Math.round(avgField('ipc') * 100) / 100 : null,
+        cyclesPerReq: avgField('cyclesPerReq') !== null ? Math.round(avgField('cyclesPerReq')) : null,
+        cacheMisses: avgField('cacheMisses') !== null ? Math.round(avgField('cacheMisses')) : null,
+        instructions: avgField('instructions') !== null ? Math.round(avgField('instructions')) : null,
       }
     : null;
 
   return {
     rps: result.stats.mean,
     values: Array.isArray(result.stats.values) ? result.stats.values : [],
-    stddev: result.stats.stddev || 0,
-    cv: result.stats.cv || 0,
+    stddev: typeof result.stats.stddev === 'number' && Number.isFinite(result.stats.stddev) ? result.stats.stddev : null,
+    cv: typeof result.stats.cv === 'number' && Number.isFinite(result.stats.cv) ? result.stats.cv : null,
     p50: result.latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
     p75: result.latency?.p75 || runs[0]?.latency?.p75 || 'N/A',
     p90: result.latency?.p90 || runs[0]?.latency?.p90 || 'N/A',
@@ -91,7 +95,10 @@ function summarizeFrameworkPerf(fw) {
     }
   }
   if (samples.length === 0) return null;
-  const avg = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0) / samples.length;
+  const avg = (key) => {
+    const vals = samples.map((p) => p[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
+  };
   const sum = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0);
   return {
     samples: samples.length,

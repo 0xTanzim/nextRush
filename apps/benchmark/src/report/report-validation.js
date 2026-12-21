@@ -11,7 +11,7 @@ export function validateStoredReport(report) {
   }
 
   const problems = [];
-  if (report.schemaVersion !== undefined && !SUPPORTED_STORED_REPORT_SCHEMAS.includes(report.schemaVersion)) {
+  if (!SUPPORTED_STORED_REPORT_SCHEMAS.includes(report.schemaVersion)) {
     problems.push(
       problem(
         'schemaVersion',

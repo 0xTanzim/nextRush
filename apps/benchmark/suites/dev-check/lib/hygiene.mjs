@@ -152,13 +152,18 @@ export function scanAddedCommentTokens({ repoRoot, scopes = ['packages', 'apps']
   ];
 
   for (const { file, isUntracked } of files) {
+    const addedSet = new Map(addedLines(repoRoot, file, isUntracked));
+    if (addedSet.size === 0) continue;
+    const fullText = readFileSync(join(repoRoot, file), 'utf8');
     const state = { inBlock: false };
-    for (const [line, text] of addedLines(repoRoot, file, isUntracked)) {
-      const comment = commentTextOf(text, state);
-      if (!comment) continue;
+    const fullLines = fullText.split('\n');
+    for (let idx = 0; idx < fullLines.length; idx++) {
+      const lineNum = idx + 1;
+      const comment = commentTextOf(fullLines[idx], state);
+      if (!addedSet.has(lineNum) || !comment) continue;
       for (const { name, pattern } of FORBIDDEN_COMMENT_TOKENS) {
         if (pattern.test(comment)) {
-          violations.push({ file, line, token: name, text: comment.trim().slice(0, 100) });
+          violations.push({ file, line: lineNum, token: name, text: comment.trim().slice(0, 100) });
           break;
         }
       }

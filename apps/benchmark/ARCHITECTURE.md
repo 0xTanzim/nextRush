@@ -7,7 +7,7 @@
 | Directory | Holds | Rule |
 |---|---|---|
 | `scripts/` | Command-line entry points (`run.js`, `doctor.js`, `compare-runs.js`, `check-regression.js`, `validate-parity.js`, `generate-report.js`, `xray.mjs`, `perf-loop.mjs`, `remote-server-agent.js`) | Thin: parse flags, call `src/`. |
-| `src/` | The harness library, split into nine domain folders (see [Source domains](#source-domains)), and its unit tests in `src/__tests__/<domain>/` | No framework servers here. No loose files at the `src/` root. |
+| `src/` | The harness library, split into ten domain folders (see [Source domains](#source-domains)), and its unit tests in `src/__tests__/<domain>/` | No framework servers here. No loose files at the `src/` root. |
 | `catalog/` | What is measured: `frameworks.js`, `scenarios.js`, `profiles.js`, `deviations.js`, `work-manifest.js`, constants, and `servers/` (one file per target) | Data about targets and scenarios; `servers/` files are the code under test. Imports nothing from `src/`, `scripts/` or `suites/` (checked). |
 | `suites/` | Check suites that run on their own: `dev-check/` (CI source gates), `alloc/` (allocation gate), `integration/` (end-to-end CLI tests), `telemetry-overhead/` (isolated telemetry overhead) | Each has its own entry point and README or header. |
 | `results/baseline/` | Committed baselines | Everything else under `results/` is generated and ignored. |

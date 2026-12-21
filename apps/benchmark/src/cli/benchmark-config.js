@@ -1,4 +1,4 @@
-import { DEFAULT_PERF_EVENTS } from '../measure/perf-stat.js';
+import { CORE_PERF_EVENTS } from '../measure/perf-stat.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
 import { runtimeOf } from '../exec/runtimes.js';
 import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../core/time.js';
@@ -11,8 +11,8 @@ function resolveDuration({ cli, cliFlag, env, envName, fallback, allowZero = fal
 
 export function resolveTimingOverrides(profile, args = {}, env = process.env) {
   const duration = resolveDuration({
-    cli: args.time ?? args.duration,
-    cliFlag: args.time !== undefined ? '--time' : '--duration',
+    cli: args.duration,
+    cliFlag: '--duration',
     env: env.NR_BENCH_TIME,
     envName: 'NR_BENCH_TIME',
     fallback: profile.duration,
@@ -129,7 +129,7 @@ export function resolvePerfConfig(args = {}, env = process.env) {
   const events =
     typeof args['perf-events'] === 'string'
       ? args['perf-events']
-      : env.NR_BENCH_PERF_EVENTS || DEFAULT_PERF_EVENTS;
+      : env.NR_BENCH_PERF_EVENTS || CORE_PERF_EVENTS;
   return { enabled, events };
 }
 

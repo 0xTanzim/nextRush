@@ -33,6 +33,8 @@ async function runPerfStatSubpass({ target, rt, scenario, connections, threads, 
   try {
     if (hasBinary('wrk')) {
       await runWrkLoad({ url, scenario, connections, threads, duration: warmup, clientPin: pins.clientPin, workDir, name: `${tag}-warmup` });
+    } else if (hasOha()) {
+      await runOhaLoad({ url, scenario, connections, threads, duration: warmup, rate, clientPin: pins.clientPin });
     }
     const eventsArg = Array.isArray(perfEvents) ? perfEvents.join(',') : String(perfEvents);
     perfHandle = startPerfStat(srv.child.pid, { events: eventsArg });
@@ -56,14 +58,21 @@ async function runPerfStatSubpass({ target, rt, scenario, connections, threads, 
     if (!parsed) {
       return { status: 'BLOCKED', reason: 'perf stat returned no parseable counters' };
     }
+    const requestsSampled = loadStats.requests || 0;
+    if (requestsSampled <= 0) {
+      return { status: 'INVALID_NO_REQUESTS', reason: 'workload sampled 0 requests during PMU window', requestsSampled: 0 };
+    }
     return {
       status: 'OK',
       ...parsed,
-      requestsSampled: loadStats.requests || 0,
+      requestsSampled,
       clientCpuPct: interference?.clientCpuPct ?? null,
+      clientMaxSingleCpuPct: interference?.clientMaxSingleCpuPct ?? null,
       clientSiblingNoisePct: interference?.clientSiblingNoisePct ?? null,
+      clientSiblingPeakPct: interference?.clientSiblingPeakPct ?? null,
       serverCpuPct: interference?.serverCpuPct ?? null,
       serverSiblingNoisePct: interference?.serverSiblingNoisePct ?? null,
+      serverSiblingPeakPct: interference?.serverSiblingPeakPct ?? null,
     };
   } finally {
     win?.stop();

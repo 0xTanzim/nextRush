@@ -98,7 +98,34 @@ export function expandCpuList(spec) {
   return [...cpus].sort((a, b) => a - b);
 }
 
-export function readPhysicalCoreGroups() {
+export function readAllowedCpuSet() {
+  if (process.platform !== 'linux') return null;
+  try {
+    const cgLine = readFileSync('/proc/self/cgroup', 'utf8')
+      .split('\n')
+      .find((line) => line.startsWith('0::'));
+    const cgRel = cgLine ? cgLine.slice(3).trim() : '';
+    const cgPath = `/sys/fs/cgroup${cgRel}/cpuset.cpus.effective`;
+    if (existsSync(cgPath)) {
+      const cpus = expandCpuList(readFileSync(cgPath, 'utf8'));
+      if (cpus.length > 0) return new Set(cpus);
+    }
+  } catch {
+  }
+  try {
+    const statusLine = readFileSync('/proc/self/status', 'utf8')
+      .split('\n')
+      .find((line) => line.startsWith('Cpus_allowed_list:'));
+    if (statusLine) {
+      const cpus = expandCpuList(statusLine.slice('Cpus_allowed_list:'.length));
+      if (cpus.length > 0) return new Set(cpus);
+    }
+  } catch {
+  }
+  return null;
+}
+
+export function readPhysicalCoreGroups({ allowedCpus = readAllowedCpuSet() } = {}) {
   if (process.platform !== 'linux') return [];
   const cpuDir = '/sys/devices/system/cpu';
   if (!existsSync(cpuDir)) return [];
@@ -116,7 +143,8 @@ export function readPhysicalCoreGroups() {
     const sibPath = `${cpuDir}/${entry}/topology/thread_siblings_list`;
     if (!existsSync(sibPath)) continue;
     try {
-      const list = expandCpuList(readFileSync(sibPath, 'utf8'));
+      let list = expandCpuList(readFileSync(sibPath, 'utf8'));
+      if (allowedCpus && allowedCpus.size > 0) list = list.filter((cpu) => allowedCpus.has(cpu));
       if (list.length === 0) continue;
       const key = list.join(',');
       if (!groups.has(key)) groups.set(key, list);

@@ -24,7 +24,7 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | **Full release compare, core suite (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` (about 5 h) | Yes* |
 | **Full release sweep, every scenario (Node)** | `pnpm --filter nextrush-benchmark bench:full:all` | run `--plan` (about 10.6 h) | Yes* |
 | **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
-| **V8 CPU/Heap/ELU profile** | `node apps/benchmark/scripts/profile.js --scenario route-params --duration 15s` | `~25s` | Diagnostic |
+| **5-layer X-Ray profile** | `node apps/benchmark/scripts/xray.mjs --scenario route-params --diag-duration 15s` | `~25s` | Diagnostic |
 | **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:native-hello` | seconds | Micro-gate |
 
 *\*A run is stamped `publishable: true` only when `runs >= 3`, `connections.length >= 2`, `duration >= 10s`, `positionControl === 'rotated'` (for multi-framework runs), parity validated, zero socket timeouts, and 1m host load average `< 1.0` at start.*
@@ -60,7 +60,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
 | `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
-| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `wrk2` (plus optional non-publishable `bombardier`) |
+| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, or `wrk2` (diagnostic-only) |
 | `--port <n>` | `NR_BENCH_PORT` | Server listen/target port (`8080` default; `publishSafe`) |
 | `--rate-sweep` / `--rates <csv>` | — | Isolated post-benchmark open-loop `oha` latency-vs-RPS sweep (`publishSafe`) |
 | `--gc-pass` | — | Isolated post-benchmark GC/RSS saturation pass (Node `--trace-gc`, Bun RSS; `publishSafe`) |
@@ -146,7 +146,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 6. Source Layout & Tests (`src/`)
 
-`src/` has no loose files. Each file lives in one of nine domain folders, and `src/__tests__/` mirrors the same folders. Scripts and suites import the concrete file (`../src/gates/publishable.js`); there are no `index.js` barrels, and `src/drivers/index.js` is the driver registry.
+`src/` has no loose files. Each file lives in one of ten domain folders (including `src/ledger/`), and `src/__tests__/` mirrors the same folders. Scripts and suites import the concrete file (`../src/gates/publishable.js`); there are no `index.js` barrels, and `src/drivers/index.js` is the driver registry.
 
 | I need to change... | Look in | Tests in |
 |---|---|---|

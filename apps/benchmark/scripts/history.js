@@ -4,7 +4,12 @@ import { existsSync } from 'node:fs';
 import { parseArgs } from '../src/core/args.js';
 import { DEFAULT_LEDGER_PATH, openLedger, queryRuns } from '../src/ledger/ledger.js';
 
-const args = parseArgs();
+const HISTORY_FLAGS = {
+  values: ['rt', 'scenario', 'tier', 'last', 'db'],
+  booleans: ['json', 'help'],
+};
+
+const args = parseArgs(process.argv.slice(2), HISTORY_FLAGS);
 if (args.help) {
   console.log(`Usage: node scripts/history.js [--rt <node|bun|deno>] [--scenario <id>] [--tier <tier>] [--last <n>] [--db <path>] [--json]`);
   process.exit(0);

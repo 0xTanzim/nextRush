@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { LISTEN_HOST } from '../../catalog/constants.js';
@@ -31,7 +31,7 @@ export async function runPass5Os({ target, rt, scenario, connections, threads, d
   const result = { status: 'OK', strace: null, pidstat: null, hyperfine: null };
   const timings = resolvePass5Timings(parseDuration(diagDuration));
 
-  if (hasBinary('strace')) {
+  if (hasBinary('strace') && hasBinary('wrk')) {
     const port = await getFreePort(LISTEN_HOST);
     const url = buildScenarioUrl(scenario, port);
     const straceOut = join(osDir, 'strace.txt');
@@ -47,12 +47,12 @@ export async function runPass5Os({ target, rt, scenario, connections, threads, d
     if (existsSync(straceOut)) result.strace = parseStraceSummary(readFileSync(straceOut, 'utf8'), loadStats?.requests || 0);
   }
 
-  if (hasBinary('pidstat')) {
+  if (hasBinary('pidstat') && hasBinary('wrk')) {
     const port = await getFreePort(LISTEN_HOST);
     const url = buildScenarioUrl(scenario, port);
     const srv = await startIsolatedServer({ cmd: commandForRuntime(rt), args: target.baseArgs, port, pinCores: pins.serverPin });
+    const pidChild = spawnDetached('pidstat', ['-w', '-p', String(srv.child.pid), '1', String(timings.pidstatSamples)], { stdio: ['ignore', 'pipe', 'ignore'] });
     try {
-      const pidChild = spawnDetached('pidstat', ['-w', '-p', String(srv.child.pid), '1', String(timings.pidstatSamples)], { stdio: ['ignore', 'pipe', 'ignore'] });
       let pidOut = '';
       pidChild.stdout?.on('data', (d) => { pidOut += d.toString(); });
       await runWrkLoad({ url, scenario, connections, threads, duration: timings.pidstatWrkDuration, clientPin: pins.clientPin, workDir, name: 'p5-pidstat' });
@@ -62,30 +62,17 @@ export async function runPass5Os({ target, rt, scenario, connections, threads, d
       });
       result.pidstat = parsePidstatWait(pidOut);
     } finally {
+      await killProcessGroup(pidChild, 400);
       await killProcessGroup(srv.child, 600);
     }
   }
 
   if (hasBinary('hyperfine')) {
-    let csEntryPath = join(
+    const csEntryPath = join(
       ROOT_DIR,
       'suites/dev-check/entries',
       rt === 'bun' ? 'coldstart-nextrush-bun.ts' : rt === 'deno' ? 'coldstart-nextrush-deno.ts' : 'coldstart-nextrush-node.ts'
     );
-    if (rt === 'node' && !existsSync(csEntryPath)) {
-      csEntryPath = join(workDir, 'coldstart-nextrush-node.ts');
-      writeFileSync(
-        csEntryPath,
-        `import { createApp } from '${join(ROOT_DIR, '../../packages/core/src/index.ts')}';
-import { createRouter } from '${join(ROOT_DIR, '../../packages/router/src/index.ts')}';
-import { createHandler } from '${join(ROOT_DIR, '../../packages/adapters/node/src/index.ts')}';
-const app = createApp({ router: createRouter() });
-for (let i = 0; i < 25; i++) app.get(\`/r\${i}/:id\`, (ctx) => ctx.json({ i, id: ctx.params.id }));
-await app.ready();
-createHandler(app);
-`
-      );
-    }
     if (existsSync(csEntryPath)) {
       const bundleOut = join(workDir, `coldstart.${rt}.js`);
       const targetName = rt === 'node' ? 'node' : 'bun';
@@ -100,7 +87,7 @@ createHandler(app);
             result.hyperfine = {
               medianMs: Math.round(entry.median * 10000) / 10,
               meanMs: Math.round(entry.mean * 10000) / 10,
-              stddevMs: entry.stddev ? Math.round(entry.stddev * 10000) / 10 : null,
+              stddevMs: typeof entry.stddev === 'number' && Number.isFinite(entry.stddev) ? Math.round(entry.stddev * 10000) / 10 : null,
               runs: entry.times?.length || 15,
             };
           }

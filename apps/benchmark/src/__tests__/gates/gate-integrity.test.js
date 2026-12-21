@@ -10,7 +10,7 @@ const single = resultsWithTimeouts(0);
 test('control: the compliant fixture is publishable, so every failure below is caused by its one planted violation', () => {
   assert.deepEqual(derivePublishable(makePublishableConfig(), single), { publishable: true, reason: null });
   assert.deepEqual(
-    derivePublishable(makePublishableConfig({ positionControl: 'rotated', runs: 4 }), multiFrameworkResults()),
+    derivePublishable(makePublishableConfig({ positionControl: 'rotated', runs: 3 }), multiFrameworkResults()),
     { publishable: true, reason: null }
   );
 });

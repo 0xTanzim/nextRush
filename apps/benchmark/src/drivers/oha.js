@@ -181,9 +181,9 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
     }
   }
 
-  if (expectedOk !== null && expectedOk > 0) {
+  if (expectedOk !== null && expectedOk >= 0) {
     const diff = Math.abs(totalSuccessCount - expectedOk);
-    const tolerance = Math.max(5, Math.round(expectedOk * 0.01));
+    const tolerance = expectedOk < 100 ? 0 : Math.round(expectedOk * 0.01);
     if (diff > tolerance) {
       return {
         sloMs,
@@ -283,8 +283,11 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
   const summary = data?.summary ?? {};
   const pct = data?.latencyPercentiles ?? {};
   const pctOk = data?.latencyPercentilesSuccessful ?? null;
-  const statusDist = data?.statusCodeDistribution ?? {};
-  const errorDist = data?.errorDistribution ?? {};
+  const isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const missingStatusDist = !isPlainObj(data?.statusCodeDistribution);
+  const missingErrorDist = !isPlainObj(data?.errorDistribution);
+  const statusDist = missingStatusDist ? {} : data.statusCodeDistribution;
+  const errorDist = missingErrorDist ? {} : data.errorDistribution;
   const allowedStatuses = Array.isArray(successStatuses) && successStatuses.length > 0 ? new Set(successStatuses) : null;
 
   let totalRequests = 0;
@@ -317,11 +320,43 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
     if (/timeout|timed out/i.test(msg)) timeoutErrors += c;
   }
 
+  const emptyStatusDist = !missingStatusDist && Object.keys(statusDist).length === 0;
+  const distIntegrityValid =
+    !missingStatusDist &&
+    !missingErrorDist &&
+    !emptyStatusDist &&
+    malformedStatusCount === 0 &&
+    malformedErrorCount === 0;
   const rps = Number(summary.requestsPerSec) || 0;
   const bytesPerSec = Number(summary.sizePerSec) || 0;
   const windowSec = Number(summary.total) || null;
   const completedRps = rps;
-  const goodput = computeExactGoodput(data, { sloMs, windowSec, successStatuses });
+  const rawGoodput = computeExactGoodput(data, { sloMs, windowSec, successStatuses });
+  const goodput = distIntegrityValid
+    ? rawGoodput
+    : {
+        ...rawGoodput,
+        withinSloSuccessCount: null,
+        goodputRps: createMetricEnvelope({
+          name: 'goodput_rps',
+          status: METRIC_STATUS.FAILED,
+          value: null,
+          unit: 'req/s',
+          source: 'oha_success_histogram',
+          scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+          error: malformedStatusCount > 0 ? 'invalid_status_distribution' : 'invalid_response_distributions',
+        }),
+      };
+  const pctSeq = [pct.p50, pct.p75, pct.p90, pct.p95, pct.p99, pct['p99.9'], pct['p99.99']].filter((v) => v !== undefined && v !== null);
+  let latencyPercentilesValid = true;
+  let prevPct = -Infinity;
+  for (const val of pctSeq) {
+    if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val < prevPct) {
+      latencyPercentilesValid = false;
+      break;
+    }
+    prevPct = val;
+  }
   const round2 = (v) => Math.round(v * 100) / 100;
   const hasOffered = typeof offeredRps === 'number' && Number.isFinite(offeredRps) && offeredRps > 0;
   const scheduleShortfallPct = hasOffered ? round2(Math.max(0, (1 - completedRps / offeredRps) * 100)) : null;
@@ -374,17 +409,23 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
       rateDropPct,
     },
     successHistogram:
-      data?.responseTimeHistogramSuccessful && typeof data.responseTimeHistogramSuccessful === 'object'
+      data?.responseTimeHistogramSuccessful &&
+      typeof data.responseTimeHistogramSuccessful === 'object' &&
+      !Array.isArray(data.responseTimeHistogramSuccessful)
         ? data.responseTimeHistogramSuccessful
         : null,
     distributionIntegrity: {
+      missingStatusDist,
+      missingErrorDist,
+      emptyStatusDist,
       malformedStatusCount,
       malformedErrorCount,
+      latencyPercentilesValid,
+      valid: distIntegrityValid && latencyPercentilesValid,
     },
     errors: {
       total: totalErrors,
       timeout: timeoutErrors,
-      timeouts: timeoutErrors,
       nonOk,
     },
     statusCodes: Object.fromEntries(Object.entries(statusDist).map(([code, count]) => [code, Number(count) || 0])),

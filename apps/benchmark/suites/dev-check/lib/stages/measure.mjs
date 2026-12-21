@@ -338,7 +338,7 @@ export async function stageWire(ctx) {
     return ctx.withServer(out, port, env, () => {
       wrkRun(port, { duration: '1s', connections: 64, ...options }, pinCtx);
       return threeRuns(port, options, pinCtx);
-    });
+    }, { serverPin: pins.serverPin });
   };
   const runPost = async (entry) => {
     const { out } = ctx.build(entry, ctx.target);
@@ -347,7 +347,7 @@ export async function stageWire(ctx) {
       await assertPostAnswers(port, entry);
       wrkRun(port, { duration: '1s', connections: 64, script: postScript }, pinCtx);
       return threeRuns(port, { script: postScript }, pinCtx);
-    });
+    }, { serverPin: pins.serverPin });
   };
   const cases = [
     ['raw', 'serve-raw', {}],

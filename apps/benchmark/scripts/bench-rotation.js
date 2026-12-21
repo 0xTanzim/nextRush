@@ -60,9 +60,8 @@ export function mergePassResults(passResults, framework, frameworkId) {
         .filter(Boolean);
 
       const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
-      const measured = valid.length ? valid : runResults;
-      const stats = computeStats(measured.map((r) => r.rps));
-      const latency = aggregateLatency(measured);
+      const stats = allInvalid ? null : computeStats(valid.map((r) => r.rps));
+      const latency = allInvalid ? { p50: 'N/A', p99: 'N/A' } : aggregateLatency(valid);
 
       const warmup =
         passResults.map((p) => p.scenarios?.[scenarioId]?.concurrencyResults?.[conn]?.warmup).find(Boolean) ?? null;
@@ -75,13 +74,15 @@ export function mergePassResults(passResults, framework, frameworkId) {
         latency,
         invalid: anyInvalid,
         allInvalid,
-        summary: {
-          rpsMean: stats.mean,
-          rpsStddev: stats.stddev,
-          rpsMin: stats.min,
-          rpsMax: stats.max,
-          cv: stats.cv,
-        },
+        summary: stats
+          ? {
+              rpsMean: stats.mean,
+              rpsStddev: stats.stddev,
+              rpsMin: stats.min,
+              rpsMax: stats.max,
+              cv: stats.cv,
+            }
+          : null,
       };
     }
 

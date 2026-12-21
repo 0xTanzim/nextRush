@@ -19,7 +19,7 @@ test('parseOhaJson normalizes RPS, sec->ms latencies, timeouts, and non-2xx coun
   assert.equal(out.latency.p99, '6.00ms');
   assert.equal(out.errors.total, 4);
   assert.equal(out.errors.timeout, 3);
-  assert.equal(out.errors.timeouts, 3);
+  assert.equal(out.errors.timeout, 3);
   assert.equal(out.errors.nonOk, 10);
 });
 

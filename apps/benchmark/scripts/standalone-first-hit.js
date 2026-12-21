@@ -10,7 +10,12 @@ import { parseArgs } from '../src/core/args.js';
 import { ensureDir, saveResults } from '../src/core/fsx.js';
 import { timestamp } from '../src/core/time.js';
 
-const args = parseArgs();
+const FIRST_HIT_FLAGS = {
+  values: ['scales', 'runs'],
+  booleans: ['help'],
+};
+
+const args = parseArgs(process.argv.slice(2), FIRST_HIT_FLAGS);
 const scales = (args.scales ? String(args.scales).split(',') : ['100', '1000']).map((s) =>
   parseInt(s, 10)
 );

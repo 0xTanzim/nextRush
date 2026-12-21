@@ -120,7 +120,7 @@ export function resourcesSection(scoreboard) {
           ['RSS avg', fw.memory?.rssAvg || '—'],
           [
             'RSS min / max',
-            fw.memory?.rssMin && fw.memory?.rssMax ? `${fw.memory.rssMin} / ${fw.memory.rssMax}` : '—',
+            fw.memory?.rssMin && fw.memory?.rssPeak ? `${fw.memory.rssMin} / ${fw.memory.rssPeak}` : '—',
           ],
           [
             'CPU avg / peak',

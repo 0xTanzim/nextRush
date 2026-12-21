@@ -169,7 +169,6 @@ export function diagnose(
     optionalTool(probes, 'trace-cmd', { id: 'tool.trace_cmd', purpose: 'ftrace wake-up latency for p99 tail spikes' }),
     optionalTool(probes, 'vegeta', { id: 'tool.vegeta', purpose: 'ad-hoc CLI HTTP rate driver' }),
     optionalTool(probes, 'h2load', { id: 'tool.h2load', purpose: 'HTTP/2 multiplex tail-latency check' }),
-    optionalTool(probes, 'bombardier', { id: 'tool.bombardier', purpose: 'optional non-publishable fasthttp cross-check' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
     ...runtimeSpecs.map((spec) =>
       optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })

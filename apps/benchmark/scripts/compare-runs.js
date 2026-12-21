@@ -84,5 +84,9 @@ try {
 process.stdout.write(jsonMode ? `${JSON.stringify(result)}\n` : renderHuman(result));
 const hasBlockingOutcome =
   args['fail-on-slower'] === true &&
-  (result.summary.slower > 0 || result.summary.invalid > 0 || result.summary.unresolved > 0);
+  (result.summary.slower > 0 ||
+    result.summary.invalid > 0 ||
+    result.summary.unresolved > 0 ||
+    result.summary.onlyInA > 0 ||
+    result.cells.length === 0);
 process.exit(hasBlockingOutcome ? EXIT.FAILURE : EXIT.PASS);

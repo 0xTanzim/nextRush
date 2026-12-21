@@ -19,17 +19,37 @@ export function computeStats(values) {
 const isSuccessStatus = (code) => code >= 200 && code < 400;
 
 export function isInvalidRun(scenario, result) {
+  if (!result || typeof result !== 'object') return true;
+  if (typeof result.requests === 'number' && result.requests <= 0) return true;
+  if (result.distributionIntegrity?.valid === false) return true;
+  const errs = result.errors;
   const expected = scenario.expectStatus;
   const expectsError = Boolean(expected) && expected >= 400;
-  const nonOk = result.errors?.nonOk || 0;
-
-  if (result.statusCodes) {
-    const observed = Object.entries(result.statusCodes).filter(([, count]) => count > 0);
-    if (observed.length === 0) return true;
-    return observed.some(([code]) => (expectsError ? Number(code) !== expected : !isSuccessStatus(Number(code))));
+  const nonOk = errs?.nonOk || 0;
+  if (errs && typeof errs === 'object') {
+    if ((errs.connect || 0) > 0 || (errs.read || 0) > 0 || (errs.write || 0) > 0 || (errs.timeout || 0) > 0) {
+      return true;
+    }
+    const transportErrors = (errs.total || 0) - nonOk;
+    if (!expectsError && (errs.total || 0) > 0) return true;
+    if (expectsError && transportErrors > 0) return true;
   }
 
-  if (!expectsError) return nonOk > 0;
+  if (result.statusCodes && typeof result.statusCodes === 'object') {
+    const observed = Object.entries(result.statusCodes).filter(([, count]) => count > 0);
+    if (observed.length === 0) return true;
+    return observed.some(([code]) => {
+      if (code === '2xx') return expectsError || (expected ? Math.floor(expected / 100) !== 2 : false);
+      if (code === '3xx') return expectsError || (expected ? Math.floor(expected / 100) !== 3 : false);
+      if (/^[45]xx$/.test(code)) return !expectsError || Number(code[0]) !== Math.floor(expected / 100);
+      const num = Number(code);
+      if (!Number.isInteger(num)) return true;
+      if (expected) return num !== expected;
+      return expectsError ? num < 400 : !isSuccessStatus(num);
+    });
+  }
+
+  if (!expectsError) return nonOk > 0 || (errs?.total || 0) > 0;
   if (nonOk === 0) return true;
   return typeof result.requests === 'number' && result.requests > 0 && nonOk < result.requests;
 }
@@ -75,13 +95,16 @@ export function mad(nums) {
 
 export function parseLatencyToMs(str) {
   if (typeof str !== 'string') return null;
-  const m = str.match(/^([\d.]+)\s*(us|µs|ms|s|m)?$/);
+  const m = str.match(/^\s*(\d+(?:\.\d+)?)\s*(ns|us|µs|μs|ms|s|m)?\s*$/);
   if (!m) return null;
-  const v = parseFloat(m[1]);
-  if (Number.isNaN(v)) return null;
+  const v = Number(m[1]);
+  if (!Number.isFinite(v) || v < 0) return null;
   switch (m[2]) {
+    case 'ns':
+      return v / 1_000_000;
     case 'us':
     case 'µs':
+    case 'μs':
       return v / 1000;
     case 's':
       return v * 1000;

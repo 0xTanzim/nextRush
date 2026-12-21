@@ -9,15 +9,31 @@ export function publishForbiddenFlags(options) {
 
 export const PUBLISH_DEFAULT_PROFILE = 'modern';
 
-export function invocationBlockers(args, { profileName, baseProfile, options }) {
+const PUBLISH_FORBIDDEN_ENV = Object.freeze([
+  'NR_BENCH_TIME',
+  'NR_BENCH_WARMUP',
+  'NR_BENCH_SCENARIO_WARMUP',
+  'NR_BENCH_COOLDOWN_MS',
+  'NR_BENCH_PAUSE_MS',
+  'NR_BENCH_PERF',
+  'NR_BENCH_PERF_EVENTS',
+  'NODE_OPTIONS',
+  'BUN_OPTIONS',
+]);
+
+export function invocationBlockers(args, { profileName, baseProfile, options, env = process.env }) {
   const blockers = [];
   const offending = publishForbiddenFlags(options).filter((flag) => args[flag] !== undefined);
-  if (offending.length > 0) {
-    const flags = offending.map((flag) => `--${flag}`).join(', ');
+  const offendingEnv = PUBLISH_FORBIDDEN_ENV.filter((key) => Object.hasOwn(env ?? {}, key) && env[key] !== undefined);
+  if (offending.length > 0 || offendingEnv.length > 0) {
+    const parts = [
+      ...offending.map((flag) => `--${flag}`),
+      ...offendingEnv,
+    ].join(', ');
     blockers.push({
       code: 'E_PUBLISH_OVERRIDE',
-      message: `--publish does not accept ${flags}: they change what the run measures`,
-      fix: `Remove ${flags}, or drop --publish for an exploratory run.`,
+      message: `--publish does not accept ${parts}: they change what the run measures`,
+      fix: `Remove ${parts}, or drop --publish for an exploratory run.`,
       exitCode: EXIT.USAGE,
     });
   }

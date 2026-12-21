@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-STATE_FILE="${NEXTRUSH_HOST_STATE_FILE:-/tmp/nextrush-host-state.env}"
+STATE_DIR="${XDG_RUNTIME_DIR:-$HOME/.cache/nextrush}"
+STATE_FILE="${NEXTRUSH_HOST_STATE_FILE:-${STATE_DIR}/host-state.env}"
 MODE="${1:-print}"
 
 show_state() {
@@ -50,6 +51,13 @@ case "$MODE" in
       echo "Refusing non-interactive --apply. Run this directly in your terminal." >&2
       exit 2
     fi
+    if [ -f "$STATE_FILE" ]; then
+      echo "Refusing --apply: state file already exists at $STATE_FILE (run --revert first)." >&2
+      exit 1
+    fi
+    mkdir -p "$(dirname "$STATE_FILE")"
+    chmod 700 "$(dirname "$STATE_FILE")" 2>/dev/null || true
+    umask 077
     show_state > "$STATE_FILE"
     sudo sysctl -w kernel.perf_event_paranoid=1
     sudo cpupower frequency-set -g performance
@@ -71,7 +79,9 @@ case "$MODE" in
     : "${perf_event_paranoid:?missing or invalid perf_event_paranoid in state file}"
     : "${governor:?missing or invalid governor in state file}"
     sudo sysctl -w "kernel.perf_event_paranoid=${perf_event_paranoid}"
-    sudo cpupower frequency-set -g "${governor}"
+    if [ "${governor:-n/a}" != "n/a" ] && [ -n "${governor:-}" ]; then
+      sudo cpupower frequency-set -g "${governor}"
+    fi
     if [ -f /sys/devices/system/cpu/intel_pstate/no_turbo ] && [ "${no_turbo:-n/a}" != "n/a" ] && [ -n "${no_turbo:-}" ]; then
       echo "${no_turbo}" | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo >/dev/null
     fi

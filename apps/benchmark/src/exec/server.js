@@ -41,8 +41,6 @@ export async function startServer(
   {
     traceGc = false,
     pinCores = null,
-    inspectPort = null,
-    cpuProfDir = null,
     runtime = DEFAULT_RUNTIME,
     host = LISTEN_HOST,
     env = {},
@@ -60,7 +58,7 @@ export async function startServer(
     );
   }
 
-  const launched = getRuntime(runtime).launch(serverPath, { traceGc, inspectPort, cpuProfDir });
+  const launched = getRuntime(runtime).launch(serverPath, { traceGc });
   const { command, args: commandArgs } = wrapWithTaskset(launched.command, launched.args, pinCores, { label: 'Server' });
 
   const child = spawnDetached(command, commandArgs, {

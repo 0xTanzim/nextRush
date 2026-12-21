@@ -1,4 +1,4 @@
-import { UsageError } from '../core/args.js';
+import { UsageError } from '../core/cli-error.js';
 import { EXIT as SHARED_EXIT } from '../core/exit-codes.js';
 
 export const EXIT = Object.freeze({
@@ -42,7 +42,22 @@ function fingerprint(source, specs) {
 }
 
 export function throughputFingerprint(report) {
-  return fingerprint({ ...(report.system ?? {}), tool: report.tool }, THROUGHPUT_FIELDS);
+  const sys = report?.system ?? {};
+  const cfg = report?.configuration ?? {};
+  const envStart = cfg.environmentStart ?? {};
+  return fingerprint(
+    {
+      ...sys,
+      tool: report?.tool,
+      governor: sys.governor ?? envStart.governor,
+      turboDisabled: sys.turboDisabled ?? envStart.turboDisabled,
+      gitDirty: sys.gitDirty ?? report?.git?.dirty,
+      distFingerprint: sys.distFingerprint ?? cfg.buildFreshness?.fingerprint,
+      manifestHash: sys.manifestHash ?? cfg.scenarioManifest?.manifestHash,
+      experimentHash: sys.experimentHash ?? cfg.experimentManifest?.experimentHash,
+    },
+    THROUGHPUT_FIELDS
+  );
 }
 
 export function allocFingerprint(report) {

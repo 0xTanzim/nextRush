@@ -4,7 +4,28 @@ import { sleep } from '../core/time.js';
 
 const MAX_TAIL_BYTES = 65_536;
 const activePgids = new Set();
+const cleanupHooks = new Set();
 let reaperInstalled = false;
+
+export function registerCleanupHook(fn) {
+  if (typeof fn !== 'function') return () => {};
+  cleanupHooks.add(fn);
+  installSignalReaper();
+  return () => cleanupHooks.delete(fn);
+}
+
+async function runCleanupHooks(timeoutMs = 3000) {
+  for (const fn of [...cleanupHooks]) {
+    cleanupHooks.delete(fn);
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => fn()),
+        sleep(timeoutMs),
+      ]);
+    } catch {
+    }
+  }
+}
 
 export function reapAllProcessGroups() {
   for (const pgid of [...activePgids]) {
@@ -25,8 +46,11 @@ export function installSignalReaper() {
   reaperInstalled = true;
 
   const onSignal = (signal) => {
-    reapAllProcessGroups();
-    process.exit(signal === 'SIGINT' ? 130 : 143);
+    const code = signal === 'SIGINT' ? 130 : 143;
+    runCleanupHooks(3000).finally(() => {
+      reapAllProcessGroups();
+      process.exit(code);
+    });
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));
@@ -83,7 +107,15 @@ export function spawnDetached(command, args, options = {}) {
 export function killProcessGroup(child, graceMs = 800) {
   if (!child || typeof child.pid !== 'number') return Promise.resolve();
   const pid = child.pid;
+  const groupActive = activePgids.has(pid);
+  if (!groupActive && (child.exitCode !== null || child.signalCode !== null)) {
+    return Promise.resolve();
+  }
   if (child.exitCode !== null || child.signalCode !== null) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+    }
     activePgids.delete(pid);
     return Promise.resolve();
   }

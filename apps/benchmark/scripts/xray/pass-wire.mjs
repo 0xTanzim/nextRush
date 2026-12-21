@@ -88,6 +88,9 @@ export function passesSweepSlo(pt, sloMs = 5, maxRateDropPct = 10) {
   if ((pt.offeredRate ?? 0) > 0 && pt.goodputRps <= 0) return false;
   if ((pt.offeredRate ?? 0) > 0 && pt.goodputRps < pt.offeredRate * (1 - maxRateDropPct / 100)) return false;
   if ((pt.malformedStatusCount ?? 0) > 0 || (pt.malformedErrorCount ?? 0) > 0) return false;
+  if (pt.distributionIntegrityValid !== true) return false;
+  if (pt.missingStatusDist === true || pt.missingErrorDist === true || pt.emptyStatusDist === true) return false;
+  if (pt.latencyPercentilesValid === false) return false;
   if ((pt.nonOk ?? 0) > 0 || (pt.errorsTotal ?? 0) > 0) return false;
   if (typeof pt.clientCpuPct !== 'number' || !Number.isFinite(pt.clientCpuPct)) return false;
   if (typeof pt.clientSiblingNoisePct === 'number' && pt.clientSiblingNoisePct >= 15) return false;
@@ -226,6 +229,12 @@ export async function runPass1Wire({
             errorsTotal: sRes.errors?.total ?? 0,
             malformedStatusCount: sRes.distributionIntegrity?.malformedStatusCount ?? 0,
             malformedErrorCount: sRes.distributionIntegrity?.malformedErrorCount ?? 0,
+            missingStatusDist: sRes.distributionIntegrity?.missingStatusDist === true,
+            missingErrorDist: sRes.distributionIntegrity?.missingErrorDist === true,
+            emptyStatusDist: sRes.distributionIntegrity?.emptyStatusDist === true,
+            latencyPercentilesValid: sRes.distributionIntegrity?.latencyPercentilesValid !== false,
+            distributionIntegrityValid: sRes.distributionIntegrity?.valid === true,
+            precision: phase === 'coarse' ? 'coarse_single_sample' : 'confirmed_midpoint',
             saturated: sIntf ? Boolean(sIntf.saturated) : null,
             clientCpuPct: sIntf?.clientCpuPct ?? null,
             clientSiblingNoisePct: sIntf?.clientSiblingNoisePct ?? null,
@@ -278,7 +287,7 @@ export async function runPass1Wire({
       ohaClientCpuPct: ohaClientCpu,
       ohaClientMaxSingleCpuPct: ohaIntf?.clientMaxSingleCpuPct ?? null,
     });
-    const hostNoisy = Boolean(wrkIntf?.noisy || ohaIntf?.noisy);
+    const hostNoisy = Boolean(wrkIntf?.noisy || ohaIntf?.noisy || wrkIntf?.serverNoisy || ohaIntf?.serverNoisy);
 
     return {
       status: saturation.status === 'OK' && hostNoisy ? 'HOST_INTERFERENCE_DETECTED' : saturation.status,

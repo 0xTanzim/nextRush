@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  getRequestedTool,
   parseConnectionsOverride,
   parseDurationOverride,
   parseRunsOverride,
@@ -29,16 +28,15 @@ test('parseConnectionsOverride rejects a non-numeric or non-positive value with 
   assert.throws(() => parseConnectionsOverride('64,abc'), /invalid --connections value: "abc"/);
 });
 
-test('parseDurationOverride accepts --duration or --time, --time taking precedence when both are given', () => {
+test('parseDurationOverride accepts --duration and returns null when absent', () => {
   assert.equal(parseDurationOverride({ duration: '10' }), '10s');
-  assert.equal(parseDurationOverride({ time: '10' }), '10s');
-  assert.equal(parseDurationOverride({ duration: '5', time: '20' }), '20s');
+  assert.equal(parseDurationOverride({ duration: '20' }), '20s');
   assert.equal(parseDurationOverride({}), null);
 });
 
 test('parseDurationOverride passes a unit-suffixed value through unchanged', () => {
-  assert.equal(parseDurationOverride({ time: '3s' }), '3s');
-  assert.equal(parseDurationOverride({ time: '2m' }), '2m');
+  assert.equal(parseDurationOverride({ duration: '3s' }), '3s');
+  assert.equal(parseDurationOverride({ duration: '2m' }), '2m');
 });
 
 test('resolveToolName rejects an unknown tool instead of silently falling through', () => {
@@ -55,10 +53,10 @@ test('resolveToolName auto-detects when not passed', () => {
 });
 
 test('parseDurationOverride rejects malformed or non-positive values before measurement starts', () => {
-  assert.throws(() => parseDurationOverride({ time: 'abc' }), /invalid duration value: "abc"/);
+  assert.throws(() => parseDurationOverride({ duration: 'abc' }), /invalid duration value: "abc"/);
   assert.throws(() => parseDurationOverride({ duration: '0' }), /invalid duration value: "0"/);
-  assert.throws(() => parseDurationOverride({ time: '0s' }), /invalid duration value: "0s"/);
-  assert.throws(() => parseDurationOverride({ time: '3x' }), /invalid duration value: "3x"/);
+  assert.throws(() => parseDurationOverride({ duration: '0s' }), /invalid duration value: "0s"/);
+  assert.throws(() => parseDurationOverride({ duration: '3x' }), /invalid duration value: "3x"/);
 });
 
 test('parseRunsOverride accepts positive integers and rejects malformed values', () => {
@@ -67,11 +65,4 @@ test('parseRunsOverride accepts positive integers and rejects malformed values',
   assert.throws(() => parseRunsOverride('0'), /invalid --runs value: "0"/);
   assert.throws(() => parseRunsOverride('abc'), /invalid --runs value: "abc"/);
   assert.throws(() => parseRunsOverride('2.5'), /invalid --runs value: "2.5"/);
-});
-
-test('getRequestedTool supports --tool and the plural --tools alias', () => {
-  assert.equal(getRequestedTool({ tool: 'wrk' }), 'wrk');
-  assert.equal(getRequestedTool({ tools: 'oha' }), 'oha');
-  assert.equal(getRequestedTool({ tool: 'wrk', tools: 'oha' }), 'wrk');
-  assert.equal(getRequestedTool({}), undefined);
 });

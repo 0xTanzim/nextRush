@@ -117,7 +117,8 @@ test('F-22: position is balanced when runs is a multiple of the framework count'
 });
 
 test('F-22: publishability accepts rotated runs >= MIN_RUNS without forcing a multiple of framework count', () => {
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+  const results = { a: mk(4), b: mk(4), c: mk(4) };
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     results
@@ -126,7 +127,8 @@ test('F-22: publishability accepts rotated runs >= MIN_RUNS without forcing a mu
 });
 
 test('F-22: a run whose runs divide evenly by framework count still passes', () => {
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+  const results = { a: mk(3), b: mk(3), c: mk(3) };
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' }),
     results
@@ -136,7 +138,8 @@ test('F-22: a run whose runs divide evenly by framework count still passes', () 
 
 test('F-20: a busy host cannot back a publishable run', () => {
   const base = makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' });
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+  const results = { a: mk(3), b: mk(3), c: mk(3) };
 
   const busy = derivePublishable({ ...base, hostLoadAvgAtStart: 3.5 }, results);
   assert.equal(busy.publishable, false);
@@ -150,8 +153,8 @@ test('F-19: a starved sampler blocks publishability', () => {
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     {
-      a: { scenarios: {}, sampleCoverage: { coveragePct: 3.2, starved: true } },
-      b: { scenarios: {}, sampleCoverage: { coveragePct: 99, starved: false } },
+      a: { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 4 } } } }, sampleCoverage: { coveragePct: 3.2, starved: true } },
+      b: { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 4 } } } }, sampleCoverage: { coveragePct: 99, starved: false } },
     }
   );
   assert.equal(outcome.publishable, false);
@@ -200,7 +203,6 @@ test('F-23: known server-side deviations are actually declared', () => {
     ['express', "app.disable('x-powered-by')", /x-powered-by/i],
     ['fastify', 'keepAliveTimeout:', /keepAliveTimeout/i],
     ['koa', 'app.silent', /silent/i],
-    ['nextrush-v4-class', 'ENABLE_ELU_SAMPLE', /__elu-sample/i],
     ['hono-bun', 'maxRequestBodySize:', /body limit|maxRequestBodySize/i],
     ['elysia-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],
     ['nextrush-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],

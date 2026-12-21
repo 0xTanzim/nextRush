@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REGRESSION_TOLERANCE } from '../catalog/constants.js';
-import { UsageError, parseArgsOrExit } from '../src/core/args.js';
+import { parseFormattedBytes } from '../src/core/format-bytes.js';
+import { parseArgsOrExit } from '../src/core/args.js';
+import { UsageError } from '../src/core/cli-error.js';
 import { parseLatencyToMs } from '../src/core/stats.js';
 import { withRecomputedPublishable } from '../src/gates/publishable.js';
 import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from '../src/gates/regression-gate.js';
@@ -107,7 +109,10 @@ function main() {
   for (const fwId of allFwIds) {
     const fwLatest = latest.results?.[fwId];
     const fwBase = baseline.results?.[fwId];
-    if (fwLatest?.error) continue;
+    if (fwLatest?.error) {
+      regressions.push(`${fwId}: candidate framework errored (${fwLatest.error})`);
+      continue;
+    }
     const allScenarios = new Set([
       ...Object.keys(fwBase?.scenarios || {}),
       ...Object.keys(fwLatest?.scenarios || {}),
@@ -142,9 +147,16 @@ function main() {
         const nowP99 = parseLatencyToMs(nowCell?.latency?.p99);
         const baseP99 = parseLatencyToMs(baseCell?.latency?.p99);
         const extractRssKb = (cell, report, fw) => {
-          if (typeof cell?.rssKb === 'number') return cell.rssKb;
+          if (typeof cell?.rssKb === 'number' && Number.isFinite(cell.rssKb)) return cell.rssKb;
+          if (typeof cell?.resources?.rssPeakBytes === 'number' && Number.isFinite(cell.resources.rssPeakBytes)) {
+            return Math.round(cell.resources.rssPeakBytes / 1024);
+          }
           const mem = report.results?.[fw]?.memory;
-          if (typeof mem?.rssPeakBytes === 'number') return Math.round(mem.rssPeakBytes / 1024);
+          if (typeof mem?.rssPeakBytes === 'number' && Number.isFinite(mem.rssPeakBytes)) {
+            return Math.round(mem.rssPeakBytes / 1024);
+          }
+          const parsedBytes = parseFormattedBytes(mem?.rssPeak);
+          if (parsedBytes !== null) return Math.round(parsedBytes / 1024);
           return null;
         };
         const extractErrPct = (cell) => {
@@ -209,17 +221,17 @@ function main() {
   }
 
   log(`Compared ${compared} data point(s).`);
+  if (regressions.length > 0) {
+    logError(`${regressions.length} regression(s) detected:`);
+    for (const r of regressions) log(`  ✗ ${r}`);
+    process.exit(EXIT.REGRESSION);
+  }
+
   if (compared === 0) {
     logError(
       'No data points in common between baseline and latest (no shared framework · scenario · connection cell). ' +
         'An empty comparison proves nothing — run the same scenarios and connection levels as the baseline.'
     );
-    process.exit(EXIT.REGRESSION);
-  }
-
-  if (regressions.length > 0) {
-    logError(`${regressions.length} regression(s) detected:`);
-    for (const r of regressions) log(`  ✗ ${r}`);
     process.exit(EXIT.REGRESSION);
   }
 

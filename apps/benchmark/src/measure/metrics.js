@@ -311,9 +311,9 @@ export function analyzeMemorySamples(samples) {
     return {
       status: METRIC_STATUS.FAILED,
       rssMin: null,
-      rssMax: null,
       rssAvg: null,
       rssPeak: null,
+      rssPeakBytes: null,
       samples: 0,
     };
   }
@@ -324,9 +324,9 @@ export function analyzeMemorySamples(samples) {
   return {
     status: METRIC_STATUS.MEASURED,
     rssMin: formatBytes(min),
-    rssMax: formatBytes(max),
     rssAvg: formatBytes(avg),
     rssPeak: formatBytes(max),
+    rssPeakBytes: Math.round(max),
     samples: validRss.length,
   };
 }

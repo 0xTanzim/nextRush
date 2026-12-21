@@ -59,7 +59,8 @@ Options:
   --connections <n>           Client connections (default: 64)
   --rate <rps>                Open-loop oha offered RPS (auto-paced if omitted)
   --slo-ms <ms>               Target SLO latency in ms for exact goodputRps (default: 5)
-  --rate-sweep [csv]          Run open-loop oha rate sweep (default: 0.25,0.4,0.55,0.7,0.85 + confirmRepeats)
+  --rate-sweep                Run open-loop oha rate sweep (default factors: 0.25,0.4,0.55,0.7,0.85)
+  --rate-sweep-factors <csv>  Custom comma-separated load factors for --rate-sweep
   --extended-pmu              Also capture isolated L1d/L1i/dTLB/LLC cache sub-pass in Pass 2
   --tma                       Also capture split Intel TMA L1 sub-pass in Pass 2
   --frontend-pmu              Also run isolated iTLB/DSB/L1i frontend sub-pass in Pass 2
@@ -83,9 +84,14 @@ function resolvePasses(raw) {
   const out = new Set();
   for (const tok of raw.split(',')) {
     const k = tok.trim().toLowerCase();
-    if (map[k]) out.add(map[k]);
+    if (!k) continue;
+    if (!Object.hasOwn(map, k)) {
+      throw new Error(`Unknown pass "${tok.trim()}" in --passes. Valid: 1,2,3,4,5,wire,pmu,cpu,mem,os`);
+    }
+    out.add(map[k]);
   }
-  return out.size > 0 ? out : new Set([1, 2, 3, 4, 5]);
+  if (out.size === 0) throw new Error('No valid passes specified in --passes.');
+  return out;
 }
 
 function readHwlocTopology() {
@@ -118,7 +124,9 @@ export async function runXray(rawArgs = {}) {
   const connections = Number(rawArgs.connections ?? 64);
   const offeredRate = rawArgs.rate ? Number(rawArgs.rate) : null;
   const sloMs = rawArgs['slo-ms'] ? Number(rawArgs['slo-ms']) : 5;
-  const rateSweepFactors = parseRateSweepFactors(rawArgs['rate-sweep']);
+  const rateSweepFactors = parseRateSweepFactors(
+    rawArgs['rate-sweep-factors'] ?? (rawArgs['rate-sweep'] === true ? true : null)
+  );
   const durSec = parseDuration(duration);
   const warmSec = parseDuration(warmup);
   if (durSec < 30) {
@@ -244,19 +252,52 @@ export async function runXray(rawArgs = {}) {
     const { clientCpuPeaks, clientSiblingNoisePeaks, serverSiblingNoisePeaks } = collectInterferencePeaks(out.passes.wire, out.passes.pmu);
     const logicalCpus = pins.logicalCpus ?? null;
     const actualSteadySec = [out.passes.wire?.wrk?.wallDurationSec, out.passes.wire?.oha?.driverDurationSec, out.passes.wire?.oha?.wallDurationSec].filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0);
-    const effectiveDurationSec = actualSteadySec.length > 0 ? Math.min(durSec, ...actualSteadySec) : durSec;
+    const minObservedSec = actualSteadySec.length > 0 ? Math.min(...actualSteadySec) : durSec;
+    const effectiveDurationSec = minObservedSec >= durSec - 0.5 ? durSec : minObservedSec;
+    const hostLoadWorst = [loadAvgStart, out.host.loadAvgEnd].filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const wireResponseIssues = [];
+    if (out.passes.wire?.status === 'INVALID_RESPONSE_ERRORS' || out.passes.wire?.status === 'INVALID_DISTRIBUTION') {
+      wireResponseIssues.push(`wire status ${out.passes.wire.status}`);
+    }
+    const ohaRes = out.passes.wire?.oha;
+    if (ohaRes) {
+      if (ohaRes.distributionIntegrity?.valid === false) {
+        wireResponseIssues.push('OHA response distributions missing or malformed');
+      }
+      if ((ohaRes.errors?.total ?? 0) > 0) {
+        wireResponseIssues.push(`OHA transport errors (${ohaRes.errors.total})`);
+      }
+      if (ohaRes.goodput?.goodputRps?.status === 'failed') {
+        wireResponseIssues.push(`OHA goodput failed (${ohaRes.goodput.goodputRps.error ?? 'invalid'})`);
+      }
+      const expectsError = Boolean(scenario.expectStatus) && scenario.expectStatus >= 400;
+      if (!expectsError && (ohaRes.errors?.nonOk ?? 0) > 0) {
+        wireResponseIssues.push(`OHA unexpected non-2xx responses (${ohaRes.errors.nonOk})`);
+      }
+    }
+    const wrkRes = out.passes.wire?.wrk;
+    if (wrkRes) {
+      const expectsError = Boolean(scenario.expectStatus) && scenario.expectStatus >= 400;
+      if (!expectsError && (wrkRes.errors?.nonOk ?? 0) > 0) {
+        wireResponseIssues.push(`wrk unexpected non-2xx responses (${wrkRes.errors.nonOk})`);
+      }
+      if ((wrkRes.errors?.connect ?? 0) + (wrkRes.errors?.read ?? 0) + (wrkRes.errors?.write ?? 0) + (wrkRes.errors?.timeout ?? 0) > 0) {
+        wireResponseIssues.push('wrk socket errors observed');
+      }
+    }
     const tierInfo = classifyEvidenceTier({
       passesRun: [...passes],
       durationSec: effectiveDurationSec,
       warmupSec: warmSec,
       buildFreshness,
-      hostLoadAvg: loadAvgStart,
+      hostLoadAvg: hostLoadWorst.length > 0 ? Math.max(...hostLoadWorst) : null,
       logicalCpus,
       clientCpuPeaks,
       clientSiblingNoisePeaks,
       serverSiblingNoisePeaks,
       minMuxPct: out.passes.pmu?.minMuxPct ?? null,
       pmuMuxValidity: out.passes.pmu?.muxValidity ?? null,
+      wireResponseIssues,
       mode,
     });
     out.verdictClass = tierInfo.tier;
@@ -279,7 +320,7 @@ export async function runXray(rawArgs = {}) {
       scenarioManifestHash: scenarioManifest.manifestHash,
       runtime: rt,
       runtimeVersion,
-      runtimeFlags: target.mode === 'catalog-server' && rt === 'node' ? [...NODE_SERVER_FLAGS] : [],
+      runtimeFlags: rt === 'node' ? [...NODE_SERVER_FLAGS] : [],
       driver: hasBinary('wrk') ? 'wrk+oha' : 'oha',
       driverVersion: { wrk: toolsInfo.wrk, oha: toolsInfo.oha },
       warmup,
@@ -331,8 +372,47 @@ export async function runXray(rawArgs = {}) {
   }
 }
 
+const XRAY_FLAGS = {
+  values: [
+    'rt',
+    'framework',
+    'scenario',
+    'server',
+    'entry',
+    'passes',
+    'warmup',
+    'duration',
+    'diag-duration',
+    'diag-warmup',
+    'connections',
+    'rate',
+    'slo-ms',
+    'rate-sweep-factors',
+    'mem-interval-ms',
+    'soak',
+    'mode',
+    'compare',
+    'out',
+  ],
+  booleans: [
+    'built',
+    'rate-sweep',
+    'extended-pmu',
+    'tma',
+    'frontend-pmu',
+    'native',
+    'jit-flame',
+    'heaptrack',
+    'overwrite',
+    'strict',
+    'json',
+    'no-ledger',
+    'help',
+  ],
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = parseArgs();
+  const args = parseArgs(process.argv.slice(2), XRAY_FLAGS);
   if (args.help) { printHelp(); process.exit(0); }
   runXray(args)
     .then(({ outDir, data }) => {

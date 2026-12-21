@@ -250,14 +250,16 @@ test('M6: an invalid alloc tolerance is rejected with exit 2', () => {
   }
 });
 
-test('G5: an alloc baseline taken on another Node version is refused with exit 3, and --allow-mismatch overrides', () => {
+test('G5: an alloc baseline taken on another Node version is refused with exit 3, and --allow-mismatch stays diagnostic exit 3', () => {
   const dir = allocWorkspace({ ...ALLOC_BASE, node: 'v26.7.0' }, ALLOC_BASE);
   try {
     const refused = checkAlloc(dir);
     assert.equal(refused.status, 3, refused.stdout + refused.stderr);
     assert.match(refused.stderr, /node/);
     assert.match(refused.stderr, /v26\.7\.0/);
-    assert.equal(checkAlloc(dir, ['--allow-mismatch']).status, 0);
+    const advisory = checkAlloc(dir, ['--allow-mismatch']);
+    assert.equal(advisory.status, 3, advisory.stdout + advisory.stderr);
+    assert.match(advisory.stderr, /ADVISORY_ENV_MISMATCH/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

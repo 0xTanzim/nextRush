@@ -286,7 +286,7 @@ export function parseDeoptLog(stdoutText) {
 export function computeDifferentialHotspots(beforeList = [], afterList = []) {
   const beforeMap = new Map();
   const afterMap = new Map();
-  const keyOf = (h) => `${h.name}@@${h.location || ''}`;
+  const keyOf = (h) => `${h.name}\0${h.location || ''}`;
 
   for (const h of beforeList) {
     const k = keyOf(h);
@@ -300,7 +300,7 @@ export function computeDifferentialHotspots(beforeList = [], afterList = []) {
   const allKeys = new Set([...beforeMap.keys(), ...afterMap.keys()]);
   const rows = [];
   for (const k of allKeys) {
-    const [name, location] = k.split('@@');
+    const [name, location] = k.split('\0');
     const beforePct = Math.round((beforeMap.get(k) ?? 0) * 10) / 10;
     const afterPct = Math.round((afterMap.get(k) ?? 0) * 10) / 10;
     const deltaPct = Math.round((afterPct - beforePct) * 10) / 10;
@@ -354,16 +354,21 @@ export function parseHwlocSummary(consoleText) {
   if (!text.trim()) return null;
   const cores = (text.match(/\bCore L#\d+/g) ?? []).length;
   const pus = (text.match(/\bPU L#\d+/g) ?? []).length;
-  const matchKb = (re) => {
-    const m = re.exec(text);
-    return m ? Number(m[1]) : null;
+  const matchKb = (level) => {
+    const m = new RegExp(`\\b${level} L#\\d+ \\((\\d+(?:\\.\\d+)?)(KB|MB|GB)\\)`).exec(text);
+    if (!m) return null;
+    const val = Number(m[1]);
+    if (!Number.isFinite(val)) return null;
+    if (m[2] === 'GB') return Math.round(val * 1024 * 1024);
+    if (m[2] === 'MB') return Math.round(val * 1024);
+    return Math.round(val);
   };
   return {
     cores: cores || null,
     pus: pus || null,
-    l1dKb: matchKb(/\bL1d L#\d+ \((\d+)KB\)/),
-    l1iKb: matchKb(/\bL1i L#\d+ \((\d+)KB\)/),
-    l2Kb: matchKb(/\bL2 L#\d+ \((\d+)KB\)/),
-    l3Kb: matchKb(/\bL3 L#\d+ \((\d+)KB\)/),
+    l1dKb: matchKb('L1d'),
+    l1iKb: matchKb('L1i'),
+    l2Kb: matchKb('L2'),
+    l3Kb: matchKb('L3'),
   };
 }

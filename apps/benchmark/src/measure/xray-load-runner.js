@@ -85,7 +85,8 @@ export async function runOhaLoad({
   if (!String(stdout ?? '').trim()) {
     throw new Error('oha exited 0 with empty stdout');
   }
-  const parsed = parseOhaJson(stdout, { offeredRps: rate, sloMs });
+  const successStatuses = Number.isInteger(scenario?.expectStatus) ? [scenario.expectStatus] : null;
+  const parsed = parseOhaJson(stdout, { offeredRps: rate, sloMs, successStatuses });
   const pct = parsed.raw?.latencyPercentiles ?? {};
   const p95Ms = typeof pct.p95 === 'number' && Number.isFinite(pct.p95) ? Math.round(pct.p95 * 100000) / 100 : null;
   const driverDurationSec =

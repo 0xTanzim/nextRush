@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  CACHE_PART_A_EVENTS,
+  CACHE_PART_B_EVENTS,
   CORE_PERF_EVENTS,
-  EXTENDED_PERF_EVENTS,
   PMU_GROUP_MUX_THRESHOLDS,
   TMA_L1_PART_A_EVENTS,
   TMA_L1_PART_B_EVENTS,
-  TMA_L1_PERF_EVENTS,
   computeTmaL1FromParts,
   evaluateEventMuxValidity,
   parsePerfStatCsv,
@@ -44,11 +44,11 @@ test('parsePerfStatCsv parses counters, computes IPC, miss rates, and ignores un
   assert.equal(res.llcLoadMisses, null);
 });
 
-test('EXTENDED_PERF_EVENTS includes L1/dTLB/LLC user-space events and parsePerfStatCsv computes per-req counts', () => {
-  assert.match(EXTENDED_PERF_EVENTS, /L1-dcache-load-misses:u/);
-  assert.match(EXTENDED_PERF_EVENTS, /L1-icache-load-misses:u/);
-  assert.match(EXTENDED_PERF_EVENTS, /dTLB-load-misses:u/);
-  assert.match(EXTENDED_PERF_EVENTS, /LLC-load-misses:u/);
+test('CACHE_PART_A_EVENTS and CACHE_PART_B_EVENTS include L1/dTLB/LLC user-space events and parsePerfStatCsv computes per-req counts', () => {
+  assert.match(CACHE_PART_A_EVENTS, /LLC-load-misses:u/);
+  assert.match(CACHE_PART_B_EVENTS, /L1-dcache-load-misses:u/);
+  assert.match(CACHE_PART_B_EVENTS, /L1-icache-load-misses:u/);
+  assert.match(CACHE_PART_B_EVENTS, /dTLB-load-misses:u/);
 
   const csv = [
     '1000000,,L1-dcache-load-misses:u,10000000,100.00,,',
@@ -138,32 +138,12 @@ test('startPerfStat stop() is idempotent when called multiple times', async () =
   assert.ok(first === null || typeof first === 'object');
 });
 
-test('TMA_L1_PERF_EVENTS exposes verified Coffee Lake user-space events and parsePerfStatCsv computes TMA L1 breakdown and minMuxPct', () => {
-  assert.match(TMA_L1_PERF_EVENTS, /cpu_clk_unhalted\.thread:u/);
-  assert.match(TMA_L1_PERF_EVENTS, /uops_issued\.any:u/);
-  assert.match(TMA_L1_PERF_EVENTS, /uops_retired\.retire_slots:u/);
-  assert.match(TMA_L1_PERF_EVENTS, /idq_uops_not_delivered\.core:u/);
-  assert.match(TMA_L1_PERF_EVENTS, /int_misc\.recovery_cycles:u/);
-
-  const csv = [
-    '100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,',
-    '220000000,,uops_issued.any:u,50000000,100.00,,',
-    '180000000,,uops_retired.retire_slots:u,50000000,100.00,,',
-    '120000000,,idq_uops_not_delivered.core:u,40000000,80.00,,',
-    '5000000,,int_misc.recovery_cycles:u,50000000,100.00,,',
-  ].join('\n');
-
-  const res = parsePerfStatCsv(csv, 1000);
-  assert.equal(res.minMuxPct, 80);
-  assert.deepEqual(res.tma, {
-    totalSlots: 400_000_000,
-    retiringPct: 45,
-    badSpecPct: 15,
-    frontendBoundPct: 30,
-    backendBoundPct: 10,
-    minMuxPct: 80,
-  });
-
+test('TMA_L1_PART_A_EVENTS and TMA_L1_PART_B_EVENTS expose verified Coffee Lake user-space events', () => {
+  assert.match(TMA_L1_PART_A_EVENTS, /cpu_clk_unhalted\.thread:u/);
+  assert.match(TMA_L1_PART_A_EVENTS, /uops_issued\.any:u/);
+  assert.match(TMA_L1_PART_A_EVENTS, /uops_retired\.retire_slots:u/);
+  assert.match(TMA_L1_PART_B_EVENTS, /idq_uops_not_delivered\.core:u/);
+  assert.match(TMA_L1_PART_B_EVENTS, /int_misc\.recovery_cycles:u/);
   const partial = parsePerfStatCsv('100000000,,cpu_clk_unhalted.thread:u,50000000,100.00,,\n', 1000);
   assert.equal(partial.tma, null);
   assert.equal(partial.minMuxPct, 100);
@@ -201,8 +181,8 @@ test('computeTmaL1FromParts merges two non-multiplexed sub-passes normalized by 
 test('parsePerfStatCsv preserves per-event raw/scaled/timeEnabled/timeRunning/mux, cpu-migrations, and scope-aligned effective GHz', () => {
   assert.match(CORE_PERF_EVENTS, /cpu-migrations:u/);
   assert.equal(PMU_GROUP_MUX_THRESHOLDS.CORE, 95);
-  assert.equal(PMU_GROUP_MUX_THRESHOLDS.CACHE_SPLIT, 90);
-  assert.equal(PMU_GROUP_MUX_THRESHOLDS.FRONTEND_SPLIT, 80);
+  assert.equal(PMU_GROUP_MUX_THRESHOLDS.CACHE_SPLIT_A, 90);
+  assert.equal(PMU_GROUP_MUX_THRESHOLDS.FRONTEND_SPLIT_A, 80);
 
   const csv = [
     '1000.00,msec,task-clock:u,1000000000,100.00,,',

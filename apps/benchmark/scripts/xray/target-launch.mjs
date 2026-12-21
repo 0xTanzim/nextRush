@@ -6,7 +6,7 @@ import { LISTEN_HOST, NODE_SERVER_FLAGS } from '../../catalog/constants.js';
 import { ROOT_DIR, SERVERS_DIR } from '../../src/core/paths.js';
 import { wrapWithSystemdUserScope } from '../../src/exec/cgroup-v2.js';
 import { wrapWithTaskset } from '../../src/exec/pinning.js';
-import { raceReady, spawnDetached } from '../../src/exec/process-supervisor.js';
+import { killProcessGroup, raceReady, spawnDetached } from '../../src/exec/process-supervisor.js';
 
 export function commandForRuntime(rt) {
   if (rt === 'node' || rt === 'bun' || rt === 'deno') return rt;
@@ -33,7 +33,7 @@ export function resolveTargetLaunch(rt, { serverRel, entry, built = false }, tmp
       mode: 'entry',
       entry,
       file: outFile,
-      baseArgs: rt === 'deno' ? ['run', '--allow-all', '--quiet', outFile] : [outFile],
+      baseArgs: rt === 'deno' ? ['run', '--allow-all', '--quiet', outFile] : rt === 'node' ? [...NODE_SERVER_FLAGS, outFile] : [outFile],
     };
   }
 
@@ -89,13 +89,18 @@ export async function startIsolatedServer({
     const s = d.toString();
     stdout = collectOutput ? stdout + s : (stdout + s).slice(-16_384);
   });
-  await raceReady({
-    child,
-    url: `http://${LISTEN_HOST}:${port}/`,
-    timeoutMs: 12_000,
-    pollIntervalMs: 80,
-    getStderr: () => stderr,
-  });
+  try {
+    await raceReady({
+      child,
+      url: `http://${LISTEN_HOST}:${port}/`,
+      timeoutMs: 12_000,
+      pollIntervalMs: 80,
+      getStderr: () => stderr,
+    });
+  } catch (err) {
+    await killProcessGroup(child, 500);
+    throw err;
+  }
   return {
     child,
     scopeUnit: scoped.scopeUnit,

@@ -1,19 +1,16 @@
 import { logWarn } from '../core/logging.js';
 import { hasBinary } from '../core/binary.js';
 import { computeEffectiveGhz } from '../exec/host-telemetry.js';
-import { appendTail, spawnDetached } from '../exec/process-supervisor.js';
+import { appendTail, killProcessGroup, spawnDetached } from '../exec/process-supervisor.js';
 
 export const MIN_PMU_MUX_PCT = 90;
 
 export const PMU_GROUP_MUX_THRESHOLDS = Object.freeze({
   CORE: 95,
-  TMA_L1_SPLIT: 95,
   TMA_L1_SPLIT_A: 95,
   TMA_L1_SPLIT_B: 95,
-  CACHE_SPLIT: 90,
   CACHE_SPLIT_A: 90,
   CACHE_SPLIT_B: 90,
-  FRONTEND_SPLIT: 80,
   FRONTEND_SPLIT_A: 80,
   FRONTEND_SPLIT_B: 80,
   DEFAULT: MIN_PMU_MUX_PCT,
@@ -32,17 +29,11 @@ export const PMU_GROUP_REQUIRED_EVENTS = Object.freeze({
 export const CORE_PERF_EVENTS =
   'task-clock:u,cycles:u,instructions:u,branches:u,branch-misses:u,context-switches:u,cpu-migrations:u,page-faults:u';
 
-export const CACHE_PERF_EVENTS =
-  'cache-references:u,cache-misses:u,L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u';
-
 export const CACHE_PART_A_EVENTS =
   'cache-references:u,cache-misses:u,LLC-load-misses:u';
 
 export const CACHE_PART_B_EVENTS =
   'L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u';
-
-export const FRONTEND_PERF_EVENTS =
-  'itlb-load-misses:u,cycle_activity.stalls_l3_miss:u,frontend_retired.l1i_miss:u,frontend_retired.dsb_miss:u';
 
 export const FRONTEND_PART_A_EVENTS =
   'itlb-load-misses:u,cycle_activity.stalls_l3_miss:u,frontend_retired.l1i_miss:u';
@@ -50,59 +41,23 @@ export const FRONTEND_PART_A_EVENTS =
 export const FRONTEND_PART_B_EVENTS =
   'frontend_retired.dsb_miss:u';
 
-export const DEFAULT_PERF_EVENTS =
-  'task-clock:u,cycles:u,instructions:u,cache-references:u,cache-misses:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
-
-export const EXTENDED_PERF_EVENTS =
-  `${DEFAULT_PERF_EVENTS},L1-dcache-load-misses:u,L1-icache-load-misses:u,dTLB-load-misses:u,LLC-load-misses:u`;
-
-export const TMA_L1_PERF_EVENTS =
-  'cpu_clk_unhalted.thread:u,uops_issued.any:u,uops_retired.retire_slots:u,idq_uops_not_delivered.core:u,int_misc.recovery_cycles:u';
-
 export const TMA_L1_PART_A_EVENTS =
   'cpu_clk_unhalted.thread:u,uops_issued.any:u,uops_retired.retire_slots:u';
 
 export const TMA_L1_PART_B_EVENTS =
   'cpu_clk_unhalted.thread:u,idq_uops_not_delivered.core:u,int_misc.recovery_cycles:u';
 
-function computeTmaL1(counters, minMuxPct) {
-  const clk = counters['cpu_clk_unhalted.thread']?.value;
-  const issued = counters['uops_issued.any']?.value;
-  const retired = counters['uops_retired.retire_slots']?.value;
-  const notDelivered = counters['idq_uops_not_delivered.core']?.value;
-  const recovery = counters['int_misc.recovery_cycles']?.value;
-  if (
-    clk === undefined ||
-    issued === undefined ||
-    retired === undefined ||
-    notDelivered === undefined ||
-    recovery === undefined ||
-    clk <= 0
-  ) {
-    return null;
-  }
-  const totalSlots = clk * 4;
-  const roundPct = (v) => Math.round((v / totalSlots) * 10000) / 100;
-  const retiringPct = roundPct(retired);
-  const badSpecPct = roundPct(issued - retired + 4 * recovery);
-  const frontendBoundPct = roundPct(notDelivered);
-  const backendBoundPct = Math.round((100 - retiringPct - badSpecPct - frontendBoundPct) * 100) / 100;
-  return {
-    totalSlots,
-    retiringPct,
-    badSpecPct,
-    frontendBoundPct,
-    backendBoundPct,
-    minMuxPct,
-  };
-}
-
 export function computeTmaL1FromParts(partA, partB) {
   const a = partA?.tmaRaw;
   const b = partB?.tmaRaw;
   if (!a || !b) return null;
   if (!a.clk || !b.clk || a.clk <= 0 || b.clk <= 0) return null;
-  if (a.issued === null || a.retired === null || b.notDelivered === null || b.recovery === null) return null;
+  if (
+    typeof a.issued !== 'number' || !Number.isFinite(a.issued) || a.issued < 0 ||
+    typeof a.retired !== 'number' || !Number.isFinite(a.retired) || a.retired < 0 ||
+    typeof b.notDelivered !== 'number' || !Number.isFinite(b.notDelivered) || b.notDelivered < 0 ||
+    typeof b.recovery !== 'number' || !Number.isFinite(b.recovery) || b.recovery < 0
+  ) return null;
   const slotsA = a.clk * 4;
   const slotsB = b.clk * 4;
   const roundPct = (v) => Math.round(v * 10000) / 100;
@@ -110,6 +65,10 @@ export function computeTmaL1FromParts(partA, partB) {
   const badSpecPct = roundPct((a.issued - a.retired) / slotsA + (4 * b.recovery) / slotsB);
   const frontendBoundPct = roundPct(b.notDelivered / slotsB);
   const backendBoundPct = Math.round((100 - retiringPct - badSpecPct - frontendBoundPct) * 100) / 100;
+  const inBounds = (p) => Number.isFinite(p) && p >= -5 && p <= 105;
+  if (!inBounds(retiringPct) || !inBounds(badSpecPct) || !inBounds(frontendBoundPct) || !inBounds(backendBoundPct)) {
+    return null;
+  }
   const muxCandidates = [partA.minMuxPct, partB.minMuxPct].filter((v) => typeof v === 'number' && Number.isFinite(v));
   const minMuxPct = muxCandidates.length > 0 ? Math.min(...muxCandidates) : null;
   return {
@@ -231,8 +190,12 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     const rawVal = cols[0].trim();
     const unit = cols[1].trim();
     const rawEvent = cols[2].trim();
-    const scope = parseEventScope(rawEvent);
-    const event = rawEvent.replace(/:[uk]+$/, '');
+    const hybridMatch = /^(cpu_(?:core|atom))\/([^/]+)\/(:[uk]+)?$/.exec(rawEvent);
+    const pmuUnit = hybridMatch ? hybridMatch[1] : null;
+    const unwrappedEvent = hybridMatch ? `${hybridMatch[2]}${hybridMatch[3] ?? ''}` : rawEvent;
+    const scope = parseEventScope(unwrappedEvent);
+    const baseEvent = unwrappedEvent.replace(/:[uk]+$/, '');
+    const event = pmuUnit === 'cpu_atom' && Object.hasOwn(events, baseEvent) ? `cpu_atom/${baseEvent}` : baseEvent;
     if (!rawVal || rawVal.startsWith('<')) continue;
 
     const num = Number(rawVal);
@@ -314,9 +277,9 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     branches,
     branchMisses,
     branchMissPct,
-    contextSwitches: counters['context-switches']?.value ?? null,
-    cpuMigrations: counters['cpu-migrations']?.value ?? null,
-    pageFaults: counters['page-faults']?.value ?? null,
+    contextSwitches: validNonNeg(counters['context-switches']?.value),
+    cpuMigrations: validNonNeg(counters['cpu-migrations']?.value),
+    pageFaults: validNonNeg(counters['page-faults']?.value),
     l1dLoadMisses,
     l1iLoadMisses,
     dtlbLoadMisses,
@@ -334,18 +297,18 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
     muxByEvent,
     events,
     hasMuxWarning: minMuxPct !== null && minMuxPct < MIN_PMU_MUX_PCT,
-    tma: computeTmaL1(counters, minMuxPct),
+    tma: null,
     tmaRaw: {
-      clk: counters['cpu_clk_unhalted.thread']?.value ?? null,
-      issued: counters['uops_issued.any']?.value ?? null,
-      retired: counters['uops_retired.retire_slots']?.value ?? null,
-      notDelivered: counters['idq_uops_not_delivered.core']?.value ?? null,
-      recovery: counters['int_misc.recovery_cycles']?.value ?? null,
+      clk: validNonNeg(counters['cpu_clk_unhalted.thread']?.value),
+      issued: validNonNeg(counters['uops_issued.any']?.value),
+      retired: validNonNeg(counters['uops_retired.retire_slots']?.value),
+      notDelivered: validNonNeg(counters['idq_uops_not_delivered.core']?.value),
+      recovery: validNonNeg(counters['int_misc.recovery_cycles']?.value),
     },
   };
 }
 
-export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
+export function startPerfStat(pid, { events = CORE_PERF_EVENTS } = {}) {
   if (!hasPerf()) {
     return {
       active: false,
@@ -383,11 +346,7 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
       if (!exited) {
         await new Promise((resolve) => {
           const timer = setTimeout(() => {
-            try {
-              child.kill('SIGKILL');
-            } catch {
-            }
-            resolve();
+            killProcessGroup(child, 500).finally(resolve);
           }, 1000);
           timer.unref?.();
           child.once('close', () => {
@@ -409,7 +368,7 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
       }
 
       const parsed = parsePerfStatCsv(stderr, totalRequests);
-      if (parsed.taskClockMs === null && parsed.cycles === null && parsed.instructions === null) {
+      if (Object.keys(parsed.events).length === 0) {
         return null;
       }
       return parsed;

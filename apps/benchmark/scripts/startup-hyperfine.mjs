@@ -10,7 +10,12 @@ import { RESULTS_DIR, ROOT_DIR } from '../src/core/paths.js';
 import { timestamp } from '../src/core/time.js';
 import { acquireRunLease } from '../src/exec/run-lease.js';
 
-const args = parseArgs();
+const HYPERFINE_FLAGS = {
+  values: ['rt', 'warmup', 'runs', 'out'],
+  booleans: ['overwrite', 'help'],
+};
+
+const args = parseArgs(process.argv.slice(2), HYPERFINE_FLAGS);
 if (args.help) {
   console.log(`Usage: node scripts/startup-hyperfine.mjs [--rt bun|node|deno] [--warmup 5] [--runs 30] [--out dir]`);
   process.exit(0);
@@ -52,20 +57,9 @@ try {
           ['fastify-node-hello', 'hello-fastify.ts', 'node'],
         ];
 
-  let cmds = [];
+  const cmds = [];
   if (rt === 'node') {
-    const nextrushCold = join(workDir, 'coldstart-nextrush-node.ts');
-    writeFileSync(
-      nextrushCold,
-      `import { createApp } from '${join(ROOT_DIR, '../../packages/core/src/index.ts')}';
-import { createRouter } from '${join(ROOT_DIR, '../../packages/router/src/index.ts')}';
-import { createHandler } from '${join(ROOT_DIR, '../../packages/adapters/node/src/index.ts')}';
-const app = createApp({ router: createRouter() });
-for (let i = 0; i < 25; i++) app.get(\`/r\${i}/:id\`, (ctx) => ctx.json({ i, id: ctx.params.id }));
-await app.ready();
-createHandler(app);
-`
-    );
+    const nextrushCold = join(ROOT_DIR, 'suites/dev-check/entries/coldstart-nextrush-node.ts');
     const outFile = join(workDir, 'nextrush-node-n25.js');
     const b = spawnSync('bun', [buildScript, nextrushCold, outFile, 'node'], { encoding: 'utf8', timeout: 30_000 });
     if (b.status !== 0) throw new Error(`Failed bundling nextrush-node-n25: ${b.stderr || b.stdout}`);

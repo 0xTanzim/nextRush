@@ -123,7 +123,7 @@ test('a multi-framework run with no recorded position control is rejected, not s
 });
 
 test('a rotated multi-framework run is not rejected on position control', () => {
-  const config = makeConfig({ positionControl: 'rotated', runs: 4 });
+  const config = makeConfig({ positionControl: 'rotated', runs: 3 });
   const outcome = derivePublishable(config, multiFrameworkResults());
 
   assert.equal(outcome.publishable, true);
@@ -145,7 +145,7 @@ test('a framework entry with .error does not count toward the multi-framework th
   const results = {
     'raw-node': {
       scenarios: {
-        'hello-world': { concurrencyResults: { 64: { runs: [{ errors: { timeout: 0 } }] } } },
+        'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 3, runs: [{ errors: { timeout: 0 } }] } } },
       },
     },
     fastify: { error: 'failed to start' },
@@ -161,7 +161,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
       scenarios: {
         'hello-world': {
           concurrencyResults: {
-            64: { runs: [{ errors: { total: 3, timeouts: 3, timeout: 3, nonOk: 0 } }] },
+            64: { stats: { mean: 10000 }, validRuns: 4, runs: [{ errors: { total: 3, timeout: 3, nonOk: 0 } }] },
           },
         },
       },
@@ -170,7 +170,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
       scenarios: {
         'hello-world': {
           concurrencyResults: {
-            64: { runs: [{ errors: { total: 0, timeouts: 0, timeout: 0, nonOk: 0 } }] },
+            64: { stats: { mean: 10000 }, validRuns: 4, runs: [{ errors: { total: 0, timeout: 0, nonOk: 0 } }] },
           },
         },
       },
