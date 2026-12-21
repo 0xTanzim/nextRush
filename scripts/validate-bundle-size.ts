@@ -59,8 +59,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: app.fetch };",
     platform: 'neutral',
-    maxMinifiedBytes: 191_620,
-    maxGzipBytes: 63_500,
+    maxMinifiedBytes: 191_900,
+    maxGzipBytes: 63_600,
   },
   {
     id: 'node-root',
@@ -68,8 +68,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 212_100,
-    maxGzipBytes: 70_000,
+    maxMinifiedBytes: 212_720,
+    maxGzipBytes: 70_200,
   },
   {
     id: 'edge-adapter',
@@ -77,8 +77,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { createFetchHandler } from '@nextrush/adapter-edge'; const app = createApp({ router: createRouter() }); app.get('/health', (c) => c.json({ ok: true })); export default { fetch: createFetchHandler(app) };",
     platform: 'neutral',
-    maxMinifiedBytes: 195_440,
-    maxGzipBytes: 65_000,
+    maxMinifiedBytes: 195_720,
+    maxGzipBytes: 65_100,
   },
   {
     id: 'class-di',
@@ -86,8 +86,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from '@nextrush/core'; import { createRouter } from '@nextrush/router'; import { Controller, Get, registerControllers } from '@nextrush/class'; @Controller('/h') class H { @Get() ok() { return { ok: true }; } } const app = createApp({ router: createRouter() }); registerControllers(app, [H]); export default app;",
     platform: 'neutral',
-    maxMinifiedBytes: 295_140,
-    maxGzipBytes: 95_800,
+    maxMinifiedBytes: 295_420,
+    maxGzipBytes: 95_900,
   },
 ]);
 

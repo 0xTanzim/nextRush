@@ -13,13 +13,17 @@ import {
   DEFAULT_TIMEOUT_MS,
   deferMicrotasks,
   normalizeStartupError,
+  parseTargetInto,
   SETTLE_TURNS,
+  TARGET_SLOT,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import { AX_CAPTURE, INGRESS_TIME_KEY, type AdapterContextFactory, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
+
+const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 import {
   type IncomingMessage,
   type Server,
@@ -288,14 +292,65 @@ function createNodeHandler(
   );
 
   let handler = boot.handler;
-  let syncDispatchSafe = handler !== undefined && app.compile().syncDispatchSafe;
+  let compiled = handler !== undefined ? app.compile() : undefined;
+  let syncDispatchSafe = compiled?.syncDispatchSafe ?? false;
   let hasTelemetry = app.telemetryObserver !== undefined;
+  let directStaticGet = hasTelemetry ? undefined : compiled?.directStaticGet;
 
   const dispatchReady = (
     activeHandler: NonNullable<typeof handler>,
     req: IncomingMessage,
     res: ServerResponse
   ): void => {
+    if (!hasTelemetry && directStaticGet !== undefined && req.method === 'GET') {
+      const qStart = parseTargetInto(req.url ?? '/');
+      const path = TARGET_SLOT.path;
+      const len = path.length;
+      if (len <= directStaticGet.maxLen && ((directStaticGet.lenMask >>> (len & 31)) & 1) !== 0) {
+        const directHandler = directStaticGet.handlers.get(path);
+        if (directHandler !== undefined) {
+          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart >= 0);
+          let ret: unknown;
+          try {
+            ret = directHandler(ctx, NOOP_NEXT) as unknown;
+          } catch (err: unknown) {
+            settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+            return;
+          }
+          if (ret === undefined || ret === RESOLVED_PROMISE) {
+            ctx.flushResponse();
+            return;
+          }
+          const isAsync =
+            (typeof ret === 'object' || typeof ret === 'function') &&
+            ret !== null &&
+            typeof (ret as PromiseLike<unknown>).then === 'function';
+          const pending = isAsync
+            ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
+            : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
+          if (pending === RESOLVED_PROMISE) {
+            ctx.flushResponse();
+            return;
+          }
+          settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
+          return;
+        }
+      }
+      const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart >= 0);
+      let handlerPromise: Promise<void>;
+      try {
+        handlerPromise = activeHandler(ctx);
+      } catch (err: unknown) {
+        settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+        return;
+      }
+      if (handlerPromise === RESOLVED_PROMISE && (syncDispatchSafe || ctx._canFlushSync())) {
+        ctx.flushResponse();
+        return;
+      }
+      settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
+      return;
+    }
     const t0 = hasTelemetry ? monotonicNowMs() : 0;
     const ctx = createNodeContext(req, res, contextOptions);
     if (hasTelemetry) {
@@ -325,8 +380,10 @@ function createNodeHandler(
     boot.ensure().then(
       (booted) => {
         handler = booted;
-        syncDispatchSafe = app.compile().syncDispatchSafe;
+        compiled = app.compile();
+        syncDispatchSafe = compiled.syncDispatchSafe;
         hasTelemetry = app.telemetryObserver !== undefined;
+        directStaticGet = hasTelemetry ? undefined : compiled.directStaticGet;
         dispatchReady(booted, req, res);
       },
       (error: unknown) => {

@@ -1,4 +1,4 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type CompiledSlot, type Context, type DispatchMarkerCarrier, type HttpMethod, type StageIR } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type CompiledSlot, type Context, type DirectStaticGetTable, type DispatchMarkerCarrier, type HttpMethod, type RouteHandler, type StageIR } from '@nextrush/types';
 import { isBodylessMethod } from '@nextrush/shared/http';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import type { MountOwnershipAssignment } from './mount-ownership';
@@ -54,6 +54,7 @@ interface CompiledDispatchPlanInput {
 
 export interface CompiledDispatchPlan {
   readonly slotsById: readonly (CompiledSlot | undefined)[];
+  readonly directStaticGet?: DirectStaticGetTable;
   readonly dispatchRaw: (ctx: Context) => Promise<void>;
   readonly dispatchTracked: (ctx: Context) => Promise<void>;
 }
@@ -144,10 +145,13 @@ export function buildCompiledDispatchPlan(
   }
 
   const staticGet = new Map<string, CompiledSlot>();
+  const directGetHandlers = new Map<string, RouteHandler>();
   const staticPost = new Map<string, CompiledSlot>();
   const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
   let staticGetMaxLen = -1;
   let staticGetLenMask = 0;
+  let directGetMaxLen = -1;
+  let directGetLenMask = 0;
   let staticPostMaxLen = -1;
   let staticPostLenMask = 0;
   const hasUnsafeStatic = matcher?.hasUnsafeStaticKey === true;
@@ -165,6 +169,14 @@ export function buildCompiledDispatchPlan(
       if (len > staticGetMaxLen) staticGetMaxLen = len;
       staticGetLenMask |= 1 << (len & 31);
       staticGet.set(key, slot);
+      if (slot.directHandlerOnly === true && slot.route.stages.length === 1) {
+        const directFn = slot.route.stages[0]!.fn;
+        if (typeof directFn === 'function') {
+          if (len > directGetMaxLen) directGetMaxLen = len;
+          directGetLenMask |= 1 << (len & 31);
+          directGetHandlers.set(key, directFn);
+        }
+      }
     } else if (method === 'POST') {
       const len = key.length;
       if (len > staticPostMaxLen) staticPostMaxLen = len;
@@ -398,8 +410,14 @@ export function buildCompiledDispatchPlan(
     return pending === RESOLVED_PROMISE ? pending : attachError(pending, ctx);
   };
 
+  const directStaticGet: DirectStaticGetTable | undefined =
+    directGet && directGetHandlers.size > 0
+      ? { maxLen: directGetMaxLen, lenMask: directGetLenMask, handlers: directGetHandlers }
+      : undefined;
+
   return {
     slotsById,
+    directStaticGet,
     dispatchRaw,
     dispatchTracked,
   };

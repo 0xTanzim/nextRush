@@ -17,7 +17,7 @@ function installReader(ctx: NodeContext, reader: DeferredBodyReader): void {
 }
 
 function backingSource(ctx: NodeContext): unknown {
-  return (ctx as unknown as { _bodySource?: unknown })._bodySource;
+  return (ctx as unknown as { _cold?: { bodySource?: unknown } })._cold?.bodySource;
 }
 
 describe('NodeContext.readBody — no reader installed (eager parsing)', () => {

@@ -164,6 +164,12 @@ export interface CompiledMatcher {
   findAllowed(path: string): AllowedMethodsResult;
 }
 
+export interface DirectStaticGetTable {
+  readonly maxLen: number;
+  readonly lenMask: number;
+  readonly handlers: ReadonlyMap<string, RouteHandler>;
+}
+
 export interface CompiledApp {
   readonly ir: CompiledAppIR;
   readonly matcher: CompiledMatcher | null;
@@ -171,6 +177,7 @@ export interface CompiledApp {
   readonly hasGlobalFallback: boolean;
   readonly hasTelemetry: boolean;
   readonly slotsById?: readonly (CompiledSlot | undefined)[];
+  readonly directStaticGet?: DirectStaticGetTable;
   readonly diagnostics?: readonly IrDiagnostic[];
   readonly dispatch?: (ctx: Context) => Promise<void>;
   execute(ctx: Context): Promise<void>;

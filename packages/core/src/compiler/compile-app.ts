@@ -409,6 +409,7 @@ export function compileApp(
     hasGlobalFallback: stackModel.hasGlobalFallback,
     hasTelemetry,
     slotsById: dispatchPlan.slotsById,
+    directStaticGet: !hasTelemetry ? dispatchPlan.directStaticGet : undefined,
     dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {

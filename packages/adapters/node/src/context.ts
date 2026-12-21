@@ -246,6 +246,21 @@ function kindContentType(flags: number): string {
       : JSON_CONTENT_TYPE;
 }
 
+class NodeContextCold {
+  bodySource: BodySource | undefined = undefined;
+  cachedIp: string | undefined = undefined;
+  cookies: CookieCapability | undefined = undefined;
+  query: QueryParams | undefined = undefined;
+  state: ContextState | undefined = undefined;
+  abortCtrl: AbortController | undefined = undefined;
+  raw: NodeRawHttp | undefined = undefined;
+  originalPath: string | undefined = undefined;
+  headersOverride: IncomingHeaders | undefined = undefined;
+  telCarrier: unknown = undefined;
+  telStreamObs: unknown = undefined;
+  ingressMs = -1;
+}
+
 export class NodeContext implements AdapterContext {
   declare private _resFlags: number;
   declare private readonly _req: IncomingMessage;
@@ -262,37 +277,34 @@ export class NodeContext implements AdapterContext {
   declare private _fastHdrMask: number;
   declare private readonly _drain: DrainStateRef | undefined;
   declare private _contentLength: number;
-  declare private _bodySource: BodySource | undefined;
-  declare private _cachedIp: string | undefined;
-  declare private _cookies: CookieCapability | undefined;
-  declare private _query: QueryParams | undefined;
-  declare private _state: ContextState | undefined;
-  declare private _abortCtrl: AbortController | undefined;
-  declare private _raw: NodeRawHttp | undefined;
-  declare private _originalPath: string | undefined;
+  declare private _cold: NodeContextCold | undefined;
   declare private _canonicalValuePath: string | undefined;
   declare private _canonicalForPath: string | undefined;
-  declare private _headersOverride: IncomingHeaders | undefined;
-  declare private _telCarrier: unknown;
-  declare private _telStreamObs: unknown;
-  declare private _ingressMs: number;
   declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
 
-  constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
-    const method = normalizeMethod(req.method);
-    const qStart = parseTargetInto(req.url ?? '/');
+  constructor(
+    req: IncomingMessage,
+    res: ServerResponse,
+    options?: NodeContextOptions,
+    knownMethod?: HttpMethod,
+    knownPath?: string,
+    knownHasQuery?: boolean
+  ) {
+    const hasKnown = knownMethod !== undefined && knownPath !== undefined;
+    const method = hasKnown ? knownMethod : normalizeMethod(req.method);
+    const hasQuery = hasKnown ? knownHasQuery === true : parseTargetInto(req.url ?? '/') >= 0;
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? NODE_RES_BODYLESS_METHOD : 0;
-    if (qStart >= 0) flags |= NODE_RES_HAS_QUERY;
+    if (hasQuery) flags |= NODE_RES_HAS_QUERY;
 
     this._resFlags = flags;
     this._req = req;
     this._res = res;
     this._method = method;
-    this.path = TARGET_SLOT.path;
+    this.path = hasKnown ? knownPath : TARGET_SLOT.path;
     this.status = 200;
     this.params = EMPTY_PARAMS;
     this._resBody = null;
@@ -305,27 +317,20 @@ export class NodeContext implements AdapterContext {
       ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
       : undefined;
     this._contentLength = isBodyless ? 0 : -2;
-    this._bodySource = undefined;
-    this._cachedIp = undefined;
-    this._cookies = undefined;
-    this._query = undefined;
-    this._state = undefined;
-    this._abortCtrl = undefined;
-    this._raw = undefined;
-    this._originalPath = undefined;
+    this._cold = undefined;
     this._canonicalValuePath = undefined;
     this._canonicalForPath = undefined;
-    this._headersOverride = undefined;
-    this._telCarrier = undefined;
-    this._telStreamObs = undefined;
-    this._ingressMs = -1;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
 
     const proxy = options?.proxy;
     if (proxy !== undefined && proxy !== false) {
-      this._cachedIp = this.getClientIp(req, proxy);
+      this._ensureCold().cachedIp = this.getClientIp(req, proxy);
     }
+  }
+
+  private _ensureCold(): NodeContextCold {
+    return (this._cold ??= new NodeContextCold());
   }
 
   get method(): HttpMethod {
@@ -341,11 +346,11 @@ export class NodeContext implements AdapterContext {
   }
 
   get headers(): IncomingHeaders {
-    return this._headersOverride ?? this._req.headers;
+    return this._cold?.headersOverride ?? this._req.headers;
   }
 
   set headers(value: IncomingHeaders) {
-    this._headersOverride = value;
+    this._ensureCold().headersOverride = value;
   }
 
   get url(): string {
@@ -353,60 +358,58 @@ export class NodeContext implements AdapterContext {
   }
 
   get originalPath(): string {
-    return this._originalPath ?? this.path;
+    return this._cold?.originalPath ?? this.path;
   }
 
   set originalPath(value: string) {
-    this._originalPath = value;
+    this._ensureCold().originalPath = value;
   }
 
   get query(): QueryParams {
-    const cached = this._query;
+    const cached = this._cold?.query;
     if (cached !== undefined) return cached;
     if ((this._resFlags & NODE_RES_HAS_QUERY) === 0) return EMPTY_QUERY;
     const raw = this._req.url ?? '/';
     const q = raw.indexOf('?');
     if (q < 0) return EMPTY_QUERY;
     const hash = raw.indexOf('#', q + 1);
-    return (this._query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
+    return (this._ensureCold().query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
   }
 
   set query(value: QueryParams) {
-    this._query = value;
+    this._ensureCold().query = value;
   }
 
   get ip(): string {
-    return (
-      this._cachedIp ??
-      (this._cachedIp = this._req.socket.remoteAddress ?? '')
-    );
+    const cold = this._ensureCold();
+    return cold.cachedIp ?? (cold.cachedIp = this._req.socket.remoteAddress ?? '');
   }
 
   get cookies(): CookieCapability {
-    return this._cookies ?? UNINITIALIZED_COOKIES;
+    return this._cold?.cookies ?? UNINITIALIZED_COOKIES;
   }
 
   set cookies(value: CookieCapability) {
-    this._cookies = value;
+    this._ensureCold().cookies = value;
   }
 
   get state(): ContextState {
-    return (this._state ??= {});
+    return (this._ensureCold().state ??= {});
   }
 
   set state(value: ContextState) {
-    this._state = value;
+    this._ensureCold().state = value;
   }
 
   _peekState(): ContextState | undefined {
-    return this._state;
+    return this._cold?.state;
   }
 
   get bodyLength(): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
     const rawVal: unknown =
-      this._headersOverride !== undefined
+      this._cold?.headersOverride !== undefined
         ? this.get('content-length')
         : this._req.headers['content-length'];
     const raw =
@@ -422,9 +425,10 @@ export class NodeContext implements AdapterContext {
   }
 
   get bodySource(): BodySource {
-    if (this._bodySource !== undefined) return this._bodySource;
+    const cold = this._ensureCold();
+    if (cold.bodySource !== undefined) return cold.bodySource;
     if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
-      return (this._bodySource = createNodeEmptyBodySource());
+      return (cold.bodySource = createNodeEmptyBodySource());
     }
     const maxBodySize = this._maxBodySize;
     const src =
@@ -438,7 +442,7 @@ export class NodeContext implements AdapterContext {
     if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
       src._markConsumed();
     }
-    return (this._bodySource = src);
+    return (cold.bodySource = src);
   }
 
   /** @internal */
@@ -457,31 +461,32 @@ export class NodeContext implements AdapterContext {
   }
 
   get [TELEMETRY_CARRIER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telCarrier : undefined;
+    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telCarrier : undefined;
   }
 
   set [TELEMETRY_CARRIER_KEY](value: unknown) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telCarrier = value;
+    this._ensureCold().telCarrier = value;
   }
 
   get [STREAM_OBSERVER_KEY](): unknown {
-    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._telStreamObs : undefined;
+    return (this._resFlags & NODE_RES_HAS_TELEMETRY) !== 0 ? this._cold?.telStreamObs : undefined;
   }
 
   set [STREAM_OBSERVER_KEY](value: unknown) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._telStreamObs = value;
+    this._ensureCold().telStreamObs = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {
     if ((this._resFlags & NODE_RES_HAS_TELEMETRY) === 0) return undefined;
-    return this._ingressMs >= 0 ? this._ingressMs : undefined;
+    const ms = this._cold?.ingressMs ?? -1;
+    return ms >= 0 ? ms : undefined;
   }
 
   set [INGRESS_TIME_KEY](value: number | undefined) {
     this._resFlags |= NODE_RES_HAS_TELEMETRY;
-    this._ingressMs = value ?? -1;
+    this._ensureCold().ingressMs = value ?? -1;
   }
 
   /** @internal */
@@ -544,7 +549,7 @@ export class NodeContext implements AdapterContext {
     transform: (text: string) => T | PromiseLike<T>,
     onReadError: (err: unknown) => never
   ): Promise<T> | undefined {
-    if (this._bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
+    if (this._cold?.bodySource !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
       return undefined;
     }
     if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
@@ -630,10 +635,11 @@ export class NodeContext implements AdapterContext {
   }
 
   get raw(): NodeRawHttp {
-    let pair = this._raw;
+    const cold = this._ensureCold();
+    let pair = cold.raw;
     if (pair === undefined) {
       if (this._drain !== undefined) attachDrainWriteHead(this._res, this._drain);
-      pair = this._raw = { req: this._req, res: this._res };
+      pair = cold.raw = { req: this._req, res: this._res };
     }
     return pair;
   }
@@ -1019,7 +1025,7 @@ export class NodeContext implements AdapterContext {
 
   /** @internal */
   isAbortedWithoutAlloc(): boolean {
-    const ctrl = this._abortCtrl;
+    const ctrl = this._cold?.abortCtrl;
     if (ctrl !== undefined) return ctrl.signal.aborted;
     const req = this._req;
     return (this._res.destroyed && !this._res.writableFinished) || (req.destroyed && !req.complete);
@@ -1063,7 +1069,7 @@ export class NodeContext implements AdapterContext {
 
   /** @internal */
   get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
-    return this._abortCtrl?.signal;
+    return this._cold?.abortCtrl?.signal;
   }
 
   /** @internal */
@@ -1075,10 +1081,11 @@ export class NodeContext implements AdapterContext {
   private static readonly _abortCleanups = new WeakMap<NodeContext, () => void>();
 
   get signal(): AbortSignal {
-    let controller = this._abortCtrl;
+    const cold = this._ensureCold();
+    let controller = cold.abortCtrl;
     if (controller === undefined) {
       const ctrl = new AbortController();
-      this._abortCtrl = ctrl;
+      cold.abortCtrl = ctrl;
       controller = ctrl;
       if ((this._resFlags & NODE_RES_TIMED_OUT) !== 0) {
         const reason = NodeContext._timeoutReasons.get(this);
@@ -1115,7 +1122,7 @@ export class NodeContext implements AdapterContext {
       NodeContext._timeoutReasons.set(this, reason);
     }
     NodeContext._abortCleanups.get(this)?.();
-    const controller = this._abortCtrl;
+    const controller = this._cold?.abortCtrl;
     if (controller !== undefined && !controller.signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
@@ -1219,7 +1226,7 @@ export class NodeContext implements AdapterContext {
   }
 
   get(field: string): string | undefined {
-    const override = this._headersOverride;
+    const override = this._cold?.headersOverride;
     if (override !== undefined) {
       const lower = field.toLowerCase();
       const direct = Object.hasOwn(override, field)
@@ -1249,7 +1256,10 @@ export class NodeContext implements AdapterContext {
 export function createNodeContext(
   req: IncomingMessage,
   res: ServerResponse,
-  options?: NodeContextOptions
+  options?: NodeContextOptions,
+  knownMethod?: HttpMethod,
+  knownPath?: string,
+  knownHasQuery?: boolean
 ): NodeContext {
-  return new NodeContext(req, res, options);
+  return new NodeContext(req, res, options, knownMethod, knownPath, knownHasQuery);
 }

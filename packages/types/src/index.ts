@@ -101,6 +101,7 @@ export {
   type CompiledRouteIR,
   type CompiledRouteMatch,
   type CompiledSlot,
+  type DirectStaticGetTable,
   type ExecutionTier,
   type GlobalStackStages,
   type InlineRouteContract,
