@@ -275,7 +275,7 @@ describe('S2 ERR-07: Supervisor errors, inline hub fallback, sendWithAck & Worke
       workerId: 1,
       ringBuffer: ring.buffer,
       capacityBytes: 2048,
-      paddingBytes: 64,
+      paddingBytes: ring.paddingBytes,
     });
 
     expect(rt.drainAll()).toBe(2);

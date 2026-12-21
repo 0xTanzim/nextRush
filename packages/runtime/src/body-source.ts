@@ -259,9 +259,11 @@ function hasForbiddenKey(root: unknown): boolean {
   while (stack.length > 0) {
     const cur = stack.pop();
     if (typeof cur !== 'object' || cur === null) continue;
-    for (const k of Object.keys(cur)) {
+    const obj = cur as Record<string, unknown>;
+    for (const k of Object.keys(obj)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
-      stack.push((cur as Record<string, unknown>)[k]);
+      const v = obj[k];
+      if (typeof v === 'object' && v !== null) stack.push(v);
     }
   }
   return false;

@@ -171,7 +171,7 @@ export function createTelemetryWorkerRuntime(
         const ring = new SpscRingBuffer({
           buffer: msg.ringBuffer,
           capacityBytes: msg.capacityBytes,
-          paddingBytes: msg.paddingBytes ?? 64,
+          paddingBytes: msg.paddingBytes ?? 128,
           maxQueueSize: msg.maxQueueSize,
           maxQueueBytes: msg.maxQueueBytes,
         });

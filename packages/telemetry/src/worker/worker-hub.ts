@@ -121,7 +121,7 @@ export function createSharedTelemetryHub(
       );
     }
 
-    const paddingBytes = ringOpts.paddingBytes ?? options.defaultPaddingBytes ?? 64;
+    const paddingBytes = ringOpts.paddingBytes ?? options.defaultPaddingBytes ?? 128;
     const capacityBytes = ringOpts.capacityBytes ?? options.defaultRingBytes;
     const maxQueueSize = ringOpts.maxQueueSize ?? options.defaultMaxQueueSize;
     const maxQueueBytes = ringOpts.maxQueueBytes ?? options.defaultMaxQueueBytes;

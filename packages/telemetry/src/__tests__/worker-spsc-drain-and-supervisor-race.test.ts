@@ -115,8 +115,8 @@ describe('M5 Adversarial: SPSC Crash-Safe Drain, Supervisor Zombie Race, Slab Le
       ],
     });
 
-    rt.handleMessage({ type: 'register-ring', workerId: 1, ringBuffer: ring1.buffer, capacityBytes: 4096, paddingBytes: 64 });
-    rt.handleMessage({ type: 'register-ring', workerId: 2, ringBuffer: ring2.buffer, capacityBytes: 4096, paddingBytes: 64 });
+    rt.handleMessage({ type: 'register-ring', workerId: 1, ringBuffer: ring1.buffer, capacityBytes: 4096, paddingBytes: ring1.paddingBytes });
+    rt.handleMessage({ type: 'register-ring', workerId: 2, ringBuffer: ring2.buffer, capacityBytes: 4096, paddingBytes: ring2.paddingBytes });
 
     rt.drainAll();
     expect(decodedCount).toBe(2);

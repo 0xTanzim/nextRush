@@ -30,15 +30,25 @@ for (let c = 65; c <= 90; c++) TCHAR_LUT[c] = 1;
 for (let c = 97; c <= 122; c++) TCHAR_LUT[c] = 1;
 
 const CSPRNG_POOL_BYTES = 4096;
-const csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
-const csprngU32 = new Uint32Array(csprngPool.buffer);
-const views16: readonly Uint8Array[] = Array.from({ length: 256 }, (_, i) =>
-  csprngPool.subarray(i << 4, (i << 4) + 16),
-);
-const views8: readonly Uint8Array[] = Array.from({ length: 512 }, (_, i) =>
-  csprngPool.subarray(i << 3, (i << 3) + 8),
-);
+let csprngPool: Uint8Array<ArrayBuffer> | undefined;
+let csprngU32: Uint32Array | undefined;
+let views16: readonly Uint8Array[] | undefined;
+let views8: readonly Uint8Array[] | undefined;
 let csprngOffset = CSPRNG_POOL_BYTES;
+
+function ensureCsprngPool(): Uint8Array<ArrayBuffer> {
+  if (csprngPool === undefined) {
+    csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
+    csprngU32 = new Uint32Array(csprngPool.buffer);
+    views16 = Array.from({ length: 256 }, (_, i) =>
+      csprngPool!.subarray(i << 4, (i << 4) + 16),
+    );
+    views8 = Array.from({ length: 512 }, (_, i) =>
+      csprngPool!.subarray(i << 3, (i << 3) + 8),
+    );
+  }
+  return csprngPool;
+}
 
 const HAS_TO_HEX = typeof (Uint8Array.prototype as { toHex?: () => string }).toHex === 'function';
 
@@ -69,10 +79,11 @@ function ensurePoolBytes(byteLength: number): number {
   if (byteLength > CSPRNG_POOL_BYTES) {
     return -1;
   }
+  const pool = ensureCsprngPool();
   const alignMask = byteLength === 16 ? 15 : byteLength === 8 ? 7 : 0;
   const aligned = alignMask > 0 ? (csprngOffset + alignMask) & ~alignMask : csprngOffset;
   if (aligned + byteLength > CSPRNG_POOL_BYTES) {
-    globalThis.crypto.getRandomValues(csprngPool);
+    globalThis.crypto.getRandomValues(pool);
     csprngOffset = byteLength;
     return 0;
   }
@@ -159,34 +170,36 @@ export function formatTraceparent(traceId: string, spanId: string, sampled: bool
 export function randomHexBytes(byteLength: number): string {
   const poolStart = ensurePoolBytes(byteLength);
   if (poolStart >= 0) {
+    const pool = csprngPool!;
+    const u32 = csprngU32!;
     if (byteLength === 16) {
       const u32Idx = poolStart >>> 2;
-      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]! | csprngU32[u32Idx + 2]! | csprngU32[u32Idx + 3]!) === 0) {
+      if ((u32[u32Idx]! | u32[u32Idx + 1]! | u32[u32Idx + 2]! | u32[u32Idx + 3]!) === 0) {
         return '00000000000000000000000000000001';
       }
       if (HAS_TO_HEX) {
-        return (views16[poolStart >>> 4] as Uint8Array & { toHex(): string }).toHex();
+        return (views16![poolStart >>> 4] as Uint8Array & { toHex(): string }).toHex();
       }
-      return formatBytesFallback(csprngPool, poolStart, 16);
+      return formatBytesFallback(pool, poolStart, 16);
     }
     if (byteLength === 8) {
       const u32Idx = poolStart >>> 2;
-      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]!) === 0) {
+      if ((u32[u32Idx]! | u32[u32Idx + 1]!) === 0) {
         return '0000000000000001';
       }
       if (HAS_TO_HEX) {
-        return (views8[poolStart >>> 3] as Uint8Array & { toHex(): string }).toHex();
+        return (views8![poolStart >>> 3] as Uint8Array & { toHex(): string }).toHex();
       }
-      return formatBytesFallback(csprngPool, poolStart, 8);
+      return formatBytesFallback(pool, poolStart, 8);
     }
     let allZero = true;
     for (let i = 0; i < byteLength; i++) {
-      if (csprngPool[poolStart + i]! !== 0) {
+      if (pool[poolStart + i]! !== 0) {
         allZero = false;
         break;
       }
     }
-    const out = formatBytesFallback(csprngPool, poolStart, byteLength);
+    const out = formatBytesFallback(pool, poolStart, byteLength);
     return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
   }
 

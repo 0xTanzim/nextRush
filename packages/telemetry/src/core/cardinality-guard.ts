@@ -64,6 +64,9 @@ export function isSuspectHighCardinalityKey(key: string): boolean {
   return SUSPECT_HIGH_CARDINALITY_KEYS.has(key.toLowerCase());
 }
 
+const MAX_WARNED_KEYS = 256;
+const MAX_REF_CACHE_PER_LABELS = 64;
+
 export class CardinalityGuard {
   readonly maxSeries: number;
   private readonly warnHighCardinalityKeys: boolean;
@@ -171,6 +174,9 @@ export class CardinalityGuard {
       if (byMetric === undefined) {
         byMetric = new Map<string, SanitizedSeries>();
         this.refCache.set(labels, byMetric);
+      } else if (byMetric.size >= MAX_REF_CACHE_PER_LABELS) {
+        const oldest = byMetric.keys().next().value;
+        if (oldest !== undefined) byMetric.delete(oldest);
       }
       byMetric.set(safeMetric, res);
     }
@@ -187,6 +193,10 @@ export class CardinalityGuard {
     const cacheKey = `${metricName}:${key}`;
     if (this.warnedKeys.has(cacheKey)) {
       return;
+    }
+    if (this.warnedKeys.size >= MAX_WARNED_KEYS) {
+      const oldest = this.warnedKeys.values().next().value;
+      if (oldest !== undefined) this.warnedKeys.delete(oldest);
     }
     this.warnedKeys.add(cacheKey);
     const msg = `TELEMETRY_CARDINALITY_SUSPECT_KEY: Label "${key}" on metric "${metricName}" is likely high-cardinality and can exhaust memory. Use bounded enums (e.g. tenantTier) or span attributes instead.`;

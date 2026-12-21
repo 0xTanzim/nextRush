@@ -76,7 +76,7 @@ export class SpscRingBuffer {
       );
     }
 
-    const rawPadding: number = options.paddingBytes ?? 64;
+    const rawPadding: number = options.paddingBytes ?? 128;
     if (rawPadding !== 0 && rawPadding !== 64 && rawPadding !== 128) {
       // ax-allow: web-spec
       throw new RangeError(

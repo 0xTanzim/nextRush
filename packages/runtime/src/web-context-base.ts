@@ -246,13 +246,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     knownMethod?: HttpMethod,
     knownPath?: string
   ) {
+    const url = request.url;
     const hasKnownTarget =
       knownMethod !== undefined &&
       knownPath !== undefined &&
-      !request.url.includes('?') &&
-      !request.url.includes('#');
+      !url.includes('?') &&
+      !url.includes('#');
     const method = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
-    const qStart = hasKnownTarget ? -1 : parseTargetInto(request.url);
+    const qStart = hasKnownTarget ? -1 : parseTargetInto(url);
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;

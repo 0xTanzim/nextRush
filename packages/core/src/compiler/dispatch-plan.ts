@@ -334,15 +334,14 @@ export function buildCompiledDispatchPlan(
     stackModel.postStages
   );
 
-  const publish = matcher?.publishCanonicalPath?.bind(matcher);
+  const hasPublish = matcher?.publishCanonicalPath !== undefined;
   const withPublishedPath = (
     inner: (ctx: Context) => Promise<void>
   ): ((ctx: Context) => Promise<void>) => {
     return (ctx: Context): Promise<void> => {
-      const ok =
-        publish !== undefined
-          ? publish(ctx)
-          : matcher === null
+      const ok = hasPublish
+        ? matcher!.publishCanonicalPath!(ctx)
+        : matcher === null
             ? publishPathFallback(ctx, caseSensitive, strict)
             : true;
       if (!ok) {
@@ -381,8 +380,12 @@ export function buildCompiledDispatchPlan(
   const dispatchRaw = (ctx: Context): Promise<void> => {
     try {
       if (directGet && ctx.method === 'GET') {
-        const slot = staticGet.get(ctx.path);
-        if (slot !== undefined) return slot.exec(ctx);
+        const path = ctx.path;
+        const len = path.length;
+        if (len <= staticGetMaxLen && ((staticGetLenMask >>> (len & 31)) & 1) !== 0) {
+          const slot = staticGet.get(path);
+          if (slot !== undefined) return slot.exec(ctx);
+        }
       }
       return rawDispatch(ctx);
     } catch (err: unknown) {
