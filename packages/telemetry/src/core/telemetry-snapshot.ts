@@ -85,8 +85,8 @@ export function buildTelemetrySnapshot(input: BuildSnapshotInput): TelemetrySnap
       for (let s = 0; s < TELEMETRY_STATUS_CLASSES.length; s++) {
         const statusClass: TelemetryStatusClass = TELEMETRY_STATUS_CLASSES[s] ?? '2xx';
         const slot = slotIndexFor(routeId, s, t);
-        const data = bank.readSlot(slot);
-        if (data.count === 0) continue;
+        const data = bank.readSlotSnapshot(slot);
+        if (data === null) continue;
         routes.push({
           routeId,
           routePattern: pattern,
@@ -97,7 +97,7 @@ export function buildTelemetrySnapshot(input: BuildSnapshotInput): TelemetrySnap
           maxMs: data.maxMs,
           reqBytes: data.reqBytes,
           resBytes: data.resBytes,
-          buckets: Array.from(data.buckets),
+          buckets: data.buckets,
         });
       }
     }

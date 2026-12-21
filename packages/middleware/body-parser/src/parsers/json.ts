@@ -256,14 +256,15 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      const raw = toRawBody(buffer);
       if (rawBody) {
-        ctx.rawBody = toRawBody(buffer);
+        ctx.rawBody = raw;
       }
       if (buffer.length === 0) {
         return undefined;
       }
       if (verify) {
-        await verify(ctx, toRawBody(buffer), 'utf-8');
+        await verify(ctx, raw, 'utf-8');
       }
       return parseAndCheckJson(bufferToString(buffer), reviver, strict, maxDepth);
     });

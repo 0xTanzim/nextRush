@@ -192,6 +192,34 @@ export class HistogramBank {
     };
   }
 
+  readSlotSnapshot(slotIndex: number): {
+    count: number;
+    sumMs: number;
+    maxMs: number;
+    reqBytes: number;
+    resBytes: number;
+    buckets: number[];
+  } | null {
+    const slot = slotIndex | 0;
+    if (slot < 0 || slot >= this.slotCount) return null;
+    const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
+    const count = this.u32[u32Base + 23]!;
+    if (count === 0) return null;
+    const buckets = new Array<number>(HISTOGRAM_BUCKET_COUNT);
+    for (let i = 0; i < HISTOGRAM_BUCKET_COUNT; i++) {
+      buckets[i] = this.u32[u32Base + i]!;
+    }
+    const f64Base = slot * 16 + 12;
+    return {
+      count,
+      sumMs: this.f64[f64Base]!,
+      maxMs: this.f64[f64Base + 1]!,
+      reqBytes: this.f64[f64Base + 2]!,
+      resBytes: this.f64[f64Base + 3]!,
+      buckets,
+    };
+  }
+
   getExemplarsForSlot(slotIndex: number): ExemplarRecord[] {
     const slot = slotIndex | 0;
     const out: ExemplarRecord[] = [];

@@ -256,11 +256,13 @@ class NextRushContainer implements Container {
       throw new DependencyResolutionError(token, chain.map(formatToken));
     }
     if (record.declaredScope === 'singleton') {
-      if (this.bootstrappedValues.has(token)) {
-        return this.bootstrappedValues.get(token);
+      const bootstrapped = this.bootstrappedValues.get(token);
+      if (bootstrapped !== undefined || this.bootstrappedValues.has(token)) {
+        return bootstrapped;
       }
-      if (this.singletons.has(token)) {
-        return this.singletons.get(token);
+      const singleton = this.singletons.get(token);
+      if (singleton !== undefined || this.singletons.has(token)) {
+        return singleton;
       }
       // If inherited from parent and not overridden locally, delegate singleton cache to parent.
       if (!this.records.has(token) && this.parent) {
