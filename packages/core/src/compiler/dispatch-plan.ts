@@ -393,11 +393,7 @@ export function buildCompiledDispatchPlan(
 
   const rawDispatchDirectGetMiss = (ctx: Context): Promise<void> => {
     const prePath = ctx.path;
-    const ok = hasPublish
-      ? matcher!.publishCanonicalPath!(ctx)
-      : matcher === null
-        ? publishPathFallback(ctx, caseSensitive, strict)
-        : true;
+    const ok = hasPublish ? matcher!.publishCanonicalPath!(ctx) : true;
     if (!ok) {
       return markDotSegmentReject(ctx);
     }

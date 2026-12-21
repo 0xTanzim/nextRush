@@ -26,14 +26,18 @@ function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
   }
 }
 
+let lastEntryThrew = false;
+
 export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
   if (ctx.setNext !== undefined) {
     ctx.setNext(nextFn);
   }
   try {
     const result = mw(ctx, nextFn);
+    lastEntryThrew = false;
     return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
   } catch (err: unknown) {
+    lastEntryThrew = true;
     if (ctx.setNext !== undefined) {
       ctx.setNext(rejectMultipleNext);
     }
@@ -146,9 +150,9 @@ export function createSingleMiddlewareRunner(
     };
 
     const res = invokeEntryStep(only, ctx, nextFn);
-    if (res === RESOLVED) {
+    if (res === RESOLVED || lastEntryThrew) {
       calledMask |= SETTLED_BIT;
-      return RESOLVED;
+      return res;
     }
     return calledMask === 1
       ? res
@@ -182,9 +186,9 @@ export function createTwoMiddlewareRunner(
       };
 
       const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED) {
+      if (res === RESOLVED || lastEntryThrew) {
         calledMask |= SETTLED_BIT;
-        return RESOLVED;
+        return res;
       }
       return calledMask === 1
         ? res
@@ -215,9 +219,9 @@ export function createTwoMiddlewareRunner(
     };
 
     const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED) {
+    if (res === RESOLVED || lastEntryThrew) {
       calledMask |= SETTLED_BIT;
-      return RESOLVED;
+      return res;
     }
     return calledMask === 3
       ? res
@@ -258,9 +262,9 @@ export function createThreeMiddlewareRunner(
       };
 
       const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED) {
+      if (res === RESOLVED || lastEntryThrew) {
         calledMask |= SETTLED_BIT;
-        return RESOLVED;
+        return res;
       }
       return calledMask === 3
         ? res
@@ -272,7 +276,6 @@ export function createThreeMiddlewareRunner(
 
   return function composedThree(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
-    const isTerminal = terminalLast && next === undefined;
 
     const next0 = (): Promise<void> => {
       if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
@@ -288,9 +291,6 @@ export function createThreeMiddlewareRunner(
         calledMask |= 2;
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
 
-        if (isTerminal) {
-          return invokeTerminalStep(third, ctx);
-        }
         const next2 = (): Promise<void> => {
           if ((calledMask & (4 | SETTLED_BIT)) !== 0) {
             return rejectMultipleNext();
@@ -306,11 +306,11 @@ export function createThreeMiddlewareRunner(
     };
 
     const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED) {
+    if (res === RESOLVED || lastEntryThrew) {
       calledMask |= SETTLED_BIT;
-      return RESOLVED;
+      return res;
     }
-    return calledMask === (isTerminal ? 3 : 7)
+    return calledMask === 7
       ? res
       : settleEntryPromise(res, () => {
           calledMask |= SETTLED_BIT;
@@ -360,9 +360,9 @@ export function createFourMiddlewareRunner(
       };
 
       const res = invokeEntryStep(first, ctx, next0);
-      if (res === RESOLVED) {
+      if (res === RESOLVED || lastEntryThrew) {
         calledMask |= SETTLED_BIT;
-        return RESOLVED;
+        return res;
       }
       return calledMask === 7
         ? res
@@ -374,7 +374,6 @@ export function createFourMiddlewareRunner(
 
   return function composedFour(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
-    const isTerminal = terminalLast && next === undefined;
 
     const next0 = (): Promise<void> => {
       if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
@@ -397,9 +396,6 @@ export function createFourMiddlewareRunner(
           calledMask |= 4;
           checkDoubleResponse(warnDoubleResponse, ctx, 2);
 
-          if (isTerminal) {
-            return invokeTerminalStep(fourth, ctx);
-          }
           const next3 = (): Promise<void> => {
             if ((calledMask & (8 | SETTLED_BIT)) !== 0) {
               return rejectMultipleNext();
@@ -418,11 +414,11 @@ export function createFourMiddlewareRunner(
     };
 
     const res = invokeEntryStep(first, ctx, next0);
-    if (res === RESOLVED) {
+    if (res === RESOLVED || lastEntryThrew) {
       calledMask |= SETTLED_BIT;
-      return RESOLVED;
+      return res;
     }
-    return calledMask === (isTerminal ? 7 : 15)
+    return calledMask === 15
       ? res
       : settleEntryPromise(res, () => {
           calledMask |= SETTLED_BIT;
