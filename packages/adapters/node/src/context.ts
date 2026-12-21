@@ -261,6 +261,7 @@ class NodeContextCold {
   headersOverride: IncomingHeaders | undefined = undefined;
   canonicalValuePath: string | undefined = undefined;
   canonicalForPath: string | undefined = undefined;
+  guardCache: unknown = undefined;
   telCarrier: unknown = undefined;
   telStreamObs: unknown = undefined;
   ingressMs = -1;
@@ -370,6 +371,16 @@ export class NodeContext implements AdapterContext {
   set _canonicalForPath(value: string | undefined) {
     if (value !== undefined) this._ensureCold().canonicalForPath = value;
     else if (this._cold !== undefined) this._cold.canonicalForPath = undefined;
+  }
+
+  /** @internal */
+  get _guardCache(): unknown {
+    return this._cold?.guardCache;
+  }
+
+  set _guardCache(value: unknown) {
+    if (value !== undefined) this._ensureCold().guardCache = value;
+    else if (this._cold !== undefined) this._cold.guardCache = undefined;
   }
 
   get method(): HttpMethod {
@@ -1253,11 +1264,20 @@ export class NodeContext implements AdapterContext {
   }
 
   [GET_RESPONSE_HEADER_KEY](field: string): string | number | string[] | undefined {
-    const rec =
-      this._record ?? (this._fastHdrMask !== 0 ? this._ensureRecord() : undefined);
+    const rec = this._record;
     if (rec !== undefined) {
       const val = rec.getHeader(field);
       if (val !== undefined) return val;
+    } else if (this._fastHdrMask !== 0) {
+      const bit = hdrBit(field);
+      if ((this._fastHdrMask & bit) !== 0) {
+        const arr = this._fastHeaders;
+        if (arr !== undefined) {
+          for (let i = 0; i < arr.length; i += 2) {
+            if (sameHeaderName(arr[i]!, field)) return arr[i + 1];
+          }
+        }
+      }
     }
     return this._res.getHeader(field);
   }

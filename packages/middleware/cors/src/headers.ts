@@ -1,4 +1,5 @@
 import { OUTGOING_RESPONSE, type Context } from '@nextrush/types';
+import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { VARY_HEADER } from './constants.js';
 
 export const VARY_SLOT = Symbol('nextrush.vary');
@@ -6,6 +7,15 @@ const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Cont
 type VaryCarrier = Context & { [VARY_SLOT]?: string };
 
 export function readExistingVary(ctx: Context): string | undefined {
+  const getter = (ctx as { [GET_RESPONSE_HEADER_KEY]?: (name: string) => unknown })[
+    GET_RESPONSE_HEADER_KEY
+  ];
+  if (typeof getter === 'function') {
+    const val = getter.call(ctx, 'vary');
+    if (typeof val === 'string') return val;
+    if (Array.isArray(val)) return val.join(', ');
+    return undefined;
+  }
   const record = ctx[OUTGOING_RESPONSE];
   if (record !== undefined) {
     return record.getHeader('vary');

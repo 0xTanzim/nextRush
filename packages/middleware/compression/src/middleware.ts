@@ -1,4 +1,5 @@
 import { OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
+import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import {
@@ -214,9 +215,22 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       return RESOLVED_PROMISE;
     }
 
-    const existingVary = ctx.get('vary');
+    const getResHeader = (ctx as { [GET_RESPONSE_HEADER_KEY]?: (name: string) => unknown })[
+      GET_RESPONSE_HEADER_KEY
+    ];
+    const rawVary =
+      typeof getResHeader === 'function'
+        ? getResHeader.call(ctx, 'vary')
+        : ctx[OUTGOING_RESPONSE]?.getHeader('vary');
+    const existingVary =
+      typeof rawVary === 'string'
+        ? rawVary
+        : Array.isArray(rawVary)
+          ? rawVary.join(', ')
+          : undefined;
     if (!existingVary) ctx.set('Vary', VARY_HEADER);
-    else if (!existingVary.toLowerCase().includes('accept-encoding')) ctx.set('Vary', `${existingVary}, ${VARY_HEADER}`);
+    else if (!existingVary.toLowerCase().includes('accept-encoding'))
+      ctx.set('Vary', `${existingVary}, ${VARY_HEADER}`);
 
     const threshold = opts.threshold;
     const fastSkip = (ctx as { [TRY_SKIP_UNCOMPRESSED]?: (t: number) => boolean })[

@@ -4,20 +4,84 @@ import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from './mount
 export interface CanonicalCarrier extends Context {
   _canonicalValuePath?: string;
   _canonicalForPath?: string;
+  _guardCache?: GuardMatchCache;
 }
 
 export interface GuardMatchCache {
-  readonly inputMethod: HttpMethod;
-  readonly inputPath: string;
-  readonly slot: CompiledSlot | undefined;
-  readonly canonicalPath: string;
-  readonly originalPath: string | undefined;
-  readonly params: Record<string, string>;
-  readonly canonicalValuePath: string | undefined;
-  readonly canonicalForPath: string | undefined;
+  inputMethod: HttpMethod;
+  inputPath: string;
+  slot: CompiledSlot | undefined;
+  canonicalPath: string;
+  originalPath: string | undefined;
+  params: Record<string, string>;
+  canonicalValuePath: string | undefined;
+  canonicalForPath: string | undefined;
 }
 
 export const GUARD_MATCH_CACHE = new WeakMap<Context, GuardMatchCache>();
+
+export function getGuardMatchCache(ctx: Context): GuardMatchCache | undefined {
+  return '_guardCache' in ctx
+    ? (ctx as CanonicalCarrier)._guardCache
+    : GUARD_MATCH_CACHE.get(ctx);
+}
+
+export function clearGuardMatchCache(ctx: Context): void {
+  if ('_guardCache' in ctx) {
+    (ctx as CanonicalCarrier)._guardCache = undefined;
+  } else {
+    GUARD_MATCH_CACHE.delete(ctx);
+  }
+}
+
+export function setGuardMatchCache(
+  ctx: Context,
+  inputMethod: HttpMethod,
+  inputPath: string,
+  slot: CompiledSlot | undefined,
+  canonicalPath: string,
+  originalPath: string | undefined,
+  params: Record<string, string>,
+  canonicalValuePath: string | undefined,
+  canonicalForPath: string | undefined
+): void {
+  if ('_guardCache' in ctx) {
+    const carrier = ctx as CanonicalCarrier;
+    const existing = carrier._guardCache;
+    if (existing !== undefined) {
+      existing.inputMethod = inputMethod;
+      existing.inputPath = inputPath;
+      existing.slot = slot;
+      existing.canonicalPath = canonicalPath;
+      existing.originalPath = originalPath;
+      existing.params = params;
+      existing.canonicalValuePath = canonicalValuePath;
+      existing.canonicalForPath = canonicalForPath;
+      return;
+    }
+    carrier._guardCache = {
+      inputMethod,
+      inputPath,
+      slot,
+      canonicalPath,
+      originalPath,
+      params,
+      canonicalValuePath,
+      canonicalForPath,
+    };
+    return;
+  }
+  GUARD_MATCH_CACHE.set(ctx, {
+    inputMethod,
+    inputPath,
+    slot,
+    canonicalPath,
+    originalPath,
+    params,
+    canonicalValuePath,
+    canonicalForPath,
+  });
+}
 const FOLDED_PREFIXES_CACHE = new WeakMap<MountOwnershipAssignment, readonly string[]>();
 const FOLDED_ROUTE_PREFIX_CACHE = new WeakMap<CompiledRouteIR, string>();
 

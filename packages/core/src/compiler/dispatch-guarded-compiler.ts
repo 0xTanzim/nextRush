@@ -11,10 +11,12 @@ import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { appendStagesWithAfter, composePipeline } from '@nextrush/shared/executor';
 import type { MountSegmentPlan } from './dispatch-plan';
 import {
-  GUARD_MATCH_CACHE,
+  clearGuardMatchCache as deleteGuardMatchCache,
   applyCachedMatch,
   getFoldedPrefixes,
+  getGuardMatchCache,
   guardOwnsRouteWithPrefixes,
+  setGuardMatchCache,
   type CanonicalCarrier,
 } from './dispatch-guard-cache';
 import { markDotSegmentReject, resolveMatchOnly } from './dispatch-path-helpers';
@@ -73,7 +75,7 @@ export function compileGuardedVariant(input: GuardedVariantInput): (ctx: Context
 
   const useGuardCache = guardSegments.length > 1;
   const clearGuardCache = (c: Context): void => {
-    if (useGuardCache) GUARD_MATCH_CACHE.delete(c);
+    if (useGuardCache) deleteGuardMatchCache(c);
   };
   const storeMatchCache = (
     carrier: CanonicalCarrier,
@@ -85,16 +87,17 @@ export function compileGuardedVariant(input: GuardedVariantInput): (ctx: Context
     params: Record<string, string>
   ): void => {
     if (!useGuardCache) return;
-    GUARD_MATCH_CACHE.set(carrier, {
+    setGuardMatchCache(
+      carrier,
       inputMethod,
       inputPath,
       slot,
       canonicalPath,
       originalPath,
       params,
-      canonicalValuePath: carrier._canonicalValuePath,
-      canonicalForPath: carrier._canonicalForPath,
-    });
+      carrier._canonicalValuePath,
+      carrier._canonicalForPath
+    );
   };
 
   const fns: Middleware[] = [];
@@ -112,13 +115,13 @@ export function compileGuardedVariant(input: GuardedVariantInput): (ctx: Context
       const method = ctx.method;
       const path = ctx.path;
       if (useGuardCache) {
-        const cached = GUARD_MATCH_CACHE.get(ctx);
+        const cached = getGuardMatchCache(ctx);
         if (cached?.inputMethod === method && cached.inputPath === path) {
           if (
             cached.slot !== undefined &&
             guardOwnsRouteWithPrefixes(assignment, cached.slot.route, foldedPrefixes)
           ) {
-            GUARD_MATCH_CACHE.delete(ctx);
+            deleteGuardMatchCache(ctx);
             applyCachedMatch(carrier, cached);
             return execMatchedSlot(ctx, cached.slot);
           }
@@ -244,9 +247,9 @@ export function compileGuardedVariant(input: GuardedVariantInput): (ctx: Context
 
   const dispatchTerminalGuarded = (ctx: Context): Promise<void> => {
     if (useGuardCache) {
-      const cached = GUARD_MATCH_CACHE.get(ctx);
+      const cached = getGuardMatchCache(ctx);
       if (cached !== undefined) {
-        GUARD_MATCH_CACHE.delete(ctx);
+        deleteGuardMatchCache(ctx);
         if (cached.inputMethod === ctx.method && cached.inputPath === ctx.path) {
           if (cached.slot !== undefined) {
             applyCachedMatch(ctx, cached);

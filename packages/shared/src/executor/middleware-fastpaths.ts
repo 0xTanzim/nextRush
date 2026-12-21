@@ -234,6 +234,42 @@ export function createThreeMiddlewareRunner(
   warnDoubleResponse: boolean,
   terminalLast = false
 ): ComposedMiddleware {
+  if (terminalLast) {
+    return function composedThreeTerminal(ctx: Context): Promise<void> {
+      let calledMask = 0;
+
+      const next0 = (): Promise<void> => {
+        if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 1;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+
+        const next1 = (): Promise<void> => {
+          if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
+            return rejectMultipleNext();
+          }
+          calledMask |= 2;
+          checkDoubleResponse(warnDoubleResponse, ctx, 1);
+          return invokeTerminalStep(third, ctx);
+        };
+
+        return invokeUnrolledStep(second, ctx, next1, true);
+      };
+
+      const res = invokeEntryStep(first, ctx, next0);
+      if (res === RESOLVED) {
+        calledMask |= SETTLED_BIT;
+        return RESOLVED;
+      }
+      return calledMask === 3
+        ? res
+        : settleEntryPromise(res, () => {
+            calledMask |= SETTLED_BIT;
+          });
+    };
+  }
+
   return function composedThree(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
     const isTerminal = terminalLast && next === undefined;
@@ -290,6 +326,52 @@ export function createFourMiddlewareRunner(
   warnDoubleResponse: boolean,
   terminalLast = false
 ): ComposedMiddleware {
+  if (terminalLast) {
+    return function composedFourTerminal(ctx: Context): Promise<void> {
+      let calledMask = 0;
+
+      const next0 = (): Promise<void> => {
+        if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 1;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+
+        const next1 = (): Promise<void> => {
+          if ((calledMask & (2 | SETTLED_BIT)) !== 0) {
+            return rejectMultipleNext();
+          }
+          calledMask |= 2;
+          checkDoubleResponse(warnDoubleResponse, ctx, 1);
+
+          const next2 = (): Promise<void> => {
+            if ((calledMask & (4 | SETTLED_BIT)) !== 0) {
+              return rejectMultipleNext();
+            }
+            calledMask |= 4;
+            checkDoubleResponse(warnDoubleResponse, ctx, 2);
+            return invokeTerminalStep(fourth, ctx);
+          };
+
+          return invokeUnrolledStep(third, ctx, next2, true);
+        };
+
+        return invokeUnrolledStep(second, ctx, next1, true);
+      };
+
+      const res = invokeEntryStep(first, ctx, next0);
+      if (res === RESOLVED) {
+        calledMask |= SETTLED_BIT;
+        return RESOLVED;
+      }
+      return calledMask === 7
+        ? res
+        : settleEntryPromise(res, () => {
+            calledMask |= SETTLED_BIT;
+          });
+    };
+  }
+
   return function composedFour(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
     const isTerminal = terminalLast && next === undefined;

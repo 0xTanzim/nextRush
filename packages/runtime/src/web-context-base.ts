@@ -192,7 +192,7 @@ function initMetaSlow(
 function createWebContextCold(): WebContextCold {
   return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined];
+    undefined, undefined, undefined];
 }
 
 type WebContextCold = [
@@ -216,6 +216,7 @@ type WebContextCold = [
   ingressMs?: number,
   canonicalValuePath?: string,
   canonicalForPath?: string,
+  guardCache?: unknown,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -312,6 +313,16 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   set _canonicalForPath(value: string | undefined) {
     if (value !== undefined) this._ensureCold()[19] = value;
     else if (this._cold !== undefined) this._cold[19] = undefined;
+  }
+
+  /** @internal */
+  get _guardCache(): unknown {
+    return this._cold?.[20];
+  }
+
+  set _guardCache(value: unknown) {
+    if (value !== undefined) this._ensureCold()[20] = value;
+    else if (this._cold !== undefined) this._cold[20] = undefined;
   }
 
   protected _ensureCold(): WebContextCold {
