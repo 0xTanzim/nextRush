@@ -10,6 +10,7 @@ import { CORE_SCENARIOS, SCENARIOS, describeSuites } from '../catalog/scenarios.
 import { describeBenchmarkSchema, describeEstimate, estimateRuntime } from '../src/cli/benchmark-config.js';
 import { parseArgs } from '../src/core/args.js';
 import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
+import { acquireRunLease } from '../src/exec/run-lease.js';
 import { CliError, exitWithError } from '../src/core/cli-error.js';
 import { DRIVER_REGISTRY, listDrivers } from '../src/drivers/index.js';
 import { EXIT } from '../src/core/exit-codes.js';
@@ -168,6 +169,12 @@ async function main() {
   const resultsDir = join(resultsRoot, runId);
 
   assertToolAvailable();
+  const lease = acquireRunLease({
+    runId: `bench-run-${runId}-${process.pid}`,
+    outputDir: resultsDir,
+    cpuReservation: { server: pinCores ?? null, client: clientPinCores ?? null },
+  });
+  try {
   const activeTool = toolName;
 
   const environmentStart = captureEnvironmentSnapshot();
@@ -483,6 +490,9 @@ async function main() {
       resultsDir,
       results: allResults,
     });
+  }
+  } finally {
+    lease.release();
   }
 }
 

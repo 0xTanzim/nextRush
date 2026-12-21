@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { computeExactGoodput } from '../../drivers/oha.js';
+import { computeExactGoodput, parseOhaJson } from '../../drivers/oha.js';
 import { computeCgroupV2Delta, readAncestorCpuMax, readCgroupV2Metrics, verifyCgroupMembership } from '../../exec/cgroup-v2.js';
 import { acquireRunLease, createUniqueOutputDir } from '../../exec/run-lease.js';
 import { classifyEvidenceTier } from '../../gates/evidence-contract.js';
-import { evaluateWorkloadBudget } from '../../gates/workload-budgets.js';
+import { evaluateWorkloadBudget, holmBonferroniAdjust } from '../../gates/workload-budgets.js';
 import { openLedger, recordXrayRun } from '../../ledger/ledger.js';
 import { analyzeSoakMemorySeries } from '../../measure/memory-providers.js';
 import { evaluateEventMuxValidity, parsePerfStatCsv } from '../../measure/perf-stat.js';
@@ -255,4 +255,164 @@ test('S9.12: cgroup v2 phase deltas and ancestor cpu.max chain are computed accu
   assert.equal(chain[0].cgroupDir, '/cg/parent');
   assert.equal(chain[0].throttledConfig, true);
   assert.equal(chain[0].cpuMax, '200000 100000');
+});
+
+test('S9.13: evaluateEventMuxValidity fails closed on null and out-of-range muxPct and downgrades verdict', () => {
+  const coreNullMux = {
+    events: {
+      'task-clock': { muxPct: null },
+      cycles: { muxPct: null },
+      instructions: { muxPct: null },
+      branches: { muxPct: null },
+      'branch-misses': { muxPct: null },
+      'context-switches': { muxPct: null },
+      'cpu-migrations': { muxPct: null },
+      'page-faults': { muxPct: null },
+    },
+  };
+  const missingMuxRes = evaluateEventMuxValidity(coreNullMux, 'CORE');
+  assert.equal(missingMuxRes.valid, false);
+  assert.equal(missingMuxRes.status, 'invalid_missing_mux');
+  assert.ok(missingMuxRes.missingMuxEvents.includes('cycles'));
+
+  const tier = classifyEvidenceTier({
+    passesRun: [1, 2, 4],
+    durationSec: 30,
+    warmupSec: 15,
+    pmuMuxValidity: { core: missingMuxRes },
+    mode: 'ci',
+  });
+  assert.equal(tier.tier, 'DIAGNOSTIC_ONLY');
+  assert.match(tier.reasons.join(' '), /missing mux/);
+
+  const badMux = evaluateEventMuxValidity(
+    {
+      events: {
+        'task-clock': { muxPct: 100 },
+        cycles: { muxPct: 150 },
+        instructions: { muxPct: 100 },
+        branches: { muxPct: 100 },
+        'branch-misses': { muxPct: 100 },
+        'context-switches': { muxPct: 100 },
+        'cpu-migrations': { muxPct: 100 },
+        'page-faults': { muxPct: 100 },
+      },
+    },
+    'CORE'
+  );
+  assert.equal(badMux.valid, false);
+  assert.equal(badMux.status, 'invalid_malformed_mux');
+  assert.deepEqual(badMux.malformedMuxEvents, ['cycles']);
+});
+
+test('S9.14: parseOhaJson rejects empty or truncated success histograms and flags malformed distributions', () => {
+  const emptyHist = parseOhaJson(
+    {
+      summary: { total: 5, requestsPerSec: 20 },
+      statusCodeDistribution: { '200': 100 },
+      errorDistribution: {},
+      responseTimeHistogramSuccessful: {},
+      latencyPercentiles: { p95: 0.001 },
+    },
+    { offeredRps: 20, sloMs: 5 }
+  );
+  assert.equal(emptyHist.rates.goodputRps.status, 'failed');
+  assert.equal(emptyHist.rates.goodputRps.value, null);
+  assert.equal(emptyHist.rates.goodputRps.error, 'empty_success_histogram');
+
+  const truncated = parseOhaJson(
+    {
+      summary: { total: 5, requestsPerSec: 200 },
+      statusCodeDistribution: { '200': 1000 },
+      errorDistribution: {},
+      responseTimeHistogramSuccessful: { '0.001': 10 },
+      latencyPercentiles: { p95: 0.001 },
+    },
+    { offeredRps: 200, sloMs: 5 }
+  );
+  assert.equal(truncated.rates.goodputRps.status, 'failed');
+  assert.equal(truncated.rates.goodputRps.error, 'histogram_count_mismatch');
+
+  const badDist = parseOhaJson(
+    {
+      summary: { total: 5, requestsPerSec: 10 },
+      statusCodeDistribution: { '200': -5, bad: 1 },
+      errorDistribution: { timeout: 'oops' },
+      responseTimeHistogramSuccessful: {},
+      latencyPercentiles: { p95: 0.001 },
+    },
+    { offeredRps: 10, sloMs: 5 }
+  );
+  assert.equal(badDist.distributionIntegrity.malformedStatusCount, 2);
+  assert.equal(badDist.distributionIntegrity.malformedErrorCount, 1);
+});
+
+test('S9.15: ledger persists OHA successHistogram emitted by parseOhaJson without raw wrapper', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nr-ledger-hist-'));
+  const dbPath = join(dir, 'ledger.sqlite');
+  try {
+    const parsed = parseOhaJson(
+      {
+        summary: { total: 5, requestsPerSec: 20 },
+        statusCodeDistribution: { '200': 100 },
+        errorDistribution: {},
+        responseTimeHistogramSuccessful: { '0.001': 60, '0.002': 40 },
+        latencyPercentiles: { p95: 0.002 },
+      },
+      { offeredRps: 20, sloMs: 5 }
+    );
+    const runId = recordXrayRun(
+      {
+        runtime: 'node',
+        scenario: 'hello-world',
+        passes: { wire: { oha: parsed } },
+      },
+      { dbPath }
+    );
+    const db = openLedger(dbPath);
+    const count = db.prepare('SELECT COUNT(*) c FROM perf_histograms WHERE run_id = ?').get(runId).c;
+    assert.equal(count, 2);
+    db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('S9.16: holmBonferroniAdjust rejects out-of-range p-values instead of marking them significant', () => {
+  const res = holmBonferroniAdjust([-0.5, 1.5, 0.01], 0.05);
+  assert.equal(res[0].invalidPValue, true);
+  assert.equal(res[0].significant, false);
+  assert.equal(res[1].invalidPValue, true);
+  assert.equal(res[1].significant, false);
+  assert.equal(res[2].significant, true);
+});
+
+test('S9.17: cgroup cpu.stat.local delta and memory.peak lifetime scope are captured', () => {
+  const beforeFiles = {
+    '/cg/child/memory.peak': '4096\n',
+    '/cg/child/cpu.stat.local': 'usage_usec 100\nnr_throttled 1\nthrottled_usec 20\n',
+  };
+  const afterFiles = {
+    '/cg/child/memory.peak': '8192\n',
+    '/cg/child/cpu.stat.local': 'usage_usec 400\nnr_throttled 4\nthrottled_usec 95\n',
+  };
+  const before = readCgroupV2Metrics('/cg/child', {
+    readFile: (p) => {
+      if (!(p in beforeFiles)) throw new Error('ENOENT');
+      return beforeFiles[p];
+    },
+  });
+  const after = readCgroupV2Metrics('/cg/child', {
+    readFile: (p) => {
+      if (!(p in afterFiles)) throw new Error('ENOENT');
+      return afterFiles[p];
+    },
+  });
+  assert.equal(before.memoryPeak.scope, 'cgroup_lifetime_includes_warmup');
+  const delta = computeCgroupV2Delta(before, after);
+  assert.deepEqual(delta.cpuStatLocalDelta, {
+    usage_usec: 300,
+    nr_throttled: 3,
+    throttled_usec: 75,
+  });
 });

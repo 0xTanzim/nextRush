@@ -107,11 +107,17 @@ export function classifyEvidenceTier({
       pmuMuxValidity.frontend?.partB,
     ].filter(Boolean);
     for (const entry of entries) {
-      if (entry.valid === false) {
-        const detail =
-          entry.missingEvents?.length > 0
-            ? `missing [${entry.missingEvents.join(',')}]`
-            : `mux ${entry.minMuxPct ?? 'n/a'}% < ${entry.thresholdPct}%`;
+      if (entry.valid !== true) {
+        let detail;
+        if (entry.missingEvents?.length > 0) {
+          detail = `missing [${entry.missingEvents.join(',')}]`;
+        } else if (entry.malformedMuxEvents?.length > 0) {
+          detail = `malformed mux [${entry.malformedMuxEvents.join(',')}]`;
+        } else if (entry.missingMuxEvents?.length > 0) {
+          detail = `missing mux [${entry.missingMuxEvents.join(',')}]`;
+        } else {
+          detail = `mux ${entry.minMuxPct ?? 'n/a'}% < ${entry.thresholdPct}%`;
+        }
         diagnosticReasons.push(`PMU group ${entry.group} invalid (${detail})`);
       }
     }

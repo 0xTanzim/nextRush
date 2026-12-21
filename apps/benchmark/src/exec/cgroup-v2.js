@@ -37,7 +37,7 @@ export function parseKeyValueLines(text) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-function probeCgroupFile(cgroupDir, fileName, { readFile, name, unit = null, parse }) {
+function probeCgroupFile(cgroupDir, fileName, { readFile, name, unit = null, scope = 'cgroup_v2', parse }) {
   const fullPath = join(cgroupDir, fileName);
   try {
     const raw = readFile(fullPath, 'utf8');
@@ -49,7 +49,7 @@ function probeCgroupFile(cgroupDir, fileName, { readFile, name, unit = null, par
         value: null,
         unit,
         source: fullPath,
-        scope: 'cgroup_v2',
+        scope,
         error: 'unparseable_cgroup_value',
       });
     }
@@ -59,7 +59,7 @@ function probeCgroupFile(cgroupDir, fileName, { readFile, name, unit = null, par
       value,
       unit,
       source: fullPath,
-      scope: 'cgroup_v2',
+      scope,
     });
   } catch {
     return createMetricEnvelope({
@@ -68,7 +68,7 @@ function probeCgroupFile(cgroupDir, fileName, { readFile, name, unit = null, par
       value: null,
       unit,
       source: fullPath,
-      scope: 'cgroup_v2',
+      scope,
       error: 'cgroup_file_unavailable',
     });
   }
@@ -94,6 +94,7 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     readFile,
     name: 'cgroup_memory_peak',
     unit: 'bytes',
+    scope: 'cgroup_lifetime_includes_warmup',
     parse: parsePositiveInt,
   });
   const memoryEvents = probeCgroupFile(cgroupDir, 'memory.events', {
@@ -117,6 +118,12 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
   const cpuStat = probeCgroupFile(cgroupDir, 'cpu.stat', {
     readFile,
     name: 'cgroup_cpu_stat',
+    unit: 'stat_map',
+    parse: parseKeyValueLines,
+  });
+  const cpuStatLocal = probeCgroupFile(cgroupDir, 'cpu.stat.local', {
+    readFile,
+    name: 'cgroup_cpu_stat_local',
     unit: 'stat_map',
     parse: parseKeyValueLines,
   });
@@ -146,6 +153,7 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     memoryPressure,
     memoryStat,
     cpuStat,
+    cpuStatLocal,
     cpuMax,
     cpuPressure,
     cpusetEffective,
@@ -160,6 +168,7 @@ export function readCgroupV2Metrics(cgroupDir, { readFile = readFileSync } = {})
     memoryPressure,
     memoryStat,
     cpuStat,
+    cpuStatLocal,
     cpuMax,
     cpuPressure,
     cpusetEffective,
@@ -207,6 +216,11 @@ export function computeCgroupV2Delta(before, after) {
     after.cpuStat?.status === METRIC_STATUS.MEASURED ? after.cpuStat.value : null,
     ['usage_usec', 'user_usec', 'system_usec', 'nr_periods', 'nr_throttled', 'throttled_usec']
   );
+  const cpuStatLocalDelta = diffStatMaps(
+    before.cpuStatLocal?.status === METRIC_STATUS.MEASURED ? before.cpuStatLocal.value : null,
+    after.cpuStatLocal?.status === METRIC_STATUS.MEASURED ? after.cpuStatLocal.value : null,
+    ['usage_usec', 'user_usec', 'system_usec', 'nr_periods', 'nr_throttled', 'throttled_usec']
+  );
   const memoryStatDelta = diffStatMaps(
     before.memoryStat?.status === METRIC_STATUS.MEASURED ? before.memoryStat.value : null,
     after.memoryStat?.status === METRIC_STATUS.MEASURED ? after.memoryStat.value : null,
@@ -219,6 +233,7 @@ export function computeCgroupV2Delta(before, after) {
   );
   return {
     cpuStatDelta,
+    cpuStatLocalDelta,
     memoryStatDelta,
     memoryEventsDelta,
   };

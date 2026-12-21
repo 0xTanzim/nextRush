@@ -108,8 +108,8 @@ Options:
   --mem-interval-ms <ms>      Memory sampling interval in Pass 4 (default: 1000)
   --soak <dur>                Override Pass 4 steady duration for memory soak analysis (e.g. 120s)
   --heaptrack                 Run isolated native heaptrack sub-pass in Pass 4 when installed
-  --strict                    Exit non-zero if verdictClass is INVALID (stale dist, saturation, noise)
-  --mode <dev|ci>             dev (default laptop: quietest core, non-blocking sibling warnings) or ci (strict release gate)
+  --strict                    Exit non-zero unless verdictClass is VERDICT_ELIGIBLE or PUBLISHABLE
+  --mode <dev|ci>             dev (default laptop: quietest core, non-blocking sibling warnings) or ci (fail-closed release gate; exits 1 unless VERDICT_ELIGIBLE/PUBLISHABLE)
   --bpf                       Also run bpftrace off-CPU/syscall probe when permitted
   --compare <baseline.json>   Emit Before-vs-After xray-diff.json and xray-diff.md
   --out <dir>                 Output directory (default: results/xray-<ts>)
@@ -525,6 +525,8 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
         const passesSlo = (pt) => {
           if (typeof pt.p95Ms !== 'number' || !Number.isFinite(pt.p95Ms)) return false;
           if (pt.goodputStatus !== 'measured') return false;
+          if (typeof pt.goodputRps !== 'number' || !Number.isFinite(pt.goodputRps)) return false;
+          if ((pt.offeredRate ?? 0) > 0 && pt.goodputRps <= 0) return false;
           if ((pt.nonOk ?? 0) > 0 || (pt.errorsTotal ?? 0) > 0) return false;
           if (pt.saturated === true) return false;
           return pt.p95Ms <= sloMs;
@@ -581,6 +583,8 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
             actualObservedLatency: ohaRes.actualObservedLatency ?? null,
             scheduledStartToCompletionLatency: ohaRes.scheduledStartToCompletionLatency ?? null,
             rates: ohaRes.rates ?? null,
+            successHistogram: ohaRes.successHistogram ?? null,
+            distributionIntegrity: ohaRes.distributionIntegrity ?? null,
             quantileEligibility: evaluateQuantileEligibility({
               okRequests: ohaRes.okRequests ?? ohaRes.requests ?? 0,
               driver: 'oha',
@@ -732,6 +736,10 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     const feA = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PART_A_EVENTS, tag: 'p2-fe-a', rate: offeredRate });
     const feB = await runPerfStatSubpass({ target, rt, scenario, connections, threads, warmup, diagDuration, pins, workDir, perfEvents: FRONTEND_PART_B_EVENTS, tag: 'p2-fe-b', rate: offeredRate });
     base.frontendStatus = feA.status === 'OK' && feB.status === 'OK' ? 'OK' : feA.status !== 'OK' ? feA.status : feB.status;
+    base.frontendMuxValidity = {
+      partA: feA.status === 'OK' ? evaluateEventMuxValidity(feA, 'FRONTEND_SPLIT_A') : null,
+      partB: feB.status === 'OK' ? evaluateEventMuxValidity(feB, 'FRONTEND_SPLIT_B') : null,
+    };
     const feMuxes = [];
     const feCounters = {};
     if (feA.status === 'OK') {
@@ -750,6 +758,7 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     core: evaluateEventMuxValidity(base, 'CORE'),
     ...(base.cacheMuxValidity ? { cache: base.cacheMuxValidity } : {}),
     ...(base.tmaMuxValidity ? { tma: base.tmaMuxValidity } : {}),
+    ...(base.frontendMuxValidity ? { frontend: base.frontendMuxValidity } : {}),
   };
   const anyGroupInvalid = [
     base.muxValidity.core,
@@ -757,7 +766,9 @@ async function runPass2Pmu({ target, rt, scenario, connections, threads, warmup,
     base.muxValidity.cache?.partB,
     base.muxValidity.tma?.partA,
     base.muxValidity.tma?.partB,
-  ].some((g) => g && g.valid === false);
+    base.muxValidity.frontend?.partA,
+    base.muxValidity.frontend?.partB,
+  ].some((g) => g && g.valid !== true);
   base.hasMuxWarning = anyGroupInvalid;
   return base;
 }
@@ -1365,21 +1376,25 @@ export async function runXray(rawArgs = {}) {
   const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
-  const outDir = typeof rawArgs.out === 'string'
-    ? resolve(rawArgs.out)
-    : createUniqueOutputDir(RESULTS_DIR, 'xray');
-  mkdirSync(outDir, { recursive: true });
   const gitInfo = readGitInfo();
-  const leaseHandle = acquireRunLease({
-    runId: `xray-${process.pid}-${Date.now()}`,
-    cpuReservation: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin },
-    outputDir: outDir,
-    branch: gitInfo.branch ?? null,
-    commit: gitInfo.commit ?? null,
-  });
-  const workDir = mkdtempSync(join(tmpdir(), 'nextrush-xray-'));
+  const leaseHandle = rawArgs.leaseHeld === true
+    ? { lease: null, release() {} }
+    : acquireRunLease({
+        runId: `xray-${process.pid}-${Date.now()}`,
+        cpuReservation: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin },
+        outputDir: typeof rawArgs.out === 'string' ? resolve(rawArgs.out) : RESULTS_DIR,
+        branch: gitInfo.branch ?? null,
+        commit: gitInfo.commit ?? null,
+      });
+  let outDir = null;
+  let workDir = null;
 
   try {
+    outDir = typeof rawArgs.out === 'string'
+      ? resolve(rawArgs.out)
+      : createUniqueOutputDir(RESULTS_DIR, 'xray');
+    mkdirSync(outDir, { recursive: true });
+    workDir = mkdtempSync(join(tmpdir(), 'nextrush-xray-'));
     const target = resolveTargetLaunch(
       rt,
       {
@@ -1554,6 +1569,44 @@ export async function runXray(rawArgs = {}) {
     out.host.logicalCpus = logicalCpus;
     out.host.loadCap = maxHostLoadForCpus(logicalCpus);
 
+    const effectiveOfferedRate = out.passes.wire?.oha?.offeredRate ?? offeredRate ?? null;
+    out.experimentManifest = buildExperimentManifest({
+      scenarioManifestHash: scenarioManifest.manifestHash,
+      runtime: rt,
+      runtimeVersion,
+      runtimeFlags: rt === 'node' ? [...NODE_SERVER_FLAGS] : [],
+      driver: hasBinary('wrk') ? 'wrk+oha' : 'oha',
+      driverVersion: { wrk: toolsInfo.wrk, oha: toolsInfo.oha },
+      warmup,
+      duration,
+      connections,
+      offeredRate: effectiveOfferedRate,
+      pinning: { server: pins.serverPin, client: pins.clientPin },
+      buildFingerprint: buildFreshness.fingerprint ?? null,
+      cgroupLimits: out.passes.mem?.ancestorCpuMax ?? null,
+      sloPolicy: {
+        sloMs,
+        diagWarmup,
+        diagDuration,
+        memIntervalMs,
+        soakDuration,
+        rateSweepFactors,
+        profilerOptions: {
+          extendedPmu: rawArgs['extended-pmu'] === true,
+          tma: rawArgs.tma === true,
+          frontendPmu: rawArgs['frontend-pmu'] === true,
+          native: rawArgs.native === true,
+          jitFlame: rawArgs['jit-flame'] === true,
+          heaptrack: rawArgs.heaptrack === true,
+        },
+        mode,
+      },
+      hostFingerprint: {
+        noTurbo: readSysctlFile('/sys/devices/system/cpu/intel_pstate/no_turbo'),
+        governor: gov.governors,
+        perfEventParanoid: perfCapabilities.perfEventParanoid,
+      },
+    });
     const outJsonPath = join(outDir, 'xray.json');
     writeFileSync(outJsonPath, JSON.stringify(out, null, 2) + '\n', 'utf8');
 
@@ -1636,13 +1689,15 @@ export async function runXray(rawArgs = {}) {
     if (rawArgs['no-ledger'] !== true) {
       try {
         recordXrayRun(out, { artifactPath: outJsonPath });
-      } catch {}
+      } catch (err) {
+        console.warn(`WARNING: failed to persist X-Ray run to ledger: ${err?.message ?? err}`);
+      }
     }
 
     return { outDir, outJsonPath, data: out };
   } finally {
     leaseHandle.release();
-    rmSync(workDir, { recursive: true, force: true });
+    if (workDir) rmSync(workDir, { recursive: true, force: true });
   }
 }
 
@@ -1656,8 +1711,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     .then(({ outDir, data }) => {
       if (args.json) console.log(JSON.stringify(data, null, 2));
       else console.log(`X-Ray complete (${data.verdictClass}) -> ${outDir}/xray.md`);
-      if (args.strict === true && !['VERDICT_ELIGIBLE', 'PUBLISHABLE'].includes(data.verdictClass)) {
-        console.error(`Strict mode rejected ${data.verdictClass} run: ${(data.verdictReasons ?? []).join('; ')}`);
+      const enforceVerdict = args.strict === true || args.mode === 'ci' || data.profileMode === 'ci';
+      if (enforceVerdict && !['VERDICT_ELIGIBLE', 'PUBLISHABLE'].includes(data.verdictClass)) {
+        const label = args.strict === true ? 'Strict mode' : 'CI mode';
+        console.error(`${label} rejected ${data.verdictClass} run: ${(data.verdictReasons ?? []).join('; ')}`);
         process.exit(1);
       }
     })

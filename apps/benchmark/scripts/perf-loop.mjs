@@ -16,6 +16,7 @@ import { buildOhaArgs, hasOha, parseOhaJson } from '../src/drivers/oha.js';
 import { collectBuildFreshness } from '../src/exec/built-outputs.js';
 import { captureHostTelemetrySnapshot, summarizeHostTelemetryDelta } from '../src/exec/host-telemetry.js';
 import { wrapWithTaskset } from '../src/exec/pinning.js';
+import { acquireRunLease } from '../src/exec/run-lease.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
 import { expandCpuList, hostLoadAverage } from '../src/exec/system.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, MAX_CLIENT_SIBLING_NOISE_PCT, VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC, maxHostLoadForCpus } from '../src/gates/evidence-contract.js';
@@ -465,6 +466,7 @@ async function cmdInit(args) {
 
   const baseDir = join(loopDir, 'baseline-xray');
   const xrayRes = await runXray({
+    leaseHeld: true,
     rt,
     scenario,
     entry: typeof args.entry === 'string' ? args.entry : null,
@@ -655,6 +657,7 @@ async function cmdEvaluate(args) {
     if (!isNullAA) {
       const candXrayDir = join(iterDir, 'xray');
       candXray = await runXray({
+        leaseHeld: true,
         rt: state.runtime,
         scenario: state.scenario,
         entry: state.entry,
@@ -772,9 +775,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   if (cmd === 'init') {
-    await cmdInit(args);
+    const lease = acquireRunLease({ runId: `perf-loop-init-${process.pid}-${Date.now()}`, outputDir: readLoopDir(args.task) });
+    try {
+      await cmdInit(args);
+    } finally {
+      lease.release();
+    }
   } else if (cmd === 'evaluate') {
-    await cmdEvaluate(args);
+    const lease = acquireRunLease({ runId: `perf-loop-eval-${process.pid}-${Date.now()}`, outputDir: readLoopDir(args.task) });
+    try {
+      await cmdEvaluate(args);
+    } finally {
+      lease.release();
+    }
   } else if (cmd === 'rollback') {
     const loopDir = readLoopDir(args.task);
     restoreSnapshot(join(loopDir, 'snapshots/best'));

@@ -24,6 +24,21 @@ function fmtSecAsMs(sec) {
   return typeof sec === 'number' && Number.isFinite(sec) ? `${(sec * 1000).toFixed(2)}ms` : null;
 }
 
+function countSuccessfulStatusRequests(data, successStatuses = null) {
+  const statusDist = data?.statusCodeDistribution;
+  if (!statusDist || typeof statusDist !== 'object') return null;
+  const allowedStatuses = Array.isArray(successStatuses) && successStatuses.length > 0 ? new Set(successStatuses) : null;
+  let ok = 0;
+  for (const [codeStr, count] of Object.entries(statusDist)) {
+    const code = Number(codeStr);
+    const c = Number(count);
+    if (!Number.isInteger(code) || !Number.isInteger(c) || c < 0) return null;
+    const isOk = allowedStatuses ? allowedStatuses.has(code) : code >= 200 && code < 300;
+    if (isOk) ok += c;
+  }
+  return ok;
+}
+
 export function computeExactGoodput(data, { sloMs = null, windowSec = null, successStatuses = null } = {}) {
   const effectiveWindowSec =
     typeof windowSec === 'number' && Number.isFinite(windowSec) && windowSec > 0
@@ -103,6 +118,24 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
   }
 
   if (buckets.length === 0) {
+    const expectedOk = countSuccessfulStatusRequests(data, successStatuses);
+    if (expectedOk > 0) {
+      return {
+        sloMs,
+        withinSloSuccessCount: null,
+        totalSuccessCount: 0,
+        goodputRps: createMetricEnvelope({
+          name: 'goodput_rps',
+          status: METRIC_STATUS.FAILED,
+          value: null,
+          unit: 'req/s',
+          source: 'oha_success_histogram',
+          scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+          limitations: [`expected_ok=${expectedOk}`, 'histogram_count=0'],
+          error: 'empty_success_histogram',
+        }),
+      };
+    }
     return {
       sloMs,
       withinSloSuccessCount: 0,
@@ -126,6 +159,29 @@ export function computeExactGoodput(data, { sloMs = null, windowSec = null, succ
     totalSuccessCount += bucket.count;
     if (bucket.sec <= sloSec) {
       withinSloSuccessCount += bucket.count;
+    }
+  }
+
+  const expectedOk = countSuccessfulStatusRequests(data, successStatuses);
+  if (expectedOk !== null && expectedOk > 0) {
+    const diff = Math.abs(totalSuccessCount - expectedOk);
+    const tolerance = Math.max(5, Math.round(expectedOk * 0.01));
+    if (diff > tolerance) {
+      return {
+        sloMs,
+        withinSloSuccessCount: null,
+        totalSuccessCount,
+        goodputRps: createMetricEnvelope({
+          name: 'goodput_rps',
+          status: METRIC_STATUS.FAILED,
+          value: null,
+          unit: 'req/s',
+          source: 'oha_success_histogram',
+          scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
+          limitations: [`expected_ok=${expectedOk}`, `histogram_count=${totalSuccessCount}`],
+          error: 'histogram_count_mismatch',
+        }),
+      };
     }
   }
 
@@ -216,10 +272,15 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
   let totalRequests = 0;
   let nonOk = 0;
   let okRequests = 0;
+  let malformedStatusCount = 0;
   for (const [codeStr, count] of Object.entries(statusDist)) {
-    const c = Number(count) || 0;
-    totalRequests += c;
     const code = Number(codeStr);
+    const c = Number(count);
+    if (!Number.isInteger(code) || !Number.isInteger(c) || c < 0) {
+      malformedStatusCount++;
+      continue;
+    }
+    totalRequests += c;
     const isOk = allowedStatuses ? allowedStatuses.has(code) : code >= 200 && code < 300;
     if (isOk) okRequests += c;
     else nonOk += c;
@@ -227,8 +288,13 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
 
   let totalErrors = 0;
   let timeoutErrors = 0;
+  let malformedErrorCount = 0;
   for (const [msg, count] of Object.entries(errorDist)) {
-    const c = Number(count) || 0;
+    const c = Number(count);
+    if (!Number.isInteger(c) || c < 0) {
+      malformedErrorCount++;
+      continue;
+    }
     totalErrors += c;
     if (/timeout|timed out/i.test(msg)) timeoutErrors += c;
   }
@@ -288,6 +354,14 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
       scheduleShortfallPct,
       completionGapPct,
       rateDropPct,
+    },
+    successHistogram:
+      data?.responseTimeHistogramSuccessful && typeof data.responseTimeHistogramSuccessful === 'object'
+        ? data.responseTimeHistogramSuccessful
+        : null,
+    distributionIntegrity: {
+      malformedStatusCount,
+      malformedErrorCount,
     },
     errors: {
       total: totalErrors,

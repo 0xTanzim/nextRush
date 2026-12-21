@@ -158,31 +158,51 @@ export function evaluateEventMuxValidity(parsed, group = 'DEFAULT', { requiredEv
   const events = parsed?.events ?? {};
   const observedEvents = Object.keys(events);
   const missingEvents = required.filter((name) => !Object.hasOwn(events, name));
+  const missingMuxEvents = [];
+  const malformedMuxEvents = [];
   const invalidEvents = [];
   let minMuxPct = null;
   for (const [name, detail] of Object.entries(events)) {
     const mux = detail?.muxPct;
-    if (typeof mux === 'number' && Number.isFinite(mux)) {
-      minMuxPct = minMuxPct === null ? mux : Math.min(minMuxPct, mux);
-      if (mux < thresholdPct) invalidEvents.push(name);
+    if (mux === null || mux === undefined) {
+      missingMuxEvents.push(name);
+      continue;
     }
+    if (typeof mux !== 'number' || !Number.isFinite(mux) || mux < 0 || mux > 100) {
+      malformedMuxEvents.push(name);
+      continue;
+    }
+    minMuxPct = minMuxPct === null ? mux : Math.min(minMuxPct, mux);
+    if (mux < thresholdPct) invalidEvents.push(name);
   }
   const hasAnyEvent = observedEvents.length > 0;
-  const valid = hasAnyEvent && missingEvents.length === 0 && invalidEvents.length === 0;
+  const valid =
+    hasAnyEvent &&
+    missingEvents.length === 0 &&
+    missingMuxEvents.length === 0 &&
+    malformedMuxEvents.length === 0 &&
+    invalidEvents.length === 0;
+  const status = !hasAnyEvent
+    ? 'unavailable'
+    : missingEvents.length > 0
+      ? 'invalid_missing_events'
+      : malformedMuxEvents.length > 0
+        ? 'invalid_malformed_mux'
+        : missingMuxEvents.length > 0
+          ? 'invalid_missing_mux'
+          : invalidEvents.length > 0
+            ? 'invalid_low_mux'
+            : 'valid';
   return {
     group,
     thresholdPct,
     valid,
-    status: !hasAnyEvent
-      ? 'unavailable'
-      : missingEvents.length > 0
-        ? 'invalid_missing_events'
-        : invalidEvents.length > 0
-          ? 'invalid_low_mux'
-          : 'valid',
+    status,
     requiredEvents: required,
     observedEvents,
     missingEvents,
+    missingMuxEvents,
+    malformedMuxEvents,
     invalidEvents,
     minMuxPct,
   };

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,8 +62,16 @@ export function acquireRunLease({
       conflict.holder = existing;
       throw conflict;
     }
-    rmSync(leasePath, { force: true });
-    tryCreate();
+    const quarantinePath = `${leasePath}.stale.${process.pid}.${Date.now()}`;
+    try {
+      renameSync(leasePath, quarantinePath);
+    } catch {
+    }
+    try {
+      tryCreate();
+    } finally {
+      rmSync(quarantinePath, { force: true });
+    }
   }
 
   let released = false;

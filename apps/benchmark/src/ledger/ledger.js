@@ -488,7 +488,7 @@ export function recordXrayRun(xray, { dbPath = DEFAULT_LEDGER_PATH, artifactPath
       scope: 'pass2_pmu',
     });
   }
-  const ohaSuccessHist = oha?.raw?.responseTimeHistogramSuccessful;
+  const ohaSuccessHist = oha?.successHistogram ?? oha?.raw?.responseTimeHistogramSuccessful;
   if (ohaSuccessHist && typeof ohaSuccessHist === 'object') {
     for (const [secStr, countRaw] of Object.entries(ohaSuccessHist)) {
       const sec = Number(secStr);

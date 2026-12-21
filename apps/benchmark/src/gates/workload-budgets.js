@@ -94,7 +94,10 @@ function metricRegressionPct(metric, baseVal, candVal) {
 export function holmBonferroniAdjust(pValues, alpha = 0.05) {
   const m = pValues.length;
   if (m === 0) return [];
-  const indexed = pValues.map((p, idx) => ({ p: Number.isFinite(p) ? p : 1, idx }));
+  const indexed = pValues.map((p, idx) => {
+    const valid = typeof p === 'number' && Number.isFinite(p) && p >= 0 && p <= 1;
+    return { p: valid ? p : 1, invalid: !valid, idx };
+  });
   indexed.sort((a, b) => a.p - b.p);
   const results = new Array(m);
   let runningMax = 0;
@@ -103,7 +106,7 @@ export function holmBonferroniAdjust(pValues, alpha = 0.05) {
     const rawAdj = indexed[i].p * (m - i);
     const adjustedP = Math.min(1, Math.max(runningMax, rawAdj));
     runningMax = adjustedP;
-    const reject = rejectedSoFar && indexed[i].p <= alpha / (m - i);
+    const reject = rejectedSoFar && !indexed[i].invalid && indexed[i].p <= alpha / (m - i);
     if (!reject) rejectedSoFar = false;
     results[indexed[i].idx] = {
       originalP: indexed[i].p,
@@ -111,6 +114,7 @@ export function holmBonferroniAdjust(pValues, alpha = 0.05) {
       rank: i + 1,
       threshold: Math.round((alpha / (m - i)) * 1000000) / 1000000,
       significant: reject,
+      ...(indexed[i].invalid ? { invalidPValue: true } : {}),
     };
   }
   return results;
