@@ -107,9 +107,10 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
   const seen = new Set<unknown>();
   const out: Error[] = [];
   const queue: { readonly node: unknown; readonly depth: number }[] = [{ node: root, depth: 0 }];
+  let head = 0;
 
-  while (queue.length > 0 && out.length < 16) {
-    const current = queue.shift()!;
+  while (head < queue.length && out.length < 16) {
+    const current = queue[head++]!;
     const node = current.node;
     if (node === null || node === undefined) continue;
     if (typeof node === 'object') {
@@ -459,8 +460,12 @@ export function executeWithSpanSync<T>(
   const pushToStack = !useClsFrame && activeStack !== undefined;
   const cleanupStackAndEnd = (): void => {
     if (pushToStack && activeStack !== undefined) {
-      const idx = activeStack.lastIndexOf(spanId);
-      if (idx !== -1) activeStack.splice(idx, 1);
+      if (activeStack[activeStack.length - 1] === spanId) {
+        activeStack.pop();
+      } else {
+        const idx = activeStack.lastIndexOf(spanId);
+        if (idx !== -1) activeStack.splice(idx, 1);
+      }
     }
     span.end();
   };

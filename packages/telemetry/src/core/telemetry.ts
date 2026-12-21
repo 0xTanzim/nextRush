@@ -1125,14 +1125,31 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     toPrometheus(promOptions?: PrometheusFormatOptions): string {
       const snap = instance.snapshot();
+      const allExemplars = bank.getAllExemplars();
+      let exemplarsBySlot: Map<number, typeof allExemplars> | undefined;
+      if (allExemplars.length > 0) {
+        exemplarsBySlot = new Map();
+        for (let i = 0; i < allExemplars.length; i++) {
+          const ex = allExemplars[i]!;
+          let bucket = exemplarsBySlot.get(ex.slotIndex);
+          if (bucket === undefined) {
+            bucket = [];
+            exemplarsBySlot.set(ex.slotIndex, bucket);
+          }
+          bucket.push(ex);
+        }
+      }
       return formatPrometheusText({
         snapshot: snap,
         options: promOptions,
         getExemplars: (route) => {
+          if (exemplarsBySlot === undefined) return [];
           const tIdx = tierIndexMap.get(route.tier) ?? 0;
-          const sIdx = STATUS_CLASSES.indexOf(route.statusClass);
-          const slot = slotIndexFor(route.routeId, sIdx === -1 ? 0 : sIdx, tIdx);
-          return bank.getExemplarsForSlot(slot);
+          const sc = route.statusClass;
+          const sIdx =
+            sc === '2xx' ? 0 : sc === '3xx' ? 1 : sc === '4xx' ? 2 : sc === '5xx' ? 3 : 0;
+          const slot = slotIndexFor(route.routeId, sIdx, tIdx);
+          return exemplarsBySlot.get(slot) ?? [];
         },
       });
     },
