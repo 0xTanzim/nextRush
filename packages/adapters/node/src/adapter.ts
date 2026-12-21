@@ -138,6 +138,105 @@ function answerNodeFallback(
   ctx.flushResponse();
 }
 
+function finishNodeFormatted(
+  ctx: NodeContext,
+  error: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!claimSettle(ctx)) return;
+  const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+  if (targetRes.writableEnded || targetRes.destroyed) {
+    finalizeTelemetry(ctx, ctx.status || 500, error);
+    return;
+  }
+  if (!ctx.responded && !targetRes.headersSent) {
+    finalizeTelemetry(ctx, 500, error);
+    answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
+  } else {
+    finalizeTelemetry(ctx, ctx.status || 500, error);
+    ctx.flushResponse();
+  }
+}
+
+function failNodeFormatted(
+  app: Application,
+  logger: Logger,
+  ctx: NodeContext,
+  error: unknown,
+  fmtErr: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!claimSettle(ctx)) return;
+  logger.error('Request error:', error);
+  if (fmtErr !== error && (error instanceof Error || !app.options.fetch?.onError)) {
+    logger.error('Error handler threw:', fmtErr);
+  }
+  const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+  if (targetRes.writableEnded || targetRes.destroyed) {
+    finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+    return;
+  }
+  if (targetRes.headersSent) {
+    finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+    targetRes.end();
+    return;
+  }
+  finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
+  answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
+}
+
+function registerNodeDeadlineOrShed(
+  deadlines: DeadlineScheduler,
+  logger: Logger,
+  ctx: NodeContext,
+  res: ServerResponse,
+  timeout: number,
+  onNodeTimeout: (ctx: NodeContext) => void,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
+  if (id === -1) {
+    if (claimSettle(ctx)) {
+      logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
+      finalizeTelemetry(ctx, 503);
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        res.setHeader('Retry-After', '1');
+      }
+      answerNodeFallback(ctx, res, 503, 'Service Unavailable');
+    }
+    return;
+  }
+  ctx._settleDeadlineId = id;
+}
+
+function handleNodeAsyncError(
+  app: Application,
+  logger: Logger,
+  ctx: NodeContext,
+  error: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!ctx._beginNodeErrorSettle()) return;
+  try {
+    const pending = app.formatDispatchError(error, ctx);
+    if (pending === RESOLVED_PROMISE) {
+      finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+    } else {
+      pending.then(
+        () => finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry),
+        (fmtErr: unknown) =>
+          failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry)
+      );
+    }
+  } catch (fmtErr: unknown) {
+    failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+  }
+}
+
 function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logger: Logger) {
   const finalizeTelemetry = (ctx: NodeContext, status: number, error?: unknown): void => {
     try {
@@ -175,29 +274,33 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     disableHandlerTimeoutRace: boolean
   ): void => {
     if (timeout > 0 && !disableHandlerTimeoutRace) {
-      const registerOrShed = (): void => {
-        const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
-        if (id === -1) {
-          if (claimSettle(ctx)) {
-            logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
-            finalizeTelemetry(ctx, 503);
-            if (!res.headersSent && !res.writableEnded && !res.destroyed) {
-              res.setHeader('Retry-After', '1');
-            }
-            answerNodeFallback(ctx, res, 503, 'Service Unavailable');
-          }
-          return;
-        }
-        ctx._settleDeadlineId = id;
-      };
       if (ctx._canFlushSync() || res.headersSent) {
         deferMicrotasks(
           SETTLE_TURNS + 1,
           () => ctx._resSettleDone || res.writableEnded || res.destroyed,
-          registerOrShed
+          () =>
+            registerNodeDeadlineOrShed(
+              deadlines,
+              logger,
+              ctx,
+              res,
+              timeout,
+              onNodeTimeout,
+              claimSettle,
+              finalizeTelemetry
+            )
         );
       } else {
-        registerOrShed();
+        registerNodeDeadlineOrShed(
+          deadlines,
+          logger,
+          ctx,
+          res,
+          timeout,
+          onNodeTimeout,
+          claimSettle,
+          finalizeTelemetry
+        );
       }
     }
 
@@ -209,55 +312,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         }
       },
       (error: unknown) => {
-        if (!ctx._beginNodeErrorSettle()) return;
-        const finishFormatted = (): void => {
-          if (!claimSettle(ctx)) return;
-          const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[
-            RAW_CLOSE_TARGET_KEY
-          ]!;
-          if (targetRes.writableEnded || targetRes.destroyed) {
-            finalizeTelemetry(ctx, ctx.status || 500, error);
-            return;
-          }
-          if (!ctx.responded && !targetRes.headersSent) {
-            finalizeTelemetry(ctx, 500, error);
-            answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
-          } else {
-            finalizeTelemetry(ctx, ctx.status || 500, error);
-            ctx.flushResponse();
-          }
-        };
-        const failFormatted = (fmtErr: unknown): void => {
-          if (!claimSettle(ctx)) return;
-          logger.error('Request error:', error);
-          if (fmtErr !== error && (error instanceof Error || !app.options.fetch?.onError)) {
-            logger.error('Error handler threw:', fmtErr);
-          }
-          const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[
-            RAW_CLOSE_TARGET_KEY
-          ]!;
-          if (targetRes.writableEnded || targetRes.destroyed) {
-            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
-            return;
-          }
-          if (targetRes.headersSent) {
-            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
-            targetRes.end();
-            return;
-          }
-          finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
-          answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
-        };
-        try {
-          const pending = app.formatDispatchError(error, ctx);
-          if (pending === RESOLVED_PROMISE) {
-            finishFormatted();
-          } else {
-            pending.then(finishFormatted, failFormatted);
-          }
-        } catch (fmtErr: unknown) {
-          failFormatted(fmtErr);
-        }
+        handleNodeAsyncError(app, logger, ctx, error, claimSettle, finalizeTelemetry);
       }
     );
   };
