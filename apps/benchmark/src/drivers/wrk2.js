@@ -71,12 +71,14 @@ export function parseWrk2Output(output) {
   };
 }
 
-export async function runWrk2({ pinCores = null, ...options }) {
+export async function runWrk2({ pinCores = null, onSpawn = null, abortSignal = null, ...options }) {
   const args = buildWrk2Args(options);
   const { command, args: commandArgs } = wrapWithTaskset('wrk2', args, pinCores, { label: 'Client' });
   const { stdout } = await execDetached(command, commandArgs, {
     timeoutMs: parseDuration(options.duration) * 1000 + 30000,
     maxBuffer: 8 * 1024 * 1024,
+    onSpawn,
+    abortSignal,
   });
   return parseWrk2Output(stdout);
 }

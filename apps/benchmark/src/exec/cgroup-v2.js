@@ -1,9 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { hasBinary } from '../core/binary.js';
 import { METRIC_STATUS, createMetricEnvelope } from '../core/metric-status.js';
+import { PLACEMENT_STRENGTH, SCOPE_UNIT_REGEX } from '../core/policy.js';
 import { parsePsiText } from './host-telemetry.js';
+import { expandCpuList } from './system.js';
 
 export function parseProcCgroupV2Path(procCgroupText, cgroupRoot = '/sys/fs/cgroup') {
   for (const rawLine of String(procCgroupText ?? '').split('\n')) {
@@ -203,7 +206,17 @@ function diffStatMaps(beforeMap, afterMap, keys) {
   const delta = {};
   for (const key of keys) {
     if (typeof beforeMap[key] === 'number' && typeof afterMap[key] === 'number') {
-      delta[key] = afterMap[key] - beforeMap[key];
+      const diff = afterMap[key] - beforeMap[key];
+      if (!Number.isFinite(diff) || diff < 0) {
+        return createMetricEnvelope({
+          name: `cgroup.delta.${key}`,
+          status: METRIC_STATUS.INVALID,
+          value: null,
+          source: 'cgroup_v2',
+          error: `negative_cgroup_delta:${key}:${diff}`,
+        });
+      }
+      delta[key] = diff;
     }
   }
   return Object.keys(delta).length > 0 ? delta : null;
@@ -299,13 +312,224 @@ export function verifyCgroupMembership({
   };
 }
 
+export function probeCgroupCapabilities({
+  hasSystemdRun = hasBinary('systemd-run'),
+  readFile = readFileSync,
+  exists = existsSync,
+  userSlicePath = typeof process.getuid === 'function' ? `/sys/fs/cgroup/user.slice/user-${process.getuid()}.slice` : null,
+} = {}) {
+  const cgroupV2Mounted = exists('/sys/fs/cgroup');
+  let delegatedControllers = [];
+  let ancestorCpuMax = null;
+  if (cgroupV2Mounted && userSlicePath) {
+    try {
+      const raw = readFile(join(userSlicePath, 'cgroup.controllers'), 'utf8').trim();
+      delegatedControllers = raw ? raw.split(/\s+/).filter(Boolean).sort((a, b) => a.localeCompare(b)) : [];
+    } catch {
+      delegatedControllers = [];
+    }
+    try {
+      const rawMax = readFile(join(userSlicePath, 'cpu.max'), 'utf8').trim();
+      ancestorCpuMax = rawMax || null;
+    } catch {
+      ancestorCpuMax = null;
+    }
+  }
+  const hasCpu = delegatedControllers.includes('cpu');
+  const hasIo = delegatedControllers.includes('io');
+  const hasMemory = delegatedControllers.includes('memory');
+  const cpusetDelegated = delegatedControllers.includes('cpuset');
+  return {
+    cgroupV2Mounted,
+    systemdRunAvailable: Boolean(hasSystemdRun && process.platform === 'linux'),
+    userSlicePath,
+    delegatedControllers,
+    cpusetDelegated,
+    cpuAccountingAvailable: hasCpu,
+    memoryAccountingAvailable: hasMemory,
+    cpuWeightAvailable: hasCpu,
+    ioWeightAvailable: hasIo,
+    ancestorCpuMax,
+    niceAvailable: hasBinary('nice'),
+    ioniceAvailable: hasBinary('ionice'),
+  };
+}
+
+function normalizeCpuSetKey(spec) {
+  const list = expandCpuList(spec);
+  return list.length > 0 ? [...new Set(list)].sort((a, b) => a - b).join(',') : null;
+}
+
+export function verifyProcessAffinity(pid, expectedPin, { readFile = readFileSync } = {}) {
+  if (!expectedPin) {
+    return { status: 'unpinned', expectedPin: null, effectiveCpusAllowed: null };
+  }
+  let effectiveCpusAllowed = null;
+  try {
+    const status = readFile(`/proc/${pid}/status`, 'utf8');
+    const match = /^Cpus_allowed_list:\s*(.+)$/m.exec(status);
+    effectiveCpusAllowed = match ? match[1].trim() : null;
+  } catch {
+    return { status: 'unavailable', expectedPin, effectiveCpusAllowed: null };
+  }
+  const expectedKey = normalizeCpuSetKey(expectedPin);
+  const effectiveKey = normalizeCpuSetKey(effectiveCpusAllowed);
+  if (!expectedKey || !effectiveKey) {
+    return { status: 'unavailable', expectedPin, effectiveCpusAllowed };
+  }
+  return {
+    status: expectedKey === effectiveKey ? 'verified' : 'failed',
+    expectedPin,
+    effectiveCpusAllowed,
+  };
+}
+
+export function verifyPlacement({ server = null, driver = null, capabilities = null, isolatedHostProof = false } = {}) {
+  const reasons = [];
+  const evalRole = (entry) => {
+    if (!entry) return null;
+    const aff = entry.effectiveCpusAllowed !== undefined
+      ? {
+          status: !entry.expectedPin
+            ? 'unpinned'
+            : normalizeCpuSetKey(entry.expectedPin) === normalizeCpuSetKey(entry.effectiveCpusAllowed)
+              ? 'verified'
+              : 'failed',
+          expectedPin: entry.expectedPin ?? null,
+          effectiveCpusAllowed: entry.effectiveCpusAllowed ?? null,
+        }
+      : verifyProcessAffinity(entry.pid, entry.expectedPin ?? null);
+    const containmentVerified = Boolean(entry.cgroupDir && entry.cgroupProcsVerified === true);
+    return { ...entry, affinityStatus: aff.status, effectiveCpusAllowed: aff.effectiveCpusAllowed, containmentVerified };
+  };
+
+  const s = evalRole(server);
+  const d = evalRole(driver);
+  const roles = [s, d].filter(Boolean);
+  const anyAffinityFailed = roles.some((r) => r.affinityStatus === 'failed');
+  const allAffinityVerified = roles.length > 0 && roles.every((r) => r.affinityStatus === 'verified');
+  const allContainmentVerified = roles.length > 0 && roles.every((r) => r.containmentVerified);
+  const cpusetDelegated = capabilities?.cpusetDelegated === true;
+
+  let affinity = 'unavailable';
+  if (anyAffinityFailed) {
+    affinity = 'failed';
+    reasons.push('effective_cpus_allowed_mismatch');
+  } else if (allAffinityVerified) {
+    affinity = 'verified';
+  }
+
+  let containment = 'unavailable';
+  if (allContainmentVerified) {
+    containment = 'cgroup_verified';
+  } else if (roles.some((r) => r.cgroupDir)) {
+    containment = 'unverified';
+    reasons.push('cgroup_membership_unverified');
+  }
+
+  let isolation = 'not_enforced';
+  let placementStrength = PLACEMENT_STRENGTH.UNVERIFIED;
+  if (affinity === 'verified' && containment === 'cgroup_verified' && cpusetDelegated && isolatedHostProof === true) {
+    isolation = 'isolated_verified';
+    placementStrength = PLACEMENT_STRENGTH.ISOLATED_VERIFIED;
+  } else if (containment === 'cgroup_verified' && affinity !== 'failed') {
+    placementStrength = PLACEMENT_STRENGTH.CGROUP_CONTAINED;
+    if (!cpusetDelegated) reasons.push('cpuset_not_delegated_and_no_kernel_cpu_reservation');
+  } else if (affinity === 'verified') {
+    placementStrength = PLACEMENT_STRENGTH.AFFINITY_ONLY;
+    reasons.push('cgroup_containment_unavailable');
+  } else if (reasons.length === 0) {
+    reasons.push('placement_unverified');
+  }
+
+  return {
+    applied: {
+      affinity,
+      containment,
+      isolation,
+      server: s,
+      driver: d,
+    },
+    placementStrength,
+    reasons,
+  };
+}
+
+export function listStaleBenchmarkScopes({ execFile = execFileSync } = {}) {
+  if (process.platform !== 'linux' || !hasBinary('systemctl')) {
+    return { status: 'unavailable', units: [], error: null };
+  }
+  try {
+    const raw = execFile(
+      'systemctl',
+      ['--user', 'list-units', '--type=scope', '--all', '--plain', '--no-legend', 'nextrush-bench-*.scope'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000 }
+    );
+    const units = raw
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/)[0])
+      .filter((unit) => unit && SCOPE_UNIT_REGEX.test(unit));
+    return { status: 'measured', units, error: null };
+  } catch (err) {
+    return { status: 'failed', units: [], error: err?.message ?? String(err) };
+  }
+}
+
+export function stopScopeUnit(scopeUnit, { execFile = execFileSync, timeoutMs = 5000 } = {}) {
+  if (!SCOPE_UNIT_REGEX.test(String(scopeUnit ?? ''))) {
+    return { stopped: false, reason: 'invalid_scope_unit_name' };
+  }
+  if (process.platform !== 'linux' || !hasBinary('systemctl')) {
+    return { stopped: false, reason: 'systemctl_unavailable' };
+  }
+  try {
+    execFile('systemctl', ['--user', 'stop', scopeUnit], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs,
+    });
+    return { stopped: true, reason: null };
+  } catch (err) {
+    return { stopped: false, reason: err?.message ?? String(err) };
+  }
+}
+
+export function verifyScopeEmpty(cgroupDir, { readFile = readFileSync, exists = existsSync } = {}) {
+  if (!cgroupDir) return { empty: true, remainingPids: [], reason: 'no_cgroup_dir' };
+  const procsPath = join(cgroupDir, 'cgroup.procs');
+  if (!exists(procsPath)) return { empty: true, remainingPids: [], reason: 'cgroup_removed' };
+  try {
+    const raw = readFile(procsPath, 'utf8').trim();
+    const remainingPids = raw ? raw.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+    return { empty: remainingPids.length === 0, remainingPids, reason: remainingPids.length === 0 ? null : 'pids_still_present' };
+  } catch (err) {
+    return { empty: false, remainingPids: [], reason: err?.message ?? String(err) };
+  }
+}
+
 export function wrapWithSystemdUserScope(
   command,
   args,
-  { scopeUnit = `nextrush-bench-${process.pid}-${Date.now()}`, hasSystemdRun = hasBinary('systemd-run') } = {}
+  {
+    scopeUnit = `nextrush-bench-${process.pid}-${Date.now()}`,
+    hasSystemdRun = hasBinary('systemd-run'),
+    cpuWeight = null,
+    ioWeight = null,
+    cpuQuota = null,
+  } = {}
 ) {
   if (!hasSystemdRun || process.platform !== 'linux') {
     return { wrapped: false, scopeUnit: null, command, args: [...args] };
+  }
+  const propArgs = ['-p', 'MemoryAccounting=yes'];
+  if (typeof cpuWeight === 'number' && Number.isInteger(cpuWeight) && cpuWeight >= 1 && cpuWeight <= 10000) {
+    propArgs.push('-p', `CPUWeight=${cpuWeight}`);
+  }
+  if (typeof ioWeight === 'number' && Number.isInteger(ioWeight) && ioWeight >= 1 && ioWeight <= 10000) {
+    propArgs.push('-p', `IOWeight=${ioWeight}`);
+  }
+  if (typeof cpuQuota === 'string' && cpuQuota.trim() !== '') {
+    propArgs.push('-p', `CPUQuota=${cpuQuota.trim()}`);
   }
   return {
     wrapped: true,
@@ -316,8 +540,7 @@ export function wrapWithSystemdUserScope(
       '--scope',
       '--quiet',
       `--unit=${scopeUnit}`,
-      '-p',
-      'MemoryAccounting=yes',
+      ...propArgs,
       '--',
       command,
       ...args,

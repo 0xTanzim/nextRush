@@ -214,7 +214,7 @@ export async function runXray(rawArgs = {}) {
     ? { lease: null, release() {} }
     : acquireRunLease({
         runId: `xray-${process.pid}-${Date.now()}`,
-        cpuReservation: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin },
+        plannedCpuPlacement: { server: pins.serverPin, client: pins.clientPin, reserved: pins.reservedPin, enforcement: 'planned_not_enforced' },
         outputDir: typeof rawArgs.out === 'string' ? resolve(rawArgs.out) : RESULTS_DIR,
         branch: gitInfo.branch ?? null,
         commit: gitInfo.commit ?? null,

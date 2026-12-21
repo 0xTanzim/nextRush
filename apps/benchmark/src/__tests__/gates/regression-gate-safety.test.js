@@ -8,22 +8,40 @@ import { test } from 'node:test';
 import { allocFingerprint, diffFingerprints, throughputFingerprint } from '../../gates/regression-gate.js';
 import { resolveLatestHarnessFile } from '../../gates/alloc-regression.js';
 import { ROOT_DIR } from '../../core/paths.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 
 const SYSTEM = {
   platform: 'linux',
   arch: 'x64',
+  kernelVersion: '6.17.0',
   cpuModel: 'Intel(R) Core(TM) i5-8300H',
   cpuCores: 8,
   nodeVersion: 'v26.12.1',
   toolVersion: 'wrk 4.2.0',
+  physicalCoreGroups: [[0, 1], [2, 3]],
+  allowedCpuSet: [0, 1, 2, 3],
 };
 
 function throughputReport({ mean = 1000, framework = 'raw-node', scenario = 'hello-world', conn = 256, system = SYSTEM, tool = 'wrk' } = {}) {
   return {
+    schemaVersion: STORED_REPORT_SCHEMA,
+    runId: 'gate-test-run',
+    profile: 'standard',
     publishable: false,
     tool,
     system,
-    configuration: { runs: 3, connections: [64, 256], duration: '10s' },
+    configuration: {
+      runs: 3,
+      connections: [64, 256],
+      duration: '10s',
+      threads: 2,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+    },
     results: {
       [framework]: {
         scenarios: {

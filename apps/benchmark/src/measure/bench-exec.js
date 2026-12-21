@@ -9,6 +9,7 @@ import {
 } from './metrics.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from './cpu-busy.js';
 import { expandCpuList, resolveClientThreads } from '../exec/system.js';
+import { readCgroupV2Metrics } from '../exec/cgroup-v2.js';
 import { cleanupGeneratedScripts } from '../drivers/wrk.js';
 import { METRIC_STATUS } from '../core/metric-status.js';
 import { logWarn } from '../core/logging.js';
@@ -128,10 +129,12 @@ export async function finalizeSessionMetrics(
     gc: analyzeGcEvents(serverHandle?.gcEvents ?? []),
     sampleCoverage,
     ...(samplerMeta ? { samplerMeta } : {}),
-    cgroupMemory: {
-      status: METRIC_STATUS.UNAVAILABLE,
-      reason: 'main_benchmark_uses_proc_rss_only_use_xray_pass4_for_cgroup_v2',
-    },
+    cgroupMemory: serverHandle?.cgroupDir
+      ? readCgroupV2Metrics(serverHandle.cgroupDir)
+      : {
+          status: METRIC_STATUS.UNAVAILABLE,
+          reason: 'no_verified_server_cgroup_dir',
+        },
   };
 }
 

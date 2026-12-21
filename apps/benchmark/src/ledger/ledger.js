@@ -238,7 +238,7 @@ export function rowFromXray(xray, artifactPath = null) {
     target: xray?.target ?? null,
     scenario: xray?.scenario ?? 'unknown',
     verdict_tier: xray?.verdictClass ?? null,
-    governor: Array.isArray(xray?.governor) ? xray.governor.join(',') : null,
+    governor: Array.isArray(xray?.governor) ? [...xray.governor].sort((a, b) => a.localeCompare(b)).join(',') : null,
     no_turbo: xray?.host?.noTurbo ?? null,
     host_load: xray?.host?.loadAvgStart ?? null,
     server_pin: xray?.pinning?.server ?? null,
@@ -363,7 +363,7 @@ export function createBufferedRunWriter(dbPath = DEFAULT_LEDGER_PATH) {
             runId,
             m.name,
             m.status,
-            typeof m.value === 'number' ? m.value : null,
+            typeof m.value === 'number' && Number.isFinite(m.value) ? m.value : null,
             m.unit ?? null,
             m.source ?? null,
             m.scope ?? null,
@@ -376,7 +376,10 @@ export function createBufferedRunWriter(dbPath = DEFAULT_LEDGER_PATH) {
           'INSERT INTO perf_samples (run_id, ts_ms, kind, value, unit) VALUES (?, ?, ?, ?, ?)'
         );
         for (const s of samples) {
-          sampleStmt.run(runId, s.ts_ms ?? 0, s.kind, s.value ?? null, s.unit ?? null);
+          if (typeof s.ts_ms !== 'number' || !Number.isFinite(s.ts_ms)) {
+            throw new TypeError(`perf_sample "${s.kind}" is missing a finite ts_ms`);
+          }
+          sampleStmt.run(runId, s.ts_ms, s.kind, s.value ?? null, s.unit ?? null);
         }
 
         const histStmt = db.prepare(

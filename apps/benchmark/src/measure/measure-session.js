@@ -11,16 +11,20 @@ import {
 } from './bench-exec.js';
 import { logError, logResult, logStep, logWarn } from '../core/logging.js';
 import { parseProcStatProcess, startMetricsSampling, summarizeWindow } from './metrics.js';
+import { createTelemetryCoordinator } from './telemetry-coordinator.js';
 import { startPerfStat } from './perf-stat.js';
 import { runtimeOf } from '../exec/runtimes.js';
 import { startServer, stopServer } from '../exec/server.js';
 import { isInvalidRun } from '../core/stats.js';
+import { buildScopeUnitName, DEFAULT_POLICY_CONFIG, RUN_MODES } from '../core/policy.js';
+import { readBootId } from '../exec/system.js';
 
 async function callRemoteAgent(path, payload) {
   const baseUrl = process.env.REMOTE_AGENT_URL?.trim();
   const token = process.env.NB_AGENT_TOKEN?.trim() || '';
   const res = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { 'x-nb-token': token } : {}),
@@ -43,9 +47,13 @@ export async function measureRun(tool, scenario, conn, session) {
   const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid, serverStarttime = null, rate } = session;
   const hasLocalPid = typeof serverPid === 'number' && serverPid > 0;
   const perfHandle = enablePerf && hasLocalPid ? startPerfStat(serverPid, { events: perfEvents }) : null;
-  const windowSampler = hasLocalPid
-    ? startMetricsSampling(serverPid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime })
-    : null;
+  const coordinator = session.telemetry ?? null;
+  const windowSampler =
+    !coordinator && hasLocalPid
+      ? startMetricsSampling(serverPid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime })
+      : null;
+  const cellId = `${runId ?? 'run'}|${scenario?.id ?? 'scenario'}|${conn}`;
+  if (coordinator) coordinator.beginCell(cellId, { frameworkId: session.frameworkId ?? null, scenarioId: scenario?.id ?? null, connections: conn });
   const windowStartMs = performance.now();
   let result;
   try {
@@ -61,6 +69,10 @@ export async function measureRun(tool, scenario, conn, session) {
     });
   } finally {
     const windowEndMs = performance.now();
+    const cellEvidence = coordinator ? await coordinator.endCell(cellId) : null;
+    if (result && cellEvidence) {
+      result.evidence = cellEvidence;
+    }
     const windowSamples = windowSampler ? await windowSampler.stopAndDrain({ boundary: true }) : null;
     if (result && windowSamples) {
       const samplerMeta = windowSampler.getMeta();
@@ -115,7 +127,25 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
       if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;
     } else {
       logStep(`Starting ${framework.name} server...`);
-      serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: runtimeOf(framework) });
+      const useCgroup = opts.cgroup !== 'off' && process.platform === 'linux';
+      const scopeUnit = useCgroup ? buildScopeUnitName(runId ?? 'run', 'server', process.pid) : null;
+      const mode = opts.mode ?? RUN_MODES.DEVELOPER;
+      const weights = mode === RUN_MODES.DEVELOPER ? DEFAULT_POLICY_CONFIG.developer.cgroupWeights : DEFAULT_POLICY_CONFIG.controlled.cgroupWeights;
+      serverHandle = await startServer(framework.file, port, {
+        traceGc,
+        pinCores,
+        runtime: runtimeOf(framework),
+        cgroupOptions: useCgroup ? { enabled: true, scopeUnit, cpuWeight: weights.cpuWeight, ioWeight: weights.ioWeight } : null,
+        onSpawn: ({ child, scopeUnit: spawnedUnit }) => {
+          opts.watchdog?.registerTarget({
+            runId: runId ?? 'run',
+            role: 'server',
+            scopeUnit: spawnedUnit,
+            bootId: readBootId(),
+            pid: child.pid,
+          });
+        },
+      });
       logStep(`Server started (PID: ${serverHandle.child.pid})`);
 
       logStep(`Warming up framework (${profile.warmupDuration})...`);
@@ -129,8 +159,19 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
         }
       }
       metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime });
+      const telemetry = createTelemetryCoordinator({
+        serverPid: serverHandle.child.pid,
+        intervalMs: METRICS_INTERVAL_MS,
+        mode: opts.mode ?? 'developer',
+        placementStrength: serverHandle.placement?.placementStrength ?? 'unverified',
+      });
+      telemetry.start();
       const sessionStartMs = performance.now();
-      await body({ serverPid: serverHandle.child.pid, serverStarttime, warmupFailures });
+      try {
+        await body({ serverPid: serverHandle.child.pid, serverStarttime, warmupFailures, telemetry });
+      } finally {
+        await telemetry.stopAndDrain({ boundary: true });
+      }
       const sessionEndMs = performance.now();
 
       if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;

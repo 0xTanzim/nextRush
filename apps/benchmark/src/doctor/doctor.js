@@ -3,7 +3,7 @@ import { doctorDriverSpecs } from '../drivers/index.js';
 import { doctorRuntimeSpecs } from '../exec/runtimes.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from '../gates/publishable.js';
 
-export const DOCTOR_SCHEMA = 'nextrush-benchmark-doctor/v1';
+export const DOCTOR_SCHEMA = 'nextrush-benchmark-doctor/v2';
 
 const check = (id, status, message, { fix = null, blocksPublish = false, exitCode = null } = {}) => ({
   id,
@@ -178,6 +178,45 @@ export function diagnose(
     turboCheck(probes),
     buildCheck(probes),
     pinningCheck(probes),
+    ...(probes.cgroupCapabilities
+      ? [
+          check(
+            'cgroup.v2',
+            probes.cgroupCapabilities.cgroupV2Mounted && probes.cgroupCapabilities.systemdRunAvailable ? 'pass' : 'warn',
+            probes.cgroupCapabilities.cgroupV2Mounted && probes.cgroupCapabilities.systemdRunAvailable
+              ? `delegated controllers: ${probes.cgroupCapabilities.delegatedControllers.join(', ') || 'none'}`
+              : 'systemd-run or cgroup v2 unavailable; placement degrades to affinity_only/unverified'
+          ),
+          check(
+            'cgroup.cpuset_delegation',
+            probes.cgroupCapabilities.cpusetDelegated ? 'pass' : 'warn',
+            probes.cgroupCapabilities.cpusetDelegated
+              ? 'cpuset controller is delegated in user slice'
+              : 'cpuset is NOT delegated in user slice; max placementStrength is cgroup_contained (not isolated_verified)'
+          ),
+        ]
+      : []),
+    ...(probes.psiIoAvailable !== undefined
+      ? [check('telemetry.psi_io', probes.psiIoAvailable ? 'pass' : 'skip', probes.psiIoAvailable ? '/proc/pressure/io readable' : '/proc/pressure/io unavailable')]
+      : []),
+    ...(probes.boottimeAvailable !== undefined
+      ? [check('clock.boottime', probes.boottimeAvailable ? 'pass' : 'warn', probes.boottimeAvailable ? '/proc/uptime CLOCK_BOOTTIME readable' : '/proc/uptime unavailable; suspend detection uses wall fallback')]
+      : []),
+    ...(probes.powerSupply
+      ? [check('telemetry.power_supply', probes.powerSupply.status === 'measured' ? 'pass' : 'skip', probes.powerSupply.status === 'measured' ? `power source: ${probes.powerSupply.value}` : 'power supply sensors unavailable')]
+      : []),
+    ...(probes.staleScopes
+      ? [
+          check(
+            'lease.stale_scopes',
+            probes.staleScopes.units?.length > 0 ? 'warn' : 'pass',
+            probes.staleScopes.units?.length > 0
+              ? `${probes.staleScopes.units.length} benchmark scope(s) present: ${probes.staleScopes.units.join(', ')}`
+              : 'no stale benchmark scopes found',
+            probes.staleScopes.units?.length > 0 ? { fix: 'Inspect ownership or run `node scripts/run.js --recover`.' } : {}
+          ),
+        ]
+      : []),
   ];
 
   const failing = checks.find((c) => c.status === 'fail');
@@ -193,6 +232,8 @@ export function diagnose(
   return {
     schema: DOCTOR_SCHEMA,
     ok: !failing,
+    developerReady: !failing,
+    controlledReady: !failing && blockers.length === 0,
     publishReady: !failing && blockers.length === 0,
     exitCode,
     blockers,

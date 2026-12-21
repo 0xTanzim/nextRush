@@ -115,7 +115,7 @@ export function parseSmapsRollup(text) {
     privateDirtyKb,
     ussKb,
     anonymousKb: out.Anonymous ?? null,
-    swapKb: out.Swap ?? 0,
+    swapKb: out.Swap ?? null,
   };
 }
 

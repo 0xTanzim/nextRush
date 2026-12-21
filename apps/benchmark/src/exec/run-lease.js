@@ -44,7 +44,14 @@ function isPidAlive(pid, expectedStarttime = null, expectedBootId = null) {
 export function acquireRunLease({
   leasePath = DEFAULT_LEASE_PATH,
   runId = `run-${process.pid}-${Date.now()}`,
-  cpuReservation = null,
+  plannedCpuPlacement = null,
+  mode = null,
+  scopeUnits = [],
+  watchdogPid = null,
+  watchdogStarttime = null,
+  watchdogScopeUnit = null,
+  manifestPath = null,
+  staticFingerprintHash = null,
   outputDir = null,
   branch = null,
   commit = null,
@@ -60,7 +67,14 @@ export function acquireRunLease({
     startedAt: new Date().toISOString(),
     branch,
     commit,
-    cpuReservation,
+    mode,
+    plannedCpuPlacement,
+    scopeUnits: Array.isArray(scopeUnits) ? [...scopeUnits] : [],
+    watchdogPid,
+    watchdogStarttime,
+    watchdogScopeUnit,
+    manifestPath,
+    staticFingerprintHash,
     outputDir,
   };
 
@@ -89,6 +103,14 @@ export function acquireRunLease({
     } catch {
       const conflict = new Error(`Benchmark run lease at ${leasePath} is unreadable or corrupted; remove manually after confirming no run is active.`);
       conflict.code = 'E_BENCH_LEASE_BUSY';
+      throw conflict;
+    }
+    if (existing?.cleanupStatus === 'cleanup_unverified') {
+      const conflict = new Error(
+        `Benchmark run lease at ${leasePath} has cleanup_unverified from runId=${existing.runId}; verify/stop stale scopes before starting a new run.`
+      );
+      conflict.code = 'E_BENCH_CLEANUP_UNVERIFIED';
+      conflict.holder = existing;
       throw conflict;
     }
     if (existing && pidAlive(existing.pid, existing.processStarttime ?? null, existing.bootId ?? null)) {

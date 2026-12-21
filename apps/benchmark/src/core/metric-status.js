@@ -11,9 +11,35 @@ export const METRIC_STATUS = Object.freeze({
 
 const VALID_STATUSES = new Set(Object.values(METRIC_STATUS));
 
-function isFiniteMetricValue(value) {
+function isFiniteMetricValue(value, seen = new WeakSet()) {
+  if (value === null || value === undefined) return false;
   if (typeof value === 'number') return Number.isFinite(value);
-  return value !== null && value !== undefined;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.every((item) => isFiniteMetricValueItem(item, seen));
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.values(value).every((item) => isFiniteMetricValueItem(item, seen));
+}
+
+function isFiniteMetricValueItem(value, seen) {
+  if (value === null) return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') return true;
+  if (typeof value === 'boolean') return true;
+  if (typeof value === 'object') {
+    if (seen.has(value)) return false;
+    seen.add(value);
+    if (Array.isArray(value)) return value.every((item) => isFiniteMetricValueItem(item, seen));
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.values(value).every((item) => isFiniteMetricValueItem(item, seen));
+  }
+  return false;
 }
 
 export function createMetricEnvelope({

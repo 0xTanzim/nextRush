@@ -126,7 +126,12 @@ export function mergePassResults(passResults, framework, frameworkId) {
     };
   }
   const cgroupEntries = passResults.filter((p) => !p.error && p.cgroupMemory).map((p) => p.cgroupMemory);
-  if (cgroupEntries.length > 0) merged.cgroupMemory = cgroupEntries[0];
+  if (cgroupEntries.length > 0) {
+    merged.cgroupMemory = {
+      ...cgroupEntries[0],
+      perPass: cgroupEntries,
+    };
+  }
 
   const allFailures = passResults
     .filter((p) => !p.error && p.warmupFailures)
@@ -167,6 +172,11 @@ export function averageMetric(passes, key) {
     const values = passes
       .map((p) => p[key]?.[k])
       .filter((v) => typeof v === 'number' && Number.isFinite(v));
+    if (k === 'status' && passes.some((p) => p[key]?.[k] && p[key][k] !== 'measured')) {
+      const nonMeasured = passes.find((p) => p[key]?.[k] && p[key][k] !== 'measured')[key][k];
+      out[k] = nonMeasured;
+      continue;
+    }
     if (k === 'cpuMaxPct' || k === 'rssPeakBytes' || k === 'maxPauseMs') {
       out[k] = values.length ? Math.max(...values) : null;
       continue;

@@ -74,7 +74,7 @@ test('--plan is a dry run: pure JSON on stdout, exit 0, nothing written, no serv
     assert.equal(result.status, 0, result.stderr);
     const payload = parseStdout(result);
     assert.equal(payload.ok, true);
-    assert.equal(payload.schemaVersion, 'nextrush-benchmark-plan/v1');
+    assert.equal(payload.schemaVersion, 'nextrush-benchmark-plan/v2');
     assert.deepEqual(payload.plan.frameworks, ['raw-node']);
     assert.deepEqual(payload.plan.scenarios, ['hello-world']);
     assert.equal(payload.plan.profile, 'quick');

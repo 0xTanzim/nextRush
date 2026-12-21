@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import { sleep } from '../core/time.js';
+import { readBootId } from './system.js';
 
 const MAX_TAIL_BYTES = 65_536;
 const activePgids = new Map();
@@ -170,9 +171,25 @@ export function spawnDetached(command, args, options = {}) {
   return child;
 }
 
-export function killProcessGroup(child, graceMs = 800) {
+export function killProcessGroup(
+  child,
+  graceMs = 800,
+  { expectedStarttime = null, expectedBootId = null } = {}
+) {
   if (!child || typeof child.pid !== 'number') return Promise.resolve();
   const pid = child.pid;
+  const bootIdNow = readBootId();
+  if (expectedBootId && bootIdNow && expectedBootId !== bootIdNow) {
+    activePgids.delete(pid);
+    return Promise.resolve();
+  }
+  if (typeof expectedStarttime === 'number' && Number.isFinite(expectedStarttime)) {
+    const startNow = readProcStatMeta(pid)?.starttime ?? null;
+    if (startNow !== null && startNow !== expectedStarttime) {
+      activePgids.delete(pid);
+      return Promise.resolve();
+    }
+  }
   const groupAlive = isProcessGroupAlive(pid);
   if (!groupAlive) {
     activePgids.delete(pid);
@@ -275,12 +292,18 @@ export function getActiveProcessGroupCount() {
   return activePgids.size;
 }
 
-export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env } = {}) {
+export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env, onSpawn = null, abortSignal = null } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnDetached(command, args, {
       ...(env ? { env } : {}),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (typeof onSpawn === 'function') {
+      try {
+        onSpawn(child);
+      } catch {
+      }
+    }
 
     const stdoutChunks = [];
     let stdoutBytes = 0;
@@ -312,9 +335,23 @@ export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16
       stderrTail = appendTail(stderrTail, chunk.toString());
     });
 
+    const onAbort = () => {
+      const abortErr = new Error(`${command} aborted`);
+      abortErr.code = 'E_ABORTED';
+      fail(abortErr);
+    };
+    if (abortSignal) {
+      if (abortSignal.aborted) {
+        onAbort();
+        return;
+      }
+      abortSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
     child.once('error', (err) => fail(err));
 
     child.once('close', (code, signal) => {
+      if (abortSignal) abortSignal.removeEventListener('abort', onAbort);
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);

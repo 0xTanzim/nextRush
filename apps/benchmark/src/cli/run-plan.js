@@ -25,9 +25,11 @@ import { selectQuietestDisjointPins } from '../measure/cpu-busy.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
 import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
+import { DEFAULT_POLICY_CONFIG, EVIDENCE_TIERS, PLACEMENT_STRENGTH, POLICY_VERSION, RUN_MODES } from '../core/policy.js';
+import { probeCgroupCapabilities } from '../exec/cgroup-v2.js';
 import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from '../exec/system.js';
 
-export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
+export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v2';
 
 export function driverInstalled(id) {
   return DRIVER_REGISTRY[id].isAvailable();
@@ -202,7 +204,21 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
   const requested = invocation.publish;
   const wouldExit = requested && blockers.length > 0 ? blockers[0].exitCode : EXIT.PASS;
 
+  const mode = typeof args.mode === 'string' ? args.mode : requested ? RUN_MODES.CONTROLLED : RUN_MODES.DEVELOPER;
+  const cgroupCapabilities = probeCgroupCapabilities();
+  const placementStrengthExpected =
+    cgroupCapabilities.cgroupV2Mounted && cgroupCapabilities.systemdRunAvailable && args.cgroup !== 'off'
+      ? cgroupCapabilities.cpusetDelegated
+        ? PLACEMENT_STRENGTH.ISOLATED_VERIFIED
+        : PLACEMENT_STRENGTH.CGROUP_CONTAINED
+      : pins.pinCores
+        ? PLACEMENT_STRENGTH.AFFINITY_ONLY
+        : PLACEMENT_STRENGTH.UNVERIFIED;
+
   return {
+    mode,
+    policyVersion: POLICY_VERSION,
+    expectedEvidenceTier: mode === RUN_MODES.CONTROLLED ? EVIDENCE_TIERS.PUBLISHABLE : EVIDENCE_TIERS.DIAGNOSTIC_ONLY,
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
     tool: toolName,
@@ -218,7 +234,17 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     positionControl: rotated ? 'rotated' : args.shuffle === true ? 'shuffled' : 'fixed',
     positionBalance,
     parityCheck,
-    pinning: { server: pins.pinCores, client: pins.clientPinCores },
+    pinning: { server: pins.pinCores, client: pins.clientPinCores, enforcement: 'planned_not_enforced' },
+    placementStrengthExpected,
+    cgroupCapabilities: {
+      cgroupV2Mounted: cgroupCapabilities.cgroupV2Mounted,
+      systemdRunAvailable: cgroupCapabilities.systemdRunAvailable,
+      delegatedControllers: cgroupCapabilities.delegatedControllers,
+      cpusetDelegated: cgroupCapabilities.cpusetDelegated,
+    },
+    cgroupWeights: mode === RUN_MODES.DEVELOPER ? DEFAULT_POLICY_CONFIG.developer.cgroupWeights : DEFAULT_POLICY_CONFIG.controlled.cgroupWeights,
+    yieldPolicy: mode === RUN_MODES.DEVELOPER ? DEFAULT_POLICY_CONFIG.developer.yield : DEFAULT_POLICY_CONFIG.controlled.invalidate,
+    recoveryCommand: 'node scripts/run.js --recover',
     perf: invocation.perfConfig.enabled,
     rateSweep: invocation.rateSweep,
     sweepRates: invocation.rateSweep ? invocation.sweepRates : null,

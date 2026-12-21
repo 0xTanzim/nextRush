@@ -46,7 +46,7 @@ export function cleanupGeneratedScripts(runId) {
   rmSync(join(WRK_GENERATED_DIR, runId), { recursive: true, force: true });
 }
 
-export async function runWrk({ url, connections, threads, duration, scriptPath, latency = true, pinCores = null }) {
+export async function runWrk({ url, connections, threads, duration, scriptPath, latency = true, pinCores = null, onSpawn = null, abortSignal = null }) {
   const args = ['-c', String(connections), '-t', String(Math.min(threads, connections)), '-d', duration];
   if (latency) args.push('--latency');
   if (scriptPath) args.push('-s', scriptPath);
@@ -57,6 +57,8 @@ export async function runWrk({ url, connections, threads, duration, scriptPath, 
   const { stdout } = await execDetached(command, commandArgs, {
     timeoutMs: parseDuration(duration) * 1000 + 30000,
     maxBuffer: 8 * 1024 * 1024,
+    onSpawn,
+    abortSignal,
   });
 
   return parseWrkOutput(stdout);

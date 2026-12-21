@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { ROOT_DIR } from '../../core/paths.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 
 test('check-regression.js exits nonzero with an explicit error when the baseline directory is missing', () => {
   const missingBaselineDir = join(mkdtempSync(join(tmpdir(), 'bench-no-baseline-')), 'baseline');
@@ -32,8 +33,34 @@ test('check-regression.js warns about non-publishable data using the recomputed 
   const latestDir = mkdtempSync(join(tmpdir(), 'bench-latest-'));
 
   const staleBaseline = {
+    schemaVersion: STORED_REPORT_SCHEMA,
+    runId: 'stale-base',
+    profile: 'standard',
     publishable: true,
-    configuration: { runs: 1, connections: [256], duration: '5s' },
+    tool: 'wrk',
+    system: {
+      platform: 'linux',
+      arch: 'x64',
+      kernelVersion: '6.17.0',
+      cpuModel: 'CPU',
+      cpuCores: 8,
+      nodeVersion: 'v26.12.1',
+      toolVersion: 'wrk 4.2.0',
+      physicalCoreGroups: [[0, 1], [2, 3]],
+      allowedCpuSet: [0, 1, 2, 3],
+    },
+    configuration: {
+      runs: 1,
+      connections: [256],
+      duration: '5s',
+      threads: 2,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+    },
     results: {
       'raw-node': {
         scenarios: { 'hello-world': { concurrencyResults: { 256: { stats: { mean: 1000 }, runs: [{ errors: {} }] } } } },
@@ -41,8 +68,34 @@ test('check-regression.js warns about non-publishable data using the recomputed 
     },
   };
   const cleanLatest = {
+    schemaVersion: STORED_REPORT_SCHEMA,
+    runId: 'clean-latest',
+    profile: 'standard',
     publishable: true,
-    configuration: { runs: 3, connections: [64, 256], duration: '30s' },
+    tool: 'wrk',
+    system: {
+      platform: 'linux',
+      arch: 'x64',
+      kernelVersion: '6.17.0',
+      cpuModel: 'CPU',
+      cpuCores: 8,
+      nodeVersion: 'v26.12.1',
+      toolVersion: 'wrk 4.2.0',
+      physicalCoreGroups: [[0, 1], [2, 3]],
+      allowedCpuSet: [0, 1, 2, 3],
+    },
+    configuration: {
+      runs: 3,
+      connections: [64, 256],
+      duration: '30s',
+      threads: 2,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+    },
     results: {
       'raw-node': {
         scenarios: { 'hello-world': { concurrencyResults: { 256: { stats: { mean: 1000 }, runs: [{ errors: {} }] } } } },

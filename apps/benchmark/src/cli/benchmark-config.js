@@ -1,3 +1,12 @@
+import {
+  CELL_STATUS,
+  EVIDENCE_TIERS,
+  OBSERVER_OVERHEAD_BUDGET,
+  PLACEMENT_STRENGTH,
+  POLICY_VERSION,
+  RUN_MODES,
+} from '../core/policy.js';
+import { STORED_REPORT_SCHEMA_V2 } from '../core/environment-fingerprint.js';
 import { CORE_PERF_EVENTS } from '../measure/perf-stat.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
 import { runtimeOf } from '../exec/runtimes.js';
@@ -145,7 +154,15 @@ export function describeBenchmarkSchema({
   errorShape,
 }) {
   return {
-    schemaVersion: 'nextrush-benchmark/v3',
+    schemaVersion: 'nextrush-benchmark/v4',
+    reportSchema: STORED_REPORT_SCHEMA_V2,
+    policyVersion: POLICY_VERSION,
+    modes: Object.values(RUN_MODES),
+    evidenceTiers: Object.values(EVIDENCE_TIERS),
+    cellStatuses: Object.values(CELL_STATUS),
+    placementStrengths: Object.values(PLACEMENT_STRENGTH),
+    observerOverheadBudget: OBSERVER_OVERHEAD_BUDGET,
+    recoveryGuidance: 'node scripts/run.js --recover',
     profiles: Object.fromEntries(
       Object.entries(profiles).map(([id, p]) => [
         id,

@@ -79,13 +79,22 @@ function readCell(fwResult, scenarioId, conn) {
         }
       : null;
 
-  const okRequests = runs.reduce((sum, r) => sum + (typeof r.okRequests === 'number' ? r.okRequests : typeof r.requests === 'number' ? r.requests : 0), 0);
+  let hasMissingRequests = false;
+  const okRequests = runs.reduce((sum, r) => {
+    if (typeof r.okRequests === 'number' && Number.isFinite(r.okRequests)) return sum + r.okRequests;
+    if (typeof r.requests === 'number' && Number.isFinite(r.requests)) return sum + r.requests;
+    hasMissingRequests = true;
+    return sum;
+  }, 0);
   const validRuns = result.validRuns ?? runs.length;
   const quantileEligibility = evaluateQuantileEligibility({
-    okRequests,
+    okRequests: hasMissingRequests && okRequests === 0 ? null : okRequests,
     trialCount: validRuns,
   });
 
+  const numericNonOk = runs.filter((r) => typeof r.errors?.nonOk === 'number' && Number.isFinite(r.errors.nonOk));
+  const nonOk = numericNonOk.length > 0 ? numericNonOk.reduce((n, r) => n + r.errors.nonOk, 0) : null;
+  const incompleteNonOk = numericNonOk.length > 0 && numericNonOk.length < runs.length;
   return {
     rps: result.stats.mean,
     values: Array.isArray(result.stats.values) ? result.stats.values : [],
@@ -98,7 +107,9 @@ function readCell(fwResult, scenarioId, conn) {
     p99: result.latency?.p99 ?? 'N/A',
     p999: result.latency?.p999 ?? 'N/A',
     quantileEligibility,
-    nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
+    nonOk,
+    ...(incompleteNonOk ? { incompleteNonOk: true } : {}),
+    ...(hasMissingRequests ? { incompleteRequests: true } : {}),
     validRuns,
     invalid: Boolean(result.invalid),
     resources: cellResources(runs),

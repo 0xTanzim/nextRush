@@ -1,4 +1,10 @@
-export const STORED_REPORT_SCHEMA = 'nextrush-benchmark-results/v1';
+import {
+  LEGACY_REPORT_SCHEMA_V1,
+  STORED_REPORT_SCHEMA_V2,
+} from '../core/environment-fingerprint.js';
+
+export const STORED_REPORT_SCHEMA = STORED_REPORT_SCHEMA_V2;
+export { LEGACY_REPORT_SCHEMA_V1 };
 export const SUPPORTED_STORED_REPORT_SCHEMAS = Object.freeze([STORED_REPORT_SCHEMA]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -11,7 +17,15 @@ export function validateStoredReport(report) {
   }
 
   const problems = [];
-  if (!SUPPORTED_STORED_REPORT_SCHEMAS.includes(report.schemaVersion)) {
+  if (report.schemaVersion === LEGACY_REPORT_SCHEMA_V1) {
+    problems.push(
+      problem(
+        'schemaVersion',
+        `legacy results schema ${JSON.stringify(report.schemaVersion)} (E_INCOMPARABLE_SCHEMA_V1) is incomparable with ${STORED_REPORT_SCHEMA}`,
+        `Re-run the benchmark on this build to generate ${STORED_REPORT_SCHEMA}; legacy v1 reports lack canonical environment, placement, and attribution evidence.`
+      )
+    );
+  } else if (!SUPPORTED_STORED_REPORT_SCHEMAS.includes(report.schemaVersion)) {
     problems.push(
       problem(
         'schemaVersion',

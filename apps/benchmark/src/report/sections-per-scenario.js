@@ -25,10 +25,10 @@ function scenarioMatrix(scoreboard, scenario, singleRun) {
       const cell = scoreboard.cells[fw.id][scenario.id][conn];
       return `${rps(cell, singleRun)}${cell?.invalid ? ' ⚠️' : ''}`;
     });
-    const nonOk = scoreboard.connections.reduce(
-      (n, conn) => n + (scoreboard.cells[fw.id][scenario.id][conn]?.nonOk || 0),
-      0
-    );
+    const nonOkValues = scoreboard.connections
+      .map((conn) => scoreboard.cells[fw.id][scenario.id][conn]?.nonOk)
+      .filter((v) => typeof v === 'number' && Number.isFinite(v));
+    const nonOk = nonOkValues.length > 0 ? nonOkValues.reduce((n, v) => n + v, 0) : null;
     return [fw.name, ...cells, int(nonOk)];
   });
 

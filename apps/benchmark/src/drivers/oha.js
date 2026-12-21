@@ -510,7 +510,7 @@ export function buildOhaArgs({
   return args;
 }
 
-export async function runOha({ pinCores = null, sloMs = null, successStatuses = null, ...options }) {
+export async function runOha({ pinCores = null, sloMs = null, successStatuses = null, onSpawn = null, abortSignal = null, ...options }) {
   const args = buildOhaArgs(options);
   const durSec = parseDuration(options.duration);
 
@@ -519,6 +519,8 @@ export async function runOha({ pinCores = null, sloMs = null, successStatuses = 
   const { stdout } = await execDetached(command, commandArgs, {
     timeoutMs: (durSec + 20) * 1000,
     maxBuffer: 16 * 1024 * 1024,
+    onSpawn,
+    abortSignal,
   });
   return parseOhaJson(stdout, { offeredRps: options.rate ?? null, sloMs, successStatuses });
 }

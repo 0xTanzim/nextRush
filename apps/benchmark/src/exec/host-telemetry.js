@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
+import { join } from 'node:path';
 
 import { METRIC_STATUS, createMetricEnvelope } from '../core/metric-status.js';
 
@@ -195,6 +196,94 @@ export function readPsiSnapshot({ readFile = readFileSync } = {}) {
   return {
     cpu: readOne('/proc/pressure/cpu'),
     memory: readOne('/proc/pressure/memory'),
+    io: readOne('/proc/pressure/io'),
+  };
+}
+
+export function readBoottimeMs({ readFile = readFileSync } = {}) {
+  try {
+    const raw = readFile('/proc/uptime', 'utf8').trim();
+    const first = Number.parseFloat(raw.split(/\s+/)[0]);
+    return Number.isFinite(first) && first >= 0 ? Math.round(first * 1000) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readPowerSupplyState({
+  powerRoot = '/sys/class/power_supply',
+  readdir = readdirSync,
+  readFile = readFileSync,
+} = {}) {
+  let entries;
+  try {
+    entries = readdir(powerRoot);
+  } catch {
+    return {
+      ...createMetricEnvelope({
+        name: 'power.source',
+        status: METRIC_STATUS.UNAVAILABLE,
+        value: null,
+        source: 'sysfs_power_supply',
+        error: 'power_supply_unavailable',
+      }),
+      mainsOnline: null,
+      batteryStatus: null,
+      batteryCapacityPct: null,
+    };
+  }
+  const readTrim = (file) => {
+    try {
+      return readFile(file, 'utf8').trim();
+    } catch {
+      return null;
+    }
+  };
+  let mainsOnline = null;
+  let batteryStatus = null;
+  let batteryCapacityPct = null;
+  for (const name of entries) {
+    const base = join(powerRoot, name);
+    const type = readTrim(join(base, 'type'));
+    if (type === 'Mains') {
+      const online = readTrim(join(base, 'online'));
+      if (online === '1') mainsOnline = true;
+      else if (online === '0' && mainsOnline !== true) mainsOnline = false;
+    } else if (type === 'Battery') {
+      const status = readTrim(join(base, 'status'));
+      const capRaw = readTrim(join(base, 'capacity'));
+      if (status !== null && batteryStatus === null) batteryStatus = status;
+      const cap = capRaw !== null ? Number.parseFloat(capRaw) : Number.NaN;
+      if (Number.isFinite(cap) && batteryCapacityPct === null) batteryCapacityPct = cap;
+    }
+  }
+  if (mainsOnline === true) {
+    return {
+      ...createMetricEnvelope({ name: 'power.source', status: METRIC_STATUS.MEASURED, value: 'ac', source: 'sysfs_power_supply' }),
+      mainsOnline: true,
+      batteryStatus,
+      batteryCapacityPct,
+    };
+  }
+  if (mainsOnline === false || batteryStatus === 'Discharging') {
+    return {
+      ...createMetricEnvelope({ name: 'power.source', status: METRIC_STATUS.MEASURED, value: 'battery', source: 'sysfs_power_supply' }),
+      mainsOnline: mainsOnline === false ? false : null,
+      batteryStatus,
+      batteryCapacityPct,
+    };
+  }
+  return {
+    ...createMetricEnvelope({
+      name: 'power.source',
+      status: METRIC_STATUS.UNAVAILABLE,
+      value: null,
+      source: 'sysfs_power_supply',
+      error: 'no_power_supply_sensors',
+    }),
+    mainsOnline,
+    batteryStatus,
+    batteryCapacityPct,
   };
 }
 
@@ -309,6 +398,7 @@ export function summarizeHostTelemetryDelta(start, end, elapsedMs) {
     thermalFreq,
     psiCpu: computePsiDelta(start?.psi?.cpu, end?.psi?.cpu, elapsedMs),
     psiMemory: computePsiDelta(start?.psi?.memory, end?.psi?.memory, elapsedMs),
+    psiIo: computePsiDelta(start?.psi?.io, end?.psi?.io, elapsedMs),
     irq: computeIrqDelta(start?.irq, end?.irq, elapsedMs > 0 ? elapsedMs / 1000 : 0),
   };
 }

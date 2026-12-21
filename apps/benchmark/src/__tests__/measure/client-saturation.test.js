@@ -23,8 +23,8 @@ const stat = (rows) =>
 test('parseProcStatCpus reads per-CPU busy and total ticks and ignores the aggregate and other lines', () => {
   const cpus = parseProcStatCpus(stat({ 1: [10, 5, 80, 5], 2: [0, 0, 100] }));
   assert.deepEqual([...cpus.keys()], [1, 2]);
-  assert.deepEqual(cpus.get(1), { busy: 15, total: 100 });
-  assert.deepEqual(cpus.get(2), { busy: 0, total: 100 });
+  assert.deepEqual(cpus.get(1), { busy: 15, total: 100, iowait: 5, irq: 0, softirq: 0, steal: 0 });
+  assert.deepEqual(cpus.get(2), { busy: 0, total: 100, iowait: 0, irq: 0, softirq: 0, steal: 0 });
 });
 
 test('cpuBusyPct averages busy over total across the requested CPUs only', () => {

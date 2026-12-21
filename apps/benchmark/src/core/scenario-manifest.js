@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 export const SCENARIO_MANIFEST_VERSION = 1;
 export const EXPERIMENT_MANIFEST_VERSION = 1;
 
-function deepCloneCanonical(value) {
+export function deepCloneCanonical(value) {
   if (Array.isArray(value)) return value.map(deepCloneCanonical);
   if (value && typeof value === 'object') {
     const sorted = {};
@@ -26,7 +26,7 @@ function deepFreeze(value) {
   return value;
 }
 
-function sha256Hex(payload) {
+export function sha256Hex(payload) {
   return createHash('sha256').update(JSON.stringify(deepCloneCanonical(payload))).digest('hex');
 }
 

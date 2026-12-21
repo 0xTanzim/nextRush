@@ -191,6 +191,8 @@ const BANNED_LEGACY_SYMBOLS = [
   'FRONTEND_PERF_EVENTS',
   'TMA_L1_PERF_EVENTS',
   'getRequestedTool',
+  'cpuReservation',
+  'environmentStart.governor',
 ];
 
 function collectCodeFiles(dir) {

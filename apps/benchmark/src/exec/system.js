@@ -157,6 +157,14 @@ export function readPhysicalCoreGroups({ allowedCpus = readAllowedCpuSet() } = {
 
 const byNumber = (x, y) => x - y;
 
+export function readBootId() {
+  try {
+    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export function allocateDisjointPins({
   serverCount = 1,
   groups = readPhysicalCoreGroups(),
@@ -183,6 +191,7 @@ export function allocateDisjointPins({
       allNonServerCpus,
       physicalCores: groups.length,
       logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
+      allocationKind: 'planned_not_enforced',
     };
   }
 
@@ -193,10 +202,18 @@ export function allocateDisjointPins({
       reservedPin: null,
       physicalCores: groups.length || logicalCpus,
       logicalCpus,
+      allocationKind: 'planned_not_enforced',
     };
   }
 
-  return { serverPin: null, clientPin: null, reservedPin: null, physicalCores: logicalCpus, logicalCpus };
+  return {
+    serverPin: null,
+    clientPin: null,
+    reservedPin: null,
+    physicalCores: logicalCpus,
+    logicalCpus,
+    allocationKind: 'planned_not_enforced',
+  };
 }
 
 export function pinsSharePhysicalCore(pinA, pinB, { groups = readPhysicalCoreGroups() } = {}) {
@@ -235,7 +252,7 @@ export function checkCpuGovernorAndTurbo() {
   } catch {
   }
 
-  const governors = [...govSet];
+  const governors = [...govSet].sort((a, b) => a.localeCompare(b));
   const powersave = governors.includes('powersave');
   if (powersave) {
     warnings.push(

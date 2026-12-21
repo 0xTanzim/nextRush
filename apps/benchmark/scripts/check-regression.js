@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REGRESSION_TOLERANCE } from '../catalog/constants.js';
-import { parseFormattedBytes } from '../src/core/format-bytes.js';
+import { compareSchemaCompatibility } from '../src/core/environment-fingerprint.js';
 import { parseArgsOrExit } from '../src/core/args.js';
 import { UsageError } from '../src/core/cli-error.js';
 import { parseLatencyToMs } from '../src/core/stats.js';
@@ -13,6 +13,7 @@ import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFin
 import { evaluateMandatoryCellCoverage, evaluateWorkloadBudget } from '../src/gates/workload-budgets.js';
 import { RESULTS_DIR } from '../src/core/paths.js';
 import { log, logError, logHeader, logWarn } from '../src/core/logging.js';
+import { validateStoredReport } from '../src/report/report-validation.js';
 
 const HELP = `Usage: node scripts/check-regression.js [options]
 
@@ -56,7 +57,8 @@ function loadReport(dir) {
     return null;
   }
   try {
-    return withRecomputedPublishable(JSON.parse(readFileSync(file, 'utf-8')));
+    const parsed = JSON.parse(readFileSync(file, 'utf-8'));
+    return parsed;
   } catch (err) {
     logError(`Failed to parse ${file}: ${err.message}`);
     return null;
@@ -77,9 +79,25 @@ function main() {
     process.exit(EXIT.USAGE);
   }
 
-  const baseline = loadReport(baselineDir);
-  const latest = loadReport(latestDir);
-  if (!baseline || !latest) process.exit(EXIT.USAGE);
+  const rawBaseline = loadReport(baselineDir);
+  const rawLatest = loadReport(latestDir);
+  if (!rawBaseline || !rawLatest) process.exit(EXIT.USAGE);
+
+  const schemaCompat = compareSchemaCompatibility(rawBaseline, rawLatest);
+  if (!schemaCompat.compatible) {
+    logError(`${schemaCompat.code}: ${schemaCompat.reason} (--allow-mismatch cannot bypass schema incompatibility).`);
+    process.exit(EXIT.ENVIRONMENT_MISMATCH);
+  }
+  for (const [label, rep] of [['baseline', rawBaseline], ['latest', rawLatest]]) {
+    const problems = validateStoredReport(rep);
+    if (problems.length > 0) {
+      logError(`Invalid ${label} report: ${problems.map((p) => `${p.field}: ${p.message}`).join('; ')}`);
+      process.exit(EXIT.ENVIRONMENT_MISMATCH);
+    }
+  }
+
+  const baseline = withRecomputedPublishable(rawBaseline);
+  const latest = withRecomputedPublishable(rawLatest);
 
   const advisoryNonPublishable = !baseline.publishable || !latest.publishable;
   if (advisoryNonPublishable) {
@@ -89,9 +107,10 @@ function main() {
   const mismatches = diffFingerprints(throughputFingerprint(baseline), throughputFingerprint(latest));
   let mismatchAllowed = false;
   if (mismatches.length > 0) {
+    const hasMissingRequired = mismatches.some((m) => m.reason === 'missing_required');
     const detail = `baseline and latest were not measured in the same environment:\n${formatMismatches(mismatches)}`;
-    if (args['allow-mismatch'] !== true) {
-      logError(`${detail}\nA throughput comparison across environments is meaningless. Re-measure the baseline here, or pass --allow-mismatch for a diagnostic-only comparison.`);
+    if (hasMissingRequired || args['allow-mismatch'] !== true) {
+      logError(`${detail}\nA throughput comparison across environments is meaningless. Re-measure the baseline here${hasMissingRequired ? '' : ', or pass --allow-mismatch for a diagnostic-only comparison'}.`);
       process.exit(EXIT.ENVIRONMENT_MISMATCH);
     }
     mismatchAllowed = true;
@@ -131,6 +150,12 @@ function main() {
           continue;
         }
         if (typeof now !== 'number' || typeof base !== 'number' || base <= 0) continue;
+        const nowCell = fwLatest.scenarios[scenarioId].concurrencyResults[conn];
+        const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
+        if (nowCell?.invalid === true || baseCell?.invalid === true) {
+          inconclusive.push(`${cellKey} (invalid cell)`);
+          continue;
+        }
         compared++;
         const drop = 1 - now / base;
         if (drop > tolerance) {
@@ -138,56 +163,50 @@ function main() {
             `${fwId} · ${scenarioId} @${conn}c: ${Math.round(base).toLocaleString()} → ${Math.round(now).toLocaleString()} RPS (−${(drop * 100).toFixed(1)}%)`
           );
         }
-        const nowCell = fwLatest.scenarios[scenarioId].concurrencyResults[conn];
-        const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
-        if (nowCell?.invalid === true || baseCell?.invalid === true) {
-          inconclusive.push(`${cellKey} (invalid cell)`);
-          continue;
-        }
         const nowP99 = parseLatencyToMs(nowCell?.latency?.p99);
         const baseP99 = parseLatencyToMs(baseCell?.latency?.p99);
-        const extractRssKb = (cell, report, fw) => {
+        const extractRssKb = (cell) => {
           if (typeof cell?.rssKb === 'number' && Number.isFinite(cell.rssKb)) return cell.rssKb;
           if (typeof cell?.resources?.rssPeakBytes === 'number' && Number.isFinite(cell.resources.rssPeakBytes)) {
             return Math.round(cell.resources.rssPeakBytes / 1024);
           }
-          const mem = report.results?.[fw]?.memory;
-          if (typeof mem?.rssPeakBytes === 'number' && Number.isFinite(mem.rssPeakBytes)) {
-            return Math.round(mem.rssPeakBytes / 1024);
-          }
-          const parsedBytes = parseFormattedBytes(mem?.rssPeak);
-          if (parsedBytes !== null) return Math.round(parsedBytes / 1024);
           return null;
         };
         const extractErrPct = (cell) => {
-          if (typeof cell?.errorRatePct === 'number') return cell.errorRatePct;
+          if (typeof cell?.errorRatePct === 'number' && Number.isFinite(cell.errorRatePct)) return cell.errorRatePct;
           const runs = Array.isArray(cell?.runs) ? cell.runs : [];
           if (runs.length === 0) return null;
           let errs = 0;
           let reqs = 0;
           for (const r of runs) {
-            const e = r?.errors ?? {};
-            const errCount =
-              typeof e.total === 'number'
-                ? e.total
-                : (e.connect ?? 0) + (e.read ?? 0) + (e.write ?? 0) + (e.timeout ?? 0);
-            errs += errCount + (e.nonOk ?? 0);
-            reqs += r?.requests ?? 0;
+            const e = r?.errors;
+            if (!e || typeof e !== 'object') return null;
+            const errCount = typeof e.total === 'number' && Number.isFinite(e.total) ? e.total : null;
+            if (errCount === null) {
+              const keys = ['connect', 'read', 'write', 'timeout'];
+              if (keys.some((k) => typeof e[k] !== 'number' || !Number.isFinite(e[k]))) return null;
+              errs += e.connect + e.read + e.write + e.timeout;
+            } else {
+              errs += errCount;
+            }
+            if (typeof e.nonOk !== 'number' || !Number.isFinite(e.nonOk)) return null;
+            errs += e.nonOk;
+            if (typeof r?.requests !== 'number' || !Number.isFinite(r.requests) || r.requests <= 0) return null;
+            reqs += r.requests;
           }
-          if (reqs > 0) return Math.round((errs / reqs) * 10000) / 100;
-          return errs === 0 ? 0 : null;
+          return reqs > 0 ? Math.round((errs / reqs) * 10000) / 100 : null;
         };
         const budgetEval = evaluateWorkloadBudget(scenarioId, {
           baseline: {
             rps: base,
             p99Ms: baseP99,
-            rssKb: extractRssKb(baseCell, baseline, fwId),
+            rssKb: extractRssKb(baseCell),
             errorRatePct: extractErrPct(baseCell),
           },
           candidate: {
             rps: now,
             p99Ms: nowP99,
-            rssKb: extractRssKb(nowCell, latest, fwId),
+            rssKb: extractRssKb(nowCell),
             errorRatePct: extractErrPct(nowCell),
           },
         });

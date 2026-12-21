@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 import { derivePublishable, withRecomputedPublishable } from '../../gates/publishable.js';
 import { makePublishableConfig as makeConfig, multiFrameworkResults, resultsWithTimeouts } from './publishable-fixtures.js';
 
@@ -76,6 +77,7 @@ test('an explicit diagnostic-saturation flag forces non-publishable regardless o
 
 test('withRecomputedPublishable corrects a stale publishable:true stored on a non-compliant run', () => {
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     configuration: makeConfig({ runs: 1, connections: [512], duration: '5s' }),
     results: resultsWithTimeouts(134),
@@ -89,6 +91,7 @@ test('withRecomputedPublishable corrects a stale publishable:true stored on a no
 
 test('withRecomputedPublishable leaves publishable:true intact for a genuinely compliant run', () => {
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     configuration: makeConfig(),
     results: resultsWithTimeouts(0),

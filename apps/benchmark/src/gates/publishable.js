@@ -5,13 +5,13 @@ import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { getScenario } from '../../catalog/scenarios.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
+import { STORED_REPORT_SCHEMA } from '../report/report-validation.js';
 
 const MIN_RUNS = 3;
 const FORMAL_WILCOXON_MIN_PAIRS = 8;
 const MIN_CONCURRENCY_LEVELS = 2;
 const MIN_DURATION_SECONDS = 10;
 const MIN_WARMUP_SECONDS = 1;
-const SUPPORTED_REPORT_SCHEMA = 'nextrush-benchmark-results/v1';
 const ERROR_COUNT_KEYS = ['total', 'timeout', 'nonOk', 'connect', 'read', 'write'];
 export const MAX_HOST_LOAD_AVG_AT_START = MAX_HOST_LOAD_AVG;
 
@@ -481,7 +481,7 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
-  if (typeof config.clientPinCores === 'string' && config.clientPinCores !== '') {
+  if (config.mode === 'controlled' || (typeof config.clientPinCores === 'string' && config.clientPinCores !== '')) {
     const clientProblem = findClientCpuProblem(results);
     if (clientProblem) return fail(clientProblem, { positionBalance });
   }
@@ -515,11 +515,11 @@ export function withRecomputedPublishable(report) {
       publishableReason: 'malformed report: missing configuration or results',
     };
   }
-  if (report.schemaVersion !== undefined && report.schemaVersion !== SUPPORTED_REPORT_SCHEMA) {
+  if (report.schemaVersion !== STORED_REPORT_SCHEMA) {
     return {
       ...report,
       publishable: false,
-      publishableReason: `malformed report schema: unsupported schemaVersion ${JSON.stringify(report.schemaVersion)}`,
+      publishableReason: `malformed report schema: unsupported or missing schemaVersion ${JSON.stringify(report.schemaVersion)} (expected ${STORED_REPORT_SCHEMA})`,
     };
   }
   for (const [id, entry] of Object.entries(report.results)) {

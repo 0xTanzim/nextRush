@@ -60,7 +60,7 @@ test('describeBenchmarkSchema emits complete AX discovery JSON', () => {
     exitCodes: { 0: 'pass' },
     errorShape: ['code', 'message', 'fix', 'docs'],
   });
-  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v3');
+  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v4');
   assert.ok(schema.profiles.modern);
   assert.ok(schema.targets['nextrush-v4']);
   assert.ok(schema.targets['nextrush-bun']);

@@ -1,3 +1,4 @@
+import { DEFAULT_POLICY_CONFIG } from '../core/policy.js';
 import { MIN_PMU_MUX_PCT } from '../measure/perf-stat.js';
 export { MIN_PMU_MUX_PCT };
 
@@ -25,8 +26,12 @@ export function classifyEvidenceTier({
   hostLoadAvg = null,
   logicalCpus = null,
   clientCpuPeaks = [],
+  clientForeignCpuCoresPeaks = [],
+  serverForeignCpuCoresPeaks = [],
   clientSiblingNoisePeaks = [],
   serverSiblingNoisePeaks = [],
+  suspendCrossed = false,
+  powerTransition = null,
   minMuxPct = null,
   pmuMuxValidity = null,
   wireResponseIssues = [],
@@ -52,6 +57,37 @@ export function classifyEvidenceTier({
   const maxSibling = clientSiblingNoisePeaks.filter((v) => typeof v === 'number' && Number.isFinite(v));
   if (maxSibling.length > 0 && Math.max(...maxSibling) >= MAX_CLIENT_SIBLING_NOISE_PCT) {
     const msg = `client HT-sibling interference (${Math.max(...maxSibling)}% >= ${MAX_CLIENT_SIBLING_NOISE_PCT}%)`;
+    if (isDev) {
+      diagnosticReasons.push(msg);
+      warnings.push(msg);
+    } else {
+      invalidReasons.push(msg);
+    }
+  }
+
+  if (suspendCrossed === true) {
+    invalidReasons.push('suspend/resume crossed measured interval (SUSPEND_RESUME_CROSSED)');
+  }
+  if (powerTransition === 'ac_to_battery' && !isDev) {
+    invalidReasons.push('power transition AC->battery during controlled run (POWER_AC_TO_BATTERY)');
+  }
+
+  const maxClientForeign = clientForeignCpuCoresPeaks.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const clientForeignLimit = DEFAULT_POLICY_CONFIG.controlled.invalidate.clientForeignCpuCores.limit;
+  if (maxClientForeign.length > 0 && Math.max(...maxClientForeign) > clientForeignLimit) {
+    const msg = `client foreign CPU contention (${Math.max(...maxClientForeign)} cores > ${clientForeignLimit} cores)`;
+    if (isDev) {
+      diagnosticReasons.push(msg);
+      warnings.push(msg);
+    } else {
+      invalidReasons.push(msg);
+    }
+  }
+
+  const maxServerForeign = serverForeignCpuCoresPeaks.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const serverForeignLimit = DEFAULT_POLICY_CONFIG.controlled.invalidate.serverForeignCpuCores.limit;
+  if (maxServerForeign.length > 0 && Math.max(...maxServerForeign) > serverForeignLimit) {
+    const msg = `server foreign CPU contention (${Math.max(...maxServerForeign)} cores > ${serverForeignLimit} cores)`;
     if (isDev) {
       diagnosticReasons.push(msg);
       warnings.push(msg);

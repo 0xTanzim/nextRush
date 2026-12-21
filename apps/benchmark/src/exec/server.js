@@ -15,6 +15,14 @@ import {
   spawnDetached,
 } from './process-supervisor.js';
 import { wrapWithTaskset } from './pinning.js';
+import {
+  probeCgroupCapabilities,
+  resolveProcessCgroupV2Dir,
+  stopScopeUnit,
+  verifyPlacement,
+  verifyScopeEmpty,
+  wrapWithSystemdUserScope,
+} from './cgroup-v2.js';
 import { DEFAULT_RUNTIME, getRuntime } from './runtimes.js';
 
 const MAX_GC_EVENTS = 50_000;
@@ -44,6 +52,8 @@ export async function startServer(
     runtime = DEFAULT_RUNTIME,
     host = LISTEN_HOST,
     env = {},
+    cgroupOptions = null,
+    onSpawn = null,
   } = {}
 ) {
   const serverPath = join(SERVERS_DIR, serverFile);
@@ -59,12 +69,24 @@ export async function startServer(
   }
 
   const launched = getRuntime(runtime).launch(serverPath, { traceGc });
-  const { command, args: commandArgs } = wrapWithTaskset(launched.command, launched.args, pinCores, { label: 'Server' });
+  const pinned = wrapWithTaskset(launched.command, launched.args, pinCores, { label: 'Server' });
+  const scoped = cgroupOptions?.enabled
+    ? wrapWithSystemdUserScope(pinned.command, pinned.args, {
+        scopeUnit: cgroupOptions.scopeUnit,
+        cpuWeight: cgroupOptions.cpuWeight ?? null,
+        ioWeight: cgroupOptions.ioWeight ?? null,
+        cpuQuota: cgroupOptions.cpuQuota ?? null,
+      })
+    : { wrapped: false, scopeUnit: null, command: pinned.command, args: pinned.args };
 
-  const child = spawnDetached(command, commandArgs, {
+  const child = spawnDetached(scoped.command, scoped.args, {
     env: { ...process.env, PORT: String(port), BENCH_LISTEN_HOST: host, NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+  if (typeof onSpawn === 'function') {
+    onSpawn({ child, scopeUnit: scoped.scopeUnit });
+  }
 
   const gcEvents = [];
   let stderr = '';
@@ -88,13 +110,38 @@ export async function startServer(
     });
   } catch (err) {
     await killProcessGroup(child, 500);
+    if (scoped.scopeUnit) stopScopeUnit(scoped.scopeUnit);
     throw new Error(`Server ${serverFile} failed to start: ${err.message}`);
   }
 
-  return { child, port, gcEvents };
+  const cgroupDir = scoped.scopeUnit ? resolveProcessCgroupV2Dir(child.pid) : null;
+  const cgroupProcsVerified = Boolean(
+    cgroupDir && !verifyScopeEmpty(cgroupDir).empty
+  );
+  const capabilities = cgroupOptions?.capabilities ?? probeCgroupCapabilities();
+  const placement = verifyPlacement({
+    server: {
+      pid: child.pid,
+      expectedPin: pinCores,
+      scopeUnit: scoped.scopeUnit,
+      cgroupDir,
+      cgroupProcsVerified,
+    },
+    capabilities,
+  });
+
+  return { child, port, gcEvents, scopeUnit: scoped.scopeUnit, cgroupDir, placement };
 }
 
 export async function stopServer(handle) {
-  if (!handle?.child) return;
+  if (!handle?.child) return { cleanupVerified: true, reason: null };
   await killProcessGroup(handle.child, 800);
+  if (handle.scopeUnit) {
+    const stopRes = stopScopeUnit(handle.scopeUnit);
+    const emptyRes = verifyScopeEmpty(handle.cgroupDir);
+    if (!emptyRes.empty) {
+      return { cleanupVerified: false, reason: stopRes.reason ?? emptyRes.reason ?? 'scope_not_empty' };
+    }
+  }
+  return { cleanupVerified: true, reason: null };
 }

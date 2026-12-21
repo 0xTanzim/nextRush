@@ -3,6 +3,7 @@ import { afterEach, test } from 'node:test';
 
 import { registerDriver, unregisterDriver } from '../../drivers/index.js';
 import { derivePublishable, withRecomputedPublishable } from '../../gates/publishable.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 import { makePublishableConfig, multiFrameworkResults, resultsWithTimeouts } from './publishable-fixtures.js';
 
 const single = resultsWithTimeouts(0);
@@ -138,6 +139,7 @@ test('G1: a busy host at run start is not publishable', () => {
 
 test('M2: a recorded diagnostic-saturation run stays non-publishable when its report is regenerated', () => {
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: false,
     profile: 'full',
     tool: 'wrk',
@@ -154,6 +156,7 @@ test('M2: regeneration reads the tool from the report when the configuration pre
   const configuration = makePublishableConfig();
   delete configuration.tool;
   const regenerated = withRecomputedPublishable({
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     tool: 'fallback-toy',
     configuration,
@@ -167,6 +170,7 @@ test('M2: regeneration reads the profile name from the report when the configura
   const configuration = makePublishableConfig({ profilePublishable: false });
   delete configuration.profile;
   const regenerated = withRecomputedPublishable({
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     profile: 'verify',
     configuration,

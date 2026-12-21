@@ -7,6 +7,8 @@ import { DRIVER_REGISTRY, doctorDriverSpecs } from '../drivers/index.js';
 import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
+import { listStaleBenchmarkScopes, probeCgroupCapabilities } from '../exec/cgroup-v2.js';
+import { readBoottimeMs, readPowerSupplyState, readPsiSnapshot } from '../exec/host-telemetry.js';
 import { probePerfCapabilities } from '../exec/perf-capabilities.js';
 
 const HOST_BINARIES = [
@@ -63,5 +65,10 @@ export function readLiveProbes() {
     perfEventParanoid: perfCapabilities.perfEventParanoid,
     unprivilegedBpfDisabled: perfCapabilities.unprivilegedBpfDisabled,
     perfCapabilities,
+    cgroupCapabilities: probeCgroupCapabilities(),
+    psiIoAvailable: Boolean(readPsiSnapshot().io),
+    boottimeAvailable: readBoottimeMs() !== null,
+    powerSupply: readPowerSupplyState(),
+    staleScopes: listStaleBenchmarkScopes(),
   };
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { LISTEN_HOST, PORT } from '../catalog/constants.js';
@@ -11,6 +11,8 @@ import { describeBenchmarkSchema, describeEstimate, estimateRuntime } from '../s
 import { parseArgs } from '../src/core/args.js';
 import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
 import { acquireRunLease } from '../src/exec/run-lease.js';
+import { reapStaleBenchmarkScopes, startCrashWatchdog } from '../src/exec/crash-watchdog.js';
+import { buildEnvironmentFingerprint } from '../src/core/environment-fingerprint.js';
 import { CliError, exitWithError } from '../src/core/cli-error.js';
 import { DRIVER_REGISTRY, listDrivers } from '../src/drivers/index.js';
 import { EXIT } from '../src/core/exit-codes.js';
@@ -28,7 +30,7 @@ import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/me
 import { REPO_ROOT, ROOT_DIR, RESULTS_DIR } from '../src/core/paths.js';
 import { checkRunIdCollision } from '../src/measure/run-collision.js';
 import { ERROR_SHAPE, RUN_FLAGS, describeCliOptions, describeExitCodes, renderHelp } from '../src/cli/run-cli.js';
-import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolvePinningAsync, resolveRunInvocation } from '../src/cli/run-plan.js';
+import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinningAsync, resolveRunInvocation } from '../src/cli/run-plan.js';
 import { captureEnvironmentSnapshot, checkCpuGovernorAndTurbo, getSystemInfo, resolveClientThreads } from '../src/exec/system.js';
 import { runParityCheck } from './validate-parity.js';
 import { ensureDir, saveReport, saveResults } from '../src/core/fsx.js';
@@ -86,8 +88,14 @@ try {
     process.exit(EXIT.PASS);
   }
 
+  if (args.recover === true) {
+    const recovery = reapStaleBenchmarkScopes();
+    writeJson({ ok: true, recovery });
+    process.exit(EXIT.PASS);
+  }
+
   invocation = resolveRunInvocation(args);
-  pins = args.plan === true ? resolvePinning(args) : await resolvePinningAsync(args);
+  pins = await resolvePinningAsync(args);
 } catch (error) {
   exitWithError(error, { json: jsonMode });
 }
@@ -164,15 +172,27 @@ function assertToolAvailable() {
   });
 }
 
+const resolvedMode = typeof args.mode === 'string'
+  ? args.mode
+  : invocation.publish === true
+    ? 'controlled'
+    : 'developer';
+
 async function main() {
   const runId = timestamp();
   const resultsDir = join(resultsRoot, runId);
 
   assertToolAvailable();
+  reapStaleBenchmarkScopes();
   const lease = acquireRunLease({
-    runId: `bench-run-${runId}-${process.pid}`,
+    runId,
+    mode: resolvedMode,
     outputDir: resultsDir,
-    cpuReservation: { server: pinCores ?? null, client: clientPinCores ?? null },
+    plannedCpuPlacement: { server: pinCores ?? null, client: clientPinCores ?? null, enforcement: 'planned_not_enforced' },
+  });
+  const watchdog = startCrashWatchdog({
+    runId,
+    useScope: args.cgroup !== 'off',
   });
   try {
   const activeTool = toolName;
@@ -326,8 +346,6 @@ async function main() {
     }
   }
 
-  const environmentEnd = captureEnvironmentSnapshot();
-
   const rateSweep =
     invocation.rateSweep === true
       ? await runRateSweepPass({
@@ -362,6 +380,8 @@ async function main() {
           toolName: activeTool,
         })
       : null;
+
+  const environmentEnd = captureEnvironmentSnapshot();
 
   const targetHostEnv = process.env.TARGET_HOST?.trim();
   const topology =
@@ -433,6 +453,7 @@ async function main() {
     ...(rateSweep ? { rateSweep } : {}),
     ...(gcSaturation ? { gcSaturation } : {}),
   };
+  report.environmentFingerprint = buildEnvironmentFingerprint(report);
 
   const collision = checkRunIdCollision(resultsRoot, runId, report);
   if (collision.collision && !collision.identical) {
@@ -462,8 +483,18 @@ async function main() {
   }
 
   const latestDir = join(resultsRoot, 'latest');
-  if (existsSync(latestDir)) rmSync(latestDir, { recursive: true });
-  cpSync(resultsDir, latestDir, { recursive: true });
+  const latestStage = join(resultsRoot, `.latest.${process.pid}.${Date.now()}.tmp`);
+  const latestPrev = join(resultsRoot, `.latest.prev.${process.pid}.${Date.now()}`);
+  cpSync(resultsDir, latestStage, { recursive: true });
+  try {
+    if (existsSync(latestDir)) renameSync(latestDir, latestPrev);
+    renameSync(latestStage, latestDir);
+    if (existsSync(latestPrev)) rmSync(latestPrev, { recursive: true, force: true });
+  } catch (err) {
+    if (existsSync(latestStage)) rmSync(latestStage, { recursive: true, force: true });
+    if (!existsSync(latestDir) && existsSync(latestPrev)) renameSync(latestPrev, latestDir);
+    throw err;
+  }
 
   logHeader('Benchmark Complete');
   log(`Results: ${resultsDir}`);
@@ -505,6 +536,7 @@ async function main() {
     });
   }
   } finally {
+    await watchdog.disarm();
     lease.release();
   }
 }

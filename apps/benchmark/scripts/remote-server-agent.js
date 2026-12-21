@@ -1,14 +1,19 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 
 import { METRICS_INTERVAL_MS, PORT } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
+import { REMOTE_AGENT_SCHEMA_V2, REMOTE_LEASE_TTL_MS } from '../src/core/remote-protocol.js';
+import { readBoottimeMs } from '../src/exec/host-telemetry.js';
 import { runtimeOf } from '../src/exec/runtimes.js';
 import { startServer, stopServer } from '../src/exec/server.js';
+import { readBootId } from '../src/exec/system.js';
 import { finalizeSessionMetrics } from '../src/measure/bench-exec.js';
-import { startMetricsSampling } from '../src/measure/metrics.js';
+import { parseProcStatProcess, startMetricsSampling } from '../src/measure/metrics.js';
 import { readListenBacklog } from '../src/measure/parity.js';
+import { createTelemetryCoordinator } from '../src/measure/telemetry-coordinator.js';
 
 const AGENT_PORT = Number.parseInt(process.env.NB_AGENT_PORT || '8081', 10);
 const AGENT_HOST = process.env.NB_AGENT_HOST || '127.0.0.1';
@@ -57,9 +62,11 @@ async function stopActive({ warnOnStarved = false } = {}) {
   if (!active) return null;
   const current = active;
   active = null;
-  const metrics = finalizeSessionMetrics(current.metrics, current.handle, { warnOnStarved });
-  await stopServer(current.handle);
-  return metrics;
+  if (current.leaseTimer) clearInterval(current.leaseTimer);
+  await current.telemetry?.stopAndDrain({ boundary: true });
+  const metrics = await finalizeSessionMetrics(current.metrics, current.handle, { warnOnStarved });
+  const cleanup = await stopServer(current.handle);
+  return { ...metrics, cleanup };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -70,13 +77,75 @@ const server = http.createServer(async (req, res) => {
   const url = (req.url || '/').split('?')[0];
 
   try {
-    if (req.method === 'GET' && url === '/health') {
+    if (req.method === 'GET' && (url === '/health' || url === '/v2/health')) {
       return sendJson(res, 200, {
         ok: true,
+        protocolVersion: REMOTE_AGENT_SCHEMA_V2,
         pid: process.pid,
+        bootId: readBootId(),
         runtimeLock: RUNTIME_LOCK,
         activeFramework: active?.frameworkId ?? null,
+        clock: { wallMs: Date.now(), monoMs: performance.now(), bootMs: readBoottimeMs() },
       });
+    }
+
+    if (req.method === 'POST' && url === '/v2/session/clock-sync') {
+      const t2 = Date.now();
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, {
+        ok: true,
+        protocolVersion: REMOTE_AGENT_SCHEMA_V2,
+        t1ClientWallMs: body.t1ClientWallMs ?? null,
+        t2ServerWallMs: t2,
+        t3ServerWallMs: Date.now(),
+        serverMonoMs: performance.now(),
+        serverBootMs: readBoottimeMs(),
+      });
+    }
+
+    if (req.method === 'POST' && url === '/v2/session/heartbeat') {
+      const body = await readJsonBody(req);
+      if (!active || (body.sessionId && body.sessionId !== active.sessionId)) {
+        return sendJson(res, 404, { ok: false, code: 'E_NO_SESSION', message: 'No matching active session' });
+      }
+      active.leaseExpiresAtMs = Date.now() + (Number(body.leaseTtlMs) || REMOTE_LEASE_TTL_MS);
+      return sendJson(res, 200, {
+        ok: true,
+        sessionId: active.sessionId,
+        leaseExpiresAtMs: active.leaseExpiresAtMs,
+        bootId: readBootId(),
+      });
+    }
+
+    if (req.method === 'GET' && url === '/v2/session/status') {
+      return sendJson(res, 200, {
+        ok: true,
+        protocolVersion: REMOTE_AGENT_SCHEMA_V2,
+        bootId: readBootId(),
+        active: active ? { sessionId: active.sessionId, frameworkId: active.frameworkId, leaseExpiresAtMs: active.leaseExpiresAtMs } : null,
+      });
+    }
+
+    if (req.method === 'POST' && url === '/v2/cell/begin') {
+      const body = await readJsonBody(req);
+      if (!active?.telemetry) {
+        return sendJson(res, 409, { ok: false, code: 'E_NO_SESSION', message: 'No active remote session' });
+      }
+      active.telemetry.beginCell(body.cellId, {
+        frameworkId: active.frameworkId,
+        scenarioId: body.scenarioId ?? null,
+        connections: body.connections ?? null,
+      });
+      return sendJson(res, 200, { ok: true, cellId: body.cellId, serverMonoStartMs: performance.now(), serverBootMs: readBoottimeMs() });
+    }
+
+    if (req.method === 'POST' && url === '/v2/cell/end') {
+      const body = await readJsonBody(req);
+      if (!active?.telemetry) {
+        return sendJson(res, 409, { ok: false, code: 'E_NO_SESSION', message: 'No active remote session' });
+      }
+      const serverCellEvidence = await active.telemetry.endCell(body.cellId);
+      return sendJson(res, 200, { ok: true, cellId: body.cellId, serverCellEvidence });
     }
 
     if (req.method === 'POST' && url === '/start') {
@@ -105,9 +174,45 @@ const server = http.createServer(async (req, res) => {
           host: '0.0.0.0',
         });
         const backlog = readListenBacklog(port);
-        const metrics = startMetricsSampling(handle.child.pid, METRICS_INTERVAL_MS);
-        active = { frameworkId, handle, metrics };
-        return { ok: true, frameworkId, runtime, pid: handle.child.pid, port, backlog };
+        let expectedStarttime = null;
+        if (process.platform === 'linux') {
+          try {
+            expectedStarttime = parseProcStatProcess(readFileSync(`/proc/${handle.child.pid}/stat`, 'utf8'))?.starttime ?? null;
+          } catch {
+          }
+        }
+        const metrics = startMetricsSampling(handle.child.pid, METRICS_INTERVAL_MS, { expectedStarttime });
+        const telemetry = createTelemetryCoordinator({
+          serverPid: handle.child.pid,
+          intervalMs: METRICS_INTERVAL_MS,
+          mode: body.mode ?? 'developer',
+          hostRole: 'server',
+          placementStrength: handle.placement?.placementStrength ?? 'unverified',
+        });
+        telemetry.start();
+        const sessionId = `${frameworkId}-${handle.child.pid}-${Date.now()}`;
+        const leaseTtlMs = Number(body.leaseTtlMs) || REMOTE_LEASE_TTL_MS;
+        const leaseExpiresAtMs = Date.now() + leaseTtlMs;
+        const leaseTimer = setInterval(() => {
+          if (active && active.sessionId === sessionId && Date.now() > active.leaseExpiresAtMs) {
+            void runSerialized(() => stopActive({ warnOnStarved: true }));
+          }
+        }, 2000);
+        leaseTimer.unref?.();
+        active = { sessionId, frameworkId, handle, metrics, telemetry, leaseExpiresAtMs, leaseTimer };
+        return {
+          ok: true,
+          protocolVersion: REMOTE_AGENT_SCHEMA_V2,
+          sessionId,
+          bootId: readBootId(),
+          frameworkId,
+          runtime,
+          pid: handle.child.pid,
+          port,
+          backlog,
+          placement: handle.placement ?? null,
+          leaseExpiresAtMs,
+        };
       });
       return sendJson(res, 200, result);
     }

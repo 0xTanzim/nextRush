@@ -9,6 +9,7 @@ import { SCENARIOS } from '../../../catalog/scenarios.js';
 import { collectInterferencePeaks, classifyWireClientSaturation } from '../../../scripts/xray.mjs';
 import { decideVerdict } from '../../../scripts/perf-loop.mjs';
 import { ROOT_DIR } from '../../core/paths.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 import { wilcoxonSignedRank } from '../../core/paired-stats.js';
 import { buildExperimentManifest, buildScenarioManifest } from '../../core/scenario-manifest.js';
 import { resolveProcessCgroupV2Dir, verifyCgroupMembership, wrapWithSystemdUserScope } from '../../exec/cgroup-v2.js';
@@ -127,10 +128,33 @@ test('Audit #4: check-regression CLI fails when workload p99 budget is violated 
   const dir = mkdtempSync(join(tmpdir(), 'nr-audit-reg-'));
   try {
     const mkReport = (rps, p99) => ({
+      schemaVersion: STORED_REPORT_SCHEMA,
       runId: 'r',
+      profile: 'standard',
       publishable: true,
       tool: 'oha',
-      system: { platform: 'linux', arch: 'x64', cpuModel: 'CPU', nodeVersion: 'v26.15.1', toolVersion: '1.17.0' },
+      system: {
+        platform: 'linux',
+        arch: 'x64',
+        kernelVersion: '6.17.0',
+        cpuModel: 'CPU',
+        cpuCores: 8,
+        nodeVersion: 'v26.15.1',
+        toolVersion: '1.17.0',
+        physicalCoreGroups: [[0, 1], [2, 3]],
+        allowedCpuSet: [0, 1, 2, 3],
+      },
+      configuration: {
+        duration: '10s',
+        connections: [64],
+        threads: 2,
+        pinCores: '0,1',
+        clientPinCores: '2,3',
+        placementStrength: 'cgroup_contained',
+        environmentStart: { governors: ['performance'], turboDisabled: false },
+        buildFreshness: { fingerprint: 'dist-fp' },
+        suiteManifest: { suiteHash: 'suite-hash' },
+      },
       results: {
         'nextrush-v4': {
           scenarios: {
@@ -177,8 +201,32 @@ test('Audit #4b: unknown scenario returns INCONCLUSIVE and Holm-Bonferroni adjus
 
 test('Audit #4c: compareRuns marks mandatory coverage INCONCLUSIVE when the matching cell is invalid', () => {
   const mk = (invalid) => ({
+    schemaVersion: STORED_REPORT_SCHEMA,
     runId: 'r',
+    profile: 'standard',
     tool: 'wrk',
+    system: {
+      platform: 'linux',
+      arch: 'x64',
+      kernelVersion: '6.17.0',
+      cpuModel: 'CPU',
+      cpuCores: 8,
+      nodeVersion: 'v26.15.1',
+      toolVersion: 'wrk 4.2.0',
+      physicalCoreGroups: [[0, 1], [2, 3]],
+      allowedCpuSet: [0, 1, 2, 3],
+    },
+    configuration: {
+      duration: '10s',
+      connections: [64],
+      threads: 2,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+    },
     results: {
       'nextrush-v4': {
         scenarios: {

@@ -98,14 +98,15 @@ export function aggregateProcessTreeMemory(procEntries) {
   }
   const rssSumRefused = entries.length > 1;
   let totalPssKb = 0;
-  let hasPss = false;
+  let missingPssPids = [];
   let totalUssKb = 0;
-  let hasUss = false;
+  let missingUssPids = [];
 
   for (const entry of entries) {
     if (typeof entry?.pssKb === 'number' && Number.isFinite(entry.pssKb)) {
       totalPssKb += entry.pssKb;
-      hasPss = true;
+    } else {
+      missingPssPids.push(entry?.pid ?? null);
     }
     const uss =
       typeof entry?.ussKb === 'number' && Number.isFinite(entry.ussKb)
@@ -118,9 +119,13 @@ export function aggregateProcessTreeMemory(procEntries) {
           : null;
     if (uss !== null) {
       totalUssKb += uss;
-      hasUss = true;
+    } else {
+      missingUssPids.push(entry?.pid ?? null);
     }
   }
+
+  const pssComplete = missingPssPids.length === 0;
+  const ussComplete = missingUssPids.length === 0;
 
   return {
     processCount: entries.length,
@@ -132,8 +137,20 @@ export function aggregateProcessTreeMemory(procEntries) {
         : METRIC_STATUS.UNAVAILABLE,
     rssRefusalReason: rssSumRefused ? 'parent_child_rss_double_counts_shared_pages' : null,
     totalRssKb: rssSumRefused ? null : (entries[0]?.rssKb ?? null),
-    totalPssKb: hasPss ? totalPssKb : null,
-    totalUssKb: hasUss ? totalUssKb : null,
+    pssStatus: pssComplete ? METRIC_STATUS.MEASURED : METRIC_STATUS.UNAVAILABLE,
+    ussStatus: ussComplete ? METRIC_STATUS.MEASURED : METRIC_STATUS.UNAVAILABLE,
+    totalPssKb: pssComplete ? totalPssKb : null,
+    totalUssKb: ussComplete ? totalUssKb : null,
+    ...(!pssComplete || !ussComplete
+      ? {
+          details: {
+            partialPssSumKb: missingPssPids.length < entries.length ? totalPssKb : null,
+            missingPssPids,
+            partialUssSumKb: missingUssPids.length < entries.length ? totalUssKb : null,
+            missingUssPids,
+          },
+        }
+      : {}),
   };
 }
 
@@ -357,6 +374,15 @@ export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
     const t1 = typeof samples[i].monotonicMs === 'number' ? samples[i].monotonicMs : samples[i].timestamp;
     const dtSec = (t1 - t0) / 1000;
     const dTicks = samples[i].cpuTicks - samples[i - 1].cpuTicks;
+    if (dtSec > 0 && dTicks < 0) {
+      return {
+        status: METRIC_STATUS.INVALID,
+        error: 'negative_cpu_ticks_delta',
+        cpuAvgPct: null,
+        cpuMaxPct: null,
+        samples: samples.length,
+      };
+    }
     if (dtSec > 0 && dTicks >= 0) pcts.push((dTicks / hz / dtSec) * 100);
   }
   if (pcts.length === 0) return { cpuAvgPct: null, cpuMaxPct: null, samples: samples.length };
@@ -369,7 +395,16 @@ export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
   };
 }
 
-export function analyzeGcEvents(events) {
+export function analyzeGcEvents(events, { enabled = true } = {}) {
+  if (!enabled) {
+    return {
+      status: METRIC_STATUS.NOT_REQUESTED,
+      count: null,
+      totalPauseMs: null,
+      maxPauseMs: null,
+      avgPauseMs: null,
+    };
+  }
   if (events.length === 0) return { count: 0, totalPauseMs: 0, maxPauseMs: 0, avgPauseMs: 0 };
 
   const pauses = events.map((e) => e.pauseMs);
