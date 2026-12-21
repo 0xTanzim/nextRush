@@ -8,11 +8,19 @@ import { makePublishableConfig, multiFrameworkResults, resultsWithTimeouts } fro
 const single = resultsWithTimeouts(0);
 
 test('control: the compliant fixture is publishable, so every failure below is caused by its one planted violation', () => {
-  assert.deepEqual(derivePublishable(makePublishableConfig(), single), { publishable: true, reason: null });
-  assert.deepEqual(
-    derivePublishable(makePublishableConfig({ positionControl: 'rotated', runs: 3 }), multiFrameworkResults()),
-    { publishable: true, reason: null }
+  const singleOutcome = derivePublishable(makePublishableConfig(), single);
+  assert.equal(singleOutcome.publishable, true);
+  assert.equal(singleOutcome.reason, null);
+  assert.equal(singleOutcome.positionBalance.balanced, true);
+  assert.equal(singleOutcome.evidenceStrength, 'descriptive');
+
+  const multiOutcome = derivePublishable(
+    makePublishableConfig({ positionControl: 'rotated', runs: 4 }),
+    multiFrameworkResults(0, 4)
   );
+  assert.equal(multiOutcome.publishable, true);
+  assert.equal(multiOutcome.reason, null);
+  assert.equal(multiOutcome.positionBalance.balanced, true);
 });
 
 for (const profile of ['quick', 'verify', 'stress']) {

@@ -69,3 +69,50 @@ test('execDetached reaps process group on timeout and leaves zero active PGIDs',
   );
   assert.equal(getActiveProcessGroupCount(), 0);
 });
+
+test('B1-03: execDetached timeout kills descendant holding stdout/stderr open and leaves zero active PGIDs', async () => {
+  await assert.rejects(
+    execDetached('sh', ['-c', 'sleep 30 & wait'], { timeoutMs: 200 }),
+    /timed out after 200 ms/
+  );
+  assert.equal(getActiveProcessGroupCount(), 0);
+});
+
+test('B1-03: killProcessGroup is idempotent and handles leader exit with SIGTERM-ignoring descendant', async () => {
+  const child = spawnDetached(
+    'sh',
+    ['-c', 'trap "" TERM; sleep 30 >/dev/null 2>&1 & echo $!; exit 0'],
+    { stdio: ['ignore', 'pipe', 'ignore'] }
+  );
+  let out = '';
+  child.stdout.on('data', (d) => {
+    out += d.toString();
+  });
+  await new Promise((r) => child.once('exit', r));
+  await new Promise((r) => setTimeout(r, 50));
+  const pid = Number.parseInt(out.trim(), 10);
+  const alive = (p) => {
+    try {
+      process.kill(p, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  try {
+    await killProcessGroup(child, 150);
+    await killProcessGroup(child, 100);
+    assert.equal(alive(pid), false);
+    assert.equal(getActiveProcessGroupCount(), 0);
+  } finally {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+    }
+  }
+});
+
+test('B1-03: execDetached handles spawn error before PID registration cleanly', async () => {
+  await assert.rejects(execDetached('__nonexistent_binary_nr_test__', [], { timeoutMs: 500 }));
+  assert.equal(getActiveProcessGroupCount(), 0);
+});

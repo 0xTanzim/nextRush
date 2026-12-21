@@ -96,17 +96,39 @@ export async function runRateSweepPass({
               runId,
               rate: offeredRps,
             });
+            const isValid = res.distributionIntegrity?.valid === true && (res.errors?.total ?? null) === 0;
+            const invalidReason = isValid
+              ? null
+              : res.distributionIntegrity?.valid !== true
+                ? 'invalid_distribution'
+                : (res.errors?.total ?? null) === null
+                  ? 'missing_error_counts'
+                  : `transport_errors(${res.errors.total})`;
             rows.push({
               frameworkId,
               framework: fw.name,
               scenarioId: scenario.id,
               offeredRps,
-              achievedRps: Math.round(res.rps || 0),
+              achievedRps: typeof res.rps === 'number' && Number.isFinite(res.rps) ? Math.round(res.rps) : null,
+              goodputRps: res.rates?.goodputRps?.value ?? null,
+              goodputStatus: res.rates?.goodputRps?.status ?? METRIC_STATUS.UNAVAILABLE,
+              goodputError: res.rates?.goodputRps?.error ?? null,
+              latencyBasis: res.latencyBasis ?? 'scheduled_start_corrected',
+              actualObservedLatency: res.actualObservedLatency ?? null,
+              scheduledStartToCompletionLatency: res.scheduledStartToCompletionLatency ?? null,
+              scheduleShortfallPct: res.rates?.scheduleShortfallPct ?? null,
+              completionGapPct: res.rates?.completionGapPct ?? null,
+              rateDropPct: res.rates?.rateDropPct ?? null,
               p50: res.latency?.p50 || 'N/A',
               p95: res.latency?.p95 || 'N/A',
               p99: res.latency?.p99 || 'N/A',
               p999: res.latency?.p999 || 'N/A',
-              nonOk: res.errors?.nonOk || 0,
+              nonOk: typeof res.errors?.nonOk === 'number' ? res.errors.nonOk : null,
+              timeout: typeof res.errors?.timeout === 'number' ? res.errors.timeout : null,
+              errorsTotal: typeof res.errors?.total === 'number' ? res.errors.total : null,
+              distributionIntegrity: res.distributionIntegrity ?? null,
+              valid: isValid,
+              invalidReason,
             });
             logResult('  p99', res.latency?.p99 || 'N/A', `(p99.9 ${res.latency?.p999 || 'N/A'})`);
           }

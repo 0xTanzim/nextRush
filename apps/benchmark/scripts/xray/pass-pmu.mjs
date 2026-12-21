@@ -189,5 +189,40 @@ export async function runPass2Pmu({
     base.muxValidity.frontend?.partA,
     base.muxValidity.frontend?.partB,
   ].some((g) => g && g.valid !== true);
+  if (base.muxValidity.core?.valid !== true) {
+    base.status = 'INVALID_MUX';
+    base.ipc = null;
+    base.cyclesPerReq = null;
+    base.userCyclesPerReq = null;
+    base.kernelCyclesPerReq = null;
+    base.totalCyclesPerReq = null;
+    base.userEffectiveGhz = null;
+    base.instructionsPerReq = null;
+    base.branchMissPct = null;
+  } else if (base.hasMuxWarning) {
+    base.status = 'PARTIAL';
+  }
+  if (base.cacheMuxValidity?.partA && base.cacheMuxValidity.partA.valid !== true) {
+    base.cacheMissPct = null;
+    base.llcLoadMissesPerReq = null;
+  }
+  if (base.cacheMuxValidity?.partB && base.cacheMuxValidity.partB.valid !== true) {
+    base.l1dLoadMissesPerReq = null;
+    base.l1iLoadMissesPerReq = null;
+    base.dtlbLoadMissesPerReq = null;
+  }
+  if (
+    (base.tmaMuxValidity?.partA && base.tmaMuxValidity.partA.valid !== true) ||
+    (base.tmaMuxValidity?.partB && base.tmaMuxValidity.partB.valid !== true)
+  ) {
+    base.tma = null;
+    base.tmaStatus = 'INVALID_MUX';
+  }
+  if (
+    (base.frontendMuxValidity?.partA && base.frontendMuxValidity.partA.valid !== true) ||
+    (base.frontendMuxValidity?.partB && base.frontendMuxValidity.partB.valid !== true)
+  ) {
+    base.frontendStatus = 'INVALID_MUX';
+  }
   return base;
 }

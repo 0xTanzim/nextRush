@@ -9,6 +9,8 @@ import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { parseArgs } from '../src/core/args.js';
 import { hasBinary } from '../src/core/binary.js';
+import { UsageError } from '../src/core/cli-error.js';
+import { EXIT } from '../src/core/exit-codes.js';
 import { REPO_ROOT, RESULTS_DIR } from '../src/core/paths.js';
 import { buildExperimentManifest, buildScenarioManifest } from '../src/core/scenario-manifest.js';
 import { parseDuration } from '../src/core/time.js';
@@ -78,6 +80,77 @@ Options:
 `);
 }
 
+export function resolveXrayMode(rawMode, strict = false) {
+  if (rawMode === undefined) return strict === true ? 'ci' : 'dev';
+  if (rawMode === 'dev' || rawMode === 'ci') return rawMode;
+  throw new UsageError(`Invalid --mode ${JSON.stringify(rawMode)}. Expected "dev" or "ci".`, {
+    code: 'E_INVALID_MODE',
+    fix: 'Pass --mode dev or --mode ci (exact lowercase, no surrounding whitespace).',
+  });
+}
+
+export function evaluateWireResponseIssues({ wire, scenario, sloMs = null } = {}) {
+  const issues = [];
+  if (wire?.status === 'INVALID_RESPONSE_ERRORS' || wire?.status === 'INVALID_DISTRIBUTION') {
+    issues.push(`wire status ${wire.status}`);
+  }
+  const expectsError = Boolean(scenario?.expectStatus) && scenario.expectStatus >= 400;
+  const ohaRes = wire?.oha;
+  if (ohaRes) {
+    if (ohaRes.distributionIntegrity?.valid !== true) {
+      issues.push('OHA response distributions missing or malformed');
+    }
+    if ((ohaRes.errors?.total ?? 0) > 0) {
+      issues.push(`OHA transport errors (${ohaRes.errors.total})`);
+    }
+    const goodputMetric = ohaRes.rates?.goodputRps ?? null;
+    if (goodputMetric?.status === 'failed') {
+      issues.push(`OHA goodput failed (${goodputMetric.error ?? 'invalid'})`);
+    } else if (typeof sloMs === 'number' && sloMs > 0 && goodputMetric?.status === 'unavailable') {
+      issues.push(`OHA goodput unavailable (${goodputMetric.error ?? 'missing_histogram'})`);
+    }
+    if (!expectsError && (ohaRes.errors?.nonOk ?? 0) > 0) {
+      issues.push(`OHA unexpected non-2xx responses (${ohaRes.errors.nonOk})`);
+    }
+  }
+  const wrkRes = wire?.wrk;
+  if (wrkRes) {
+    if (!expectsError && (wrkRes.errors?.nonOk ?? 0) > 0) {
+      issues.push(`wrk unexpected non-2xx responses (${wrkRes.errors.nonOk})`);
+    }
+    if ((wrkRes.errors?.connect ?? 0) + (wrkRes.errors?.read ?? 0) + (wrkRes.errors?.write ?? 0) + (wrkRes.errors?.timeout ?? 0) > 0) {
+      issues.push('wrk socket errors observed');
+    }
+  }
+  return issues;
+}
+
+export function buildDiagnosticCompleteness(passesSet, passesOut = {}) {
+  const passEntries = [
+    [1, 'wire'],
+    [2, 'pmu'],
+    [3, 'cpu'],
+    [4, 'mem'],
+    [5, 'os'],
+  ];
+  const byPass = {};
+  let allRequestedComplete = true;
+  for (const [num, name] of passEntries) {
+    const requested = passesSet instanceof Set ? passesSet.has(num) || passesSet.has(name) : Array.isArray(passesSet) && (passesSet.includes(num) || passesSet.includes(name));
+    const data = passesOut?.[name] ?? null;
+    const status = data?.status ?? (requested ? 'MISSING' : 'SKIPPED');
+    const complete = !requested || status === 'OK';
+    if (requested && !complete) allRequestedComplete = false;
+    byPass[name] = {
+      requested,
+      status,
+      complete,
+      reasons: Array.isArray(data?.statusReasons) ? data.statusReasons : data?.reason ? [data.reason] : [],
+    };
+  }
+  return { byPass, allRequestedComplete };
+}
+
 function resolvePasses(raw) {
   const map = { '1': 1, wire: 1, '2': 2, pmu: 2, '3': 3, cpu: 3, '4': 4, mem: 4, '5': 5, os: 5 };
   if (typeof raw !== 'string' || !raw.trim()) return new Set([1, 2, 3, 4, 5]);
@@ -132,7 +205,7 @@ export async function runXray(rawArgs = {}) {
   if (durSec < 30) {
     console.warn(`WARNING: steady duration "${duration}" (${durSec}s) < 30s — on a noisy developer host use --duration 30s or longer for accurate results.`);
   }
-  const mode = rawArgs.mode === 'ci' || rawArgs.mode === 'dev' ? rawArgs.mode : rawArgs.strict === true ? 'ci' : 'dev';
+  const mode = resolveXrayMode(rawArgs.mode, rawArgs.strict === true);
   const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
   const threads = Math.max(1, expandCpuList(pins.clientPin || '0').length || 2);
   const gov = checkCpuGovernorAndTurbo();
@@ -255,36 +328,8 @@ export async function runXray(rawArgs = {}) {
     const minObservedSec = actualSteadySec.length > 0 ? Math.min(...actualSteadySec) : durSec;
     const effectiveDurationSec = minObservedSec >= durSec - 0.5 ? durSec : minObservedSec;
     const hostLoadWorst = [loadAvgStart, out.host.loadAvgEnd].filter((v) => typeof v === 'number' && Number.isFinite(v));
-    const wireResponseIssues = [];
-    if (out.passes.wire?.status === 'INVALID_RESPONSE_ERRORS' || out.passes.wire?.status === 'INVALID_DISTRIBUTION') {
-      wireResponseIssues.push(`wire status ${out.passes.wire.status}`);
-    }
-    const ohaRes = out.passes.wire?.oha;
-    if (ohaRes) {
-      if (ohaRes.distributionIntegrity?.valid === false) {
-        wireResponseIssues.push('OHA response distributions missing or malformed');
-      }
-      if ((ohaRes.errors?.total ?? 0) > 0) {
-        wireResponseIssues.push(`OHA transport errors (${ohaRes.errors.total})`);
-      }
-      if (ohaRes.goodput?.goodputRps?.status === 'failed') {
-        wireResponseIssues.push(`OHA goodput failed (${ohaRes.goodput.goodputRps.error ?? 'invalid'})`);
-      }
-      const expectsError = Boolean(scenario.expectStatus) && scenario.expectStatus >= 400;
-      if (!expectsError && (ohaRes.errors?.nonOk ?? 0) > 0) {
-        wireResponseIssues.push(`OHA unexpected non-2xx responses (${ohaRes.errors.nonOk})`);
-      }
-    }
-    const wrkRes = out.passes.wire?.wrk;
-    if (wrkRes) {
-      const expectsError = Boolean(scenario.expectStatus) && scenario.expectStatus >= 400;
-      if (!expectsError && (wrkRes.errors?.nonOk ?? 0) > 0) {
-        wireResponseIssues.push(`wrk unexpected non-2xx responses (${wrkRes.errors.nonOk})`);
-      }
-      if ((wrkRes.errors?.connect ?? 0) + (wrkRes.errors?.read ?? 0) + (wrkRes.errors?.write ?? 0) + (wrkRes.errors?.timeout ?? 0) > 0) {
-        wireResponseIssues.push('wrk socket errors observed');
-      }
-    }
+    const wireResponseIssues = evaluateWireResponseIssues({ wire: out.passes.wire, scenario, sloMs });
+    const diagnosticCompleteness = buildDiagnosticCompleteness(passes, out.passes);
     const tierInfo = classifyEvidenceTier({
       passesRun: [...passes],
       durationSec: effectiveDurationSec,
@@ -298,8 +343,10 @@ export async function runXray(rawArgs = {}) {
       minMuxPct: out.passes.pmu?.minMuxPct ?? null,
       pmuMuxValidity: out.passes.pmu?.muxValidity ?? null,
       wireResponseIssues,
+      requestedPassStatuses: mode === 'ci' ? diagnosticCompleteness.byPass : null,
       mode,
     });
+    out.diagnosticCompleteness = diagnosticCompleteness;
     out.verdictClass = tierInfo.tier;
     out.verdictReasons = tierInfo.reasons;
     const warnings = [...(tierInfo.warnings ?? [])];
@@ -412,16 +459,23 @@ const XRAY_FLAGS = {
 };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const args = parseArgs(process.argv.slice(2), XRAY_FLAGS);
-  if (args.help) { printHelp(); process.exit(0); }
+  let args;
+  try {
+    args = parseArgs(process.argv.slice(2), XRAY_FLAGS);
+    if (args.help) { printHelp(); process.exit(EXIT.PASS); }
+    resolveXrayMode(args.mode, args.strict === true);
+  } catch (err) {
+    console.error(`xray.mjs failed: ${err.message}`);
+    process.exit(err.exitCode ?? EXIT.USAGE);
+  }
   runXray(args)
     .then(({ outDir, data }) => {
       if (args.json) console.log(JSON.stringify(data, null, 2));
       else console.log(`X-Ray complete (${data.verdictClass}) -> ${outDir}/xray.md`);
-      if ((args.strict === true || args.mode === 'ci' || data.profileMode === 'ci') && !['VERDICT_ELIGIBLE', 'PUBLISHABLE'].includes(data.verdictClass)) {
+      if ((args.strict === true || data.profileMode === 'ci') && !['VERDICT_ELIGIBLE', 'PUBLISHABLE'].includes(data.verdictClass)) {
         console.error(`${args.strict === true ? 'Strict mode' : 'CI mode'} rejected ${data.verdictClass} run: ${(data.verdictReasons ?? []).join('; ')}`);
-        process.exit(1);
+        process.exit(EXIT.FAILURE);
       }
     })
-    .catch((err) => { console.error(`xray.mjs failed: ${err.message}`); process.exit(1); });
+    .catch((err) => { console.error(`xray.mjs failed: ${err.message}`); process.exit(err.exitCode ?? EXIT.FAILURE); });
 }

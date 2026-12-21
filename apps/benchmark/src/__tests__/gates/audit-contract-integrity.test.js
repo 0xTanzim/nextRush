@@ -17,7 +17,7 @@ const validCell = (mean = 10000, validRuns = 3) => ({
   validRuns,
   invalid: false,
   allInvalid: false,
-  runs: Array.from({ length: validRuns }, () => ({ errors: { timeout: 0 } })),
+  runs: Array.from({ length: validRuns }, () => ({ rps: mean, errors: { timeout: 0 } })),
 });
 
 test('publishable rejects empty framework shells without measurements', () => {

@@ -4,7 +4,7 @@ import { parseDuration } from '../../src/core/time.js';
 import { hasOha, planRefinedRateSweep, refineKneeMidpoint } from '../../src/drivers/oha.js';
 import { getFreePort, killProcessGroup } from '../../src/exec/process-supervisor.js';
 import { expandCpuList } from '../../src/exec/system.js';
-import { evaluateQuantileEligibility } from '../../src/gates/quantile-eligibility.js';
+import { evaluateQuantileEligibility } from '../../src/core/quantile-eligibility.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, startInterferenceWindow } from '../../src/measure/cpu-busy.js';
 import { clockTicksPerSecond, readProcCpuTicks } from '../../src/measure/metrics.js';
 import { runOhaLoad, runWrkLoad } from '../../src/measure/xray-load-runner.js';
@@ -225,14 +225,14 @@ export async function runPass1Wire({
             p95Ms: sRes.p95Ms,
             p99: sRes.latency?.p99 ?? null,
             p999: sRes.latency?.p999 ?? null,
-            nonOk: sRes.errors?.nonOk ?? 0,
-            errorsTotal: sRes.errors?.total ?? 0,
+            nonOk: sRes.errors?.nonOk ?? null,
+            errorsTotal: sRes.errors?.total ?? null,
             malformedStatusCount: sRes.distributionIntegrity?.malformedStatusCount ?? 0,
             malformedErrorCount: sRes.distributionIntegrity?.malformedErrorCount ?? 0,
             missingStatusDist: sRes.distributionIntegrity?.missingStatusDist === true,
             missingErrorDist: sRes.distributionIntegrity?.missingErrorDist === true,
             emptyStatusDist: sRes.distributionIntegrity?.emptyStatusDist === true,
-            latencyPercentilesValid: sRes.distributionIntegrity?.latencyPercentilesValid !== false,
+            latencyPercentilesValid: sRes.distributionIntegrity?.latencyPercentilesValid === true,
             distributionIntegrityValid: sRes.distributionIntegrity?.valid === true,
             precision: phase === 'coarse' ? 'coarse_single_sample' : 'confirmed_midpoint',
             saturated: sIntf ? Boolean(sIntf.saturated) : null,

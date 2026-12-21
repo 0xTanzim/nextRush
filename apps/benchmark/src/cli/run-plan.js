@@ -12,6 +12,7 @@ import {
   invocationBlockers,
   publishBlockers,
 } from '../gates/publish-mode.js';
+import { analyzePositionBalance } from '../gates/publishable.js';
 import {
   parseConnectionsOverride,
   parseDurationOverride,
@@ -173,10 +174,19 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 
 export function buildRunPlan(invocation, { args, pins, environmentStart, buildFreshness }) {
   const { profileName, baseProfile, profile, scenarios, connections, frameworkIds, runs, rotated, toolName } = invocation;
+  const positionBalance = analyzePositionBalance({ frameworkIds, runs });
   const blockers = [
     ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile, options: RUN_OPTIONS }),
     ...publishBlockers({ toolName, buildFreshness, environmentStart }),
   ];
+  if (frameworkIds.length > 1 && !positionBalance.balanced) {
+    blockers.push({
+      code: 'E_PUBLISH_UNBALANCED_POSITIONS',
+      message: positionBalance.reason,
+      fix: `Pass --runs <multiple of ${frameworkIds.length}> for exact position balance, or drop --publish for an exploratory run.`,
+      exitCode: EXIT.USAGE,
+    });
+  }
   const parityCheck = args['no-validate'] !== true && frameworkIds.length > 1;
   const estimate = describeEstimate(
     estimateRuntime({
@@ -206,6 +216,7 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     scenarios: scenarios.map((scenario) => scenario.id),
     frameworks: frameworkIds,
     positionControl: rotated ? 'rotated' : args.shuffle === true ? 'shuffled' : 'fixed',
+    positionBalance,
     parityCheck,
     pinning: { server: pins.pinCores, client: pins.clientPinCores },
     perf: invocation.perfConfig.enabled,

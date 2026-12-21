@@ -121,11 +121,15 @@ export function aggregateLatency(runs) {
   const collect = (key) =>
     runs.map((r) => parseLatencyToMs(r?.latency?.[key])).filter((n) => n !== null);
   const p50 = collect('p50');
+  const p75 = collect('p75');
+  const p90 = collect('p90');
   const p95 = collect('p95');
   const p99 = collect('p99');
   const p999 = collect('p999');
   return {
     p50: p50.length ? formatMs(median(p50)) : 'N/A',
+    ...(p75.length ? { p75: formatMs(median(p75)) } : {}),
+    ...(p90.length ? { p90: formatMs(median(p90)) } : {}),
     ...(p95.length ? { p95: formatMs(median(p95)) } : {}),
     p99: p99.length ? formatMs(median(p99)) : 'N/A',
     ...(p999.length ? { p999: formatMs(median(p999)) } : {}),

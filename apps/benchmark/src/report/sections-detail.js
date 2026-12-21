@@ -91,6 +91,8 @@ export function resourcesSection(scoreboard) {
     );
     lines.push('');
   }
+const fmtCpu = (val) => (typeof val === 'number' && Number.isFinite(val) ? `${val}%` : 'not measured');
+
   if (sampled.length > 0) {
     lines.push(
       ...table(
@@ -99,8 +101,8 @@ export function resourcesSection(scoreboard) {
           fw.name,
           fw.memory?.rssPeak || '—',
           fw.memory?.rssAvg || '—',
-          fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuAvgPct}%` : 'not verified',
-          fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuMaxPct}%` : 'not verified',
+          fw.cpu?.samples > 1 && !isUnverified(fw) ? fmtCpu(fw.cpu.cpuAvgPct) : 'not verified',
+          fw.cpu?.samples > 1 && !isUnverified(fw) ? fmtCpu(fw.cpu.cpuMaxPct) : 'not verified',
           coverageLabel(fw),
           fw.gc?.count ? int(fw.gc.count) : '—',
           fw.gc?.count ? `${fw.gc.totalPauseMs}ms` : '—',
@@ -125,7 +127,7 @@ export function resourcesSection(scoreboard) {
           [
             'CPU avg / peak',
             fw.cpu?.samples > 1 && !isUnverified(fw)
-              ? `${fw.cpu.cpuAvgPct}% / ${fw.cpu.cpuMaxPct}%`
+              ? `${fmtCpu(fw.cpu.cpuAvgPct)} / ${fmtCpu(fw.cpu.cpuMaxPct)}`
               : 'not verified — sampler coverage unproven',
           ],
           ['Samples', fw.memory?.samples ?? fw.cpu?.samples ?? '—'],
@@ -148,19 +150,20 @@ export function resourcesSection(scoreboard) {
     lines.push('');
   }
 
-  const withPerf = scoreboard.frameworks.filter((fw) => fw.perf?.samples > 0);
+  const withPerf = scoreboard.frameworks.filter((fw) => fw.perf && (fw.perf.samples > 0 || (fw.perf.excludedMuxSamples ?? 0) > 0));
   if (withPerf.length > 0) {
     lines.push('### Hardware Counters (`perf stat`)', '');
     lines.push(
       ...table(
-        ['Framework', 'Perf samples', 'IPC (avg)', 'Cycles / req (avg)', 'Instructions (total)', 'Cache misses (total)'],
+        ['Framework', 'Perf samples', 'Excluded (low mux)', 'IPC (avg)', 'Cycles / req (avg)', 'Instructions (total)', 'Cache misses (total)'],
         withPerf.map((fw) => [
           fw.name,
           int(fw.perf.samples),
-          fw.perf.ipc.toFixed(2),
-          int(fw.perf.cyclesPerReq),
-          int(fw.perf.instructions),
-          int(fw.perf.cacheMisses),
+          int(fw.perf.excludedMuxSamples ?? 0),
+          typeof fw.perf.ipc === 'number' && Number.isFinite(fw.perf.ipc) ? fw.perf.ipc.toFixed(2) : '—',
+          typeof fw.perf.cyclesPerReq === 'number' && Number.isFinite(fw.perf.cyclesPerReq) ? int(fw.perf.cyclesPerReq) : '—',
+          typeof fw.perf.instructions === 'number' && Number.isFinite(fw.perf.instructions) ? int(fw.perf.instructions) : '—',
+          typeof fw.perf.cacheMisses === 'number' && Number.isFinite(fw.perf.cacheMisses) ? int(fw.perf.cacheMisses) : '—',
         ])
       )
     );
@@ -178,15 +181,16 @@ export function resourcesSection(scoreboard) {
         ['Framework', 'Runtime', 'Events', 'Scavenges', 'Mark-Compacts', 'Total Pause', 'Avg Pause', 'Max Pause', 'RSS Peak'],
         gcSaturation.map((row) => {
           const isNode = !row.runtime || row.runtime === 'node';
+          const isMeasured = isNode && row.gcStatus !== 'unavailable' && row.gcStatus !== 'unsupported' && typeof row.count === 'number';
           return [
             row.framework || row.frameworkId,
             row.runtime || 'node',
-            isNode ? int(row.count || 0) : '— (JSC)',
-            isNode ? int(row.scavenges || 0) : '—',
-            isNode ? int(row.markCompacts || 0) : '—',
-            isNode ? `${row.totalPauseMs ?? 0}ms` : '—',
-            isNode ? `${row.avgPauseMs ?? '—'}ms` : '—',
-            isNode ? `${row.maxPauseMs ?? 0}ms` : '—',
+            isMeasured ? int(row.count) : isNode ? 'unavailable' : '— (JSC)',
+            isMeasured && typeof row.scavenges === 'number' ? int(row.scavenges) : '—',
+            isMeasured && typeof row.markCompacts === 'number' ? int(row.markCompacts) : '—',
+            isMeasured && row.totalPauseMs !== null && row.totalPauseMs !== undefined ? `${row.totalPauseMs}ms` : '—',
+            isMeasured && row.avgPauseMs !== null && row.avgPauseMs !== undefined ? `${row.avgPauseMs}ms` : '—',
+            isMeasured && row.maxPauseMs !== null && row.maxPauseMs !== undefined ? `${row.maxPauseMs}ms` : '—',
             row.rssPeak || '—',
           ];
         })
@@ -256,7 +260,7 @@ export function efficiencySection(scoreboard) {
       rows.map((row) => [
         row.name,
         int(row.rps),
-        row.cpuPct !== null ? `${row.cpuPct}%` : '—',
+        row.cpuPct !== null ? `${row.cpuPct}%` : 'not measured',
         row.perCpu ?? '—',
         row.rssPeak,
         row.perMb ?? '—',

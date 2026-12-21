@@ -7,12 +7,138 @@ import { getScenario } from '../../catalog/scenarios.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
 
 const MIN_RUNS = 3;
+const FORMAL_WILCOXON_MIN_PAIRS = 8;
 const MIN_CONCURRENCY_LEVELS = 2;
 const MIN_DURATION_SECONDS = 10;
 const MIN_WARMUP_SECONDS = 1;
+const SUPPORTED_REPORT_SCHEMA = 'nextrush-benchmark-results/v1';
+const ERROR_COUNT_KEYS = ['total', 'timeout', 'nonOk', 'connect', 'read', 'write'];
 export const MAX_HOST_LOAD_AVG_AT_START = MAX_HOST_LOAD_AVG;
 
-const fail = (reason) => ({ publishable: false, reason });
+const fail = (reason, extra = {}) => ({ publishable: false, reason, ...extra });
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isFiniteNonNegative = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const isNonNegativeInt = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+export function analyzePositionBalance({ positionLog = null, plannedPositionLog = null, frameworkIds = [], runs = 0 } = {}) {
+  const uniqueIds = Array.isArray(frameworkIds) ? [...new Set(frameworkIds.filter(Boolean))] : [];
+  const log = Array.isArray(positionLog) ? positionLog : [];
+  const logIds = new Set();
+  for (const entry of log) {
+    for (const id of entry?.order ?? []) {
+      if (id) logIds.add(id);
+    }
+  }
+  const trackedIds = uniqueIds.length > 0 ? uniqueIds : [...logIds];
+  const trackedSet = new Set(trackedIds);
+  const frameworkCount = trackedIds.length;
+
+  if (frameworkCount <= 1) {
+    return {
+      balanced: true,
+      frameworkCount,
+      runs: Number.isInteger(runs) ? runs : 0,
+      expectedRunsPerSlot: Number.isInteger(runs) ? runs : 0,
+      spread: 0,
+      slotCounts: {},
+      matchesPlan: true,
+      reason: null,
+    };
+  }
+
+  const effectiveRuns = Number.isInteger(runs) && runs > 0 ? runs : log.length;
+  const modOk = effectiveRuns > 0 && effectiveRuns % frameworkCount === 0;
+  const expectedRunsPerSlot = modOk ? effectiveRuns / frameworkCount : null;
+
+  if (log.length === 0) {
+    return {
+      balanced: modOk,
+      frameworkCount,
+      runs: effectiveRuns,
+      expectedRunsPerSlot,
+      spread: modOk ? 0 : null,
+      slotCounts: {},
+      matchesPlan: null,
+      reason: modOk
+        ? null
+        : `${effectiveRuns} run(s) across ${frameworkCount} frameworks is not balanced (runs must be a positive multiple of ${frameworkCount})`,
+    };
+  }
+
+  const slotCounts = {};
+  const means = [];
+  for (const id of trackedIds) {
+    slotCounts[id] = Array(frameworkCount).fill(0);
+  }
+  let scheduleDefect = null;
+  for (let passIdx = 0; passIdx < log.length; passIdx += 1) {
+    const order = log[passIdx]?.order;
+    if (!Array.isArray(order) || order.length !== frameworkCount) {
+      scheduleDefect = `rotation pass #${passIdx + 1} has ${Array.isArray(order) ? order.length : 0} participant(s), expected ${frameworkCount}`;
+      break;
+    }
+    const seenInPass = new Set(order);
+    if (seenInPass.size !== frameworkCount) {
+      scheduleDefect = `rotation pass #${passIdx + 1} contains duplicated participant(s)`;
+      break;
+    }
+    const unknown = order.find((id) => !trackedSet.has(id));
+    if (unknown !== undefined) {
+      scheduleDefect = `rotation pass #${passIdx + 1} contains unexpected participant "${unknown}"`;
+      break;
+    }
+    order.forEach((id, idx) => {
+      slotCounts[id][idx] += 1;
+    });
+  }
+
+  let matchesPlan = null;
+  if (Array.isArray(plannedPositionLog) && plannedPositionLog.length > 0) {
+    matchesPlan =
+      plannedPositionLog.length === log.length &&
+      plannedPositionLog.every((planned, idx) => {
+        const pOrder = planned?.order ?? [];
+        const aOrder = log[idx]?.order ?? [];
+        return pOrder.length === aOrder.length && pOrder.every((id, i) => id === aOrder[i]);
+      });
+    if (!matchesPlan && !scheduleDefect) {
+      scheduleDefect = 'observed execution order does not match planned rotation schedule';
+    }
+  }
+
+  let exactBalance = scheduleDefect === null && modOk && log.length === effectiveRuns;
+  for (const id of trackedIds) {
+    const counts = slotCounts[id];
+    const total = counts.reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      exactBalance = false;
+      continue;
+    }
+    const weightedSum = counts.reduce((sum, count, slot) => sum + count * slot, 0);
+    means.push(weightedSum / total);
+    if (exactBalance && counts.some((count) => count !== expectedRunsPerSlot)) {
+      exactBalance = false;
+    }
+  }
+
+  const spread = means.length > 0 ? Math.round((Math.max(...means) - Math.min(...means)) * 10) / 10 : null;
+  return {
+    balanced: exactBalance,
+    frameworkCount,
+    runs: effectiveRuns,
+    expectedRunsPerSlot,
+    spread,
+    slotCounts,
+    matchesPlan,
+    reason: exactBalance
+      ? null
+      : scheduleDefect ??
+        `${effectiveRuns} run(s) across ${frameworkCount} frameworks is not position-balanced` +
+          `${spread !== null ? ` (mean position spread ${spread} slots)` : ''}` +
+          ` — every framework must occupy every measurement position equally`,
+  };
+}
 
 function durationSeconds(value) {
   try {
@@ -77,7 +203,15 @@ function hasValidMeasurement(framework) {
   if (!scenarios || typeof scenarios !== 'object') return false;
   for (const scenario of Object.values(scenarios)) {
     for (const cell of Object.values(scenario?.concurrencyResults ?? {})) {
-      if (cell && cell.allInvalid !== true && typeof cell.stats?.mean === 'number' && Number.isFinite(cell.stats.mean)) {
+      if (
+        cell &&
+        cell.allInvalid !== true &&
+        Array.isArray(cell.runs) &&
+        cell.runs.length > 0 &&
+        Number.isInteger(cell.validRuns) &&
+        cell.validRuns > 0 &&
+        isFiniteNonNegative(cell.stats?.mean)
+      ) {
         return true;
       }
     }
@@ -89,13 +223,100 @@ function countMeasuredFrameworks(results) {
   return Object.values(results).filter(hasValidMeasurement).length;
 }
 
+function validateCellEvidence(cell, where, minRuns) {
+  if (!cell || typeof cell !== 'object') {
+    return `missing required cell ${where}`;
+  }
+  if (cell.allInvalid === true) {
+    return `all runs invalid for ${where} — a failed participant cannot back a publishable ranking`;
+  }
+  if (cell.invalid === true) {
+    return `invalid run(s) recorded for ${where} — a publishable run requires clean valid cells`;
+  }
+  if (cell.warmup?.failed === true) {
+    return `warmup failed for ${where} — a publishable run requires clean warmup`;
+  }
+  if (!Array.isArray(cell.runs) || cell.runs.length < minRuns) {
+    const count = Array.isArray(cell.runs) ? cell.runs.length : 0;
+    return `missing raw runs evidence for ${where} (${count}/${minRuns} run(s) recorded)`;
+  }
+  if (!Number.isInteger(cell.validRuns)) {
+    return `missing integer validRuns for ${where}`;
+  }
+  if (cell.validRuns < minRuns || cell.validRuns > cell.runs.length) {
+    return `only ${cell.validRuns}/${minRuns} valid run(s) achieved for ${where} (total runs=${cell.runs.length})`;
+  }
+  if (!isFiniteNonNegative(cell.stats?.mean)) {
+    return `missing valid non-negative stats.mean for ${where}`;
+  }
+  for (const statKey of ['stddev', 'min', 'max', 'cv']) {
+    if (cell.stats?.[statKey] !== undefined && !isFiniteNonNegative(cell.stats[statKey])) {
+      return `invalid stats.${statKey} (${cell.stats[statKey]}) for ${where}`;
+    }
+  }
+  const rawRpsValues = [];
+  for (let i = 0; i < cell.runs.length; i += 1) {
+    const run = cell.runs[i];
+    if (!isPlainObject(run)) {
+      return `missing run entry #${i + 1} for ${where}`;
+    }
+    if (!isFiniteNonNegative(run.rps)) {
+      return `invalid or missing run #${i + 1} rps (${run.rps}) for ${where}`;
+    }
+    rawRpsValues.push(run.rps);
+    if (run.requests !== undefined && !isNonNegativeInt(run.requests)) {
+      return `invalid run #${i + 1} requests (${run.requests}) for ${where}`;
+    }
+    if (run.errors !== undefined) {
+      if (!isPlainObject(run.errors)) {
+        return `invalid run #${i + 1} errors object for ${where}`;
+      }
+      for (const errKey of ERROR_COUNT_KEYS) {
+        if (run.errors[errKey] !== undefined && !isNonNegativeInt(run.errors[errKey])) {
+          return `invalid run #${i + 1} errors.${errKey} (${run.errors[errKey]}) for ${where}`;
+        }
+      }
+    }
+    if (run.latency !== undefined && !isPlainObject(run.latency)) {
+      return `invalid run #${i + 1} latency object for ${where}`;
+    }
+    const meta = run.resources?.samplerMeta;
+    if (meta && (meta.pidReused === true || meta.status === 'failed' || meta.status === 'invalid')) {
+      return `metrics sampler failed/invalid for ${where} run #${i + 1}`;
+    }
+  }
+  const rawMean = rawRpsValues.reduce((sum, v) => sum + v, 0) / rawRpsValues.length;
+  const meanTol = Math.max(0.05, rawMean * 0.005);
+  if (Math.abs(cell.stats.mean - rawMean) > meanTol) {
+    return `stats.mean (${cell.stats.mean}) does not match raw runs mean (${Math.round(rawMean * 100) / 100}) for ${where}`;
+  }
+  return null;
+}
+
 function findCellValidityProblem(results, config) {
   const minRuns = config.runs ?? MIN_RUNS;
+  const expectedFrameworks = Array.isArray(config.frameworks) && config.frameworks.length > 0 ? config.frameworks : null;
   const expectedScenarios = Array.isArray(config.scenarios) && config.scenarios.length > 0 ? config.scenarios : null;
   const expectedConnections = Array.isArray(config.connections) && config.connections.length > 0 ? config.connections : null;
 
+  if (expectedFrameworks) {
+    for (const fwId of expectedFrameworks) {
+      if (!Object.hasOwn(results, fwId) || !results[fwId]) {
+        return `missing required framework "${fwId}" from results`;
+      }
+      if (results[fwId].error) {
+        return `requested framework "${fwId}" failed: ${results[fwId].error}`;
+      }
+    }
+  }
+
   for (const [fwId, framework] of Object.entries(results)) {
-    if (!framework || framework.error) continue;
+    if (!framework || typeof framework !== 'object') {
+      return `invalid result entry for framework "${fwId}"`;
+    }
+    if (framework.error) {
+      return `framework "${fwId}" failed: ${framework.error} — a partial comparison cannot be publishable`;
+    }
     if (expectedScenarios && expectedConnections) {
       for (const scenarioId of expectedScenarios) {
         const scObj = framework.scenarios?.[scenarioId];
@@ -106,31 +327,15 @@ function findCellValidityProblem(results, config) {
         const reqConns = connectionsForScenario(scenarioMeta, expectedConnections);
         for (const conn of reqConns) {
           const cell = scObj.concurrencyResults?.[conn];
-          if (!cell) {
-            return `missing required cell ${fwId}/${scenarioId}@${conn}`;
-          }
-          if (typeof cell.stats?.mean !== 'number' || !Number.isFinite(cell.stats.mean)) {
-            return `missing valid stats.mean for ${fwId}/${scenarioId}@${conn}`;
-          }
+          const err = validateCellEvidence(cell, `${fwId}/${scenarioId}@${conn}`, minRuns);
+          if (err) return err;
         }
       }
     }
     for (const [scenarioId, scenario] of Object.entries(framework.scenarios ?? {})) {
       for (const [conn, cell] of Object.entries(scenario?.concurrencyResults ?? {})) {
-        const where = `${fwId}/${scenarioId}@${conn}`;
-        if (!cell) continue;
-        if (cell.allInvalid === true) {
-          return `all runs invalid for ${where} — a failed participant cannot back a publishable ranking`;
-        }
-        if (cell.invalid === true) {
-          return `invalid run(s) recorded for ${where} — a publishable run requires clean valid cells`;
-        }
-        if (cell.warmup?.failed === true) {
-          return `warmup failed for ${where} — a publishable run requires clean warmup`;
-        }
-        if (typeof cell.validRuns === 'number' && cell.validRuns < minRuns) {
-          return `only ${cell.validRuns}/${minRuns} valid run(s) achieved for ${where}`;
-        }
+        const err = validateCellEvidence(cell, `${fwId}/${scenarioId}@${conn}`, minRuns);
+        if (err) return err;
       }
     }
   }
@@ -224,11 +429,22 @@ export function derivePublishable(config, results, options = {}) {
     return fail('no frameworks completed measurement — zero measured frameworks cannot back a publishable run');
   }
 
+  const positionBalance = analyzePositionBalance({
+    positionLog: config.positionLog ?? null,
+    plannedPositionLog: config.plannedPositionLog ?? null,
+    frameworkIds: Array.isArray(config.frameworks) && config.frameworks.length > 0 ? config.frameworks : Object.keys(results ?? {}),
+    runs: config.runs ?? 0,
+  });
+
   if (measuredFrameworks > 1 && config.positionControl !== 'rotated') {
     return fail(
       `position control was "${config.positionControl ?? 'not recorded'}" — a cross-framework ` +
-        'ranking requires rotation (see run.js --rotate)'
+        'ranking requires rotation (see run.js --rotate)',
+      { positionBalance }
     );
+  }
+  if (measuredFrameworks > 1 && !positionBalance.balanced) {
+    return fail(positionBalance.reason, { positionBalance });
   }
 
   const loadAvg = config.hostLoadAvgAtStart;
@@ -246,31 +462,37 @@ export function derivePublishable(config, results, options = {}) {
   }
 
   const cellProblem = findCellValidityProblem(results, config);
-  if (cellProblem) return fail(cellProblem);
+  if (cellProblem) return fail(cellProblem, { positionBalance });
 
   const starved = Object.values(results).filter((framework) => framework?.sampleCoverage?.starved).length;
   if (starved > 0) {
     return fail(
       `metrics sampling was starved for ${starved} framework(s) — CPU/RSS aggregates describe ` +
-        'idle gaps, not load (see analyzeSampleCoverage)'
+        'idle gaps, not load (see analyzeSampleCoverage)',
+      { positionBalance }
     );
   }
 
   const timeouts = countSocketTimeoutsByRole(results);
   if (timeouts.targetOrBaseline > 0) {
     return fail(
-      `${timeouts.targetOrBaseline} socket timeout(s) recorded on target/baseline framework(s) — a saturated target run is not a fair comparison`
+      `${timeouts.targetOrBaseline} socket timeout(s) recorded on target/baseline framework(s) — a saturated target run is not a fair comparison`,
+      { positionBalance }
     );
   }
 
   if (typeof config.clientPinCores === 'string' && config.clientPinCores !== '') {
     const clientProblem = findClientCpuProblem(results);
-    if (clientProblem) return fail(clientProblem);
+    if (clientProblem) return fail(clientProblem, { positionBalance });
   }
 
+  const effectiveRuns = config.runs ?? 0;
   return {
     publishable: true,
     reason: null,
+    positionBalance,
+    evidenceStrength: effectiveRuns >= FORMAL_WILCOXON_MIN_PAIRS ? 'confirmatory' : 'descriptive',
+    statisticalThreshold: FORMAL_WILCOXON_MIN_PAIRS,
     ...(timeouts.competitor > 0
       ? {
           competitorTimeouts: {
@@ -283,7 +505,32 @@ export function derivePublishable(config, results, options = {}) {
 }
 
 export function withRecomputedPublishable(report) {
-  if (!report.configuration || !report.results) return report;
+  if (!isPlainObject(report)) {
+    return { publishable: false, publishableReason: 'malformed report: not an object' };
+  }
+  if (!isPlainObject(report.configuration) || !isPlainObject(report.results)) {
+    return {
+      ...report,
+      publishable: false,
+      publishableReason: 'malformed report: missing configuration or results',
+    };
+  }
+  if (report.schemaVersion !== undefined && report.schemaVersion !== SUPPORTED_REPORT_SCHEMA) {
+    return {
+      ...report,
+      publishable: false,
+      publishableReason: `malformed report schema: unsupported schemaVersion ${JSON.stringify(report.schemaVersion)}`,
+    };
+  }
+  for (const [id, entry] of Object.entries(report.results)) {
+    if (!isPlainObject(entry) || (!entry.error && !isPlainObject(entry.scenarios))) {
+      return {
+        ...report,
+        publishable: false,
+        publishableReason: `malformed report schema: invalid results entry for "${id}"`,
+      };
+    }
+  }
   const configuration = {
     ...report.configuration,
     profile: report.configuration.profile ?? report.profile,
@@ -294,6 +541,9 @@ export function withRecomputedPublishable(report) {
     ...report,
     publishable: outcome.publishable,
     publishableReason: outcome.reason,
+    ...(outcome.positionBalance ? { positionBalance: outcome.positionBalance } : {}),
+    ...(outcome.evidenceStrength ? { evidenceStrength: outcome.evidenceStrength } : {}),
+    ...(outcome.statisticalThreshold ? { statisticalThreshold: outcome.statisticalThreshold } : {}),
     ...(outcome.competitorTimeouts ? { competitorTimeouts: outcome.competitorTimeouts } : {}),
   };
 }

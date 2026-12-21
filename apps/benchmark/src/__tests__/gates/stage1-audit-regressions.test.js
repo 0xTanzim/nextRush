@@ -15,7 +15,7 @@ import { resolveProcessCgroupV2Dir, verifyCgroupMembership, wrapWithSystemdUserS
 import { probePerfCapabilities } from '../../exec/perf-capabilities.js';
 import { compareRuns } from '../../gates/compare-runs.js';
 import { classifyEvidenceTier } from '../../gates/evidence-contract.js';
-import { evaluateQuantileEligibility } from '../../gates/quantile-eligibility.js';
+import { evaluateQuantileEligibility } from '../../core/quantile-eligibility.js';
 import { evaluateWorkloadBudget, holmBonferroniAdjust } from '../../gates/workload-budgets.js';
 import { analyzeSoakMemorySeries } from '../../measure/memory-providers.js';
 import { computeTmaL1FromParts, parsePerfStatCsv } from '../../measure/perf-stat.js';

@@ -25,11 +25,11 @@ test('averageMetric still computes the arithmetic mean for non-rssPeak keys in t
   assert.equal(result.rssPeak, '300.0 MB');
 });
 
-test('averageMetric still computes the arithmetic mean as before for non-memory metric objects (e.g. cpu)', () => {
+test('averageMetric uses arithmetic mean for cpuAvgPct and max() for cpuMaxPct', () => {
   const passes = [{ cpu: { cpuAvgPct: 80, cpuMaxPct: 95 } }, { cpu: { cpuAvgPct: 60, cpuMaxPct: 85 } }];
   const result = averageMetric(passes, 'cpu');
   assert.equal(result.cpuAvgPct, 70);
-  assert.equal(result.cpuMaxPct, 90);
+  assert.equal(result.cpuMaxPct, 95);
 });
 
 test('averageMetric returns undefined for an empty pass list', () => {

@@ -17,7 +17,7 @@ import { EXIT } from '../src/core/exit-codes.js';
 import { loadModelFor } from '../src/measure/load-model.js';
 import { runGcSaturationPass, runRateSweepPass } from '../src/measure/optional-passes.js';
 import { benchmarkFramework } from './bench-exec-single.js';
-import { runRotatedComparison } from './bench-rotation.js';
+import { runRotatedComparison, rotate } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
 import { STORED_REPORT_SCHEMA } from '../src/report/report-validation.js';
 import { readInstalledFrameworkVersions as readFrameworkVersions } from '../src/exec/installed-versions.js';
@@ -289,7 +289,12 @@ async function main() {
   };
 
   let positionLog = null;
+  let plannedPositionLog = null;
   if (useRotation) {
+    plannedPositionLog = Array.from({ length: runs }, (_, repeat) => ({
+      repeat,
+      order: rotate(frameworkIds, repeat),
+    }));
     const frameworksById = Object.fromEntries(frameworkIds.map((id) => [id, FRAMEWORKS[id]]));
     const { resultsByFramework, positionLog: log_ } = await runRotatedComparison(
       activeTool,
@@ -392,10 +397,12 @@ async function main() {
     clientPinCores,
     traceGc: enableTraceGc,
     positionControl: useRotation ? 'rotated' : shuffleOrder ? 'shuffled' : 'fixed',
+    plannedPositionLog,
     positionLog,
     order: shuffleOrder ? 'shuffled' : 'fixed',
     parity: parityOutcome,
     scenarios: scenarios.map((s) => s.id),
+    frameworks: frameworkIds,
     scenarioConnectionCaps: Object.fromEntries(
       scenarios.filter((s) => typeof s.maxConnections === 'number').map((s) => [s.id, s.maxConnections])
     ),
@@ -403,6 +410,9 @@ async function main() {
     nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
   };
   const publishableOutcome = derivePublishable(runConfiguration, allResults);
+  if (publishableOutcome.positionBalance) {
+    runConfiguration.positionBalance = publishableOutcome.positionBalance;
+  }
   if (!publishableOutcome.publishable) {
     logWarn(`Not publishable: ${publishableOutcome.reason}`);
   }

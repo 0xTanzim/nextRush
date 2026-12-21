@@ -72,29 +72,57 @@ test('runBenchmark records nothing when the client is not pinned, so there is no
   assert.equal('clientCpu' in result, false);
 });
 
-const cellsWith = (runs) => ({ 'raw-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 3, runs } } } } } });
-const run = (busyPct) => ({ errors: { timeout: 0 }, clientCpu: busyPct === undefined ? undefined : { cpus: [1, 2], busyPct } });
+const cellsWith = (runs) => ({
+  'raw-node': {
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: { stats: { mean: 10000 }, validRuns: runs.length, runs },
+        },
+      },
+    },
+  },
+});
+const run = (busyPct) => ({ rps: 10000, errors: { timeout: 0 }, clientCpu: busyPct === undefined ? undefined : { cpus: [1, 2], busyPct } });
 
 test('a pinned run whose client was saturated is not publishable', () => {
-  const outcome = derivePublishable(makePublishableConfig({ clientPinCores: '1,2' }), cellsWith([run(40), run(MAX_CLIENT_CPU_BUSY_PCT + 1)]));
+  const outcome = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 2 }),
+    cellsWith([run(40), run(MAX_CLIENT_CPU_BUSY_PCT + 1)])
+  );
   assert.equal(outcome.publishable, false);
-  assert.match(outcome.reason, /client CPU/);
-  assert.match(outcome.reason, /hello-world/);
+  assert.match(outcome.reason, /client CPU|run/i);
+  const outcome3 = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
+    cellsWith([run(40), run(40), run(MAX_CLIENT_CPU_BUSY_PCT + 1)])
+  );
+  assert.equal(outcome3.publishable, false);
+  assert.match(outcome3.reason, /client CPU/);
+  assert.match(outcome3.reason, /hello-world/);
 });
 
 test('a pinned run with no client CPU recorded fails closed', () => {
-  const outcome = derivePublishable(makePublishableConfig({ clientPinCores: '1,2' }), cellsWith([run(undefined)]));
+  const outcome = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
+    cellsWith([run(undefined), run(undefined), run(undefined)])
+  );
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /client CPU/);
 });
 
 test('a pinned run whose client stayed under the ceiling is publishable', () => {
-  const outcome = derivePublishable(makePublishableConfig({ clientPinCores: '1,2' }), cellsWith([run(30), run(MAX_CLIENT_CPU_BUSY_PCT)]));
+  const outcome = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
+    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT)])
+  );
   assert.equal(outcome.publishable, true);
 });
 
 test('an unpinned run has no client CPU to check, so this rule does not apply', () => {
-  const outcome = derivePublishable(makePublishableConfig(), cellsWith([run(undefined)]));
+  const outcome = derivePublishable(
+    makePublishableConfig({ runs: 3 }),
+    cellsWith([run(undefined), run(undefined), run(undefined)])
+  );
   assert.equal(outcome.publishable, true);
 });
 

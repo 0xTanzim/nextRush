@@ -156,7 +156,7 @@ export function readSmapsFile(pid, readFn = readFileSync) {
 export function startMetricsSampling(
   pid,
   intervalMs = 1000,
-  { platform = process.platform, readFileFn = readFile } = {}
+  { platform = process.platform, readFileFn = readFile, expectedStarttime: initialStarttime = null } = {}
 ) {
   if (platform !== 'linux') {
     logWarn(
@@ -170,8 +170,12 @@ export function startMetricsSampling(
       getMeta: () => ({
         status: METRIC_STATUS.UNSUPPORTED,
         pidReused: false,
-        expectedStarttime: null,
+        expectedStarttime: initialStarttime,
         readErrors: 0,
+        droppedTicks: 0,
+        boundarySamples: 0,
+        firstSampleTs: null,
+        lastSampleTs: null,
         sampleCount: 0,
         vmHwmBytes: null,
         vmHwmLimitations: VM_HWM_LIMITATIONS,
@@ -184,12 +188,18 @@ export function startMetricsSampling(
   let inFlightPromise = null;
   let stopped = false;
   let readErrors = 0;
-  let expectedStarttime = null;
+  let droppedTicks = 0;
+  let boundarySamples = 0;
+  let expectedStarttime = initialStarttime;
   let pidReused = false;
   let vmHwmBytes = null;
 
-  async function sampleOnce() {
-    if (inFlight || stopped || pidReused) return null;
+  async function sampleOnce({ boundary = false } = {}) {
+    if (stopped || pidReused) return null;
+    if (inFlight) {
+      droppedTicks += 1;
+      return null;
+    }
     inFlight = true;
     const p = (async () => {
       try {
@@ -227,6 +237,8 @@ export function startMetricsSampling(
 
       const sample = {
         timestamp: Date.now(),
+        monotonicMs: performance.now(),
+        boundary,
         rss: mem.rssBytes,
         vmHwmBytes: mem.vmHwmBytes,
         rssAnonBytes: mem.rssAnonBytes,
@@ -237,6 +249,7 @@ export function startMetricsSampling(
         cpuTicks: parsed.ticks,
         starttime: parsed.starttime,
       };
+      if (boundary) boundarySamples += 1;
       samples.push(sample);
       return sample;
     } catch {
@@ -266,7 +279,7 @@ export function startMetricsSampling(
       if (timer) clearInterval(timer);
       return samples;
     },
-    async stopAndDrain() {
+    async stopAndDrain({ boundary = true } = {}) {
       if (timer) clearInterval(timer);
       if (inFlightPromise) {
         try {
@@ -275,7 +288,7 @@ export function startMetricsSampling(
         }
       }
       if (!stopped && !pidReused) {
-        await sampleOnce();
+        await sampleOnce({ boundary });
       }
       stopped = true;
       return samples;
@@ -294,6 +307,10 @@ export function startMetricsSampling(
         pidReused,
         expectedStarttime,
         readErrors,
+        droppedTicks,
+        boundarySamples,
+        firstSampleTs: samples[0]?.timestamp ?? null,
+        lastSampleTs: samples[samples.length - 1]?.timestamp ?? null,
         sampleCount: samples.length,
         vmHwmBytes,
         vmHwmLimitations: VM_HWM_LIMITATIONS,
@@ -336,7 +353,9 @@ export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
 
   const pcts = [];
   for (let i = 1; i < samples.length; i++) {
-    const dtSec = (samples[i].timestamp - samples[i - 1].timestamp) / 1000;
+    const t0 = typeof samples[i - 1].monotonicMs === 'number' ? samples[i - 1].monotonicMs : samples[i - 1].timestamp;
+    const t1 = typeof samples[i].monotonicMs === 'number' ? samples[i].monotonicMs : samples[i].timestamp;
+    const dtSec = (t1 - t0) / 1000;
     const dTicks = samples[i].cpuTicks - samples[i - 1].cpuTicks;
     if (dtSec > 0 && dTicks >= 0) pcts.push((dTicks / hz / dtSec) * 100);
   }
@@ -366,26 +385,49 @@ export function analyzeGcEvents(events) {
 
 export const MIN_SAMPLE_COVERAGE_PCT = 80;
 
-export function analyzeSampleCoverage(samples, intervalMs) {
-  if (samples.length < 2 || !(intervalMs > 0)) {
-    return { samples: samples.length, spanMs: 0, expectedSamples: 0, coveragePct: 0, starved: true };
+export function analyzeSampleCoverage(samples, intervalMs, { windowStartMs = null, windowEndMs = null } = {}) {
+  const all = Array.isArray(samples) ? samples : [];
+  const inWindow = all.filter((s) => s?.boundary !== true);
+  const boundarySamples = all.length - inWindow.length;
+  const hasWindow =
+    typeof windowStartMs === 'number' &&
+    typeof windowEndMs === 'number' &&
+    Number.isFinite(windowStartMs) &&
+    Number.isFinite(windowEndMs) &&
+    windowEndMs > windowStartMs;
+  if (inWindow.length < 2 || !(intervalMs > 0)) {
+    return {
+      samples: inWindow.length,
+      boundarySamples,
+      spanMs: 0,
+      expectedSpanMs: hasWindow ? windowEndMs - windowStartMs : 0,
+      windowSource: hasWindow ? 'expected_window' : 'observed_span',
+      expectedSamples: 0,
+      coveragePct: 0,
+      starved: true,
+    };
   }
 
-  const spanMs = samples[samples.length - 1].timestamp - samples[0].timestamp;
-  const expectedSamples = Math.max(1, Math.round(spanMs / intervalMs) + 1);
-  const coveragePct = Math.round((samples.length / expectedSamples) * 1000) / 10;
+  const tsOf = (s) => (typeof s?.monotonicMs === 'number' ? s.monotonicMs : s.timestamp);
+  const observedSpanMs = tsOf(inWindow[inWindow.length - 1]) - tsOf(inWindow[0]);
+  const expectedSpanMs = hasWindow ? windowEndMs - windowStartMs : observedSpanMs;
+  const expectedSamples = Math.max(1, Math.round(expectedSpanMs / intervalMs) + 1);
+  const coveragePct = Math.round((inWindow.length / expectedSamples) * 1000) / 10;
 
   return {
-    samples: samples.length,
-    spanMs,
+    samples: inWindow.length,
+    boundarySamples,
+    spanMs: observedSpanMs,
+    expectedSpanMs,
+    windowSource: hasWindow ? 'expected_window' : 'observed_span',
     expectedSamples,
     coveragePct,
     starved: coveragePct < MIN_SAMPLE_COVERAGE_PCT,
   };
 }
 
-export function summarizeWindow(samples, intervalMs, hz = defaultClockTicks()) {
-  const coverage = analyzeSampleCoverage(samples, intervalMs);
+export function summarizeWindow(samples, intervalMs, hz = defaultClockTicks(), windowOpts = {}) {
+  const coverage = analyzeSampleCoverage(samples, intervalMs, windowOpts);
   if (coverage.starved) {
     return {
       cpuAvgPct: null,

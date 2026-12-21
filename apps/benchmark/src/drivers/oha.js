@@ -327,12 +327,24 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
     !emptyStatusDist &&
     malformedStatusCount === 0 &&
     malformedErrorCount === 0;
-  const rps = Number(summary.requestsPerSec) || 0;
+  const rawRps = summary.requestsPerSec;
+  const hasSummaryRps = typeof rawRps === 'number' && Number.isFinite(rawRps) && rawRps >= 0;
+  const rps = hasSummaryRps ? rawRps : 0;
   const bytesPerSec = Number(summary.sizePerSec) || 0;
-  const windowSec = Number(summary.total) || null;
+  const windowSec = typeof summary.total === 'number' && Number.isFinite(summary.total) && summary.total > 0 ? summary.total : null;
+  const impliedRequests = hasSummaryRps && windowSec !== null ? rps * windowSec : null;
+  const observedTotal = totalRequests + totalErrors;
+  const countMismatch =
+    impliedRequests !== null &&
+    impliedRequests >= 20 &&
+    !missingStatusDist &&
+    !emptyStatusDist &&
+    malformedStatusCount === 0 &&
+    malformedErrorCount === 0 &&
+    Math.abs(observedTotal - impliedRequests) > Math.max(5, Math.round(impliedRequests * 0.05));
   const completedRps = rps;
   const rawGoodput = computeExactGoodput(data, { sloMs, windowSec, successStatuses });
-  const goodput = distIntegrityValid
+  const goodput = distIntegrityValid && !countMismatch
     ? rawGoodput
     : {
         ...rawGoodput,
@@ -344,11 +356,17 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
           unit: 'req/s',
           source: 'oha_success_histogram',
           scope: successStatuses ? `status=${successStatuses.join(',')}` : '2xx',
-          error: malformedStatusCount > 0 ? 'invalid_status_distribution' : 'invalid_response_distributions',
+          error: countMismatch
+            ? 'summary_status_count_mismatch'
+            : malformedStatusCount > 0
+              ? 'invalid_status_distribution'
+              : 'invalid_response_distributions',
         }),
       };
+  const requiredPercentiles = ['p50', 'p95', 'p99'];
+  const missingPercentiles = requiredPercentiles.filter((k) => typeof pct[k] !== 'number' || !Number.isFinite(pct[k]) || pct[k] < 0);
   const pctSeq = [pct.p50, pct.p75, pct.p90, pct.p95, pct.p99, pct['p99.9'], pct['p99.99']].filter((v) => v !== undefined && v !== null);
-  let latencyPercentilesValid = true;
+  let latencyPercentilesValid = missingPercentiles.length === 0 && pctSeq.length > 0;
   let prevPct = -Infinity;
   for (const val of pctSeq) {
     if (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val < prevPct) {
@@ -361,17 +379,29 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
   const hasOffered = typeof offeredRps === 'number' && Number.isFinite(offeredRps) && offeredRps > 0;
   const scheduleShortfallPct = hasOffered ? round2(Math.max(0, (1 - completedRps / offeredRps) * 100)) : null;
   const completionGapPct =
-    totalRequests + totalErrors > 0 ? round2((totalErrors / (totalRequests + totalErrors)) * 100) : 0;
+    observedTotal > 0 ? round2((totalErrors / observedTotal) * 100) : null;
   const rateDropPct =
     hasOffered && goodput.goodputRps.status === METRIC_STATUS.MEASURED
       ? round2(Math.max(0, (1 - goodput.goodputRps.value / offeredRps) * 100))
       : null;
+  const latencyBasis = hasOffered ? 'scheduled_start_corrected' : 'observed_completion';
+  const cleanStatusCodes = {};
+  for (const [code, count] of Object.entries(statusDist)) {
+    const c = Number(count);
+    if (Number.isInteger(Number(code)) && Number.isInteger(c) && c >= 0) {
+      cleanStatusCodes[code] = c;
+    }
+  }
 
   return {
     driver: 'oha',
     rps,
-    requests: totalRequests || Math.round(rps * (Number(summary.total) || 0)),
-    okRequests,
+    requests: missingStatusDist || emptyStatusDist ? null : totalRequests,
+    impliedRequests: impliedRequests !== null ? Math.round(impliedRequests) : null,
+    windowSec,
+    windowSource: windowSec !== null ? 'oha_summary_total' : null,
+    latencyBasis,
+    okRequests: missingStatusDist || emptyStatusDist ? null : okRequests,
     transferPerSec: `${formatBytes(bytesPerSec)}/s`,
     latency: {
       avg: fmtSecAsMs(summary.average),
@@ -420,15 +450,18 @@ export function parseOhaJson(jsonText, { offeredRps = null, sloMs = null, succes
       emptyStatusDist,
       malformedStatusCount,
       malformedErrorCount,
+      missingSummaryRps: !hasSummaryRps,
+      countMismatch,
+      missingPercentiles,
       latencyPercentilesValid,
-      valid: distIntegrityValid && latencyPercentilesValid,
+      valid: distIntegrityValid && latencyPercentilesValid && !countMismatch && hasSummaryRps,
     },
     errors: {
       total: totalErrors,
       timeout: timeoutErrors,
       nonOk,
     },
-    statusCodes: Object.fromEntries(Object.entries(statusDist).map(([code, count]) => [code, Number(count) || 0])),
+    statusCodes: cleanStatusCodes,
     raw: data,
   };
 }

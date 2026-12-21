@@ -1,6 +1,7 @@
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS, getScenario } from '../../catalog/scenarios.js';
 import { median } from '../core/stats.js';
+import { evaluateQuantileEligibility } from '../core/quantile-eligibility.js';
 import { bootstrapGeomean, bootstrapRatio, crossesOne, hashSeed } from './ratio.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -39,11 +40,19 @@ export function rankEntries(entries, { seedKey = '' } = {}) {
 function cellResources(runs) {
   const usable = runs.map((r) => r.resources).filter((r) => r && r.starved === false);
   if (usable.length === 0) return null;
+  const cpuValues = usable.map((r) => r.cpuAvgPct).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const rssValues = usable.map((r) => r.rssPeakBytes).filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const cpuMedian = cpuValues.length > 0 ? median(cpuValues) : null;
+  const rssMedian = rssValues.length > 0 ? median(rssValues) : null;
   return {
-    cpuAvgPct: Math.round(median(usable.map((r) => r.cpuAvgPct)) * 10) / 10,
-    rssPeakBytes: median(usable.map((r) => r.rssPeakBytes)),
+    cpuAvgPct: cpuMedian !== null ? Math.round(cpuMedian * 10) / 10 : null,
+    rssPeakBytes: rssMedian !== null ? rssMedian : null,
     runs: usable.length,
   };
+}
+
+function isValidPerfSample(perf) {
+  return Boolean(perf) && perf.hasMuxWarning !== true && perf.muxValidity?.core?.valid !== false;
 }
 
 function readCell(fwResult, scenarioId, conn) {
@@ -51,33 +60,46 @@ function readCell(fwResult, scenarioId, conn) {
   if (!result || result.allInvalid === true || typeof result.stats?.mean !== 'number') return null;
 
   const runs = result.runs || [];
-  const perfRuns = runs.map((r) => r.perf).filter(Boolean);
+  const allPerfRuns = runs.map((r) => r.perf).filter(Boolean);
+  const perfRuns = allPerfRuns.filter(isValidPerfSample);
+  const excludedMuxSamples = allPerfRuns.length - perfRuns.length;
   const avgField = (key) => {
     const vals = perfRuns.map((p) => p[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
     return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
   };
-  const perf = perfRuns.length
-    ? {
-        ipc: avgField('ipc') !== null ? Math.round(avgField('ipc') * 100) / 100 : null,
-        cyclesPerReq: avgField('cyclesPerReq') !== null ? Math.round(avgField('cyclesPerReq')) : null,
-        cacheMisses: avgField('cacheMisses') !== null ? Math.round(avgField('cacheMisses')) : null,
-        instructions: avgField('instructions') !== null ? Math.round(avgField('instructions')) : null,
-      }
-    : null;
+  const perf =
+    allPerfRuns.length > 0
+      ? {
+          ipc: avgField('ipc') !== null ? Math.round(avgField('ipc') * 100) / 100 : null,
+          cyclesPerReq: avgField('cyclesPerReq') !== null ? Math.round(avgField('cyclesPerReq')) : null,
+          cacheMisses: avgField('cacheMisses') !== null ? Math.round(avgField('cacheMisses')) : null,
+          instructions: avgField('instructions') !== null ? Math.round(avgField('instructions')) : null,
+          samples: perfRuns.length,
+          excludedMuxSamples,
+        }
+      : null;
+
+  const okRequests = runs.reduce((sum, r) => sum + (typeof r.okRequests === 'number' ? r.okRequests : typeof r.requests === 'number' ? r.requests : 0), 0);
+  const validRuns = result.validRuns ?? runs.length;
+  const quantileEligibility = evaluateQuantileEligibility({
+    okRequests,
+    trialCount: validRuns,
+  });
 
   return {
     rps: result.stats.mean,
     values: Array.isArray(result.stats.values) ? result.stats.values : [],
     stddev: typeof result.stats.stddev === 'number' && Number.isFinite(result.stats.stddev) ? result.stats.stddev : null,
     cv: typeof result.stats.cv === 'number' && Number.isFinite(result.stats.cv) ? result.stats.cv : null,
-    p50: result.latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
-    p75: result.latency?.p75 || runs[0]?.latency?.p75 || 'N/A',
-    p90: result.latency?.p90 || runs[0]?.latency?.p90 || 'N/A',
-    p95: result.latency?.p95 || runs[0]?.latency?.p95 || 'N/A',
-    p99: result.latency?.p99 || runs[0]?.latency?.p99 || 'N/A',
-    p999: result.latency?.p999 || runs[0]?.latency?.p999 || 'N/A',
+    p50: result.latency?.p50 ?? 'N/A',
+    p75: result.latency?.p75 ?? 'N/A',
+    p90: result.latency?.p90 ?? 'N/A',
+    p95: result.latency?.p95 ?? 'N/A',
+    p99: result.latency?.p99 ?? 'N/A',
+    p999: result.latency?.p999 ?? 'N/A',
+    quantileEligibility,
     nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
-    validRuns: result.validRuns ?? runs.length,
+    validRuns,
     invalid: Boolean(result.invalid),
     resources: cellResources(runs),
     ...(perf ? { perf } : {}),
@@ -85,27 +107,33 @@ function readCell(fwResult, scenarioId, conn) {
 }
 
 function summarizeFrameworkPerf(fw) {
-  const samples = [];
+  const allSamples = [];
   for (const scenario of Object.values(fw.scenarios || {})) {
     for (const connRes of Object.values(scenario.concurrencyResults || {})) {
       const runs = connRes.runs || (connRes.run ? [connRes.run] : []);
       for (const r of runs) {
-        if (r?.perf) samples.push(r.perf);
+        if (r?.perf) allSamples.push(r.perf);
       }
     }
   }
-  if (samples.length === 0) return null;
+  if (allSamples.length === 0) return null;
+  const samples = allSamples.filter(isValidPerfSample);
+  const excludedMuxSamples = allSamples.length - samples.length;
   const avg = (key) => {
     const vals = samples.map((p) => p[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
-    return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
+    return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
   };
-  const sum = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0);
+  const sum = (key) => {
+    const vals = samples.map((p) => p[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) : null;
+  };
   return {
     samples: samples.length,
-    ipc: Math.round(avg('ipc') * 100) / 100,
-    cyclesPerReq: Math.round(avg('cyclesPerReq')),
-    instructions: Math.round(sum('instructions')),
-    cacheMisses: Math.round(sum('cacheMisses')),
+    excludedMuxSamples,
+    ipc: avg('ipc') !== null ? Math.round(avg('ipc') * 100) / 100 : null,
+    cyclesPerReq: avg('cyclesPerReq') !== null ? Math.round(avg('cyclesPerReq')) : null,
+    instructions: sum('instructions') !== null ? Math.round(sum('instructions')) : null,
+    cacheMisses: sum('cacheMisses') !== null ? Math.round(sum('cacheMisses')) : null,
   };
 }
 
@@ -454,6 +482,9 @@ export function buildScoreboard(report, options = {}) {
     profile: report.profile,
     publishable: Boolean(report.publishable),
     publishableReason: report.publishableReason ?? null,
+    evidenceStrength:
+      report.evidenceStrength ?? ((report.configuration?.runs ?? 0) >= 8 ? 'confirmatory' : 'descriptive'),
+    statisticalThreshold: report.statisticalThreshold ?? 8,
     competitorTimeouts: report.competitorTimeouts ?? null,
     git: report.git || { commit: null, dirty: null },
     tool: report.tool,

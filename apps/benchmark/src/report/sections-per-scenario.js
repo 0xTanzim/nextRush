@@ -144,22 +144,27 @@ export function latencySection(scoreboard) {
   if (Array.isArray(scoreboard.rateSweep) && scoreboard.rateSweep.length > 0) {
     lines.push('### Latency vs RPS Curve (Open-Loop `--rate-sweep`)', '');
     lines.push(
-      'Measured separately via `oha` open-loop pacing (coordinated-omission corrected) across offered rates.',
+      'Measured separately via `oha` open-loop pacing (coordinated-omission corrected) across offered rates. Invalid points are retained for diagnosis and excluded from capacity conclusions.',
       ''
     );
     lines.push(
       ...table(
-        ['Framework', 'Scenario', 'Offered RPS', 'Achieved RPS', 'p50', 'p95', 'p99', 'p99.9', 'Non-2xx'],
+        ['Framework', 'Scenario', 'Offered RPS', 'Achieved RPS', 'Goodput', 'Latency basis', 'p50', 'p95', 'p99', 'p99.9', 'Non-2xx', 'Valid'],
         scoreboard.rateSweep.map((row) => [
           row.framework || row.frameworkId,
           row.scenarioId,
           int(row.offeredRps),
-          int(Math.round(row.achievedRps || 0)),
+          typeof row.achievedRps === 'number' && Number.isFinite(row.achievedRps) ? int(Math.round(row.achievedRps)) : 'unavailable',
+          typeof row.goodputRps === 'number' && Number.isFinite(row.goodputRps)
+            ? int(Math.round(row.goodputRps))
+            : row.goodputStatus ?? 'unavailable',
+          row.latencyBasis ?? 'scheduled_start_corrected',
           row.p50 || 'N/A',
           row.p95 || 'N/A',
           row.p99 || 'N/A',
           row.p999 || 'N/A',
-          int(row.nonOk || 0),
+          typeof row.nonOk === 'number' && Number.isFinite(row.nonOk) ? int(row.nonOk) : 'unavailable',
+          row.valid === false ? `invalid (${row.invalidReason ?? 'see raw'})` : row.valid === true ? 'valid' : 'unknown',
         ])
       ),
       ''

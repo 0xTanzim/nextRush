@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { LISTEN_HOST, METRICS_INTERVAL_MS } from '../../catalog/constants.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import {
@@ -9,7 +10,7 @@ import {
   warmup,
 } from './bench-exec.js';
 import { logError, logResult, logStep, logWarn } from '../core/logging.js';
-import { startMetricsSampling, summarizeWindow } from './metrics.js';
+import { parseProcStatProcess, startMetricsSampling, summarizeWindow } from './metrics.js';
 import { startPerfStat } from './perf-stat.js';
 import { runtimeOf } from '../exec/runtimes.js';
 import { startServer, stopServer } from '../exec/server.js';
@@ -39,10 +40,13 @@ function resolveFrameworkId(framework, opts) {
 }
 
 export async function measureRun(tool, scenario, conn, session) {
-  const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid, rate } = session;
+  const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid, serverStarttime = null, rate } = session;
   const hasLocalPid = typeof serverPid === 'number' && serverPid > 0;
   const perfHandle = enablePerf && hasLocalPid ? startPerfStat(serverPid, { events: perfEvents }) : null;
-  const windowSampler = hasLocalPid ? startMetricsSampling(serverPid, METRICS_INTERVAL_MS) : null;
+  const windowSampler = hasLocalPid
+    ? startMetricsSampling(serverPid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime })
+    : null;
+  const windowStartMs = performance.now();
   let result;
   try {
     result = await runBenchmark(tool, {
@@ -56,8 +60,18 @@ export async function measureRun(tool, scenario, conn, session) {
       rate,
     });
   } finally {
-    const windowSamples = windowSampler?.stop();
-    if (result && windowSamples) result.resources = summarizeWindow(windowSamples, METRICS_INTERVAL_MS);
+    const windowEndMs = performance.now();
+    const windowSamples = windowSampler ? await windowSampler.stopAndDrain({ boundary: true }) : null;
+    if (result && windowSamples) {
+      const samplerMeta = windowSampler.getMeta();
+      const summary = summarizeWindow(windowSamples, METRICS_INTERVAL_MS, undefined, { windowStartMs, windowEndMs });
+      if (samplerMeta.pidReused === true || samplerMeta.status === 'failed' || samplerMeta.status === 'invalid') {
+        summary.starved = true;
+        summary.cpuAvgPct = null;
+        summary.rssPeakBytes = null;
+      }
+      result.resources = { ...summary, samplerMeta };
+    }
     if (perfHandle) {
       const perf = await perfHandle.stop(result?.requests ?? 0);
       if (perf && result) result.perf = perf;
@@ -107,17 +121,33 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
       logStep(`Warming up framework (${profile.warmupDuration})...`);
       await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores, runId);
 
-      metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS);
-      await body({ serverPid: serverHandle.child.pid, warmupFailures });
+      let serverStarttime = null;
+      if (process.platform === 'linux') {
+        try {
+          serverStarttime = parseProcStatProcess(readFileSync(`/proc/${serverHandle.child.pid}/stat`, 'utf8'))?.starttime ?? null;
+        } catch {
+        }
+      }
+      metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime });
+      const sessionStartMs = performance.now();
+      await body({ serverPid: serverHandle.child.pid, serverStarttime, warmupFailures });
+      const sessionEndMs = performance.now();
 
       if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;
-      Object.assign(results, finalizeSessionMetrics(metrics, serverHandle, { warnOnStarved }));
+      Object.assign(
+        results,
+        await finalizeSessionMetrics(metrics, serverHandle, {
+          warnOnStarved,
+          windowStartMs: sessionStartMs,
+          windowEndMs: sessionEndMs,
+        })
+      );
     }
   } catch (err) {
     logError(`Failed benchmarking ${framework.name}: ${err.message}`);
     results.error = err.message;
   } finally {
-    metrics?.stop();
+    await metrics?.stopAndDrain();
     if (remoteStarted) {
       logStep(`Stopping remote ${framework.name} server...`);
       try {

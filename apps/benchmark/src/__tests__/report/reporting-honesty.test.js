@@ -116,18 +116,43 @@ test('F-22: position is balanced when runs is a multiple of the framework count'
   assert.equal(balanced.spread, 0);
 });
 
-test('F-22: publishability accepts rotated runs >= MIN_RUNS without forcing a multiple of framework count', () => {
-  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+test('F-22: publishability rejects rotated runs that do not balance across framework count', () => {
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
   const results = { a: mk(4), b: mk(4), c: mk(4) };
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     results
   );
-  assert.equal(outcome.publishable, true, outcome.reason ?? '');
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /not balanced|position/i);
 });
 
 test('F-22: a run whose runs divide evenly by framework count still passes', () => {
-  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
   const results = { a: mk(3), b: mk(3), c: mk(3) };
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' }),
@@ -138,7 +163,19 @@ test('F-22: a run whose runs divide evenly by framework count still passes', () 
 
 test('F-20: a busy host cannot back a publishable run', () => {
   const base = makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' });
-  const mk = (v) => ({ scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: v } } } } });
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
   const results = { a: mk(3), b: mk(3), c: mk(3) };
 
   const busy = derivePublishable({ ...base, hostLoadAvgAtStart: 3.5 }, results);
@@ -150,11 +187,25 @@ test('F-20: a busy host cannot back a publishable run', () => {
 });
 
 test('F-19: a starved sampler blocks publishability', () => {
+  const mk = (v, sampleCoverage) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+    sampleCoverage,
+  });
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     {
-      a: { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 4 } } } }, sampleCoverage: { coveragePct: 3.2, starved: true } },
-      b: { scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 10000 }, validRuns: 4 } } } }, sampleCoverage: { coveragePct: 99, starved: false } },
+      a: mk(4, { coveragePct: 3.2, starved: true }),
+      b: mk(4, { coveragePct: 99, starved: false }),
     }
   );
   assert.equal(outcome.publishable, false);

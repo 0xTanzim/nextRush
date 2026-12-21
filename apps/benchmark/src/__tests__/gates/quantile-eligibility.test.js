@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import {
   QUANTILE_MIN_TAIL_SAMPLES,
   evaluateQuantileEligibility,
-} from '../../gates/quantile-eligibility.js';
+} from '../../core/quantile-eligibility.js';
 
 test('evaluateQuantileEligibility enforces expected tail sample counts for p99, p99.9, and p99.99', () => {
   assert.equal(QUANTILE_MIN_TAIL_SAMPLES.p99, 20);

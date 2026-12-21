@@ -14,8 +14,8 @@ export async function benchmarkFramework(tool, framework, opts) {
     framework,
     opts,
     results,
-    async ({ serverPid, warmupFailures }) => {
-      const session = { ...opts, serverPid };
+    async ({ serverPid, serverStarttime, warmupFailures }) => {
+      const session = { ...opts, serverPid, serverStarttime };
 
       for (const scenario of scenarios) {
         logStep(`Scenario: ${scenario.name}`);

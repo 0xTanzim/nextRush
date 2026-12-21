@@ -89,10 +89,9 @@ export async function runPass4Mem({
     const gcStderrStartOffset = srv.getStderr().length;
     sampler = startMetricsSampling(srv.child.pid, memIntervalMs);
     await sampler.sampleOnce();
-    const loadStartMs = Date.now();
+    const loadStartMs = performance.now();
     wrkStats = await runWrkLoad({ url, scenario, connections, threads, duration: effectiveDuration, clientPin: pins.clientPin, workDir, name: 'p4-mem' });
-    await sampler.sampleOnce();
-    const loadDurSec = Math.max(0.1, (Date.now() - loadStartMs) / 1000);
+    const loadDurSec = Math.max(0.1, (performance.now() - loadStartMs) / 1000);
     const gcStdoutSteady = srv.getStdout().slice(gcStdoutStartOffset);
     const gcStderrSteady = srv.getStderr().slice(gcStderrStartOffset);
     const smapsAfter = readSmapsFile(srv.child.pid);
@@ -102,7 +101,7 @@ export async function runPass4Mem({
     } else {
       cgroupV2 = { available: false, cgroupDir, reason: cgroupMembership.reason ?? 'not_isolated' };
     }
-    const rawSamples = await sampler.stopAndDrain();
+    const rawSamples = await sampler.stopAndDrain({ boundary: true });
     const samplerMeta = sampler.getMeta();
 
     let eventLoop = null;
@@ -114,14 +113,16 @@ export async function runPass4Mem({
       if (existsSync(runtimeMemOut)) runtimeMemory = JSON.parse(readFileSync(runtimeMemOut, 'utf8'));
     } catch {}
 
-    const baseTs = rawSamples[0]?.timestamp ?? loadStartMs;
+    const tsOf = (s) => (typeof s?.monotonicMs === 'number' ? s.monotonicMs : s.timestamp);
+    const baseTs = rawSamples[0] ? tsOf(rawSamples[0]) : loadStartMs;
     const timeSeries = rawSamples
       .filter((s) => typeof s.rss === 'number' && Number.isFinite(s.rss))
       .map((s) => ({
-        elapsedSec: Math.round(((s.timestamp - baseTs) / 1000) * 100) / 100,
+        elapsedSec: Math.round(((tsOf(s) - baseTs) / 1000) * 100) / 100,
         rssKb: Math.round(s.rss / 1024),
         pssKb: s.pssBytes !== null ? Math.round(s.pssBytes / 1024) : null,
         ussKb: s.ussBytes !== null ? Math.round(s.ussBytes / 1024) : null,
+        ...(s.boundary ? { boundary: true } : {}),
       }));
     const vmHwmKb = samplerMeta.vmHwmBytes !== null ? Math.round(samplerMeta.vmHwmBytes / 1024) : null;
     const soak = analyzeSoakMemorySeries(timeSeries, { vmHwmKb, requestCount: wrkStats?.requests ?? 0, durationSec: loadDurSec });
@@ -147,18 +148,70 @@ export async function runPass4Mem({
       if (htFile) heaptrackArtifact = join(memDir, htFile);
     }
 
+    const memoryStatus = samplerMeta.pidReused
+      ? METRIC_STATUS.INVALID
+      : samplerMeta.status === 'failed'
+        ? METRIC_STATUS.FAILED
+        : !smapsAfter || smapsAfter.pssKb === null || smapsAfter.ussKb === null
+          ? 'partial'
+          : METRIC_STATUS.MEASURED;
+    const gcStatus =
+      rt !== 'node'
+        ? METRIC_STATUS.UNSUPPORTED
+        : (gc.malformedEvents ?? 0) > 0
+          ? 'partial'
+          : METRIC_STATUS.MEASURED;
+    const soakStatus =
+      soak?.status === 'failed' || soak?.status === 'unavailable'
+        ? METRIC_STATUS.FAILED
+        : soak?.horizonSatisfied === true
+          ? 'measured_confirmed'
+          : 'unconfirmed_short_window';
+    const eventLoopStatus = eventLoop ? METRIC_STATUS.MEASURED : METRIC_STATUS.UNAVAILABLE;
+    const cgroupStatus =
+      cgroupMembership && !cgroupMembership.isolated
+        ? 'unisolated'
+        : cgroupV2?.available
+          ? 'isolated_measured'
+          : METRIC_STATUS.UNAVAILABLE;
+
+    const statusReasons = [];
+    if (samplerMeta.pidReused) statusReasons.push('pid_reused');
+    if (samplerMeta.status === 'failed') statusReasons.push('sampler_failed');
+    if (cgroupStatus === 'unisolated') statusReasons.push('unisolated_cgroup');
+    if (cgroupStatus === METRIC_STATUS.UNAVAILABLE) statusReasons.push('cgroup_unavailable');
+    if (memoryStatus === 'partial') statusReasons.push('smaps_pss_uss_incomplete');
+    if (gcStatus === 'partial') statusReasons.push(`gc_malformed_events=${gc.malformedEvents}`);
+    if (soakStatus === METRIC_STATUS.FAILED) statusReasons.push('soak_unavailable');
+    if (soakStatus === 'unconfirmed_short_window') {
+      statusReasons.push(`soak_short_window(${soak?.soakDurationSec ?? 0}s<${soak?.minPlateauSec ?? 120}s)`);
+    }
+    if (eventLoopStatus === METRIC_STATUS.UNAVAILABLE) statusReasons.push('event_loop_unavailable');
+
     const pass4Status = samplerMeta.pidReused
       ? 'INVALID_PID_REUSED'
       : samplerMeta.status === 'failed'
         ? 'INVALID_SAMPLER_FAILED'
         : cgroupMembership && !cgroupMembership.isolated
           ? 'UNISOLATED_CGROUP'
-          : soak?.status === 'failed' || soak?.status === 'unavailable'
+          : soakStatus === METRIC_STATUS.FAILED
             ? 'PARTIAL_SOAK_UNAVAILABLE'
-            : 'OK';
+            : soakStatus === 'unconfirmed_short_window'
+              ? 'UNCONFIRMED'
+              : memoryStatus === 'partial' || gcStatus === 'partial' || cgroupStatus !== 'isolated_measured'
+                ? 'PARTIAL'
+                : 'OK';
 
     return {
       status: pass4Status,
+      statusReasons,
+      componentStatuses: {
+        memoryStatus,
+        gcStatus,
+        soakStatus,
+        eventLoopStatus,
+        cgroupStatus,
+      },
       gc,
       eventLoop,
       smapsBefore,
@@ -180,7 +233,7 @@ export async function runPass4Mem({
       heaptrackArtifact,
     };
   } finally {
-    sampler?.stop();
+    await sampler?.stopAndDrain();
     await killProcessGroup(srv.child, 800);
   }
 }

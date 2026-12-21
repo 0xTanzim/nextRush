@@ -30,6 +30,7 @@ export function classifyEvidenceTier({
   minMuxPct = null,
   pmuMuxValidity = null,
   wireResponseIssues = [],
+  requestedPassStatuses = null,
   publishable = false,
   mode = 'ci',
 } = {}) {
@@ -139,6 +140,15 @@ export function classifyEvidenceTier({
     }
   } else if (typeof minMuxPct === 'number' && Number.isFinite(minMuxPct) && minMuxPct < MIN_PMU_MUX_PCT) {
     diagnosticReasons.push(`PMU mux ${minMuxPct}% < ${MIN_PMU_MUX_PCT}%`);
+  }
+
+  if (requestedPassStatuses && typeof requestedPassStatuses === 'object') {
+    for (const [passName, entry] of Object.entries(requestedPassStatuses)) {
+      if (!entry || entry.requested !== true) continue;
+      if (entry.complete !== true) {
+        diagnosticReasons.push(`requested pass "${passName}" incomplete (${entry.status ?? 'unknown'})`);
+      }
+    }
   }
 
   if (diagnosticReasons.length > 0) {
