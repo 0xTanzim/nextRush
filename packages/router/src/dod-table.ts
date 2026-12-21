@@ -28,6 +28,7 @@ export type DodSplitBucket = readonly [
   splitIdx: number,
   splitMap: Map<string, DodRoute[]>,
   wildcardTail: readonly DodRoute[] | undefined,
+  smallSplit?: readonly (string | readonly DodRoute[])[],
 ];
 
 export type DodDepthBucket = [
@@ -240,13 +241,22 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
       else bucket.push(r);
     }
   }
-  for (const sub of splitMap.values()) {
-    if (sub.length > 1) sub.sort(cmpDod);
+  let smallSplit: (string | readonly DodRoute[])[] | undefined;
+  if (splitMap.size <= 10) {
+    smallSplit = [];
+    for (const [k, sub] of splitMap) {
+      if (sub.length > 1) sub.sort(cmpDod);
+      smallSplit.push(k, sub);
+    }
+  } else {
+    for (const sub of splitMap.values()) {
+      if (sub.length > 1) sub.sort(cmpDod);
+    }
   }
   if (wildcardTail !== undefined && wildcardTail.length > 1) {
     wildcardTail.sort(cmpDod);
   }
-  return [bestIdx, splitMap, wildcardTail];
+  return [bestIdx, splitMap, wildcardTail, smallSplit];
 }
 
 export function buildDodTable(root: TrieNode): DodRouteTable {
@@ -436,7 +446,20 @@ export function probeDodSplit(
   const idx = split[0];
   const s = SEG_STARTS[idx] ?? 0;
   const e = SEG_ENDS[idx] ?? 0;
-  const sub = split[1].get(lookupPath.slice(s, e));
+  const small = split[3];
+  let sub: readonly DodRoute[] | undefined;
+  if (small !== undefined) {
+    const segLen = e - s;
+    for (let i = 0; i < small.length; i += 2) {
+      const key = small[i] as string;
+      if (key.length === segLen && lookupPath.startsWith(key, s)) {
+        sub = small[i + 1] as readonly DodRoute[];
+        break;
+      }
+    }
+  } else {
+    sub = split[1].get(lookupPath.slice(s, e));
+  }
   if (sub !== undefined) {
     if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
     const hit = probeDodSlice(sub, startIdx, lookupPath, valuePath, ctx, decodeValues);
