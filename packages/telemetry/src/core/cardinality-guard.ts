@@ -120,7 +120,17 @@ export class CardinalityGuard {
 
     if (labels !== undefined) {
       const keys = Object.keys(labels);
-      if (keys.length > 1) keys.sort();
+      const kLen = keys.length;
+      if (kLen > 1) {
+        let sorted = true;
+        for (let i = 1; i < kLen; i++) {
+          if (keys[i - 1]! > keys[i]!) {
+            sorted = false;
+            break;
+          }
+        }
+        if (!sorted) keys.sort();
+      }
       for (const rawKey of keys) {
         if (isForbiddenProtoKey(rawKey)) {
           continue;

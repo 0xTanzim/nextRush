@@ -8,6 +8,15 @@ const SLASH = 0x2f; // '/'
 const QUERY_MARK = 0x3f; // '?'
 const FRAGMENT_MARK = 0x23; // '#'
 
+const AUTHORITY_LUT = new Uint8Array(128);
+for (let c = 0; c < 128; c++) {
+  if (c === SLASH || c === QUERY_MARK || c === FRAGMENT_MARK) {
+    AUTHORITY_LUT[c] = 1;
+  } else if (c === 0x40 || c === 0x5b || c <= 0x20 || c === 0x5c || c === 0x7f || c === 0x3c || c === 0x3e) {
+    AUTHORITY_LUT[c] = 2;
+  }
+}
+
 /**
  * Scratch target slot populated synchronously by {@link parseTargetInto}.
  * @internal
@@ -98,11 +107,12 @@ export function parseTargetInto(rawUrl: string): number {
   let validateAuthority = false;
   for (let i = scanFrom; i < len; i += 1) {
     const code = rawUrl.charCodeAt(i);
-    if (code === SLASH || code === QUERY_MARK || code === FRAGMENT_MARK) {
-      break;
-    }
-    if (code === 0x40 || code === 0x5b || code <= 0x20 || code === 0x5c || code === 0x7f || code === 0x3c || code === 0x3e) {
-      validateAuthority = true;
+    if (code < 128) {
+      const cls = AUTHORITY_LUT[code]!;
+      if (cls !== 0) {
+        if (cls === 2) validateAuthority = true;
+        break;
+      }
     }
   }
   if (validateAuthority) {

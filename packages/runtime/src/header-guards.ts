@@ -27,11 +27,13 @@ function assertValueGrammar(value: string): void {
   if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
     throwInvalidHeader('value');
   }
+  let ok = H_VALUE;
   for (let i = 0; i < len; i++) {
     const c = value.charCodeAt(i);
-    if (c > 0xff || ((HEADER_CHAR_LUT[c] ?? 0) & H_VALUE) === 0) {
-      throwInvalidHeader('value');
-    }
+    ok &= c > 0xff ? 0 : HEADER_CHAR_LUT[c]!;
+  }
+  if (ok === 0) {
+    throwInvalidHeader('value');
   }
 }
 
