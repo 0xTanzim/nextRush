@@ -55,7 +55,8 @@ Options:
   --entry <devcheck-entry>    Dev-check source entry (e.g. serve-nextrush) built with --no-minify
   --passes <csv>              Comma passes 1..5 or wire,pmu,cpu,mem,os (default: 1,2,3,4,5)
   --warmup <dur>              Clean Pass 1 warmup (default: 15s)
-  --duration <dur>            Clean Pass 1 duration (default: 30s; >=30s required for verdict)
+  --duration <dur>            Clean Pass 1 duration (default: 30s; minimum 30s unless --smoke is set)
+  --smoke                     Allow short <30s wiring/parity checks (never use as performance proof)
   --diag-duration <dur>       Isolated diagnostic Pass 2-5 duration (default: 15s)
   --diag-warmup <dur>         Isolated diagnostic Pass 2-4 warmup (default: 6s)
   --connections <n>           Client connections (default: 64)
@@ -78,6 +79,22 @@ Options:
   --out <dir>                 Output directory (default: unique results/xray-<ts>)
   --json                      Print JSON result summary to stdout
 `);
+}
+
+export const MIN_STEADY_DURATION_SEC = 30;
+
+export function assertValidSteadyDuration(duration, allowSmoke = false) {
+  const durSec = parseDuration(duration);
+  if (durSec < MIN_STEADY_DURATION_SEC && allowSmoke !== true) {
+    throw new UsageError(
+      `Invalid --duration "${duration}" (${durSec}s): minimum steady-state duration is ${MIN_STEADY_DURATION_SEC}s for reliable CPU/PMU/tail-latency calculations.`,
+      {
+        code: 'E_DURATION_TOO_SHORT',
+        fix: `Re-run with --duration ${MIN_STEADY_DURATION_SEC}s (or --duration 60s for publish-grade proof). Pass --smoke only for short wiring/parity checks (never as performance evidence).`,
+      }
+    );
+  }
+  return durSec;
 }
 
 export function resolveXrayMode(rawMode, strict = false) {
@@ -200,10 +217,10 @@ export async function runXray(rawArgs = {}) {
   const rateSweepFactors = parseRateSweepFactors(
     rawArgs['rate-sweep-factors'] ?? (rawArgs['rate-sweep'] === true ? true : null)
   );
-  const durSec = parseDuration(duration);
+  const durSec = assertValidSteadyDuration(duration, rawArgs.smoke === true);
   const warmSec = parseDuration(warmup);
-  if (durSec < 30) {
-    console.warn(`WARNING: steady duration "${duration}" (${durSec}s) < 30s — on a noisy developer host use --duration 30s or longer for accurate results.`);
+  if (durSec < MIN_STEADY_DURATION_SEC) {
+    console.warn(`WARNING: --smoke active with steady duration "${duration}" (${durSec}s < ${MIN_STEADY_DURATION_SEC}s) — wiring/parity only; use --duration ${MIN_STEADY_DURATION_SEC}s or longer for accurate CPU/PMU results.`);
   }
   const mode = resolveXrayMode(rawArgs.mode, rawArgs.strict === true);
   const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
@@ -451,6 +468,7 @@ const XRAY_FLAGS = {
     'jit-flame',
     'heaptrack',
     'overwrite',
+    'smoke',
     'strict',
     'json',
     'no-ledger',
@@ -464,8 +482,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     args = parseArgs(process.argv.slice(2), XRAY_FLAGS);
     if (args.help) { printHelp(); process.exit(EXIT.PASS); }
     resolveXrayMode(args.mode, args.strict === true);
+    if (args.duration !== undefined) {
+      assertValidSteadyDuration(String(args.duration), args.smoke === true);
+    }
   } catch (err) {
-    console.error(`xray.mjs failed: ${err.message}`);
+    console.error(`xray.mjs failed: ${err.message}${err.fix ? `\nFix: ${err.fix}` : ''}`);
     process.exit(err.exitCode ?? EXIT.USAGE);
   }
   runXray(args)
