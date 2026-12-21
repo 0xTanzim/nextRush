@@ -182,27 +182,19 @@ export class DeadlineScheduler {
       if (this._ac > 0) {
         const endNow = nw();
         let nextWake = endNow + IDLE_WINDOW_MS;
-        if (Number.isNaN(this._minDueMs)) {
+        const fullScan = Number.isNaN(this._minDueMs);
+        if (fullScan || !(this._minDueMs > nextWake)) {
           let minDue = Infinity;
-          for (let b = 0; b < WHEEL_SIZE; b++) {
-            let s = bh[b]!;
+          for (let off = 0, limit = fullScan ? WHEEL_SIZE : 11; off < limit; off++) {
+            let s = bh[fullScan ? off : (targetTick + off) & WHEEL_MASK]!;
             while (s !== -1) {
               const d = dueMs[s]!;
               if (d < minDue) minDue = d;
-              s = w32[(s << 2) + W_NEXT]!;
-            }
-          }
-          this._minDueMs = minDue;
-          if (minDue < nextWake) nextWake = minDue;
-        } else if (!(this._minDueMs > nextWake)) {
-          for (let off = 0; off <= 10; off++) {
-            let s = bh[(targetTick + off) & WHEEL_MASK]!;
-            while (s !== -1) {
-              const d = dueMs[s]!;
               if (d < nextWake) nextWake = d;
               s = w32[(s << 2) + W_NEXT]!;
             }
           }
+          if (fullScan) this._minDueMs = minDue;
         }
         this._maybeArm(nextWake, nextWake - endNow, endNow);
       } else {

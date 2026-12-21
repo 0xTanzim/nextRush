@@ -163,18 +163,24 @@ export async function runPass2Pmu({
     const feMuxes = [];
     const feCounters = {};
     const feMuxByEvent = {};
+    const feRequestsSampled = { partA: null, partB: null };
     if (feA.status === 'OK') {
       Object.assign(feCounters, feA.events);
       Object.assign(feMuxByEvent, feA.muxByEvent);
+      feRequestsSampled.partA = typeof feA.requestsSampled === 'number' ? feA.requestsSampled : null;
       if (typeof feA.minMuxPct === 'number') { feMuxes.push(feA.minMuxPct); mergeMux(feA.minMuxPct); }
     }
     if (feB.status === 'OK') {
       Object.assign(feCounters, feB.events);
       Object.assign(feMuxByEvent, feB.muxByEvent);
+      feRequestsSampled.partB = typeof feB.requestsSampled === 'number' ? feB.requestsSampled : null;
       if (typeof feB.minMuxPct === 'number') { feMuxes.push(feB.minMuxPct); mergeMux(feB.minMuxPct); }
     }
     if (feMuxes.length > 0) base.frontendMinMuxPct = Math.min(...feMuxes);
-    if (Object.keys(feCounters).length > 0) base.frontendCounters = feCounters;
+    if (Object.keys(feCounters).length > 0) {
+      base.frontendCounters = feCounters;
+      base.frontendRequestsSampled = feRequestsSampled;
+    }
     if (Object.keys(feMuxByEvent).length > 0) base.frontendMuxByEvent = feMuxByEvent;
   }
   base.minMuxPct = overallMinMux;
@@ -227,6 +233,7 @@ export async function runPass2Pmu({
     (base.frontendMuxValidity?.partB && base.frontendMuxValidity.partB.valid !== true)
   ) {
     base.frontendStatus = 'INVALID_MUX';
+    base.frontendCounters = null;
   }
   return base;
 }
