@@ -16,6 +16,7 @@ import {
 import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
+  CLASSIFY_SLOT,
   canonicalizePath,
   classifyAndSplit,
   splitCanonicalSegments,
@@ -259,7 +260,10 @@ export function createCompiledMatcher(
       }
     }
 
-    const packed = classifyAndSplit(cleanPath, caseSensitive);
+    const packed =
+      CLASSIFY_SLOT.path === cleanPath && CLASSIFY_SLOT.cs === caseSensitive
+        ? CLASSIFY_SLOT.packed
+        : classifyAndSplit(cleanPath, caseSensitive);
     const cls = packed & 3;
     if (cls === 0) {
       const carrier = ctx as CanonicalPathCarrier;

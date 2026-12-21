@@ -90,6 +90,7 @@ const RES_META_MASK = 7 << RES_META_SHIFT;
 const RES_HAS_TELEMETRY = 1 << 14;
 const RES_SKIP_RESPONSE_CACHE = 1 << 15;
 const RES_TIMED_OUT = 1 << 16;
+const RES_ROUTE_MISS_404 = 1 << 17;
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
 const FAST_RESPONSE_CACHE_CAP = 64;
 let lastMissBody: string | undefined;
@@ -190,7 +191,8 @@ function initMetaSlow(
 
 function createWebContextCold(): WebContextCold {
   return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined];
 }
 
 type WebContextCold = [
@@ -212,6 +214,8 @@ type WebContextCold = [
   telStreamObs?: unknown,
   telCtx?: unknown,
   ingressMs?: number,
+  canonicalValuePath?: string,
+  canonicalForPath?: string,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -235,6 +239,8 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   declare body: unknown;
   declare protected readonly _ipSource: unknown;
   declare protected readonly _maxBodySize: number | undefined;
+  /** @internal */
+  declare _publishedCanonicalPath: string | undefined;
 
   protected constructor(
     request: Request,
@@ -275,6 +281,37 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this.body = undefined;
     this._ipSource = ip;
     this._maxBodySize = maxBodySize;
+    this._publishedCanonicalPath = undefined;
+  }
+
+  /** @internal */
+  get _routeMiss404(): boolean {
+    return (this._resFlags & RES_ROUTE_MISS_404) !== 0;
+  }
+
+  set _routeMiss404(value: boolean) {
+    if (value) this._resFlags |= RES_ROUTE_MISS_404;
+    else this._resFlags &= ~RES_ROUTE_MISS_404;
+  }
+
+  /** @internal */
+  get _canonicalValuePath(): string | undefined {
+    return this._cold?.[18];
+  }
+
+  set _canonicalValuePath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold()[18] = value;
+    else if (this._cold !== undefined) this._cold[18] = undefined;
+  }
+
+  /** @internal */
+  get _canonicalForPath(): string | undefined {
+    return this._cold?.[19];
+  }
+
+  set _canonicalForPath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold()[19] = value;
+    else if (this._cold !== undefined) this._cold[19] = undefined;
   }
 
   protected _ensureCold(): WebContextCold {

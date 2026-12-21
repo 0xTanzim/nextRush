@@ -309,7 +309,7 @@ function createNodeHandler(
       if (len <= directStaticGet.maxLen && ((directStaticGet.lenMask >>> (len & 31)) & 1) !== 0) {
         const directHandler = directStaticGet.handlers.get(path);
         if (directHandler !== undefined) {
-          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart >= 0);
+          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
           let pending: Promise<void>;
           try {
             const ret = directHandler(ctx, NOOP_NEXT) as unknown;
@@ -336,7 +336,7 @@ function createNodeHandler(
           return;
         }
       }
-      const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart >= 0);
+      const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
       let handlerPromise: Promise<void>;
       try {
         handlerPromise = activeHandler(ctx);

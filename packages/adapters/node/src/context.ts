@@ -193,12 +193,16 @@ const NODE_RES_KIND_JSON = 1 << 5;
 const NODE_RES_KIND_TEXT = 2 << 5;
 const NODE_RES_KIND_HTML = 3 << 5;
 const NODE_RES_KIND_MASK = 3 << 5;
+const NODE_RES_ROUTE_MISS_404 = 1 << 7;
+const NODE_RES_HEADERS_OVERRIDE = 1 << 8;
 const NODE_RES_BODY_CONSUMED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
 const NODE_RES_SETTLE_DONE = 1 << 11;
 const NODE_RES_ERROR_SETTLING = 1 << 12;
 const NODE_RES_HAS_TELEMETRY = 1 << 14;
 const NODE_RES_TIMED_OUT = 1 << 16;
+const NODE_RES_QSTART_SHIFT = 18;
+const NODE_RES_QSTART_MASK = 0xfff << NODE_RES_QSTART_SHIFT;
 
 const JSON_CONTENT_TYPE = 'application/json';
 const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
@@ -250,12 +254,13 @@ class NodeContextCold {
   bodySource: BodySource | undefined = undefined;
   cachedIp: string | undefined = undefined;
   cookies: CookieCapability | undefined = undefined;
-  query: QueryParams | undefined = undefined;
   state: ContextState | undefined = undefined;
   abortCtrl: AbortController | undefined = undefined;
   raw: NodeRawHttp | undefined = undefined;
   originalPath: string | undefined = undefined;
   headersOverride: IncomingHeaders | undefined = undefined;
+  canonicalValuePath: string | undefined = undefined;
+  canonicalForPath: string | undefined = undefined;
   telCarrier: unknown = undefined;
   telStreamObs: unknown = undefined;
   ingressMs = -1;
@@ -278,8 +283,9 @@ export class NodeContext implements AdapterContext {
   declare private readonly _drain: DrainStateRef | undefined;
   declare private _contentLength: number;
   declare private _cold: NodeContextCold | undefined;
-  declare private _canonicalValuePath: string | undefined;
-  declare private _canonicalForPath: string | undefined;
+  declare private _query: QueryParams | undefined;
+  /** @internal */
+  declare _publishedCanonicalPath: string | undefined;
   declare private _maxBodySize: number | undefined;
   /** @internal */
   declare _settleDeadlineId: number;
@@ -290,15 +296,18 @@ export class NodeContext implements AdapterContext {
     options?: NodeContextOptions,
     knownMethod?: HttpMethod,
     knownPath?: string,
-    knownHasQuery?: boolean
+    knownQueryStart?: number
   ) {
     const hasKnown = knownMethod !== undefined && knownPath !== undefined;
     const method = hasKnown ? knownMethod : normalizeMethod(req.method);
-    const hasQuery = hasKnown ? knownHasQuery === true : parseTargetInto(req.url ?? '/') >= 0;
+    const qStart = hasKnown ? (knownQueryStart ?? -1) : parseTargetInto(req.url ?? '/');
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? NODE_RES_BODYLESS_METHOD : 0;
-    if (hasQuery) flags |= NODE_RES_HAS_QUERY;
+    if (qStart >= 0) {
+      flags |= NODE_RES_HAS_QUERY;
+      if (qStart > 0 && qStart < 4096) flags |= qStart << NODE_RES_QSTART_SHIFT;
+    }
 
     this._resFlags = flags;
     this._req = req;
@@ -318,8 +327,8 @@ export class NodeContext implements AdapterContext {
       : undefined;
     this._contentLength = isBodyless ? 0 : -2;
     this._cold = undefined;
-    this._canonicalValuePath = undefined;
-    this._canonicalForPath = undefined;
+    this._query = undefined;
+    this._publishedCanonicalPath = undefined;
     this._settleDeadlineId = 0;
     this._maxBodySize = options?.maxBodySize;
 
@@ -331,6 +340,36 @@ export class NodeContext implements AdapterContext {
 
   private _ensureCold(): NodeContextCold {
     return (this._cold ??= new NodeContextCold());
+  }
+
+  /** @internal */
+  get _routeMiss404(): boolean {
+    return (this._resFlags & NODE_RES_ROUTE_MISS_404) !== 0;
+  }
+
+  set _routeMiss404(value: boolean) {
+    if (value) this._resFlags |= NODE_RES_ROUTE_MISS_404;
+    else this._resFlags &= ~NODE_RES_ROUTE_MISS_404;
+  }
+
+  /** @internal */
+  get _canonicalValuePath(): string | undefined {
+    return this._cold?.canonicalValuePath;
+  }
+
+  set _canonicalValuePath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold().canonicalValuePath = value;
+    else if (this._cold !== undefined) this._cold.canonicalValuePath = undefined;
+  }
+
+  /** @internal */
+  get _canonicalForPath(): string | undefined {
+    return this._cold?.canonicalForPath;
+  }
+
+  set _canonicalForPath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold().canonicalForPath = value;
+    else if (this._cold !== undefined) this._cold.canonicalForPath = undefined;
   }
 
   get method(): HttpMethod {
@@ -346,10 +385,13 @@ export class NodeContext implements AdapterContext {
   }
 
   get headers(): IncomingHeaders {
-    return this._cold?.headersOverride ?? this._req.headers;
+    return (this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0
+      ? this._cold!.headersOverride!
+      : this._req.headers;
   }
 
   set headers(value: IncomingHeaders) {
+    this._resFlags |= NODE_RES_HEADERS_OVERRIDE;
     this._ensureCold().headersOverride = value;
   }
 
@@ -366,18 +408,20 @@ export class NodeContext implements AdapterContext {
   }
 
   get query(): QueryParams {
-    const cached = this._cold?.query;
+    const cached = this._query;
     if (cached !== undefined) return cached;
-    if ((this._resFlags & NODE_RES_HAS_QUERY) === 0) return EMPTY_QUERY;
+    const flags = this._resFlags;
+    if ((flags & NODE_RES_HAS_QUERY) === 0) return EMPTY_QUERY;
     const raw = this._req.url ?? '/';
-    const q = raw.indexOf('?');
+    const packed = (flags & NODE_RES_QSTART_MASK) >>> NODE_RES_QSTART_SHIFT;
+    const q = packed > 0 && raw.charCodeAt(packed) === 0x3f ? packed : raw.indexOf('?');
     if (q < 0) return EMPTY_QUERY;
     const hash = raw.indexOf('#', q + 1);
-    return (this._ensureCold().query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
+    return (this._query = parseQueryRange(hash < 0 ? raw : raw.slice(0, hash), q + 1));
   }
 
   set query(value: QueryParams) {
-    this._ensureCold().query = value;
+    this._query = value;
   }
 
   get ip(): string {
@@ -409,7 +453,7 @@ export class NodeContext implements AdapterContext {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
     const rawVal: unknown =
-      this._cold?.headersOverride !== undefined
+      (this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0
         ? this.get('content-length')
         : this._req.headers['content-length'];
     const raw =
@@ -1226,8 +1270,8 @@ export class NodeContext implements AdapterContext {
   }
 
   get(field: string): string | undefined {
-    const override = this._cold?.headersOverride;
-    if (override !== undefined) {
+    if ((this._resFlags & NODE_RES_HEADERS_OVERRIDE) !== 0) {
+      const override = this._cold!.headersOverride!;
       const lower = field.toLowerCase();
       const direct = Object.hasOwn(override, field)
         ? override[field]
@@ -1259,7 +1303,7 @@ export function createNodeContext(
   options?: NodeContextOptions,
   knownMethod?: HttpMethod,
   knownPath?: string,
-  knownHasQuery?: boolean
+  knownQueryStart?: number
 ): NodeContext {
-  return new NodeContext(req, res, options, knownMethod, knownPath, knownHasQuery);
+  return new NodeContext(req, res, options, knownMethod, knownPath, knownQueryStart);
 }

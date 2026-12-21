@@ -389,17 +389,51 @@ export function buildCompiledDispatchPlan(
     stackModel.postStages.length === 0 &&
     baseOverflowSlots.size === 0;
 
+  const isPureDirectGet = directGet && matcher !== null && stackModel.guardSegments.length === 0;
+
+  const rawDispatchDirectGetMiss = (ctx: Context): Promise<void> => {
+    const prePath = ctx.path;
+    const ok = hasPublish
+      ? matcher!.publishCanonicalPath!(ctx)
+      : matcher === null
+        ? publishPathFallback(ctx, caseSensitive, strict)
+        : true;
+    if (!ok) {
+      return markDotSegmentReject(ctx);
+    }
+    if (ctx.path === prePath) {
+      const slot = resolveDynamicOrFallback('GET', prePath, ctx, skipCleanStatic);
+      if (slot === DOT_REJECT_SENTINEL) {
+        return markDotSegmentReject(ctx);
+      }
+      if (slot !== undefined) {
+        return execMatchedSlot(ctx, slot);
+      }
+      if (ctx.status === 200) {
+        (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+      }
+      ctx.status = 404;
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+      return RESOLVED_PROMISE;
+    }
+    return fullDispatch(ctx);
+  };
+
+  const getMissDispatch = isPureDirectGet ? rawDispatchDirectGetMiss : rawDispatch;
+
+  const dispatchDirectGet = (ctx: Context): Promise<void> => {
+    const path = ctx.path;
+    const len = path.length;
+    if (len <= staticGetMaxLen && ((staticGetLenMask >>> (len & 31)) & 1) !== 0) {
+      const slot = staticGet.get(path);
+      if (slot !== undefined) return slot.exec(ctx);
+    }
+    return getMissDispatch(ctx);
+  };
+
   const dispatchRaw = (ctx: Context): Promise<void> => {
     try {
-      if (directGet && ctx.method === 'GET') {
-        const path = ctx.path;
-        const len = path.length;
-        if (len <= staticGetMaxLen && ((staticGetLenMask >>> (len & 31)) & 1) !== 0) {
-          const slot = staticGet.get(path);
-          if (slot !== undefined) return slot.exec(ctx);
-        }
-      }
-      return rawDispatch(ctx);
+      return directGet && ctx.method === 'GET' ? dispatchDirectGet(ctx) : rawDispatch(ctx);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
