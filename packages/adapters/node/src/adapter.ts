@@ -310,24 +310,24 @@ function createNodeHandler(
         const directHandler = directStaticGet.handlers.get(path);
         if (directHandler !== undefined) {
           const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart >= 0);
-          let ret: unknown;
+          let pending: Promise<void>;
           try {
-            ret = directHandler(ctx, NOOP_NEXT) as unknown;
+            const ret = directHandler(ctx, NOOP_NEXT) as unknown;
+            if (ret === undefined || ret === RESOLVED_PROMISE) {
+              ctx.flushResponse();
+              return;
+            }
+            const isAsync =
+              (typeof ret === 'object' || typeof ret === 'function') &&
+              ret !== null &&
+              typeof (ret as PromiseLike<unknown>).then === 'function';
+            pending = isAsync
+              ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
+              : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
           } catch (err: unknown) {
             settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
             return;
           }
-          if (ret === undefined || ret === RESOLVED_PROMISE) {
-            ctx.flushResponse();
-            return;
-          }
-          const isAsync =
-            (typeof ret === 'object' || typeof ret === 'function') &&
-            ret !== null &&
-            typeof (ret as PromiseLike<unknown>).then === 'function';
-          const pending = isAsync
-            ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
-            : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
           if (pending === RESOLVED_PROMISE) {
             ctx.flushResponse();
             return;
