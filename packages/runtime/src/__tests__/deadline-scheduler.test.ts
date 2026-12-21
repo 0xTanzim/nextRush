@@ -342,4 +342,51 @@ describe('DeadlineScheduler', () => {
     expect(laterCb).toHaveBeenCalledWith('later');
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('recomputes _minDueMs after the min slot is cancelled or fires so later ticks stay bounded', () => {
+    const scheduler = makeScheduler();
+    const minCb = vi.fn();
+    const laterCb = vi.fn();
+
+    const minId = scheduler.registerArg(50, minCb, 'min');
+    scheduler.registerArg(2_000, laterCb, 'later');
+    scheduler.cancelId(minId);
+
+    const internal = scheduler as unknown as { _minDueMs: number };
+    expect(Number.isNaN(internal._minDueMs)).toBe(true);
+
+    vi.advanceTimersByTime(100);
+    expect(Number.isFinite(internal._minDueMs)).toBe(true);
+    expect(laterCb).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1_900);
+    expect(laterCb).toHaveBeenCalledWith('later');
+    expect(internal._minDueMs).toBe(Infinity);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('fires a newly registered earlier deadline even when registered while _minDueMs is NaN', () => {
+    const scheduler = makeScheduler();
+    const minCb = vi.fn();
+    const laterCb = vi.fn();
+    const urgentCb = vi.fn();
+
+    const minId = scheduler.registerArg(50, minCb, 'min');
+    scheduler.registerArg(2_000, laterCb, 'later');
+    scheduler.cancelId(minId);
+
+    const internal = scheduler as unknown as { _minDueMs: number };
+    expect(Number.isNaN(internal._minDueMs)).toBe(true);
+
+    scheduler.registerArg(30, urgentCb, 'urgent');
+    vi.advanceTimersByTime(29);
+    expect(urgentCb).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(urgentCb).toHaveBeenCalledWith('urgent');
+
+    vi.advanceTimersByTime(1_970);
+    expect(laterCb).toHaveBeenCalledWith('later');
+    expect(internal._minDueMs).toBe(Infinity);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -407,7 +407,8 @@ function probeDodSlice(
   ctx: Context,
   decodeValues: boolean
 ): HandlerEntry | undefined {
-  for (const r of routes) {
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i]!;
     if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
     const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
     if (preDecoded !== undefined) {

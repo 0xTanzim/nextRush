@@ -162,16 +162,20 @@ export async function runPass2Pmu({
     };
     const feMuxes = [];
     const feCounters = {};
+    const feMuxByEvent = {};
     if (feA.status === 'OK') {
-      Object.assign(feCounters, feA.muxByEvent);
+      Object.assign(feCounters, feA.events);
+      Object.assign(feMuxByEvent, feA.muxByEvent);
       if (typeof feA.minMuxPct === 'number') { feMuxes.push(feA.minMuxPct); mergeMux(feA.minMuxPct); }
     }
     if (feB.status === 'OK') {
-      Object.assign(feCounters, feB.muxByEvent);
+      Object.assign(feCounters, feB.events);
+      Object.assign(feMuxByEvent, feB.muxByEvent);
       if (typeof feB.minMuxPct === 'number') { feMuxes.push(feB.minMuxPct); mergeMux(feB.minMuxPct); }
     }
     if (feMuxes.length > 0) base.frontendMinMuxPct = Math.min(...feMuxes);
     if (Object.keys(feCounters).length > 0) base.frontendCounters = feCounters;
+    if (Object.keys(feMuxByEvent).length > 0) base.frontendMuxByEvent = feMuxByEvent;
   }
   base.minMuxPct = overallMinMux;
   base.muxValidity = {
