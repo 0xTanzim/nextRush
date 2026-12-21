@@ -398,8 +398,9 @@ export function classifyCellValidity(cellEvidence, { mode = RUN_MODES.DEVELOPER 
   }
   if (reasons.length > 0) {
     const unique = [...new Set(reasons)];
+    const onlyCoverage = unique.every((r) => r === 'LOW_TELEMETRY_COVERAGE' || r === 'MISSING_CELL_EVIDENCE');
     return {
-      status: unique.includes('LOW_TELEMETRY_COVERAGE') ? CELL_STATUS.INCOMPLETE : CELL_STATUS.INVALID_CONTAMINATED,
+      status: onlyCoverage ? CELL_STATUS.INCOMPLETE : CELL_STATUS.INVALID_CONTAMINATED,
       reasonCodes: unique,
       policyVersion: POLICY_VERSION,
     };

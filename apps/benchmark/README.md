@@ -13,8 +13,9 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
 - **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
-- **Strict Fairness & Statistical Rigor:** Intra-runtime parity gates (status, `HEAD`, body bytes, `Content-Type`, framing, TCP backlog), counterbalanced rotation (`--rotate`), Bessel stddev/CV%, host-load checks, and `derivePublishable`.
-- **AX-First CLI & CI Gates:** Machine-readable `--describe` capability schema, `--json` output, V8 transient allocation suites (`suites/alloc/`), regression checks (`check-regression.js`), and fast CI source gates (`dev-check`).
+- **Developer-Aware Evidence & Safety:** Two modes — `developer` (default, diagnostic, `CPUWeight=20`/`IOWeight=20` when systemd user scopes are available) and `controlled` (enforced by `--publish`). Emits `nextrush-benchmark-results/v2` with canonical `nextrush-env-fingerprint/v1` (legacy `v1` reports fail closed as `INCOMPARABLE`), continuous cell-level telemetry (`TelemetryCoordinator`), tri-clock suspend vs NTP detection, pipe-EOF `SIGKILL`/OOM watchdog recovery (`--recover`), and remote agent `/v2/*` parity.
+- **Strict Fairness & Statistical Rigor:** Intra-runtime parity gates (status, `HEAD`, body bytes, `Content-Type`, framing, TCP backlog), counterbalanced rotation (`--rotate`), Bessel stddev/CV%, host-load checks, self-vs-foreign CPU attribution, and `derivePublishable`.
+- **AX-First CLI & CI Gates:** Machine-readable `--describe` (`v4`), `--plan` (`v2`), `doctor` (`v2`), `--json` output, V8 transient allocation suites (`suites/alloc/`), regression checks (`check-regression.js`), and fast CI source gates (`dev-check`).
 
 ---
 
@@ -48,11 +49,11 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 
 | Folder | What lives there |
 |---|---|
-| `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
+| `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `fsx` (`atomicWriteFileSync`), `layout-check`, `environment-fingerprint`, `policy`, `remote-protocol`, `metric-status` |
 | `src/cli/` | `--help`/`--describe`/`--plan`, run options, run configuration, profile args, framework selection |
-| `src/exec/` | `ProcessSupervisor`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
+| `src/exec/` | `ProcessSupervisor`, `crash-watchdog`, `cgroup-v2`, `host-telemetry`, `run-lease`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
 | `src/drivers/` | `wrk`, `oha`, and `wrk2` drivers plus the driver registry and its contract |
-| `src/measure/` | Measurement loop and session, `/proc` metrics, `perf stat`, scenario connection caps, parity, provenance, load model |
+| `src/measure/` | Measurement loop and session, `telemetry-coordinator`, `/proc` metrics, `perf stat`, `cpu-busy` (self-vs-foreign attribution), scenario connection caps, parity, provenance, load model |
 | `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
 | `src/doctor/` | Read-only host diagnosis and live probes |
 | `src/cloud/` | Budget-capped AWS runner: plan, lifecycle, remote scripts |

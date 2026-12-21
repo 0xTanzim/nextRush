@@ -16,9 +16,11 @@ import {
 } from './process-supervisor.js';
 import { wrapWithTaskset } from './pinning.js';
 import {
+  isScopeUnitActive,
   probeCgroupCapabilities,
   resolveProcessCgroupV2Dir,
   stopScopeUnit,
+  verifyCgroupMembership,
   verifyPlacement,
   verifyScopeEmpty,
   wrapWithSystemdUserScope,
@@ -115,8 +117,15 @@ export async function startServer(
   }
 
   const cgroupDir = scoped.scopeUnit ? resolveProcessCgroupV2Dir(child.pid) : null;
+  const membership = scoped.scopeUnit
+    ? verifyCgroupMembership({
+        serverCgroupDir: cgroupDir,
+        parentCgroupDir: resolveProcessCgroupV2Dir(process.pid),
+        expectedScopeUnit: scoped.scopeUnit,
+      })
+    : { isolated: false };
   const cgroupProcsVerified = Boolean(
-    cgroupDir && !verifyScopeEmpty(cgroupDir).empty
+    membership.isolated && cgroupDir && !verifyScopeEmpty(cgroupDir).empty
   );
   const capabilities = cgroupOptions?.capabilities ?? probeCgroupCapabilities();
   const placement = verifyPlacement({
@@ -133,13 +142,24 @@ export async function startServer(
   return { child, port, gcEvents, scopeUnit: scoped.scopeUnit, cgroupDir, placement };
 }
 
-export async function stopServer(handle) {
+export async function stopServer(handle, ops = {}) {
   if (!handle?.child) return { cleanupVerified: true, reason: null };
-  await killProcessGroup(handle.child, 800);
+  const killGroup = ops.killProcessGroup ?? killProcessGroup;
+  const stopScope = ops.stopScopeUnit ?? stopScopeUnit;
+  const verifyEmpty = ops.verifyScopeEmpty ?? verifyScopeEmpty;
+  const isActive = ops.isScopeUnitActive ?? isScopeUnitActive;
+  await killGroup(handle.child, 800);
   if (handle.scopeUnit) {
-    const stopRes = stopScopeUnit(handle.scopeUnit);
-    const emptyRes = verifyScopeEmpty(handle.cgroupDir);
-    if (!emptyRes.empty) {
+    const stopRes = stopScope(handle.scopeUnit);
+    const emptyRes = handle.cgroupDir
+      ? verifyEmpty(handle.cgroupDir)
+      : (() => {
+          const active = isActive(handle.scopeUnit);
+          if (active === false) return { empty: true, remainingPids: [], reason: 'scope_inactive' };
+          if (active === true) return { empty: false, remainingPids: [], reason: 'scope_still_active' };
+          return { empty: false, remainingPids: [], reason: 'scope_state_unverified' };
+        })();
+    if (!(stopRes.stopped && emptyRes.empty)) {
       return { cleanupVerified: false, reason: stopRes.reason ?? emptyRes.reason ?? 'scope_not_empty' };
     }
   }

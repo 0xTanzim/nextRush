@@ -152,7 +152,12 @@ function main() {
         if (typeof now !== 'number' || typeof base !== 'number' || base <= 0) continue;
         const nowCell = fwLatest.scenarios[scenarioId].concurrencyResults[conn];
         const baseCell = baseline.results?.[fwId]?.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
-        if (nowCell?.invalid === true || baseCell?.invalid === true) {
+        if (
+          nowCell?.invalid === true ||
+          baseCell?.invalid === true ||
+          nowCell?.evidence?.validity?.status === 'INVALID_CONTAMINATED' ||
+          baseCell?.evidence?.validity?.status === 'INVALID_CONTAMINATED'
+        ) {
           inconclusive.push(`${cellKey} (invalid cell)`);
           continue;
         }
@@ -247,6 +252,9 @@ function main() {
   }
 
   if (compared === 0) {
+    if (inconclusive.length > 0) {
+      logWarn(`INCONCLUSIVE: ${inconclusive.length} cell(s) lacked valid policy/metrics: ${inconclusive.join('; ')}`);
+    }
     logError(
       'No data points in common between baseline and latest (no shared framework · scenario · connection cell). ' +
         'An empty comparison proves nothing — run the same scenarios and connection levels as the baseline.'

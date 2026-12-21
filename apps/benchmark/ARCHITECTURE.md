@@ -19,7 +19,7 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
        ──► src/cli/run-plan.js        resolveRunInvocation, buildRunPlan (--plan), pinning
        ──► src/gates/publish-mode.js  --publish preconditions and blockers
        ──► bench-rotation.js / bench-exec-single.js   measurement loops
-               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, k6)
+               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, wrk2)
                └─► src/exec/server.js ─► src/exec/process-supervisor.js (spawn, readiness, teardown)
        ──► report-md.js               REPORT.md from results.json (src/report/*)
        ──► src/gates/publishable.js   derivePublishable: the gate every report passes through
@@ -46,11 +46,11 @@ Every file in `src/` lives in one domain folder, and `src/__tests__/` mirrors th
 
 | Domain | Holds |
 |---|---|
-| `core/` | Leaf primitives: `args`, `cli-error`, `exit-codes`, `binary`, `fsx`, `logging`, `paths`, `stats`, `time`, `layout-check` |
-| `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, `report-registry` (sections and artifacts), and `report-validation` (stored-report schema) |
-| `exec/` | Processes and the host: `process-supervisor`, `server`, `runtimes` (runtime registry), `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
-| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `k6`, `version` |
-| `measure/` | Measurement session and telemetry: `bench-exec`, `measure-session`, `metrics`, `perf-stat`, `cpu-busy`, `gc-summary`, `load-model`, `scenario-connections`, `parity`, `provenance`, `run-collision` |
+| `core/` | Leaf primitives: `args`, `cli-error`, `exit-codes`, `binary`, `fsx` (`atomicWriteFileSync`), `logging`, `paths`, `stats`, `time`, `layout-check`, `environment-fingerprint`, `policy`, `remote-protocol`, `metric-status` |
+| `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, `report-registry` (sections and artifacts), and `report-validation` (`nextrush-benchmark-results/v2`, explicit `v1` incomparability) |
+| `exec/` | Processes and the host: `process-supervisor`, `crash-watchdog`, `cgroup-v2`, `host-telemetry` (PSI incl. `io`, `CLOCK_BOOTTIME`, mains-first power), `run-lease`, `server`, `runtimes` (runtime registry), `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
+| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `wrk2`, `version` |
+| `measure/` | Measurement session and telemetry: `bench-exec`, `measure-session`, `telemetry-coordinator`, `metrics`, `perf-stat`, `cpu-busy` (self-vs-foreign attribution), `gc-summary`, `load-model`, `scenario-connections`, `parity`, `provenance`, `run-collision` |
 | `gates/` | Publishability and regression: `publishable`, `publish-mode`, `regression-gate`, `alloc-regression`, `compare-runs` |
 | `cli/` | Run resolution: `run-cli`, `run-plan`, `run-options`, `benchmark-config`, `profile-args`, `framework-selection` |
 | `doctor/` | Host readiness: `doctor`, `doctor-probes` |
@@ -107,6 +107,11 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 ## Known limits
 
 The measurement limits below are data in `catalog/limitations.js` and are printed in every report's methodology section: linear route matching in Express and Koa, the `Content-Type` charset byte skew, and unequal body parsers.
+
+- Legacy `nextrush-benchmark-results/v1` reports lack canonical environment, placement, and attribution evidence and are explicitly refused as `INCOMPARABLE` (`exit 3`).
+- On unprivileged Linux user slices where `cpuset` is not delegated (e.g., Fedora 44 / systemd 259), `placementStrength` caps honestly at `cgroup_contained` (never `isolated_verified`). `CPUAccounting=yes` and default `CPUQuota` / `systemd-inhibit` are never applied.
+- `scripts/run.js` emits `nextrush-benchmark/v4` (`--describe`), `nextrush-benchmark-plan/v2` (`--plan`), and `nextrush-benchmark-doctor/v2` (`doctor --json`).
+- Multi-hour unattended laptop safety, real HTTP paired observer ON/OFF calibration, non-Linux (macOS/Windows) and Bun/Deno target runs, and full SQLite `ledger.js` v4 table migration are outside the currently verified baseline.
 
 - The OpenSpec design placed the run-configuration resolver in the catalog. It now lives at `src/cli/benchmark-config.js` so that `catalog/` stays data with no dependency on `src/`.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`src/core/stats.js`).

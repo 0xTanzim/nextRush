@@ -16,8 +16,106 @@ import { startPerfStat } from './perf-stat.js';
 import { runtimeOf } from '../exec/runtimes.js';
 import { startServer, stopServer } from '../exec/server.js';
 import { isInvalidRun } from '../core/stats.js';
+import {
+  REMOTE_HEARTBEAT_INTERVAL_MS,
+  REMOTE_LEASE_TTL_MS,
+  combineRemoteCellEvidence,
+  computeClockSync,
+} from '../core/remote-protocol.js';
+import { resolveProcessCgroupV2Dir } from '../exec/cgroup-v2.js';
 import { buildScopeUnitName, DEFAULT_POLICY_CONFIG, RUN_MODES } from '../core/policy.js';
 import { readBootId } from '../exec/system.js';
+
+async function syncRemoteClock(callFn, sampleCount = 3) {
+  const samples = [];
+  for (let i = 0; i < sampleCount; i += 1) {
+    try {
+      const t1 = Date.now();
+      const res = await callFn('/v2/session/clock-sync', { t1ClientWallMs: t1 });
+      const t4 = Date.now();
+      if (Number.isFinite(res?.t2ServerWallMs) && Number.isFinite(res?.t3ServerWallMs)) {
+        samples.push({ t1, t2: res.t2ServerWallMs, t3: res.t3ServerWallMs, t4 });
+      }
+    } catch {
+      break;
+    }
+  }
+  return computeClockSync(samples);
+}
+
+function createRemoteTelemetryBridge({
+  clientTelemetry,
+  callRemote,
+  mode,
+  getClockSync,
+  getBootId,
+  markBootIdChanged,
+  isBootIdChanged,
+  maxClockUncertaintyMs = DEFAULT_POLICY_CONFIG.maxClockUncertaintyMs,
+}) {
+  let activeRemoteBegin = null;
+  const checkBootId = (res) => {
+    const expectedBootId = getBootId();
+    if (expectedBootId && res?.bootId && res.bootId !== expectedBootId) {
+      markBootIdChanged();
+    }
+  };
+  return {
+    start: () => clientTelemetry.start(),
+    stopAndDrain: (options) => clientTelemetry.stopAndDrain(options),
+    beginCell: (cellId, meta) => {
+      clientTelemetry.beginCell(cellId, meta);
+      activeRemoteBegin = callRemote('/v2/cell/begin', {
+        cellId,
+        scenarioId: meta?.scenarioId ?? null,
+        connections: meta?.connections ?? null,
+      })
+        .then((res) => {
+          checkBootId(res);
+          return res;
+        })
+        .catch((err) => {
+          logWarn(`Remote /v2/cell/begin failed for ${cellId}: ${err.message}`);
+          return null;
+        });
+      return activeRemoteBegin;
+    },
+    endCell: async (cellId) => {
+      const beginRes = activeRemoteBegin ? await activeRemoteBegin : null;
+      activeRemoteBegin = null;
+      const clientCell = await clientTelemetry.endCell(cellId);
+      let serverCell = null;
+      if (beginRes && beginRes.ok !== false && !isBootIdChanged()) {
+        try {
+          const endRes = await callRemote('/v2/cell/end', { cellId });
+          checkBootId(endRes);
+          serverCell = endRes?.serverCellEvidence ?? null;
+        } catch (err) {
+          logWarn(`Remote /v2/cell/end failed for ${cellId}: ${err.message}`);
+          serverCell = null;
+        }
+      }
+      const clockSync = getClockSync();
+      const combined = combineRemoteCellEvidence(clientCell, serverCell, {
+        mode,
+        clockSync,
+        serverBootIdChanged: isBootIdChanged(),
+        maxClockUncertaintyMs,
+      });
+      return {
+        ...combined,
+        validity: {
+          status: combined.status,
+          reasonCodes: combined.reasonCodes,
+          policyVersion: combined.policyVersion,
+        },
+        clockSync,
+        clientCell,
+        serverCell,
+      };
+    },
+  };
+}
 
 async function callRemoteAgent(path, payload) {
   const baseUrl = process.env.REMOTE_AGENT_URL?.trim();
@@ -53,7 +151,8 @@ export async function measureRun(tool, scenario, conn, session) {
       ? startMetricsSampling(serverPid, METRICS_INTERVAL_MS, { expectedStarttime: serverStarttime })
       : null;
   const cellId = `${runId ?? 'run'}|${scenario?.id ?? 'scenario'}|${conn}`;
-  if (coordinator) coordinator.beginCell(cellId, { frameworkId: session.frameworkId ?? null, scenarioId: scenario?.id ?? null, connections: conn });
+  const beginRes = coordinator ? coordinator.beginCell(cellId, { frameworkId: session.frameworkId ?? null, scenarioId: scenario?.id ?? null, connections: conn }) : null;
+  if (beginRes && typeof beginRes.then === 'function') await beginRes;
   const windowStartMs = performance.now();
   let result;
   try {
@@ -90,7 +189,12 @@ export async function measureRun(tool, scenario, conn, session) {
     }
   }
   if (isInvalidRun(scenario, result)) {
-    logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
+    if (result?.evidence?.validity?.status === 'INVALID_CONTAMINATED') {
+      const reasons = result.evidence.validity.reasonCodes?.join(', ') || 'unknown';
+      logWarn(`    Contaminated run (${reasons}) — run excluded from stats.`);
+    } else {
+      logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
+    }
   }
   logResult('    RPS', Math.round(result.rps).toLocaleString());
   logResult('    Latency p50', result.latency.p50 || 'N/A');
@@ -110,20 +214,78 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
   let serverHandle;
   let metrics;
   let remoteStarted = false;
+  let remoteSessionId = null;
+  let remoteBootId = null;
+  let remoteBootIdChanged = false;
+  let remoteClockSync = null;
+  let remoteHeartbeatTimer = null;
+  let registeredScopeUnit = null;
   try {
     if (isRemoteHost) {
+      const mode = opts.mode ?? RUN_MODES.DEVELOPER;
+      let remoteTelemetry = null;
       if (remoteAgentUrl) {
         const frameworkId = resolveFrameworkId(framework, opts);
         if (!frameworkId) throw new Error(`Cannot resolve frameworkId for remote server ${framework.name}`);
         logStep(`Starting remote ${framework.name} server via ${remoteAgentUrl}...`);
-        await callRemoteAgent('/start', { frameworkId, port, traceGc, pinCores });
+        const startRes = await callRemoteAgent('/start', {
+          frameworkId,
+          port,
+          traceGc,
+          pinCores,
+          mode,
+          leaseTtlMs: REMOTE_LEASE_TTL_MS,
+        });
         remoteStarted = true;
+        remoteSessionId = startRes?.sessionId ?? null;
+        remoteBootId = startRes?.bootId ?? null;
+        remoteClockSync = await syncRemoteClock(callRemoteAgent);
+        if (remoteSessionId) {
+          remoteHeartbeatTimer = setInterval(() => {
+            void callRemoteAgent('/v2/session/heartbeat', {
+              sessionId: remoteSessionId,
+              leaseTtlMs: REMOTE_LEASE_TTL_MS,
+            })
+              .then((hbRes) => {
+                if (remoteBootId && hbRes?.bootId && hbRes.bootId !== remoteBootId) {
+                  remoteBootIdChanged = true;
+                }
+              })
+              .catch((hbErr) => {
+                logWarn(`Remote heartbeat failed for ${framework.name}: ${hbErr.message}`);
+              });
+          }, REMOTE_HEARTBEAT_INTERVAL_MS);
+          remoteHeartbeatTimer.unref?.();
+        }
+        const clientTelemetry = createTelemetryCoordinator({
+          serverPid: null,
+          intervalMs: METRICS_INTERVAL_MS,
+          mode,
+          hostRole: 'client',
+          placementStrength: 'unverified',
+        });
+        remoteTelemetry = createRemoteTelemetryBridge({
+          clientTelemetry,
+          callRemote: callRemoteAgent,
+          mode,
+          getClockSync: () => remoteClockSync,
+          getBootId: () => remoteBootId,
+          markBootIdChanged: () => {
+            remoteBootIdChanged = true;
+          },
+          isBootIdChanged: () => remoteBootIdChanged,
+        });
+        remoteTelemetry.start();
       } else {
         logStep(`Targeting remote ${framework.name} server at ${targetHost}:${port}...`);
       }
       logStep(`Warming up framework (${profile.warmupDuration})...`);
       await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores, runId);
-      await body({ serverPid: null, warmupFailures });
+      try {
+        await body({ serverPid: null, warmupFailures, telemetry: remoteTelemetry });
+      } finally {
+        await remoteTelemetry?.stopAndDrain({ boundary: true });
+      }
       if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;
     } else {
       logStep(`Starting ${framework.name} server...`);
@@ -137,12 +299,22 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
         runtime: runtimeOf(framework),
         cgroupOptions: useCgroup ? { enabled: true, scopeUnit, cpuWeight: weights.cpuWeight, ioWeight: weights.ioWeight } : null,
         onSpawn: ({ child, scopeUnit: spawnedUnit }) => {
+          registeredScopeUnit = spawnedUnit ?? null;
+          let starttime = null;
+          if (process.platform === 'linux') {
+            try {
+              starttime = parseProcStatProcess(readFileSync(`/proc/${child.pid}/stat`, 'utf8'))?.starttime ?? null;
+            } catch {
+            }
+          }
           opts.watchdog?.registerTarget({
             runId: runId ?? 'run',
             role: 'server',
             scopeUnit: spawnedUnit,
+            cgroupDir: spawnedUnit ? resolveProcessCgroupV2Dir(child.pid) : null,
             bootId: readBootId(),
             pid: child.pid,
+            starttime,
           });
         },
       });
@@ -188,6 +360,10 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
     logError(`Failed benchmarking ${framework.name}: ${err.message}`);
     results.error = err.message;
   } finally {
+    if (remoteHeartbeatTimer) {
+      clearInterval(remoteHeartbeatTimer);
+      remoteHeartbeatTimer = null;
+    }
     await metrics?.stopAndDrain();
     if (remoteStarted) {
       logStep(`Stopping remote ${framework.name} server...`);
@@ -203,7 +379,10 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
     }
     if (serverHandle) {
       logStep(`Stopping ${framework.name} server...`);
-      await stopServer(serverHandle);
+      const stopRes = await stopServer(serverHandle);
+      if (registeredScopeUnit && stopRes?.cleanupVerified !== false) {
+        opts.watchdog?.unregisterTarget(registeredScopeUnit);
+      }
     }
     if (cleanupScripts && runId) cleanupWrkScripts(runId);
   }

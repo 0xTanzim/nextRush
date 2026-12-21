@@ -408,11 +408,12 @@ export function analyzeGcEvents(events, { enabled = true } = {}) {
   if (events.length === 0) return { count: 0, totalPauseMs: 0, maxPauseMs: 0, avgPauseMs: 0 };
 
   const pauses = events.map((e) => e.pauseMs);
+  const totalPause = pauses.reduce((a, b) => a + b, 0);
   return {
     count: events.length,
-    totalPauseMs: pauses.reduce((a, b) => a + b, 0).toFixed(2),
-    maxPauseMs: Math.max(...pauses).toFixed(2),
-    avgPauseMs: (pauses.reduce((a, b) => a + b, 0) / pauses.length).toFixed(2),
+    totalPauseMs: Number(totalPause.toFixed(2)),
+    maxPauseMs: Number(Math.max(...pauses).toFixed(2)),
+    avgPauseMs: Number((totalPause / pauses.length).toFixed(2)),
     scavenges: events.filter((e) => e.type === 'Scavenge' || e.type === 'MinorGC').length,
     markCompacts: events.filter((e) => e.type === 'Mark-Compact' || e.type === 'MajorGC').length,
   };

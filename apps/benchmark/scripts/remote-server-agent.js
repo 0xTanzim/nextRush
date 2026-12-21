@@ -8,6 +8,7 @@ import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { REMOTE_AGENT_SCHEMA_V2, REMOTE_LEASE_TTL_MS } from '../src/core/remote-protocol.js';
 import { readBoottimeMs } from '../src/exec/host-telemetry.js';
 import { runtimeOf } from '../src/exec/runtimes.js';
+import { installSignalReaper } from '../src/exec/process-supervisor.js';
 import { startServer, stopServer } from '../src/exec/server.js';
 import { readBootId } from '../src/exec/system.js';
 import { finalizeSessionMetrics } from '../src/measure/bench-exec.js';
@@ -62,11 +63,58 @@ async function stopActive({ warnOnStarved = false } = {}) {
   if (!active) return null;
   const current = active;
   active = null;
-  if (current.leaseTimer) clearInterval(current.leaseTimer);
-  await current.telemetry?.stopAndDrain({ boundary: true });
-  const metrics = await finalizeSessionMetrics(current.metrics, current.handle, { warnOnStarved });
-  const cleanup = await stopServer(current.handle);
+  if (current.leaseTimer) {
+    clearInterval(current.leaseTimer);
+    current.leaseTimer = null;
+  }
+  const errors = [];
+  let metrics = null;
+  let cleanup = null;
+  try {
+    await current.telemetry?.stopAndDrain({ boundary: true });
+  } catch (err) {
+    errors.push(`telemetry_stop_failed: ${err?.message ?? String(err)}`);
+  }
+  try {
+    metrics = await finalizeSessionMetrics(current.metrics, current.handle, { warnOnStarved });
+  } catch (err) {
+    errors.push(`metrics_finalize_failed: ${err?.message ?? String(err)}`);
+  } finally {
+    try {
+      cleanup = await stopServer(current.handle);
+    } catch (err) {
+      errors.push(`server_stop_failed: ${err?.message ?? String(err)}`);
+    }
+  }
+  if (errors.length > 0) {
+    const err = new Error(errors.join('; '));
+    err.code = 'E_CLEANUP_FAILED';
+    err.details = { metrics, cleanup, errors };
+    throw err;
+  }
   return { ...metrics, cleanup };
+}
+
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  let exitCode = 0;
+  try {
+    await runSerialized(() => stopActive());
+  } catch (err) {
+    exitCode = 1;
+    console.error(`[remote-server-agent] cleanup failed on ${signal}:`, err);
+  }
+  await new Promise((resolve) => {
+    const forceTimer = setTimeout(resolve, 1000);
+    forceTimer.unref?.();
+    server.close(() => {
+      clearTimeout(forceTimer);
+      resolve();
+    });
+  });
+  process.exit(exitCode);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -136,7 +184,7 @@ const server = http.createServer(async (req, res) => {
         scenarioId: body.scenarioId ?? null,
         connections: body.connections ?? null,
       });
-      return sendJson(res, 200, { ok: true, cellId: body.cellId, serverMonoStartMs: performance.now(), serverBootMs: readBoottimeMs() });
+      return sendJson(res, 200, { ok: true, cellId: body.cellId, bootId: readBootId(), serverMonoStartMs: performance.now(), serverBootMs: readBoottimeMs() });
     }
 
     if (req.method === 'POST' && url === '/v2/cell/end') {
@@ -145,7 +193,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 409, { ok: false, code: 'E_NO_SESSION', message: 'No active remote session' });
       }
       const serverCellEvidence = await active.telemetry.endCell(body.cellId);
-      return sendJson(res, 200, { ok: true, cellId: body.cellId, serverCellEvidence });
+      return sendJson(res, 200, { ok: true, cellId: body.cellId, bootId: readBootId(), serverCellEvidence });
     }
 
     if (req.method === 'POST' && url === '/start') {
@@ -191,13 +239,19 @@ const server = http.createServer(async (req, res) => {
         });
         telemetry.start();
         const sessionId = `${frameworkId}-${handle.child.pid}-${Date.now()}`;
-        const leaseTtlMs = Number(body.leaseTtlMs) || REMOTE_LEASE_TTL_MS;
+        const rawLeaseTtl = Number(body.leaseTtlMs);
+        const leaseTtlMs = Number.isFinite(rawLeaseTtl) && rawLeaseTtl > 0 ? rawLeaseTtl : REMOTE_LEASE_TTL_MS;
+        const leaseCheckMs = Math.max(50, Math.min(2000, Math.floor(leaseTtlMs / 2)));
         const leaseExpiresAtMs = Date.now() + leaseTtlMs;
         const leaseTimer = setInterval(() => {
           if (active && active.sessionId === sessionId && Date.now() > active.leaseExpiresAtMs) {
-            void runSerialized(() => stopActive({ warnOnStarved: true }));
+            clearInterval(leaseTimer);
+            active.leaseTimer = null;
+            void runSerialized(() => stopActive({ warnOnStarved: true })).catch((err) => {
+              console.error('[remote-server-agent] lease expiry cleanup failed:', err);
+            });
           }
-        }, 2000);
+        }, leaseCheckMs);
         leaseTimer.unref?.();
         active = { sessionId, frameworkId, handle, metrics, telemetry, leaseExpiresAtMs, leaseTimer };
         return {
@@ -234,17 +288,24 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 404, { ok: false, message: 'Not found' });
   } catch (err) {
     console.error('[remote-server-agent]', err);
+    if (err?.code === 'E_CLEANUP_FAILED') {
+      return sendJson(res, 500, { ok: false, code: 'E_CLEANUP_FAILED', message: err.message, details: err.details });
+    }
     return sendJson(res, 500, { ok: false, code: 'E_INTERNAL', message: 'Internal server error' });
   }
 });
 
+installSignalReaper();
+process.removeAllListeners('SIGINT');
+process.removeAllListeners('SIGTERM');
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, async () => {
-    await stopActive().catch(() => {});
-    process.exit(0);
+  process.on(signal, () => {
+    void gracefulShutdown(signal);
   });
 }
 
 server.listen(AGENT_PORT, AGENT_HOST, () => {
-  process.stdout.write(`remote-server-agent listening on ${AGENT_HOST}:${AGENT_PORT} (runtimeLock=${RUNTIME_LOCK ?? 'none'})\n`);
+  const addr = server.address();
+  const boundPort = typeof addr === 'object' && addr ? addr.port : AGENT_PORT;
+  process.stdout.write(`remote-server-agent listening on ${AGENT_HOST}:${boundPort} (runtimeLock=${RUNTIME_LOCK ?? 'none'})\n`);
 });

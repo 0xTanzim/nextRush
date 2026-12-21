@@ -40,6 +40,15 @@ export function validateStoredReport(report) {
   if (!isObject(report.configuration)) {
     problems.push(problem('configuration', 'missing configuration', 'Use a results.json written by scripts/run.js.'));
   }
+  if (report.environmentFingerprint !== undefined && !isObject(report.environmentFingerprint)) {
+    problems.push(
+      problem(
+        'environmentFingerprint',
+        'environmentFingerprint must be a plain object when present',
+        'Re-run the benchmark to generate a valid environmentFingerprint object.'
+      )
+    );
+  }
   if (!isObject(report.results)) {
     problems.push(problem('results', 'missing results', 'Use a results.json written by scripts/run.js.'));
     return problems;

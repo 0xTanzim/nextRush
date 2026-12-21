@@ -48,6 +48,9 @@ function incomparableReason(run, anchor) {
   if (run.scenarioIds.join('+') !== anchor.scenarioIds.join('+')) {
     return `different scenario set (${run.scenarioIds.length})`;
   }
+  if (!run.fingerprintHash || !anchor.fingerprintHash) {
+    return 'missing environment fingerprint';
+  }
   return null;
 }
 

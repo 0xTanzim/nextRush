@@ -5,7 +5,14 @@ import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { getScenario } from '../../catalog/scenarios.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
+import { CELL_STATUS, RUN_MODES } from '../core/policy.js';
 import { STORED_REPORT_SCHEMA } from '../report/report-validation.js';
+
+const HARD_INVALID_REASON_CODES = new Set([
+  'SUSPEND_RESUME_CROSSED',
+  'REMOTE_AGENT_RESTARTED',
+  'REMOTE_SERVER_CONTAMINATED',
+]);
 
 const MIN_RUNS = 3;
 const FORMAL_WILCOXON_MIN_PAIRS = 8;
@@ -223,6 +230,25 @@ function countMeasuredFrameworks(results) {
   return Object.values(results).filter(hasValidMeasurement).length;
 }
 
+function checkEvidenceValidity(evidence, where) {
+  if (!isPlainObject(evidence)) return null;
+  if (evidence.timing?.suspendCrossed === true) {
+    return `hard contamination in ${where}: SUSPEND_RESUME_CROSSED`;
+  }
+  const validity = evidence.validity;
+  if (!isPlainObject(validity)) return null;
+  const reasonCodes = Array.isArray(validity.reasonCodes) ? validity.reasonCodes : [];
+  if (validity.status === CELL_STATUS.INVALID_CONTAMINATED) {
+    const suffix = reasonCodes.length > 0 ? ` (${reasonCodes.join(', ')})` : '';
+    return `contaminated cell evidence in ${where}: status=${validity.status}${suffix}`;
+  }
+  const hardReason = reasonCodes.find((code) => HARD_INVALID_REASON_CODES.has(code));
+  if (hardReason) {
+    return `hard contamination in ${where}: ${hardReason}`;
+  }
+  return null;
+}
+
 function validateCellEvidence(cell, where, minRuns) {
   if (!cell || typeof cell !== 'object') {
     return `missing required cell ${where}`;
@@ -236,6 +262,8 @@ function validateCellEvidence(cell, where, minRuns) {
   if (cell.warmup?.failed === true) {
     return `warmup failed for ${where} — a publishable run requires clean warmup`;
   }
+  const cellEvidenceErr = checkEvidenceValidity(cell.evidence, where);
+  if (cellEvidenceErr) return cellEvidenceErr;
   if (!Array.isArray(cell.runs) || cell.runs.length < minRuns) {
     const count = Array.isArray(cell.runs) ? cell.runs.length : 0;
     return `missing raw runs evidence for ${where} (${count}/${minRuns} run(s) recorded)`;
@@ -284,6 +312,8 @@ function validateCellEvidence(cell, where, minRuns) {
     if (meta && (meta.pidReused === true || meta.status === 'failed' || meta.status === 'invalid')) {
       return `metrics sampler failed/invalid for ${where} run #${i + 1}`;
     }
+    const runEvidenceErr = checkEvidenceValidity(run.evidence, `${where} run #${i + 1}`);
+    if (runEvidenceErr) return runEvidenceErr;
   }
   const rawMean = rawRpsValues.reduce((sum, v) => sum + v, 0) / rawRpsValues.length;
   const meanTol = Math.max(0.05, rawMean * 0.005);
@@ -392,6 +422,10 @@ export function derivePublishable(config, results, options = {}) {
   const measuredFrameworks = countMeasuredFrameworks(results);
   const evidenceFailure = checkRecordedEvidence(config, measuredFrameworks);
   if (evidenceFailure) return evidenceFailure;
+
+  if (config.mode === RUN_MODES.DEVELOPER) {
+    return fail('developer mode run — never publishable by default (use --publish / --mode controlled)');
+  }
 
   if ((config.runs ?? 0) < MIN_RUNS) {
     return fail(

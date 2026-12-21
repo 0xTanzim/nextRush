@@ -55,9 +55,18 @@ function isValidPerfSample(perf) {
   return Boolean(perf) && perf.hasMuxWarning !== true && perf.muxValidity?.core?.valid !== false;
 }
 
+function isCellContaminated(result) {
+  if (result?.evidence?.validity?.status === 'INVALID_CONTAMINATED') return true;
+  const runs = Array.isArray(result?.runs) ? result.runs : [];
+  if (runs.length === 1 && runs[0]?.evidence?.validity?.status === 'INVALID_CONTAMINATED') return true;
+  return false;
+}
+
 function readCell(fwResult, scenarioId, conn) {
   const result = fwResult.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
-  if (!result || result.allInvalid === true || typeof result.stats?.mean !== 'number') return null;
+  if (!result || result.allInvalid === true || isCellContaminated(result) || typeof result.stats?.mean !== 'number') {
+    return null;
+  }
 
   const runs = result.runs || [];
   const allPerfRuns = runs.map((r) => r.perf).filter(Boolean);

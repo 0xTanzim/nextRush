@@ -149,7 +149,9 @@ test('analyzeGcEvents: counts scavenges and mark-compacts', () => {
   assert.equal(r.count, 2);
   assert.equal(r.scavenges, 1);
   assert.equal(r.markCompacts, 1);
-  assert.equal(r.maxPauseMs, '3.00');
+  assert.equal(r.maxPauseMs, 3);
+  assert.equal(r.totalPauseMs, 4);
+  assert.equal(r.avgPauseMs, 2);
 });
 
 test('FA8: the kernel clock tick rate is read, not assumed to be 100', () => {

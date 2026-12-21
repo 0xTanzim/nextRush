@@ -201,13 +201,23 @@ export function readAncestorCpuMax(cgroupDir, { readFile = readFileSync, cgroupR
   return chain;
 }
 
-function diffStatMaps(beforeMap, afterMap, keys) {
+function diffStatMaps(beforeMap, afterMap, keys, { monotonicKeys = keys } = {}) {
   if (!beforeMap || !afterMap) return null;
+  const monotonicSet = new Set(monotonicKeys);
   const delta = {};
   for (const key of keys) {
     if (typeof beforeMap[key] === 'number' && typeof afterMap[key] === 'number') {
       const diff = afterMap[key] - beforeMap[key];
-      if (!Number.isFinite(diff) || diff < 0) {
+      if (!Number.isFinite(diff)) {
+        return createMetricEnvelope({
+          name: `cgroup.delta.${key}`,
+          status: METRIC_STATUS.INVALID,
+          value: null,
+          source: 'cgroup_v2',
+          error: `non_finite_cgroup_delta:${key}:${diff}`,
+        });
+      }
+      if (monotonicSet.has(key) && diff < 0) {
         return createMetricEnvelope({
           name: `cgroup.delta.${key}`,
           status: METRIC_STATUS.INVALID,
@@ -237,7 +247,8 @@ export function computeCgroupV2Delta(before, after) {
   const memoryStatDelta = diffStatMaps(
     before.memoryStat?.status === METRIC_STATUS.MEASURED ? before.memoryStat.value : null,
     after.memoryStat?.status === METRIC_STATUS.MEASURED ? after.memoryStat.value : null,
-    ['anon', 'file', 'kernel', 'slab', 'pgfault', 'pgmajfault']
+    ['anon', 'file', 'kernel', 'slab', 'pgfault', 'pgmajfault'],
+    { monotonicKeys: ['pgfault', 'pgmajfault'] }
   );
   const memoryEventsDelta = diffStatMaps(
     before.memoryEvents?.status === METRIC_STATUS.MEASURED ? before.memoryEvents.value : null,
@@ -494,8 +505,25 @@ export function stopScopeUnit(scopeUnit, { execFile = execFileSync, timeoutMs = 
   }
 }
 
+export function isScopeUnitActive(scopeUnit, { execFile = execFileSync, timeoutMs = 5000 } = {}) {
+  if (!SCOPE_UNIT_REGEX.test(String(scopeUnit ?? ''))) return null;
+  if (process.platform !== 'linux' || !hasBinary('systemctl')) return null;
+  try {
+    const out = execFile('systemctl', ['--user', 'is-active', scopeUnit], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs,
+    }).trim();
+    return out === 'active' || out === 'activating' || out === 'deactivating';
+  } catch (err) {
+    const stdout = String(err?.stdout ?? '').trim();
+    if (stdout === 'inactive' || stdout === 'failed' || stdout === 'unknown' || stdout === 'dead') return false;
+    return null;
+  }
+}
+
 export function verifyScopeEmpty(cgroupDir, { readFile = readFileSync, exists = existsSync } = {}) {
-  if (!cgroupDir) return { empty: true, remainingPids: [], reason: 'no_cgroup_dir' };
+  if (!cgroupDir) return { empty: false, remainingPids: [], reason: 'no_cgroup_dir' };
   const procsPath = join(cgroupDir, 'cgroup.procs');
   if (!exists(procsPath)) return { empty: true, remainingPids: [], reason: 'cgroup_removed' };
   try {

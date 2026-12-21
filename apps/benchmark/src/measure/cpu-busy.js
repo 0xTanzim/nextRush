@@ -262,21 +262,27 @@ export function computeAttributionSlice({
   } else {
     const unionSet = [...new Set([...clientSet, ...serverSet])].sort((a, b) => a - b);
     const unionStats = setDeltaMetrics(prevHost, nextHost, unionSet, dtUs);
+    const validSelfDelta = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    const hasInvalidSelfDelta =
+      (typeof driverSelfDeltaUs === 'number' && (!Number.isFinite(driverSelfDeltaUs) || driverSelfDeltaUs < 0)) ||
+      (typeof serverSelfDeltaUs === 'number' && (!Number.isFinite(serverSelfDeltaUs) || serverSelfDeltaUs < 0));
     const combinedSelf =
-      typeof driverSelfDeltaUs === 'number' && typeof serverSelfDeltaUs === 'number'
+      validSelfDelta(driverSelfDeltaUs) && validSelfDelta(serverSelfDeltaUs)
         ? driverSelfDeltaUs + serverSelfDeltaUs
         : null;
-    sharedBenchmarkForeignCpuPct = computeForeignEnvelope({
-      nameCores: 'sharedBenchmarkForeignCpuCores',
-      namePct: 'sharedBenchmarkForeignCpuPct',
-      setStats: unionStats,
-      selfDeltaUs: combinedSelf,
-      observerDeltaUs: observerSelfDeltaUs,
-      observerSubset: isSubset(obsSet, unionSet),
-      observerOverlaps: hasOverlap(obsSet, unionSet),
-      dtUs,
-      jitterTolerancePct,
-    }).pct;
+    sharedBenchmarkForeignCpuPct = hasInvalidSelfDelta
+      ? invalidMetric('sharedBenchmarkForeignCpuPct', 'negative_or_invalid_self_cpu_delta')
+      : computeForeignEnvelope({
+          nameCores: 'sharedBenchmarkForeignCpuCores',
+          namePct: 'sharedBenchmarkForeignCpuPct',
+          setStats: unionStats,
+          selfDeltaUs: combinedSelf,
+          observerDeltaUs: observerSelfDeltaUs,
+          observerSubset: isSubset(obsSet, unionSet),
+          observerOverlaps: hasOverlap(obsSet, unionSet),
+          dtUs,
+          jitterTolerancePct,
+        }).pct;
   }
 
   return {

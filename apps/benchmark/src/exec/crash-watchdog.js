@@ -1,11 +1,17 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { atomicWriteFileSync } from '../core/fsx.js';
 import { SCOPE_UNIT_REGEX, buildScopeUnitName } from '../core/policy.js';
-import { listStaleBenchmarkScopes, stopScopeUnit, verifyScopeEmpty, wrapWithSystemdUserScope } from './cgroup-v2.js';
+import {
+  isScopeUnitActive,
+  listStaleBenchmarkScopes,
+  stopScopeUnit,
+  verifyScopeEmpty,
+  wrapWithSystemdUserScope,
+} from './cgroup-v2.js';
 import { DEFAULT_LEASE_PATH } from './run-lease.js';
 import { readBootId } from './system.js';
 
@@ -45,6 +51,7 @@ export function executeRecovery(
   const readStart = ops?.readStarttime ?? readProcessStarttime;
   const stopScope = ops?.stopScope ?? stopScopeUnit;
   const verifyEmpty = ops?.verifyEmpty ?? verifyScopeEmpty;
+  const isActive = ops?.isScopeActive ?? isScopeUnitActive;
   const killPgid = ops?.killPgid ?? ((pgid) => {
     try {
       process.kill(-pgid, 'SIGTERM');
@@ -80,7 +87,14 @@ export function executeRecovery(
 
     if (scopeUnit) {
       const stopRes = stopScope(scopeUnit);
-      const emptyRes = verifyEmpty(target?.cgroupDir ?? null);
+      const emptyRes = target?.cgroupDir
+        ? verifyEmpty(target.cgroupDir)
+        : (() => {
+            const active = isActive(scopeUnit);
+            if (active === false) return { empty: true, remainingPids: [], reason: 'scope_inactive' };
+            if (active === true) return { empty: false, remainingPids: [], reason: 'scope_still_active' };
+            return { empty: false, remainingPids: [], reason: 'scope_state_unverified' };
+          })();
       if (stopRes.stopped && emptyRes.empty) {
         actions.push({ scopeUnit, pid: target?.pid ?? null, result: 'stopped_verified' });
       } else {
@@ -118,6 +132,8 @@ export function reapStaleBenchmarkScopes({
   listScopes = listStaleBenchmarkScopes,
   stopScope = stopScopeUnit,
   verifyEmpty = verifyScopeEmpty,
+  isScopeActive = isScopeUnitActive,
+  readStarttime = readProcessStarttime,
   currentBootId = readBootId(),
 } = {}) {
   const discovered = listScopes();
@@ -136,10 +152,16 @@ export function reapStaleBenchmarkScopes({
   let recovery = null;
 
   if (lease && ownedUnits.size > 0) {
+    const liveStart =
+      typeof lease.pid === 'number' && lease.pid > 0 ? readStarttime(lease.pid) : null;
     const ownerLive =
       typeof lease.pid === 'number' &&
+      currentBootId !== null &&
+      lease.bootId !== null &&
+      lease.processStarttime !== null &&
+      liveStart !== null &&
       lease.bootId === currentBootId &&
-      readProcessStarttime(lease.pid) === lease.processStarttime;
+      liveStart === lease.processStarttime;
     if (!ownerLive) {
       const targets = [...ownedUnits].map((scopeUnit) => ({
         runId: lease.runId,
@@ -150,7 +172,7 @@ export function reapStaleBenchmarkScopes({
         runId: lease.runId,
         leasePath,
         currentBootId,
-        ops: { stopScope, verifyEmpty },
+        ops: { stopScope, verifyEmpty, isScopeActive, readStarttime },
       });
       if (recovery.cleanupStatus === 'verified') {
         try {
@@ -175,7 +197,7 @@ export function startCrashWatchdog({
   onUnexpectedExit = null,
 } = {}) {
   const scopeUnit = useScope ? buildScopeUnitName(runId, 'watchdog', process.pid) : null;
-  const entryPath = new URL('./crash-watchdog.js', import.meta.url).pathname;
+  const entryPath = fileURLToPath(new URL('./crash-watchdog.js', import.meta.url));
   const nodeArgs = [entryPath, '--watchdog', runId, leasePath];
   const launch = useScope
     ? wrapWithSystemdUserScope(process.execPath, nodeArgs, { scopeUnit })
@@ -186,6 +208,11 @@ export function startCrashWatchdog({
     stdio: ['pipe', 'ignore', 'ignore'],
   });
   child.stdin.on('error', () => {});
+  child.once('error', (err) => {
+    if (!disarmed && typeof onUnexpectedExit === 'function') {
+      onUnexpectedExit({ code: null, signal: null, error: err });
+    }
+  });
   child.unref();
 
   let disarmed = false;

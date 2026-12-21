@@ -22,6 +22,7 @@ export function isInvalidRun(scenario, result) {
   if (!result || typeof result !== 'object') return true;
   if (typeof result.requests === 'number' && result.requests <= 0) return true;
   if (result.distributionIntegrity?.valid === false) return true;
+  if (result.evidence?.validity?.status === 'INVALID_CONTAMINATED') return true;
   const errs = result.errors;
   const expected = scenario.expectStatus;
   const expectsError = Boolean(expected) && expected >= 400;

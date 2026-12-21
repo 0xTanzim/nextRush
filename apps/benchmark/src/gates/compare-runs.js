@@ -9,6 +9,14 @@ import { evaluateMandatoryCellCoverage } from './workload-budgets.js';
 
 export const COMPARE_SCHEMA = 'nextrush-benchmark-compare/v2';
 
+function isCellInvalid(result) {
+  return Boolean(
+    result?.invalid ||
+      result?.allInvalid === true ||
+      result?.evidence?.validity?.status === 'INVALID_CONTAMINATED'
+  );
+}
+
 function collectCells(report) {
   const cells = new Map();
   for (const [fwId, fw] of Object.entries(report.results ?? {})) {
@@ -22,7 +30,7 @@ function collectCells(report) {
           connections: Number(conn),
           rps: result.stats.mean,
           values: Array.isArray(result.stats.values) ? result.stats.values : [],
-          invalid: Boolean(result.invalid),
+          invalid: isCellInvalid(result),
         });
       }
     }

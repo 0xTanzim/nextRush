@@ -77,7 +77,12 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--pin <cpus>` / `--client-pin <cpus>` | — | Manual `taskset` CPU lists (auto SMT-disjoint on Linux by default) |
 | `--no-pin` | — | Disable automatic CPU pinning |
 | `--no-validate` | — | Skip parity pre-flight (marks run unvalidated) |
-| `--describe` | — | Output machine-readable JSON schema for AI agents and exit `0` |
+| `--mode <developer\|controlled>` | — | Operating mode: `developer` (default, diagnostic, cooperative weights) or `controlled` (auto-enforced by `--publish`; cannot pass `--mode` with `--publish`) |
+| `--cgroup <auto\|off>` | — | Wrap server/driver in systemd user scopes when available (default `auto`) |
+| `--yield-timeout <dur>` | — | Maximum wait while yielding to desktop contention in `developer` mode (default `180s`) |
+| `--max-cell-retries <n>` | — | Max retries per invalidated cell (default `0`; original attempts are always retained) |
+| `--recover` | — | Run stale benchmark scope/lease recovery check and exit (works even without load drivers) |
+| `--describe` | — | Output machine-readable JSON schema (`nextrush-benchmark/v4`) for AI agents and exit `0` |
 | `--json` | — | Emit machine-readable JSON summary to stdout on completion |
 | `--help` / `-h` | — | Print concise CLI cheatsheet and exit `0` |
 

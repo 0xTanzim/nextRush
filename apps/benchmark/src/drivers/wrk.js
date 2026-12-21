@@ -136,6 +136,8 @@ export const wrkDriver = Object.freeze({
       duration: opts.duration,
       latency: true,
       pinCores: opts.pinCores ?? null,
+      onSpawn: opts.onSpawn ?? null,
+      abortSignal: opts.abortSignal ?? null,
     };
     if (opts.runId && needsGeneratedScript(opts.scenario)) {
       wrkOpts.scriptPath = writeGeneratedScript(opts.scenario, opts.runId);

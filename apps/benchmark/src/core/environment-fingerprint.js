@@ -196,6 +196,30 @@ export function diffEnvironmentFingerprints(baselineFp, candidateFp) {
       });
     }
   }
+
+  const modeA = baselineFp?.optional?.mode ?? null;
+  const modeB = candidateFp?.optional?.mode ?? null;
+  if (!isMissing(modeA) && !isMissing(modeB) && stableJson(modeA) !== stableJson(modeB)) {
+    mismatches.push({
+      field: 'mode',
+      required: true,
+      reason: 'value_mismatch',
+      baseline: modeA,
+      latest: modeB,
+    });
+  } else if (
+    (modeA === 'controlled' && isMissing(modeB)) ||
+    (modeB === 'controlled' && isMissing(modeA))
+  ) {
+    mismatches.push({
+      field: 'mode',
+      required: true,
+      reason: 'missing_required',
+      baseline: isMissing(modeA) ? 'not recorded' : modeA,
+      latest: isMissing(modeB) ? 'not recorded' : modeB,
+    });
+  }
+
   return mismatches;
 }
 

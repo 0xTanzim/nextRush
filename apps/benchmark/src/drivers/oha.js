@@ -534,6 +534,13 @@ export const ohaDriver = Object.freeze({
   isAvailable: hasOha,
   getVersion: readOhaVersion,
   async run(opts) {
-    return runOha({ ...describeRequest(opts), rate: opts.rate ?? null });
+    return runOha({
+      ...describeRequest(opts),
+      rate: opts.rate ?? null,
+      sloMs: opts.sloMs ?? null,
+      successStatuses: opts.successStatuses ?? null,
+      onSpawn: opts.onSpawn ?? null,
+      abortSignal: opts.abortSignal ?? null,
+    });
   },
 });

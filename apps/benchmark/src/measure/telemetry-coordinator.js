@@ -6,7 +6,13 @@ import {
   createPolicyEngine,
   detectClockAnomalies,
 } from '../core/policy.js';
-import { readBoottimeMs, readPowerSupplyState } from '../exec/host-telemetry.js';
+import {
+  readBoottimeMs,
+  readCpuFreqMhz,
+  readPackageTempC,
+  readPowerSupplyState,
+  readPsiSnapshot,
+} from '../exec/host-telemetry.js';
 
 const activeObserversByPid = new Map();
 
@@ -48,7 +54,6 @@ export function createTelemetryCoordinator({
   let currentPhase = null;
   let currentCell = null;
   const policySubscribers = new Set();
-  const observerTickCpuUs = [];
 
   const createPhaseState = (phase, meta = {}) => ({
     phase,
@@ -74,6 +79,7 @@ export function createTelemetryCoordinator({
     suspendCrossed: false,
     wallJumpDetected: false,
     rawSamples: [],
+    observerTickCpuUs: [],
     lastSmaps: null,
   });
 
@@ -87,9 +93,30 @@ export function createTelemetryCoordinator({
 
   const readDefaultHostTick = () => {
     const power = readPowerSupplyState();
+    let psi = null;
+    let packageTempC = null;
+    let cpuFreqMhz = null;
+    try {
+      psi = readPsiSnapshot();
+    } catch {
+      psi = null;
+    }
+    try {
+      packageTempC = readPackageTempC();
+    } catch {
+      packageTempC = null;
+    }
+    try {
+      cpuFreqMhz = readCpuFreqMhz();
+    } catch {
+      cpuFreqMhz = null;
+    }
     return {
       powerState: power.status === 'measured' ? power.value : null,
       powerStatus: power.status,
+      psi,
+      packageTempC: packageTempC?.status === 'measured' ? packageTempC.value : null,
+      cpuFreqMhz: cpuFreqMhz?.status === 'measured' ? cpuFreqMhz.value : null,
     };
   };
 
@@ -113,14 +140,17 @@ export function createTelemetryCoordinator({
               : Math.max(target.suspendGapMaxMs, clockRes.suspendGapMs);
         }
         if (clockRes.suspendCrossed) {
+          const wasSuspended = target.suspendCrossed;
           target.suspendCrossed = true;
-          target.contaminationEvents.push({
-            atMonoMs: monoMs,
-            signal: 'suspend_resume',
-            severity: 'hard',
-            reasonCode: 'SUSPEND_RESUME_CROSSED',
-            policyVersion: POLICY_VERSION,
-          });
+          if (!wasSuspended) {
+            target.contaminationEvents.push({
+              atMonoMs: monoMs,
+              signal: 'suspend_resume',
+              severity: 'hard',
+              reasonCode: 'SUSPEND_RESUME_CROSSED',
+              policyVersion: POLICY_VERSION,
+            });
+          }
         }
         if (clockRes.wallJumpDetected) target.wallJumpDetected = true;
         if (monoDeltaMs > intervalMs * 2.5) {
@@ -169,11 +199,10 @@ export function createTelemetryCoordinator({
 
     const cpuUsed = process.cpuUsage(cpuStart);
     const tickCpuUs = cpuUsed.user + cpuUsed.system;
-    observerTickCpuUs.push(tickCpuUs);
-    if (observerTickCpuUs.length > maxSamplesPerPhase) observerTickCpuUs.shift();
-
     const sample = { wallMs, monoMs, bootMs, ...hostFacts, ...(smaps ? { smaps } : {}), tickCpuUs };
     if (target) {
+      target.observerTickCpuUs.push(tickCpuUs);
+      if (target.observerTickCpuUs.length > maxSamplesPerPhase) target.observerTickCpuUs.shift();
       pushSample(target, sample);
       const decision = target.policyEngine.evaluateTick({
         ...hostFacts,
@@ -181,6 +210,9 @@ export function createTelemetryCoordinator({
       });
       if (decision.events.length > 0) {
         for (const ev of decision.events) {
+          if (ev.reasonCode === 'SUSPEND_RESUME_CROSSED' && target.contaminationEvents.some((e) => e.reasonCode === 'SUSPEND_RESUME_CROSSED')) {
+            continue;
+          }
           target.contaminationEvents.push({ atMonoMs: monoMs, policyVersion: POLICY_VERSION, ...ev });
         }
       }
@@ -202,10 +234,10 @@ export function createTelemetryCoordinator({
     const durationMs = Math.max(0, state.monotonicEndMs - state.monotonicStartMs);
     const expectedSampleCount = Math.max(1, Math.floor(durationMs / intervalMs) + 1);
     const coveragePct = Math.min(100, Math.round((state.sampleCount / expectedSampleCount) * 1000) / 10);
-    const sortedCpu = [...observerTickCpuUs].sort((a, b) => a - b);
-    const avgCpuUs = sortedCpu.length > 0 ? Math.round(sortedCpu.reduce((a, b) => a + b, 0) / sortedCpu.length) : 0;
-    const p99CpuUs = sortedCpu.length > 0 ? sortedCpu[Math.min(sortedCpu.length - 1, Math.floor(sortedCpu.length * 0.99))] : 0;
-    const maxCpuUs = sortedCpu.length > 0 ? sortedCpu[sortedCpu.length - 1] : 0;
+    const sortedCpu = [...state.observerTickCpuUs].sort((a, b) => a - b);
+    const avgCpuUs = sortedCpu.length > 0 ? Math.round(sortedCpu.reduce((a, b) => a + b, 0) / sortedCpu.length) : null;
+    const p99CpuUs = sortedCpu.length > 0 ? sortedCpu[Math.min(sortedCpu.length - 1, Math.floor(sortedCpu.length * 0.99))] : null;
+    const maxCpuUs = sortedCpu.length > 0 ? sortedCpu[sortedCpu.length - 1] : null;
 
     const envelope = {
       schemaVersion: 1,
@@ -295,7 +327,7 @@ export function createTelemetryCoordinator({
       timer.unref?.();
     },
     async sampleNow(opts = {}) {
-      if (inFlight) await inFlight;
+      while (inFlight) await inFlight;
       inFlight = executeSample(opts).finally(() => {
         inFlight = null;
       });

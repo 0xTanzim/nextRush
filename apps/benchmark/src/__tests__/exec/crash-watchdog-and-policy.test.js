@@ -125,6 +125,7 @@ test('executeRecovery enforces 4-factor ownership proof and writes recovery rece
           return { stopped: true, reason: null };
         },
         verifyEmpty: () => ({ empty: true, remainingPids: [], reason: null }),
+        isScopeActive: () => false,
         killPgid: () => {},
       },
     }
