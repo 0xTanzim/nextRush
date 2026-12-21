@@ -2,14 +2,14 @@
   "skill_name": "systems-performance-engineering",
   "version": "4.1.0",
   "format": "yaml-xml-markdown",
-  "playbook_sync": "8.2.0",
+  "playbook_sync": "9.0.0",
   "generated_by": "scripts/build_manifest.py",
   "manifest_note": "This manifest excludes itself. Regenerate after every package file change.",
   "files": [
     {
       "path": "AGENTS-md-integration.md",
       "bytes": 901,
-      "sha256": "07d6cac131716f2bf679b440f45d181df8859ba9ed99b8dfd06ac5e57f824584"
+      "sha256": "9954243d0242f75dfb521e9f7749d52bad27404cde34ef17e0c02dd5eb44a5d1"
     },
     {
       "path": "CHANGELOG.md",
@@ -18,8 +18,8 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 11676,
-      "sha256": "c693b528dba4513617a1b86f598aaa11276bf49170045e5befb6c0623141ec70"
+      "bytes": 11796,
+      "sha256": "107775b8b5c68fceca2d68429a3857e4d90a27e43fa7fd3c2672fa5d53a9abcf"
     },
     {
       "path": "references/00-topic-taxonomy-and-loading-map.md",
@@ -129,7 +129,7 @@
     {
       "path": "references/21-nextrush-request-path.md",
       "bytes": 3721,
-      "sha256": "4fee87fc7c5447331c91f5fd488a77d57b103edb627c6f74fac1f42a08155b15"
+      "sha256": "decdeab58f512b61095f247b754c0305f747bcd73cf63a129991ddc386b59d8a"
     },
     {
       "path": "references/22-typescript-build-and-package-engineering.md",
@@ -153,8 +153,8 @@
     },
     {
       "path": "scripts/build_manifest.py",
-      "bytes": 2447,
-      "sha256": "deb116e9f4bd4df782ad04c101312610166ed5f45564224a9371eee033f15ead"
+      "bytes": 2434,
+      "sha256": "81dd7dd52d59a85d4b1481ce23e962cb2dc67f488a13ec6fd357d76be24922d6"
     },
     {
       "path": "scripts/test_validator.py",
@@ -163,8 +163,8 @@
     },
     {
       "path": "scripts/validate_skill.py",
-      "bytes": 11388,
-      "sha256": "dd0757bdd98e9dbee456d359467ff961ecb170955ec9343589aac309aa921ece"
+      "bytes": 11593,
+      "sha256": "64f2e0b7161d2d00b923de9fad560949f9b621d1307caf737f57cbac7ac02b27"
     },
     {
       "path": "templates/architecture-map.md",

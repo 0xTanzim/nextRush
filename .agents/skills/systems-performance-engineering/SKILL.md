@@ -4,7 +4,7 @@ description: >-
   AI-native cross-layer systems performance engineering across workload models, data layout,
   memory hierarchy, allocators/GC, CPU microarchitecture, SIMD, compilers, managed runtimes
   (V8, JSC, Deno, workerd), concurrency, Linux kernel/I/O, profiling, benchmarking, and capacity.
-  Delegates lifecycle and receipts to .playbook/PLAYBOOK.md (8.2.0) or framework-profiling when
+  Delegates lifecycle and receipts to .playbook/PLAYBOOK.md (9.0.0) or framework-profiling when
   present.
 compatibility: Repository file access and shell execution; profiling tools (perf, bpftrace, bun, node, wrk, oha, flame, hyperfine) discovered dynamically.
 allowed-tools: Read Grep Glob Bash
@@ -12,7 +12,7 @@ metadata:
   author: nextrush-toolkit
   version: "4.1.0"
   format: "yaml-xml-markdown"
-  playbook_sync: "8.2.0"
+  playbook_sync: "9.0.0"
   audience: "ai-agent"
 ---
 
@@ -28,21 +28,22 @@ Execute evidence-backed, cross-layer performance diagnosis, optimization, regres
 </objective>
 
 <boundaries>
-- **Do not** treat this skill as a replacement for NextRush's `.playbook/PLAYBOOK.md` (`8.2.0`), `framework-profiling`, or `framework-audit-profiling`; delegate repo lifecycle and harnesses to them when present.
+- **Do not** treat this skill as a replacement for NextRush's `.playbook/PLAYBOOK.md` (`9.0.0`) or `framework-profiling`; delegate repo lifecycle and harnesses to them when present.
 - **Do not** load all `26` references indiscriminately; route from observed symptom to targeted reference cards.
 - **Do not** modify public contracts, lockfiles, CI gates, dependencies, budgets, or host sysctls without explicit authorization.
 </boundaries>
 
 <companion_protocol>
-Instruction precedence: `repo AGENTS.md` > `.playbook/PLAYBOOK.md` (`8.2.0`) > repo-local skills (`framework-profiling`, `framework-audit-profiling`) > this skill.
+Instruction precedence: `repo AGENTS.md` > `.playbook/PLAYBOOK.md` (`9.0.0`) > repo-local skills (`framework-profiling`) > this skill.
 
 When `.playbook/PLAYBOOK.md` exists:
 1. Map `P0..P9` to Playbook states `S0..S14` (`FAST`/`STANDARD`/`DEEP`/`DECOMPOSED`) and use `.playbook/bundles/perf.md` (`NRPB-RP-01`) or `.playbook/bundles/observability.md` (`NRPB-RP-13`).
-2. Scaffold and track artifacts with `node .playbook/bin/check.mjs init|sync-receipts|report` in `.playbook-work/{task}/` instead of creating duplicate Markdown report forms.
-3. Read `apps/benchmark/truth/HOTPATH-MAP.tsv` and `DEAD-ENDS.tsv` before proposing edits; drive optimization rounds sequentially with `node apps/benchmark/scripts/xray.mjs` (5-layer zero-observer-effect) and `node apps/benchmark/scripts/perf-loop.mjs` (`best_patch` keep/rollback).
-4. Compete `>=2` structurally distinct candidate approaches on major bottlenecks; auto-rollback losers and record rejected mechanisms in `DEAD-ENDS.tsv`.
-5. Run construct/paired helpers when applicable: `node .playbook/bin/measure_construct_costs.mjs` and `python3 .playbook/bin/analyze_paired_samples.py`.
-6. For NextRush dev-mode checks (`bundle`, `cold`, `inproc`, `wire`, `probe`, `profile`), invoke `node apps/benchmark/suites/dev-check/check.mjs` per `framework-profiling`.
+2. Read `.playbook/tools.yaml` and `.playbook/schemas/verdict.v1.json` before running measurements; follow `G0 -> G5` and label failures `F1-F8`.
+3. Scaffold and track artifacts with `node .playbook/bin/check.mjs init|sync-receipts|report|verdict|work status|work prune` in `.playbook-work/{task}/` instead of creating duplicate Markdown report forms.
+4. Read `apps/benchmark/truth/HOTPATH-MAP.tsv` and `DEAD-ENDS.tsv` before proposing edits; drive optimization rounds sequentially with `node apps/benchmark/scripts/xray.mjs` (5-layer zero-observer-effect) and `node apps/benchmark/scripts/perf-loop.mjs` (`best_patch` keep/rollback).
+5. Compete `>=2` structurally distinct candidate approaches on major bottlenecks; auto-rollback losers and record rejected mechanisms in `DEAD-ENDS.tsv`.
+6. Run paired/construct helpers when applicable: `python3 .playbook/bin/analyze_paired_samples.py` and `node .playbook/bin/check.mjs verdict <file.json>`.
+7. For NextRush dev-mode checks (`bundle`, `cold`, `inproc`, `wire`, `probe`, `profile`), invoke `node apps/benchmark/suites/dev-check/check.mjs` per `framework-profiling`.
 </companion_protocol>
 
 <router>
