@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
 import { createAxTracePass, type TraceHop } from '../trace-pass.js';
-import { DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
 
@@ -71,7 +71,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
 
     const irRes = pass.apply(
       {
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
         routes: [
           {
             id: 2,
@@ -202,14 +202,14 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const metaDoc = doctor(appMeta);
     expect(Array.isArray(metaDoc.checks)).toBe(true);
     const h1 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: true,
       strict: true,
       caseSensitive: true,
       routes: [{ method: 'GET', pattern: '/a', caps: 0, executionTier: 'compiled', autoHead: true }],
     } as never);
     const h2 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: false,
       strict: false,
       caseSensitive: false,
@@ -227,7 +227,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(context(appMeta, 'POST', '/items')).toBeDefined();
     expect(context(appMeta, 'GET', '/missing')).toBeDefined();
     const h3 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: true,
       strict: false,
       caseSensitive: true,

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { StageEffects } from '@nextrush/types';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isRecord } from '../utils/guards.js';
@@ -95,31 +96,20 @@ const HASH_FIELDS = [
   'planHash',
 ] as const;
 
-const STAGE_EFFECTS = {
-  PARSES_IDENTITY: 1 << 0,
-  ENFORCES_AUTHN: 1 << 1,
-  ENFORCES_AUTHZ: 1 << 2,
-  VALIDATES_INPUT: 1 << 3,
-  RATE_LIMITS: 1 << 4,
-  HARDENS_HTTP: 1 << 5,
-  READS_BODY: 1 << 6,
-} as const;
-
 const SECURITY_WEAKENED_EFFECTS = [
-  { bit: STAGE_EFFECTS.ENFORCES_AUTHN, name: 'ENFORCES_AUTHN' },
-  { bit: STAGE_EFFECTS.ENFORCES_AUTHZ, name: 'ENFORCES_AUTHZ' },
-  { bit: STAGE_EFFECTS.VALIDATES_INPUT, name: 'VALIDATES_INPUT' },
-  { bit: STAGE_EFFECTS.RATE_LIMITS, name: 'RATE_LIMITS' },
+  { bit: StageEffects.ENFORCES_AUTHN, name: 'ENFORCES_AUTHN' },
+  { bit: StageEffects.ENFORCES_AUTHZ, name: 'ENFORCES_AUTHZ' },
+  { bit: StageEffects.VALIDATES_INPUT, name: 'VALIDATES_INPUT' },
+  { bit: StageEffects.RATE_LIMITS, name: 'RATE_LIMITS' },
+  { bit: StageEffects.ENFORCES_REQUEST_SECURITY, name: 'ENFORCES_REQUEST_SECURITY' },
 ] as const;
 
 const AUTH_BREAKING_EFFECTS = [
-  { bit: STAGE_EFFECTS.ENFORCES_AUTHN, name: 'ENFORCES_AUTHN' },
-  { bit: STAGE_EFFECTS.ENFORCES_AUTHZ, name: 'ENFORCES_AUTHZ' },
+  { bit: StageEffects.ENFORCES_AUTHN, name: 'ENFORCES_AUTHN' },
+  { bit: StageEffects.ENFORCES_AUTHZ, name: 'ENFORCES_AUTHZ' },
 ] as const;
 
 const TIER_RANK: Readonly<Record<string, number>> = {
-  'bun-native': -2,
-  'static-template': -1,
   'route-first-lean': 0,
   'tier1-direct': 1,
   'tier1-onion': 2,
@@ -539,14 +529,14 @@ function classifyRoute(prev: RouteLike, next: RouteLike, route: string, changes:
   if (!severe) {
     const prevEffects = typeof prev.effects === 'number' ? prev.effects : 0;
     const nextEffects = typeof next.effects === 'number' ? next.effects : 0;
-    if ((prevEffects & STAGE_EFFECTS.HARDENS_HTTP) === 0 && (nextEffects & STAGE_EFFECTS.HARDENS_HTTP) !== 0) {
+    if ((prevEffects & StageEffects.HARDENS_HTTP) === 0 && (nextEffects & StageEffects.HARDENS_HTTP) !== 0) {
       entries.push({
         category: 'non-breaking',
         route,
         reason: 'added HARDENS_HTTP effect',
         detail: {
           effect: 'HARDENS_HTTP',
-          bit: STAGE_EFFECTS.HARDENS_HTTP,
+          bit: StageEffects.HARDENS_HTTP,
         },
       });
     }

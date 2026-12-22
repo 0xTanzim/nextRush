@@ -32,12 +32,10 @@ export interface RuntimeCapabilities {
   webSocket: boolean;
   fetch: boolean;
   cryptoSubtle: boolean;
-  workers: boolean;
   secureServing: boolean;
   http2: boolean;
   /** True when the platform preserves raw `.`/`..` segments in `request.url` without resolving them. */
   rawRequestTarget: boolean;
-  sharedArrayBuffer: boolean;
   diagnosticsChannel: boolean;
   eventLoopDelay: boolean;
   v8Profiler: boolean;

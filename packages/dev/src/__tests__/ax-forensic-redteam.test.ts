@@ -121,6 +121,54 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
       },
     ]);
 
+    const secBefore = {
+      schema: 'nextrush.model.v1',
+      routes: [
+        {
+          method: 'POST',
+          path: '/submit',
+          middleware: ['csrf', 'helmet'],
+          effects: (1 << 7) | (1 << 5),
+        },
+      ],
+      mounts: [],
+      middleware: [],
+    };
+    const secAfter = {
+      schema: 'nextrush.model.v1',
+      routes: [
+        {
+          method: 'POST',
+          path: '/submit',
+          middleware: ['helmet'],
+          effects: 1 << 5,
+        },
+      ],
+      mounts: [],
+      middleware: [],
+    };
+    writeFileSync(join(dir, 'sec-before.json'), JSON.stringify(secBefore));
+    writeFileSync(join(dir, 'sec-after.json'), JSON.stringify(secAfter));
+    const secDiff = diffSnapshotFiles('sec-before.json', 'sec-after.json', dir);
+    expect(secDiff.envelope.ok).toBe(true);
+    const secData = (
+      secDiff.envelope as {
+        data: {
+          deltas: { category: string; route: string; reason: string }[];
+          summary: { securityWeakened: number };
+        };
+      }
+    ).data;
+    expect(secData.summary.securityWeakened).toBe(1);
+    expect(
+      secData.deltas.some(
+        (e) =>
+          e.category === 'security-weakened' &&
+          e.route === 'POST /submit' &&
+          e.reason.includes('ENFORCES_REQUEST_SECURITY')
+      )
+    ).toBe(true);
+
     const keyOrderA = join(dir, 'order-a.json');
     const keyOrderB = join(dir, 'order-b.json');
     writeFileSync(

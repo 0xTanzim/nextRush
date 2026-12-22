@@ -27,7 +27,7 @@ export function collectReachableForRoute(
   records: ReadonlyMap<Token, ProviderRecord>,
   effectiveScopes: ReadonlyMap<Token, Scope>,
   usesRequestScope: ReadonlyMap<Token, boolean>,
-  depsByToken: ReadonlyMap<Token, readonly InjectionDescriptor<unknown>[]>,
+  depsByToken: ReadonlyMap<Token, readonly InjectionDescriptor[]>,
 ): CollectReachableResult {
   const reachable = new Set<Token>();
   const requestRefCount = new Map<Token, number>();

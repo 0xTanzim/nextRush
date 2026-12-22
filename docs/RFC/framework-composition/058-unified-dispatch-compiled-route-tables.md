@@ -350,23 +350,14 @@ flowchart TD
 ### 8.1 `CompiledAppIR` & `RouteCaps` (`@nextrush/types`)
 
 ```ts
-// Proposed — erasableSyntaxOnly-compliant (no const enum)
+// Live compacted 3-bit contract (erasableSyntaxOnly-compliant; see RFC-060 v0.3)
 export const RouteCaps = {
   NONE: 0,
   NEEDS_PARAMS: 1 << 0,
-  NEEDS_QUERY: 1 << 1,
-  NEEDS_HEADERS: 1 << 2,
-  NEEDS_COOKIES: 1 << 3,
-  NEEDS_BODY: 1 << 4,
-  NEEDS_STATE: 1 << 5,
-  NEEDS_SIGNAL: 1 << 6,
-  HAS_ONION_WRAPPER: 1 << 7,
-  HAS_ASYNC_STAGE: 1 << 8,
-  HAS_ERROR_BOUNDARY: 1 << 9,
-  HAS_TELEMETRY: 1 << 10,
-  HAS_RESPONSE_SCHEMA: 1 << 11,
-  IS_CONSTANT_RESPONSE: 1 << 12,
+  HAS_ONION_WRAPPER: 1 << 1,
+  HAS_TELEMETRY: 1 << 2,
 } as const;
+export const ROUTE_CAPS_ALL_MASK = 0x07 as const;
 ```
 
 Each `CompiledRouteIR` stores: dense `id`, `method`, baked `pattern`, optional `mountPrefix` (for AX/diagnostics), `staticSegments`, `params[]` (`name`, `segmentIndex`, optional vetted constraint), `isWildcard`, precomputed `allowHeader` & `acceptQuery`, `caps`, ordered `stages[]` (`kind: 'onion' | 'before' | 'guard' | 'body' | 'validate' | 'handler' | 'after' | 'filter'`), `metadata` (request/response Standard Schemas + OpenAPI metadata), `origin`, and `autoHead`. Non-function metadata fields are strictly JSON-serializable so a future build-time AOT compiler can emit static JS modules from the same IR.
@@ -427,7 +418,7 @@ Every constraint compiles to an `O(n)` char-code loop or `Set.has` check (zero `
 
 - **Route-First matching:** Adapters extract `(method, rawPath)` directly from `Request.url` / `req.url` and match `compiled.matcher` *before* constructing a full context. Unmatched `404`/`405` (with no global fallback middleware) and constant routes respond with zero context allocation.
 - **Eliminate `FAST_RESPONSE_CACHE` dynamic thrashing:** Delete global string-keyed `FAST_RESPONSE_CACHE` in `web-context-base.ts`. Replace with:
-  - Compile-time static response templates on `IS_CONSTANT_RESPONSE` routes.
+  - *(Superseded in IR v2 — constant-response bit was removed; see RFC-060 v0.3.)* Compile-time static response templates apply only where verified by the active dispatch plan.
   - Per-route adaptive template slot: only allocates a cached template after **2 consecutive identical `(status, bodyStr)` hits** on the same route, and **permanently disables** caching on that route upon first dynamic miss (so dynamic JSON routes pay 0 `Map.get`, 0 `built.clone()`, and 0 cache clears).
 - **Bun lowering & strict eligibility rule:** Because `Bun.serve({ routes })` bypasses the `fetch()` wrapper entirely, a route may be lowered into native `Bun.serve({ routes })` **only** when ALL 5 conditions hold: (1) M-00's Bun 1.4.5 conformance spike proved exact parity for its route class (dot-segments, case folding, trailing slash, `HEAD`, `405`); (2) `loadShedding` is disabled (or explicitly invoked inside the lowered entry); (3) `hasTelemetry === false` (or telemetry ingress/egress is explicitly wired); (4) `timeout === 0` OR the route is pure synchronous/constant (cannot hang past a deadline); and (5) no global pre-route/fallback onion middleware applies to unmatched paths. Any route failing a single condition stays on Bun's Route-First lean `fetch` path.
 - **`ctx.headers` & `web-runner` / streaming fixes:** Evaluate lazy single-header lookup vs `headersToRecord()` (E-17) in M-00 and surface `ctx.headers` full-copy cost in `ax.doctor()` (`ctx.get()` / declared header extraction); memoize `ctx.url` per context; slim `web-runner.ts` async settle to avoid extra wrapper `Promise` + closures; replace Bun `pendingChunks.shift()` with a bounded ring buffer + byte-cap backpressure.
@@ -436,7 +427,7 @@ Every constraint compiles to an `O(n)` char-code loop or `Set.has` check (zero `
 
 - Delete `packages/telemetry/src/core/core-compiler.ts` (598 LOC) and `globalThis[TELEMETRY_UNSAMPLE_MAP_KEY]`; replace with a focused `ir-pass.ts` invoked by `compileApp()`.
 - Lower `@nextrush/class` (`route-compiler.ts`) controller stages (`@Guard`, `@Validate`, `@UseInterceptor`, `@UseFilter`, DI route-scoped slots/disposers) into `CompiledRouteIR` and eliminate per-request `CallHandler` wrapper object allocation for pure before/after interceptors (targeting the `-14.1%` Bun / `-7.7%` Node class 5-layer gap, E-18) so functional and class routes share one executor, one telemetry hook, and one AX model.
-- Drive `packages/core/src/ax/model.ts` and `queries.ts` directly from `CompiledAppIR`, adding per-route execution-tier reporting (`bun-native` | `static-template` | `route-first-lean` | `tier2-aot` | `tier1-data` | `onion-fallback`), `RouteCaps`, and actionable deoptimization reasons in `ax.explain()` / `ax.doctor()`.
+- Drive `packages/ax/src/model.ts` and `queries.ts` directly from `CompiledAppIR`, adding per-route execution-tier reporting (`route-first-lean` | `tier1-direct` | `tier1-onion`), `RouteCaps`, and actionable deoptimization reasons in `ax.explain()` / `ax.doctor()`.
 
 ### 8.9 Conditional Tier-2 AOT Backend (`@nextrush/aot`, M-05)
 

@@ -101,11 +101,10 @@ export function compileApp(
     assertCompilableRouter(effectiveRouter, 'app.compile()');
   }
   const rawRoutes =
-    precompiledRoutes !== undefined
-      ? precompiledRoutes
-      : effectiveRouter !== undefined
-        ? assertCompiledRoutes(effectiveRouter.compileRoutes(), 'app.compile()')
-        : [];
+    precompiledRoutes ??
+    (effectiveRouter !== undefined
+      ? assertCompiledRoutes(effectiveRouter.compileRoutes(), 'app.compile()')
+      : []);
   let stackModel = buildSegmentStackModel(effectiveSegments, rawRoutes);
 
   const rawCount = rawRoutes.length;

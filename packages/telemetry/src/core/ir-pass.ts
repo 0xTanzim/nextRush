@@ -262,7 +262,7 @@ export function applyTelemetryIRPass(
     tracedRouteCount++;
     const caps = r.caps | RouteCaps.HAS_TELEMETRY;
     const executionTier =
-      r.executionTier === 'bun-native' || r.executionTier === 'route-first-lean'
+      r.executionTier === 'route-first-lean'
         ? 'tier1-direct'
         : r.executionTier;
     const withCaps = caps === r.caps && executionTier === r.executionTier ? r : { ...r, caps, executionTier };

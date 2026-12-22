@@ -265,7 +265,7 @@ await app.ready();                          // adapters call this automatically
 app.events.emit('user:created', { id: '1' }); // available only AFTER ready()
 ```
 
-`extend()` queues the extension and returns `this & TDecorated`; `setup()` runs once at `ready()` in registration order, and `destroy()` runs at `close()` in reverse. Anything an extension decorates (like `app.events`) exists only after `ready()`.
+`extend()` queues the extension and returns `this & TDecorated`; `setup()` runs once at `ready()` in registration order, and `destroy(ctx)` runs at `close()` in dependency order (with reverse-registration barriers for top-level `onClose()` hooks) under one shared monotonic shutdown budget. Anything an extension decorates (like `app.events`) exists only after `ready()`.
 
 ### Compose middleware standalone
 
@@ -307,7 +307,7 @@ The sealed public surface (ADR-0005).
 | `ready` | `() => Promise<this>` | Boot: run each extension's `setup()`, mount the router last, freeze config. Idempotent. |
 | `callback` | `() => (ctx: Context) => Promise<void>` | The request handler — snapshots the middleware stack and wraps it in the error path. |
 | `start` | `() => void` | Mark the app running (adapters call this after `ready()`). |
-| `close` | `() => Promise<Error[]>` | Graceful shutdown: `destroy()` extensions in reverse order; returns any failures. |
+| `close` | `(options?: CloseOptions) => Promise<Error[]>` | Graceful shutdown: `destroy(ctx)` extensions in dependency order under a shared monotonic deadline; returns collected errors. |
 | `hasDecorator` | `(name: string) => boolean` | Whether a decoration already occupies `name`. |
 | `isReady` / `isRunning` / `isProduction` | `boolean` (getters) | Lifecycle/env state. |
 | `middlewareCount` / `extensionCount` | `number` (getters) | Registration counts. |

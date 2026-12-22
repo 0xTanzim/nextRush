@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StageKind, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind, TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 import {
   formatTraceparent,
   parseBaggage,
@@ -7,7 +7,6 @@ import {
   parseTracestate,
   serializeBaggage,
 } from '../core/w3c-codec.js';
-import { SpscRingBuffer } from '../worker/spsc-ring.js';
 import {
   createTracedFetch,
   getLogCorrelation,
@@ -220,7 +219,7 @@ describe('createTelemetry direct API branches', () => {
     edgeTel.observer.onRouteMatched?.(makeCtx('GET', '/vip'), 2, '/vip');
     const irOut = edgeTel.observer.irPass?.(
       {
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
         routes: [
           {
             id: 2,
@@ -353,24 +352,6 @@ describe('createTelemetry direct API branches', () => {
       },
       sinks: [{ onLog: () => {}, onSpan: () => {} }],
     });
-    expect(() => new SpscRingBuffer({ capacityBytes: 65 })).toThrow();
-    expect(() => new SpscRingBuffer({ capacityBytes: 128, paddingBytes: 32 as never })).toThrow();
-    const tinyRing = new SpscRingBuffer({ capacityBytes: 64, paddingBytes: 0, maxQueueSize: 1, maxQueueBytes: 16 });
-    expect(tinyRing.push(new Uint8Array(64))).toBe(false);
-    expect(tinyRing.push(new Uint8Array(4))).toBe(true);
-    expect(tinyRing.push(new Uint8Array(4))).toBe(false);
-    tinyRing.flush();
-    expect(tinyRing.pop()?.length).toBe(4);
-    expect(tinyRing.pop()).toBeUndefined();
-    expect(tinyRing.push(new Uint8Array([1, 2, 3, 4]))).toBe(true);
-    tinyRing.flush();
-    expect(tinyRing.drain(1, () => {})).toBe(1);
-    expect(tinyRing.push(new Uint8Array([5, 6]))).toBe(true);
-    tinyRing.flush();
-    expect(tinyRing.drainDirectSlice(1, () => {})).toBe(1);
-    expect(tinyRing.push(new Uint8Array([7, 8]))).toBe(true);
-    tinyRing.flush();
-    expect(tinyRing.drainBorrowed(1, () => {})).toBe(1);
 
     expect(parseTraceparent(undefined)).toBeUndefined();
     expect(parseTraceparent('bad-tp')).toBeUndefined();

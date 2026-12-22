@@ -59,7 +59,8 @@
   },
   "dependencies": {
     "@swc/core": "^1.16.31",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/shared": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:node",

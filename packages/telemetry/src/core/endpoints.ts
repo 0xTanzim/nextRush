@@ -102,9 +102,8 @@ function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Head
     if (extra instanceof Headers) {
       for (const [k, v] of extra) merged.set(k, v);
     } else if (Array.isArray(extra)) {
-      for (let i = 0; i < extra.length; i++) {
-        const pair = extra[i];
-        if (pair !== undefined) merged.set(pair[0], pair[1]);
+      for (const pair of extra) {
+        merged.set(pair[0], pair[1]);
       }
     } else {
       for (const key of Object.keys(extra)) {

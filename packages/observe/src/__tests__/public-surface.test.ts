@@ -4,7 +4,6 @@ import * as observeClsApi from '../cls';
 import * as observeDiagnosticsApi from '../diagnostics';
 import * as observeOtelApi from '../otel';
 import * as observeProfilerApi from '../profiler';
-import * as observeWorkerApi from '../worker';
 import type {
   ObserveHandle,
   ObserveOptions,
@@ -116,29 +115,6 @@ describe('Public API surface (runtime exports)', () => {
     expect(Object.keys(observeDiagnosticsApi).sort()).toEqual([
       'createDiagnosticsBridge',
     ]);
-    expect(Object.keys(observeWorkerApi).sort()).toEqual(
-      [
-        'BoundedSlabPool',
-        'DEFAULT_MAX_QUEUE_BYTES',
-        'DEFAULT_MAX_QUEUE_SIZE',
-        'DEFAULT_SPSC_RING_BYTES',
-        'SlabLease',
-        'SpscRingBuffer',
-        'TRANSFERABLE_THRESHOLD_BYTES',
-        'TelemetryWorkerSupervisor',
-        'computeSpscHeaderBytes',
-        'createSharedTelemetryHub',
-        'createTelemetryWorkerRuntime',
-        'parseCgroupCpuMax',
-        'parseCgroupCpuStat',
-        'parseCgroupInt',
-        'parseSmapsRollup',
-        'postPayloadWithTransfer',
-        'readCgroupAndMemoryStats',
-        'readCgroupAndMemoryStatsSync',
-        'resolveTransportMode',
-      ].sort(),
-    );
   });
 });
 

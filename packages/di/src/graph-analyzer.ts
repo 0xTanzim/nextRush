@@ -252,8 +252,7 @@ export function analyzeDependencyGraph(
     if (isReq) queue.push(token);
   }
 
-  for (let qHead = 0; qHead < queue.length; qHead++) {
-    const targetToken = queue[qHead]!;
+  for (const targetToken of queue) {
     const parents = dependents.get(targetToken);
     if (parents === undefined) continue;
     for (const token of parents) {

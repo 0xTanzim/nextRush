@@ -198,8 +198,7 @@ function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean 
   const firstSeg = firstExcludeSegment(path);
   const singleList = matcher.singleWildcardByFirstSeg.get(firstSeg);
   if (singleList !== undefined) {
-    for (let i = 0; i < singleList.length; i++) {
-      const prefix = singleList[i]!;
+    for (const prefix of singleList) {
       if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
         if (!path.includes('/', prefix.length + 1)) return true;
       }
@@ -208,8 +207,7 @@ function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean 
 
   const doubleList = matcher.doubleWildcardByFirstSeg.get(firstSeg);
   if (doubleList !== undefined) {
-    for (let i = 0; i < doubleList.length; i++) {
-      const prefix = doubleList[i]!;
+    for (const prefix of doubleList) {
       if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
         return true;
       }
@@ -574,7 +572,7 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
   });
   stampMiddlewareMeta(protect, { name: 'csrf', category: 'security' });
 
-  tagStageEffects(protect, StageEffects.HARDENS_HTTP);
+  tagStageEffects(protect, StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP);
   tagStageEffects(tokenProvider, StageEffects.HARDENS_HTTP);
 
   return protect as CsrfMiddleware;

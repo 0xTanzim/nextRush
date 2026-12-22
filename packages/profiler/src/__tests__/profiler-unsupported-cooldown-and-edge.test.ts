@@ -1,7 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import {
+  createProfiler as createEdgeProfiler,
+  selectProfilerDriver as selectEdgeProfilerDriver,
+} from '../edge';
 import { createProfileHandler, createProfiler } from '../index';
 
 describe('M4 Adversarial: Profiler Unsupported Cooldown & Edge Safety', () => {
+  it('exposes edge profiler driver selection, healthCheck, heapSlopeReport, handler, and shutdown', async () => {
+    const defaultDriver = selectEdgeProfilerDriver();
+    expect(defaultDriver.id).toBe('none');
+    expect(await defaultDriver.captureCpuProfile()).toMatchObject({ supported: false, runtime: 'edge' });
+
+    const cfDriver = selectEdgeProfilerDriver({ runtime: 'cloudflare-workers' });
+    expect(await cfDriver.captureCpuProfile()).toMatchObject({
+      supported: false,
+      runtime: 'cloudflare-workers',
+    });
+
+    const edgeProfiler = createEdgeProfiler({ allowInProduction: true });
+    expect(await edgeProfiler.capture()).toMatchObject({ supported: false });
+    expect(edgeProfiler.healthCheck()()).toBe(true);
+    expect(edgeProfiler.heapSlopeReport().healthy).toBe(true);
+    expect(typeof edgeProfiler.handler()).toBe('function');
+    expect(() => edgeProfiler.shutdown()).not.toThrow();
+  });
+
   it('does not poison cooldown window with 429 when capture() returns supported:false (501)', async () => {
     const profiler = createProfiler({
       runtime: 'edge',

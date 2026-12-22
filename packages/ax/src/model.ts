@@ -6,6 +6,7 @@ import {
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   STAGE_EFFECTS,
+  STAGE_EFFECTS_ALL_MASK,
   StageEffects,
   StageKind,
   type ApplicationModel,
@@ -41,7 +42,8 @@ const SECURITY_EFFECT_MASK =
   StageEffects.ENFORCES_AUTHZ |
   StageEffects.VALIDATES_INPUT |
   StageEffects.RATE_LIMITS |
-  StageEffects.HARDENS_HTTP;
+  StageEffects.HARDENS_HTTP |
+  StageEffects.ENFORCES_REQUEST_SECURITY;
 
 export function tryCompileApplication(app: Application): CompiledApp | undefined {
   const internal = app as unknown as Partial<CompilableApplication> & {
@@ -125,7 +127,11 @@ function readSecuritySignals(item: unknown): readonly string[] {
   if (typeof item === 'function') {
     const tagged = item as unknown as Record<symbol, unknown>;
     const rawEffects = tagged[STAGE_EFFECTS];
-    if (typeof rawEffects === 'number' && Number.isInteger(rawEffects) && rawEffects > 0) {
+    if (
+      typeof rawEffects === 'number' &&
+      (rawEffects & STAGE_EFFECTS_ALL_MASK) === rawEffects &&
+      rawEffects > 0
+    ) {
       const mask = rawEffects & SECURITY_EFFECT_MASK;
       if (mask !== 0) {
         signals.push(...effectBitNames(mask));

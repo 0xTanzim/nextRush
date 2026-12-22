@@ -1,4 +1,6 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
+  IR_COMPILER_VERSION,
   RouteCaps,
   StageKind,
   type CompiledMatcher,
@@ -95,8 +97,8 @@ describe('compiled IR diagnostics name the deopt reasons behind each route tier'
     await app.ready();
     const diag = inspectCompiledIR(app);
     expect(diag.schema).toBe('nextrush.compiler-report.v1');
-    expect(diag.irSchemaVersion).toBe(1);
-    expect(diag.compilerVersion).toBe(1);
+    expect(diag.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
+    expect(diag.compilerVersion).toBe(IR_COMPILER_VERSION);
     expect(diag.semanticHash).toMatch(/^[0-9a-f]{64}$/);
     expect(diag.planHash).toMatch(/^[0-9a-f]{64}$/);
     expect(diag.syncDispatchSafe).toBe(true);

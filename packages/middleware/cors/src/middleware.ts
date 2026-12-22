@@ -351,7 +351,10 @@ export function cors(options: CorsOptions = {}): Middleware {
   });
   stampMiddlewareMeta(middleware, { name: 'cors', category: 'security' });
 
-  return tagStageEffects(middleware, StageEffects.HARDENS_HTTP);
+  return tagStageEffects(
+    middleware,
+    StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP
+  );
 }
 
 /**

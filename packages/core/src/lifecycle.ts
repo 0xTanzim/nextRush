@@ -1,5 +1,5 @@
 import { NextRushError, toError } from '@nextrush/errors';
-import type { Extension, Logger, ProxyTrust } from '@nextrush/types';
+import type { Extension, Logger, ProxyTrust, TeardownContext } from '@nextrush/types';
 
 const noop = (): void => undefined;
 
@@ -64,54 +64,496 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   return proxy;
 }
 
+export type TeardownRejectionPolicy = 'release-dependents' | 'block-dependents';
+
 export interface CloseOptions {
   /**
-   * Bound, in milliseconds, on total teardown time. Every teardown unit
-   * (extension `destroy()`) races against this budget independently — a
-   * unit that does not finish in time is reported as a {@link TeardownTimeoutError}
-   * in the returned array, and never blocks `close()` past the budget.
-   *
-   * @remarks Omitted means unbounded.
+   * Shared monotonic shutdown budget in milliseconds covering the entire
+   * teardown dependency graph. Omitted means unbounded.
    */
   timeout?: number;
+  /**
+   * Controls whether a settled rejection releases its dependencies
+   * (`'release-dependents'`, default) or keeps them blocked
+   * (`'block-dependents'`). Timeouts always block dependent targets.
+   */
+  onUnitRejection?: TeardownRejectionPolicy;
 }
 
-export class TeardownTimeoutError extends Error {
+export class TeardownTimeoutError extends NextRushError {
+  readonly unitName: string;
+  readonly timeoutMs: number;
+
   constructor(unitName: string, timeoutMs: number) {
-    super(`Teardown unit "${unitName}" did not complete within ${String(timeoutMs)}ms`);
+    super(`Teardown unit "${unitName}" did not complete within ${String(timeoutMs)}ms`, {
+      code: 'NR_CORE_TEARDOWN_TIMEOUT',
+      details: { unitName, timeoutMs },
+    });
     this.name = 'TeardownTimeoutError';
+    this.unitName = unitName;
+    this.timeoutMs = timeoutMs;
   }
 }
 
-export interface TeardownUnit {
-  readonly name: string;
-  run(options?: CloseOptions): void | Promise<void>;
-}
+export type TeardownBlockedReason = 'dependency-timeout' | 'dependency-rejected';
 
-export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): Promise<Error | null> {
-  const unitOptions = timeoutMs !== undefined ? { timeout: timeoutMs } : undefined;
-  const settle = Promise.resolve()
-    .then(() => unit.run(unitOptions))
-    .then(
-      (): Error | null => null,
-      (err: unknown): Error => toError(err)
+export class TeardownBlockedError extends NextRushError {
+  readonly unitName: string;
+  readonly blockedBy: readonly string[];
+  readonly reason: TeardownBlockedReason;
+  readonly remainingMs: number;
+
+  constructor(
+    unitName: string,
+    blockedBy: readonly string[],
+    reason: TeardownBlockedReason,
+    remainingMs: number
+  ) {
+    super(
+      `Teardown unit "${unitName}" was blocked by ${blockedBy.join(', ')} (${reason}).`,
+      {
+        code: 'NR_CORE_TEARDOWN_BLOCKED',
+        details: { unitName, blockedBy, reason, remainingMs },
+      }
     );
+    this.name = 'TeardownBlockedError';
+    this.unitName = unitName;
+    this.blockedBy = blockedBy;
+    this.reason = reason;
+    this.remainingMs = remainingMs;
+  }
+}
 
-  if (timeoutMs === undefined) {
-    return settle;
+export class TeardownCycleError extends NextRushError {
+  readonly cycleNodes: readonly string[];
+
+  constructor(cycleNodes: readonly string[]) {
+    super(`Teardown dependency cycle detected involving: ${cycleNodes.join(', ')}.`, {
+      code: 'NR_CORE_TEARDOWN_CYCLE',
+      details: { cycleNodes },
+    });
+    this.name = 'TeardownCycleError';
+    this.cycleNodes = cycleNodes;
+  }
+}
+
+const UNBOUNDED_SIGNAL: AbortSignal = new AbortController().signal;
+
+export function createUnboundedTeardownContext(): TeardownContext {
+  return {
+    signal: UNBOUNDED_SIGNAL,
+    deadlineMs: Infinity,
+    remainingMs: (): number => Infinity,
+  };
+}
+
+export type TeardownRegistration =
+  | {
+      readonly kind: 'extension';
+      readonly name: string;
+      readonly needs: readonly string[];
+      readonly extension: Extension<unknown>;
+      readonly hasDestroy: boolean;
+      readonly run: (ctx: TeardownContext) => void | Promise<void>;
+      readonly ownedCloseHooks: (() => void | Promise<void>)[];
+    }
+  | {
+      readonly kind: 'barrier';
+      readonly name: string;
+      readonly run: (ctx: TeardownContext) => void | Promise<void>;
+    };
+
+export function snapshotExtensionNeeds(needs: readonly string[] | undefined): readonly string[] {
+  if (needs === undefined || needs.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const dep of needs) {
+    if (!seen.has(dep)) {
+      seen.add(dep);
+      out.push(dep);
+    }
+  }
+  return Object.freeze(out);
+}
+
+interface ExecutableTeardownNode {
+  readonly name: string;
+  readonly run: (ctx: TeardownContext) => void | Promise<void>;
+  readonly registrationIndex: number;
+  readonly kind: 'extension' | 'barrier';
+}
+
+export interface CompiledTeardownGraph {
+  readonly nodes: readonly ExecutableTeardownNode[];
+  readonly targets: readonly (readonly number[])[];
+  readonly preds: readonly (readonly number[])[];
+  readonly initialInDegree: Int32Array;
+  readonly cycleNodes?: readonly string[];
+}
+
+function findExtensionCycle(
+  extEntries: readonly Extract<TeardownRegistration, { readonly kind: 'extension' }>[]
+): readonly string[] | undefined {
+  const count = extEntries.length;
+  if (count === 0) return undefined;
+  const indexByName = new Map<string, number>();
+  for (let i = 0; i < count; i++) {
+    indexByName.set(extEntries[i]!.name, i);
+  }
+  const color = new Uint8Array(count);
+  const stack: number[] = [];
+  const cycleSet = new Set<string>();
+
+  const dfs = (u: number): void => {
+    color[u] = 1;
+    stack.push(u);
+    for (const depName of extEntries[u]!.needs) {
+      const v = indexByName.get(depName);
+      if (v === undefined) continue;
+      if (color[v] === 1) {
+        for (let k = stack.length - 1; k >= 0; k--) {
+          const idx = stack[k]!;
+          cycleSet.add(extEntries[idx]!.name);
+          if (idx === v) break;
+        }
+      } else if (color[v] === 0) {
+        dfs(v);
+      }
+    }
+    stack.pop();
+    color[u] = 2;
+  };
+
+  for (let i = 0; i < count; i++) {
+    if (color[i] === 0) dfs(i);
+  }
+  return cycleSet.size > 0 ? Array.from(cycleSet) : undefined;
+}
+
+export function compileTeardownGraph(
+  registrations: readonly TeardownRegistration[]
+): CompiledTeardownGraph {
+  const extEntries: Extract<TeardownRegistration, { readonly kind: 'extension' }>[] = [];
+  const extByName = new Map<string, Extract<TeardownRegistration, { readonly kind: 'extension' }>>();
+  const nodeIndexByExtName = new Map<string, number>();
+  const nodes: ExecutableTeardownNode[] = [];
+
+  for (let i = 0; i < registrations.length; i++) {
+    const reg = registrations[i]!;
+    if (reg.kind === 'extension') {
+      extEntries.push(reg);
+      extByName.set(reg.name, reg);
+      if (reg.hasDestroy || reg.ownedCloseHooks.length > 0) {
+        nodeIndexByExtName.set(reg.name, nodes.length);
+        nodes.push({
+          name: reg.name,
+          run: reg.run,
+          registrationIndex: i,
+          kind: 'extension',
+        });
+      }
+    } else {
+      nodes.push({
+        name: reg.name,
+        run: reg.run,
+        registrationIndex: i,
+        kind: 'barrier',
+      });
+    }
   }
 
-  const boundedMs = Number.isFinite(timeoutMs) ? Math.min(Math.max(0, timeoutMs), 2_147_483_647) : 0;
+  const cycleNodes = findExtensionCycle(extEntries);
+  if (cycleNodes !== undefined) {
+    return {
+      nodes,
+      targets: [],
+      preds: [],
+      initialInDegree: new Int32Array(0),
+      cycleNodes,
+    };
+  }
+
+  const n = nodes.length;
+  const targets: number[][] = Array.from({ length: n }, () => []);
+  const preds: number[][] = Array.from({ length: n }, () => []);
+  const inDegree = new Int32Array(n);
+
+  const addEdge = (from: number, to: number): void => {
+    if (from === to) return;
+    const out = targets[from]!;
+    if (out.includes(to)) return;
+    out.push(to);
+    preds[to]!.push(from);
+    inDegree[to] = (inDegree[to] ?? 0) + 1;
+  };
+
+  for (const ext of extEntries) {
+    const fromIdx = nodeIndexByExtName.get(ext.name);
+    if (fromIdx === undefined) continue;
+    const visited = new Set<string>();
+    const stack: string[] = [...ext.needs];
+    while (stack.length > 0) {
+      const depName = stack.pop()!;
+      if (visited.has(depName)) continue;
+      visited.add(depName);
+      const depIdx = nodeIndexByExtName.get(depName);
+      if (depIdx !== undefined) {
+        addEdge(fromIdx, depIdx);
+        continue;
+      }
+      const passthrough = extByName.get(depName);
+      if (passthrough !== undefined) {
+        for (const nextDep of passthrough.needs) {
+          stack.push(nextDep);
+        }
+      }
+    }
+  }
+
+  let segmentStart = 0;
+  let prevBarrierIdx = -1;
+  for (let i = 0; i < n; i++) {
+    if (nodes[i]!.kind !== 'barrier') continue;
+    if (prevBarrierIdx !== -1) {
+      addEdge(i, prevBarrierIdx);
+    }
+    for (let j = segmentStart; j < i; j++) {
+      if (nodes[j]!.kind === 'extension') {
+        addEdge(i, j);
+      }
+    }
+    if (prevBarrierIdx !== -1) {
+      for (let j = segmentStart; j < i; j++) {
+        if (nodes[j]!.kind === 'extension') {
+          addEdge(j, prevBarrierIdx);
+        }
+      }
+    }
+    prevBarrierIdx = i;
+    segmentStart = i + 1;
+  }
+  if (prevBarrierIdx !== -1) {
+    for (let j = segmentStart; j < n; j++) {
+      if (nodes[j]!.kind === 'extension') {
+        addEdge(j, prevBarrierIdx);
+      }
+    }
+  }
+
+  const checkInDegree = inDegree.slice();
+  const checkQueue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < n; i++) {
+    if (checkInDegree[i] === 0) checkQueue[tail++] = i;
+  }
+  let visitedCount = 0;
+  while (head < tail) {
+    const u = checkQueue[head++]!;
+    visitedCount++;
+    for (const v of targets[u]!) {
+      checkInDegree[v] = (checkInDegree[v] ?? 0) - 1;
+      if (checkInDegree[v] === 0) checkQueue[tail++] = v;
+    }
+  }
+  if (visitedCount < n) {
+    const stuck: string[] = [];
+    for (let i = 0; i < n; i++) {
+      if ((checkInDegree[i] ?? 0) > 0) stuck.push(nodes[i]!.name);
+    }
+    return {
+      nodes,
+      targets,
+      preds,
+      initialInDegree: inDegree,
+      cycleNodes: stuck,
+    };
+  }
+
+  return {
+    nodes,
+    targets,
+    preds,
+    initialInDegree: inDegree,
+  };
+}
+
+const STATE_PENDING = 0;
+const STATE_RUNNING = 1;
+const STATE_DONE = 2;
+const STATE_REJECTED = 3;
+const STATE_TIMED_OUT = 4;
+const STATE_BLOCKED = 5;
+
+export async function runTeardownGraph(
+  registrations: readonly TeardownRegistration[],
+  options?: CloseOptions
+): Promise<Error[]> {
+  if (registrations.length === 0) return [];
+  const graph = compileTeardownGraph(registrations);
+  if (graph.cycleNodes !== undefined) {
+    return [new TeardownCycleError(graph.cycleNodes)];
+  }
+  const n = graph.nodes.length;
+  if (n === 0) return [];
+
+  const timeoutMs = options?.timeout;
+  const hasTimeout = timeoutMs !== undefined && timeoutMs !== Infinity;
+  const boundedMs = hasTimeout
+    ? Number.isFinite(timeoutMs)
+      ? Math.min(Math.max(0, timeoutMs), 2_147_483_647)
+      : 0
+    : Infinity;
+  const rejectionPolicy: TeardownRejectionPolicy =
+    options?.onUnitRejection ?? 'release-dependents';
+
+  const abortController = hasTimeout ? new AbortController() : undefined;
+  const deadlineMs = hasTimeout ? performance.now() + boundedMs : Infinity;
+  const ctx: TeardownContext = hasTimeout
+    ? {
+        signal: abortController!.signal,
+        deadlineMs,
+        remainingMs: (): number =>
+          abortController!.signal.aborted ? 0 : Math.max(0, deadlineMs - performance.now()),
+      }
+    : createUnboundedTeardownContext();
+
+  const inDegree = graph.initialInDegree.slice();
+  const state = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let qHead = 0;
+  let qTail = 0;
+  let active = 0;
+  let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<Error>((resolve) => {
-    timer = setTimeout(() => {
-      resolve(new TeardownTimeoutError(unit.name, boundedMs));
-    }, boundedMs);
-  });
+  const errors: Error[] = [];
 
-  try {
-    return await Promise.race([settle, timedOut]);
-  } finally {
-    clearTimeout(timer);
+  for (let i = n - 1; i >= 0; i--) {
+    if (inDegree[i] === 0) {
+      queue[qTail++] = i;
+    }
   }
+
+  return await new Promise<Error[]>((resolve) => {
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      resolve(errors);
+    };
+
+    const collectBlockedSubgraph = (
+      seedNodes: readonly number[],
+      reason: TeardownBlockedReason,
+      remainingAtBlock: number
+    ): void => {
+      const bfs = new Int32Array(n);
+      let bHead = 0;
+      let bTail = 0;
+      for (const u of seedNodes) {
+        for (const v of graph.targets[u]!) {
+          if (state[v] === STATE_PENDING) {
+            state[v] = STATE_BLOCKED;
+            bfs[bTail++] = v;
+          }
+        }
+      }
+      while (bHead < bTail) {
+        const u = bfs[bHead++]!;
+        const blockedBy: string[] = [];
+        for (const p of graph.preds[u]!) {
+          const st = state[p];
+          if (
+            st === STATE_TIMED_OUT ||
+            st === STATE_BLOCKED ||
+            (reason === 'dependency-rejected' && st === STATE_REJECTED)
+          ) {
+            blockedBy.push(graph.nodes[p]!.name);
+          }
+        }
+        errors.push(
+          new TeardownBlockedError(
+            graph.nodes[u]!.name,
+            blockedBy.length > 0 ? blockedBy : ['unknown'],
+            reason,
+            remainingAtBlock
+          )
+        );
+        for (const v of graph.targets[u]!) {
+          if (state[v] === STATE_PENDING) {
+            state[v] = STATE_BLOCKED;
+            bfs[bTail++] = v;
+          }
+        }
+      }
+    };
+
+    const onTimeout = (): void => {
+      if (settled) return;
+      const timedOutNodes: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (state[i] === STATE_RUNNING) {
+          state[i] = STATE_TIMED_OUT;
+          timedOutNodes.push(i);
+          errors.push(new TeardownTimeoutError(graph.nodes[i]!.name, boundedMs));
+        }
+      }
+      abortController!.abort();
+      collectBlockedSubgraph(timedOutNodes, 'dependency-timeout', 0);
+      finish();
+    };
+
+    const releaseTargets = (u: number): void => {
+      for (const v of graph.targets[u]!) {
+        if (state[v] !== STATE_PENDING) continue;
+        inDegree[v] = (inDegree[v] ?? 0) - 1;
+        if (inDegree[v] === 0) queue[qTail++] = v;
+      }
+      pump();
+    };
+
+    const pump = (): void => {
+      while (!settled && qHead < qTail) {
+        const u = queue[qHead++]!;
+        if (state[u] !== STATE_PENDING) continue;
+        state[u] = STATE_RUNNING;
+        active++;
+        const node = graph.nodes[u]!;
+        Promise.resolve()
+          .then(() => node.run(ctx))
+          .then(
+            (): void => {
+              if (settled) return;
+              state[u] = STATE_DONE;
+              active--;
+              releaseTargets(u);
+              if (active === 0 && qHead >= qTail) finish();
+            },
+            (err: unknown): void => {
+              if (settled) return;
+              state[u] = STATE_REJECTED;
+              active--;
+              errors.push(toError(err));
+              if (rejectionPolicy === 'release-dependents') {
+                releaseTargets(u);
+              } else {
+                collectBlockedSubgraph([u], 'dependency-rejected', ctx.remainingMs());
+              }
+              if (active === 0 && qHead >= qTail) finish();
+            }
+          );
+      }
+      if (!settled && active === 0 && qHead >= qTail) {
+        finish();
+      }
+    };
+
+    if (hasTimeout) {
+      timer = setTimeout(onTimeout, boundedMs);
+    }
+    pump();
+  });
 }

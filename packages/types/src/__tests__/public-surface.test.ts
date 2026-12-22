@@ -68,6 +68,7 @@ import type {
   Extension,
   ExtensionContext,
   ExtensionHost,
+  TeardownContext,
   FactoryProvider,
   FetchAdapter,
   FetchContext,
@@ -253,8 +254,12 @@ describe('Public API surface (runtime exports)', () => {
       'RAW_CLOSE_TARGET_KEY',
       'INGRESS_TIME_KEY',
       'UNTRACEABLE_TRACE_ID',
+      'EFFECTS_FORBIDDEN_AFTER_HANDLER',
+      'EXECUTION_TIERS',
+      'ROUTE_CAPS_ALL_MASK',
       'RouteCaps',
       'STAGE_EFFECTS',
+      'STAGE_EFFECTS_ALL_MASK',
       'STAGE_KIND',
       'StageEffects',
       'StageKind',
@@ -273,8 +278,8 @@ describe('Public API surface (runtime exports)', () => {
     expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
     expectTypeOf<Router['query']>().toBeFunction();
     expectTypeOf<RouteMetadata['acceptQuery']>().toEqualTypeOf<readonly string[] | undefined>();
-    expect(IR_COMPILER_VERSION).toBe(1);
-    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<1>();
+    expect(IR_COMPILER_VERSION).toBe(2);
+    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<2>();
     expect(ROUTE_METADATA).toBe(Symbol.for('nextrush.route.metadata'));
     expect(OUTGOING_RESPONSE).toBe(Symbol.for('nextrush.outgoing.response'));
     expect(DISPATCH_SETTLED_SYNC).toBe(Symbol.for('nextrush.dispatch.settledSync'));
@@ -347,6 +352,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       Extension,
       ExtensionContext,
       ExtensionHost,
+      TeardownContext,
       FactoryProvider<object>,
       FetchContext,
       FetchHandler,

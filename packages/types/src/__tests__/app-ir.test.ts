@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
+  ROUTE_CAPS_ALL_MASK,
   RouteCaps,
   StageKind,
   type AllowedMethodsResult,
@@ -41,25 +43,16 @@ const producerRoute: CompiledRouteIR = {
 };
 
 describe('RouteCaps bit table', () => {
-  it('is exactly the published 13-bit table with distinct single bits', () => {
+  it('is exactly the published contiguous 3-bit table with distinct single bits', () => {
     expect(RouteCaps).toEqual({
       NONE: 0,
       NEEDS_PARAMS: 1,
-      NEEDS_QUERY: 2,
-      NEEDS_HEADERS: 4,
-      NEEDS_COOKIES: 8,
-      NEEDS_BODY: 16,
-      NEEDS_STATE: 32,
-      NEEDS_SIGNAL: 64,
-      HAS_ONION_WRAPPER: 128,
-      HAS_ASYNC_STAGE: 256,
-      HAS_ERROR_BOUNDARY: 512,
-      HAS_TELEMETRY: 1024,
-      HAS_RESPONSE_SCHEMA: 2048,
-      IS_CONSTANT_RESPONSE: 4096,
+      HAS_ONION_WRAPPER: 2,
+      HAS_TELEMETRY: 4,
     });
+    expect(ROUTE_CAPS_ALL_MASK).toBe(0x07);
     const bits = Object.values(RouteCaps).filter((value) => value !== 0);
-    expect(new Set(bits).size).toBe(13);
+    expect(new Set(bits).size).toBe(3);
     for (const bit of bits) {
       expect(bit & (bit - 1)).toBe(0);
       expect(bit).toBeGreaterThan(0);
@@ -133,9 +126,9 @@ describe('ParamDescriptorIR and StageIR', () => {
 });
 
 describe('ExecutionTier', () => {
-  it('is exactly the six published tiers and rejects others', () => {
+  it('is exactly the three active tiers and rejects others', () => {
     expectTypeOf<ExecutionTier>().toEqualTypeOf<
-      'bun-native' | 'static-template' | 'route-first-lean' | 'tier2-aot' | 'tier1-direct' | 'tier1-onion'
+      'route-first-lean' | 'tier1-direct' | 'tier1-onion'
     >();
     // @ts-expect-error tier9 is not an ExecutionTier
     const bad: ExecutionTier = 'tier9';
@@ -212,7 +205,7 @@ describe('CompiledSlot / CompiledMatcher / CompiledAppIR consumer composition', 
     >();
 
     const ir: CompiledAppIR = {
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       routes: [producerRoute],
       fallbackStages: [{ kind: StageKind.ONION, name: 'fallback', fn: middleware }],
       hasTelemetry: false,
@@ -221,7 +214,7 @@ describe('CompiledSlot / CompiledMatcher / CompiledAppIR consumer composition', 
       caseSensitive: true,
     };
     expect(ir.routes[0]).toBe(producerRoute);
-    expect(ir.irSchemaVersion).toBe(1);
+    expect(ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
     expect(ir.caseSensitive).toBe(true);
     // @ts-expect-error irSchemaVersion is required
     const badIr: CompiledAppIR = { ...ir, irSchemaVersion: undefined };

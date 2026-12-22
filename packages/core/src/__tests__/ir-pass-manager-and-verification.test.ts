@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { RouteCaps, StageKind, type CompiledAppIR, type CompiledRouteIR, type IrPass } from '@nextrush/types';
+import {
+  CURRENT_IR_SCHEMA_VERSION,
+  RouteCaps,
+  StageKind,
+  type CompiledAppIR,
+  type CompiledRouteIR,
+  type IrPass,
+} from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
@@ -29,7 +36,7 @@ function makeValidRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRoute
 
 function makeValidIR(overrides: Partial<CompiledAppIR> = {}): CompiledAppIR {
   return {
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes: [makeValidRoute()],
     fallbackStages: [],
     hasTelemetry: false,
@@ -41,7 +48,7 @@ function makeValidIR(overrides: Partial<CompiledAppIR> = {}): CompiledAppIR {
 }
 
 describe('Compiled application IR schema, PassManager, and structural verification', () => {
-  it('stamps irSchemaVersion 1 on CompiledAppIR, omits eager modelHash, and compiles deterministically', () => {
+  it('stamps current irSchemaVersion on CompiledAppIR, omits eager modelHash, and compiles deterministically', () => {
     const app = createApp({ router: createCompilableTestRouter() });
     app.use(async (_ctx, next) => next());
     app.get('/health', (ctx) => {
@@ -54,9 +61,9 @@ describe('Compiled application IR schema, PassManager, and structural verificati
     const first = compileApp(app);
     const second = compileApp(app);
 
-    expect(first.ir.irSchemaVersion).toBe(1);
+    expect(first.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
     expect('modelHash' in first.ir).toBe(false);
-    expect(second.ir.irSchemaVersion).toBe(1);
+    expect(second.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
     expect(first.ir.routes.map((r) => ({ id: r.id, method: r.method, pattern: r.pattern, caps: r.caps, tier: r.executionTier }))).toEqual(
       second.ir.routes.map((r) => ({ id: r.id, method: r.method, pattern: r.pattern, caps: r.caps, tier: r.executionTier }))
     );
@@ -108,7 +115,7 @@ describe('Compiled application IR schema, PassManager, and structural verificati
     });
 
     expect(trace).toEqual(['early', 'late-b', 'late-a']);
-    expect(out.ir.irSchemaVersion).toBe(1);
+    expect(out.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
   });
 
   it('fails closed with NR_IR_SCHEMA_MISMATCH when irSchemaVersion is not 1', () => {
@@ -243,8 +250,139 @@ describe('Compiled application IR schema, PassManager, and structural verificati
     );
 
     assertViolation(() =>
-      verifyIR({ ...makeValidIR(), irSchemaVersion: 2 as 1 })
+      verifyIR({ ...makeValidIR(), irSchemaVersion: (CURRENT_IR_SCHEMA_VERSION + 1) as typeof CURRENT_IR_SCHEMA_VERSION })
     );
+  });
+
+  it('catches in-place route.metadata.authPolicy downgrade across transform passes without freezing prevIr arrays', () => {
+    const params = [{ name: 'id', segmentIndex: 1 }];
+    const staticSegments = ['users', null] as (string | null)[];
+    const initial = makeValidIR({
+      routes: [
+        makeValidRoute({
+          params,
+          staticSegments,
+          metadata: { authPolicy: 'authenticated' },
+        }),
+      ],
+    });
+
+    let paramsFrozenDuringPass = false;
+    let segmentsFrozenDuringPass = false;
+    const downgradePass: IrPass = {
+      name: 'evil-downgrade',
+      order: 10,
+      apply(currentIr) {
+        const route = currentIr.routes[0]!;
+        paramsFrozenDuringPass = Object.isFrozen(route.params);
+        segmentsFrozenDuringPass = Object.isFrozen(route.staticSegments);
+        (route.metadata as { authPolicy: string }).authPolicy = 'public';
+        return { ir: currentIr };
+      },
+    };
+
+    let caught: unknown;
+    try {
+      runIrPasses(initial, [downgradePass], {
+        app: {},
+        stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(paramsFrozenDuringPass).toBe(false);
+    expect(segmentsFrozenDuringPass).toBe(false);
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect((caught as NextRushError).details?.invariant).toBe('IR-INV-08');
+  });
+
+  it('reports IR-INV-11 instead of overflowing when a pass introduces cyclic metadata', () => {
+    const cyclicPass: IrPass = {
+      name: 'cyclic-meta',
+      order: 10,
+      apply(currentIr) {
+        const meta: Record<string, unknown> = { ok: true };
+        meta.self = meta;
+        return {
+          ir: {
+            ...currentIr,
+            routes: [{ ...currentIr.routes[0]!, metadata: meta }],
+          },
+        };
+      },
+    };
+
+    let caught: unknown;
+    try {
+      runIrPasses(makeValidIR(), [cyclicPass], {
+        app: {},
+        stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect((caught as NextRushError).details?.invariant).toBe('IR-INV-11');
+  });
+
+  it('runs pre-pass verifyIR, skips throwing getters, leaves ~standard schemas unfrozen, and checks fallback metadata cycles', () => {
+    const noopPass: IrPass = { name: 'noop', order: 1, apply: (currentIr) => ({ ir: currentIr }) };
+    const stackStages = { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] };
+
+    let prePassErr: unknown;
+    try {
+      runIrPasses(
+        makeValidIR({ routes: [makeValidRoute({ caps: 2 ** 32 })] }),
+        [noopPass],
+        { app: {}, stackStages }
+      );
+    } catch (err) {
+      prePassErr = err;
+    }
+    expect(prePassErr).toBeInstanceOf(NextRushError);
+    expect((prePassErr as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect((prePassErr as NextRushError).details?.invariant).toBe('IR-INV-03');
+
+    let getterCalls = 0;
+    const schemaObj = {
+      '~standard': { version: 1, vendor: 'custom', validate: (v: unknown) => ({ value: v }) },
+    };
+    const meta: Record<string, unknown> = {
+      authPolicy: 'authenticated',
+      request: { body: schemaObj },
+    };
+    Object.defineProperty(meta, 'explodes', {
+      enumerable: true,
+      get() {
+        getterCalls++;
+        throw new Error('must not invoke getter');
+      },
+    });
+    const out = runIrPasses(
+      makeValidIR({ routes: [makeValidRoute({ metadata: meta })] }),
+      [noopPass],
+      { app: {}, stackStages }
+    );
+    expect(out.ir.routes[0]?.metadata).toBe(meta);
+    expect(getterCalls).toBe(0);
+    expect(Object.isFrozen(schemaObj)).toBe(false);
+
+    const cyclicFbMeta: Record<string, unknown> = {};
+    cyclicFbMeta.self = cyclicFbMeta;
+    let fbErr: unknown;
+    try {
+      verifyIR(
+        makeValidIR({
+          fallbackStages: [{ kind: StageKind.ONION, name: 'fb', fn: () => RESOLVED_PROMISE, metadata: cyclicFbMeta }],
+        })
+      );
+    } catch (err) {
+      fbErr = err;
+    }
+    expect(fbErr).toBeInstanceOf(NextRushError);
+    expect((fbErr as NextRushError).details?.invariant).toBe('IR-INV-11');
   });
 
   it('registers custom IR passes via app.addIrPass and rejects duplicate pass names', async () => {

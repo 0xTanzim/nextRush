@@ -1,5 +1,6 @@
 import { errorHandler } from '@nextrush/errors';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
   ROUTE_METADATA,
   StageKind,
@@ -1403,7 +1404,7 @@ describe('Compiled application IR schema and executeRoute parity', () => {
           const app = createApp({ router: fakeRouter(routes) as never });
           await app.ready();
           const compiled = app.compile();
-          expect(compiled.ir.irSchemaVersion).toBe(1);
+          expect(compiled.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
           expect('modelHash' in compiled.ir).toBe(false);
 
           for (const r of compiled.ir.routes) {

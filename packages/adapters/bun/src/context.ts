@@ -121,7 +121,7 @@ export class BunContext extends WebContextBase {
                   err instanceof Error
                     ? err
                     : new Error(typeof err === 'string' ? err : 'Direct stream write failed');
-                for (let i = 0; i < rejects.length; i++) rejects[i]!(reason);
+                for (const reject of rejects) reject(reason);
                 try {
                   directCtrl.close(err);
                 } catch {
@@ -140,7 +140,7 @@ export class BunContext extends WebContextBase {
               const resolves = waiterResolves;
               waiterResolves = [];
               waiterRejects = [];
-              for (let i = 0; i < resolves.length; i++) resolves[i]!();
+              for (const resolve of resolves) resolve();
             }
             if (closed) {
               try {
@@ -164,7 +164,7 @@ export class BunContext extends WebContextBase {
               const rejects = waiterRejects;
               waiterResolves = [];
               waiterRejects = [];
-              for (let i = 0; i < rejects.length; i++) rejects[i]!(err);
+              for (const reject of rejects) reject(err);
             }
             resolveFinish?.();
             onCancelFn?.();

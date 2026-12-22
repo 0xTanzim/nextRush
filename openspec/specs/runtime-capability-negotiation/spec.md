@@ -127,9 +127,17 @@ runtime identity.
   separately
 
 ### Requirement: Telemetry and profiling capabilities are negotiated via RuntimeCapabilities
-`@nextrush/types` and `@nextrush/runtime` SHALL expose additive `RuntimeCapabilities` flags (`sharedArrayBuffer`, `diagnosticsChannel`, `eventLoopDelay`, `v8Profiler`, `jscProfiler`, `denoMemory`, `nativeOtelEnv`, `highResMonotonicClock`) populated in `capabilitiesFor()` and `probeCapabilities()`, and telemetry/profiler drivers SHALL select behavior strictly from these flags without runtime-identity branching.
+`@nextrush/types` and `@nextrush/runtime` SHALL expose additive `RuntimeCapabilities` flags (`diagnosticsChannel`, `eventLoopDelay`, `v8Profiler`, `jscProfiler`, `denoMemory`, `nativeOtelEnv`, `highResMonotonicClock`) populated in `capabilitiesFor()` and `probeCapabilities()`, and profiler drivers SHALL select behavior strictly from these flags without runtime-identity branching.
 
 #### Scenario: Profiler driver selection via capability flags
 - **GIVEN** a runtime environment probed via `probeCapabilities()`
-- **WHEN** `@nextrush/profiler` or `@nextrush/telemetry/worker` selects a driver or transport mode
+- **WHEN** `@nextrush/profiler` selects a profiling driver
 - **THEN** selection SHALL inspect only `RuntimeCapabilities` booleans (passing `nextrush/no-runtime-identity-capability` with zero violations) and report `clockClamped: true` when `highResMonotonicClock` is `false`
+
+### Requirement: Unreferenced `workers` and `sharedArrayBuffer` capability booleans are removed without speculative replacements
+`RuntimeCapabilities` SHALL NOT expose `workers` or `sharedArrayBuffer`, and `capabilitiesFor()` / `probeCapabilities()` MUST return only the 16 live capability flags with zero speculative worker capability booleans until a shipping consumer exists under `ADR-0043`.
+
+#### Scenario: Known runtimes and unknown probing omit `workers` and `sharedArrayBuffer` while preserving all 16 live flags
+- **GIVEN** a caller invokes `capabilitiesFor(runtime)` across `'node'`, `'bun'`, `'deno'`, `'deno-deploy'`, `'cloudflare-workers'`, `'vercel-edge'`, `'edge'`, and `'unknown'` (probing globals with `Worker` and `SharedArrayBuffer` defined on `globalThis`)
+- **WHEN** the returned `RuntimeCapabilities` keys and flag values are inspected
+- **THEN** `'workers' in caps` and `'sharedArrayBuffer' in caps` are both `false` for every runtime (including `'unknown'` even when `globalThis.Worker` and `globalThis.SharedArrayBuffer` exist), and all 16 remaining flags retain their exact pre-change matrix values

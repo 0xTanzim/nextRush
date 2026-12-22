@@ -227,9 +227,12 @@ function handleNodeAsyncError(
       finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
     } else {
       pending.then(
-        () => finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry),
-        (fmtErr: unknown) =>
-          failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry)
+        () => {
+          finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+        },
+        (fmtErr: unknown) => {
+          failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+        }
       );
     }
   } catch (fmtErr: unknown) {
@@ -278,7 +281,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         deferMicrotasks(
           SETTLE_TURNS + 1,
           () => ctx._resSettleDone || res.writableEnded || res.destroyed,
-          () =>
+          () => {
             registerNodeDeadlineOrShed(
               deadlines,
               logger,
@@ -288,7 +291,8 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
               onNodeTimeout,
               claimSettle,
               finalizeTelemetry
-            )
+            );
+          }
         );
       } else {
         registerNodeDeadlineOrShed(

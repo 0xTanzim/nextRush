@@ -179,7 +179,7 @@ export function compileDirectUnobservedHandler(
           const allowed = guardFns[i]!(guardCtx);
           if (allowed === true) continue;
           if (isThenable(allowed)) {
-            return continuePreGuardsAsync(guardFns, i, allowed as PromiseLike<boolean>, guardCtx, ctx);
+            return continuePreGuardsAsync(guardFns, i, allowed, guardCtx, ctx);
           }
           ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
           return;

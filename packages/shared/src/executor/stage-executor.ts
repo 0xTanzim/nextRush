@@ -1,14 +1,18 @@
 import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
+  ROUTE_CAPS_ALL_MASK,
   SKIP_ON_BODYLESS,
   STAGE_EFFECTS,
+  STAGE_EFFECTS_ALL_MASK,
   STAGE_KIND,
   StageEffects,
   StageKind,
   type Context,
   type DispatchMarkerCarrier,
+  type ExecutionTier,
   type Middleware,
+  type RouteCapsMask,
   type RouteHandler,
   type StageEffectsMask,
   type StageIR,
@@ -22,38 +26,60 @@ import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
-export function tagStage<T extends Middleware  >(fn: T, kind: StageKindValue): T {
-  (fn as unknown as Record<symbol, StageKindValue>)[STAGE_KIND] = kind;
+export function isValidStageEffectsMask(value: unknown): value is StageEffectsMask {
+  return typeof value === 'number' && (value & STAGE_EFFECTS_ALL_MASK) === value;
+}
+
+export function isValidRouteCapsMask(value: unknown): value is RouteCapsMask {
+  return typeof value === 'number' && (value & ROUTE_CAPS_ALL_MASK) === value;
+}
+
+export function isValidStageKind(value: unknown): value is StageKindValue {
+  return typeof value === 'number' && (value & 0x07) === value;
+}
+
+export function isValidExecutionTier(value: unknown): value is ExecutionTier {
+  return (
+    typeof value === 'string' &&
+    (value === 'route-first-lean' || value === 'tier1-direct' || value === 'tier1-onion')
+  );
+}
+
+export function tagStage<T extends Middleware>(fn: T, kind: StageKindValue): T {
+  if (!isValidStageKind(kind)) {
+    // ax-allow: web-spec
+    throw new RangeError(
+      `Invalid StageKind ${String(kind)}; expected an integer in [0, 7] (StageKind.ONION..StageKind.FILTER).`
+    );
+  }
+  (fn as unknown as Record<symbol, StageKindValue>)[STAGE_KIND] = (kind | 0) as StageKindValue;
   return fn;
 }
 
-function isStageEffectsMask(value: unknown): value is StageEffectsMask {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
 export function tagStageEffects<T extends Middleware>(fn: T, effects: StageEffectsMask): T {
+  if (!isValidStageEffectsMask(effects)) {
+    // ax-allow: web-spec
+    throw new RangeError(
+      `Invalid StageEffects mask ${String(effects)}; expected a non-negative integer bitmask within 0x${STAGE_EFFECTS_ALL_MASK.toString(16)}.`
+    );
+  }
   const slot = fn as unknown as Record<symbol, unknown>;
   const stored = slot[STAGE_EFFECTS];
-  const base = isStageEffectsMask(stored) ? stored : 0;
-  const relative = isStageEffectsMask(effects) ? effects : 0;
-  slot[STAGE_EFFECTS] = base | relative;
+  const base = isValidStageEffectsMask(stored) ? stored : 0;
+  slot[STAGE_EFFECTS] = base | effects;
   return fn;
 }
 
 export function classifyStageEffects(fn: Middleware): StageEffectsMask {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_EFFECTS];
-  if (!isStageEffectsMask(tagged)) return StageEffects.NONE;
+  if (!isValidStageEffectsMask(tagged)) return StageEffects.NONE;
   return tagged;
 }
 
-export function classifyStageKind(fn: Middleware  ): StageKindValue {
+export function classifyStageKind(fn: Middleware): StageKindValue {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
-  if (
-    typeof tagged === 'number' &&
-    tagged >= StageKind.ONION &&
-    tagged <= StageKind.FILTER
-  ) {
-    return tagged as StageKindValue;
+  if (isValidStageKind(tagged)) {
+    return tagged;
   }
   return StageKind.ONION;
 }

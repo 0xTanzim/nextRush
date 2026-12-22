@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RouteCaps, StageKind, type CompiledApp, type CompiledRouteIR, type Context } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind, type CompiledApp, type CompiledRouteIR, type Context } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { buildNativeRouteTable, isNativeRouteEligible } from '../native-routes';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
@@ -99,7 +99,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -197,7 +197,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -232,7 +232,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -270,7 +270,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,
@@ -312,7 +312,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
         isProduction: true,
         strict: false,
         caseSensitive: false,
-        irSchemaVersion: 1,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       },
       matcher: null,
       syncDispatchSafe: true,

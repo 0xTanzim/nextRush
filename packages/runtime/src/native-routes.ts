@@ -337,7 +337,7 @@ export function createNativeRouteHandler(
 
     const ctx = hasParams
       ? (options.makeContext(req, server) as NativeContext)
-      : (options.makeContext(req, server, route.method as HttpMethod, route.pattern) as NativeContext);
+      : (options.makeContext(req, server, route.method, route.pattern) as NativeContext);
     if (rawParams !== undefined) {
       const safeParams = Object.create(null) as Record<string, string>;
       if (paramNames !== undefined) {

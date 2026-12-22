@@ -39,6 +39,7 @@ export type {
   Extension,
   ExtensionContext,
   ExtensionHost,
+  TeardownContext,
   HttpMethod,
   HttpStatusCode,
   Logger,

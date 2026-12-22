@@ -119,7 +119,7 @@ No package code, workspace registration, or dependency changes are authorized un
 - **Existing CLS primitive has a runtime caveat:** `@nextrush/cls` (`packages/cls/src/store.ts:1`) has already shipped slotted ambient context storage (`createClsStore`, `clsMiddleware.slotted`, `SlottedView`), effectively addressing the core mechanism requested by `T026`. However, line 1 performs a static `import { AsyncLocalStorage } from 'node:async_hooks'`. It works on Node.js, Bun, Deno, and Cloudflare Workers with `nodejs_compat`, and supports injecting a custom `storage?: AsyncStorageLike | null`, **but** a bare Web-only edge isolate without `nodejs_compat` cannot statically import `@nextrush/cls`.
 - **Missing route template seam on `Context`:** `packages/types/src/context.ts` exposes `ctx.state`, `ctx.runtime`, `ctx.platform`, `ctx.bodySource`, `ctx.cookies`, `ctx.raw`, and `@internal ctx.signal: AbortSignal` (lines 168–272). It does **not** expose the matched normalized route template (`routePattern`) or dense integer route ID (`routeId`) from `@nextrush/router`. Any user-written metrics middleware today can only read raw `ctx.path`.
 - **Existing adapter primitives ready for reuse:**
-  - `RuntimeCapabilities` (`packages/types/src/runtime.ts:28-40`) already declares `workers: boolean`, `nodeStreams`, `webStreams`, `fileSystem`, `webSocket`, `fetch`, `cryptoSubtle`, `secureServing`, `http2`, and `rawRequestTarget`.
+  - `RuntimeCapabilities` (`packages/types/src/runtime.ts`) exposes `nodeStreams`, `webStreams`, `fileSystem`, `webSocket`, `fetch`, `cryptoSubtle`, `secureServing`, `http2`, and `rawRequestTarget`. *(Superseded: earlier `workers` and `sharedArrayBuffer` flags were removed in `execution-boundary-adr-caps`.)*
   - `FetchContext` (`packages/types/src/adapter-context.ts:10`) exposes optional `waitUntil?(promise: Promise<unknown>): void`, and `packages/runtime/src/wait-until.ts` exports `resolveGlobalWaitUntilContext()`, `trackBackgroundPromise()`, and `drainTrackedPromises()`.
   - `@nextrush/adapter-node` (`packages/adapters/node/src/adapter.ts:95-101, 374-397`) already supports multi-core `ServeOptions.reusePort` (`SO_REUSEPORT`) and `ServeOptions.loadShedding` (`createLoadShedder`).
   - `@nextrush/adapter-conformance` (`packages/adapters/conformance/src/certification.ts`) enforces that capability certification never reports `full` without executed behavioral conformance assertions.
@@ -151,7 +151,7 @@ Without framework-owned telemetry seams, teams operating NextRush on high-throug
 | `EV-02` | `T025` (`@nextrush/otel`), `T026` (ALS seam), `T027` (`@nextrush/metrics`), `T028` (pipeline hooks) are open in gap checklist | `Observed` | `docs/audits/03-gap-checklist.md` lines 479–513 |
 | `EV-03` | `@nextrush/cls` ships slotted storage (`clsMiddleware.slotted`) and imports `AsyncLocalStorage` from `node:async_hooks` | `Observed` | `packages/cls/src/store.ts` lines 1, 33–55; `packages/cls/src/index.ts` |
 | `EV-04` | `Context` lacks `routePattern` / `routeId`; `signal: AbortSignal` is `@internal`; `waitUntil` is on `FetchContext` | `Observed` | `packages/types/src/context.ts` lines 168–272; `packages/types/src/adapter-context.ts` line 10; `packages/runtime/src/wait-until.ts` |
-| `EV-05` | `RuntimeCapabilities` already includes `workers: boolean`; Node adapter supports `reusePort` and `loadShedding` | `Observed` | `packages/types/src/runtime.ts` lines 28–40; `packages/adapters/node/src/adapter.ts` lines 95–101, 374–397 |
+| `EV-05` | Node adapter supports `reusePort` and `loadShedding` (`RuntimeCapabilities.workers` was later removed in `execution-boundary-adr-caps`) | `Observed` | `packages/types/src/runtime.ts`; `packages/adapters/node/src/adapter.ts` lines 95–101, 374–397 |
 | `EV-06` | Local verified toolchain: Node `v26.12.1` (`engines.node >= 24.0.0`), Bun `1.4.5`, Deno `2.9.8`, pnpm `12.23.0` | `Observed` | Session environment checks (`2026-12-06`) |
 | `EV-07` | Spring Boot/Micrometer, NestJS, Fastify, and Node OTel exhibit the 7 failure modes (2,000-series `otel.metric.overflow`, listener leaks, ALS/patch cost, backpressure OOM, baggage spoofing) | `Inferred` | Prior-art synthesis in `telemetry_architecture_research.md` (`2026-12-06`), OTel JS/Spec documentation, Micrometer docs |
 | `EV-08` | Bun exposes `bun:jsc` (`heapStats()`, sampling profiler) where `heapStats()` walks the full live heap; CLI `--cpu-prof` / `--cpu-prof-md` exist | `Inferred` | Bun runtime documentation (verify live API behavior on Bun `1.4.5` in `M-05`) |
@@ -172,10 +172,10 @@ Without framework-owned telemetry seams, teams operating NextRush on high-throug
 | `REQ-04` | **Must** | Leak-free request & stream teardown | Every request counter (`inFlight`) and span is finalized via a single `try / finally` + `ctx.signal` (`AbortSignal`) guard across normal response, thrown error, timeout (`504`), and aborted SSE/NDJSON stream (`499` / disconnect). Zero listener growth across 10,000 aborted requests. |
 | `REQ-05` | **Must** | Unified Functional + Class instrumentation | Functional routes (`app.get`, `app.query`, middleware) and Class controllers (`@Controller`, `@HttpQuery`, guards, validators, interceptors, filters, `OnRequestEnd`) share one telemetry core hook, one root trace context, and identical route labels. |
 | `REQ-06` | **Must** | Three-tier visibility model | Provide Tier 1 always-on RED + byte + event-loop/memory + AI stream TTFT/token metrics; Tier 2 sampled lifecycle waterfall traces + `withSpan()` / `@Span()`; Tier 3 opt-in sampled CPU/heap profiling via `@nextrush/profiler`. |
-| `REQ-07` | **Must** | Bounded off-thread & edge-safe export | Support a bounded drop-on-full export queue (`maxQueueSize`, `maxExportBatchSize`, `exportTimeoutMs`) with self-telemetry drop counters. On Node/Bun/Deno with worker & `SharedArrayBuffer` support, allow offloading serialization, redaction, and HTTP export to a dedicated Telemetry Worker Thread. On Edge/Serverless, flush via `waitUntil()` with bounded timeout. |
+| `REQ-07` | **Must** | Bounded & edge-safe export | Support a bounded drop-on-full export queue (`maxQueueSize`, `maxExportBatchSize`, `exportTimeoutMs`) with self-telemetry drop counters. *(Superseded: Telemetry Worker Thread + `SharedArrayBuffer` offload was purged in `telemetry-worker-surface-purge`; see `M-03`.)* On Edge/Serverless, flush via `waitUntil()` with bounded timeout. |
 | `REQ-08` | **Must** | Runtime independence of `@nextrush/telemetry` | Base entrypoint `@nextrush/telemetry` imports zero `node:*`, `Bun`, `Deno`, or `process` globals and executes on Node, Bun, Deno, Cloudflare Workers (even without `nodejs_compat`), Vercel Edge, and AWS Lambda. |
 | `REQ-09` | **Must** | Fail-closed W3C `baggage` & PII redaction | Validate inbound `traceparent` strictly per W3C Trace Context; **drop** inbound `baggage` headers by default unless explicitly allowlisted (`baggage.allowKeys` / trusted internal proxy predicate). Never record `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization`, or raw query strings by default. |
-| `REQ-10` | **Must** | Multi-runtime profiler capability negotiation | `@nextrush/profiler` queries explicit runtime capabilities (`v8Inspector`, `jscProfiler`, `eventLoopDelay`, `workerOffload`, `nativeOtel`) and returns structured `CapabilityUnsupportedResult` payloads (never crashes or fakes metrics) on unsupported isolates (e.g., Cloudflare Workers). |
+| `REQ-10` | **Must** | Multi-runtime profiler capability negotiation | `@nextrush/profiler` queries explicit runtime capabilities (`v8Profiler`, `jscProfiler`, `eventLoopDelay`, `denoMemory`, `nativeOtelEnv`, `highResMonotonicClock`) and returns structured `CapabilityUnsupportedResult` payloads (never crashes or fakes metrics) on unsupported isolates (e.g., Cloudflare Workers). *(Superseded: `workerOffload` was removed.)* |
 | `REQ-11` | **Must** | Deno native OTel conflict avoidance | When `OTEL_DENO=true` is active in Deno 2, `@nextrush/otel` defaults to attaching NextRush route/stage attributes onto the active ambient span rather than creating duplicate root HTTP server spans (configurable via `denoNativeInterop`). |
 | `REQ-12` | **Must** | AX-first machine-readable feeds & diagnostics | Expose deterministic JSON schema for `/_nextrush/metrics?format=json`, Prometheus/OpenMetrics text for `/_nextrush/metrics`, SSE trace stream `/_nextrush/traces/stream`, and structured `ProfilerSnapshot` for `/_nextrush/profile` — all disabled or auth-guarded in production by default. |
 | `REQ-13` | **Should** | Exemplar linking from histograms to traces | When a request is both histogram-recorded and trace-sampled, attach a bounded sampled Exemplar (`traceId`, `spanId`, `durationMs`, `timestamp`) to the corresponding histogram bucket for Prometheus/OpenMetrics and OTLP export. |
@@ -206,7 +206,7 @@ Without framework-owned telemetry seams, teams operating NextRush on high-throug
 
 | Package / Layer | Change type | Summary of impact |
 |---|---|---|
-| **`@nextrush/telemetry`** *(new)* | Public package | Portable metrics registry (`Uint32Array` histograms), cardinality guard, lifecycle tracer interface, W3C `traceparent`/`baggage`, PII redactor, Prometheus + AX JSON + SSE feed handlers, `telemetry/worker` subpath for Node/Bun/Deno `SharedArrayBuffer` off-thread export, `telemetry/diagnostics` subpath for `diagnostics_channel` bridge. |
+| **`@nextrush/telemetry`** *(new)* | Public package | Portable metrics registry (`Uint32Array` histograms), cardinality guard, lifecycle tracer interface, W3C `traceparent`/`baggage`, PII redactor, Prometheus + AX JSON + SSE feed handlers, `telemetry/diagnostics` subpath for `diagnostics_channel` bridge. *(Superseded: the former `telemetry/worker` off-thread subpath was purged in `telemetry-worker-surface-purge` — see `M-03`.)* |
 | **`@nextrush/otel`** *(new)* | Public package | `@opentelemetry/api` peer-dep bridge, lightweight OTLP/HTTP JSON (and optional Protobuf encoder) batch exporter, Exemplars, head/tier/error sampler, Deno `OTEL_DENO=true` interop, `@nextrush/cls` context manager adapter. |
 | **`@nextrush/profiler`** *(new)* | Public package | Multi-runtime continuous/on-demand statistical profiler (`node:inspector/promises` + `node:v8` + `node:perf_hooks`, `bun:jsc`, Deno memory/inspector probe), heap-leak slope watchdog integrable with `@nextrush/health`, `.cpuprofile` & LLM-friendly Markdown/JSON summary formatter. |
 | `@nextrush/types` | Additive types | Optional `TelemetryCapabilities` (or additive boolean flags on `RuntimeCapabilities`), `RouteTelemetryMeta` (`routeId`, `routePattern`), `TelemetryHook` / `StageEvent`, `TelemetryCapability` types. |
@@ -266,8 +266,7 @@ The architecture separates **collection frequency**, **package weight**, and **e
    - **`@nextrush/telemetry`** *(base: pure Web APIs, zero external deps)*
      - `@nextrush/telemetry` — core metrics, histograms, cardinality guard, W3C `traceparent`/`baggage`, `withSpan()`, middleware, `/_nextrush/metrics`, `/_nextrush/traces/stream`.
      - `@nextrush/telemetry/cls` — optional adapter binding telemetry slot into `@nextrush/cls` `clsMiddleware.slotted()`.
-     - `@nextrush/telemetry/worker` — optional Node/Bun/Deno Worker Thread + `SharedArrayBuffer` SPSC ring-buffer transport.
-     - `@nextrush/telemetry/diagnostics` — optional `node:diagnostics_channel` (`tracingChannel`) publisher.
+     - `@nextrush/telemetry/diagnostics` — optional `node:diagnostics_channel` (`tracingChannel`) publisher. *(Superseded: `@nextrush/telemetry/worker` was purged in `telemetry-worker-surface-purge` — see `M-03`.)*
    - **`@nextrush/otel`** *(peer dep: `@opentelemetry/api` `^1.9.0`)*
      - Bridges Tier 1 + Tier 2 to OpenTelemetry context, Exemplars, OTLP/HTTP JSON (zero extra deps) and optional Protobuf export, bounded batch processor, hybrid samplers, and Deno `OTEL_DENO=true` interop.
    - **`@nextrush/profiler`** *(runtime-specific optional drivers)*
@@ -452,15 +451,13 @@ export interface RouteTelemetryMeta {
 }
 
 export interface TelemetryCapabilities {
-  readonly workerOffload: boolean;
-  readonly sharedArrayBuffer: boolean;
   readonly diagnosticsChannel: boolean;
   readonly eventLoopDelay: boolean;
   readonly v8Profiler: boolean;
   readonly jscProfiler: boolean;
   readonly nativeOtelEnv: boolean;
   readonly waitUntil: boolean;
-}
+} // Superseded: workerOffload and sharedArrayBuffer were removed in execution-boundary-adr-caps / telemetry-worker-surface-purge.
 
 export type PipelineStage =
   | 'adapter.ingress'
@@ -547,21 +544,16 @@ export interface SamplingOptions {
   readonly captureSampledCpuTime?: boolean;
 }
 
-export interface TransportOptions {
-  /** 'auto' resolves 'inline' | 'worker' (1:1) | 'shared-worker-pool' (N:1) from cgroup v2 quotas, sink presence, and RuntimeCapabilities. */
-  readonly mode?: 'auto' | 'inline' | 'worker' | 'shared-worker-pool';
-  /** Maximum queued span records before drop-on-full. Default: 2048. */
-  readonly maxQueueSize?: number;
-  /** Maximum queued span bytes before drop-on-full. Default: 4_194_304 (4 MiB). */
-  readonly maxQueueBytes?: number;
-  /** Maximum spans per exported batch. Default: 512. */
-  readonly maxExportBatchSize?: number;
-  /** Flush interval in ms for long-running servers. Default: 5000. */
-  readonly scheduleDelayMs?: number;
-  /** Timeout per export HTTP request in ms. Default: 5000. */
-  readonly exportTimeoutMs?: number;
-  /** SharedArrayBuffer SPSC ring size in bytes (worker mode). Default: 1_048_576 (1 MiB). */
-  readonly ringBufferBytes?: number;
+// Superseded — removed in telemetry-worker-surface-purge (see M-03).
+// Superseded: original TransportOptions interface retired; L1 telemetry runs strictly inline.
+export interface TransportOptions { // Superseded — removed in telemetry-worker-surface-purge (see M-03).
+  readonly mode?: 'auto' | 'inline' | 'worker' | 'shared-worker-pool'; // Superseded
+  readonly maxQueueSize?: number; // Superseded
+  readonly maxQueueBytes?: number; // Superseded
+  readonly maxExportBatchSize?: number; // Superseded
+  readonly scheduleDelayMs?: number; // Superseded
+  readonly exportTimeoutMs?: number; // Superseded
+  readonly ringBufferBytes?: number; // Superseded
 }
 
 export interface TelemetryOptions {
@@ -582,7 +574,8 @@ export interface TelemetryOptions {
   readonly sampling?: SamplingOptions;
   readonly baggage?: BaggagePolicy;
   readonly redaction?: RedactionOptions;
-  readonly transport?: TransportOptions;
+  // Superseded: removed in telemetry-worker-surface-purge (see M-03).
+  readonly transport?: TransportOptions; // Superseded — removed in telemetry-worker-surface-purge (see M-03).
   readonly sinks?: readonly TelemetrySink[];
 }
 
@@ -756,7 +749,7 @@ Example `TelemetrySnapshot` JSON shape (`Proposed`, AX-first):
 2. **`HistogramBank` (`@nextrush/telemetry`):** Contiguous `Uint32Array` (and `Float64Array` for `sumMs` / `maxMs`) indexed strictly by `(routeId, statusClass, tierIndex)` using plain non-atomic single-writer writes on the HTTP thread, plus optional service-global HDR histogram (`9.5 KiB` at `sig_digits: 2`, `68.0 KiB` at `sig_digits: 3`). Zero heap allocation per `record()`.
 3. **`CardinalityGuard` (`@nextrush/telemetry`):** Validates custom metric label keys and tracks active unique series up to `maxSeries`. Redirects excess series to `{ __overflow__: "true" }` (`otel.metric.overflow=true` in OTLP). Warns in dev on denylisted key names (`tenantId`, `tenant_id`, `userId`, `user_id`, `email`, `ip`, `requestId`, `sessionId`, `orderId`).
 4. **`TraceContextCodec` (`@nextrush/telemetry`):** Strict W3C `traceparent` parser (`00-<32hex>-<16hex>-<2hex>`, rejecting all-zero trace/span IDs), `tracestate` passthrough cap, and fail-closed `baggage` parser.
-5. **`RingBufferTransport` (`@nextrush/telemetry/worker`):** Manages the `SharedArrayBuffer` SPSC binary ring buffer, `Atomics.store`/`load`/`notify` head/tail cursors, and spawns the dedicated Telemetry Worker Thread (Node `node:worker_threads`, Bun `Worker`, Deno `Worker`).
+5. **~~`RingBufferTransport` (`@nextrush/telemetry/worker`)~~ *(Superseded — purged in `telemetry-worker-surface-purge`, see `M-03`)*:** Previously managed the `SharedArrayBuffer` SPSC binary ring buffer and Telemetry Worker Thread; L1 telemetry now runs strictly inline.
 6. **`PiiRedactor` (`@nextrush/telemetry`):** Strips disallowed headers, suppresses query strings, truncates oversized attributes (`maxAttributeValueLength: 1024`), and runs optional user redactor hooks *inside the worker thread* when offload is active (with `try/catch` fail-closed replacement `"[REDACTED_ERROR]"`).
 7. **`OtelBridge` & `OtlpHttpExporter` (`@nextrush/otel`):** Converts internal `SpanRecord` / `HistogramSnapshot` batches into OTLP/HTTP JSON (or optional Protobuf), attaches Exemplars, compresses with Web `CompressionStream('gzip')`, and syncs active span context with `@opentelemetry/api` if `bridgeOtelApi: true`.
 8. **`ProfilerDriverRegistry` (`@nextrush/profiler`):** Lazily loads the single matching runtime driver (`node-v8`, `bun-jsc`, `deno-v8`, or `edge-none`) based on `RuntimeCapabilities`.
@@ -1201,22 +1194,22 @@ The RFC guides work; repository policy and explicit authorisation govern executi
 |---|---|---|---|---|
 | `M-01` | **Core seams & `@nextrush/telemetry` Tier 1 portable metrics** (`routeId` / `routePattern` in `@nextrush/router`, `TelemetryObserver` in `@nextrush/types`, dense `Uint32Array` `HistogramBank`, `HdrHistogram`, `CardinalityGuard`, W3C codec, `responseTime`/`serverTiming`, Prometheus + AX JSON `/_nextrush/metrics`, zero `node:*` imports) | Package builds via `tsdown`; zero `node:*` imports verified by pure-Web bundle check; unit + adversarial cardinality/404-flood tests pass; `M-01` disabled vs Tier 1 benchmark recorded. | `✅ Done` | `ea91c240`, `81ddc164`, `20e4cc23`; 100k 404 flood = 1 series; `l1-purity` PASS; `telemetry` 63/63 tests (95.59% lines / 85.26% branches) |
 | `M-02` | **Unified Functional + Class Tier 2 tracing & leak-proof lifecycle** (`@nextrush/core` compile-time observer seam + `core-compiler.ts`, `@nextrush/class` 11-stage hooks + `@Span()`/`@Metric()`, `@nextrush/telemetry/cls`, `try/finally` + lazy `ctx.signal` abort guard, SSE `/_nextrush/traces/stream`, PII redactor, fail-closed `baggage`, `diagnostics_channel`, `@nextrush/stream` TTFT/abort fixes) | Exact stage waterfall verified in both Functional & Class modes (incl. HTTP `QUERY` and SSE TTFT); concurrent interleaving & aborted-stream leak tests pass with `inFlight === 0`; baggage & PII security suite passes. | `✅ Done` | `b162d70c`, `802a7c61`; `core` 488/488, `class` 70/70 (73/73 w/ boost, 86% branch), `stream` 58/58 (94.33% lines / 90.08% branch) |
-| `M-03` | **Off-thread Telemetry Worker + `SharedArrayBuffer` transport** (`@nextrush/telemetry/worker` SPSC ring buffer, `cgroup v2` + `smaps_rollup` PSS/USS, `'inline' \| 'worker' \| 'shared-worker-pool'` `N:1` hub, bounded `slab-pool`, worker crash isolation & respawn fallback, `waitUntil()` Edge/Serverless drain) | Wait-free drop-on-full, worker-kill recovery, 1M+ SPSC stress, N:1 4-worker fan-in, and blackhole-collector shutdown timeout tests pass. | `✅ Done` | `e95695af`; `adversarial-worker-spsc.test.ts` 13/13 PASS; 4-worker `N:1` hub PSS delta = `+40 KB` |
+| `M-03` | **Off-thread Telemetry Worker + `SharedArrayBuffer` transport** (`@nextrush/telemetry/worker` SPSC ring buffer, `cgroup v2` + `smaps_rollup` PSS/USS, `'inline' \| 'worker' \| 'shared-worker-pool'` `N:1` hub, bounded `slab-pool`, worker crash isolation & respawn fallback, `waitUntil()` Edge/Serverless drain) | Wait-free drop-on-full, worker-kill recovery, 1M+ SPSC stress, N:1 4-worker fan-in, and blackhole-collector shutdown timeout tests pass. | `🗑️ Removed (superseded)` | Purged in `telemetry-worker-surface-purge`: `options.transport` was unread, `workerStats` was unpopulated, `dist/worker/worker-entry.js` was never emitted, and `worker-entry.ts` booted with `sinks: []`. L1 telemetry runs strictly inline; `@nextrush/otel` HTTP export and `@nextrush/profiler` `parseSmapsRollup` remain live. Any future off-thread exporter requires an ADR-compliant serializable sink design (git history preserves `spsc-ring.ts` at `4a7acc36`). |
 | `M-04` | **`@nextrush/otel` adapter & OTLP/HTTP exporter** (hybrid pluggable `IR -> WireCodec -> Compressor -> Transport` with zero-dep `otlpProtobufCodec` + `otlpJsonCodec`, sticky `415` downgrade, Web `gzip`, Exemplars, `@opentelemetry/api` bridge, Deno `OTEL_DENO=true` `'enrich'` interop) | End-to-end two-service trace propagation verified against mock OTLP HTTP collector showing intact parent/child `traceId`, Exemplars, redacted attributes, bounded drop behavior, and zero duplicate spans under `OTEL_DENO=true`. | `✅ Done` | `bb86a2c2`, `f01c5b7c`; `otel` 12/12 PASS (96.25% lines / 89.00% branches) |
 | `M-05` | **`@nextrush/profiler` multi-runtime continuous profiler** (Node V8 `inspector/promises` + `v8` + `monitorEventLoopDelay`, Bun `bun:jsc` periodic driver, Deno probe, Edge unsupported stub, heap-leak slope watchdog + `@nextrush/health` `CheckFn`, single-flight guarded `/_nextrush/profile`, Markdown/JSON agent summaries) | Verified on Node `26.x`, Bun `1.4.x`, Deno `2.9.x`, and `workerd` (returning structured `EPHEMERAL_EDGE_ISOLATE`); single-flight mutex, cooldown, prod-auth fail-fast, and non-per-scrape `heapStats()` guard tested. | `✅ Done` | `d5d5bbcf`, `82210c3a`; `profiler` 25/25 PASS (91.78% lines / 88.66% branches) |
-| `M-06` | **Cross-runtime conformance, repo gates & documentation** (`@nextrush/adapter-conformance` `#54–#59`, ADR-0041, package `README.md`/`ARCHITECTURE.md`, `apps/website` registry & MDX docs, OpenSpec spec sync, `03-gap-checklist.md` `T025–T028`) | Conformance passes on Node, Bun, Deno, and `workerd`; all `validate:*` gates exit `0`; `apps/website` observability MDX guides and OpenSpec sync complete. | `🔄 In progress` | Conformance `1165/1165`, `workerd 19/19`, `ADR-0041`, package docs, `03-gap-checklist.md`, `validate:*` all PASS. **Remaining:** `apps/website` deep telemetry MDX guides, Bun `#55` SSE timeout + Deno runner fix, `performance`-governor worker-vs-inline scrape p99 sweep, `openspec sync/archive`. |
+| `M-06` | **Cross-runtime conformance, repo gates & documentation** (`@nextrush/adapter-conformance` `#54–#59`, ADR-0041, package `README.md`/`ARCHITECTURE.md`, `apps/website` registry & MDX docs, OpenSpec spec sync, `03-gap-checklist.md` `T025–T028`) | Conformance passes on Node, Bun, Deno, and `workerd`; all `validate:*` gates exit `0`; `apps/website` observability MDX guides and OpenSpec sync complete. | `🔄 In progress` | Conformance `1165/1165`, `workerd 19/19`, `ADR-0041`, package docs, `03-gap-checklist.md`, `validate:*` all PASS. **Remaining:** `apps/website` deep telemetry MDX guides, Bun `#55` SSE timeout + Deno runner fix, `openspec sync/archive`. *(Worker-vs-inline sweep superseded by `M-03` purge.)* |
 
 ### 15.2 Delivery sequence
 
-`M-01` establishes the core router seam and portable metrics registry first. Once `M-01` lands, **`M-02` (Tier 2 Functional/Class tracing)**, **`M-03` (Worker + `SharedArrayBuffer` transport)**, and **`M-05` (Multi-runtime profiler)** can execute **in parallel** in isolated workspaces with non-overlapping package ownership. `M-04` (`@nextrush/otel`) merges `M-02` + `M-03`, and `M-06` integrates conformance and documentation.
+`M-01` establishes the core router seam and portable metrics registry first. Once `M-01` lands, **`M-02` (Tier 2 Functional/Class tracing — `@nextrush/telemetry/cls` remains live)** and **`M-05` (Multi-runtime profiler)** execute in parallel; **`M-03` (Worker + `SharedArrayBuffer` transport) was removed/superseded** in `telemetry-worker-surface-purge`. `M-04` (`@nextrush/otel`) builds directly on `M-02`, and `M-06` integrates conformance and documentation.
 
 ```mermaid
 flowchart TD
     M1["M-01: Core Seams & @nextrush/telemetry (Tier 1)"] --> M2["M-02: Unified Tier 2 Tracing & Lifecycle Guards"]
-    M1 --> M3["M-03: Worker Thread + SharedArrayBuffer Transport"]
+    M1 --> M3["M-03: Worker Transport (Removed / Superseded)"]
     M1 --> M5["M-05: @nextrush/profiler (Node / Bun / Deno / Edge)"]
     M2 --> M4["M-04: @nextrush/otel & OTLP/HTTP Exporter"]
-    M3 --> M4
+    M3 -. superseded .-> M4
     M4 --> M6["M-06: Conformance, ADR, Repo Gates & Docs"]
     M5 --> M6
 ```
@@ -1231,7 +1224,7 @@ All bug/edge-case tests follow strict Red-Green-Refactor TDD with exact invarian
 | `REQ-02`, `REQ-03` (Cardinality / Disaster 1) | 100k random 404 URLs + 10k custom `tenantId` label fuzz + prototype-pollution keys (`__proto__`, `constructor`, `toString`) | Unit / Adversarial | `UNMATCHED` stays `1` series; custom metrics cap at `maxSeries` with exact overflow counter; pollution keys rejected/dropped | Pending (`M-01`) |
 | `REQ-04` (Aborted streams / Disaster 2) | 10,000 aborted SSE/NDJSON connections + thrown primitives (`throw 'str'`) + `504` timeout | Integration / Soak | `inFlight === 0`, exact span completion count = `10,000`, `0` `MaxListenersExceededWarning` | Pending (`M-02`) |
 | `REQ-05` (Unified Functional + Class / Disaster 4) | 50 concurrent `Promise.all` requests with non-monotonic delays across Functional, `@Controller`, and HTTP `QUERY` | Concurrency / Integration | Exact stage order traces; zero cross-request `traceId`/`tenantId` bleed; identical `http.route` patterns | Pending (`M-02`) |
-| `REQ-07` (Backpressure & Worker / Disaster 5) | Blackholed OTLP endpoint under sustained burst + `worker.terminate()` mid-traffic | Integration / Fault injection | Flat heap; `droppedSpansTotal > 0`; `0` HTTP `500`s; worker restarts or falls back cleanly; `shutdown()` completes within timeout | Pending (`M-03`) |
+| `REQ-07` (Backpressure / Disaster 5) | Blackholed OTLP endpoint under sustained burst | Integration / Fault injection | Flat heap; `droppedSpansTotal > 0`; `0` HTTP `500`s; `shutdown()` completes within timeout *(worker restart superseded by `M-03` purge)* | Superseded (`M-03`) |
 | `REQ-08` (Runtime independence) | Bundle `@nextrush/telemetry` with `--platform=neutral` forbidding `node:*` + execute in Miniflare `workerd` without `nodejs_compat` | Contract / Conformance | Build succeeds with 0 Node imports; `workerd` test suite passes | Pending (`M-01`, `M-06`) |
 | `REQ-09` (Baggage & PII / Disaster 6) | Forged external `baggage`, 64 KiB header bomb, `Authorization`/`Cookie`/query-token requests, unauthenticated prod endpoints | Security / Adversarial | Inbound `baggage` stripped by default; denied headers absent from exported spans; prod endpoints throw `TELEMETRY_ENDPOINT_UNPROTECTED` | Pending (`M-02`) |
 | `REQ-10` (Multi-runtime profiler / Disaster 7) | Execute `createProfiler()` on Node `26.x`, Bun `1.4.x`, Deno `2.9.x`, and `workerd`; verify `heapStats()` spy count = `0` during `/metrics` scrape | Cross-runtime Integration | Supported runtimes yield valid profiles; `workerd` returns `{ supported: false, reason: 'EPHEMERAL_EDGE_ISOLATE' }`; concurrent `/profile` returns `429`/`409` single-flight | Pending (`M-05`) |

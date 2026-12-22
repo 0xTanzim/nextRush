@@ -202,10 +202,37 @@ describe('Public API surface (runtime exports)', () => {
     }
     expect(LambdaProfile).toBe(NodeProfile);
     expect(capabilityProfileFor('bun')).toEqual(BunProfile);
+    expect(Object.keys(NodeProfile.capabilities).sort()).toEqual([
+      'cryptoSubtle',
+      'denoMemory',
+      'diagnosticsChannel',
+      'eventLoopDelay',
+      'fetch',
+      'fileSystem',
+      'highResMonotonicClock',
+      'http2',
+      'jscProfiler',
+      'nativeOtelEnv',
+      'nodeStreams',
+      'rawRequestTarget',
+      'secureServing',
+      'v8Profiler',
+      'webSocket',
+      'webStreams',
+    ]);
   });
 });
 
 describe('Public API surface (type-only exports)', () => {
+  it('excludes workers and sharedArrayBuffer from RuntimeCapabilities', () => {
+    const caps = NodeProfile.capabilities;
+    // @ts-expect-error workers was removed from RuntimeCapabilities
+    void caps.workers;
+    // @ts-expect-error sharedArrayBuffer was removed from RuntimeCapabilities
+    void caps.sharedArrayBuffer;
+    expect('workers' in caps).toBe(false);
+    expect('sharedArrayBuffer' in caps).toBe(false);
+  });
   it('the type-only surface stays importable from the barrel', () => {
     type Surface = [
       BodySource,

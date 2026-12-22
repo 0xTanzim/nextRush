@@ -1,4 +1,5 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   MIDDLEWARE_META,
   StageEffects,
   StageKind,
@@ -41,7 +42,7 @@ export interface SemanticRouteProjection {
 }
 
 export interface SemanticAppProjection {
-  readonly irSchemaVersion: 1;
+  readonly irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
   readonly hasTelemetry: boolean;
   readonly isProduction: boolean;
   readonly strict: boolean;
@@ -524,7 +525,7 @@ export function projectAppWithRoutes(ir: CompiledAppIR): ProjectedAppWithRoutes 
   return {
     routesByIndex,
     projection: {
-      irSchemaVersion: 1,
+      irSchemaVersion: ir.irSchemaVersion,
       hasTelemetry: readPropertyValue(ir, 'hasTelemetry') === true,
       isProduction: readPropertyValue(ir, 'isProduction') === true,
       strict: readPropertyValue(ir, 'strict') === true,

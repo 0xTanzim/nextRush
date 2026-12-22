@@ -190,8 +190,7 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
     if (nullCount > 0) {
       const minTailRank = new Int8Array(idx).fill(127);
       const maxSplitRank = new Int8Array(idx).fill(-1);
-      for (let i = 0; i < list.length; i++) {
-        const route = list[i]!;
+      for (const route of list) {
         const ranks = precedenceOf(route[3]).ranks;
         const isTail = route[0][idx] === null;
         for (let p = 1; p < idx; p++) {
@@ -417,8 +416,7 @@ function probeDodSlice(
   ctx: Context,
   decodeValues: boolean
 ): HandlerEntry | undefined {
-  for (let i = 0; i < routes.length; i++) {
-    const r = routes[i]!;
+  for (const r of routes) {
     if (!matchRouteMaskSegments(r, startIdx, lookupPath)) continue;
     const preDecoded = validateRouteConstraints(r, valuePath, decodeValues);
     if (preDecoded !== undefined) {

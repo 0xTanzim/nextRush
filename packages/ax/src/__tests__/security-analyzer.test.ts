@@ -1,4 +1,5 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   StageEffects,
   StageKind,
   type CompiledApp,
@@ -65,7 +66,7 @@ interface CompiledSpec {
 function compiledApp(spec: CompiledSpec = {}): CompiledApp {
   return {
     ir: {
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       routes: spec.routes ?? [],
       fallbackStages: [],
       hasTelemetry: false,
@@ -635,5 +636,32 @@ describe('compliant security pipelines are silent', () => {
     );
 
     expect(checks).toEqual([]);
+  });
+
+  it('recognizes fused ENFORCES_AUTHN on StageKind.HANDLER while still flagging post-handler ENFORCES_AUTHN', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'POST',
+            pattern: '/items',
+            stages: [stage('handler', StageKind.HANDLER, StageEffects.ENFORCES_AUTHN)],
+          }),
+          route({
+            id: 3,
+            method: 'POST',
+            pattern: '/unsafe',
+            stages: [
+              handlerStage,
+              stage('lateAuth', StageKind.AFTER, StageEffects.ENFORCES_AUTHN),
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(
+      checks.filter((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION').map((c) => c.target)
+    ).toEqual(['POST /unsafe']);
   });
 });

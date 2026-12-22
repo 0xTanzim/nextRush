@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   RouteCaps,
   StageEffects,
   StageKind,
@@ -37,7 +38,7 @@ function route(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
 
 function ir(overrides: Partial<CompiledAppIR> = {}): CompiledAppIR {
   return {
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes: [route()],
     fallbackStages: [],
     hasTelemetry: false,
@@ -170,16 +171,24 @@ describe('verifyIR keeps the original invariants 01-06 intact', () => {
   });
 
   it('IR-INV-06 rejects an unexpected schema version', () => {
-    expectViolation(() => verifyIR({ ...ir(), irSchemaVersion: 3 as 1 }), 'IR-INV-06');
+    expectViolation(
+      () => verifyIR({ ...ir(), irSchemaVersion: (CURRENT_IR_SCHEMA_VERSION + 1) as typeof CURRENT_IR_SCHEMA_VERSION }),
+      'IR-INV-06'
+    );
   });
 
   it('includes passName in details only when a pass name is supplied', () => {
     const withName = capture(() =>
-      verifyIR({ ...ir(), irSchemaVersion: 3 as 1 }, { passName: 'my-pass' })
+      verifyIR(
+        { ...ir(), irSchemaVersion: (CURRENT_IR_SCHEMA_VERSION + 1) as typeof CURRENT_IR_SCHEMA_VERSION },
+        { passName: 'my-pass' }
+      )
     );
     expect(withName?.details).toEqual({ invariant: 'IR-INV-06', passName: 'my-pass' });
 
-    const withoutName = capture(() => verifyIR({ ...ir(), irSchemaVersion: 3 as 1 }));
+    const withoutName = capture(() =>
+      verifyIR({ ...ir(), irSchemaVersion: (CURRENT_IR_SCHEMA_VERSION + 1) as typeof CURRENT_IR_SCHEMA_VERSION })
+    );
     expect(withoutName?.details).toEqual({ invariant: 'IR-INV-06' });
   });
 });
@@ -632,5 +641,102 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
     });
     verifyIR(ir({ hasTelemetry: true, routes }), { stage: 'final' });
     expect(metadataReads).toBeLessThanOrEqual(count * 3);
+  });
+
+  it('rejects post-handler ENFORCES_REQUEST_SECURITY while allowing post-handler HARDENS_HTTP', () => {
+    expectViolation(
+      () =>
+        verifyIR(
+          ir({
+            routes: [
+              route({
+                stages: [
+                  { kind: StageKind.HANDLER, name: 'h', fn: handler },
+                  { kind: StageKind.AFTER, name: 'csrf', fn: handler, effects: StageEffects.ENFORCES_REQUEST_SECURITY },
+                ],
+              }),
+            ],
+          })
+        ),
+      'IR-INV-08'
+    );
+
+    expect(() =>
+      verifyIR(
+        ir({
+          routes: [
+            route({
+              stages: [
+                { kind: StageKind.HANDLER, name: 'h', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+                { kind: StageKind.AFTER, name: 'helmet', fn: handler, effects: StageEffects.HARDENS_HTTP },
+              ],
+            }),
+          ],
+        })
+      )
+    ).not.toThrow();
+  });
+
+  it('rejects wraparound RouteCaps, wraparound StageEffects, invalid stage kind, and bogus executionTier', () => {
+    expectViolation(() => verifyIR(ir({ routes: [route({ caps: 2 ** 32 })] })), 'IR-INV-03');
+    expectViolation(
+      () =>
+        verifyIR(
+          ir({
+            routes: [
+              route({ executionTier: 'bogus-tier' as CompiledRouteIR['executionTier'] }),
+            ],
+          })
+        ),
+      'IR-INV-03'
+    );
+    expectViolation(
+      () =>
+        verifyIR(
+          ir({
+            routes: [
+              route({
+                stages: [{ kind: StageKind.HANDLER, name: 'h', fn: handler, effects: 2 ** 32 }],
+              }),
+            ],
+          })
+        ),
+      'IR-INV-08'
+    );
+    expectViolation(
+      () =>
+        verifyIR(
+          ir({
+            routes: [
+              route({
+                stages: [{ kind: 2.5 as typeof StageKind.HANDLER, name: 'bad', fn: handler }],
+              }),
+            ],
+          })
+        ),
+      'IR-INV-01'
+    );
+  });
+
+  it('validates fallbackStages grammar forbidding HANDLER, FILTER, and invalid effects', () => {
+    expectViolation(
+      () => verifyIR(ir({ fallbackStages: [{ kind: StageKind.HANDLER, name: 'h', fn: handler }] })),
+      'IR-INV-01'
+    );
+    expectViolation(
+      () => verifyIR(ir({ fallbackStages: [{ kind: StageKind.FILTER, name: 'f', fn: handler }] })),
+      'IR-INV-01'
+    );
+    expectViolation(
+      () => verifyIR(ir({ fallbackStages: [{ kind: StageKind.AFTER, name: 'a', fn: handler, effects: 2 ** 32 }] })),
+      'IR-INV-08'
+    );
+    expect(() =>
+      verifyIR(
+        ir({
+          fallbackStages: [{ kind: StageKind.ONION, name: 'fb', fn: handler, effects: StageEffects.HARDENS_HTTP }],
+        })
+      )
+    ).not.toThrow();
   });
 });

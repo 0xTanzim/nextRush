@@ -1,6 +1,13 @@
 import { NextRushError } from '@nextrush/errors';
 import {
+  isValidExecutionTier,
+  isValidRouteCapsMask,
+  isValidStageEffectsMask,
+  isValidStageKind,
+} from '@nextrush/shared/executor';
+import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  EFFECTS_FORBIDDEN_AFTER_HANDLER,
   RouteCaps,
   StageEffects,
   StageKind,
@@ -8,6 +15,7 @@ import {
   type CompiledAppIR,
   type CompiledRouteIR,
   type RouteAuthPolicy,
+  type StageIR,
 } from '@nextrush/types';
 import { guardOwnsRoute, type GlobalStackModel } from './dispatch-plan';
 import { irSchemaVersionMismatch } from './ir-schema';
@@ -47,33 +55,69 @@ function isMutatingMethod(method: string): boolean {
   return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
 }
 
-function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, passName?: string): void {
+interface VerifyStageListOptions {
+  readonly kind: 'route' | 'fallback';
+  readonly label: string;
+  readonly seenStages: Set<object>;
+  readonly passName?: string;
+}
+
+function verifyStageList(stages: readonly StageIR[], options: VerifyStageListOptions): boolean {
+  const { kind, label, seenStages, passName } = options;
   let handlerCount = 0;
   let seenHandler = false;
   let hasOnion = false;
   seenStages.clear();
-  for (const stage of route.stages) {
+  for (const stage of stages) {
     if (seenStages.has(stage)) {
-      failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} contains duplicate StageIR references.`, 'Emit distinct StageIR objects per pipeline position.', passName);
+      failInvariant('IR-INV-01', `${label} contains duplicate StageIR references.`, 'Emit distinct StageIR objects per pipeline position.', passName);
     }
     seenStages.add(stage);
-    if (seenHandler && (stage.effects ?? 0) & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ | StageEffects.VALIDATES_INPUT | StageEffects.READS_BODY)) {
-      failInvariant('IR-INV-08', `Route ${route.method} ${route.pattern} moves a security or input effect behind HANDLER.`, 'Keep authentication, authorization, validation, and body-reading stages before HANDLER.', passName);
+    if (!isValidStageKind(stage.kind)) {
+      failInvariant('IR-INV-01', `${label} contains invalid StageKind ${String(stage.kind)}.`, 'Use an integer StageKind value in [0, 7] (StageKind.ONION..StageKind.FILTER).', passName);
+    }
+    if (stage.effects !== undefined && !isValidStageEffectsMask(stage.effects)) {
+      failInvariant('IR-INV-08', `${label} contains invalid StageEffects mask ${String(stage.effects)}.`, 'Use a valid StageEffects bitmask within 0xff.', passName);
+    }
+    if (kind === 'fallback') {
+      if (stage.kind === StageKind.HANDLER) {
+        failInvariant('IR-INV-01', `${label} must not contain a HANDLER stage.`, 'Keep fallbackStages limited to middleware stages without HANDLER.', passName);
+      }
+      if (stage.kind === StageKind.FILTER) {
+        failInvariant('IR-INV-01', `${label} must not contain a FILTER stage.`, 'Remove FILTER stages from fallbackStages.', passName);
+      }
+      continue;
+    }
+    if (seenHandler && (stage.effects ?? 0) & EFFECTS_FORBIDDEN_AFTER_HANDLER) {
+      failInvariant('IR-INV-08', `${label} moves a security or input effect behind HANDLER.`, 'Keep authentication, authorization, request-security, rate-limit, identity, validation, and body-reading stages before HANDLER.', passName);
     }
     if (stage.kind === StageKind.HANDLER) {
       handlerCount++;
       seenHandler = true;
     } else if (stage.kind === StageKind.FILTER) {
-      if (!seenHandler) failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has a ${stageKindLabel(stage.kind)} stage before HANDLER.`, 'Place FILTER stages after HANDLER.', passName);
+      if (!seenHandler) failInvariant('IR-INV-01', `${label} has a ${stageKindLabel(stage.kind)} stage before HANDLER.`, 'Place FILTER stages after HANDLER.', passName);
     } else if (stage.kind !== StageKind.AFTER) {
-      if (seenHandler) failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} has a ${stageKindLabel(stage.kind)} stage after HANDLER.`, 'Place ONION, BEFORE, GUARD, BODY, and VALIDATE stages before HANDLER.', passName);
+      if (seenHandler) failInvariant('IR-INV-01', `${label} has a ${stageKindLabel(stage.kind)} stage after HANDLER.`, 'Place ONION, BEFORE, GUARD, BODY, and VALIDATE stages before HANDLER.', passName);
     }
     if (stage.kind === StageKind.ONION) {
       hasOnion = true;
     }
   }
-  if (handlerCount !== 1) {
-    failInvariant('IR-INV-01', `Route ${route.method} ${route.pattern} must have exactly 1 HANDLER stage (found ${String(handlerCount)}).`, 'Ensure every CompiledRouteIR includes exactly one StageKind.HANDLER stage.', passName);
+  if (kind === 'route' && handlerCount !== 1) {
+    failInvariant('IR-INV-01', `${label} must have exactly 1 HANDLER stage (found ${String(handlerCount)}).`, 'Ensure every CompiledRouteIR includes exactly one StageKind.HANDLER stage.', passName);
+  }
+  return hasOnion;
+}
+
+function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, passName?: string): void {
+  const label = `Route ${route.method} ${route.pattern}`;
+  const hasOnion = verifyStageList(route.stages, { kind: 'route', label, seenStages, passName });
+
+  if (!isValidRouteCapsMask(route.caps)) {
+    failInvariant('IR-INV-03', `${label} has invalid RouteCaps mask ${String(route.caps)}.`, 'Use a valid RouteCaps bitmask within 0x07.', passName);
+  }
+  if (!isValidExecutionTier(route.executionTier)) {
+    failInvariant('IR-INV-03', `${label} has invalid executionTier "${String(route.executionTier)}".`, 'Use one of "route-first-lean", "tier1-direct", or "tier1-onion".', passName);
   }
 
   const segLen = route.staticSegments.length;
@@ -83,21 +127,21 @@ function verifyRouteInvariants(route: CompiledRouteIR, seenStages: Set<object>, 
       param.segmentIndex >= segLen ||
       (!route.isWildcard && route.staticSegments[param.segmentIndex] !== null)
     ) {
-      failInvariant('IR-INV-02', `Route ${route.method} ${route.pattern} param "${param.name}" segmentIndex ${String(param.segmentIndex)} does not align with staticSegments.`, 'Recompile route params and staticSegments from the router pattern.', passName);
+      failInvariant('IR-INV-02', `${label} param "${param.name}" segmentIndex ${String(param.segmentIndex)} does not align with staticSegments.`, 'Recompile route params and staticSegments from the router pattern.', passName);
     }
   }
 
   const hasOnionCap = (route.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
   if (hasOnionCap && route.executionTier !== 'tier1-onion') {
-    failInvariant('IR-INV-03', `Route ${route.method} ${route.pattern} has HAS_ONION_WRAPPER cap with executionTier "${route.executionTier}".`, 'Set executionTier to "tier1-onion" when HAS_ONION_WRAPPER is present.', passName);
+    failInvariant('IR-INV-03', `${label} has HAS_ONION_WRAPPER cap with executionTier "${route.executionTier}".`, 'Set executionTier to "tier1-onion" when HAS_ONION_WRAPPER is present.', passName);
   }
   if (route.executionTier === 'route-first-lean' && (hasOnionCap || hasOnion)) {
-    failInvariant('IR-INV-03', `Route ${route.method} ${route.pattern} uses "route-first-lean" despite onion stages.`, 'Promote executionTier to "tier1-onion" when onion stages are present.', passName);
+    failInvariant('IR-INV-03', `${label} uses "route-first-lean" despite onion stages.`, 'Promote executionTier to "tier1-onion" when onion stages are present.', passName);
   }
 
   const isAny = (route as { readonly isAnyMethod?: boolean }).isAnyMethod === true;
   if (isAny && route.allowHeader.length === 0) {
-    failInvariant('IR-INV-04', `Route ${route.method} ${route.pattern} marks isAnyMethod without an allowHeader.`, 'Populate allowHeader for any-method routes.', passName);
+    failInvariant('IR-INV-04', `${label} marks isAnyMethod without an allowHeader.`, 'Populate allowHeader for any-method routes.', passName);
   }
 }
 
@@ -247,6 +291,24 @@ export function verifyIR(ir: CompiledAppIR, ctx?: VerifyIRContext): void {
     }
     if (finalStage && route.metadata?.trace === false && (route.caps & RouteCaps.HAS_TELEMETRY) !== 0) {
       failInvariant('IR-INV-10', `Route ${route.method} ${route.pattern} opts out of tracing but carries HAS_TELEMETRY.`, 'Strip RouteCaps.HAS_TELEMETRY when metadata.trace is false.', passName);
+    }
+  }
+
+  if (ir.fallbackStages.length > 0) {
+    verifyStageList(ir.fallbackStages, {
+      kind: 'fallback',
+      label: 'fallbackStages',
+      seenStages,
+      passName,
+    });
+    for (const stage of ir.fallbackStages) {
+      if (stage.metadata !== undefined) {
+        visiting ??= new Set<object>();
+        visited ??= new Set<object>();
+        if (metadataCycleDetected(stage.metadata, visiting, visited)) {
+          failInvariant('IR-INV-11', 'fallbackStages has cyclic IR metadata.', 'Keep fallback stage metadata acyclic so serialization terminates.', passName);
+        }
+      }
     }
   }
 

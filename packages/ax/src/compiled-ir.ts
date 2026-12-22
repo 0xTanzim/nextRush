@@ -1,4 +1,5 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   IR_COMPILER_VERSION,
   RouteCaps,
   StageKind,
@@ -57,7 +58,7 @@ export interface CompiledRouteDiagnostic {
 
 export interface CompiledIRDiagnostic {
   readonly schema: 'nextrush.compiler-report.v1';
-  readonly irSchemaVersion: 1;
+  readonly irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
   readonly compilerVersion: typeof IR_COMPILER_VERSION;
   readonly semanticHash: string;
   readonly planHash: string;

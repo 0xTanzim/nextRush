@@ -168,7 +168,6 @@ export {
   type TraceContext,
   type TraceTimelineFrame,
   type TracedFetchOptions,
-  type TransportOptions,
 } from './core/types';
 
 export {

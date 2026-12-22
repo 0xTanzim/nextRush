@@ -66,6 +66,7 @@ export {
   type Extension,
   type ExtensionContext,
   type ExtensionHost,
+  type TeardownContext,
 } from './extension';
 
 export { type Logger } from './logger';
@@ -84,9 +85,13 @@ export {
 } from './container';
 
 export {
+  EFFECTS_FORBIDDEN_AFTER_HANDLER,
+  EXECUTION_TIERS,
+  ROUTE_CAPS_ALL_MASK,
   RouteCaps,
   ROUTE_PATH_RESTORE_KEY,
   STAGE_EFFECTS,
+  STAGE_EFFECTS_ALL_MASK,
   STAGE_KIND,
   StageEffects,
   StageKind,

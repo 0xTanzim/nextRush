@@ -439,25 +439,25 @@ interface ObserveAsyncFactoryDescriptor {
   readonly createHandle: (opts?: unknown) => ObserveHandleLike;
 }
 
-function findSymbolInModuleGraph<T>(
+function findSymbolInModuleGraph(
   input: ModuleInput,
   key: symbol,
   seen = new WeakSet<object>(),
-): T | undefined {
+): unknown {
   if (isDynamicModule(input)) {
-    const modRec = input as unknown as Partial<Record<symbol, T>>;
+    const modRec = input as unknown as Partial<Record<symbol, unknown>>;
     if (modRec[key] !== undefined) {
       return modRec[key];
     }
     if (seen.has(input)) return undefined;
     seen.add(input);
     for (const imp of input.imports ?? []) {
-      const found = findSymbolInModuleGraph<T>(imp, key, seen);
+      const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
     const staticMeta = getModuleMetadata(input.module);
     for (const imp of staticMeta?.imports ?? []) {
-      const found = findSymbolInModuleGraph<T>(imp, key, seen);
+      const found = findSymbolInModuleGraph(imp, key, seen);
       if (found) return found;
     }
     return undefined;
@@ -466,7 +466,7 @@ function findSymbolInModuleGraph<T>(
   seen.add(input);
   const meta = getModuleMetadata(input);
   for (const imp of meta?.imports ?? []) {
-    const found = findSymbolInModuleGraph<T>(imp, key, seen);
+    const found = findSymbolInModuleGraph(imp, key, seen);
     if (found) return found;
   }
   return undefined;
@@ -476,11 +476,11 @@ function findObserveAsyncFactoryInModule(
   input: ModuleInput,
   seen = new WeakSet<object>(),
 ): ObserveAsyncFactoryDescriptor | undefined {
-  return findSymbolInModuleGraph<ObserveAsyncFactoryDescriptor>(input, OBSERVE_ASYNC_FACTORY_KEY, seen);
+  return findSymbolInModuleGraph(input, OBSERVE_ASYNC_FACTORY_KEY, seen) as ObserveAsyncFactoryDescriptor | undefined;
 }
 
 function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object>()): ObserveHandleLike | undefined {
-  return findSymbolInModuleGraph<ObserveHandleLike>(input, OBSERVE_MODULE_HANDLE_KEY, seen);
+  return findSymbolInModuleGraph(input, OBSERVE_MODULE_HANDLE_KEY, seen) as ObserveHandleLike | undefined;
 }
 
 function resolveDiContainer(explicit: Container | undefined, appContainer: AppLike['container']): Container {
@@ -936,7 +936,12 @@ function finalizeRegistration<TApp extends AppLike>(
       app.extend({
         name: extName,
         setup: () => compiled.init(),
-        destroy: async (destroyOptions?: ShutdownOptions) => {
+        destroy: async (ctx) => {
+          const remaining = ctx?.remainingMs();
+          const destroyOptions: ShutdownOptions | undefined =
+            typeof remaining === 'number' && Number.isFinite(remaining)
+              ? { timeout: Math.max(0, remaining) }
+              : undefined;
           const errors = await compiled.shutdown(destroyOptions);
           if (errors.length === 1) throw errors[0] ?? new Error('Service shutdown hook failed');
           if (errors.length > 1) {

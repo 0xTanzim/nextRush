@@ -896,7 +896,7 @@ export class NodeContext implements AdapterContext {
     let nextFlags = flags & ~NODE_RES_FLUSHING;
     try {
       const drain = this._drain;
-      const draining = drain !== undefined && drain.draining === true;
+      const draining = drain?.draining ?? false;
       const statusBodyless = isBodylessResponse('', status);
       const suppressBody = statusBodyless || this._method === 'HEAD';
       const arr = this._fastHeaders;

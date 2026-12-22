@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   ROUTE_METADATA,
   RouteCaps,
   StageEffects,
@@ -48,7 +49,7 @@ function route(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
 
 function ir(overrides: Partial<CompiledAppIR> = {}): CompiledAppIR {
   return {
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes: [route()],
     fallbackStages: [],
     hasTelemetry: false,
@@ -119,7 +120,7 @@ describe('IR pass manager phase separation', () => {
       'analyze-early',
       'analyze-late',
     ]);
-    expect(out.ir.irSchemaVersion).toBe(1);
+    expect(out.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
   });
 
   it('orders passes inside a phase by (order, registration index)', () => {
@@ -382,7 +383,7 @@ describe('IR pass manager development-time post-transform verification', () => {
       name: 'throws-invariant',
       order: 1,
       apply() {
-        verifyIR({ ...ir(), irSchemaVersion: 7 as 1 });
+        verifyIR({ ...ir(), irSchemaVersion: (CURRENT_IR_SCHEMA_VERSION + 5) as typeof CURRENT_IR_SCHEMA_VERSION });
         return { ir: ir() };
       },
     };

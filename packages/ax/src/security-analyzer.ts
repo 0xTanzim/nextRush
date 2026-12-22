@@ -104,7 +104,10 @@ export function analyzeSecurityPolicy(
       const stage = stages[i]!;
       const eff = effectsOf(stage);
       if (stage.kind === StageKind.HANDLER) {
-        if (handlerIndex === -1) handlerIndex = i;
+        if (handlerIndex === -1) {
+          handlerIndex = i;
+          combinedEffects |= eff;
+        }
       } else {
         if (handlerIndex === -1) combinedEffects |= eff;
         if (eff === 0) {
@@ -123,8 +126,8 @@ export function analyzeSecurityPolicy(
     }
     if (handlerIndex === -1) {
       combinedEffects = 0;
-      for (let i = 0; i < stages.length; i++) {
-        combinedEffects |= effectsOf(stages[i]!);
+      for (const stage of stages) {
+        combinedEffects |= effectsOf(stage);
       }
     }
 

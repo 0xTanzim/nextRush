@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   IR_COMPILER_VERSION,
   MIDDLEWARE_META,
   StageEffects,
@@ -123,7 +124,7 @@ function makeIr(
   overrides: Partial<Omit<CompiledAppIR, 'routes'>> = {}
 ): CompiledAppIR {
   return {
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     routes,
     fallbackStages: [],
     hasTelemetry: false,
@@ -540,7 +541,7 @@ describe('semantic projection helpers', () => {
       })
     );
 
-    expect(projection.irSchemaVersion).toBe(1);
+    expect(projection.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
     expect(projection.staticRoutes.map((r) => `${r.method} ${r.pattern}`)).toEqual([
       'GET /a',
       'POST /a',
@@ -818,5 +819,43 @@ describe('semantic, plan, model, and route hashes', () => {
       ),
       { seed: 600301, numRuns: 60 }
     );
+  });
+
+  it('includes ENFORCES_REQUEST_SECURITY in effectBitNames and changes semanticHash vs HARDENS_HTTP alone', () => {
+    expect(effectBitNames(StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP)).toEqual([
+      'ENFORCES_REQUEST_SECURITY',
+      'HARDENS_HTTP',
+    ]);
+    const helmetHash = computeSemanticHash(
+      makeIr([
+        makeRoute({
+          id: 1,
+          method: 'POST',
+          pattern: '/submit',
+          stages: [
+            makeStage({ kind: StageKind.ONION, name: 'helmet', effects: StageEffects.HARDENS_HTTP }),
+            makeStage({ kind: StageKind.HANDLER, name: 'handler' }),
+          ],
+        }),
+      ])
+    );
+    const csrfHash = computeSemanticHash(
+      makeIr([
+        makeRoute({
+          id: 1,
+          method: 'POST',
+          pattern: '/submit',
+          stages: [
+            makeStage({
+              kind: StageKind.ONION,
+              name: 'csrf',
+              effects: StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP,
+            }),
+            makeStage({ kind: StageKind.HANDLER, name: 'handler' }),
+          ],
+        }),
+      ])
+    );
+    expect(csrfHash).not.toBe(helmetHash);
   });
 });

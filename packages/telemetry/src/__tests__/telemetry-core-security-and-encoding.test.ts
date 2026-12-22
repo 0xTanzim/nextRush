@@ -450,9 +450,6 @@ describe('A5 + C1 + C2: formatters Prom escaping, exemplar bucket match & self-t
           downgradedToJson: 8,
           failedBatches: 9,
         },
-        workerStats: {
-          workerRingDroppedBytes: 128,
-        },
       },
     };
 
@@ -478,7 +475,7 @@ describe('A5 + C1 + C2: formatters Prom escaping, exemplar bucket match & self-t
     expect(text).toContain('nextrush_otel_codec_fallbacks_total 7');
     expect(text).toContain('nextrush_otel_downgraded_to_json_total 8');
     expect(text).toContain('nextrush_otel_failed_batches_total 9');
-    expect(text).toContain('nextrush_worker_ring_dropped_bytes_total 128');
+    expect(text).not.toContain('nextrush_worker_ring_dropped_bytes_total');
 
     const le12Line = text.split('\n').find((l) => l.includes('le="12"'));
     const leInfLine = text.split('\n').find((l) => l.includes('le="+Inf"'));

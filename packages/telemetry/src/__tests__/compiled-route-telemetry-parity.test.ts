@@ -1,7 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { inspectCompiledIR } from '@nextrush/ax';
 import { createRouter } from '@nextrush/router';
-import { StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type Context, type Middleware, type StageIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type Context, type Middleware, type StageIR } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it, vi } from 'vitest';
 import { applyTelemetryIRPass } from '../core/ir-pass';
@@ -218,7 +218,7 @@ describe('compiled route telemetry parity', () => {
       isProduction: true,
       strict: false,
       caseSensitive: false,
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     } as unknown as CompiledAppIR;
     const pass = applyTelemetryIRPass(ir, observer);
     const wrapped = pass.ir.routes[0]!.stages[0]!.fn;
@@ -261,7 +261,7 @@ describe('compiled route telemetry parity', () => {
       isProduction: true,
       strict: false,
       caseSensitive: false,
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
     } as unknown as CompiledAppIR;
     const pass = applyTelemetryIRPass(ir, observer, {
       childStageSpansMode: 'all',

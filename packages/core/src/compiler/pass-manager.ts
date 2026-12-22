@@ -103,8 +103,53 @@ function applyPass<T>(pass: IrPass, run: () => T): T {
   }
 }
 
+function cloneMetadataValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if ('~standard' in value) return value;
+  if (seen.has(value)) return seen.get(value);
+  if (Array.isArray(value)) {
+    const out: unknown[] = new Array(value.length);
+    seen.set(value, out);
+    for (let i = 0; i < value.length; i++) {
+      out[i] = cloneMetadataValue(value[i], seen);
+    }
+    return out;
+  }
+  const proto = Object.getPrototypeOf(value) as object | null;
+  const out = (proto === null ? Object.create(null) : {}) as Record<string, unknown>;
+  seen.set(value, out);
+  for (const key of Object.keys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (desc === undefined || desc.get !== undefined) continue;
+    out[key] = cloneMetadataValue(desc.value, seen);
+  }
+  return out;
+}
+
+function freezeMetadataValue(value: unknown, seen: WeakSet<object>): void {
+  if (typeof value !== 'object' || value === null) return;
+  if ('~standard' in value) return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) freezeMetadataValue(item, seen);
+  } else {
+    for (const key of Object.keys(value)) {
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (desc === undefined || desc.get !== undefined) continue;
+      freezeMetadataValue(desc.value, seen);
+    }
+  }
+  Object.freeze(value);
+}
+
 function freezeParam(param: ParamDescriptorIR): void {
-  if (param.constraint !== undefined) Object.freeze(param.constraint);
+  if (param.constraint !== undefined) {
+    if (param.constraint.kind === 'enum') {
+      Object.freeze(param.constraint.values);
+    }
+    Object.freeze(param.constraint);
+  }
   Object.freeze(param);
 }
 
@@ -132,12 +177,52 @@ function safeList<T>(list: readonly T[] | undefined): readonly T[] {
   return list ?? [];
 }
 
+function cloneParam(param: ParamDescriptorIR): ParamDescriptorIR {
+  if (param.constraint === undefined) return { ...param };
+  const constraint =
+    param.constraint.kind === 'enum'
+      ? { ...param.constraint, values: param.constraint.values.slice() }
+      : { ...param.constraint };
+  return { ...param, constraint };
+}
+
+function cloneStage(stage: StageIR, seen: WeakMap<object, unknown>): StageIR {
+  if (stage.metadata === undefined) return { ...stage };
+  return {
+    ...stage,
+    metadata: cloneMetadataValue(stage.metadata, seen) as Readonly<Record<string, unknown>>,
+  };
+}
+
 function snapshotStructuralIr(ir: CompiledAppIR): CompiledAppIR {
-  const routes = safeList(ir.routes).map((route) => ({
-    ...route,
-    stages: safeList(route.stages).map((stage) => ({ ...stage })),
-  }));
-  const fallbackStages = safeList(ir.fallbackStages).map((stage) => ({ ...stage }));
+  const seen = new WeakMap<object, unknown>();
+  const frozenMeta = new WeakSet<object>();
+  const routes = safeList(ir.routes).map((route) => {
+    const clonedMeta =
+      route.metadata === undefined
+        ? undefined
+        : (cloneMetadataValue(route.metadata, seen) as CompiledRouteIR['metadata']);
+    if (clonedMeta !== undefined) freezeMetadataValue(clonedMeta, frozenMeta);
+    const clonedStages = safeList(route.stages).map((stage) => {
+      const copy = cloneStage(stage, seen);
+      if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta);
+      return copy;
+    });
+    const clonedParams = safeList(route.params).map(cloneParam);
+    const clonedSegments = safeList(route.staticSegments).slice();
+    return {
+      ...route,
+      ...(route.metadata !== undefined ? { metadata: clonedMeta } : {}),
+      stages: clonedStages,
+      params: clonedParams,
+      staticSegments: clonedSegments,
+    };
+  });
+  const fallbackStages = safeList(ir.fallbackStages).map((stage) => {
+    const copy = cloneStage(stage, seen);
+    if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta);
+    return copy;
+  });
   const snapshot = { ...ir, routes, fallbackStages };
   freezeStructuralIr(snapshot);
   return snapshot;
@@ -158,6 +243,9 @@ export function runIrPasses(
 ): RunIrPassesResult {
   assertIrSchemaVersion(initialIr, '');
   assertUniquePassNames(passes);
+  if (passes.some((pass) => pass.phase !== 'analyze')) {
+    verifyIR(initialIr, { stage: 'pre-pass' });
+  }
 
   const transforms: Extract<IrPass, { readonly phase?: 'transform' }>[] = [];
   const analyses: Extract<IrPass, { readonly phase: 'analyze' }>[] = [];

@@ -42,11 +42,16 @@ import {
   FLAG_RUNNING,
   FLAGS_FROZEN,
   NOOP_LOGGER,
+  TeardownBlockedError,
+  TeardownCycleError,
   TeardownTimeoutError,
+  snapshotExtensionNeeds,
   validateMaxBodySize,
   validateProxyTrust,
   type CloseOptions,
-  type TeardownUnit,
+  type TeardownBlockedReason,
+  type TeardownRegistration,
+  type TeardownRejectionPolicy,
 } from './lifecycle';
 import {
   claimRoutedRouter,
@@ -60,12 +65,16 @@ import {
 } from './route-mount';
 
 export {
+  TeardownBlockedError,
+  TeardownCycleError,
   TeardownTimeoutError,
   type ApplicationOptions,
   type CloseOptions,
   type ErrorHandler,
   type ListenCallback,
   type Routable,
+  type TeardownBlockedReason,
+  type TeardownRejectionPolicy,
   type TelemetryAttachment,
 };
 
@@ -90,7 +99,7 @@ export class Application {
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
-  private readonly teardownUnits: TeardownUnit[] = [];
+  private readonly teardownRegistrations: TeardownRegistration[] = [];
   private readonly decorations = new Set<string>();
   /** @internal */
   _errorHandler: ErrorHandler | null = null;
@@ -101,7 +110,10 @@ export class Application {
   /** @internal */
   _runnerManagedErrors = false;
   private _inCompileRunner = false;
-  private _telemetryShutdownRegistered = false;
+  /** @internal */
+  _telemetryShutdownRegistered = false;
+  /** @internal */
+  _activeBootExtensionName: string | null = null;
 
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -499,12 +511,16 @@ export class Application {
     }
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
-    if (typeof extension.destroy === 'function') {
-      this.teardownUnits.push({
-        name: extension.name,
-        run: (opts) => runExtensionTeardown(this, extension, opts),
-      });
-    }
+    const ownedCloseHooks: (() => void | Promise<void>)[] = [];
+    this.teardownRegistrations.push({
+      kind: 'extension',
+      name: extension.name,
+      needs: snapshotExtensionNeeds(extension.needs),
+      extension,
+      hasDestroy: typeof extension.destroy === 'function',
+      run: (ctx) => runExtensionTeardown(this, extension, ctx, ownedCloseHooks),
+      ownedCloseHooks,
+    });
     return this as this & TDecorated;
   }
 
@@ -689,12 +705,23 @@ export class Application {
     if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
     }
-    this.teardownUnits.push({ name: 'onClose hook', run: hook });
+    const activeExtName = this._activeBootExtensionName;
+    if (activeExtName !== null) {
+      for (let i = this.teardownRegistrations.length - 1; i >= 0; i--) {
+        const reg = this.teardownRegistrations[i]!;
+        if (reg.kind === 'extension' && reg.name === activeExtName) {
+          reg.ownedCloseHooks.push(hook);
+          return;
+        }
+      }
+    }
+    this.teardownRegistrations.push({ kind: 'barrier', name: 'onClose hook', run: hook });
   }
 
   /**
-   * Graceful shutdown. Destroys extensions and runs `onClose` hooks in reverse
-   * registration order, each isolated from the others' failures.
+   * Graceful shutdown. Destroys extensions in dependency order and runs
+   * top-level `onClose` hooks as reverse-registration barriers under one
+   * shared monotonic deadline, isolating each unit's failures.
    */
   async close(options?: CloseOptions): Promise<Error[]> {
     this._closePromise ??= runApplicationShutdown(

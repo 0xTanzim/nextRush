@@ -142,3 +142,27 @@ discovery mechanism, not a meta-package barrel that re-exports every satellite p
 - **GIVEN** `nextrush`, `@nextrush/core`, and `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`
 - **WHEN** `pnpm validate:esm-only`, `pnpm validate:manifest-composition`, `pnpm validate:package-registry`, and `bundle-budget` checks run
 - **THEN** all three new packages SHALL pass manifest/ESM/registry checks and `hello-nextrush-*` bundles SHALL contain zero static imports from `@nextrush/{telemetry,otel,profiler}`
+
+### Requirement: Future off-thread execution boundary is locked in `ADR-0043` before shipping any worker package
+The repository SHALL record `docs/adr/framework-composition/ADR-0043-execution-boundary-and-resource-ownership.md` in `docs/adr/INDEX.md` to lock the future execution boundary before adding any worker package or speculative runtime capability API.
+
+#### Scenario: `ADR-0043` is sequentially registered and satisfies doc-link validation without introducing speculative code
+- **GIVEN** `docs/adr/INDEX.md` previously ended at `ADR-0042` (`42` records, `framework-composition: 3`)
+- **WHEN** `ADR-0043` is authored from `docs/adr/TEMPLATE.md` and registered in `docs/adr/INDEX.md`
+- **THEN** `ADR-0043` defines the 3-class workload taxonomy, `TaskEnvelopeV1` canonical byte/transfer accounting, dual queue bounds, 1-in-flight-task-per-CPU-worker isolation with 3-layer cancellation, minimal W3C `TaskTraceContext`, `AT-MOST-ONCE` crash semantics, 4-stage shutdown ownership, and explicit `workerd: UNMEASURED` status; `docs/adr/INDEX.md` records `43` ADRs (`framework-composition: 4`, next free ID `ADR-0044`); `pnpm validate:doc-links` passes; and zero speculative worker packages or `RuntimeCapabilities` flags are added
+
+### Requirement: Live reference docs and release pack checks match shipped package contracts
+Live website reference docs (`runtime.mdx`, `types.mdx`) and active RFC summaries (`RFC-055`, `RFC-058`) SHALL match the shipped `RuntimeCapabilities`, telemetry, and `EXECUTION_TIERS` contracts, and changed public packages MUST pass full repo verification and isolated tarball pack smokes before release.
+
+#### Scenario: Docs, full verification, and isolated tarball smoke confirm release readiness
+- **GIVEN** the completed Changes #1–#4 working tree with live docs swept and `validate-foundation-legacy-purge.mjs` added
+- **WHEN** `pnpm validate:doc-links`, `node scripts/validate-foundation-legacy-purge.mjs`, `pnpm verify`, and isolated `pnpm pack` import smokes run across changed public packages
+- **THEN** zero stale `workers` or `sharedArrayBuffer` entries remain in `runtime.mdx` / `types.mdx`, all gates exit `0`, packed tarballs import cleanly from outside the workspace, and independent sign-off status (cross-vendor vs same-vendor) is recorded honestly
+
+### Requirement: Active RFCs, isolated consumer tarballs, cross-runtime probes, and journey log align before closure
+Active RFCs (`RFC-055`, `RFC-058`, `RFC-059`) SHALL match live `RouteCaps`, `EXECUTION_TIERS`, and telemetry contracts; packed public tarballs MUST import cleanly from an isolated `/tmp` ESM consumer; cross-runtime lifecycle/IR/runtime probes MUST pass on Node, Bun, and Deno (`workerd`: `UNMEASURED`); and `docs/engineering/journey/engineering-journey.md` SHALL record the milestone.
+
+#### Scenario: Consumer install, cross-runtime smokes, and full `pnpm verify` confirm zero-legacy closure
+- **GIVEN** reconciled RFCs (`055`, `058`, `059`), the hardened purge gate wired into `pnpm verify`, and packed tarballs for `@nextrush/{types,shared,runtime,core,telemetry,observe,ax,dev}`
+- **WHEN** an isolated `/tmp` consumer imports live entrypoints (confirming purged `./worker` subpaths fail resolution), Node/Bun/Deno run lifecycle DAG + IR v2 + 16-key capability probes, hot-path checks execute, and `pnpm verify` completes
+- **THEN** live imports succeed, purged subpaths fail resolution, Node `v26.15.1` / Bun `1.5.0` / Deno `2.9.9` probes pass, `pnpm verify` exits `0` (`0` skipped), `engineering-journey.md` is updated with no private IDs, and independent sign-off (`se-red-team`, `se-validator`, cross-vendor `codex exec`) reports exact findings honestly

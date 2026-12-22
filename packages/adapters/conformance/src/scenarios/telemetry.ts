@@ -23,7 +23,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     async () => {
       const tel = createTelemetry({
         serviceName: 'conformance-54',
-        transport: { mode: 'inline' },
       });
 
       const configure = (app: Application): void => {
@@ -63,7 +62,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     async () => {
       const tel = createTelemetry({
         serviceName: 'conformance-55',
-        transport: { mode: 'inline' },
       });
 
       const res = await driver.dispatch((app) => {
@@ -96,7 +94,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
       const spans: SpanExportRecord[] = [];
       const tel = createTelemetry({
         serviceName: 'conformance-56',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
         sinks: [{ onSpan: (span) => spans.push(span) }],
       });
@@ -146,7 +143,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
 
       const tel = createTelemetry({
         serviceName: 'conformance-57',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
       });
 
@@ -197,7 +193,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     async () => {
       const tel = createTelemetry({
         serviceName: 'conformance-59',
-        transport: { mode: 'inline' },
       });
 
       const res = await driver.dispatch((app) => {
@@ -225,7 +220,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
       let flushedCount = 0;
       const tel = createTelemetry({
         serviceName: 'conformance-58',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
         sinks: [
           {

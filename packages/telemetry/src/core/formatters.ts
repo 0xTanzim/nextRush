@@ -209,13 +209,6 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
     }
   }
 
-  const workerStats = snapshot.selfTelemetry.workerStats;
-  if (workerStats?.workerRingDroppedBytes !== undefined) {
-    lines.push('# HELP nextrush_worker_ring_dropped_bytes_total Bytes dropped in SPSC worker ring buffer');
-    lines.push('# TYPE nextrush_worker_ring_dropped_bytes_total counter');
-    lines.push(`nextrush_worker_ring_dropped_bytes_total ${String(workerStats.workerRingDroppedBytes)}`);
-  }
-
   const counterNames = Object.keys(snapshot.customMetrics.counters).sort();
   for (const rawName of counterNames) {
     const promName = sanitizePromName(rawName);

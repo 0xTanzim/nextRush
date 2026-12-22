@@ -1,5 +1,6 @@
 import { classifyStageEffects, tagStageEffects } from '@nextrush/shared/executor';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   RouteCaps,
   StageEffects,
   StageKind,
@@ -67,7 +68,7 @@ function compiledIR(stages: readonly StageIR[], caps = 0, trace = true): Compile
     isProduction: true,
     strict: false,
     caseSensitive: false,
-    irSchemaVersion: 1,
+    irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
   } as unknown as CompiledAppIR;
 }
 

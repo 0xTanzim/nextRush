@@ -1,4 +1,5 @@
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
   NEXTRUSH_ERROR_BRAND,
   StageKind,
@@ -344,7 +345,7 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       },
       compile: () => ({
         ir: {
-          irSchemaVersion: 1 as const,
+          irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
           routes: [bakedRoute],
           fallbackStages: [],
           hasTelemetry: false,

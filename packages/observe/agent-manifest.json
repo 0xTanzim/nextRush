@@ -9,8 +9,7 @@
     "./cls",
     "./diagnostics",
     "./otel",
-    "./profiler",
-    "./worker"
+    "./profiler"
   ],
   "dependencies": {
     "@nextrush/otel": "workspace:*",

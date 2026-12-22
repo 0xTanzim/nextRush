@@ -16,6 +16,7 @@ import {
   type HttpMethod as CoreHttpMethod,
   type RouteMetadata as CoreRouteMetadata,
   type StandardSchemaIssue,
+  type TeardownContext,
   type TelemetryObserver,
   type StandardSchemaResult,
   type StandardSchemaV1,
@@ -99,8 +100,9 @@ export type MiddlewareFn = (ctx: RouteContext, next: () => unknown) => unknown;
 
 export interface ExtensionLike {
   readonly name: string;
+  readonly needs?: readonly string[];
   setup(): void | Promise<void>;
-  destroy?(options?: ShutdownOptions): void | Promise<void>;
+  destroy?(ctx?: TeardownContext): void | Promise<void>;
 }
 
 export interface AppLike {

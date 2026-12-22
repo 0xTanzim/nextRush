@@ -297,8 +297,7 @@
         "./cls",
         "./diagnostics",
         "./otel",
-        "./profiler",
-        "./worker"
+        "./profiler"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/observe"
     },
@@ -423,8 +422,7 @@
       "entrypoints": [
         ".",
         "./cls",
-        "./diagnostics",
-        "./worker"
+        "./diagnostics"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/telemetry"
     },

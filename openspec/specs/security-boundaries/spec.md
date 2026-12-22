@@ -584,3 +584,42 @@ Replacing boot-time mount-guard splicing with typed pipeline segments and deleti
 - **GIVEN** a compiled application with `GET /admin/secret` and `GET /files/*` registered and the fallback structural matcher deleted
 - **WHEN** requests arrive targeting `/files/../admin/secret`, `/files/%2e%2e/admin/secret`, `/files/.%2e/admin/secret`, and `/%2e/admin/secret`
 - **THEN** every traversal request terminates immediately with `400 Bad Request` before reaching `/admin/secret` or `/files/*`, while legitimate non-traversal paths such as `/files/v1..2/report%2F2026.pdf` continue matching normally
+
+### Requirement: Request-side HTTP security gates are separated from response-header hardening and forbidden after handlers
+`StageEffects` SHALL define `ENFORCES_REQUEST_SECURITY` (`1 << 7`), `STAGE_EFFECTS_ALL_MASK` (`0xff`), and `EFFECTS_FORBIDDEN_AFTER_HANDLER` (`0xdf`). `csrf().protect` and `cors()` MUST carry `ENFORCES_REQUEST_SECURITY | HARDENS_HTTP`, while `csrf().tokenProvider` and `helmet()` MUST remain `HARDENS_HTTP`. `verifyIR` SHALL reject any effect in `0xdf` strictly after `StageKind.HANDLER` with `IR-INV-08`, while continuing to allow response-side `HARDENS_HTTP` in `StageKind.AFTER`.
+
+#### Scenario: Post-handler request-security gate is rejected while post-handler header hardening remains valid
+- **GIVEN** a compiled route placing a stage tagged with `StageEffects.ENFORCES_REQUEST_SECURITY` (such as `csrf().protect` or `cors()`) after `StageKind.HANDLER`, and a second route placing a `StageKind.AFTER` stage tagged solely with `StageEffects.HARDENS_HTTP` (such as `helmet()`)
+- **WHEN** `verifyIR()` validates both routes
+- **THEN** the first route throws `NextRushError` with `code: 'NR_IR_INVARIANT_VIOLATION'` and `details.invariant === 'IR-INV-08'`, while the second route passes verification
+
+#### Scenario: CSRF protect and tokenProvider carry distinct security masks
+- **GIVEN** a middleware instance constructed via `csrf(options)` and presets returned by `cors()`, `devCors()`, `simpleCors()`, `strictCors()`, `internalCors()`, and `staticAssetsCors()`
+- **WHEN** `classifyStageEffects()` and `toStageIR()` inspect each middleware
+- **THEN** `csrf().protect` and every `cors` middleware/preset report `StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP`, whereas `csrf().tokenProvider` and `helmet()` report `StageEffects.HARDENS_HTTP` only
+
+### Requirement: `PassManager` isolates structural snapshots against in-place metadata and array mutations without mutating `prevIr`
+Before each transform pass, `runIrPasses()` SHALL run pre-pass `verifyIR()` on the input IR and snapshot `prevIr` by cloning `route.metadata` (cycle-safe, skipping `~standard` schemas), `route.params` (and `constraint`), `route.staticSegments`, `stages`, and `fallbackStages`, freezing only the snapshot. Any in-place downgrade of `route.metadata.authPolicy` MUST still be caught as `IR-INV-08`, and cyclic metadata MUST NOT overflow the stack before `IR-INV-11` fires.
+
+#### Scenario: Transform pass mutating `route.metadata.authPolicy` in place cannot bypass `IR-INV-08`
+- **GIVEN** a compiled route with `metadata: { authPolicy: 'authenticated' }` passed into `runIrPasses()` with a transform pass that mutates `route.metadata.authPolicy = 'public'` in place and returns the route
+- **WHEN** `runIrPasses()` executes the pass and validates post-transform invariants
+- **THEN** `verifyIR()` throws `NextRushError` (`code: 'NR_IR_INVARIANT_VIOLATION'`, `details.invariant === 'IR-INV-08'`) rather than accepting the downgraded policy
+
+#### Scenario: Cyclic metadata and shared `params`/`staticSegments` survive snapshot safely
+- **GIVEN** a transform pass that attaches a self-referential object inside `route.metadata`, and a benign pass inspecting `Object.isFrozen(prevIr.routes[0].params)` and `Object.isFrozen(prevIr.routes[0].staticSegments)`
+- **WHEN** `runIrPasses()` snapshots and verifies the IR
+- **THEN** `prevIr`'s live `params` and `staticSegments` arrays are NOT frozen by snapshotting, and the cyclic metadata triggers `IR-INV-11` cleanly without a `RangeError` stack overflow
+
+### Requirement: Stage tagging and IR verification fail closed on invalid bitmasks, float stage kinds, invalid tiers, and illegal `fallbackStages`
+`@nextrush/shared/executor` SHALL validate stage masks, route caps, and stage kinds using 31-bit non-negative mask checks (`(v & MASK) === v`) and validate `ExecutionTier` via a separate string allowlist. `tagStage()` and `tagStageEffects()` MUST throw `RangeError` on invalid inputs, `classifyStageKind()` MUST reject non-integer floats, and `verifyIR()` MUST enforce context-aware stage grammars for both `route.stages` (exact 1 `HANDLER`) and `ir.fallbackStages` (0 `HANDLER`, 0 `FILTER`).
+
+#### Scenario: Float stage kinds, `2**32` wraparound masks, and invalid execution tiers fail closed
+- **GIVEN** callers invoke `tagStage(fn, 2.5)`, `tagStageEffects(fn, 2 ** 32)`, `tagStageEffects(fn, Number.NaN)`, or pass `verifyIR()` routes with `caps: 2 ** 32`, `effects: 2 ** 32`, or `executionTier: 'bogus-tier'`
+- **WHEN** tagging and verification run
+- **THEN** `tagStage()` and `tagStageEffects()` throw `RangeError` without mutating the target function, `classifyStageKind()` returns `StageKind.ONION` for an untrusted raw `2.5` symbol value, and `verifyIR()` throws `NR_IR_INVARIANT_VIOLATION` for every invalid cap, effect, kind, or execution tier
+
+#### Scenario: `fallbackStages` forbids `HANDLER` and `FILTER` while preserving route-stage rules
+- **GIVEN** an IR whose `fallbackStages` contains a `StageKind.HANDLER` stage, a `StageKind.FILTER` stage, or an invalid `stage.effects` mask, alongside a valid route whose `StageKind.HANDLER` carries fused `StageEffects.ENFORCES_AUTHN`
+- **WHEN** `verifyIR()` validates the IR
+- **THEN** every illegal fallback stage throws `NR_IR_INVARIANT_VIOLATION`, while the valid route with fused `StageEffects.ENFORCES_AUTHN` on `StageKind.HANDLER` passes verification

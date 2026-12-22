@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   CURRENT_IR_SCHEMA_VERSION,
+  EFFECTS_FORBIDDEN_AFTER_HANDLER,
   IR_COMPILER_VERSION,
   STAGE_EFFECTS,
+  STAGE_EFFECTS_ALL_MASK,
   StageEffects,
   type AnalyzeIrPass,
   type CompiledApp,
@@ -20,7 +22,7 @@ import {
 } from '../index';
 
 const emptyIr: CompiledAppIR = {
-  irSchemaVersion: 1,
+  irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
   routes: [],
   fallbackStages: [],
   hasTelemetry: false,
@@ -32,7 +34,7 @@ const emptyIr: CompiledAppIR = {
 const context = { app: {}, stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] } } satisfies IrPassContext;
 
 describe('StageEffects bit table', () => {
-  it('is exactly the seven consumer-backed Smi-safe bits with NONE at zero', () => {
+  it('is exactly the eight consumer-backed Smi-safe bits with NONE at zero', () => {
     expect(StageEffects).toEqual({
       NONE: 0,
       PARSES_IDENTITY: 1,
@@ -42,14 +44,17 @@ describe('StageEffects bit table', () => {
       RATE_LIMITS: 16,
       HARDENS_HTTP: 32,
       READS_BODY: 64,
+      ENFORCES_REQUEST_SECURITY: 128,
     });
+    expect(STAGE_EFFECTS_ALL_MASK).toBe(0xff);
+    expect(EFFECTS_FORBIDDEN_AFTER_HANDLER).toBe(0xdf);
     expect('UNKNOWN' in StageEffects).toBe(false);
     expect('SYNC_ONLY' in StageEffects).toBe(false);
     expect('AUTHENTICATES' in StageEffects).toBe(false);
 
     const bits = Object.entries(StageEffects).filter(([key]) => key !== 'NONE');
-    expect(bits).toHaveLength(7);
-    expect(new Set(bits.map(([, value]) => value)).size).toBe(7);
+    expect(bits).toHaveLength(8);
+    expect(new Set(bits.map(([, value]) => value)).size).toBe(8);
     for (const [, bit] of bits) {
       expect(bit & (bit - 1)).toBe(0);
       expect(bit).toBeGreaterThan(0);
@@ -164,7 +169,7 @@ describe('IrPass analysis and transform results', () => {
   it('keeps transform and analyze passes discriminated under IrPass', () => {
     const pass: TransformIrPass = { name: 'telemetry', order: 100, apply: (ir) => ({ ir }) };
     const result: IrPassResult = pass.apply(emptyIr, context);
-    expect(result.ir.irSchemaVersion).toBe(1);
+    expect(result.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
     expect(result.diagnostics).toBeUndefined();
     expect(pass.phase).toBeUndefined();
 
@@ -198,10 +203,10 @@ describe('IrPass analysis and transform results', () => {
 
 describe('IR compiler version and compiled-app diagnostics', () => {
   it('publishes a literal compiler version beside the IR schema version', () => {
-    expect(IR_COMPILER_VERSION).toBe(1);
-    expect(CURRENT_IR_SCHEMA_VERSION).toBe(1);
-    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<1>();
-    expectTypeOf<typeof CURRENT_IR_SCHEMA_VERSION>().toEqualTypeOf<1>();
+    expect(IR_COMPILER_VERSION).toBe(2);
+    expect(CURRENT_IR_SCHEMA_VERSION).toBe(2);
+    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<2>();
+    expectTypeOf<typeof CURRENT_IR_SCHEMA_VERSION>().toEqualTypeOf<2>();
   });
 
   it('types CompiledApp diagnostics as an optional read-only list', () => {

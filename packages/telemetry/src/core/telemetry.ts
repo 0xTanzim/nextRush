@@ -1129,8 +1129,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       let exemplarsBySlot: Map<number, typeof allExemplars> | undefined;
       if (allExemplars.length > 0) {
         exemplarsBySlot = new Map();
-        for (let i = 0; i < allExemplars.length; i++) {
-          const ex = allExemplars[i]!;
+        for (const ex of allExemplars) {
           let bucket = exemplarsBySlot.get(ex.slotIndex);
           if (bucket === undefined) {
             bucket = [];

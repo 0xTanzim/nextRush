@@ -80,12 +80,16 @@ describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)'
     });
 
     let failSecond = true;
+    const teardownBootIds: number[] = [];
+    let bootId = 0;
     app.extend({
       name: 'ext-1',
       setup(ctx) {
+        const currentBoot = ++bootId;
         ctx.app.use(secMw);
         app.onClose(() => {
           teardownCalls += 1;
+          teardownBootIds.push(currentBoot);
         });
       },
     });
@@ -99,13 +103,15 @@ describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)'
     });
 
     await expect(app.ready()).rejects.toThrow('boom-ext-2');
+    expect(teardownBootIds).toEqual([1]);
 
     failSecond = false;
     await app.ready();
     expect(auditCalls).toBe(1);
 
     await app.close();
-    expect(teardownCalls).toBe(1);
+    expect(teardownCalls).toBe(2);
+    expect(teardownBootIds).toEqual([1, 2]);
   });
 
   it('AO-08b: destroys extensions booted by an interrupted ready() even if close() + immediate reboot ran concurrently', async () => {

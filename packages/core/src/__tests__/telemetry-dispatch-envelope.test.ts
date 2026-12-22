@@ -1,4 +1,4 @@
-import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, RouteCaps, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, RouteCaps, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
@@ -201,7 +201,7 @@ describe('core telemetry dispatch envelope', () => {
 
   it('clears route HAS_TELEMETRY deopt and route caps for trace:false vs traced routes', async () => {
     const pass = (ir: {
-      irSchemaVersion: 1;
+      irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
       routes: CompiledRouteIR[];
       hasTelemetry: boolean;
     }) => {

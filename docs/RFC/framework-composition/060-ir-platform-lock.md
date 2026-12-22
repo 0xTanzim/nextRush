@@ -7,7 +7,7 @@
 | **Status** | `Implemented (Waves 1–3 complete)` |
 | **Profile** | `High-impact` |
 | **Created** | `2026-12-19` |
-| **Last updated** | `2026-12-19` |
+| **Last updated** | `2026-12-22` |
 | **Author(s)** | `NextRush maintainers` |
 | **Proposal owner** | `Maintainer — core/types/ax` |
 | **Decision owner** | `Project maintainer` |
@@ -38,6 +38,7 @@
 
 - **v0.1 — `2026-12-19`**: Initial RFC authored after RFC-059 Wave 5A–5E completion. Locks the compiled IR as a platform contract across three waves: (W1) IR pass registration contract and helper de-duplication, (W2) 7-bit `StageEffects`, phase-strict `PassManager`, and always-on `verifyIR` (`IR-INV-01..11`), (W3) semantic projection, pure-JS SHA-256 hashing, compiler report schema, context-aware security policy analyzer, and SHA-256 v2 snapshots.
 - **v0.2 — `2026-12-19`**: Recorded Wave 3 implementation evidence and the legacy deletion inventory (§12.2); added the strict zero-AX-bleed bundle boundary (§7.4) and the reasoning for keeping FNV-1a in `@nextrush/errors` untouched (§10).
+- **v0.3 — `2026-12-22`**: Upgraded IR contract to **schema v2** (`CURRENT_IR_SCHEMA_VERSION = 2`, `IR_COMPILER_VERSION = 2`): added 8th `StageEffects` bit `ENFORCES_REQUEST_SECURITY = 1 << 7` (`STAGE_EFFECTS_ALL_MASK = 0xff`, `EFFECTS_FORBIDDEN_AFTER_HANDLER = 0xdf`), retagged `csrf().protect` and `cors()` to `ENFORCES_REQUEST_SECURITY | HARDENS_HTTP` (keeping `csrf().tokenProvider` and `helmet()` as `HARDENS_HTTP`), compacted `RouteCaps` to 3 contiguous bits (`0x07`), trimmed `ExecutionTier` to 3 active values (`EXECUTION_TIERS`), added 2-op bitmask validators + separate `isValidExecutionTier` string allowlist with `RangeError` fail-fast tagging in `@nextrush/shared/executor`, closed `PassManager.snapshotStructuralIr()` in-place `metadata.authPolicy` downgrade bypass + non-mutating freeze, added pre-pass `verifyIR`, implemented context-aware `verifyStageList(route | fallback)` and documented `IR-INV-12`, fixed `@nextrush/ax` `analyzeSecurityPolicy()` to include fused effects on `StageKind.HANDLER`, and moved `@nextrush/dev` `snapshot-diff.ts` onto canonical `@nextrush/types` `StageEffects` (flagging dropped `ENFORCES_REQUEST_SECURITY` as `security-weakened`).
 
 ---
 
@@ -304,23 +305,24 @@ The phase split is the other half. A `transform` pass can be reasoned about loca
 
 ---
 
-## 7b. IR structural and semantic invariants (`IR-INV-01..11`)
+## 7b. IR structural and semantic invariants (`IR-INV-01..12`)
 
-> Extension of RFC-059 §7b, which defined `IR-INV-01..06`. RFC-059's numbering is preserved; `IR-INV-07..11` are added by this RFC and are now enforced always-on.
+> Extension of RFC-059 §7b, which defined `IR-INV-01..06`. RFC-059's numbering is preserved; `IR-INV-07..12` are added by this RFC and are enforced always-on (including `pre-pass` verification before transform passes in `runIrPasses()`).
 
 | ID | Invariant | Enforced by |
 |---|---|---|
-| `IR-INV-01` | Every route has exactly one `HANDLER` stage; stage order is legal (`ONION`/pre-stages before `HANDLER`, `AFTER`/`FILTER` after); no duplicated `StageIR` references; no duplicate `route.id` | `verifyRouteInvariants` |
+| `IR-INV-01` | Every route has exactly one `HANDLER` stage; `fallbackStages` has zero `HANDLER` and zero `FILTER` stages; all `stage.kind` values are integers in `[0, 7]`; stage order is legal (`ONION`/pre-stages before `HANDLER`, `AFTER`/`FILTER` after); no duplicated `StageIR` references; no duplicate `route.id` | `verifyStageList` / `verifyIR` |
 | `IR-INV-02` | `params` align with `staticSegments` (name, `segmentIndex`, constraint) | `verifyRouteInvariants` |
-| `IR-INV-03` | `RouteCaps` agree with `executionTier` (`HAS_ONION_WRAPPER` ⇒ `tier1-onion`, etc.) | `verifyRouteInvariants` |
+| `IR-INV-03` | `RouteCaps` (`0x07`) and `executionTier` (`EXECUTION_TIERS`) are valid and agree (`HAS_ONION_WRAPPER` ⇒ `tier1-onion`, etc.) | `verifyRouteInvariants` |
 | `IR-INV-04` | Any-method routes carry an `allowHeader` | `verifyRouteInvariants` |
 | `IR-INV-05` | `syncDispatchSafe` is false whenever telemetry or a global fallback is active | `verifyIR` |
-| `IR-INV-06` | `irSchemaVersion` equals the compiler's `CURRENT_IR_SCHEMA_VERSION` | `verifyIR` |
+| `IR-INV-06` | `irSchemaVersion` equals the compiler's `CURRENT_IR_SCHEMA_VERSION` (`2`) | `verifyIR` |
 | `IR-INV-07` | Each route is claimed by at most one mounted guard segment | `verifyMountOwnershipPartition` |
-| `IR-INV-08` | Stage effects never shrink and `authPolicy` never weakens across transforms | `verifyEffectAndPolicyPreservation` |
+| `IR-INV-08` | Every `stage.effects` mask is within `0xff`; effects in `EFFECTS_FORBIDDEN_AFTER_HANDLER` (`0xdf`, including `ENFORCES_REQUEST_SECURITY`) are forbidden strictly after `HANDLER` (response-only `HARDENS_HTTP` remains legal in `AFTER`, and fused guard effects ON `HANDLER` remain valid); stage effects never shrink and `authPolicy` never weakens across transforms (protected by `PassManager.snapshotStructuralIr()` cycle-safe cloning of `metadata`, `params`, `constraint`, and `staticSegments` without freezing `prevIr`) | `verifyStageList` / `verifyEffectAndPolicyPreservation` |
 | `IR-INV-09` | A mounted route's pattern stays inside its `mountPrefix` | `verifyMountPrefixAlignment` |
 | `IR-INV-10` | A route that opts out of tracing carries no `HAS_TELEMETRY` cap | `verifyIR` |
-| `IR-INV-11` | Route and stage metadata are acyclic, so serialization terminates | `verifyMetadataAcyclicity` |
+| `IR-INV-11` | Route, stage, and fallback-stage metadata are acyclic, so serialization terminates | `verifyMetadataAcyclicity` / `verifyIR` |
+| `IR-INV-12` | `hasGlobalFallback` matches `fallbackStages.length > 0`, and every route's compiled pre-stages match the resolved `stackModel` | `verifyIR` |
 
 **Gate:** each invariant has a test that injects the violation and observes `verifyIR` fail with the matching `IR-INV-*` code; restoration returns green.
 
@@ -342,7 +344,10 @@ The phase split is the other half. A `transform` pass can be reasoned about loca
 ### 8.1 Public API / contract
 
 - `@nextrush/types`:
-  - `StageEffects` (`NONE`, `PARSES_IDENTITY`, `ENFORCES_AUTHN`, `ENFORCES_AUTHZ`, `VALIDATES_INPUT`, `RATE_LIMITS`, `HARDENS_HTTP`, `READS_BODY`), `StageEffectsMask`, `STAGE_EFFECTS`.
+  - `StageEffects` (`NONE`, `PARSES_IDENTITY`, `ENFORCES_AUTHN`, `ENFORCES_AUTHZ`, `VALIDATES_INPUT`, `RATE_LIMITS`, `HARDENS_HTTP`, `READS_BODY`, `ENFORCES_REQUEST_SECURITY`), `STAGE_EFFECTS_ALL_MASK` (`0xff`), `EFFECTS_FORBIDDEN_AFTER_HANDLER` (`0xdf`), `StageEffectsMask`, `STAGE_EFFECTS`.
+  - `RouteCaps` (`NONE`, `NEEDS_PARAMS`, `HAS_ONION_WRAPPER`, `HAS_TELEMETRY`), `ROUTE_CAPS_ALL_MASK` (`0x07`).
+  - `EXECUTION_TIERS` (`'route-first-lean' | 'tier1-direct' | 'tier1-onion'`).
+  - `CURRENT_IR_SCHEMA_VERSION = 2`, `IR_COMPILER_VERSION = 2`, `CompiledAppIR.irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION`.
   - `RouteAuthPolicy = 'public' | 'authenticated' | 'authorized' | 'webhook-hmac'` on route metadata.
   - Discriminated `IrPass` (`TransformIrPass | AnalyzeIrPass`), `IrPassAnalysisResult`, `IrDiagnostic`.
   - `CompiledApp.diagnostics`, `IR_COMPILER_VERSION`, `SecurityProfile`, `EpistemicState`, `KnowledgeState`.

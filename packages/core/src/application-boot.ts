@@ -12,6 +12,7 @@ import {
   type Logger,
   type Router,
   type SecurityAuditCheck,
+  type TeardownContext,
   type UniversalFetchHandler,
 } from '@nextrush/types';
 import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
@@ -30,10 +31,11 @@ import {
   FLAG_READY,
   FLAG_ROUTER_MOUNTED,
   FLAG_RUNNING,
-  runTeardownUnit,
+  createUnboundedTeardownContext,
+  runTeardownGraph,
   validateExtensionNeedsExist,
   type CloseOptions,
-  type TeardownUnit,
+  type TeardownRegistration,
 } from './lifecycle';
 
 export interface ApplicationBootTarget extends ExtensionHost {
@@ -46,7 +48,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly securityAudits: SecurityAuditCheck[];
   readonly extensions: Extension<unknown>[];
   readonly extensionNames: Set<string>;
-  readonly teardownUnits: TeardownUnit[];
+  readonly teardownRegistrations: TeardownRegistration[];
   readonly decorations: Set<string>;
   _ledgerSeq: number;
   _flags: number;
@@ -54,6 +56,8 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _bootRouteBaseline?: ReadonlySet<string>;
   _bootResiduePoisoned?: boolean;
   _bootInProgress?: boolean;
+  _activeBootExtensionName: string | null;
+  _telemetryShutdownRegistered: boolean;
   _lifecycleEpoch: number;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
@@ -157,16 +161,42 @@ function extensionLifecycleOf(target: object): ExtensionLifecycleState {
   return state;
 }
 
-export function runExtensionTeardown(
+export async function runExtensionTeardown(
   target: object,
   extension: Extension<unknown>,
-  _options?: CloseOptions
-): void | Promise<void> {
+  ctx: TeardownContext = createUnboundedTeardownContext(),
+  ownedCloseHooks?: (() => void | Promise<void>)[]
+): Promise<void> {
   const state = extensionLifecycleOf(target);
-  if (state.pending.has(extension) || state.destroyed.has(extension)) return;
+  if (state.pending.has(extension) || state.destroyed.has(extension)) {
+    if (ownedCloseHooks !== undefined) ownedCloseHooks.length = 0;
+    return;
+  }
   state.live.delete(extension);
   state.destroyed.add(extension);
-  return extension.destroy?.();
+
+  const errors: unknown[] = [];
+  if (typeof extension.destroy === 'function') {
+    try {
+      await extension.destroy(ctx);
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  if (ownedCloseHooks !== undefined && ownedCloseHooks.length > 0) {
+    const hooks = ownedCloseHooks.splice(0, ownedCloseHooks.length);
+    for (let i = hooks.length - 1; i >= 0; i--) {
+      try {
+        await hooks[i]!();
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `${String(errors.length)} teardown hooks failed for "${extension.name}"`);
+  }
 }
 
 export function bootResidueError(): NextRushError {
@@ -298,7 +328,7 @@ function bootStacks(target: ApplicationBootTarget): readonly { length: number }[
   return [
     target._segments,
     target.securityAudits,
-    target.teardownUnits,
+    target.teardownRegistrations,
   ];
 }
 
@@ -421,11 +451,20 @@ async function rollbackFailedBoot(
   resetState: boolean,
 ): Promise<void> {
   const start = resetState ? 0 : booted.length - 1;
+  const ctx = createUnboundedTeardownContext();
   for (let i = booted.length - 1; i >= start; i--) {
     const ext = booted[i];
-    if (ext?.destroy) {
+    if (ext === undefined) continue;
+    let ownedHooks: (() => void | Promise<void>)[] | undefined;
+    for (const reg of target.teardownRegistrations) {
+      if (reg.kind === 'extension' && reg.extension === ext) {
+        ownedHooks = reg.ownedCloseHooks;
+        break;
+      }
+    }
+    if (ext.destroy || (ownedHooks !== undefined && ownedHooks.length > 0)) {
       try {
-        await runExtensionTeardown(target, ext);
+        await runExtensionTeardown(target, ext, ctx, ownedHooks);
       } catch (err) {
         target.logger.error('Rollback teardown failed:', err);
       }
@@ -485,11 +524,15 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 
       const lifecycle = extensionLifecycleOf(target);
       lifecycle.pending.add(extension);
+      const prevActiveExt = target._activeBootExtensionName;
+      target._activeBootExtensionName = extension.name;
       try {
         await extension.setup(ctx);
       } catch (err) {
         lifecycle.pending.delete(extension);
         throw err;
+      } finally {
+        target._activeBootExtensionName = prevActiveExt;
       }
       lifecycle.pending.delete(extension);
       lifecycle.live.add(extension);
@@ -557,11 +600,7 @@ export async function runApplicationShutdown(
     target.logger.warn('close() called before ready(): destroying unbooted extensions');
   }
 
-  const units = [...target.teardownUnits].reverse();
-
-  const errors = (
-    await Promise.all(units.map((unit) => runTeardownUnit(unit, options?.timeout)))
-  ).filter((e): e is Error => e !== null);
+  const errors = await runTeardownGraph(target.teardownRegistrations, options);
 
   for (const error of errors) {
     target.logger.error('Teardown unit failed during shutdown:', error);
@@ -573,7 +612,9 @@ export async function runApplicationShutdown(
   target.decorations.clear();
   target.extensions.length = 0;
   target.extensionNames.clear();
-  target.teardownUnits.length = 0;
+  target.teardownRegistrations.length = 0;
+  target._telemetryShutdownRegistered = false;
+  target._activeBootExtensionName = null;
   target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
   target._readyPromise = null;
   target._closePromise = null;

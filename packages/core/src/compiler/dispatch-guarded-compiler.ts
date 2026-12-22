@@ -30,7 +30,7 @@ export interface GuardedVariantInput {
   readonly skipCleanStatic: boolean;
   readonly warnDoubleResponse: boolean;
   readonly emptyParams: Record<string, string>;
-  readonly baseSlotsById: Array<CompiledSlot | undefined>;
+  readonly baseSlotsById: (CompiledSlot | undefined)[];
   readonly resolveStaticSlot: (method: HttpMethod, path: string) => CompiledSlot | undefined;
   readonly resolveOverflowOrDenseSlot: (route: CompiledSlot['route']) => CompiledSlot | undefined;
   readonly execMatchedSlot: (ctx: Context, slot: CompiledSlot) => Promise<void>;

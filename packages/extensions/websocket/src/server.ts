@@ -205,7 +205,7 @@ export class WebSocketServer {
       } else {
         const starIdx = allowed.indexOf('*');
         if (starIdx !== -1) {
-          if (allowed.indexOf('*', starIdx + 1) === -1) {
+          if (!allowed.includes('*', starIdx + 1)) {
             singleWildcards.push([allowed.slice(0, starIdx), allowed.slice(starIdx + 1)]);
           } else {
             const escaped = escapeRegex(allowed).replace(/\\\*/g, '[^/?#@:\\s]+');
@@ -579,8 +579,7 @@ export class WebSocketServer {
     }
     if (parsedOrigin !== origin) return false;
 
-    for (let i = 0; i < this.singleWildcardOrigins.length; i++) {
-      const [prefix, suffix] = this.singleWildcardOrigins[i]!;
+    for (const [prefix, suffix] of this.singleWildcardOrigins) {
       if (
         origin.length > prefix.length + suffix.length &&
         origin.startsWith(prefix) &&

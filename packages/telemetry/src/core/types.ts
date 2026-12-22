@@ -84,16 +84,6 @@ export interface SamplingOptions {
   readonly trustParentSampling?: boolean;
 }
 
-export interface TransportOptions {
-  readonly mode?: 'auto' | 'inline' | 'worker' | 'shared-worker-pool';
-  readonly maxQueueSize?: number;
-  readonly maxQueueBytes?: number;
-  readonly maxExportBatchSize?: number;
-  readonly scheduleDelayMs?: number;
-  readonly exportTimeoutMs?: number;
-  readonly ringBufferBytes?: number;
-}
-
 export interface SpanEventRecord {
   readonly name: string;
   readonly timeMs: number;
@@ -223,7 +213,6 @@ export interface TelemetryOptions {
   readonly sampling?: SamplingOptions;
   readonly baggage?: BaggagePolicy;
   readonly redaction?: RedactionOptions;
-  readonly transport?: TransportOptions;
   readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly sinks?: readonly TelemetrySink[];
   readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
@@ -324,14 +313,6 @@ export interface SelfTelemetrySnapshot {
     readonly rejectedSpans?: number;
     readonly rejectedMetrics?: number;
     readonly rejectedLogs?: number;
-  };
-  readonly workerStats?: {
-    readonly workerRingDroppedBytes?: number;
-    readonly decodeErrors?: number;
-    readonly workerSinkErrors?: number;
-    readonly degradedToInline?: boolean;
-    readonly lastWorkerError?: string;
-    readonly exitCode?: number;
   };
 }
 

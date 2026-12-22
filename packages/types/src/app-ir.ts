@@ -7,19 +7,11 @@ import type { StandardSchemaV1 } from './standard-schema';
 export const RouteCaps = {
   NONE: 0,
   NEEDS_PARAMS: 1 << 0,
-  NEEDS_QUERY: 1 << 1,
-  NEEDS_HEADERS: 1 << 2,
-  NEEDS_COOKIES: 1 << 3,
-  NEEDS_BODY: 1 << 4,
-  NEEDS_STATE: 1 << 5,
-  NEEDS_SIGNAL: 1 << 6,
-  HAS_ONION_WRAPPER: 1 << 7,
-  HAS_ASYNC_STAGE: 1 << 8,
-  HAS_ERROR_BOUNDARY: 1 << 9,
-  HAS_TELEMETRY: 1 << 10,
-  HAS_RESPONSE_SCHEMA: 1 << 11,
-  IS_CONSTANT_RESPONSE: 1 << 12,
+  HAS_ONION_WRAPPER: 1 << 1,
+  HAS_TELEMETRY: 1 << 2,
 } as const;
+
+export const ROUTE_CAPS_ALL_MASK = 0x07 as const;
 
 export type RouteCapsMask = number;
 
@@ -65,7 +57,11 @@ export const StageEffects = {
   RATE_LIMITS: 1 << 4,
   HARDENS_HTTP: 1 << 5,
   READS_BODY: 1 << 6,
+  ENFORCES_REQUEST_SECURITY: 1 << 7,
 } as const;
+
+export const STAGE_EFFECTS_ALL_MASK = 0xff as const;
+export const EFFECTS_FORBIDDEN_AFTER_HANDLER = 0xdf as const;
 
 export type StageEffectsMask = number;
 
@@ -81,13 +77,13 @@ export interface StageIR {
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-export type ExecutionTier =
-  | 'bun-native'
-  | 'static-template'
-  | 'route-first-lean'
-  | 'tier2-aot'
-  | 'tier1-direct'
-  | 'tier1-onion';
+export const EXECUTION_TIERS = [
+  'route-first-lean',
+  'tier1-direct',
+  'tier1-onion',
+] as const;
+
+export type ExecutionTier = (typeof EXECUTION_TIERS)[number];
 
 export interface InlineRouteContract {
   readonly body?: StandardSchemaV1;
@@ -129,7 +125,7 @@ export interface CompiledRouteIR {
 }
 
 export interface CompiledAppIR {
-  readonly irSchemaVersion: 1;
+  readonly irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
   readonly routes: readonly CompiledRouteIR[];
   readonly fallbackStages: readonly StageIR[];
   readonly hasTelemetry: boolean;
@@ -232,8 +228,8 @@ export interface IrPassAnalysisResult {
   readonly diagnostics?: readonly IrDiagnostic[];
 }
 
-export const CURRENT_IR_SCHEMA_VERSION = 1 as const;
-export const IR_COMPILER_VERSION = 1 as const;
+export const CURRENT_IR_SCHEMA_VERSION = 2 as const;
+export const IR_COMPILER_VERSION = 2 as const;
 
 export interface TransformIrPass {
   readonly name: string;

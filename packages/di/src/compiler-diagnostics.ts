@@ -15,7 +15,7 @@ export function buildContainerInspection(
   topoOrder: readonly Token[],
   records: ReadonlyMap<Token, ProviderRecord>,
   effectiveScopes: ReadonlyMap<Token, Scope>,
-  depsByToken: ReadonlyMap<Token, readonly InjectionDescriptor<unknown>[]>,
+  depsByToken: ReadonlyMap<Token, readonly InjectionDescriptor[]>,
   usesRequestScope: ReadonlyMap<Token, boolean>,
   singletons: ReadonlyMap<Token, unknown>,
   requestSlotCount: number,
