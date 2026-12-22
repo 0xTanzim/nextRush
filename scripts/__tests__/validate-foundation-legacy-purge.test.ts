@@ -184,6 +184,26 @@ describe('validate-foundation-legacy-purge', () => {
       'apps/website/content/docs/reference/(core-routing)/runtime.mdx',
       '"workers": true\n',
     ],
+    [
+      'stale ./worker prose in packages/telemetry/ARCHITECTURE.md',
+      'packages/telemetry/ARCHITECTURE.md',
+      'Public entry points: `.`, `./worker`\n',
+    ],
+    [
+      'stale worker option in telemetry test fixture',
+      'packages/telemetry/src/__tests__/sample.test.ts',
+      'createTelemetry({ worker: { enabled: false } });\n',
+    ],
+    [
+      'stale transport option in telemetry test fixture',
+      'packages/telemetry/src/__tests__/sample.test.ts',
+      "createTelemetry({ transport: { mode: 'inline' } });\n",
+    ],
+    [
+      'worker historical-marker spoofing on live ./worker line',
+      'packages/telemetry/ARCHITECTURE.md',
+      'Use `./worker` for offload *(worker pool supported)*\n',
+    ],
   ])('rejects %s with exit 1 and file:line diagnostic', (_label, relPath, content) => {
     withFixture({ [relPath]: content }, (root) => {
       const res = runGate(root);

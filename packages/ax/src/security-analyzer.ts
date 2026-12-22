@@ -25,9 +25,17 @@ function effectsOf(stage: StageIR): number {
 }
 
 function hasInlineBodySchema(route: CompiledRouteIR): boolean {
-  const metadata = route.metadata;
-  if (metadata === undefined) return false;
-  return metadata.request?.body !== undefined;
+  const body = route.metadata?.request?.body;
+  if (body === null || typeof body !== 'object') return false;
+  if ('~standard' in body) {
+    const std = (body as { '~standard'?: unknown })['~standard'];
+    return (
+      std !== null &&
+      typeof std === 'object' &&
+      typeof (std as { validate?: unknown }).validate === 'function'
+    );
+  }
+  return Object.keys(body).length > 0;
 }
 
 function isMutationMethod(method: CompiledRouteIR['method']): boolean {

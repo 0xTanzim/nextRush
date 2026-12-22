@@ -71,7 +71,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0039`; the next expected ID is `ADR-0040`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0043`; the next expected ID is `ADR-0044`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -130,7 +130,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0038](runtime-adapters/ADR-0038-handler-return-settlement.md) | Settle a handler's returned value into the response through one shared table | Accepted | `docs/RFC/runtime-adapters/050-handler-return-settlement.md` |
 | [ADR-0039](runtime-adapters/ADR-0039-vercel-serverless-adapter.md) | First-class Vercel Serverless Function adapter with dual-protocol invocation and standalone runner | Accepted | — |
 | [ADR-0040](runtime-adapters/ADR-0040-http-query-method.md) | First-class HTTP `QUERY` method (RFC 10008), `@HttpQuery` separation, and conditional OpenAPI 3.2.0 upgrade | Accepted · Shipped | `docs/RFC/runtime-adapters/054-http-query-method.md` |
-| [ADR-0041](runtime-adapters/ADR-0041-telemetry-otel-and-multi-runtime-profiling.md) | Multi-runtime telemetry, hybrid OTLP codec, adaptive worker transport, and `@nextrush/timer` removal | Accepted | `docs/RFC/runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md` |
+| [ADR-0041](runtime-adapters/ADR-0041-telemetry-otel-and-multi-runtime-profiling.md) | Multi-runtime telemetry, hybrid OTLP codec, and `@nextrush/timer` removal *(worker transport superseded)* | Accepted | `docs/RFC/runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md` |
 
 ## `framework-composition`
 

@@ -141,7 +141,6 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
   it('records middleware-mounted route templates under unsampled production head ratio', async () => {
     const tel = createTelemetry({
       serviceName: 'mw-route-unsampled',
-      transport: { mode: 'inline' },
       environment: 'production',
       sampling: { ratio: 0 },
     });
@@ -198,7 +197,6 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     const tel = createTelemetry({
       serviceName: 'nested-tree-test',
       sampling: { ratio: 1.0 },
-      worker: { enabled: false },
       sinks: [
         {
           onSpan(span) {

@@ -531,12 +531,17 @@ export class Application {
   async ready(): Promise<this> {
     if ((this._flags & FLAG_READY) !== 0) return this;
     if (this._bootResiduePoisoned) throw bootResidueError();
-    return (this._readyPromise ??= (
+    if (this._readyPromise !== null) return this._readyPromise;
+    const p = (
       runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>
     ).catch((err: unknown) => {
-      this._readyPromise = null;
+      if (this._readyPromise === p) {
+        this._readyPromise = null;
+      }
       throw err;
-    }));
+    });
+    this._readyPromise = p;
+    return p;
   }
 
   public readonly fetch: UniversalFetchHandler = (

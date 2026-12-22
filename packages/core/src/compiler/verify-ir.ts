@@ -199,6 +199,19 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
       failInvariant('IR-INV-08', `Route ${after.method} ${after.pattern} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, 'Never drop or weaken route.metadata.authPolicy across IR transforms.', passName);
     }
   }
+
+  let prevFallbackEffects = 0;
+  for (const stage of prevIr.fallbackStages) prevFallbackEffects |= stage.effects ?? 0;
+  let nextFallbackEffects = 0;
+  for (const stage of ir.fallbackStages) nextFallbackEffects |= stage.effects ?? 0;
+  if (prevFallbackEffects !== 0 && (prevFallbackEffects & nextFallbackEffects) !== prevFallbackEffects) {
+    failInvariant(
+      'IR-INV-08',
+      `fallbackStages lost stage effects (${String(prevFallbackEffects)} -> ${String(nextFallbackEffects)}).`,
+      'Preserve every declared stage effect on fallbackStages across IR transforms.',
+      passName
+    );
+  }
 }
 
 function verifyMountOwnershipPartition(ir: CompiledAppIR, stackModel: GlobalStackModel, passName?: string): void {
@@ -214,13 +227,33 @@ function verifyMountOwnershipPartition(ir: CompiledAppIR, stackModel: GlobalStac
   }
 }
 
+export function isStandardSchemaObject(value: object): boolean {
+  if (!('~standard' in value)) return false;
+  const std = (value as { '~standard'?: unknown })['~standard'];
+  return (
+    std !== null &&
+    typeof std === 'object' &&
+    typeof (std as { validate?: unknown }).validate === 'function'
+  );
+}
+
 function metadataCycleDetected(value: unknown, visiting: Set<object>, visited: Set<object>): boolean {
   if (typeof value !== 'object' || value === null) return false;
-  if ('~standard' in value) return false;
+  if (isStandardSchemaObject(value)) return false;
   if (visited.has(value)) return false;
   if (visiting.has(value)) return true;
   visiting.add(value);
   if (Array.isArray(value)) {
+    for (const item of value) {
+      if (metadataCycleDetected(item, visiting, visited)) return true;
+    }
+  } else if (value instanceof Map) {
+    for (const [k, v] of value) {
+      if (metadataCycleDetected(k, visiting, visited) || metadataCycleDetected(v, visiting, visited)) {
+        return true;
+      }
+    }
+  } else if (value instanceof Set) {
     for (const item of value) {
       if (metadataCycleDetected(item, visiting, visited)) return true;
     }

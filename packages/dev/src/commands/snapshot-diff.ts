@@ -421,6 +421,7 @@ function authPolicyEntries(route: string, prev: string | undefined, next: string
     ];
   }
   if (prev === 'authenticated' && next === 'authorized') return [];
+  if (prev === 'webhook-hmac' && (next === 'authenticated' || next === 'authorized')) return [];
   return [
     {
       category: 'security-weakened',
@@ -458,6 +459,18 @@ function effectEntries(route: string, prev: RouteLike, next: RouteLike): Semanti
         });
       }
     }
+  } else if (
+    prevPolicy === nextPolicy &&
+    prevPolicy === 'authenticated' &&
+    (prevEffects & StageEffects.ENFORCES_AUTHZ) === 0 &&
+    (nextEffects & StageEffects.ENFORCES_AUTHZ) !== 0
+  ) {
+    entries.push({
+      category: 'breaking',
+      route,
+      reason: 'added ENFORCES_AUTHZ requirement',
+      detail: { effect: 'ENFORCES_AUTHZ', bit: StageEffects.ENFORCES_AUTHZ },
+    });
   }
   return entries;
 }

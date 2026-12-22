@@ -240,7 +240,7 @@ describe('IR pass manager phase separation', () => {
 
         expect(Object.isFrozen(seen.routes[0]!.stages[0]!.fn)).toBe(false);
         expect(Object.isFrozen(seen.routes[0]!.handler)).toBe(false);
-        expect(Object.isFrozen(seen.routes[0]!.metadata)).toBe(false);
+        expect(Object.isFrozen(seen.routes[0]!.metadata)).toBe(true);
         expect(Object.isFrozen(schema)).toBe(false);
         return {};
       },
@@ -631,5 +631,187 @@ describe('compiled app diagnostics projection', () => {
     expect(caught).toBeInstanceOf(NextRushError);
     expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
     expect(invariantDetails(caught)?.invariant).toBe('IR-INV-05');
+  });
+
+  it('rejects fallbackStages dropping a security effect even when routes are unchanged (IR-INV-08)', () => {
+    const base = ir({
+      fallbackStages: [
+        { kind: StageKind.BEFORE, name: 'auth-fb', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+      ],
+    });
+    const stripFallbackPass: IrPass = {
+      name: 'strip-fallback-effect',
+      order: 1,
+      phase: 'transform',
+      apply: (current) => ({
+        ir: {
+          ...current,
+          fallbackStages: [{ kind: StageKind.BEFORE, name: 'auth-fb', fn: handler }],
+        },
+      }),
+    };
+
+    let caught: unknown;
+    try {
+      runIrPasses(base, [stripFallbackPass], { app: testApp(), stackStages: EMPTY_STACK });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect(invariantDetails(caught)?.invariant).toBe('IR-INV-08');
+  });
+
+  it('clones and freezes Map and Set metadata entries while detecting cycles inside them', () => {
+    const cyclicMap = new Map<string, unknown>();
+    const inner = { nested: 'value' };
+    cyclicMap.set('entry', inner);
+    const meta = { map: cyclicMap, set: new Set<unknown>([inner]) };
+    const current = ir({
+      routes: [
+        route({
+          id: 1,
+          pattern: '/collections',
+          metadata: meta as unknown as CompiledRouteIR['metadata'],
+        }),
+      ],
+    });
+
+    let frozenMap: Map<string, unknown> | undefined;
+    let frozenSet: Set<unknown> | undefined;
+    const probe: IrPass = {
+      name: 'collection-freeze-probe',
+      order: 1,
+      phase: 'analyze',
+      apply(seen) {
+        const seenMeta = seen.routes[0]!.metadata as unknown as {
+          map: Map<string, unknown>;
+          set: Set<unknown>;
+        };
+        frozenMap = seenMeta.map;
+        frozenSet = seenMeta.set;
+        expect(Object.isFrozen(seenMeta.map)).toBe(true);
+        expect(Object.isFrozen(seenMeta.set)).toBe(true);
+        expect(Object.isFrozen(seenMeta.map.get('entry'))).toBe(true);
+        return {};
+      },
+    };
+
+    runIrPasses(current, [probe], { app: testApp(), stackStages: EMPTY_STACK });
+    expect(frozenMap?.get('entry')).toEqual({ nested: 'value' });
+    expect(frozenSet?.size).toBe(1);
+
+    cyclicMap.set('self', cyclicMap);
+    expect(() =>
+      verifyIR(
+        ir({
+          routes: [
+            route({
+              id: 2,
+              pattern: '/cyclic-map',
+              metadata: { map: cyclicMap } as unknown as CompiledRouteIR['metadata'],
+            }),
+          ],
+        }),
+        { stage: 'final' },
+      ),
+    ).toThrow(NextRushError);
+  });
+
+  it('captures getter-defined authPolicy and rejects throwing authPolicy getters fail-closed', () => {
+    const inheritedProto = {};
+    Object.defineProperty(inheritedProto, 'authPolicy', {
+      get: () => 'authenticated',
+      enumerable: true,
+    });
+    const inheritedMeta = Object.create(inheritedProto) as Record<string, unknown>;
+    const protectedIr = ir({
+      routes: [
+        route({
+          id: 1,
+          pattern: '/getter-auth',
+          metadata: inheritedMeta as unknown as CompiledRouteIR['metadata'],
+        }),
+      ],
+    });
+    const downgradePass: IrPass = {
+      name: 'downgrade-getter-auth',
+      order: 1,
+      phase: 'transform',
+      apply: (current) => ({
+        ir: {
+          ...current,
+          routes: current.routes.map((r) => ({
+            ...r,
+            metadata: { authPolicy: 'public' } as CompiledRouteIR['metadata'],
+          })),
+        },
+      }),
+    };
+
+    let downgradeErr: unknown;
+    try {
+      runIrPasses(protectedIr, [downgradePass], { app: testApp(), stackStages: EMPTY_STACK });
+    } catch (err) {
+      downgradeErr = err;
+    }
+    expect(downgradeErr).toBeInstanceOf(NextRushError);
+    expect((downgradeErr as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
+    expect(invariantDetails(downgradeErr)?.invariant).toBe('IR-INV-08');
+
+    const throwingMeta: Record<string, unknown> = {};
+    Object.defineProperty(throwingMeta, 'authPolicy', {
+      get() {
+        throw new Error('boom');
+      },
+      enumerable: true,
+    });
+    expect(() =>
+      runIrPasses(
+        ir({
+          routes: [
+            route({
+              id: 2,
+              pattern: '/throwing-auth',
+              metadata: throwingMeta as unknown as CompiledRouteIR['metadata'],
+            }),
+          ],
+        }),
+        [{ name: 'noop', order: 1, phase: 'transform', apply: () => ({}) }],
+        { app: testApp(), stackStages: EMPTY_STACK },
+      ),
+    ).toThrow(/boom/);
+  });
+
+  it('freezes fake ~standard objects that lack a validate function', () => {
+    const fakeStandard = { '~standard': { version: 1 } };
+    const current = ir({
+      routes: [
+        route({
+          id: 1,
+          pattern: '/fake-std',
+          metadata: { request: { body: fakeStandard } } as unknown as CompiledRouteIR['metadata'],
+        }),
+      ],
+    });
+    let isFakeFrozen = false;
+    runIrPasses(
+      current,
+      [
+        {
+          name: 'fake-std-probe',
+          order: 1,
+          phase: 'analyze',
+          apply(seen) {
+            const body = (seen.routes[0]!.metadata as unknown as { request: { body: object } }).request.body;
+            isFakeFrozen = Object.isFrozen(body);
+            return {};
+          },
+        },
+      ],
+      { app: testApp(), stackStages: EMPTY_STACK },
+    );
+    expect(isFakeFrozen).toBe(true);
   });
 });

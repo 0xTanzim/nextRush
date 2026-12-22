@@ -213,9 +213,6 @@ export function wrapMountedExecutor(
     if (stripped === undefined) {
       return exec(ctx);
     }
-    if (ctx.originalPath === outerPath) {
-      (ctx as { originalPath: string }).originalPath = outerPath;
-    }
     (ctx as { path: string }).path = stripped;
     let pending: Promise<void>;
     try {

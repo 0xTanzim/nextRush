@@ -12,7 +12,7 @@ import {
   type TelemetryObserver,
 } from '@nextrush/types';
 import { irSchemaVersionMismatch } from './ir-schema';
-import { verifyIR } from './verify-ir';
+import { isStandardSchemaObject, verifyIR } from './verify-ir';
 
 export interface RunIrPassesResult {
   readonly ir: CompiledAppIR;
@@ -105,7 +105,7 @@ function applyPass<T>(pass: IrPass, run: () => T): T {
 
 function cloneMetadataValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
   if (typeof value !== 'object' || value === null) return value;
-  if ('~standard' in value) return value;
+  if (isStandardSchemaObject(value)) return value;
   if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
     const out: unknown[] = new Array(value.length);
@@ -115,23 +115,55 @@ function cloneMetadataValue(value: unknown, seen: WeakMap<object, unknown>): unk
     }
     return out;
   }
+  if (value instanceof Map) {
+    const out = new Map<unknown, unknown>();
+    seen.set(value, out);
+    for (const [k, v] of value) {
+      out.set(cloneMetadataValue(k, seen), cloneMetadataValue(v, seen));
+    }
+    return out;
+  }
+  if (value instanceof Set) {
+    const out = new Set<unknown>();
+    seen.set(value, out);
+    for (const item of value) {
+      out.add(cloneMetadataValue(item, seen));
+    }
+    return out;
+  }
   const proto = Object.getPrototypeOf(value) as object | null;
   const out = (proto === null ? Object.create(null) : {}) as Record<string, unknown>;
   seen.set(value, out);
   for (const key of Object.keys(value)) {
     const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (desc === undefined || desc.get !== undefined) continue;
+    if (desc === undefined) continue;
+    if (desc.get !== undefined) {
+      if (key === 'authPolicy') {
+        out[key] = cloneMetadataValue((value as Record<string, unknown>)[key], seen);
+      }
+      continue;
+    }
     out[key] = cloneMetadataValue(desc.value, seen);
+  }
+  if (!Object.hasOwn(out, 'authPolicy') && 'authPolicy' in value) {
+    out.authPolicy = cloneMetadataValue((value as Record<string, unknown>).authPolicy, seen);
   }
   return out;
 }
 
 function freezeMetadataValue(value: unknown, seen: WeakSet<object>): void {
   if (typeof value !== 'object' || value === null) return;
-  if ('~standard' in value) return;
+  if (isStandardSchemaObject(value)) return;
   if (seen.has(value)) return;
   seen.add(value);
   if (Array.isArray(value)) {
+    for (const item of value) freezeMetadataValue(item, seen);
+  } else if (value instanceof Map) {
+    for (const [k, v] of value) {
+      freezeMetadataValue(k, seen);
+      freezeMetadataValue(v, seen);
+    }
+  } else if (value instanceof Set) {
     for (const item of value) freezeMetadataValue(item, seen);
   } else {
     for (const key of Object.keys(value)) {
@@ -153,23 +185,28 @@ function freezeParam(param: ParamDescriptorIR): void {
   Object.freeze(param);
 }
 
-function freezeStageList(stages: readonly StageIR[]): void {
-  for (const stage of stages) Object.freeze(stage);
+function freezeStageList(stages: readonly StageIR[], seen = new WeakSet<object>()): void {
+  for (const stage of stages) {
+    if (stage.metadata !== undefined) freezeMetadataValue(stage.metadata, seen);
+    Object.freeze(stage);
+  }
   Object.freeze(stages);
 }
 
-function freezeRoute(route: CompiledRouteIR): void {
-  freezeStageList(route.stages);
+function freezeRoute(route: CompiledRouteIR, seen = new WeakSet<object>()): void {
+  freezeStageList(route.stages, seen);
   for (const param of route.params) freezeParam(param);
+  if (route.metadata !== undefined) freezeMetadataValue(route.metadata, seen);
   Object.freeze(route.params);
   Object.freeze(route.staticSegments);
   Object.freeze(route);
 }
 
 function freezeStructuralIr(ir: CompiledAppIR): void {
-  for (const route of ir.routes) freezeRoute(route);
+  const seen = new WeakSet<object>();
+  for (const route of ir.routes) freezeRoute(route, seen);
   Object.freeze(ir.routes);
-  freezeStageList(ir.fallbackStages);
+  freezeStageList(ir.fallbackStages, seen);
   Object.freeze(ir);
 }
 

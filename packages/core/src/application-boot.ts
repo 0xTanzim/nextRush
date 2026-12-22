@@ -168,7 +168,10 @@ export async function runExtensionTeardown(
   ownedCloseHooks?: (() => void | Promise<void>)[]
 ): Promise<void> {
   const state = extensionLifecycleOf(target);
-  if (state.pending.has(extension) || state.destroyed.has(extension)) {
+  if (state.pending.has(extension)) {
+    return;
+  }
+  if (state.destroyed.has(extension)) {
     if (ownedCloseHooks !== undefined) ownedCloseHooks.length = 0;
     return;
   }
@@ -329,6 +332,7 @@ function bootStacks(target: ApplicationBootTarget): readonly { length: number }[
     target._segments,
     target.securityAudits,
     target.teardownRegistrations,
+    target.extensions,
   ];
 }
 
@@ -427,6 +431,13 @@ function resetBootStacks(target: ApplicationBootTarget): void {
     const n = b[i] ?? s.length;
     if (s.length > n) s.length = n;
   });
+  const extBaseline = b[3] ?? target.extensions.length;
+  if (target.extensionNames.size > extBaseline) {
+    const liveNames = new Set(target.extensions.map((ext) => ext.name));
+    for (const name of target.extensionNames) {
+      if (!liveNames.has(name)) target.extensionNames.delete(name);
+    }
+  }
   target._segments.push(...retained);
   target._bootBaselines = undefined;
   target._bootRouteBaseline = undefined;
@@ -449,19 +460,37 @@ async function rollbackFailedBoot(
   addedDecorations: readonly string[],
   booted: readonly Extension<unknown>[],
   resetState: boolean,
+  failedSetupHooks?: readonly (() => void | Promise<void>)[],
+  bootOwnedHooks?: ReadonlyMap<Extension<unknown>, (() => void | Promise<void>)[]>,
 ): Promise<void> {
   const start = resetState ? 0 : booted.length - 1;
   const ctx = createUnboundedTeardownContext();
+  if (failedSetupHooks !== undefined && failedSetupHooks.length > 0) {
+    for (let i = failedSetupHooks.length - 1; i >= 0; i--) {
+      const hook = failedSetupHooks[i];
+      if (typeof hook !== 'function') continue;
+      try {
+        await hook();
+      } catch (err) {
+        target.logger.error('Rollback teardown failed:', err);
+      }
+    }
+  }
+  const ownedHooksByExt =
+    bootOwnedHooks ??
+    (() => {
+      const map = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
+      for (const reg of target.teardownRegistrations) {
+        if (reg.kind === 'extension') {
+          map.set(reg.extension, reg.ownedCloseHooks);
+        }
+      }
+      return map;
+    })();
   for (let i = booted.length - 1; i >= start; i--) {
     const ext = booted[i];
     if (ext === undefined) continue;
-    let ownedHooks: (() => void | Promise<void>)[] | undefined;
-    for (const reg of target.teardownRegistrations) {
-      if (reg.kind === 'extension' && reg.extension === ext) {
-        ownedHooks = reg.ownedCloseHooks;
-        break;
-      }
-    }
+    const ownedHooks = ownedHooksByExt.get(ext);
     if (ext.destroy || (ownedHooks !== undefined && ownedHooks.length > 0)) {
       try {
         await runExtensionTeardown(target, ext, ctx, ownedHooks);
@@ -486,6 +515,8 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 ): Promise<TApp> {
   const addedDecorations: string[] = [];
   const booted: Extension<unknown>[] = [];
+  const bootOwnedHooks = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
+  let failedSetupHooks: (() => void | Promise<void>)[] | undefined;
   const epoch = target._lifecycleEpoch;
   saveBootBaselines(target);
   const bootRouteBaseline = target._bootRouteBaseline;
@@ -524,15 +555,30 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 
       const lifecycle = extensionLifecycleOf(target);
       lifecycle.pending.add(extension);
+      let extOwnedHooks: (() => void | Promise<void>)[] | undefined;
+      for (let rIdx = target.teardownRegistrations.length - 1; rIdx >= 0; rIdx--) {
+        const reg = target.teardownRegistrations[rIdx];
+        if (reg?.kind === 'extension' && reg.extension === extension) {
+          extOwnedHooks = reg.ownedCloseHooks;
+          bootOwnedHooks.set(extension, extOwnedHooks);
+          break;
+        }
+      }
+      const hookBaseline = extOwnedHooks?.length ?? 0;
       const prevActiveExt = target._activeBootExtensionName;
       target._activeBootExtensionName = extension.name;
       try {
         await extension.setup(ctx);
       } catch (err) {
         lifecycle.pending.delete(extension);
+        if (extOwnedHooks !== undefined && extOwnedHooks.length > hookBaseline) {
+          failedSetupHooks = extOwnedHooks.splice(hookBaseline);
+        }
         throw err;
       } finally {
-        target._activeBootExtensionName = prevActiveExt;
+        if (target._lifecycleEpoch === epoch) {
+          target._activeBootExtensionName = prevActiveExt;
+        }
       }
       lifecycle.pending.delete(extension);
       lifecycle.live.add(extension);
@@ -547,12 +593,14 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     }
 
     finalizeApplicationBoot(target);
-    target._bootInProgress = false;
+    if (target._lifecycleEpoch === epoch) {
+      target._bootInProgress = false;
+    }
     return target;
   } catch (err: unknown) {
-    const resetState = target._lifecycleEpoch === epoch || target._bootBaselines === undefined;
-    if (resetState || booted.length > 0) {
-      await rollbackFailedBoot(target, addedDecorations, booted, resetState);
+    const resetState = target._lifecycleEpoch === epoch;
+    if (resetState || booted.length > 0 || (failedSetupHooks !== undefined && failedSetupHooks.length > 0)) {
+      await rollbackFailedBoot(target, addedDecorations, booted, resetState, failedSetupHooks, bootOwnedHooks);
     }
     if (
       target._lifecycleEpoch !== epoch &&
@@ -561,7 +609,9 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     ) {
       poisonIfRouterResidue(target, bootRouteBaseline);
     }
-    target._bootInProgress = false;
+    if (target._lifecycleEpoch === epoch) {
+      target._bootInProgress = false;
+    }
     throw err;
   }
 }

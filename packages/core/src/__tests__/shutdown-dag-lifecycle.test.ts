@@ -647,4 +647,163 @@ describe('extension teardown dependency graph', () => {
       { numRuns: 35, seed: 42 }
     );
   });
+
+  it('rolls back setup-owned onClose hooks when setup throws and does not leak them across retries', async () => {
+    const calls: string[] = [];
+    const app = createApp();
+    let attempts = 0;
+
+    app.extend({
+      name: 'flaky',
+      setup: ({ app: host }) => {
+        attempts++;
+        const attempt = attempts;
+        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+          calls.push(`close-hook-${attempt}`);
+        });
+        if (attempt === 1) {
+          throw new Error('setup failed after registering onClose');
+        }
+      },
+      destroy: () => {
+        calls.push('destroy');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('setup failed after registering onClose');
+    expect(calls).toEqual(['close-hook-1']);
+
+    await app.ready();
+    await app.close();
+    expect(calls).toEqual(['close-hook-1', 'destroy', 'close-hook-2']);
+  });
+
+  it('preserves and runs setup-owned onClose hooks when close() races with pending setup()', async () => {
+    const events: string[] = [];
+    let releaseSetup!: () => void;
+    const setupGate = new Promise<void>((resolve) => {
+      releaseSetup = resolve;
+    });
+    const app = createApp();
+
+    app.extend({
+      name: 'slow',
+      setup: async ({ app: host }) => {
+        events.push('setup-start');
+        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+          events.push('slow-onClose');
+        });
+        await setupGate;
+        events.push('setup-end');
+      },
+      destroy: () => {
+        events.push('slow-destroy');
+      },
+    });
+
+    const readyPromise = app.ready().catch((err: unknown) => err);
+    await delay(5);
+    const closePromise = app.close();
+    await delay(5);
+    releaseSetup();
+
+    const readyResult = await readyPromise;
+    await closePromise;
+
+    expect(errorCode(readyResult)).toBe('APP_CLOSED_DURING_BOOT');
+    expect(events).toContain('slow-onClose');
+    expect(events).toContain('slow-destroy');
+  });
+
+  it('prevents a stale closed-epoch ready() rejection from clobbering a new boot epoch', async () => {
+    let failOldSetup!: (err: Error) => void;
+    const oldGate = new Promise<void>((_resolve, reject) => {
+      failOldSetup = reject;
+    });
+    let releaseNewSetup!: () => void;
+    const newGate = new Promise<void>((resolve) => {
+      releaseNewSetup = resolve;
+    });
+    let bootCount = 0;
+    const app = createApp();
+
+    app.extend({
+      name: 'epoch-ext',
+      setup: async () => {
+        bootCount++;
+        if (bootCount === 1) {
+          await oldGate;
+        } else {
+          await newGate;
+        }
+      },
+    });
+
+    const r1 = app.ready().catch((err: unknown) => err);
+    await delay(5);
+    await app.close();
+
+    app.extend({
+      name: 'epoch-ext',
+      setup: async () => {
+        await newGate;
+      },
+    });
+    const r2 = app.ready();
+    await delay(5);
+    const target = app as unknown as {
+      _bootInProgress: boolean;
+      _activeBootExtensionName: string | null;
+      _readyPromise: Promise<unknown> | null;
+    };
+    expect(target._bootInProgress).toBe(true);
+    expect(target._activeBootExtensionName).toBe('epoch-ext');
+    expect(target._readyPromise).not.toBeNull();
+
+    failOldSetup(new Error('stale epoch boom'));
+    await r1;
+
+    expect(target._bootInProgress).toBe(true);
+    expect(target._activeBootExtensionName).toBe('epoch-ext');
+    expect(target._readyPromise).not.toBeNull();
+
+    releaseNewSetup();
+    await r2;
+    await app.close();
+  });
+
+  it('rolls back re-entrantly registered extensions without orphaning them on setup failure', async () => {
+    const events: string[] = [];
+    let failSecond = true;
+    const app = createApp();
+
+    app.extend({
+      name: 'ext-a',
+      setup: ({ app: host }) => {
+        events.push('setup-a');
+        (host as { extend: (ext: Extension<unknown>) => void }).extend({
+          name: 'ext-b',
+          setup: () => {
+            events.push('setup-b');
+            if (failSecond) {
+              throw new Error('ext-b boom');
+            }
+          },
+          destroy: () => {
+            events.push('destroy-b');
+          },
+        });
+      },
+      destroy: () => {
+        events.push('destroy-a');
+      },
+    });
+
+    await expect(app.ready()).rejects.toThrow('ext-b boom');
+    failSecond = false;
+    await app.ready();
+    await app.close();
+
+    expect(events).toEqual(['setup-a', 'setup-b', 'destroy-a', 'setup-a', 'setup-b', 'destroy-b', 'destroy-a']);
+  });
 });

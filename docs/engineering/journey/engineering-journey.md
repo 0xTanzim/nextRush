@@ -914,7 +914,7 @@ NextRush `Application` registration, boot, and compilation now use a single type
 
 ## 16 — Foundation Zero-Legacy Hardening: Shutdown DAG, Telemetry Worker Purge, IR v2 Security & `ADR-0043`
 
-**Branch:** `fix/redteam-remediation-129-141`  
+**Branch:** `fix/redteam-remediation-129-141`
 **Runtimes Verified:** Node `v26.15.1` · Bun `1.5.0` · Deno `2.9.9` (`workerd`: `UNMEASURED`)
 
 1. **Lifecycle shutdown DAG:** Replaced reverse `Promise.all` shutdown with a dense typed-array Kahn DAG spanning all registered extensions (transitive collapse over `destroy`-less nodes, deduplicated `needs`, cycle detection), setup-bound `onClose` ownership, shared monotonic `TeardownContext` (also passed on `rollbackFailedBoot`), and `@nextrush/class` remaining-budget forwarding.

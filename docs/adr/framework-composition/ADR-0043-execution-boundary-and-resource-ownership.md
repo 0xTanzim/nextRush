@@ -6,7 +6,7 @@
 | **Primary group** | `framework-composition` |
 | **Secondary tags** | `runtime`, `lifecycle`, `compatibility`, `security` |
 | **Decision status** | `Accepted` |
-| **Implementation status** | `Deferred` |
+| **Implementation status** | `Partially implemented` (`RuntimeCapabilities` removal shipped in `54ecafc1`; future `@nextrush/workers` package `Deferred`) |
 | **Decision date** | `2026-12-22` |
 | **Last updated** | `2026-12-22` |
 | **Decision owner** | `Project maintainer` |
@@ -40,7 +40,7 @@
 
 | Version | Date | Owner | Change | Reason |
 | --- | --- | --- | --- | --- |
-| `v1` | `2026-12-22` | Project maintainer | Initial accepted boundary ADR (sequential ID `ADR-0043` after `ADR-0042`) | Lock future off-thread execution invariants and remove ambiguous unused capability flags after `telemetry-worker-surface-purge` |
+| `v1` | `2026-12-22` | Project maintainer | Initial accepted boundary ADR (sequential ID `ADR-0043` after `ADR-0042`, reconciling the V3 blueprint `ADR-0046` placeholder) | Lock future off-thread execution invariants and remove ambiguous unused capability flags after `telemetry-worker-surface-purge` |
 
 ---
 
@@ -223,12 +223,12 @@ It eliminates dead, ambiguous public APIs immediately while preserving every har
 | --- | --- | --- |
 | **3-class workload taxonomy** | Class 1: Async I/O (event loop / `waitUntil`); Class 2: bounded CPU work (isolated worker slot); Class 3: durable external execution (out-of-process queue/workflow) | Durable retries/persistence MUST NOT run inside HTTP worker threads |
 | **`TaskEnvelopeV1` & serialization** | `structured-clone` default + `json` portable subset; `1 MiB` default / `16 MiB` hard cap; relative `timeoutMs` only (never cross-thread `performance.now()`) | Functions, symbols, streams, `AbortSignal`, and `Context` MUST fail fast with `NR_TASK_UNSERIALIZABLE_PAYLOAD` |
-| **Canonical byte accounting** | Upper-bound estimator: UTF-8/UTF-16 string byte upper bound + `ArrayBuffer`/`ArrayBufferView.byteLength` + fixed `16 B` per-container node framing; explicit visited `WeakSet` rejects circular refs before enqueue | `structuredClone` byte length is NOT relied upon; caller buffers in `transfer` detach at enqueue and count toward `maxQueueBytes` until completion |
+| **Canonical byte accounting** | Deterministic conservative upper-bound estimator (not `structuredClone` byte length): `string` = `str.length * 3` bytes (worst-case UTF-8 per UTF-16 code unit); `boolean`/`undefined`/`null` = `4 B`; `number`/`bigint` = `8 B` (or `Math.ceil(bits / 8) + 8 B` for arbitrary-precision `bigint`); `Date` = `8 B`; `ArrayBuffer` = `byteLength`; `ArrayBufferView` (`TypedArray`/`DataView`) = `view.byteLength` (when transferred in `transfer`, **counts the full underlying `view.buffer.byteLength`** because transfer detaches the entire backing buffer); detached buffers (`byteLength === 0` after detach or `detached === true`) fail fast with `NR_TASK_UNSERIALIZABLE_PAYLOAD`; `Array` / `PlainObject` / `Map` / `Set` = `16 B` container framing + own enumerable keys (`key.length * 3`) + recursive values. Cycle detection tracks the **active ancestor stack** (rejects cycles, allows non-cyclic shared DAG references). | Repeated non-cyclic references are counted once per visited reference unless deduplicated by a documented wire codec; queue caps remain strict conservative budgets |
 | **Dual queue bounds** | Enforce both `maxQueueLength` and `maxQueueBytes`; fail fast with `NR_TASK_QUEUE_FULL` when either saturates | Silent dropping without error or counter is forbidden for task APIs |
 | **Worker slot isolation & 3-layer cancel** | Mandate **1 in-flight task per CPU worker slot** so `worker.terminate()` never kills sibling tasks. Cancel layers: (1) control-plane message, (2) optional SAB `Int32Array` `Atomics.store`/`Atomics.load` cooperative flag for tight CPU loops, (3) last-resort worker-wide `terminate()` | Any future multiplexed worker MUST fail all co-resident in-flight tasks with `NR_TASK_WORKER_TERMINATED` and `executionState: 'indeterminate'` |
 | **Minimal `TaskTraceContext`** | Propagate `traceparent` and `tracestate` only | Zero baggage, PII, or `Context` |
 | **Crash semantics** | `AT-MOST-ONCE` execution: worker crash returns `NR_TASK_WORKER_CRASHED` with `executionState: 'indeterminate'` | Framework MUST NOT auto-retry crashed tasks; callers own idempotent retry |
-| **4-stage shutdown ownership** | `stop admission -> drain -> flush -> dispose`: Core lifecycle DAG (`ADR-0012`) invokes extension teardown with `TeardownContext`; owning worker extension stops admission first, drains active slots within `ctx.remainingMs()`, flushes pending results, and disposes/terminates workers | Must never stall unrelated extension chains |
+| **4-stage shutdown ownership** | `stop admission -> drain -> flush -> dispose`: Core lifecycle DAG (`ADR-0012`) invokes extension teardown with `TeardownContext` (`ctx.remainingMs()` is `Infinity` when no timeout is configured — callers MUST guard `Number.isFinite(ms)` before passing to `setTimeout`); owning worker extension stops admission first, drains active slots within finite budget, flushes pending results, and disposes/terminates workers | Must never stall unrelated extension chains; note `lifecycle.ts` always blocks dependents on **timeout** (rejections default to `'release-dependents'`) |
 | **Runtime matrix** | Node, Bun, Deno must each pass conformance when a worker package ships; Cloudflare Workers / `workerd` is explicitly **`UNMEASURED`** | No universal runtime-parity claim without real conformance output |
 
 ### 8.4 Non-decisions
@@ -424,7 +424,7 @@ Not applicable — no compromises were required beyond deferring worker implemen
 
 | Requirement / risk ID | Verification method | Expected result / pass condition | Evidence location | Status |
 | --- | --- | --- | --- | --- |
-| `REQ-01` | Unit + type tests + `validate:doc-links` | 16 exact keys; `workers`/`sharedArrayBuffer` absent across all 8 runtimes incl. `'unknown'` probing; TS rejects access | `packages/runtime/src/__tests__/{detection,capability-negotiation,public-surface}.test.ts` | ⬜ Pending apply |
+| `REQ-01` | Unit + type tests + `validate:doc-links` | 16 exact keys; `workers`/`sharedArrayBuffer` absent across all 8 runtimes incl. `'unknown'` probing; TS rejects access | `54ecafc1` · `packages/runtime/src/__tests__/{detection,capability-negotiation,public-surface}.test.ts` | ✅ Complete |
 | `REQ-02..05` | ADR review + future `@nextrush/workers` RFC | All §8.3 invariants locked in `ADR-0043` | This ADR + `docs/adr/INDEX.md` | ✅ Locked |
 
 ### 17.2 Required regression and compatibility guards
