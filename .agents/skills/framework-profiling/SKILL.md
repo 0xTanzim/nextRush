@@ -47,7 +47,7 @@ Operational runner card for NextRush's live `apps/benchmark` harness, paired wit
 
 **Verified `catalog/scenarios.js` IDs (13):** `hello-world`, `json-serialize`, `route-params`, `query-string`, `post-json`, `realistic-api`, `header-heavy`, `middleware-stack`, `error-handling`, `large-json`, `static-file`, `high-params`, `unicode-emoji`.
 
-**Excluded legacy tools (do not use):** `Clinic.js`, `autocannon`, `0x`, `gc-profile.mjs`, and `wrk2` (non-publishable).
+**Excluded legacy tools (do not use):** `Clinic.js`, `autocannon`, `0x`, and `gc-profile.mjs`. *(Note: `wrk2` is an active optional open-loop diagnostic cross-check, `publishable: false` — never use it for publishable headline verdicts.)*
 
 ## 3. Verified Commands (Run from Repo Root with `timeout`)
 

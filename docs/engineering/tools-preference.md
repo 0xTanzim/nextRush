@@ -41,7 +41,7 @@ Canonical reference of installed performance, tracing, HTTP load-testing, manage
 
 ### HTTP Benchmarking (Installed Binary vs Active Harness Driver)
 - **`wrk`** (`4.2.0`, `/usr/local/bin/wrk`) — **Active driver** (`src/drivers/wrk.js`, publishable default). HTTP/1.1 throughput & latency benchmarking (`dev-check wire`, Lua POST scripts).
-- **`wrk2`** (`wrk 4.0.0 [epoll]`, `/usr/local/bin/wrk2`) — **Active driver** (`src/drivers/wrk2.js`, publishable open-loop). Constant-throughput HTTP/1.1 load testing without coordinated omission (`±1ms` sleep granularity caveat).
+- **`wrk2`** (`wrk 4.0.0 [epoll]`, `/usr/local/bin/wrk2`) — **Active optional driver (`src/drivers/wrk2.js`, `publishable: false` open-loop cross-check)**. Constant-throughput HTTP/1.1 load testing without coordinated omission (`±1ms` sleep granularity caveat).
 - **`oha`** (`1.17.0`, `~/.cargo/bin/oha`) — **Active driver** (`src/drivers/oha.js`, publishable open-loop + closed-loop). HTTP load generator with `--stats-success-breakdown` exact goodput histograms and coordinated-omission awareness.
 - **`bombardier`** (`v1.2.6`, `~/go/bin/bombardier`, Go `fasthttp`) — **Installed binary / optional non-publishable diagnostic cross-check** (`src/drivers/bombardier.js`, `publishable: false`; `fasthttp` differs from standard `net/http` Host-header and connection handling).
 - **`vegeta`** (`v12.13.0`, `/usr/local/bin/vegeta`) — **Installed binary only (driver deferred)**; manual ad-hoc rate-controlled HTTP cross-check.
