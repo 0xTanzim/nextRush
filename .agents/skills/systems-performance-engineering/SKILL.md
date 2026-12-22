@@ -10,7 +10,7 @@ compatibility: Repository file access and shell execution; profiling tools (perf
 allowed-tools: Read Grep Glob Bash
 metadata:
   author: nextrush-toolkit
-  version: "4.1.0"
+  version: "4.2.0"
   format: "yaml-xml-markdown"
   playbook_sync: "9.0.0"
   audience: "ai-agent"
@@ -41,7 +41,7 @@ When `.playbook/PLAYBOOK.md` exists:
 2. Read `.playbook/tools.yaml` and `.playbook/schemas/verdict.v1.json` before running measurements; follow `G0 -> G5` and label failures `F1-F8`.
 3. Scaffold and track artifacts with `node .playbook/bin/check.mjs init|sync-receipts|report|verdict|work status|work prune` in `.playbook-work/{task}/` instead of creating duplicate Markdown report forms.
 4. Read `apps/benchmark/truth/HOTPATH-MAP.tsv` and `DEAD-ENDS.tsv` before proposing edits; drive optimization rounds sequentially with `node apps/benchmark/scripts/xray.mjs` (5-layer zero-observer-effect) and `node apps/benchmark/scripts/perf-loop.mjs` (`best_patch` keep/rollback).
-5. Compete `>=2` structurally distinct candidate approaches on major bottlenecks; auto-rollback losers and record rejected mechanisms in `DEAD-ENDS.tsv`.
+5. Compete `>=2` structurally distinct candidate approaches on major bottlenecks; auto-rollback losers and record rejected mechanisms in `DEAD-ENDS.tsv`. Open `NRPB-KN-31` on demand for queuing, GC, JSC, string, isolate, TCP, or codec cliffs.
 6. Run paired/construct helpers when applicable: `python3 .playbook/bin/analyze_paired_samples.py` and `node .playbook/bin/check.mjs verdict <file.json>`.
 7. For NextRush dev-mode checks (`bundle`, `cold`, `inproc`, `wire`, `probe`, `profile`), invoke `node apps/benchmark/suites/dev-check/check.mjs` per `framework-profiling`.
 </companion_protocol>
@@ -49,7 +49,7 @@ When `.playbook/PLAYBOOK.md` exists:
 <router>
 | Observed Symptom | Load References | First Discriminating Probe |
 |---|---|---|
-| High p50/p99 CPU latency | `01`, `07`, `10`, `17` | Warmed `45–60s` CPU profile + `taskset -c` paired run |
+| High p50/p99 CPU latency | `01`, `07`, `10`, `17` | Warmed `>= 30s` (`60s` publish) CPU profile + `taskset -c` paired run |
 | High RSS / heap growth / GC pauses | `06`, `10`, `17` | Allocation/heap profile + `/proc/<pid>/smaps_rollup` (`>= 90–120s`) |
 | Tail spikes (p99/p99.9) under load | `01`, `11`, `14`, `18` | Open-loop / CO-corrected histogram + off-CPU / event-loop lag |
 | Slow startup / cold start / large bundle | `10`, `22` | Fresh-process (`>= 30–50` runs) import/init trace |
