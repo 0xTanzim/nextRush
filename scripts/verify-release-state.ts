@@ -60,12 +60,30 @@ async function readChangesetConfig(): Promise<ChangesetConfig> {
   return JSON.parse(await readFile(configPath, 'utf8')) as ChangesetConfig;
 }
 
-async function hasPublishedHistory(packageName: string): Promise<boolean> {
+export type PublishCheckResult =
+  | { readonly status: 'published' }
+  | { readonly status: 'not-found' }
+  | { readonly status: 'indeterminate'; readonly reason: string };
+
+export function classifyNpmViewError(err: unknown): Exclude<PublishCheckResult, { status: 'published' }> {
+  const e = err as { readonly stderr?: unknown; readonly stdout?: unknown; readonly message?: unknown; readonly code?: unknown; readonly killed?: unknown } | null;
+  const text = [e?.stderr, e?.stdout, e?.message].filter((v): v is string => typeof v === 'string').join('\n');
+  if (/\bE404\b|404 Not Found|is not in this registry/i.test(text)) {
+    return { status: 'not-found' };
+  }
+  const code = typeof e?.code === 'string' || typeof e?.code === 'number' ? String(e.code) : '';
+  const reason = e?.killed
+    ? 'npm view timed out'
+    : text.trim().split('\n')[0] || code || 'unknown npm registry error';
+  return { status: 'indeterminate', reason };
+}
+
+async function checkPublishedHistory(packageName: string): Promise<PublishCheckResult> {
   try {
     await execFileAsync('npm', ['view', packageName, 'version'], { timeout: 15_000 });
-    return true;
-  } catch {
-    return false;
+    return { status: 'published' };
+  } catch (err: unknown) {
+    return classifyNpmViewError(err);
   }
 }
 
@@ -113,14 +131,20 @@ async function checkNeverPublishedVersionSanity(packages: WorkspacePackage[]): P
     if (manifest.private) continue;
     if (!looksInflatedForFirstRelease(manifest.version)) continue;
 
-    const published = await hasPublishedHistory(manifest.name);
-    if (!published) {
+    const result = await checkPublishedHistory(manifest.name);
+    if (result.status === 'not-found') {
       const relPath = path.relative(REPO_ROOT, manifestPath);
       problems.push(
         `${manifest.name} (${relPath}): current version "${manifest.version}" has never been published ` +
           `to npm, but looks like it was computed from a prior major/minor release that never happened. ` +
           `A genuine first release should be "1.0.0" (optionally prerelease-tagged, e.g. "1.0.0-beta.0"). ` +
           `This is the exact class of mistake found in @nextrush/class on 2026-07-24 — fix the version by hand.`
+      );
+    } else if (result.status === 'indeterminate') {
+      const relPath = path.relative(REPO_ROOT, manifestPath);
+      problems.push(
+        `${manifest.name} (${relPath}): npm registry check was indeterminate (${result.reason}). ` +
+          `Do NOT downgrade package.json version — retry \`bun scripts/verify-release-state.ts\` once connectivity recovers.`
       );
     }
   }
@@ -219,8 +243,10 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((err: unknown) => {
-  // eslint-disable-next-line no-console
-  console.error(err);
-  process.exitCode = 1;
-});
+if (import.meta.main) {
+  main().catch((err: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error(err);
+    process.exitCode = 1;
+  });
+}
