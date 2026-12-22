@@ -73,7 +73,7 @@ set actually grows.
 
 ## 2. Capability registry
 
-The registry currently contains **20 durable capabilities**. This is the ownership index for
+The registry currently contains **23 durable capabilities**. This is the ownership index for
 changes; it is not a target count or a reason to create more folders. For each change, select
 the closest existing owner based on the behavior being specified.
 
@@ -87,6 +87,7 @@ the closest existing owner based on the behavior being specified.
 | `portable-middleware` | Middleware/extension edge-portability: Web-standard globals over `node:*`, per-package runtime-support declarations. |
 | `graceful-shutdown` | `serve()` opt-in signal-wired connection drain (`SIGTERM`/`SIGINT`, timeout, handler cleanup). |
 | `health` | `@nextrush/health` `/livez` + `/readyz`, check registry, bounded checks, draining-aware readiness integration. |
+| `observability` | Three-tier, multi-runtime observability: `@nextrush/telemetry` always-on low-cardinality metrics, W3C trace propagation, PII redaction, `/_nextrush/metrics` and `/_nextrush/traces/stream` feeds, adaptive worker transport and absorbed `responseTime()`/`serverTiming()` helpers; `@nextrush/otel` hybrid JSON/Protobuf OTLP/HTTP export and Deno `OTEL_DENO=true` interop; `@nextrush/profiler` capability-negotiated CPU/heap profiling with the `@nextrush/health` leak-slope watchdog. |
 | `performance-gate` | CI perf-regression gate (smoke profile) + class-path-overhead benchmark methodology. |
 | `runtime-adapter-contract` | Typed `ServerAdapter`/`FetchAdapter` two-tier contract, shared Context factory, compile-time conformance guard, observable parity. |
 | `runtime-capability-negotiation` | Behavior decided by negotiated `RuntimeCapabilities` (never runtime identity), degradation/refusal, probing, named profiles. |

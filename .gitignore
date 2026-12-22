@@ -108,7 +108,7 @@ openspec/changes/archive/*
 examples
 feedback
 .agents/workflows/
-.agents/skills/openspec-*
+.agents/skills/openspec*
 .agents/skills/security-audit/
 .agents/skills/.openspec-target
 .claude/

@@ -197,11 +197,11 @@ request SHALL fail with the framework's unsupported-content-type error before an
 
 ### Requirement: Lazy parsing defers the read until the application asks for it
 
-`bodyParser()` and the individual parsers accept `lazy: true`. In that mode a parser must finish
+`bodyParser()` and the individual parsers accept `lazy: true`. In that mode a parser MUST finish
 detection and call `next()` without acquiring the bytes, enforcing the size limit, running `verify`,
-parsing, or walking the JSON depth guard. Bytes are consumed only by `await ctx.readBody()`, which must
+parsing, or walking the JSON depth guard. Bytes are consumed only by `await ctx.readBody()`, which MUST
 be idempotent, share one in-flight read between concurrent callers, and cache a failure for the rest of
-the request. Eager parsing remains the default and its behaviour must not change. The reader goes
+the request. Eager parsing remains the default and its behaviour MUST NOT change. The reader goes
 through the context's `BodySource`, so it adds no runtime-specific code.
 
 #### Scenario: An unread body performs no body work
