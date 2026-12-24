@@ -176,4 +176,30 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     expect(resolvedSvc.tracer).toBe(mockTracer);
     await app2.close();
   });
+
+  it('isolates registered Tracer tokens per app.capabilities across concurrent apps', async () => {
+    @Service()
+    class ScopedTracerConsumer {
+      static readonly inject = [Tracer] as const;
+      constructor(public readonly tracer: Tracer) {}
+    }
+
+    @Module({ providers: [ScopedTracerConsumer], exports: [ScopedTracerConsumer] })
+    class ConsumerModule {}
+
+    const handleA = observe({ service: 'svc-a', endpoints: false, sample: 1 });
+    const handleB = observe({ service: 'svc-b', endpoints: false, sample: 1 });
+
+    const appA = createApp({ router: createRouter(), telemetry: handleA });
+    const appB = createApp({ router: createRouter(), telemetry: handleB });
+
+    const regA = registerModule(appA, { module: ConsumerModule });
+    const regB = registerModule(appB, { module: ConsumerModule });
+
+    expect(regA.compiled.getSingleton(ScopedTracerConsumer).tracer).toBe(handleA);
+    expect(regB.compiled.getSingleton(ScopedTracerConsumer).tracer).toBe(handleB);
+
+    await appA.close();
+    await appB.close();
+  });
 });

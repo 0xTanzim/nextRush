@@ -74,13 +74,21 @@ describe('error isolation', () => {
 });
 
 describe('observe integration', () => {
-  it('ignores a handle whose trace is not a function', async () => {
-    (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('nr.observeHandle')] = { trace: 1 };
-    const emitter = new EventEmitter();
+  it('ignores an app capability handle whose trace is not a function and ignores globalThis', async () => {
+    const globalTrace = vi.fn((_name: string, fn: () => unknown) => fn());
+    (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('nr.observeHandle')] = { trace: globalTrace };
+    const app = {
+      capabilities: {
+        get: <T>(key: symbol | string) =>
+          (key === Symbol.for('nr.observeHandle') ? { trace: 1 } : undefined) as T | undefined,
+      },
+    };
+    const emitter = new EventEmitter({ app });
     const handler = vi.fn();
     emitter.on('plain', handler);
     await emitter.emit('plain', null);
     expect(handler).toHaveBeenCalledTimes(1);
+    expect(globalTrace).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,6 @@
+import { NextRushError } from '@nextrush/errors';
 import { SECURITY_AUDIT, type Extension, type Router } from '@nextrush/types';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -483,20 +485,38 @@ describe('close() racing an in-flight ready()', () => {
 });
 
 describe('setTelemetryObserver lifecycle guard', () => {
-  it('throws TELEMETRY_ALREADY_SEALED after start()', () => {
+  it('throws NextRushError with TELEMETRY_ALREADY_SEALED after start()', () => {
     const app = createApp();
     app.start();
-    expect(() => app.setTelemetryObserver({} as never)).toThrow(
-      expect.objectContaining({ code: 'TELEMETRY_ALREADY_SEALED' })
-    );
+    let caught: unknown;
+    try {
+      app.setTelemetryObserver({} as never);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect(caught).toMatchObject({
+      code: 'TELEMETRY_ALREADY_SEALED',
+      status: 500,
+      fix: expect.any(String),
+    });
   });
 
-  it('throws after ready()', async () => {
+  it('throws NextRushError with TELEMETRY_ALREADY_SEALED after ready()', async () => {
     const app = createApp();
     await app.ready();
-    expect(() => app.setTelemetryObserver({} as never)).toThrow(
-      expect.objectContaining({ code: 'TELEMETRY_ALREADY_SEALED' })
-    );
+    let caught: unknown;
+    try {
+      app.setTelemetryObserver({} as never);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NextRushError);
+    expect(caught).toMatchObject({
+      code: 'TELEMETRY_ALREADY_SEALED',
+      status: 500,
+      fix: expect.any(String),
+    });
   });
 
   it('still accepts an observer before boot', () => {
@@ -504,6 +524,80 @@ describe('setTelemetryObserver lifecycle guard', () => {
     const observer = {} as never;
     expect(app.setTelemetryObserver(observer)).toBe(app);
     expect((app as unknown as { _telemetryObserver?: unknown })._telemetryObserver).toBe(observer);
+  });
+
+  it('rejects nullish or non-object observer without mutating previously attached observer or capabilities', () => {
+    const app = createApp();
+    const handle = { id: 'handle-1' };
+    const observer = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle,
+    } as never;
+    app.setTelemetryObserver(observer);
+
+    let caughtNull: unknown;
+    try {
+      app.setTelemetryObserver(null as never);
+    } catch (err) {
+      caughtNull = err;
+    }
+    expect(caughtNull).toBeInstanceOf(NextRushError);
+    expect(caughtNull).toMatchObject({ code: 'TELEMETRY_INVALID_OBSERVER', status: 400 });
+    expect(app.telemetryObserver).toBe(observer);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle);
+
+    let caughtUndefined: unknown;
+    try {
+      app.setTelemetryObserver(undefined as never);
+    } catch (err) {
+      caughtUndefined = err;
+    }
+    expect(caughtUndefined).toBeInstanceOf(NextRushError);
+    expect(app.telemetryObserver).toBe(observer);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle);
+  });
+
+  it('clears telemetryObserver and capabilities on close() so reboot and re-attach start cleanly', async () => {
+    const app = createApp();
+    const handle1 = { id: 'handle-1' };
+    const obs1 = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle1,
+    } as never;
+    app.setTelemetryObserver(obs1);
+    await app.ready();
+
+    expect(app.telemetryObserver).toBe(obs1);
+    expect(app.introspect().telemetryAttached).toBe(true);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle1);
+
+    await app.close();
+
+    expect(app.telemetryObserver).toBeUndefined();
+    expect(app.introspect().telemetryAttached).toBe(false);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBeUndefined();
+
+    const handle2 = { id: 'handle-2' };
+    const obs2 = {
+      onRequestStart: () => ({}),
+      onRequestEnd: () => undefined,
+      [OBSERVE_HANDLE_KEY]: handle2,
+    } as never;
+    const mw2 = Object.assign(async (_ctx: unknown, next: () => Promise<void>) => {
+      await next();
+    }, { telemetryObserver: obs2 });
+    app.use(mw2 as never);
+    await app.ready();
+
+    expect(app.telemetryObserver).toBe(obs2);
+    expect(app.introspect().telemetryAttached).toBe(true);
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBe(handle2);
+
+    await app.close();
+    expect(app.telemetryObserver).toBeUndefined();
+    expect(app.capabilities.get(OBSERVE_HANDLE_KEY)).toBeUndefined();
   });
 });
 

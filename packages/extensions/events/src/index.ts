@@ -8,7 +8,7 @@ export type {
     Unsubscribe
 } from './types';
 
-import { EventEmitter } from './emitter';
+import { bindEmitterApp, EventEmitter } from './emitter';
 import type { EventEmitterOptions, EventMap } from './types';
 import { VALID_PROPERTY_NAME } from './types';
 import type { Extension, ExtensionContext } from '@nextrush/types';
@@ -25,6 +25,17 @@ export function createEvents<T extends EventMap = EventMap>(
 
 export interface EventsOptions extends EventEmitterOptions {
   propertyName?: string;
+}
+
+function extractCapabilitiesHost(raw: unknown): EventEmitterOptions['app'] {
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    typeof (raw as { capabilities?: { get?: unknown } }).capabilities?.get === 'function'
+  ) {
+    return raw;
+  }
+  return undefined;
 }
 
 /**
@@ -52,13 +63,26 @@ export function events<T extends EventMap = EventMap>(
   }
 
   const emitter = new EventEmitter<T>(emitterOptions);
+  const hasExplicitApp = emitterOptions.app !== undefined;
+  let boundToContext = false;
 
   return {
     name: 'events',
     setup(ctx: ExtensionContext): void {
+      if (!hasExplicitApp) {
+        const host = extractCapabilitiesHost(ctx.app);
+        if (host !== undefined) {
+          bindEmitterApp(emitter, host);
+          boundToContext = true;
+        }
+      }
       ctx.decorate(propertyName, emitter);
     },
     destroy(): void {
+      if (boundToContext) {
+        bindEmitterApp(emitter, undefined);
+        boundToContext = false;
+      }
       emitter.clear();
     },
   };

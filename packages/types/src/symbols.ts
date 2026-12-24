@@ -9,6 +9,7 @@ export const ROUTE_PREFIX_KEY: unique symbol = Symbol.for('nextrush.routePrefix'
 export const ORIGINAL_PATH_KEY: unique symbol = Symbol.for('nextrush.originalPath');
 
 export const OBSERVE_HANDLE_KEY: unique symbol = Symbol.for('nr.observeHandle');
+export const OBSERVE_ATTACH_CAPABILITIES_KEY: unique symbol = Symbol.for('nr.observeAttachCapabilities');
 export const OBSERVE_MODULE_HANDLE_KEY: unique symbol = Symbol.for('nr.observeModuleHandle');
 export const OBSERVE_ASYNC_FACTORY_KEY: unique symbol = Symbol.for('nr.observeAsyncFactory');
 export const OBSERVE_TRACER_CLASS_KEY: unique symbol = Symbol.for('nr.observeTracerClass');

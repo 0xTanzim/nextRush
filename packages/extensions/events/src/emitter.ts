@@ -25,9 +25,10 @@ interface ObserveTraceHandle {
   ) => R;
 }
 
-function getObserveHandle(): ObserveTraceHandle | undefined {
+function getObserveHandle(app?: EventEmitterOptions['app']): ObserveTraceHandle | undefined {
+  if (app?.capabilities === undefined) return undefined;
   try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
+    const handle = app.capabilities.get(OBSERVE_HANDLE_KEY);
     if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
       return handle;
     }
@@ -41,12 +42,19 @@ function withAxError<E extends Error>(err: E, code: string, fix: string): E & { 
   return Object.assign(err, { code, status: 400, fix });
 }
 
+const emitterAppBinders = new WeakMap<object, (app: EventEmitterOptions['app']) => void>();
+
+export function bindEmitterApp(emitter: object, app: EventEmitterOptions['app']): void {
+  emitterAppBinders.get(emitter)?.(app);
+}
+
 export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEmitter<T> {
   private readonly handlers = new Map<string, Set<HandlerEntry>>();
   private hasWildcard = false;
   private patternCount = 0;
-  private options: Required<Omit<EventEmitterOptions, 'onError'>> & {
+  private options: Required<Omit<EventEmitterOptions, 'onError' | 'app'>> & {
     onError?: EventEmitterOptions['onError'];
+    app?: EventEmitterOptions['app'];
   };
 
   constructor(options: EventEmitterOptions = {}) {
@@ -54,6 +62,9 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       ...DEFAULT_EMITTER_OPTIONS,
       ...options,
     };
+    emitterAppBinders.set(this, (app) => {
+      this.options.app = app;
+    });
   }
 
   private validateEventName(event: string): void {
@@ -111,7 +122,7 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
 
   emit<K extends EventNames<T>>(event: K, data: T[K]): Promise<void> {
     const directHandlers = this.handlers.get(event);
-    const handle = getObserveHandle();
+    const handle = getObserveHandle(this.options.app);
 
     const runEmit = (): Promise<void> => {
       if (!this.hasWildcard && this.patternCount === 0) {

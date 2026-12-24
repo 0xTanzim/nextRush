@@ -72,6 +72,12 @@ async function loadWsLibrary(): Promise<WsModule> {
   }
 }
 
+const serverAppBinders = new WeakMap<object, (app: WebSocketOptions['app']) => void>();
+
+export function bindWebSocketServerApp(server: object, app: WebSocketOptions['app']): void {
+  serverAppBinders.get(server)?.(app);
+}
+
 export class WebSocketServer {
   private wss: WsServerInstance | null = null;
   private readonly connections = new Map<
@@ -87,9 +93,10 @@ export class WebSocketServer {
   private readonly resolvedOptions: Required<
     Omit<
       WebSocketOptions,
-      'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop'
+      'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop' | 'app'
     >
   >;
+  private app?: WebSocketOptions['app'];
   private readonly upgradeGate: UpgradeGate;
   private pendingConnections = 0;
   private readonly customCallbacks: Pick<
@@ -98,6 +105,10 @@ export class WebSocketServer {
   >;
 
   constructor(options: WebSocketOptions = {}) {
+    this.app = options.app;
+    serverAppBinders.set(this, (app) => {
+      this.app = app;
+    });
     this.resolvedOptions = {
       ...DEFAULT_WS_OPTIONS,
       ...options,
@@ -392,6 +403,7 @@ export class WebSocketServer {
       traceCtx,
       this.resolvedOptions.maxBufferedAmount,
       this.customCallbacks.onBackpressureDrop,
+      this.app,
     );
 
     const establish = (): void => {
@@ -442,7 +454,7 @@ export class WebSocketServer {
       });
     };
 
-    const handle = getObserveHandle();
+    const handle = getObserveHandle(this.app);
     if (handle?.trace !== undefined) {
       const attrs: Record<string, string | number | boolean> = {
         'network.protocol.name': 'websocket',

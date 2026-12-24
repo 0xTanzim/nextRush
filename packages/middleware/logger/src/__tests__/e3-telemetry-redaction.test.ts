@@ -80,28 +80,46 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     expect(completion.data?.trace_flags).toBe('01');
   });
 
-  it('propagates trace context from active observeHandle CLS logContext when ctx has no symbol', async () => {
+  it('reads observe handle logContext from options.app.capabilities and ignores globalThis', async () => {
     const g = globalThis as unknown as Record<symbol, unknown>;
     const prev = g[Symbol.for('nr.observeHandle')];
     g[Symbol.for('nr.observeHandle')] = {
+      logContext: () => ({
+        trace_id: 'cccccccccccccccccccccccccccccccc',
+        span_id: 'dddddddddddddddd',
+        trace_flags: '01',
+      }),
+    };
+
+    const appA = createApp();
+    appA.capabilities.set(Symbol.for('nr.observeHandle'), {
       logContext: () => ({
         trace_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         span_id: 'bbbbbbbbbbbbbbbb',
         trace_flags: '01',
       }),
-    };
+    });
+    const appB = createApp();
 
     try {
-      const ctx = createMockContext();
-      const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
-        await mw(ctx, async () => {
-          ctx.status = 201;
+      const ctxA = createMockContext();
+      const entriesA = await runWithCapturedLogs({ logRequestStart: false, app: appA }, async (mw) => {
+        await mw(ctxA, async () => {
+          ctxA.status = 201;
         });
       });
-      const completion = entries[entries.length - 1]!;
-      expect(completion.data?.trace_id).toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
-      expect(completion.data?.span_id).toBe('bbbbbbbbbbbbbbbb');
-      expect(completion.data?.trace_flags).toBe('01');
+      const completionA = entriesA[entriesA.length - 1]!;
+      expect(completionA.data?.trace_id).toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(completionA.data?.span_id).toBe('bbbbbbbbbbbbbbbb');
+      expect(completionA.data?.trace_flags).toBe('01');
+
+      const ctxB = createMockContext();
+      const entriesB = await runWithCapturedLogs({ logRequestStart: false, app: appB }, async (mw) => {
+        await mw(ctxB, async () => {
+          ctxB.status = 201;
+        });
+      });
+      expect(entriesB[entriesB.length - 1]!.data?.trace_id).toBeUndefined();
     } finally {
       if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
       else g[Symbol.for('nr.observeHandle')] = prev;

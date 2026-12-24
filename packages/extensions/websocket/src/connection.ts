@@ -6,6 +6,7 @@ import {
   DEFAULT_MAX_BUFFERED_AMOUNT,
   WS_READY_STATE_OPEN,
   type EdgeWebSocketLike,
+  type WebSocketOptions,
   type WSConnection,
 } from './types';
 
@@ -108,6 +109,7 @@ export class Connection implements WSConnection {
     droppedBytes: number,
     bufferedAmount: number,
   ) => void;
+  private readonly app?: WebSocketOptions['app'];
 
   constructor(
     ws: WsInstance | EdgeWebSocketLike,
@@ -121,6 +123,7 @@ export class Connection implements WSConnection {
       droppedBytes: number,
       bufferedAmount: number,
     ) => void,
+    app?: WebSocketOptions['app'],
   ) {
     this.id = randomUUID();
     this.url = request.url ?? '/';
@@ -131,6 +134,7 @@ export class Connection implements WSConnection {
     this.traceContext = traceContext;
     this.maxBufferedAmount = maxBufferedAmount;
     this.onBackpressureDrop = onBackpressureDrop;
+    this.app = app;
     this.isEdgeSocket = typeof this.ws.on !== 'function' && typeof this.ws.addEventListener === 'function';
     this.socketSupportsOff = !this.isEdgeSocket && typeof this.ws.off === 'function';
 
@@ -257,7 +261,7 @@ export class Connection implements WSConnection {
   }
 
   private invokeMessageHandler(handler: MessageHandler, payload: string | Buffer): void {
-    const handle = getObserveHandle();
+    const handle = getObserveHandle(this.app);
     const invoke = (): unknown => {
       if (handle?.trace !== undefined) {
         const attrs: Record<string, string | number | boolean> = {

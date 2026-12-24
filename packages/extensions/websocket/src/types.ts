@@ -68,6 +68,13 @@ export interface WSRoute {
 }
 
 export interface WebSocketOptions {
+  app?: {
+    readonly capabilities?: {
+      // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+      get<T>(key: symbol | string): T | undefined;
+    };
+  };
+
   /**
    * Allowed paths for WebSocket connections
    * @default ['/']
@@ -171,7 +178,7 @@ export interface EdgeWebSocketLike {
 export const DEFAULT_WS_OPTIONS: Required<
   Omit<
     WebSocketOptions,
-    'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop'
+    'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop' | 'app'
   >
 > = {
   path: ['/'],

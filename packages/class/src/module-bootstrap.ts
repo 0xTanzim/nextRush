@@ -684,9 +684,7 @@ function finalizeRegistration<TApp extends AppLike>(
   const isCompilableHost =
     typeof (app as { compile?: unknown }).compile === 'function' &&
     typeof (app.router as { compileRoutes?: unknown } | undefined)?.compileRoutes === 'function';
-  const attachedHandle = (obsRef as unknown as Partial<Record<symbol, ObserveHandleLike>> | undefined)?.[
-    OBSERVE_HANDLE_KEY
-  ];
+  const attachedHandle = app.capabilities?.get<ObserveHandleLike>(OBSERVE_HANDLE_KEY);
   if (attachedHandle !== undefined) {
     const tracerClass = attachedHandle[OBSERVE_TRACER_CLASS_KEY];
     if (tracerClass !== undefined && !container.isRegistered(tracerClass)) {

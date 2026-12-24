@@ -11,9 +11,15 @@ interface ObserveTraceHandle {
   ) => R;
 }
 
-export function getObserveHandle(): ObserveTraceHandle | undefined {
+export function getObserveHandle(app?: {
+  readonly capabilities?: {
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+    get<T>(key: symbol | string): T | undefined;
+  };
+}): ObserveTraceHandle | undefined {
+  if (app?.capabilities === undefined) return undefined;
   try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
+    const handle = app.capabilities.get(OBSERVE_HANDLE_KEY);
     if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
       return handle;
     }

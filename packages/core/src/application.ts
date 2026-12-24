@@ -15,7 +15,7 @@ import type {
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/types';
-import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import { APP_PIPELINE_SEGMENTS_KEY, OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
@@ -137,6 +137,8 @@ export class Application {
   /** @internal */
   _telemetryObserver: TelemetryObserver | undefined;
   /** @internal */
+  _detachObserveCapabilities?: () => void;
+  /** @internal */
   readonly _irPasses: IrPass[] = [];
   /** @internal */
   _runnerManagedErrors = false;
@@ -246,14 +248,44 @@ export class Application {
 
   setTelemetryObserver(observer: TelemetryObserver): this {
     if ((this._flags & FLAGS_FROZEN) !== 0) {
-      const err = new Error(
-        'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).'
-      ) as Error & { code: string };
-      err.code = 'TELEMETRY_ALREADY_SEALED';
-      throw err;
+      throw new NextRushError(
+        'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).',
+        {
+          code: 'TELEMETRY_ALREADY_SEALED',
+          status: 500,
+          fix: 'Call app.setTelemetryObserver(), app.use(telemetry), or createApp({ telemetry }) before app.ready() or app.start().',
+        }
+      );
+    }
+    const rawObserver: unknown = observer;
+    if (rawObserver === null || typeof rawObserver !== 'object') {
+      throw new NextRushError(
+        'setTelemetryObserver() requires a non-null TelemetryObserver object.',
+        {
+          code: 'TELEMETRY_INVALID_OBSERVER',
+          status: 400,
+          fix: 'Pass a valid TelemetryObserver object (e.g. handle.observer or createTelemetry(...).observer).',
+        }
+      );
     }
     this._compiledApp = undefined;
     this._telemetryObserver = observer;
+    this._detachObserveCapabilities?.();
+    this._detachObserveCapabilities = undefined;
+    const obsRec = observer as unknown as Partial<Record<symbol, unknown>>;
+    const attachedHandle = obsRec[OBSERVE_HANDLE_KEY];
+    if (attachedHandle !== undefined) {
+      this.capabilities.set(OBSERVE_HANDLE_KEY, attachedHandle);
+      const attachCaps = obsRec[OBSERVE_ATTACH_CAPABILITIES_KEY];
+      if (typeof attachCaps === 'function') {
+        const detach = (attachCaps as (caps: CapabilityRegistry) => unknown)(this.capabilities);
+        if (typeof detach === 'function') {
+          this._detachObserveCapabilities = detach as () => void;
+        }
+      }
+    } else {
+      this.capabilities.delete(OBSERVE_HANDLE_KEY);
+    }
     if (typeof observer.mountEndpoints === 'function') {
       observer.mountEndpoints(this);
     }

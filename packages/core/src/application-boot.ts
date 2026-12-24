@@ -16,9 +16,10 @@ import {
   type Router,
   type SecurityAuditCheck,
   type TeardownContext,
+  type TelemetryObserver,
   type UniversalFetchHandler,
 } from '@nextrush/types';
-import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_HANDLE_KEY, ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
@@ -55,6 +56,7 @@ interface BootRouterSnapshot {
 export interface ApplicationBootTarget extends ExtensionHost {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
+  readonly capabilities: { delete(key: symbol | string): boolean };
   readonly router?: Router;
   readonly container?: Container;
   readonly isProduction: boolean;
@@ -73,6 +75,8 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _bootInProgress?: boolean;
   _activeBootExtensionName: string | null;
   _telemetryShutdownRegistered: boolean;
+  _telemetryObserver?: TelemetryObserver;
+  _detachObserveCapabilities?: () => void;
   _lifecycleEpoch: number;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
@@ -937,6 +941,10 @@ export async function runApplicationShutdown(
     target.extensionNames.clear();
     target.teardownRegistrations.length = 0;
     target._telemetryShutdownRegistered = false;
+    target._telemetryObserver = undefined;
+    target._detachObserveCapabilities?.();
+    target._detachObserveCapabilities = undefined;
+    target.capabilities.delete(OBSERVE_HANDLE_KEY);
     target._activeBootExtensionName = null;
     target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
     target._readyPromise = null;

@@ -1,3 +1,4 @@
+import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import type { RouteHandler } from '@nextrush/types';
 import {
   assertEndpointAuth,
@@ -91,16 +92,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
           if (!allowed) {
             ctx.status = 403;
             ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                error: 'TELEMETRY_FORBIDDEN',
-                code: 'TELEMETRY_FORBIDDEN',
-                message: 'Access to telemetry endpoint denied.',
-                status: 403,
-                fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
-                severity: 'error',
-                retryable: false,
-              },
+              toErrorEnvelope(
+                new NextRushError('Access to telemetry endpoint denied.', {
+                  code: 'TELEMETRY_FORBIDDEN',
+                  status: 403,
+                  fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
+                  severity: 'error',
+                  retryable: false,
+                }),
+              ),
               403,
             );
             return false;
@@ -166,17 +166,17 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             ctx.status = 503;
             ctx.set('Retry-After', '1');
             ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                error: 'TELEMETRY_LOG_STREAM_LIMIT',
-                code: 'TELEMETRY_LOG_STREAM_LIMIT',
-                message: 'Too many log stream clients are connected.',
-                status: 503,
-                fix: 'Retry after the indicated delay or close an existing log stream.',
-                severity: 'error',
-                retryable: true,
-                maxClients: DEFAULT_LOG_STREAM_MAX_CLIENTS,
-              },
+              toErrorEnvelope(
+                new NextRushError('Too many log stream clients are connected.', {
+                  code: 'TELEMETRY_LOG_STREAM_LIMIT',
+                  status: 503,
+                  expose: true,
+                  fix: 'Retry after the indicated delay or close an existing log stream.',
+                  severity: 'error',
+                  retryable: true,
+                  details: { maxClients: DEFAULT_LOG_STREAM_MAX_CLIENTS },
+                }),
+              ),
               503,
             );
             return;
@@ -250,16 +250,18 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (isEphemeralIsolate()) {
               ctx.status = 409;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  error: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
-                  code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
-                  message: 'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
-                  status: 409,
-                  fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError(
+                    'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
+                    {
+                      code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
+                      status: 409,
+                      fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
+                      severity: 'error',
+                      retryable: false,
+                    },
+                  ),
+                ),
                 409,
               );
               return;
@@ -302,16 +304,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (bodyObj === undefined) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  error: 'TELEMETRY_INVALID_CONFIG',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid JSON body for /_nextrush/control.',
-                  status: 400,
-                  fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid JSON body for /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -320,16 +321,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (nextSample !== undefined && (!Number.isFinite(nextSample) || nextSample < 0 || nextSample > 1)) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  error: 'TELEMETRY_INVALID_CONFIG',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid sample ratio in /_nextrush/control.',
-                  status: 400,
-                  fix: 'Provide sample as a number in [0, 1].',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid sample ratio in /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Provide sample as a number in [0, 1].',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -338,16 +338,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (nextSlowMs !== undefined && (!Number.isFinite(nextSlowMs) || nextSlowMs < 0)) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  error: 'TELEMETRY_INVALID_CONFIG',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid slowMs threshold in /_nextrush/control.',
-                  status: 400,
-                  fix: 'Provide slowMs as a finite non-negative number.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid slowMs threshold in /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Provide slowMs as a finite non-negative number.',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -397,16 +396,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             ctx.set('Allow', 'POST');
             ctx.status = 405;
             ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                error: 'TELEMETRY_METHOD_NOT_ALLOWED',
-                code: 'TELEMETRY_METHOD_NOT_ALLOWED',
-                message: 'GET /_nextrush/profile is not allowed; profiling requires POST.',
-                status: 405,
-                fix: 'Send POST /_nextrush/profile with an optional JSON body.',
-                severity: 'error',
-                retryable: false,
-              },
+              toErrorEnvelope(
+                new NextRushError('GET /_nextrush/profile is not allowed; profiling requires POST.', {
+                  code: 'TELEMETRY_METHOD_NOT_ALLOWED',
+                  status: 405,
+                  fix: 'Send POST /_nextrush/profile with an optional JSON body.',
+                  severity: 'error',
+                  retryable: false,
+                }),
+              ),
               405,
             );
           });

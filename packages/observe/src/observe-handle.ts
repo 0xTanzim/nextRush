@@ -5,6 +5,7 @@ import type {
 } from '@nextrush/types';
 import { isThenable } from '@nextrush/shared/thenable';
 import {
+  OBSERVE_ATTACH_CAPABILITIES_KEY,
   OBSERVE_HANDLE_KEY,
   OBSERVE_RUN_SYNC_SPAN_KEY,
   OBSERVE_SAMPLED_CHECK_KEY,
@@ -316,8 +317,12 @@ const SEVERITY_NUMBERS: Readonly<Record<CorrelatedLogRecord['severityText'], num
 
 let defaultObserveHandle: ObserveHandle | undefined;
 const liveObserveHandles: ObserveHandle[] = [];
-let baseGlobalObserveHandle: unknown;
-let hasBaseGlobalObserveHandle = false;
+
+interface CapabilityRegistryLike {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  get<T>(key: symbol | string): T | undefined;
+  delete(key: symbol | string): boolean;
+}
 
 export function getDefaultObserveHandle(): ObserveHandle | undefined {
   return defaultObserveHandle;
@@ -819,21 +824,12 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
         liveObserveHandles.splice(idx, 1);
       }
       const nextLive = liveObserveHandles[liveObserveHandles.length - 1];
-      const globalRec = globalThis as Record<symbol, unknown>;
-      if (globalRec[OBSERVE_HANDLE_KEY] === handle) {
-        if (nextLive !== undefined) {
-          globalRec[OBSERVE_HANDLE_KEY] = nextLive;
-        } else if (hasBaseGlobalObserveHandle) {
-          globalRec[OBSERVE_HANDLE_KEY] = baseGlobalObserveHandle;
-          baseGlobalObserveHandle = undefined;
-          hasBaseGlobalObserveHandle = false;
-        } else {
-          Reflect.deleteProperty(globalRec, OBSERVE_HANDLE_KEY);
+      for (const caps of attachedCapabilities) {
+        if (caps.get(OBSERVE_HANDLE_KEY) === handle) {
+          caps.delete(OBSERVE_HANDLE_KEY);
         }
-      } else if (liveObserveHandles.length === 0) {
-        baseGlobalObserveHandle = undefined;
-        hasBaseGlobalObserveHandle = false;
       }
+      attachedCapabilities.clear();
       if (getDefaultObserveHandle() === handle) {
         setDefaultObserveHandle(nextLive);
       }
@@ -842,23 +838,18 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
   };
 
+  const attachedCapabilities = new Set<CapabilityRegistryLike>();
   internal.setObserveHandle(handle);
-
-  const globalRec = globalThis as Record<symbol, unknown>;
-  if (liveObserveHandles.length === 0) {
-    if (OBSERVE_HANDLE_KEY in globalRec) {
-      baseGlobalObserveHandle = globalRec[OBSERVE_HANDLE_KEY];
-      hasBaseGlobalObserveHandle = true;
-    } else {
-      baseGlobalObserveHandle = undefined;
-      hasBaseGlobalObserveHandle = false;
-    }
-  }
   liveObserveHandles.push(handle);
-  globalRec[OBSERVE_HANDLE_KEY] = handle;
 
   const obsRec = tel.observer as unknown as Record<symbol, unknown>;
   obsRec[OBSERVE_HANDLE_KEY] = handle;
+  obsRec[OBSERVE_ATTACH_CAPABILITIES_KEY] = (caps: CapabilityRegistryLike): (() => void) => {
+    attachedCapabilities.add(caps);
+    return () => {
+      attachedCapabilities.delete(caps);
+    };
+  };
   obsRec[OBSERVE_TRACER_CLASS_KEY] = Tracer;
   obsRec[OBSERVE_TRACE_SERVICES_KEY] = traceServices;
   obsRec[OBSERVE_SAMPLED_CHECK_KEY] = isSampledTraceActive;
