@@ -26,7 +26,6 @@ describe('nextrush.error.v1 OpenAPI schema conformance', () => {
     const emitters = [
       '../../../errors/src/middleware.ts',
       '../../../core/src/error-handler.ts',
-      '../../../core/src/compiler/inline-contract.ts',
       '../../../runtime/src/response-builder.ts',
       '../../../runtime/src/unanswered-response.ts',
       '../../../runtime/src/load-shedder.ts',
@@ -60,6 +59,13 @@ describe('nextrush.error.v1 OpenAPI schema conformance', () => {
       ).toBe(true);
       expect(source, relativePath).not.toMatch(/ctx\.json\(\s*\{\s*error\s*:/);
     }
+
+    const inlineContractSource = readFileSync(
+      fileURLToPath(new URL('../../../core/src/compiler/inline-contract.ts', import.meta.url)),
+      'utf8',
+    );
+    expect(inlineContractSource).toContain('new ValidationError(');
+    expect(inlineContractSource).not.toMatch(/ctx\.json\(\s*\{\s*error\s*:/);
   });
 
   it('matches the required fields and property types in the OpenAPI schema', () => {

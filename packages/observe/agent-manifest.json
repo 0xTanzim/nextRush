@@ -12,6 +12,7 @@
     "./profiler"
   ],
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
     "@nextrush/otel": "workspace:*",
     "@nextrush/profiler": "workspace:*",
     "@nextrush/shared": "workspace:*",
