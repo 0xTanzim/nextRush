@@ -39,10 +39,10 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
 
   const read = (ctx: BodyParserContext): Promise<unknown> => {
     return readBody(ctx, limitBytes).then(async (buffer) => {
-      const body = toRawBody(buffer);
       if (verify) {
-        await verify(ctx, body, 'binary');
+        await verify(ctx, toRawBody(buffer), 'binary');
       }
+      const body = toRawBody(buffer);
       ctx.rawBody = body;
       return body;
     });

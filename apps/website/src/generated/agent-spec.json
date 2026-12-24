@@ -219,6 +219,7 @@
       "responsibility": "Standardized error handling for NextRush",
       "entrypoints": [
         ".",
+        "./capabilities",
         "./catalog"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",

@@ -25,7 +25,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | Group | Scope | RFCs |
 | --- | --- | ---: |
 | [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
-| [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 11 |
+| [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 12 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 3 |
 | [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 5 |
@@ -104,6 +104,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 036 | [`@nextrush/logger` — public surface policy & `@nextrush/log` v0.3 migration](request-data/036-logger-log-v03-surface.md) | Approved (breaking) |
 | 047 | [`@nextrush/body-parser` — opt-in lazy body parsing](request-data/047-lazy-body-parsing.md) | Implemented |
 | 053 | [`@nextrush/stream` v2 — edge-native delivery, pre-first-byte error semantics & streaming DX](request-data/053-stream-v2-edge-dx-and-semantics.md) | Draft |
+| 061 | [`@nextrush/form-data` — Opt-in Streaming Multipart Parser](request-data/061-opt-in-streaming-multipart.md) | Draft |
 
 ### Class runtime
 

@@ -1,4 +1,5 @@
 import * as fsp from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +10,7 @@ import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
 import type { Context } from '@nextrush/types';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getMimeType, serveStatic, type StaticOptions } from '../index';
+import { sendFile } from '../send-file';
 
 const LARGE_BYTES = 256 * 1024 + 7;
 const LARGE_BODY = 'A'.repeat(LARGE_BYTES);
@@ -206,6 +208,53 @@ describe('a streamed static file reaches the wire with its headers', () => {
       readFile.mockRestore();
     }
   });
+
+  it('detaches its response close listener after normal stream completion', async () => {
+    const response = Object.assign(new EventEmitter(), {
+      headersSent: false,
+      statusCode: 200,
+      removeHeader() {},
+      end() {},
+    });
+    const keepListener = () => undefined;
+    response.on('close', keepListener);
+    const baseline = response.listenerCount('close');
+    const ctx = {
+      method: 'GET',
+      headers: {},
+      raw: { req: {}, res: response },
+      set() {
+        return ctx;
+      },
+      send(body: unknown) {
+        if (body instanceof Readable) body.resume();
+      },
+    };
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    await sendFile(ctx as never, filePath, stat, {
+      root,
+      index: ['index.html'],
+      dotfiles: 'ignore',
+      etag: false,
+      lastModified: false,
+      maxAge: 0,
+      immutable: false,
+      acceptRanges: true,
+      extensions: [],
+      fallthrough: true,
+      redirect: true,
+      cacheControl: false,
+      cacheControlValue: '',
+      highWaterMark: 1,
+      streamTimeout: 0,
+      untrusted: false,
+      xContentTypeOptions: false,
+    });
+
+    expect(response.listenerCount('close')).toBe(baseline);
+  });
 });
 
 describe('a streamed range request reaches the wire with its status', () => {
@@ -323,6 +372,11 @@ describe('streamed static error responses clear staged Content-Length before end
         },
         on(event: string, fn: () => void) {
           if (event === 'close') closeListeners.push(fn);
+        },
+        removeListener(event: string, fn: () => void) {
+          if (event !== 'close') return;
+          const index = closeListeners.indexOf(fn);
+          if (index !== -1) closeListeners.splice(index, 1);
         },
         end() {
           ended = true;

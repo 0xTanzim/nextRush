@@ -422,6 +422,18 @@ describe('@nextrush/request-id', () => {
   });
 
   describe('portability', () => {
+    it('reports the missing crypto capability without a ReferenceError', async () => {
+      vi.stubGlobal('crypto', undefined);
+      vi.resetModules();
+
+      const isolated = await import('../middleware');
+      const error = captureError(() => isolated.requestId());
+
+      expect(error.name).toBe('RequestIdConfigError');
+      expect(error.code).toBe('REQUEST_ID_MISSING_GENERATOR');
+      expect(error.status).toBe(500);
+    });
+
     it('source files are exactly the five portable modules with no node imports or process refs', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');

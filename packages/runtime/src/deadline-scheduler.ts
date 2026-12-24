@@ -51,6 +51,7 @@ export class DeadlineScheduler {
   private _tm: TimerHandle | undefined = undefined;
   private _au = 0;
   private _minDueMs = Infinity;
+  private _retiring = false;
   private readonly _ot = (): void => {
     this._tick();
   };
@@ -102,6 +103,7 @@ export class DeadlineScheduler {
     this._ac -= 1;
     if (this._ac === 0) {
       this._minDueMs = Infinity;
+      if (this._retiring) this.dispose();
     } else if (this._d !== undefined && this._d[slot] === this._minDueMs) {
       this._minDueMs = Number.NaN;
     }
@@ -265,7 +267,17 @@ export class DeadlineScheduler {
     this._releaseSlot(slot);
   }
 
+  retire(): boolean {
+    if (this._ac === 0) {
+      this.dispose();
+      return true;
+    }
+    this._retiring = true;
+    return false;
+  }
+
   dispose(): void {
+    this._retiring = false;
     if (this._tm !== undefined) {
       clearTimeout(this._tm);
       this._tm = undefined;

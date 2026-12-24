@@ -1,4 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
+import { isStandardSchema } from '@nextrush/shared/schema';
 import {
   isValidExecutionTier,
   isValidRouteCapsMask,
@@ -227,14 +228,8 @@ function verifyMountOwnershipPartition(ir: CompiledAppIR, stackModel: GlobalStac
   }
 }
 
-export function isStandardSchemaObject(value: object): boolean {
-  if (!('~standard' in value)) return false;
-  const std = (value as { '~standard'?: unknown })['~standard'];
-  return (
-    std !== null &&
-    typeof std === 'object' &&
-    typeof (std as { validate?: unknown }).validate === 'function'
-  );
+export function isStandardSchemaObject(value: unknown): boolean {
+  return isStandardSchema(value);
 }
 
 function metadataCycleDetected(value: unknown, visiting: Set<object>, visited: Set<object>): boolean {

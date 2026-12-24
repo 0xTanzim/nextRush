@@ -39,14 +39,17 @@ test('resolvePerfConfig reads CLI --perf and --perf-events overrides', () => {
 });
 
 test('estimateRuntimeMinutes scales linearly with runs and frameworks', () => {
-  const mins = estimateRuntimeMinutes({
+  const base = {
     effectiveProfile: PROFILES.modern,
     scenarios: SCENARIOS.filter((s) => CORE_SCENARIOS.includes(s.id)),
     connections: [64, 256],
     frameworkCount: 3,
     runs: 3,
-  });
-  assert.ok(mins > 10 && mins < 40, `expected realistic minutes, got ${mins}`);
+  };
+  const mins = estimateRuntimeMinutes(base);
+  assert.ok(mins > 30 && mins < 120, `expected realistic minutes for 30s/15s modern profile, got ${mins}`);
+  const doubledRuns = estimateRuntimeMinutes({ ...base, runs: 6 });
+  assert.ok(doubledRuns > mins, `expected doubled runs (${doubledRuns}) > base (${mins})`);
 });
 
 test('describeBenchmarkSchema emits complete AX discovery JSON', () => {

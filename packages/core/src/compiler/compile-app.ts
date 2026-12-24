@@ -105,7 +105,9 @@ export function compileApp(
     (effectiveRouter !== undefined
       ? assertCompiledRoutes(effectiveRouter.compileRoutes(), 'app.compile()')
       : []);
-  let stackModel = buildSegmentStackModel(effectiveSegments, rawRoutes);
+  const routerOpts = matchingOptionsOf(effectiveRouter);
+  const mountCaseSensitive = routerOpts?.caseSensitive === true;
+  let stackModel = buildSegmentStackModel(effectiveSegments, rawRoutes, mountCaseSensitive);
 
   const rawCount = rawRoutes.length;
   const compiledRoutes = new Array<CompiledRouteIR>(rawCount);
@@ -153,7 +155,6 @@ export function compileApp(
     compiledRoutes[idx] = compiled;
   }
 
-  const routerOpts = matchingOptionsOf(effectiveRouter);
   const fallbackStages = stackModel.fallbackStages;
 
   const rawIr: CompiledAppIR = {
@@ -249,7 +250,6 @@ export function compileApp(
   });
 
   const observer = app._telemetryObserver;
-  const mountCaseSensitive = routerOpts?.caseSensitive === true;
   const mountEquivalence =
     effectiveRouter !== undefined && typeof effectiveRouter.matchesMountPrefix === 'function'
       ? (path: string, prefix: string) => effectiveRouter.matchesMountPrefix!(path, prefix)

@@ -14,6 +14,8 @@ import {
   scenarioRecords,
   scenarioReport,
 } from '@nextrush/adapter-conformance';
+import { computeConformanceManifestHash } from '../src/scenario';
+import { CONFORMANCE_MANIFEST_HASH, EXPECTED_CONFORMANCE_SCENARIO_IDS } from '../src/suite';
 import type { ConformanceDriver, Configure, DispatchInit, DispatchResult } from '@nextrush/adapter-conformance';
 import { toHeaders, toResult } from '../src/drivers/_shared';
 
@@ -184,6 +186,10 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
     console.log(scenarioReport());
     const records = scenarioRecords();
     expect(records.length).toBe(EXPECTED_CONFORMANCE_SCENARIO_COUNT);
+    expect(records.map((record) => record.scenario)).toEqual(EXPECTED_CONFORMANCE_SCENARIO_IDS);
+    expect(computeConformanceManifestHash(records.map((record) => record.scenario))).toBe(
+      CONFORMANCE_MANIFEST_HASH
+    );
     expect(records.every((r) => r.satisfied)).toBe(true);
     expect(records.every((r) => r.transport === 'socket')).toBe(true);
   });

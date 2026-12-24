@@ -175,11 +175,10 @@ function parseAndCheckJson(
 
   const bs = str.indexOf('\\');
   const hasEscapeOrProto =
-    bs !== -1 &&
-    (str.includes('\\u00', bs) ||
-      str.includes('__proto__') ||
-      str.includes('constructor') ||
-      str.includes('prototype'));
+    (bs !== -1 && str.includes('\\u00', bs)) ||
+    str.includes('__proto__') ||
+    str.includes('constructor') ||
+    str.includes('prototype');
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
@@ -256,15 +255,14 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
-      const raw = toRawBody(buffer);
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), 'utf-8');
+      }
       if (rawBody) {
-        ctx.rawBody = raw;
+        ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return undefined;
-      }
-      if (verify) {
-        await verify(ctx, raw, 'utf-8');
       }
       return parseAndCheckJson(bufferToString(buffer), reviver, strict, maxDepth);
     });

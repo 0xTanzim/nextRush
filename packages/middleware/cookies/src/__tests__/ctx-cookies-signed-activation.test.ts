@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { cookies, signedCookies } from '../middleware';
 
 const SECRET = 'test-secret-0123456789';

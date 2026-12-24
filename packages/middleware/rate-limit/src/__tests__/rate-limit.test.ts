@@ -300,8 +300,17 @@ describe('IP Utilities', () => {
       ['::ffff:192.168.1.1', '192.168.1.1'],
       ['[::1]', '::1'],
       ['2001:DB8::1', '2001:db8::1'],
+      ['not-an-ip', ''],
+      ['256.1.1.1', ''],
+      ['fe80::1%eth0', ''],
+      ['fe80::1%25eth0', ''],
     ] as const)('normalizeIp(%j) is %j', (input, want) => {
       expect(normalizeIp(input)).toBe(want);
+    });
+
+    it('rejects zoned IPv6 values in exact and CIDR allow/deny list matching', () => {
+      expect(isIpInList('fe80::1%eth0', ['fe80::1%eth0'])).toBe(false);
+      expect(isIpInList('fe80::1%eth0', ['fe80::/10'])).toBe(false);
     });
   });
 
@@ -315,8 +324,20 @@ describe('IP Utilities', () => {
       expect(defaultKeyGenerator(ctx)).toBe('rl:192.168.1.1');
     });
 
-    it('falls back to 127.0.0.1 when ctx.ip is empty', () => {
+    it('uses the invalid IP bucket when ctx.ip is empty', () => {
       const ctx = createMockContext({ ip: '' });
+
+      expect(defaultKeyGenerator(ctx)).toBe('rl:unknown');
+    });
+
+    it('uses the invalid IP bucket when ctx.ip contains a rejected IPv6 zone', () => {
+      const ctx = createMockContext({ ip: 'fe80::1%eth0' });
+
+      expect(defaultKeyGenerator(ctx)).toBe('rl:unknown');
+    });
+
+    it('keeps valid loopback IPs in their own bucket', () => {
+      const ctx = createMockContext({ ip: '127.0.0.1' });
 
       expect(defaultKeyGenerator(ctx)).toBe('rl:127.0.0.1');
     });
@@ -331,7 +352,59 @@ describe('IP Utilities', () => {
     ] as const)('isIpInList(%s) is %s', (ip, list, want) => {
       expect(isIpInList(ip, [...list] as string[])).toBe(want);
     });
+
+    it('does not match an empty IP or empty list entry', () => {
+      expect(isIpInList('', [''])).toBe(false);
+    });
   });
+});
+
+describe('rate limit invalid IP isolation', () => {
+  it.each(['', 'not-an-ip', 'fe80::1%eth0'])(
+    'isolates invalid IP %j from loopback counters and blacklist limits',
+    async (ip) => {
+      const middleware = rateLimit({
+        max: 2,
+        window: '1m',
+        blacklist: ['127.0.0.1'],
+        blacklistMultiplier: 0.5,
+      });
+      const invalid = createMockContext({ ip });
+      const loopback = createMockContext({ ip: '127.0.0.1' });
+
+      await middleware(invalid);
+      await middleware(loopback);
+      await middleware(invalid);
+      await middleware(loopback);
+
+      expect(invalid.status).toBe(200);
+      expect(loopback.status).toBe(429);
+      await middleware.shutdown();
+    }
+  );
+
+  it.each(['', 'not-an-ip', 'fe80::1%eth0'])(
+    'does not apply a loopback whitelist to invalid IP %j',
+    async (ip) => {
+      const middleware = rateLimit({
+        max: 1,
+        window: '1m',
+        whitelist: ['127.0.0.1'],
+      });
+      const invalid = createMockContext({ ip });
+      const loopback = createMockContext({ ip: '127.0.0.1' });
+
+      await middleware(invalid);
+      await middleware(invalid);
+      await middleware(loopback);
+      await middleware(loopback);
+
+      expect(invalid.status).toBe(429);
+      expect(getTestHelpers(loopback).wasNextCalled()).toBe(true);
+      expect(loopback.status).toBe(200);
+      await middleware.shutdown();
+    }
+  );
 });
 
 describe('rateLimit Middleware', () => {

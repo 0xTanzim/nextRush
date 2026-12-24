@@ -3,9 +3,10 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { Connection } from '../connection';
+import { Connection, DEFAULT_MAX_BUFFERED_AMOUNT, utf8ByteLength } from '../connection';
 import { RoomManager } from '../room-manager';
 import { WebSocketServer } from '../server';
+import { DEFAULT_WS_OPTIONS } from '../types';
 
 class NodeStyleSocket extends EventEmitter {
   readyState = 1;
@@ -486,5 +487,190 @@ describe('Connection.off over a real ws transport', () => {
     expect(closes).toEqual([]);
     expect(captured?.getRooms()).toEqual([]);
     expect(server.getConnections().length).toBe(0);
+  });
+});
+
+describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
+  it('defaults maxBufferedAmount to 16 MiB', () => {
+    expect(DEFAULT_MAX_BUFFERED_AMOUNT).toBe(16 * 1024 * 1024);
+    expect(DEFAULT_WS_OPTIONS.maxBufferedAmount).toBe(16 * 1024 * 1024);
+  });
+
+  it('sends at the exact configured boundary and drops at boundary + 1 with callback', () => {
+    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+      bufferedAmount: number;
+      send: ReturnType<typeof vi.fn>;
+    };
+    socket.send = vi.fn();
+    const onDrop = vi.fn();
+    const conn = new Connection(
+      socket as never,
+      { url: '/ws', headers: {} } as never,
+      new RoomManager(),
+      undefined,
+      undefined,
+      10,
+      onDrop,
+    );
+
+    socket.bufferedAmount = 5;
+    conn.send('frame');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(socket.send).toHaveBeenCalledWith('frame');
+    expect(onDrop).not.toHaveBeenCalled();
+
+    socket.bufferedAmount = 6;
+    conn.send('frame');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(conn, 5, 6);
+  });
+
+  it('enforces the 16 MiB default cap when maxBufferedAmount is omitted', () => {
+    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+      bufferedAmount: number;
+      send: ReturnType<typeof vi.fn>;
+    };
+    socket.send = vi.fn();
+    const conn = new Connection(
+      socket as never,
+      { url: '/ws', headers: {} } as never,
+      new RoomManager(),
+    );
+
+    socket.bufferedAmount = DEFAULT_MAX_BUFFERED_AMOUNT - 4;
+    conn.send('test');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+
+    socket.bufferedAmount = DEFAULT_MAX_BUFFERED_AMOUNT - 3;
+    conn.send('test');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('computes UTF-8 byte lengths across ASCII, 2-byte, 3-byte, 4-byte, and lone surrogates', () => {
+    const encoder = new TextEncoder();
+    const cases: Array<[string, number]> = [
+      ['', 0],
+      ['hello', 5],
+      ['é', 2],
+      ['€', 3],
+      ['中', 3],
+      ['😀', 4],
+      ['aé€😀', 10],
+      ['\ud83d', 3],
+      ['\ud83da', 4],
+      ['\ude00', 3],
+    ];
+
+    for (const [input, expected] of cases) {
+      expect(utf8ByteLength(input)).toBe(expected);
+      expect(utf8ByteLength(input)).toBe(encoder.encode(input).byteLength);
+    }
+  });
+
+  it('measures multi-byte strings accurately against maxBufferedAmount', () => {
+    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+      bufferedAmount: number;
+      send: ReturnType<typeof vi.fn>;
+    };
+    socket.send = vi.fn();
+    const onDrop = vi.fn();
+    const conn = new Connection(
+      socket as never,
+      { url: '/ws', headers: {} } as never,
+      new RoomManager(),
+      undefined,
+      undefined,
+      10,
+      onDrop,
+    );
+
+    socket.bufferedAmount = 0;
+    conn.send('aé€😀');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).not.toHaveBeenCalled();
+
+    socket.bufferedAmount = 1;
+    conn.send('aé€😀');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(conn, 10, 1);
+  });
+
+  it('measures Buffer and Uint8Array payloads accurately against maxBufferedAmount', () => {
+    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+      bufferedAmount: number;
+      send: ReturnType<typeof vi.fn>;
+    };
+    socket.send = vi.fn();
+    const onDrop = vi.fn();
+    const conn = new Connection(
+      socket as never,
+      { url: '/ws', headers: {} } as never,
+      new RoomManager(),
+      undefined,
+      undefined,
+      8,
+      onDrop,
+    );
+
+    const buf = Buffer.from([1, 2, 3, 4]);
+    socket.bufferedAmount = 4;
+    conn.send(buf);
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).not.toHaveBeenCalled();
+
+    socket.bufferedAmount = 5;
+    conn.send(buf);
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(conn, 4, 5);
+
+    const arr = new Uint8Array(6);
+    socket.bufferedAmount = 2;
+    conn.send(arr as unknown as Buffer);
+    expect(socket.send).toHaveBeenCalledTimes(2);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+
+    socket.bufferedAmount = 3;
+    conn.send(arr as unknown as Buffer);
+    expect(socket.send).toHaveBeenCalledTimes(2);
+    expect(onDrop).toHaveBeenCalledTimes(2);
+    expect(onDrop).toHaveBeenLastCalledWith(conn, 6, 3);
+  });
+
+  it('forwards maxBufferedAmount and onBackpressureDrop from WebSocketServer to Connection', () => {
+    const onDrop = vi.fn();
+    const server = new WebSocketServer({
+      maxBufferedAmount: 10,
+      onBackpressureDrop: onDrop,
+    });
+    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+      bufferedAmount: number;
+      send: ReturnType<typeof vi.fn>;
+    };
+    socket.send = vi.fn();
+    let captured: Connection | undefined;
+    server.on('/ws', (conn) => {
+      captured = conn as Connection;
+    });
+
+    (
+      server as unknown as {
+        onConnection: (ws: unknown, req: unknown, path: string) => void;
+      }
+    ).onConnection(socket, { url: '/ws', headers: {} }, '/ws');
+
+    expect(captured).toBeDefined();
+    socket.bufferedAmount = 6;
+    captured!.send('1234');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).not.toHaveBeenCalled();
+
+    socket.bufferedAmount = 7;
+    captured!.send('1234');
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onDrop).toHaveBeenCalledWith(captured, 4, 7);
   });
 });

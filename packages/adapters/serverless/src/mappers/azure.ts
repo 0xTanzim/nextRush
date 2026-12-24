@@ -71,4 +71,5 @@ export const azure: EventMapper<AzureEvent, AzureResult> = {
   name: 'azure',
   toRequest,
   fromResponse,
+  platformSourceIp: () => '',
 };

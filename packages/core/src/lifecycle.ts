@@ -1,4 +1,5 @@
 import { NextRushError, toError } from '@nextrush/errors';
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
 import type { Extension, Logger, ProxyTrust, TeardownContext } from '@nextrush/types';
 
 const noop = (): void => undefined;
@@ -44,24 +45,72 @@ export function validateMaxBodySize(maxBodySize: number | undefined): number | u
   return maxBodySize;
 }
 
+function isValidProxyEntry(entry: unknown): entry is string {
+  if (typeof entry !== 'string') return false;
+  const trimmed = entry.trim();
+  if (trimmed.length === 0 || trimmed.includes('%')) return false;
+  const slash = trimmed.indexOf('/');
+  if (slash === -1) {
+    return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined;
+  }
+  const ipPart = trimmed.slice(0, slash);
+  const prefixPart = trimmed.slice(slash + 1);
+  if (prefixPart.length === 0 || !/^\d{1,3}$/.test(prefixPart)) return false;
+  if (prefixPart.length > 1 && prefixPart.charCodeAt(0) === 48) return false;
+  const prefix = Number(prefixPart);
+  if (parseIpv4Int(ipPart) !== undefined) {
+    return prefix >= 0 && prefix <= 32;
+  }
+  if (parseIpv6Groups(ipPart) !== undefined) {
+    return prefix >= 0 && prefix <= 128;
+  }
+  return false;
+}
+
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
+  if (proxy === false) return false;
   if ((proxy as unknown) === true) {
     throw new NextRushError(
-      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]",
+      "createApp({ proxy: true }) is invalid: use proxy: false, proxy: <hopCount>, or proxy: ['<cidr>', ...]",
       {
         code: 'INVALID_PROXY_TRUST',
       }
     );
   }
-  if (proxy === 0) {
-    throw new NextRushError(
-      'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count',
-      {
-        code: 'INVALID_PROXY_TRUST',
-      }
-    );
+  if (typeof proxy === 'number') {
+    if (!Number.isSafeInteger(proxy) || proxy < 1) {
+      const message =
+        proxy === 0
+          ? 'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count'
+          : `createApp({ proxy: ${String(proxy)} }) is invalid: use proxy: false, a positive safe integer hop count, or a non-empty array of valid IP/CIDR entries`;
+      throw new NextRushError(message, { code: 'INVALID_PROXY_TRUST' });
+    }
+    return proxy;
   }
-  return proxy;
+  if (Array.isArray(proxy)) {
+    if (proxy.length === 0) {
+      throw new NextRushError(
+        "createApp({ proxy: [] }) is invalid: use proxy: false or a non-empty array of valid IP/CIDR entries",
+        { code: 'INVALID_PROXY_TRUST' }
+      );
+    }
+    const snapshot: string[] = [];
+    for (let i = 0; i < proxy.length; i++) {
+      const entry = proxy[i];
+      if (!isValidProxyEntry(entry)) {
+        throw new NextRushError(
+          `createApp({ proxy[${String(i)}]: ${String(entry)} }) is invalid: every entry must be a valid IPv4/IPv6 address or CIDR range without zone suffix`,
+          { code: 'INVALID_PROXY_TRUST' }
+        );
+      }
+      snapshot.push(entry.trim());
+    }
+    return Object.freeze(snapshot) as string[];
+  }
+  throw new NextRushError(
+    `createApp({ proxy: ${String(proxy)} }) is invalid: use proxy: false, a positive safe integer hop count, or a non-empty array of valid IP/CIDR entries`,
+    { code: 'INVALID_PROXY_TRUST' }
+  );
 }
 
 export type TeardownRejectionPolicy = 'release-dependents' | 'block-dependents';

@@ -1548,32 +1548,43 @@ describe('a root that sits under a dot-directory', () => {
     expect(typeof stat?.dev).toBe('number');
 
     const ctx = createMockContext({ path: '/bench.txt' }) as TestContext;
-    await expect(
-      sendFile(
-        ctx,
-        filePath,
-        {
-          ...stat!,
-          ino: (stat!.ino ?? 0) + 1,
-        },
-        {
-          root,
-          prefix: '',
-          index: ['index.html'],
-          fallthrough: true,
-          redirect: true,
-          maxAge: 0,
-          immutable: false,
-          dotfiles: 'ignore',
-          extensions: [],
-          etag: true,
-          lastModified: true,
-          acceptRanges: true,
-          followSymlinks: false,
-          cacheControl: true,
-          hiddenFiles: false,
-        }
-      )
-    ).rejects.toMatchObject({ code: 'NR_STATIC_FILE_CHANGED', status: 404 });
+    const staticError = await sendFile(
+      ctx,
+      filePath,
+      {
+        ...stat!,
+        ino: (stat!.ino ?? 0) + 1,
+      },
+      {
+        root,
+        prefix: '',
+        index: ['index.html'],
+        fallthrough: true,
+        redirect: true,
+        maxAge: 0,
+        immutable: false,
+        dotfiles: 'ignore',
+        extensions: [],
+        etag: true,
+        lastModified: true,
+        acceptRanges: true,
+        followSymlinks: false,
+        cacheControl: true,
+        hiddenFiles: false,
+      }
+    ).then(
+      () => undefined,
+      (error: unknown) => error as Error & { code: string; status: number; toJSON?: () => Record<string, unknown> },
+    );
+
+    expect(staticError).toBeInstanceOf(Error);
+    expect(staticError).toMatchObject({ code: 'NR_STATIC_FILE_CHANGED', status: 404 });
+    expect(staticError?.toJSON?.()).toMatchObject({
+      schema: 'nextrush.error.v1',
+      error: 'StaticFileChangedError',
+      message: 'Static file changed before it could be opened',
+      code: 'NR_STATIC_FILE_CHANGED',
+      status: 404,
+    });
   });
 });

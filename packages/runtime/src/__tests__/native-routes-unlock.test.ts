@@ -298,7 +298,13 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
     expect(Date.now() - started).toBeLessThan(2000);
     expect(res.status).toBe(504);
     expect(res.headers.get('x-ctx')).toBeNull();
-    expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+    expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'GATEWAY_TIMEOUT',
+        message: 'Gateway Timeout',
+        status: 504,
+      });
   });
 
   it('does not invoke onError for a rejection that lands after the deadline', async () => {

@@ -119,7 +119,7 @@ test('a driver that declares publishable:false blocks --publish and derivePublis
   addDriver({ id: 'toy', capabilities: { publishable: false } });
   const blockers = publishBlockers({ toolName: 'toy', buildFreshness: { checked: true, staleCount: 0 }, environmentStart: { hostLoadAvg: 0.1 } });
   assert.equal(blockers[0].code, 'E_PUBLISH_TOOL');
-  assert.match(blockers[0].message, /toy is a fallback load driver/);
+  assert.match(blockers[0].message, /toy is a fallback load generator/);
   assert.match(blockers[0].fix, /Install wrk \(or pass --tool oha\)/);
 
   const outcome = derivePublishable(makePublishableConfig({ tool: 'toy' }), multiFrameworkResults());

@@ -13,20 +13,23 @@ import {
 } from './constants';
 import type { CheckFn, HealthInstance, HealthOptions } from './types';
 
+const HTTP_METHOD_NOT_ALLOWED = 405;
+const ALLOW_METHODS = 'GET, HEAD';
+
 async function runCheckWithTimeout(check: CheckFn, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const controller = check.length > 0 ? new AbortController() : undefined;
+  const controller = new AbortController();
 
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
-      controller?.abort();
+      controller.abort();
       resolve(false);
     }, timeoutMs);
   });
 
   const invocation = (async (): Promise<boolean> => {
     try {
-      return await check(controller?.signal);
+      return await check(controller.signal);
     } catch {
       return false;
     }
@@ -43,7 +46,7 @@ async function runAllChecks(
   checks: Map<string, CheckFn>,
   timeoutMs: number
 ): Promise<Record<string, boolean>> {
-  const results: Record<string, boolean> = {};
+  const results: Record<string, boolean> = Object.create(null) as Record<string, boolean>;
   const tasks: Promise<void>[] = [];
   for (const [name, check] of checks) {
     tasks.push(
@@ -69,6 +72,18 @@ export function health(options: HealthOptions = {}): HealthInstance {
     checks.set(name, check);
   }
 
+  function rejectMethodNotAllowed(ctx: Context): void {
+    ctx.set('Allow', ALLOW_METHODS);
+    ctx.status = HTTP_METHOD_NOT_ALLOWED;
+    ctx.json({
+      schema: 'nextrush.error.v1',
+      error: 'Method Not Allowed',
+      code: 'METHOD_NOT_ALLOWED',
+      message: 'Method Not Allowed',
+      status: HTTP_METHOD_NOT_ALLOWED,
+    });
+  }
+
   function respondLive(ctx: Context): void {
     ctx.status = HTTP_OK;
     ctx.json({ status: STATUS_OK });
@@ -87,11 +102,19 @@ export function health(options: HealthOptions = {}): HealthInstance {
 
   const middleware: Middleware = (ctx: Context, next: Next) => {
     if (ctx.path === livezPath) {
+      if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
+        rejectMethodNotAllowed(ctx);
+        return RESOLVED_PROMISE;
+      }
       respondLive(ctx);
       return RESOLVED_PROMISE;
     }
 
     if (ctx.path === readyzPath) {
+      if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
+        rejectMethodNotAllowed(ctx);
+        return RESOLVED_PROMISE;
+      }
       return respondReady(ctx);
     }
 

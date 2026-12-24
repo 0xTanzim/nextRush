@@ -49,7 +49,13 @@ describe('WebResponseBuilder - serialize before commit', () => {
 
     expect(res.status).toBe(500);
     expect(res.headers.get('content-type')).toBe('application/json');
-    await expect(res.json()).resolves.toEqual({ error: 'Internal Server Error' });
+    await expect(res.json()).resolves.toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal Server Error',
+      status: 500,
+    });
   });
 
   it('names the status it answers for a non-500 error status', async () => {
@@ -58,7 +64,13 @@ describe('WebResponseBuilder - serialize before commit', () => {
     const res = builder.getResponse(503);
 
     expect(res.status).toBe(503);
-    await expect(res.json()).resolves.toEqual({ error: 'Service Unavailable' });
+    await expect(res.json()).resolves.toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service Unavailable',
+      status: 503,
+    });
   });
 
   it('keeps the documented empty body for a handler that wrote nothing', async () => {
@@ -88,7 +100,13 @@ describe('WebResponseBuilder - serialize before commit', () => {
     const res = builder.getResponse(500);
 
     expect(res.headers.get('x-request-id')).toBe('abc123');
-    await expect(res.json()).resolves.toEqual({ error: 'Internal Server Error' });
+    await expect(res.json()).resolves.toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal Server Error',
+      status: 500,
+    });
   });
 
   it('commits and writes html(), redirect() and sendStream()', async () => {

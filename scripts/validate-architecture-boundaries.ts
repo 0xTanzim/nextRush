@@ -9,12 +9,25 @@ export type ArchitectureRule =
   | 'no-unused-workspace-deps'
   | 'no-duplicate-helpers'
   | 'layer-direction'
-  | 'no-workspace-cycles';
+  | 'no-workspace-cycles'
+  | 'test-typing-ledger'
+  | 'apps-undeclared-workspace-import'
+  | 'apps-relative-dist-import'
+  | 'apps-relative-internal-import';
 
 export interface ArchitectureViolation {
   readonly rule: ArchitectureRule;
   readonly file: string;
   readonly detail: string;
+}
+
+interface TestTypingLedgerEntry {
+  readonly name: string;
+  readonly dir: string;
+  readonly hasTsconfig: boolean;
+  readonly excludesTestsInTsconfig: boolean;
+  readonly hasTestTsconfig: boolean;
+  readonly status: 'typechecked-with-src' | 'excluded-in-tsconfig' | 'js-only';
 }
 
 const SKIP_DIRS = new Set([
@@ -24,6 +37,9 @@ const SKIP_DIRS = new Set([
   '.git',
   'coverage',
   '.next',
+  'out',
+  'results',
+  'vendor',
   'deploy-verification',
 ]);
 
@@ -159,6 +175,468 @@ function findWorkspacePackages(repoRoot: string): Array<{ dir: string; name: str
   return out;
 }
 
+function hasTestTsconfig(repoRoot: string, dir: string): boolean {
+  const packageDir = path.join(repoRoot, dir);
+  let entries;
+  try {
+    entries = readdirSync(packageDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some(
+    (entry) =>
+      entry.isFile() && /^tsconfig\.(?:test|tests|spec)(?:\.[^.]+)?\.json$/.test(entry.name),
+  );
+}
+
+const TS_TEST_FILE_RE = /\.(?:test|spec)\.[cm]?tsx?$/;
+const TS_SOURCE_EXT_RE = /\.[cm]?tsx?$/;
+const TEST_EXCLUDE_PATTERN_RE = /(?:__tests__|\*?\/?(?:\*\.)?(?:test|spec)\.[cm]?[jt]sx?)/i;
+
+interface TsconfigPatternEntry {
+  readonly baseDir: string;
+  readonly pattern: string;
+}
+
+interface EffectiveTsconfig {
+  readonly include: TsconfigPatternEntry[] | null;
+  readonly exclude: TsconfigPatternEntry[] | null;
+  readonly files: TsconfigPatternEntry[] | null;
+}
+
+function stripJsonc(input: string): string {
+  let out = '';
+  let inString = false;
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i]!;
+    const next = input[i + 1];
+    if (inString) {
+      out += ch;
+      if (ch === '\\' && next !== undefined) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < input.length && input[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < input.length && !(input[i] === '*' && input[i + 1] === '/')) i += 1;
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  let cleaned = '';
+  inString = false;
+  for (let j = 0; j < out.length; j += 1) {
+    const ch = out[j]!;
+    if (inString) {
+      cleaned += ch;
+      if (ch === '\\' && j + 1 < out.length) {
+        cleaned += out[j + 1]!;
+        j += 1;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      cleaned += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let k = j + 1;
+      while (k < out.length && /\s/.test(out[k]!)) k += 1;
+      if (out[k] === '}' || out[k] === ']') continue;
+    }
+    cleaned += ch;
+  }
+  return cleaned;
+}
+
+function resolveTsconfigExtends(fromDir: string, specifier: string): string | null {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null;
+  const candidate = path.resolve(fromDir, specifier);
+  const attempts = candidate.endsWith('.json')
+    ? [candidate]
+    : [candidate, `${candidate}.json`, path.join(candidate, 'tsconfig.json')];
+  for (const attempt of attempts) {
+    if (existsSync(attempt)) return attempt;
+  }
+  return null;
+}
+
+function toStringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function loadEffectiveTsconfig(
+  tsconfigPath: string,
+  visited = new Set<string>(),
+): EffectiveTsconfig | null {
+  const resolved = path.resolve(tsconfigPath);
+  if (visited.has(resolved) || !existsSync(resolved)) return null;
+  visited.add(resolved);
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(stripJsonc(readFileSync(resolved, 'utf8'))) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object') return null;
+
+  const configDir = path.dirname(resolved);
+  let include: TsconfigPatternEntry[] | null = null;
+  let exclude: TsconfigPatternEntry[] | null = null;
+  let files: TsconfigPatternEntry[] | null = null;
+
+  const extendsValue = parsed.extends;
+  const extendsList =
+    typeof extendsValue === 'string'
+      ? [extendsValue]
+      : Array.isArray(extendsValue)
+        ? extendsValue.filter((item): item is string => typeof item === 'string')
+        : [];
+  for (const spec of extendsList) {
+    const parentPath = resolveTsconfigExtends(configDir, spec);
+    if (!parentPath) return null;
+    const parent = loadEffectiveTsconfig(parentPath, visited);
+    if (!parent) return null;
+    if (parent.include !== null) include = parent.include;
+    if (parent.exclude !== null) exclude = parent.exclude;
+    if (parent.files !== null) files = parent.files;
+  }
+
+  const ownInclude = toStringArray(parsed.include);
+  if (ownInclude !== null) {
+    include = ownInclude.map((pattern) => ({ baseDir: configDir, pattern }));
+  }
+  const ownExclude = toStringArray(parsed.exclude);
+  if (ownExclude !== null) {
+    exclude = ownExclude.map((pattern) => ({ baseDir: configDir, pattern }));
+  }
+  const ownFiles = toStringArray(parsed.files);
+  if (ownFiles !== null) {
+    files = ownFiles.map((pattern) => ({ baseDir: configDir, pattern }));
+  }
+
+  visited.delete(resolved);
+  return { include, exclude, files };
+}
+
+function globToRegExp(rawPattern: string): RegExp {
+  const normalized = rawPattern.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
+  const hasGlob = /[*?]/.test(normalized);
+  const looksLikeFile = TS_SOURCE_EXT_RE.test(path.posix.basename(normalized));
+  const pattern =
+    normalized === '' || normalized === '.'
+      ? '**/*'
+      : !hasGlob && !looksLikeFile
+        ? `${normalized}/**/*`
+        : normalized;
+
+  let regex = '^';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i]!;
+    if (ch === '*') {
+      const next = pattern[i + 1];
+      if (next === '*') {
+        if (pattern[i + 2] === '/') {
+          regex += '(?:.*/)?';
+          i += 3;
+          continue;
+        }
+        regex += '.*';
+        i += 2;
+        continue;
+      }
+      regex += '[^/]*';
+      i += 1;
+      continue;
+    }
+    if (ch === '?') {
+      regex += '[^/]';
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && pattern[i + 1] === '*' && pattern[i + 2] === '*' && i + 3 === pattern.length) {
+      regex += '(?:/.*)?';
+      i += 3;
+      continue;
+    }
+    regex += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    i += 1;
+  }
+  regex += '$';
+  return new RegExp(regex);
+}
+
+function matchesTsconfigEntry(absFile: string, entry: TsconfigPatternEntry): boolean {
+  const rel = path.relative(entry.baseDir, absFile).replaceAll('\\', '/');
+  if (rel.startsWith('..')) return false;
+  return globToRegExp(entry.pattern).test(rel);
+}
+
+function findPackageTsTestFiles(packageDir: string): string[] {
+  const found: string[] = [];
+  const walk = (absDir: string): void => {
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const abs = path.join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      const rel = path.relative(packageDir, abs).replaceAll(path.sep, '/');
+      if (TS_TEST_FILE_RE.test(entry.name) || (TS_SOURCE_EXT_RE.test(entry.name) && /(?:^|\/)__tests__\//.test(rel))) {
+        found.push(abs);
+      }
+    }
+  };
+  walk(packageDir);
+  return found;
+}
+
+function excludesTestsInTsconfig(repoRoot: string, dir: string, hasTsconfig: boolean): boolean {
+  if (!hasTsconfig) return false;
+  const packageDir = path.join(repoRoot, dir);
+  const tsconfigPath = path.join(packageDir, 'tsconfig.json');
+  const config = loadEffectiveTsconfig(tsconfigPath);
+  if (config === null) return true;
+
+  const excludePatterns = config.exclude ?? [];
+  const testFiles = findPackageTsTestFiles(packageDir);
+  if (testFiles.length === 0) {
+    return excludePatterns.some((entry) => TEST_EXCLUDE_PATTERN_RE.test(entry.pattern));
+  }
+
+  const hasScopeRestriction = config.include !== null || config.files !== null;
+  for (const absTestFile of testFiles) {
+    const includedByFiles =
+      config.files !== null && config.files.some((entry) => matchesTsconfigEntry(absTestFile, entry));
+    if (includedByFiles) continue;
+    if (excludePatterns.some((entry) => matchesTsconfigEntry(absTestFile, entry))) {
+      return true;
+    }
+    if (!hasScopeRestriction) continue;
+    const includedByInclude =
+      config.include !== null && config.include.some((entry) => matchesTsconfigEntry(absTestFile, entry));
+    if (!includedByInclude) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function testTypingStatus(
+  hasTsconfig: boolean,
+  excludesTests: boolean,
+  hasTestTsconfig: boolean,
+): TestTypingLedgerEntry['status'] {
+  if (hasTestTsconfig) return 'typechecked-with-src';
+  if (!hasTsconfig) return 'js-only';
+  if (excludesTests) return 'excluded-in-tsconfig';
+  return 'typechecked-with-src';
+}
+
+function findTestTypingPackages(
+  repoRoot: string,
+): Array<{ readonly dir: string; readonly name: string }> {
+  const packagesRoot = path.join(repoRoot, 'packages');
+  const ignoredDirs = new Set([
+    'node_modules',
+    'dist',
+    '.turbo',
+    '.git',
+    'coverage',
+    '.next',
+    'out',
+    'results',
+    'vendor',
+  ]);
+  const fixtureRoot = 'packages/adapters/conformance/deploy-verification';
+  const found: Array<{ readonly dir: string; readonly name: string }> = [];
+  const walk = (absoluteDir: string, relativeDir: string): void => {
+    for (const entry of readdirSync(absoluteDir, { withFileTypes: true })) {
+      const dir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (ignoredDirs.has(entry.name) || dir === fixtureRoot || dir.startsWith(`${fixtureRoot}/`)) continue;
+        walk(path.join(absoluteDir, entry.name), dir);
+        continue;
+      }
+      if (entry.name !== 'package.json') continue;
+      const packageJson = JSON.parse(
+        readFileSync(path.join(absoluteDir, entry.name), 'utf8'),
+      ) as Record<string, unknown>;
+      const name = typeof packageJson.name === 'string' ? packageJson.name : dir;
+      found.push({ dir, name });
+    }
+  };
+  walk(packagesRoot, 'packages');
+  return found;
+}
+
+export function checkTestTypingLedger(repoRoot: string): ArchitectureViolation[] {
+  const ledgerPath = path.join(repoRoot, 'scripts/package-test-typing-ledger.json');
+  if (!existsSync(ledgerPath)) {
+    return [
+      {
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: 'Missing package test-typing ledger; classify every workspace package manifest under packages/',
+      },
+    ];
+  }
+
+  let ledger: { readonly version?: unknown; readonly packages?: unknown };
+  try {
+    ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
+      readonly version?: unknown;
+      readonly packages?: unknown;
+    };
+  } catch {
+    return [
+      {
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: 'Ledger must contain valid JSON',
+      },
+    ];
+  }
+  if (ledger.version !== 1) {
+    return [
+      {
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: 'Ledger version must be 1',
+      },
+    ];
+  }
+  if (!Array.isArray(ledger.packages)) {
+    return [
+      {
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: 'Ledger must contain a packages array',
+      },
+    ];
+  }
+
+  const violations: ArchitectureViolation[] = [];
+  const entries = ledger.packages as TestTypingLedgerEntry[];
+  const ledgerByDir = new Map<string, TestTypingLedgerEntry>();
+  for (const entry of entries) {
+    if (
+      entry === null ||
+      typeof entry !== 'object' ||
+      typeof entry.dir !== 'string' ||
+      typeof entry.name !== 'string' ||
+      typeof entry.hasTsconfig !== 'boolean' ||
+      typeof entry.excludesTestsInTsconfig !== 'boolean' ||
+      typeof entry.hasTestTsconfig !== 'boolean' ||
+      !['typechecked-with-src', 'excluded-in-tsconfig', 'js-only'].includes(entry.status)
+    ) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: `Invalid ledger entry: ${JSON.stringify(entry)}`,
+      });
+      continue;
+    }
+    if (ledgerByDir.has(entry.dir)) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: `Duplicate ledger classification for ${entry.dir}`,
+      });
+      continue;
+    }
+    ledgerByDir.set(entry.dir, entry);
+  }
+
+  let manifests: Array<{ readonly dir: string; readonly name: string }>;
+  try {
+    manifests = findTestTypingPackages(repoRoot);
+  } catch {
+    return [
+      {
+        rule: 'test-typing-ledger',
+        file: 'packages/',
+        detail: 'Unable to enumerate package manifests; test-typing ledger validation failed closed',
+      },
+    ];
+  }
+  const manifestDirs = new Set<string>();
+  for (const manifest of manifests) {
+    manifestDirs.add(manifest.dir);
+    const entry = ledgerByDir.get(manifest.dir);
+    if (!entry) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: `${manifest.dir}/package.json`,
+        detail: `Workspace manifest ${manifest.name} is not classified in scripts/package-test-typing-ledger.json`,
+      });
+      continue;
+    }
+
+    const hasTsconfig = existsSync(path.join(repoRoot, manifest.dir, 'tsconfig.json'));
+    const excludesTests = excludesTestsInTsconfig(repoRoot, manifest.dir, hasTsconfig);
+    const hasTestConfig = hasTestTsconfig(repoRoot, manifest.dir);
+    const status = testTypingStatus(hasTsconfig, excludesTests, hasTestConfig);
+    if (
+      entry.name !== manifest.name ||
+      entry.hasTsconfig !== hasTsconfig ||
+      entry.excludesTestsInTsconfig !== excludesTests ||
+      entry.hasTestTsconfig !== hasTestConfig ||
+      entry.status !== status
+    ) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: `${manifest.dir} classification is stale or incorrect; expected ${JSON.stringify({ name: manifest.name, dir: manifest.dir, hasTsconfig, excludesTestsInTsconfig: excludesTests, hasTestTsconfig: hasTestConfig, status })}`,
+      });
+    }
+  }
+
+  for (const entry of ledgerByDir.values()) {
+    if (!manifestDirs.has(entry.dir)) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: `Ledger classification ${entry.dir} does not match a workspace package manifest`,
+      });
+    }
+  }
+  return violations;
+}
+
 function walkPackageDirs(absDir: string, relBase: string, out: string[]): void {
   let entries;
   try {
@@ -177,6 +655,333 @@ function walkPackageDirs(absDir: string, relBase: string, out: string[]): void {
   }
 }
 
+interface SourceToken {
+  readonly kind: 'ident' | 'string' | 'punct';
+  readonly value: string;
+}
+
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'default',
+  'delete',
+  'void',
+  'typeof',
+  'yield',
+  'await',
+  'in',
+  'instanceof',
+  'new',
+  'of',
+]);
+
+const REGEX_PREFIX_PUNCT = new Set([
+  '(',
+  ')',
+  '[',
+  '{',
+  '}',
+  ',',
+  ';',
+  ':',
+  '=',
+  '!',
+  '&',
+  '|',
+  '?',
+  '+',
+  '-',
+  '*',
+  '%',
+  '^',
+  '~',
+  '<',
+  '>',
+]);
+
+function readQuotedString(source: string, start: number, quote: string): { value: string; next: number } {
+  let i = start + 1;
+  let value = '';
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === '\\') {
+      value += source[i + 1] ?? '';
+      i += 2;
+      continue;
+    }
+    if (ch === quote) return { value, next: i + 1 };
+    value += ch;
+    i += 1;
+  }
+  return { value, next: i };
+}
+
+function tokenizeImportSyntax(source: string): SourceToken[] {
+  const tokens: SourceToken[] = [];
+  const templateBraceStack: number[] = [];
+  let braceDepth = 0;
+  let i = 0;
+
+  const canStartRegex = (): boolean => {
+    const prev = tokens[tokens.length - 1];
+    if (!prev) return true;
+    if (prev.kind === 'punct') return REGEX_PREFIX_PUNCT.has(prev.value);
+    if (prev.kind === 'ident') return REGEX_PREFIX_KEYWORDS.has(prev.value);
+    return false;
+  };
+
+  const skipTemplateBody = (): void => {
+    while (i < source.length) {
+      const ch = source[i]!;
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        i += 1;
+        return;
+      }
+      if (ch === '$' && source[i + 1] === '{') {
+        i += 2;
+        braceDepth += 1;
+        templateBraceStack.push(braceDepth);
+        tokens.push({ kind: 'punct', value: '{' });
+        return;
+      }
+      i += 1;
+    }
+  };
+
+  while (i < source.length) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const parsed = readQuotedString(source, i, ch);
+      tokens.push({ kind: 'string', value: parsed.value });
+      i = parsed.next;
+      continue;
+    }
+    if (ch === '`') {
+      i += 1;
+      const start = i;
+      let hasExpr = false;
+      while (i < source.length) {
+        const tc = source[i]!;
+        if (tc === '\\') {
+          i += 2;
+          continue;
+        }
+        if (tc === '`') {
+          tokens.push({ kind: 'string', value: hasExpr ? '' : source.slice(start, i) });
+          i += 1;
+          break;
+        }
+        if (tc === '$' && source[i + 1] === '{') {
+          hasExpr = true;
+          tokens.push({ kind: 'string', value: '' });
+          i += 2;
+          braceDepth += 1;
+          templateBraceStack.push(braceDepth);
+          tokens.push({ kind: 'punct', value: '{' });
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '/' && canStartRegex()) {
+      i += 1;
+      let inClass = false;
+      while (i < source.length) {
+        const rc = source[i]!;
+        if (rc === '\\') {
+          i += 2;
+          continue;
+        }
+        if (rc === '[') inClass = true;
+        else if (rc === ']') inClass = false;
+        else if (rc === '/' && !inClass) {
+          i += 1;
+          while (i < source.length && /[a-z]/i.test(source[i]!)) i += 1;
+          break;
+        } else if (rc === '\n') {
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let end = i + 1;
+      while (end < source.length && /[\w$]/.test(source[end]!)) end += 1;
+      tokens.push({ kind: 'ident', value: source.slice(i, end) });
+      i = end;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth += 1;
+      tokens.push({ kind: 'punct', value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '}') {
+      tokens.push({ kind: 'punct', value: ch });
+      i += 1;
+      if (
+        templateBraceStack.length > 0 &&
+        templateBraceStack[templateBraceStack.length - 1] === braceDepth
+      ) {
+        templateBraceStack.pop();
+        braceDepth -= 1;
+        skipTemplateBody();
+        continue;
+      }
+      braceDepth = Math.max(0, braceDepth - 1);
+      continue;
+    }
+    tokens.push({ kind: 'punct', value: ch });
+    i += 1;
+  }
+
+  return tokens;
+}
+
+export function collectRealImportSpecifiers(source: string): Set<string> {
+  const specs = new Set<string>();
+  const tokens = tokenizeImportSyntax(source);
+
+  const isMemberAccess = (index: number): boolean =>
+    index > 0 && tokens[index - 1]?.kind === 'punct' && tokens[index - 1]?.value === '.';
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind !== 'ident') continue;
+
+    if (tok.value === 'require' && !isMemberAccess(i)) {
+      const next = tokens[i + 1];
+      if (
+        next?.kind === 'punct' &&
+        next.value === '(' &&
+        tokens[i + 2]?.kind === 'string' &&
+        tokens[i + 2]?.value
+      ) {
+        specs.add(tokens[i + 2]!.value);
+        continue;
+      }
+      if (
+        next?.kind === 'punct' &&
+        next.value === '.' &&
+        tokens[i + 2]?.kind === 'ident' &&
+        tokens[i + 2]?.value === 'resolve' &&
+        tokens[i + 3]?.kind === 'punct' &&
+        tokens[i + 3]?.value === '(' &&
+        tokens[i + 4]?.kind === 'string' &&
+        tokens[i + 4]?.value
+      ) {
+        specs.add(tokens[i + 4]!.value);
+        continue;
+      }
+    }
+
+    if (tok.value === 'import' && !isMemberAccess(i)) {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (next.kind === 'string' && next.value) {
+        specs.add(next.value);
+        continue;
+      }
+      if (
+        next.kind === 'punct' &&
+        next.value === '(' &&
+        tokens[i + 2]?.kind === 'string' &&
+        tokens[i + 2]?.value
+      ) {
+        specs.add(tokens[i + 2]!.value);
+        continue;
+      }
+      let depth = 0;
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        const cur = tokens[j]!;
+        if (cur.kind === 'punct') {
+          if (cur.value === '{' || cur.value === '(' || cur.value === '[') depth += 1;
+          else if (cur.value === '}' || cur.value === ')' || cur.value === ']') depth = Math.max(0, depth - 1);
+          else if (cur.value === ';' && depth === 0) break;
+        } else if (cur.kind === 'ident' && cur.value === 'from' && depth === 0) {
+          const specTok = tokens[j + 1];
+          if (specTok?.kind === 'string' && specTok.value) {
+            specs.add(specTok.value);
+          }
+          i = j + 1;
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (tok.value === 'export' && !isMemberAccess(i)) {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      let j = i + 1;
+      if (next.kind === 'ident' && next.value === 'type') j += 1;
+      const head = tokens[j];
+      if (!head) continue;
+      if (head.kind === 'punct' && head.value === '*') {
+        let k = j + 1;
+        if (tokens[k]?.kind === 'ident' && tokens[k]?.value === 'as') k += 2;
+        if (tokens[k]?.kind === 'ident' && tokens[k]?.value === 'from' && tokens[k + 1]?.kind === 'string') {
+          const value = tokens[k + 1]!.value;
+          if (value) specs.add(value);
+          i = k + 1;
+        }
+        continue;
+      }
+      if (head.kind === 'punct' && head.value === '{') {
+        let depth = 1;
+        for (let k = j + 1; k < tokens.length; k += 1) {
+          const cur = tokens[k]!;
+          if (cur.kind === 'punct') {
+            if (cur.value === '{') depth += 1;
+            else if (cur.value === '}') {
+              depth -= 1;
+              if (depth === 0) {
+                if (
+                  tokens[k + 1]?.kind === 'ident' &&
+                  tokens[k + 1]?.value === 'from' &&
+                  tokens[k + 2]?.kind === 'string'
+                ) {
+                  const value = tokens[k + 2]!.value;
+                  if (value) specs.add(value);
+                  i = k + 2;
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return specs;
+}
+
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
 }
@@ -192,6 +997,109 @@ function collectImportSpecifiers(source: string): Set<string> {
     if (spec) specs.add(spec);
   }
   return specs;
+}
+
+function walkAppFiles(absDir: string, relBase: string, appRootAbs: string, out: string[]): void {
+  let entries;
+  try {
+    entries = readdirSync(absDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (SKIP_DIRS.has(entry.name)) continue;
+    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+    const abs = path.join(absDir, entry.name);
+    if (entry.isDirectory()) {
+      if (abs !== appRootAbs && existsSync(path.join(abs, 'package.json'))) continue;
+      walkAppFiles(abs, rel, appRootAbs, out);
+      continue;
+    }
+    if (!SOURCE_EXT.test(entry.name)) continue;
+    out.push(rel.replaceAll('\\', '/'));
+  }
+}
+
+function workspacePackageRoot(specifier: string): string | null {
+  if (specifier === 'nextrush' || specifier.startsWith('nextrush/')) return 'nextrush';
+  if (specifier.startsWith('@nextrush/')) {
+    const parts = specifier.split('/');
+    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null;
+  }
+  return null;
+}
+
+export function checkAppsBoundaries(repoRoot: string): ArchitectureViolation[] {
+  const appsRoot = path.join(repoRoot, 'apps');
+  if (!existsSync(appsRoot)) return [];
+  let appEntries;
+  try {
+    appEntries = readdirSync(appsRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const violations: ArchitectureViolation[] = [];
+  for (const entry of appEntries) {
+    if (!entry.isDirectory() || SKIP_DIRS.has(entry.name)) continue;
+    const appDirRel = `apps/${entry.name}`;
+    const appDirAbs = path.join(repoRoot, appDirRel);
+    const pkgPath = path.join(appDirAbs, 'package.json');
+    if (!existsSync(pkgPath)) continue;
+
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as Record<string, unknown>;
+    const declared = new Set<string>();
+    for (const field of [
+      'dependencies',
+      'devDependencies',
+      'peerDependencies',
+      'optionalDependencies',
+    ] as const) {
+      const block = pkg[field];
+      if (block === null || typeof block !== 'object') continue;
+      for (const name of Object.keys(block as Record<string, unknown>)) {
+        declared.add(name);
+      }
+    }
+
+    const files: string[] = [];
+    walkAppFiles(appDirAbs, appDirRel, appDirAbs, files);
+    for (const rel of files) {
+      const abs = path.join(repoRoot, rel);
+      const source = readFileSync(abs, 'utf8');
+      for (const spec of collectRealImportSpecifiers(source)) {
+        const wsRoot = workspacePackageRoot(spec);
+        if (wsRoot !== null) {
+          if (!declared.has(wsRoot)) {
+            violations.push({
+              rule: 'apps-undeclared-workspace-import',
+              file: rel,
+              detail: `Imports undeclared workspace package "${wsRoot}" (specifier "${spec}"); declare it in ${appDirRel}/package.json`,
+            });
+          }
+          continue;
+        }
+        if (spec.startsWith('./') || spec.startsWith('../')) {
+          const resolvedRel = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+          if (/^packages\/(?:.+\/)?dist(?:\/|$)/.test(resolvedRel)) {
+            violations.push({
+              rule: 'apps-relative-dist-import',
+              file: rel,
+              detail: `Relative import "${spec}" bypasses workspace resolution into "${resolvedRel}"; import the workspace package specifier instead`,
+            });
+          } else if (/^packages\//.test(resolvedRel) || /^scripts\//.test(resolvedRel)) {
+            violations.push({
+              rule: 'apps-relative-internal-import',
+              file: rel,
+              detail: `Relative import "${spec}" bypasses workspace boundaries into "${resolvedRel}"; use a declared package export or an app-local implementation`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return violations;
 }
 
 function packageImportsWorkspaceDep(
@@ -380,6 +1288,28 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
         });
       }
     }
+    if (pkg.dir.startsWith('packages/middleware/')) {
+      const allDeps = new Set<string>();
+      for (const field of [
+        'dependencies',
+        'devDependencies',
+        'optionalDependencies',
+        'peerDependencies',
+      ] as const) {
+        const block = pkg.pkg[field] as Record<string, string> | undefined;
+        if (!block) continue;
+        for (const depName of Object.keys(block)) {
+          allDeps.add(depName);
+        }
+      }
+      if (allDeps.has('@nextrush/runtime')) {
+        violations.push({
+          rule: 'layer-direction',
+          file: `${pkg.dir}/package.json`,
+          detail: `${pkg.name} (middleware layer) must not depend on @nextrush/runtime`,
+        });
+      }
+    }
   }
 
   return violations;
@@ -453,6 +1383,8 @@ export function validateArchitectureBoundaries(repoRoot: string): ArchitectureVi
     ...checkDuplicateHelpers(repoRoot),
     ...checkLayerDirection(repoRoot),
     ...checkWorkspaceCycles(repoRoot),
+    ...checkTestTypingLedger(repoRoot),
+    ...checkAppsBoundaries(repoRoot),
   ];
 }
 
@@ -461,7 +1393,7 @@ function main(): void {
   const violations = validateArchitectureBoundaries(repoRoot);
   if (violations.length === 0) {
     console.log(
-      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles).',
+      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles, apps boundaries).',
     );
     return;
   }

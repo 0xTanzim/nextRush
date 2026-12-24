@@ -6,7 +6,9 @@ export type {
 } from './drivers/types';
 
 export {
+  CONFORMANCE_MANIFEST_HASH,
   EXPECTED_CONFORMANCE_SCENARIO_COUNT,
+  EXPECTED_CONFORMANCE_SCENARIO_IDS,
   defineConformanceSuite,
   defineCookieConformance,
   defineObservabilityConformance,
@@ -18,6 +20,7 @@ export {
 
 export {
   SOCKET_UNSATISFIED_REASON,
+  computeConformanceManifestHash,
   createScenarioLedger,
   proofLevelOf,
   registerScenario,

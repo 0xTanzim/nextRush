@@ -1,7 +1,13 @@
 import { UsageError, CliError } from '../core/cli-error.js';
+import {
+  checkBuildFreshness,
+  checkHostLoad,
+  checkPublishProfile,
+  checkPublishTool,
+} from '../core/evidence-policy.js';
 import { EXIT } from '../core/exit-codes.js';
+import { PUBLISHABLE_PROFILE_NAMES } from '../../catalog/profiles.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
-import { MAX_HOST_LOAD_AVG_AT_START } from './publishable.js';
 
 export function publishForbiddenFlags(options) {
   return options.filter((option) => option.publishSafe !== true).map((option) => option.name);
@@ -37,14 +43,12 @@ export function invocationBlockers(args, { profileName, baseProfile, options, en
       exitCode: EXIT.USAGE,
     });
   }
-  if (baseProfile?.publishable !== true) {
-    blockers.push({
-      code: 'E_PUBLISH_PROFILE',
-      message: `--publish needs a publishable profile; "${profileName}" is not one`,
-      fix: 'Use --profile modern, standard or full.',
-      exitCode: EXIT.USAGE,
-    });
-  }
+  const profileBlocker = checkPublishProfile({
+    profile: profileName,
+    profilePublishable: baseProfile?.publishable,
+    publishableProfiles: PUBLISHABLE_PROFILE_NAMES,
+  });
+  if (profileBlocker) blockers.push(profileBlocker);
   return blockers;
 }
 
@@ -56,48 +60,21 @@ export function assertPublishInvocation(args, context) {
 export function publishBlockers({ toolName, buildFreshness, environmentStart }) {
   const blockers = [];
 
-  if (!driverCapabilities(toolName).publishable) {
-    const [preferred, ...others] = publishableDriverIds();
-    blockers.push({
-      code: 'E_PUBLISH_TOOL',
-      message: `${toolName} is a fallback load driver and cannot back a published number`,
-      fix: `Install ${preferred}${others.length > 0 ? ` (or pass --tool ${others.join('|')})` : ''} and re-run.`,
-      exitCode: EXIT.MISSING_TOOL,
-    });
-  }
+  const toolBlocker = checkPublishTool({
+    toolName,
+    isPublishableDriver: typeof toolName === 'string' && toolName !== '' && driverCapabilities(toolName).publishable,
+    publishableDrivers: publishableDriverIds(),
+  });
+  if (toolBlocker) blockers.push(toolBlocker);
 
-  if (!buildFreshness?.checked) {
-    blockers.push({
-      code: 'E_PUBLISH_BUILD_UNVERIFIED',
-      message: `build freshness could not be verified${buildFreshness?.error ? `: ${buildFreshness.error}` : ''}`,
-      fix: 'Run `pnpm build`, then re-run.',
-      exitCode: EXIT.ENVIRONMENT,
-    });
-  } else if (buildFreshness.staleCount > 0) {
-    blockers.push({
-      code: 'E_PUBLISH_STALE_BUILD',
-      message: `${buildFreshness.staleCount} package build(s) are older than their source: ${buildFreshness.stale.join(', ')}`,
-      fix: 'Run `pnpm build`, then re-run.',
-      exitCode: EXIT.ENVIRONMENT,
-    });
-  }
+  const freshnessBlocker = checkBuildFreshness(buildFreshness);
+  if (freshnessBlocker) blockers.push(freshnessBlocker);
 
-  const load = environmentStart?.hostLoadAvg;
-  if (typeof load !== 'number' || !Number.isFinite(load)) {
-    blockers.push({
-      code: 'E_PUBLISH_HOST_LOAD',
-      message: 'host load average was not recorded, so a quiet host cannot be shown',
-      fix: 'Run on Linux/macOS where os.loadavg() is available.',
-      exitCode: EXIT.ENVIRONMENT,
-    });
-  } else if (load > MAX_HOST_LOAD_AVG_AT_START) {
-    blockers.push({
-      code: 'E_PUBLISH_HOST_LOAD',
-      message: `host 1-minute load average is ${load}, above the ${MAX_HOST_LOAD_AVG_AT_START} ceiling for a publishable run`,
-      fix: 'Stop competing work and wait for the load average to fall, then re-run.',
-      exitCode: EXIT.ENVIRONMENT,
-    });
-  }
+  const loadBlocker = checkHostLoad({
+    hostLoadAvg: environmentStart?.hostLoadAvg,
+    logicalCpus: environmentStart?.logicalCpus ?? null,
+  });
+  if (loadBlocker) blockers.push(loadBlocker);
 
   return blockers;
 }

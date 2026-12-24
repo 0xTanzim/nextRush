@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { cookies } from '../middleware';
 
 function createMockContext(cookieHeader?: string) {

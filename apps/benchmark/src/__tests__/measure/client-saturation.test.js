@@ -113,9 +113,16 @@ test('a pinned run with no client CPU recorded fails closed', () => {
 test('a pinned run whose client stayed under the ceiling is publishable', () => {
   const outcome = derivePublishable(
     makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
-    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT)])
+    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT - 1)])
   );
   assert.equal(outcome.publishable, true);
+
+  const atCeiling = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
+    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT)])
+  );
+  assert.equal(atCeiling.publishable, false);
+  assert.match(atCeiling.reason, /client CPU/);
 });
 
 test('an unpinned run has no client CPU to check, so this rule does not apply', () => {

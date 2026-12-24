@@ -106,6 +106,8 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
       const engine = createEdgeFetchHandler(appSource, {
         ...(timeout !== undefined ? { timeout } : {}),
         ...(platform !== undefined ? { platform } : {}),
+        cloudflare: false,
+        requirePlatformPeerIp: true,
       });
       const fixedMapper =
         provider !== undefined ? mappers.find((m) => m.name === provider) : undefined;

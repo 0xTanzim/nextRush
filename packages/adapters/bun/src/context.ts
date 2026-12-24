@@ -3,10 +3,22 @@ import type { HttpMethod, ProxyTrust } from '@nextrush/types';
 import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 
 let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedBunStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedBunStreams = m as unknown as WebStreamRunners)
-  ));
+const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedBunStreams !== undefined) return cachedBunStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedBunStreams === current) cachedBunStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedBunStreams === current) cachedBunStreams = undefined;
+      throw err;
+    }
+  );
+  cachedBunStreams = current;
+  return current;
+};
 
 
 const BUN_TEXT_ENCODER = new TextEncoder();
@@ -92,6 +104,40 @@ export class BunContext extends WebContextBase {
     let pendingError: unknown;
     let hasPendingError = false;
 
+    const rejectWaiters = (reason: unknown): void => {
+      if (waiterRejects.length === 0) return;
+      const err =
+        reason instanceof Error
+          ? reason
+          : new Error(typeof reason === 'string' ? reason : 'Stream write failed.');
+      const rejects = waiterRejects;
+      waiterResolves = [];
+      waiterRejects = [];
+      for (const reject of rejects) reject(err);
+    };
+
+    const discardPending = (): void => {
+      pendingChunks.length = 0;
+      pendingHead = 0;
+      pendingBytes = 0;
+    };
+
+    const failStream = (reason: unknown): void => {
+      if (closed) return;
+      closed = true;
+      pendingError = reason;
+      hasPendingError = true;
+      discardPending();
+      rejectWaiters(reason);
+      try {
+        ctrl?.close(reason);
+      } catch {
+        void 0;
+      }
+      resolveFinish?.();
+      onCancelFn?.();
+    };
+
     const isClosed = (): boolean => closed;
 
     const ensureStarted = (): void => {
@@ -108,26 +154,7 @@ export class BunContext extends WebContextBase {
               try {
                 await directCtrl.write(chunk);
               } catch (err) {
-                closed = true;
-                pendingChunks.length = 0;
-                pendingHead = 0;
-                pendingBytes = 0;
-                pendingError = err;
-                hasPendingError = true;
-                const rejects = waiterRejects;
-                waiterResolves = [];
-                waiterRejects = [];
-                const reason =
-                  err instanceof Error
-                    ? err
-                    : new Error(typeof err === 'string' ? err : 'Direct stream write failed');
-                for (const reject of rejects) reject(reason);
-                try {
-                  directCtrl.close(err);
-                } catch {
-                  void 0;
-                }
-                resolveFinish?.();
+                failStream(err);
                 return;
               }
             }
@@ -155,17 +182,10 @@ export class BunContext extends WebContextBase {
           },
           cancel() {
             closed = true;
-            pendingChunks.length = 0;
-            pendingHead = 0;
-            pendingBytes = 0;
-            if (waiterRejects.length > 0) {
-              const err = new Error('Cannot write to stream: client has disconnected.');
-              err.name = 'StreamAbortedError';
-              const rejects = waiterRejects;
-              waiterResolves = [];
-              waiterRejects = [];
-              for (const reject of rejects) reject(err);
-            }
+            discardPending();
+            const err = new Error('Cannot write to stream: client has disconnected.');
+            err.name = 'StreamAbortedError';
+            rejectWaiters(err);
             resolveFinish?.();
             onCancelFn?.();
           },
@@ -184,6 +204,7 @@ export class BunContext extends WebContextBase {
         if (pendingBytes + bytes.byteLength > MAX_PENDING_BYTES) {
           const err = new Error('Stream pending buffer limit exceeded.');
           err.name = 'StreamBufferOverflowError';
+          failStream(err);
           return Promise.reject(err);
         }
         ensureStarted();
@@ -200,8 +221,22 @@ export class BunContext extends WebContextBase {
           waiterRejects.push(reject);
         });
       }
-      const res = ctrl.write(bytes);
-      return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
+      let res: number | Promise<number | undefined> | undefined;
+      try {
+        res = ctrl.write(bytes);
+      } catch (err) {
+        failStream(err);
+        return Promise.reject(err);
+      }
+      return res instanceof Promise
+        ? res.then(
+            () => undefined,
+            (err: unknown) => {
+              failStream(err);
+              throw err;
+            }
+          )
+        : BUN_RESOLVED_VOID;
     };
 
     return {
@@ -210,6 +245,12 @@ export class BunContext extends WebContextBase {
       close: (): void => {
         if (closed) return;
         closed = true;
+        if (waiterRejects.length > 0) {
+          const err = new Error('Cannot write to stream: stream is closed.');
+          err.name = 'StreamClosedError';
+          discardPending();
+          rejectWaiters(err);
+        }
         if (!started) {
           started = true;
           onStarted?.();
@@ -240,6 +281,8 @@ export class BunContext extends WebContextBase {
         if (ctrl === undefined) {
           pendingError = err;
           hasPendingError = true;
+          discardPending();
+          rejectWaiters(err);
         } else {
           try {
             ctrl.close(err);

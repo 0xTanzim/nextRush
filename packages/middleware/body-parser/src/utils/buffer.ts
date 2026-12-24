@@ -77,7 +77,7 @@ export function concatBuffers(chunks: Uint8Array[], totalLength: number): Uint8A
 
 export function toRawBody(bytes: Uint8Array): Uint8Array {
   if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return Buffer.from(bytes);
   }
-  return bytes;
+  return bytes.slice();
 }

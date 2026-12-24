@@ -223,7 +223,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     expect(rec.statuses).toEqual([500]);
     expect(findHeader(rec, 'content-type')).toBe('application/json; charset=utf-8');
     expect(new TextDecoder().decode(rec.body as Uint8Array)).toBe(
-      '{"error":"Internal Server Error"}'
+      '{"schema":"nextrush.error.v1","error":"HttpError","message":"Internal Server Error","code":"INTERNAL_SERVER_ERROR","status":500}'
     );
     consoleError.mockRestore();
   });

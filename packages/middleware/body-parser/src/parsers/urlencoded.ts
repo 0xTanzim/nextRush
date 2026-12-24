@@ -67,14 +67,14 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), 'utf-8');
+      }
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return EMPTY_URLENCODED;
-      }
-      if (verify) {
-        await verify(ctx, toRawBody(buffer), 'utf-8');
       }
       return parseEncodedString(bufferToString(buffer));
     });

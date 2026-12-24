@@ -3,9 +3,69 @@ import { NextRushError } from '@nextrush/errors';
 export const TEXT_CONTENT_TYPE =
   /^text\/|^application\/(json|xml|javascript|graphql|x-www-form-urlencoded)|\+json|\+xml/i;
 
+export function validateServerlessUrl(
+  provider: string,
+  rawUrl: string,
+  options?: { readonly allowExternalHttpOrigin?: boolean }
+): string {
+  for (let i = 0; i < rawUrl.length; i++) {
+    const code = rawUrl.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 92 || code === 0x23) {
+      throw invalidServerlessUrl(provider);
+    }
+  }
+  let pathAndQuery = rawUrl;
+  if (/^https?:\/\//i.test(rawUrl)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch (cause: unknown) {
+      throw invalidServerlessUrl(provider, cause);
+    }
+    const isLocalOrigin =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]';
+    if (
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      (!options?.allowExternalHttpOrigin && !isLocalOrigin)
+    ) {
+      throw invalidServerlessUrl(provider);
+    }
+    pathAndQuery = `${parsed.pathname}${parsed.search}`;
+  }
+
+  const queryIndex = pathAndQuery.indexOf('?');
+  const pathOnly = queryIndex === -1 ? pathAndQuery : pathAndQuery.slice(0, queryIndex);
+  if (
+    pathAndQuery.length === 0 ||
+    pathAndQuery.charCodeAt(0) !== 47 ||
+    pathOnly.includes('//') ||
+    pathAndQuery.includes('#')
+  ) {
+    throw invalidServerlessUrl(provider);
+  }
+  for (let i = 0; i < pathAndQuery.length; i++) {
+    const code = pathAndQuery.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 92) {
+      throw invalidServerlessUrl(provider);
+    }
+  }
+  return pathAndQuery;
+}
+
+function invalidServerlessUrl(provider: string, cause?: unknown): NextRushError {
+  return new NextRushError(
+    `[nextrush/serverless] The ${provider} mapper received an invalid request URL. Expected a local-origin URL or a relative path starting with a single "/".`,
+    { code: 'SERVERLESS_INVALID_EVENT', status: 400, ...(cause !== undefined ? { cause } : {}) }
+  );
+}
+
 export function normalizeAzureUrl(rawUrl: string): string {
+  const relativeUrl = validateServerlessUrl('azure', rawUrl, { allowExternalHttpOrigin: true });
   if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-  return `http://localhost${rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`}`;
+  return `http://localhost${relativeUrl}`;
 }
 
 export function buildServerlessHeaders(

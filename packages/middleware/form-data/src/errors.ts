@@ -29,12 +29,16 @@ export class FormDataError extends Error {
   }
 
   toJSON(): {
+    schema: 'nextrush.error.v1';
+    error: FormDataErrorCode;
     name: string;
     message: string;
     status: number;
     code: FormDataErrorCode;
   } {
     return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
       name: this.name,
       message: this.message,
       status: this.status,

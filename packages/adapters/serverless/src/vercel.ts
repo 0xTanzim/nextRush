@@ -1,7 +1,7 @@
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
-import { resolveGlobalWaitUntilContext } from '@nextrush/runtime';
-import { firstHeaderValue } from './mappers/_shared';
+import { jsonErrorResponse, resolveGlobalWaitUntilContext } from '@nextrush/runtime';
+import { firstHeaderValue, validateServerlessUrl } from './mappers/_shared';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from './platform-shapes';
 import type {
   AppSource,
@@ -48,11 +48,8 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
     sanitizeHost(firstHeaderValue(rawHeaders['x-forwarded-host'])) ??
     sanitizeHost(firstHeaderValue(rawHeaders.host)) ??
     'localhost';
-  const rawUrl = req.url ?? '/';
-  const href =
-    rawUrl.charCodeAt(0) === 0x2f
-      ? `${proto}://${host}${rawUrl}`
-      : new URL(rawUrl, `${proto}://${host}`).href;
+  const rawUrl = validateServerlessUrl('vercel', req.url ?? '/');
+  const href = `${proto}://${host}${rawUrl}`;
 
   const isBodiless = method === 'GET' || method === 'HEAD';
   let body: BodyInit | undefined;
@@ -106,10 +103,25 @@ function writeVercelHead(res: VercelServerResponseLike, response: Response): voi
 
 async function pumpVercelBody(
   res: VercelServerResponseLike,
-  body: ReadableStream<Uint8Array>
+  body: ReadableStream<Uint8Array>,
+  state: { disconnected: boolean }
 ): Promise<void> {
   const reader = body.getReader();
+  let resolveDrain: (() => void) | undefined;
+  let drainHandler: (() => void) | undefined;
+  let completedNormally = false;
+  const removeListener = (event: string, listener: () => void): void => {
+    const target = res as {
+      off?: (name: string, handler: () => void) => void;
+      removeListener?: (name: string, handler: () => void) => void;
+    };
+    if (typeof target.off === 'function') target.off(event, listener);
+    else target.removeListener?.(event, listener);
+  };
   const onClose = (): void => {
+    state.disconnected = true;
+    resolveDrain?.();
+    if (drainHandler !== undefined) removeListener('drain', drainHandler);
     reader.cancel().catch(() => undefined);
   };
   res.once?.('close', onClose);
@@ -117,13 +129,29 @@ async function pumpVercelBody(
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (state.disconnected || res.writableEnded) break;
+      if (done) {
+        completedNormally = true;
+        break;
+      }
       const canContinue = res.write(value) !== false;
-      if (!canContinue && typeof res.once === 'function') {
+      if (!canContinue && typeof res.once !== 'function') {
+        throw new Error('Vercel response cannot wait for stream backpressure without an event listener.');
+      }
+      if (!canContinue) {
         await new Promise<void>((resolve) => {
-          res.once?.('drain', () => {
+          drainHandler = (): void => {
+            drainHandler = undefined;
+            resolveDrain = undefined;
             resolve();
-          });
+          };
+          resolveDrain = (): void => {
+            if (drainHandler !== undefined) removeListener('drain', drainHandler);
+            drainHandler = undefined;
+            resolveDrain = undefined;
+            resolve();
+          };
+          res.once?.('drain', drainHandler);
         });
       }
     }
@@ -131,8 +159,9 @@ async function pumpVercelBody(
     const offClose = (res as { off?: (e: string, fn: () => void) => void; removeListener?: (e: string, fn: () => void) => void });
     if (typeof offClose.off === 'function') offClose.off('close', onClose);
     else if (typeof offClose.removeListener === 'function') offClose.removeListener('close', onClose);
+    if (drainHandler !== undefined) removeListener('drain', drainHandler);
     reader.releaseLock();
-    if (!res.writableEnded) {
+    if (completedNormally && !state.disconnected && !res.writableEnded) {
       res.end();
     }
   }
@@ -148,18 +177,35 @@ export function writeVercelWebResponse(
       res.end();
       return RESOLVED_VOID;
     }
-    return pumpVercelBody(res, response.body).catch(() => {
+    const state = { disconnected: false };
+    return pumpVercelBody(res, response.body, state).catch(async (err: unknown) => {
       if (!res.headersSent) {
-        res.statusCode = 500;
+        const errorResponse = jsonErrorResponse(500, 'Internal Server Error');
+        res.statusCode = errorResponse.status;
         res.setHeader('content-type', 'application/json');
-        res.end('{"error":"Internal Server Error"}');
+        res.end(await errorResponse.text());
+      } else if (!state.disconnected && !res.writableEnded) {
+        const destroy = (res as VercelServerResponseLike & {
+          destroy?: (error?: Error) => unknown;
+        }).destroy;
+        if (typeof destroy === 'function') {
+          destroy.call(
+            res,
+            err instanceof Error ? err : new Error('Vercel response stream failed.')
+          );
+        } else {
+          res.end();
+        }
       }
     });
   } catch {
     if (!res.headersSent) {
-      res.statusCode = 500;
+      const errorResponse = jsonErrorResponse(500, 'Internal Server Error');
+      res.statusCode = errorResponse.status;
       res.setHeader('content-type', 'application/json');
-      res.end('{"error":"Internal Server Error"}');
+      return errorResponse.text().then((body) => {
+        res.end(body);
+      });
     }
     return RESOLVED_VOID;
   }
@@ -262,6 +308,8 @@ export function createVercelHandler(
 ): VercelHandler {
   const engine = createEdgeFetchHandler(appSource, {
     platform: options.platform ?? 'vercel',
+    cloudflare: false,
+    requirePlatformPeerIp: true,
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
     ...(options.onError !== undefined ? { onError: options.onError } : {}),
   });
@@ -275,9 +323,10 @@ export function createVercelHandler(
       try {
         webReq = toVercelWebRequest(arg1 as VercelIncomingMessageLike);
       } catch {
-        arg2.statusCode = 400;
+        const errorResponse = jsonErrorResponse(400, 'Bad Request');
+        arg2.statusCode = errorResponse.status;
         arg2.setHeader('content-type', 'application/json');
-        arg2.end(JSON.stringify({ error: 'Bad Request' }));
+        arg2.end(await errorResponse.text());
         return undefined;
       }
       let trackedTasks: Promise<unknown>[] | undefined;

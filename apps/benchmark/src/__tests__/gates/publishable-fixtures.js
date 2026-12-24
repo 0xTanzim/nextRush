@@ -9,9 +9,12 @@ export const COMPLIANT_EVIDENCE = Object.freeze({
 
 export function makePublishableConfig(overrides = {}) {
   return {
-    runs: 3,
+    mode: 'controlled',
+    runs: 8,
     connections: [64, 256],
-    duration: '10s',
+    duration: '30s',
+    warmupDuration: '15s',
+    scenarioWarmupDuration: '2s',
     ...COMPLIANT_EVIDENCE,
     parity: { ...COMPLIANT_EVIDENCE.parity },
     buildFreshness: { ...COMPLIANT_EVIDENCE.buildFreshness },
@@ -19,9 +22,10 @@ export function makePublishableConfig(overrides = {}) {
   };
 }
 
-export function resultsWithTimeouts(timeoutCount = 0, runCount = 3) {
+export function resultsWithTimeouts(timeoutCount = 0, runCount = 8) {
   const runs = Array.from({ length: runCount }, (_, i) => ({
     rps: 10000,
+    clientCpu: { busyPct: 30 },
     errors: { timeout: i === 0 ? timeoutCount : 0 },
   }));
   return {
@@ -37,7 +41,7 @@ export function resultsWithTimeouts(timeoutCount = 0, runCount = 3) {
   };
 }
 
-export function multiFrameworkResults(timeoutCount = 0, runCount = 4) {
+export function multiFrameworkResults(timeoutCount = 0, runCount = 8) {
   const makeCell = () => ({
     concurrencyResults: {
       64: {
@@ -45,6 +49,7 @@ export function multiFrameworkResults(timeoutCount = 0, runCount = 4) {
         validRuns: runCount,
         runs: Array.from({ length: runCount }, (_, i) => ({
           rps: 10000,
+          clientCpu: { busyPct: 30 },
           errors: { timeout: i === 0 ? timeoutCount : 0 },
         })),
       },

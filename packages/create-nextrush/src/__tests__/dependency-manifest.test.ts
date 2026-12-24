@@ -118,6 +118,7 @@ describe('dependency manifest system', () => {
     const offlineError = await captureScaffoldError(() => resolveVersions(['dotenv'], { offline: true }));
     expect(offlineError.toJSON()).toEqual({
       schema: 'nextrush.error.v1',
+      error: 'SCAFFOLD_VERSION_OFFLINE_MISSING',
       code: 'SCAFFOLD_VERSION_OFFLINE_MISSING',
       message: 'Unable to resolve a version for package "dotenv" in offline mode: no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.',
       status: 500,

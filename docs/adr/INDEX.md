@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0044**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0046**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 43 ADRs · 13 registered groups (11 with records) · IDs remain global.
+**Current catalogue:** 45 ADRs · 14 registered groups (12 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -40,6 +40,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | `repo-tooling` | Repository-level compilers, linters, build and verification tooling | 1 |
 | `release-process` | Release scope, deferrals and release-readiness decisions | 1 |
 | `design-system` | Design tokens, visual identity and shared design-system architecture | 1 |
+| `governance` | Cross-release product-call registers and maintainer sign-off governance records | 2 |
 | `cross-cutting` | Decisions with no single primary engineering owner after review; not a miscellaneous bucket | 0 |
 | `documentation` | Documentation architecture, information architecture and documentation governance | 0 |
 
@@ -71,7 +72,7 @@ tracker for implementation milestones.
 
 1. Read this index and search existing ADRs before drafting; avoid duplicate or overlapping decisions.
 2. Select one primary group from the registry. If no group fits, propose a new stable domain rather than creating a feature-specific group.
-3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0043`; the next expected ID is `ADR-0044`, subject to concurrent changes.
+3. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/<primary-group>/ADR-NNNN-<kebab-title>.md` and reserve the next globally sequential ID on the target branch. The current snapshot ends at `ADR-0045`; the next expected ID is `ADR-0046`, subject to concurrent changes.
 4. Record one coherent architectural decision. Split independently reversible decisions into separate ADRs and cross-link them.
 5. Link the governing RFC when one exists. If no RFC exists, explain why the decision is sufficiently small, operational, or otherwise exempt under project governance.
 6. Verify the decision, evidence, alternatives, consequences, compatibility impact and enforcement mechanism with the relevant owners.
@@ -186,6 +187,13 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | --- | --- | --- | --- |
 | [ADR-0022](design-system/ADR-0022-design-token-architecture-orange-identity.md) | Layered design-token architecture & orange `#F16913` identity (warm-paper/graphite), CI-enforced | Accepted · Shipped | — |
 
+## `governance`
+
+| ADR | Decision | Status | Governing RFC |
+| --- | --- | --- | --- |
+| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Proposed | — |
+| [ADR-0045](governance/ADR-0045-v6-next-major-deferral-and-gates.md) | V6 Next-Major Deferral and Prerequisite Evidence Gates | Proposed (Deferred — V5 Remains Canonical) | — |
+
 ## `cross-cutting`
 
 _No ADRs are currently classified here._
@@ -212,7 +220,7 @@ duplicating an ADR in multiple sections.
 
 **Status reconciliation.** ADR-0017, ADR-0018, ADR-0019 and ADR-0020 were listed as `Proposed` in
 earlier index snapshots while their own metadata reads `Accepted`; this index mirrors the ADR files.
-Only ADR-0016 is currently `Proposed`.
+Only ADR-0016, ADR-0044 and ADR-0045 are currently `Proposed` (with ADR-0045 explicitly marked `Proposed (Deferred — V5 Remains Canonical)`).
 
 **RFC-link correction.** ADR-0023 previously pointed at the removed RFC-034/035/036 drafts. Its
 governing RFC is RFC-021 (the scaffolder capability); the env-config/manifest/Deno-parity

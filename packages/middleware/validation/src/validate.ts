@@ -1,6 +1,7 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
 import { BODY_READER, ROUTE_METADATA, StageEffects, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
 import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { isStandardSchema } from '@nextrush/shared/schema';
 import { isThenable } from '@nextrush/shared/thenable';
 import { runSchemaSyncOrAsync } from './run-schema.js';
 import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
@@ -298,7 +299,7 @@ async function continueValidationAsync(
         issues = appendIssues(issues, err.issues);
         anyFailed = true;
       } else {
-        throw err;
+        throw toError(err);
       }
     }
   }
@@ -376,6 +377,7 @@ const VALID_TARGETS: readonly string[] = ['body', 'query', 'params'];
 
 function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchemas {
   const candidate: unknown = arg;
+  if (isStandardSchema(candidate)) return { body: candidate };
   if (candidate === null || typeof candidate !== 'object') {
     // ax-allow: web-spec
     throw new TypeError(
@@ -385,8 +387,6 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
   }
 
   const record = candidate as Record<string, unknown>;
-  if ('~standard' in record) return { body: candidate as StandardSchemaV1 };
-
   const keys = Object.keys(record);
   const unknown = keys.filter((key) => !VALID_TARGETS.includes(key));
   if (unknown.length > 0) {
@@ -402,7 +402,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
   for (const key of keys) {
     const schema = record[key];
     if (schema === undefined) continue;
-    if (schema === null || typeof schema !== 'object' || !('~standard' in schema)) {
+    if (!isStandardSchema(schema)) {
       // ax-allow: web-spec
       throw new TypeError(
         `validate(): the "${key}" target is not a Standard Schema ` +

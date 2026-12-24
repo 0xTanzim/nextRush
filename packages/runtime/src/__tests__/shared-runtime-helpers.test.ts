@@ -161,7 +161,13 @@ describe('wrapWithLoadShedder & createServerErrorHandler', () => {
     const defaultHandler = createServerErrorHandler(logger);
     const res1 = defaultHandler(err);
     expect(res1.status).toBe(500);
-    expect(await res1.json()).toEqual({ error: 'Internal Server Error' });
+    expect(await res1.json()).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal Server Error',
+      status: 500,
+    });
     expect(logger.error).toHaveBeenCalledWith('Server error:', err);
 
     const onError = vi.fn();

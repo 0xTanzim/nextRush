@@ -84,8 +84,19 @@ export function setGuardMatchCache(
 }
 const FOLDED_PREFIXES_CACHE = new WeakMap<MountOwnershipAssignment, readonly string[]>();
 const FOLDED_ROUTE_PREFIX_CACHE = new WeakMap<CompiledRouteIR, string>();
+const CASE_SENSITIVE_ASSIGNMENTS = new WeakSet<MountOwnershipAssignment>();
 
-export function getFoldedPrefixes(assignment: MountOwnershipAssignment): readonly string[] {
+export function markAssignmentCaseSensitive(assignment: MountOwnershipAssignment): void {
+  CASE_SENSITIVE_ASSIGNMENTS.add(assignment);
+}
+
+export function getFoldedPrefixes(
+  assignment: MountOwnershipAssignment,
+  caseSensitive?: boolean
+): readonly string[] {
+  if (caseSensitive ?? CASE_SENSITIVE_ASSIGNMENTS.has(assignment)) {
+    return assignment.spec.prefixes;
+  }
   let folded = FOLDED_PREFIXES_CACHE.get(assignment);
   if (folded === undefined) {
     folded = assignment.spec.prefixes.map((p) => p.toLowerCase());
@@ -97,7 +108,8 @@ export function getFoldedPrefixes(assignment: MountOwnershipAssignment): readonl
 export function guardOwnsRouteWithPrefixes(
   assignment: MountOwnershipAssignment,
   route: CompiledRouteIR,
-  foldedPrefixes: readonly string[]
+  foldedPrefixes: readonly string[],
+  caseSensitive?: boolean
 ): boolean {
   if (assignment.patterns !== undefined) {
     if (route.id >= 2 && assignment.routeIds.size === assignment.patterns.size) {
@@ -110,6 +122,9 @@ export function guardOwnsRouteWithPrefixes(
   }
   const rawPrefix = route.mountPrefix;
   if (rawPrefix === undefined) return false;
+  if (caseSensitive ?? CASE_SENSITIVE_ASSIGNMENTS.has(assignment)) {
+    return matchesFoldedMountPrefix(rawPrefix, foldedPrefixes);
+  }
   let folded = FOLDED_ROUTE_PREFIX_CACHE.get(route);
   if (folded === undefined) {
     folded = rawPrefix.toLowerCase();
@@ -120,9 +135,15 @@ export function guardOwnsRouteWithPrefixes(
 
 export function guardOwnsRoute(
   assignment: MountOwnershipAssignment,
-  route: CompiledRouteIR
+  route: CompiledRouteIR,
+  caseSensitive?: boolean
 ): boolean {
-  return guardOwnsRouteWithPrefixes(assignment, route, getFoldedPrefixes(assignment));
+  return guardOwnsRouteWithPrefixes(
+    assignment,
+    route,
+    getFoldedPrefixes(assignment, caseSensitive),
+    caseSensitive
+  );
 }
 
 export function applyCachedMatch(carrier: CanonicalCarrier, cached: GuardMatchCache): void {

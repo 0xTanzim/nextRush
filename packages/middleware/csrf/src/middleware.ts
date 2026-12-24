@@ -27,15 +27,16 @@ import type {
 } from './types.js';
 
 
-/**
- * Zero-split single-cookie scanner avoiding array allocation and V8 map transitions.
- */
+const MAX_CSRF_COOKIES = 256;
+
 function parseCookie(cookieHeader: string, name: string): string | undefined {
   const len = cookieHeader.length;
   const nameLen = name.length;
   let pos = 0;
+  let count = 0;
 
-  while (pos < len) {
+  while (pos < len && count < MAX_CSRF_COOKIES) {
+    count++;
     let semi = cookieHeader.indexOf(';', pos);
     if (semi === -1) semi = len;
 
@@ -48,6 +49,14 @@ function parseCookie(cookieHeader: string, name: string): string | undefined {
       let vEnd = semi;
       while (vStart < vEnd && isTrimSpace(cookieHeader.charCodeAt(vStart))) vStart++;
       while (vEnd > vStart && isTrimSpace(cookieHeader.charCodeAt(vEnd - 1))) vEnd--;
+      if (
+        vEnd - vStart >= 2 &&
+        cookieHeader.charCodeAt(vStart) === 0x22 &&
+        cookieHeader.charCodeAt(vEnd - 1) === 0x22
+      ) {
+        vStart++;
+        vEnd--;
+      }
       return cookieHeader.slice(vStart, vEnd);
     }
 

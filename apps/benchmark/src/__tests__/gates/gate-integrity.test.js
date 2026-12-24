@@ -13,11 +13,14 @@ test('control: the compliant fixture is publishable, so every failure below is c
   assert.equal(singleOutcome.publishable, true);
   assert.equal(singleOutcome.reason, null);
   assert.equal(singleOutcome.positionBalance.balanced, true);
-  assert.equal(singleOutcome.evidenceStrength, 'descriptive');
+  assert.equal(singleOutcome.evidenceStrength, 'confirmatory');
 
+  const positionLog = Array.from({ length: 8 }, (_, i) =>
+    i % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node']
+  );
   const multiOutcome = derivePublishable(
-    makePublishableConfig({ positionControl: 'rotated', runs: 4 }),
-    multiFrameworkResults(0, 4)
+    makePublishableConfig({ positionControl: 'rotated', runs: 8, positionLog }),
+    multiFrameworkResults(0, 8)
   );
   assert.equal(multiOutcome.publishable, true);
   assert.equal(multiOutcome.reason, null);

@@ -5,10 +5,35 @@ import { TemplateError } from '../errors';
 
 export const MAX_ADAPTER_CACHE_SIZE = 512;
 
+function hasDotDotSegment(value: string): boolean {
+  for (const segment of value.split(/[\\/]/)) {
+    if (segment === '..') return true;
+  }
+  return false;
+}
+
+function hasTraversalSegment(value: string): boolean {
+  if (hasDotDotSegment(value)) return true;
+  if (value.includes('%')) {
+    let decoded = value;
+    for (let pass = 0; pass < 3; pass++) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        break;
+      }
+      if (hasDotDotSegment(decoded)) return true;
+    }
+  }
+  return false;
+}
+
 export function resolveSafeTemplatePath(root: string, ext: string, filename: string): string {
   const normalizedFilename = normalize(filename);
 
-  if (normalizedFilename.includes('..')) {
+  if (hasTraversalSegment(filename) || hasTraversalSegment(normalizedFilename)) {
     throw new TemplateError(
       'TEMPLATE_PATH_TRAVERSAL',
       `Path traversal detected: "${filename}" contains ".." segments`,

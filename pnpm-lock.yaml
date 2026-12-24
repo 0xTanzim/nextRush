@@ -414,6 +414,12 @@ importers:
       '@nextrush/adapter-bun':
         specifier: workspace:*
         version: link:../../packages/adapters/bun
+      '@nextrush/adapter-deno':
+        specifier: workspace:*
+        version: link:../../packages/adapters/deno
+      '@nextrush/adapter-edge':
+        specifier: workspace:*
+        version: link:../../packages/adapters/edge
       '@nextrush/adapter-node':
         specifier: workspace:*
         version: link:../../packages/adapters/node
@@ -423,6 +429,12 @@ importers:
       '@nextrush/class':
         specifier: workspace:*
         version: link:../../packages/class
+      '@nextrush/compression':
+        specifier: workspace:*
+        version: link:../../packages/middleware/compression
+      '@nextrush/cookies':
+        specifier: workspace:*
+        version: link:../../packages/middleware/cookies
       '@nextrush/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -474,6 +486,9 @@ importers:
       mitata:
         specifier: 'catalog:'
         version: 1.0.34
+      nextrush:
+        specifier: workspace:*
+        version: link:../../packages/nextrush
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2
@@ -1261,9 +1276,6 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
-      '@nextrush/runtime':
-        specifier: workspace:^
-        version: link:../../runtime
       '@nextrush/shared':
         specifier: workspace:*
         version: link:../../shared

@@ -1,7 +1,8 @@
 import {
   ValidationError as CoreValidationError,
 } from '@nextrush/errors';
-import { formatStandardIssues } from '@nextrush/shared/schema';
+import { formatStandardIssues, isStandardSchema } from '@nextrush/shared/schema';
+export { isStandardSchema };
 import { isThenable } from '@nextrush/shared/thenable';
 import { ClassError } from './errors.js';
 import {
@@ -43,15 +44,6 @@ export class ValidationError extends CoreValidationError {
     this.target = target;
     this.schemaIssues = Object.freeze([...issues]);
   }
-}
-
-export function isStandardSchema(value: unknown): value is StandardSchemaV1 {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    '~standard' in value &&
-    typeof (value as { '~standard'?: { validate?: unknown } })['~standard']?.validate === 'function'
-  );
 }
 
 export function normalizeValidationSpec(input: ValidationInput): ValidationTargetSpec {

@@ -19,6 +19,16 @@ import {
 const MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
 const OTEL_FACTORY_KEY = Symbol.for('nr.otelSinkFactory');
 
+function expectErrorEnvelope(value: unknown, status: number, code: string): void {
+  expect(value).toMatchObject({
+    schema: 'nextrush.error.v1',
+    error: expect.any(String),
+    message: expect.any(String),
+    code,
+    status,
+  });
+}
+
 function envReader(env: Record<string, string>): (key: string) => string | undefined {
   return (key) => env[key];
 }
@@ -686,11 +696,15 @@ describe('telemetry endpoint mount matrix', () => {
     ]) {
       const res = await app.fetch(new Request(`http://localhost${path}`));
       expect(res.status).toBe(403);
+      if (path !== '/_nextrush/metrics') {
+        expectErrorEnvelope(await res.json(), 403, 'TELEMETRY_FORBIDDEN');
+      }
     }
     const controlRes = await app.fetch(
       new Request('http://localhost/_nextrush/control', { method: 'POST' }),
     );
     expect(controlRes.status).toBe(403);
+    expectErrorEnvelope(await controlRes.json(), 403, 'TELEMETRY_FORBIDDEN');
     await app.close();
   });
 
@@ -757,10 +771,12 @@ describe('telemetry endpoint mount matrix', () => {
     override = 'not-json';
     const badBody = await post();
     expect(badBody.status).toBe(400);
-    expect(await badBody.json()).toEqual({
+    expect(await badBody.json()).toMatchObject({
       schema: 'nextrush.error.v1',
+      error: expect.any(String),
       code: 'TELEMETRY_INVALID_CONFIG',
       message: 'Invalid JSON body for /_nextrush/control.',
+      status: 400,
       fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
       severity: 'error',
       retryable: false,
@@ -797,7 +813,9 @@ describe('telemetry endpoint mount matrix', () => {
       }),
     );
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { code: string }).code).toBe('EPHEMERAL_RUNTIME_UNSUPPORTED');
+    const body = await res.json();
+    expect((body as { code: string }).code).toBe('EPHEMERAL_RUNTIME_UNSUPPORTED');
+    expectErrorEnvelope(body, 409, 'EPHEMERAL_RUNTIME_UNSUPPORTED');
     await app.close();
   });
 
@@ -844,6 +862,7 @@ describe('telemetry endpoint mount matrix', () => {
     const getProfile = await app.fetch(new Request('http://localhost/_nextrush/profile'));
     expect(getProfile.status).toBe(405);
     expect(getProfile.headers.get('allow')).toBe('POST');
+    expectErrorEnvelope(await getProfile.json(), 405, 'TELEMETRY_METHOD_NOT_ALLOWED');
     expect(
       (await app.fetch(new Request('http://localhost/_nextrush/profile', { method: 'POST' }))).status,
     ).toBe(200);
@@ -905,6 +924,7 @@ describe('telemetry endpoint mount matrix', () => {
     expect(responses.slice(0, 4).map((response) => response.status)).toEqual([200, 200, 200, 200]);
     expect(responses[4]?.status).toBe(503);
     expect(responses[4]?.headers.get('retry-after')).toBe('1');
+    expectErrorEnvelope(await responses[4]!.json(), 503, 'TELEMETRY_LOG_STREAM_LIMIT');
 
     const reader = responses[0]?.body?.getReader();
     expect(reader).toBeDefined();

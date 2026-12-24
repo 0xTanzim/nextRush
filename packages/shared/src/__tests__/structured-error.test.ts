@@ -18,6 +18,7 @@ describe('StructuredError', () => {
     expect(err[NEXTRUSH_ERROR_BRAND]).toBe(true);
     expect(err.toJSON()).toEqual({
       schema: 'nextrush.error.v1',
+      error: 'TEST_ERR',
       code: 'TEST_ERR',
       message: 'something broke',
       status: 422,
@@ -44,6 +45,7 @@ describe('StructuredError', () => {
     expect(err[NEXTRUSH_ERROR_BRAND]).toBe(true);
     expect(err.toJSON()).toEqual({
       schema: 'nextrush.error.v1',
+      error: 'CUSTOM_FAIL',
       code: 'CUSTOM_FAIL',
       message: 'domain error',
       status: 400,

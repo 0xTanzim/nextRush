@@ -13,6 +13,7 @@ import {
   type SourceOrigin,
   type StageIR,
 } from '@nextrush/types';
+import { isStandardSchema } from '@nextrush/shared/schema';
 
 export interface SemanticStageProjection {
   readonly kind: number;
@@ -153,33 +154,31 @@ function isFunctionFreePlainObject(
 function readStandardSchemaParts(
   schema: unknown
 ): { readonly std: Record<string, unknown>; readonly vendor: string; readonly version: number } | undefined {
-  if (schema === null || typeof schema !== 'object') return undefined;
-  let hasStandard: boolean;
-  let stdValue: unknown;
-  try {
-    hasStandard = '~standard' in schema;
-    if (!hasStandard) return undefined;
-    stdValue = (schema as Record<string, unknown>)['~standard'];
-  } catch {
-    return undefined;
-  }
+  if (!isStandardSchema(schema)) return undefined;
+  const stdValue = readDataProperty(schema, '~standard');
   if (stdValue === null || typeof stdValue !== 'object') return undefined;
   const std = stdValue as Record<string, unknown>;
   let vendor = 'unknown';
   let version = 1;
-  try {
-    const rawVendor = std.vendor;
-    if (typeof rawVendor === 'string') vendor = rawVendor;
-  } catch {
-    vendor = 'unknown';
-  }
-  try {
-    const rawVersion = std.version;
-    if (typeof rawVersion === 'number') version = rawVersion;
-  } catch {
-    version = 1;
-  }
+  const rawVendor = readDataProperty(std, 'vendor');
+  if (typeof rawVendor === 'string') vendor = rawVendor;
+  const rawVersion = readDataProperty(std, 'version');
+  if (typeof rawVersion === 'number') version = rawVersion;
   return { std, vendor, version };
+}
+
+function readDataProperty(target: object, key: string): unknown {
+  let current: object | null = target;
+  for (let depth = 0; current !== null && depth < 16; depth += 1) {
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (descriptor !== undefined) return 'value' in descriptor ? descriptor.value : undefined;
+      current = Object.getPrototypeOf(current) as object | null;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 export function projectStandardSchema(schema: unknown): ProjectedStandardSchema | undefined {
@@ -188,7 +187,7 @@ export function projectStandardSchema(schema: unknown): ProjectedStandardSchema 
   let jsonSchema: unknown;
   let includeJsonSchema = false;
   try {
-    const candidate = parts.std.jsonSchema;
+    const candidate = readDataProperty(parts.std, 'jsonSchema');
     if (
       candidate !== null &&
       typeof candidate === 'object' &&

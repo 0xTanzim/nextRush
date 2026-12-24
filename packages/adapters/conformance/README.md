@@ -88,7 +88,7 @@ node --test conformance.workerd.test.mjs
 
 ## CI
 
-`.github/workflows/runtime-conformance.yml` runs all three as separate jobs
+`.github/workflows/ci.yml` runs all three as separate jobs
 (`bun-conformance`, `deno-conformance`, `workerd-conformance`) on pinned runtime
 versions, so a regression in one adapter fails only that runtime's job.
 
@@ -102,8 +102,9 @@ act -j deno-conformance
 act -j workerd-conformance
 ```
 
-Pin runtime versions in the workflow (Bun `1.3.14`, Deno `v2.6.3`, miniflare `@4`,
-compat date `2024-11-01`); bump deliberately, reproducing with `act` before pushing.
+Pin runtime versions in the workflow (Bun `1.3.14`, Deno `v2.6.3`, miniflare
+`5.20261216.0`, compat date `2026-01-01`); bump deliberately, reproducing with `act`
+before pushing.
 
 ## Serverless target (task group 8)
 

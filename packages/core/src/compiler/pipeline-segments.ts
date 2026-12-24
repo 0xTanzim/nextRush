@@ -8,6 +8,7 @@ import type {
 } from '@nextrush/types';
 import { toStageIR } from '@nextrush/shared/executor';
 import { guardOwnsRoute, type GlobalStackModel, type MountSegmentPlan } from './dispatch-plan';
+import { markAssignmentCaseSensitive } from './dispatch-guard-cache';
 import { assignMountOwnership, type MountGuardSpec } from './mount-ownership';
 
 export type PipelineSegment =
@@ -49,7 +50,8 @@ export type PipelineSegment =
 
 export function buildSegmentStackModel(
   segments: readonly PipelineSegment[],
-  rawRoutes: readonly CompiledRouteIR[]
+  rawRoutes: readonly CompiledRouteIR[],
+  caseSensitive = false
 ): GlobalStackModel {
   const specs: MountGuardSpec[] = [];
   for (let i = 0; i < segments.length; i++) {
@@ -64,7 +66,10 @@ export function buildSegmentStackModel(
     }
   }
 
-  const computedAssignments = specs.length > 0 ? assignMountOwnership(rawRoutes, specs) : [];
+  const computedAssignments =
+    specs.length > 0
+      ? assignMountOwnership(rawRoutes, specs, Number.POSITIVE_INFINITY, caseSensitive)
+      : [];
   const guardSegments: MountSegmentPlan[] = [];
   const beforeRootStages: StageIR[] = [];
   const postStages: StageIR[] = [];
@@ -85,6 +90,9 @@ export function buildSegmentStackModel(
     if (seg.kind === 'baked-mount') {
       const assignment = computedAssignments[guardIdx++];
       if (assignment !== undefined) {
+        if (caseSensitive) {
+          markAssignmentCaseSensitive(assignment);
+        }
         guardSegments.push({ preStages: deltaStages, assignment });
         deltaStages = [];
       }

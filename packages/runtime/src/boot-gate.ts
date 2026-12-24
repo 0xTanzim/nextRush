@@ -15,6 +15,8 @@ export interface BootableApp<THandler> {
   readonly isProduction: boolean;
 
   finalizeTelemetry?(ctx: unknown, statusCode: number, error?: unknown): void;
+
+  readonly _lifecycleEpoch?: number;
 }
 
 export interface BootGateOptions {
@@ -85,10 +87,25 @@ export function createBootGate<THandler>(
   options: BootGateOptions
 ): BootGate<THandler> {
   const runnerManaged = options.runnerManagedErrors === true;
+  let bootedEpoch: number | undefined = app._lifecycleEpoch;
+  let bootedReady = app.isReady;
   let handler: THandler | undefined = app.isReady ? compileHandler(app, runnerManaged) : undefined;
   let bootPromise: Promise<THandler> | null = null;
 
+  const invalidateIfStale = (): void => {
+    if (handler === undefined) return;
+    const epochChanged = bootedEpoch !== undefined && app._lifecycleEpoch !== bootedEpoch;
+    const becameUnready = bootedReady && !app.isReady;
+    if (epochChanged || becameUnready) {
+      handler = undefined;
+      bootPromise = null;
+      bootedEpoch = app._lifecycleEpoch;
+      bootedReady = app.isReady;
+    }
+  };
+
   const ensure = (): Promise<THandler> => {
+    invalidateIfStale();
     if (handler !== undefined) {
       return Promise.resolve(handler);
     }
@@ -102,6 +119,8 @@ export function createBootGate<THandler>(
           app.start();
         }
         handler = booted;
+        bootedEpoch = app._lifecycleEpoch;
+        bootedReady = app.isReady;
         return booted;
       })
       .catch((error: unknown) => {
@@ -114,6 +133,7 @@ export function createBootGate<THandler>(
 
   return {
     get handler(): THandler | undefined {
+      invalidateIfStale();
       return handler;
     },
     ensure,

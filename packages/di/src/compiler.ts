@@ -77,6 +77,8 @@ function buildSlotCreator(slotCount: number, uniqueZeroHandle = false): () => un
   }
 }
 
+const DISPOSING_SLOT_PROMISES = new WeakMap<unknown[], Promise<void>>();
+
 function finalizeSlotsReset(
   slots: unknown[],
   trackWeakDisposal: boolean,
@@ -93,12 +95,26 @@ function runDisposeAndClear(
   trackWeakDisposal = true,
   hasContainerView = true,
 ): void | Promise<void> {
+  if (trackWeakDisposal) {
+    const existing = DISPOSING_SLOT_PROMISES.get(slots);
+    if (existing !== undefined) return existing;
+    if (DISPOSED_SLOT_ARRAYS.has(slots)) return undefined;
+    // Mark unavailable before invoking disposeFn so concurrent or re-entrant calls cannot double-dispose.
+    DISPOSED_SLOT_ARRAYS.add(slots);
+  }
   try {
     const result = disposeFn(slots);
     if (result !== undefined && typeof result.then === 'function') {
-      return result.finally(() => {
+      const pending = result.finally(() => {
         finalizeSlotsReset(slots, trackWeakDisposal, hasContainerView);
+        if (trackWeakDisposal) {
+          DISPOSING_SLOT_PROMISES.delete(slots);
+        }
       });
+      if (trackWeakDisposal) {
+        DISPOSING_SLOT_PROMISES.set(slots, pending);
+      }
+      return pending;
     }
     finalizeSlotsReset(slots, trackWeakDisposal, hasContainerView);
     return undefined;
@@ -132,11 +148,23 @@ class ArrayRequestScope implements RequestScope {
   }
 
   [Symbol.dispose](): void {
-    if (DISPOSED_SLOT_ARRAYS.has(this.slots)) return;
-    void runDisposeAndClear(this.slots, this._dispose);
+    if (DISPOSING_SLOT_PROMISES.has(this.slots) || DISPOSED_SLOT_ARRAYS.has(this.slots)) return;
+    const pending = runDisposeAndClear(this.slots, this._dispose);
+    if (pending !== undefined && typeof pending.then === 'function') {
+      pending.then(undefined, (err: unknown) => {
+        queueMicrotask(() => {
+          throw err;
+        });
+      });
+    }
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
+    const inFlight = DISPOSING_SLOT_PROMISES.get(this.slots);
+    if (inFlight !== undefined) {
+      await inFlight;
+      return;
+    }
     if (DISPOSED_SLOT_ARRAYS.has(this.slots)) return;
     await runDisposeAndClear(this.slots, this._dispose);
   }
@@ -515,6 +543,8 @@ export function compileContainerGraph(
     disposeRequestScope(scope: RequestScope): void | Promise<void> {
       const maybeScope = scope as RequestScope | undefined;
       if (!maybeScope || !Array.isArray(maybeScope.slots)) return undefined;
+      const inFlight = DISPOSING_SLOT_PROMISES.get(maybeScope.slots);
+      if (inFlight !== undefined) return inFlight;
       if (DISPOSED_SLOT_ARRAYS.has(maybeScope.slots)) return undefined;
       if (!hasRequestDisposers) {
         finalizeSlotsReset(maybeScope.slots, true, hasGraphContainerToken);

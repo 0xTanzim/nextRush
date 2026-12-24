@@ -26,10 +26,18 @@ function buildHstsHeader(options: StrictTransportSecurityOptions): string {
   return value;
 }
 
+const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
 function buildReportingEndpointsHeader(endpoints: Record<string, string>): string {
   return Object.entries(endpoints)
     .map(([name, url]) => {
       const sanitizedName = sanitizeHeaderValue(name);
+      if (!TOKEN_RE.test(sanitizedName)) {
+        throw new HelmetError(
+          'HELMET_INVALID_REPORTING_ENDPOINT',
+          `[@nextrush/helmet] Security Error: Reporting endpoint name is invalid.`
+        );
+      }
       const sanitizedUrl = sanitizeHeaderValue(url);
       if (sanitizedUrl.includes('"')) {
         throw new HelmetError(
@@ -47,8 +55,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
 }
 
 let cachedDefaultCspHeader: string | undefined;
-
-const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 type TrustedHeadersFn = (
   names: readonly string[],

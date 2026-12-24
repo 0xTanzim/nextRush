@@ -20,10 +20,22 @@ export interface EdgeExecutionContext {
 }
 
 let cachedEdgeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedEdgeStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedEdgeStreams = m as unknown as WebStreamRunners)
-  ));
+const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedEdgeStreams !== undefined) return cachedEdgeStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedEdgeStreams === current) cachedEdgeStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedEdgeStreams === current) cachedEdgeStreams = undefined;
+      throw err;
+    }
+  );
+  cachedEdgeStreams = current;
+  return current;
+};
 const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
 const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 
@@ -36,11 +48,25 @@ export function _resetEdgeWarningsForTesting(): void {
   edgeIpWarned = false;
 }
 
+/** @internal */
+export function assertEdgeProxySupported(proxy: ProxyTrust): void {
+  if (Array.isArray(proxy)) {
+    throw new NextRushError(
+      "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
+        'address to validate the trusted-peer list against. Use `proxy: <hopCount>` instead ' +
+        '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).',
+      { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
+    );
+  }
+}
+
 export class EdgeContext<Env = unknown> extends WebContextBase {
   declare readonly executionContext?: EdgeExecutionContext;
   declare readonly env?: Env;
   declare private readonly _isProduction: boolean;
   declare private readonly _proxy: ProxyTrust;
+  declare private readonly _cloudflare: boolean;
+  declare private readonly _requirePlatformPeerIp: boolean;
   declare private _trackedPromises?: Promise<unknown>[];
 
   constructor(
@@ -51,23 +77,19 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     isProduction = true,
     platform?: PlatformId,
     platformPeerIp?: string,
-    maxBodySize?: number
+    maxBodySize?: number,
+    cloudflare?: boolean,
+    requirePlatformPeerIp?: boolean
   ) {
-    if (Array.isArray(proxy)) {
-      throw new NextRushError(
-        "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
-          'address to validate the trusted-peer list against. Use `proxy: <hopCount>` instead ' +
-          '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).',
-        { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
-      );
-    }
+    assertEdgeProxySupported(proxy);
+    const resolvedPlatform = platform ?? CACHED_EDGE_PLATFORM;
 
     super(
       request,
       platformPeerIp,
       CACHED_EDGE_RUNTIME,
       EDGE_STREAMS,
-      platform ?? CACHED_EDGE_PLATFORM,
+      resolvedPlatform,
       maxBodySize
     );
 
@@ -75,6 +97,10 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     this.env = env;
     this._isProduction = isProduction;
     this._proxy = proxy;
+    this._cloudflare =
+      // capability-exempt: cf-connecting-ip header is authoritative only on Cloudflare Workers
+      cloudflare ?? resolvedPlatform === 'cloudflare-workers';
+    this._requirePlatformPeerIp = requirePlatformPeerIp === true;
     this._trackedPromises = undefined;
   }
 
@@ -88,7 +114,18 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     const proxy = this._proxy;
     let value: string;
     if (peer === undefined) {
-      value = proxy !== false ? getEdgeClientIp(this._req, proxy) : '';
+      if (proxy === false || this._requirePlatformPeerIp) {
+        value = '';
+      } else if (this._cloudflare) {
+        value = getEdgeClientIp(this._req, proxy);
+      } else {
+        const headers = this._req.headers;
+        value = resolveClientIp((name) => headers.get(name) ?? undefined, {
+          trust: proxy,
+          directIp: '',
+          cloudflare: false,
+        });
+      }
     } else if (proxy === false) {
       value = peer;
     } else {
@@ -160,7 +197,9 @@ export function createEdgeContext<Env = unknown>(
   isProduction = true,
   platform?: PlatformId,
   platformPeerIp?: string,
-  maxBodySize?: number
+  maxBodySize?: number,
+  cloudflare?: boolean,
+  requirePlatformPeerIp?: boolean
 ): EdgeContext<Env> {
   return new EdgeContext<Env>(
     request,
@@ -170,6 +209,8 @@ export function createEdgeContext<Env = unknown>(
     isProduction,
     platform,
     platformPeerIp,
-    maxBodySize
+    maxBodySize,
+    cloudflare,
+    requirePlatformPeerIp
   );
 }

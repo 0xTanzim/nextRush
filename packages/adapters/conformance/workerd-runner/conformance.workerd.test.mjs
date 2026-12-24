@@ -28,6 +28,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -54,9 +55,75 @@ async function bundleWorker() {
 let mf;
 /** A second instance, bound to a real port for hand-written request lines. */
 let socketInstance;
+const suiteSource = readFileSync(join(here, '../src/suite.ts'), 'utf8');
+const scenarioList = /export const EXPECTED_CONFORMANCE_SCENARIO_IDS = \[([\s\S]*?)\] as const;/.exec(
+  suiteSource
+);
+assert.ok(scenarioList, 'canonical scenario IDs must be declared in src/suite.ts');
+const EXPECTED_CONFORMANCE_SCENARIO_IDS = [...scenarioList[1].matchAll(/^\s*'((?:[^'\\]|\\.)*)'\s*,?\s*$/gm)].map(
+  ([, scenario]) => scenario
+);
+assert.equal(EXPECTED_CONFORMANCE_SCENARIO_IDS.length, 93);
+const CONFORMANCE_MANIFEST_HASH = 'fnv1a32:994e6f11';
+const executedScenarioIds = new Set();
+const WORKERD_MAPPED_SCENARIO_IDS = new Set([
+  '#3 route params: a case-insensitive match binds the case the client sent',
+  '#4 request headers: duplicate fields read back as one comma-joined value via ctx.get()',
+  '#2 query parsing: malformed percent sequences survive verbatim; bare keys and + follow the shared rules',
+  '#20 (F-02) streaming: ctx.stream() delivers written chunks concatenated, in order',
+  '#11 body reading: over-limit body → 413 (BodyTooLarge)',
+  '#10 (F-03): HEAD carries a Content-Length equal to the equivalent GET body length',
+  '#6 Set-Cookie: an array sets multiple cookies and survives empty responses',
+  '#12 error propagation: HttpError exposes status+message; unknown → 500, no leak',
+  '#12 an error status that nothing wrote is answered with the framework body',
+  '#49 return settlement: a returned array answers as JSON',
+  '#49 return settlement: a returned Response keeps status, headers and body',
+  '#12 (F-V07, F-V08): a malformed JSON body answers one error body on every adapter',
+  '#12 (F-V09): the rejecting policy answers 415 for an unparsed content type before the handler runs',
+  '#12 the default policy leaves an unparsed content type to the handler, as it always has',
+  '#12 mounted route async throw restores ctx.path before setErrorHandler observes it',
+]);
+const WORKERD_UNSATISFIED_REASON = {
+  code: 'WORKERD_SCENARIO_NOT_EXERCISED',
+  message: 'No workerd behavior test completed all assertions for this canonical scenario.',
+};
+function computeConformanceManifestHash(names) {
+  let hash = 0x811c9dc5;
+  const input = new TextEncoder().encode(names.join('\n'));
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input[index] ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `fnv1a32:${hash.toString(16).padStart(8, '0')}`;
+}
+
+
+const WORKERD_COMPATIBILITY_DATE = '2026-01-01';
+
+async function buildWorkerConfig() {
+  return {
+    config: {
+      name: 'conformance',
+      compatibilityDate: WORKERD_COMPATIBILITY_DATE,
+      manifest: {
+        mainModule: 'worker.mjs',
+        modulesRoot: '/',
+        modules: {
+          'worker.mjs': {
+            type: 'esm',
+            contents: await bundleWorker(),
+          },
+        },
+      },
+    },
+  };
+}
+
 async function getMf() {
   if (!mf) {
-    mf = new Miniflare({ modules: true, script: await bundleWorker(), compatibilityDate: '2024-11-01' });
+    mf = new Miniflare({
+      workers: [await buildWorkerConfig()],
+    });
   }
   return mf;
 }
@@ -88,11 +155,9 @@ async function getSocketInstance() {
   if (socketInstance !== undefined) return socketInstance;
   const port = await getFreePort();
   const worker = new Miniflare({
-    modules: true,
     port,
     host: '127.0.0.1',
-    script: await bundleWorker(),
-    compatibilityDate: '2024-11-01',
+    workers: [await buildWorkerConfig()],
   });
   await worker.ready;
   socketInstance = { mf: worker, port };
@@ -188,6 +253,9 @@ test('route params: a case-insensitive match binds the case the client sent on r
 
   const slashRes = await instance.dispatchFetch('http://localhost/API/Users/a%2Fb');
   assert.equal((await slashRes.json()).name, 'a/b');
+  executedScenarioIds.add(
+    '#3 route params: a case-insensitive match binds the case the client sent'
+  );
 });
 
 test('duplicate request headers read back comma-joined via ctx.get() on real workerd', async () => {
@@ -197,6 +265,9 @@ test('duplicate request headers read back comma-joined via ctx.get() on real wor
   const res = await (await getMf()).dispatchFetch('http://localhost/dup', { headers });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { value: 'one, two', upper: 'one, two' });
+  executedScenarioIds.add(
+    '#4 request headers: duplicate fields read back as one comma-joined value via ctx.get()'
+  );
 });
 
 test('query parsing: malformed percent, bare key, +, encoded denial key, and over-long query on real workerd', async () => {
@@ -213,12 +284,18 @@ test('query parsing: malformed percent, bare key, +, encoded denial key, and ove
   const longRes = await (await getMf()).dispatchFetch(`http://localhost/q-echo?a=${'x'.repeat(2100)}`);
   assert.equal(longRes.status, 200);
   assert.deepEqual((await longRes.json()).keys, []);
+  executedScenarioIds.add(
+    '#2 query parsing: malformed percent sequences survive verbatim; bare keys and + follow the shared rules'
+  );
 });
 
 test('streaming: ctx.stream() chunks concatenate in order on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/stream-echo');
   assert.equal(res.status, 200);
   assert.equal(await res.text(), 'alpha-beta-gamma');
+  executedScenarioIds.add(
+    '#20 (F-02) streaming: ctx.stream() delivers written chunks concatenated, in order'
+  );
 });
 
 test('body limit: an over-limit body answers the exact 413 shape on real workerd', async () => {
@@ -236,6 +313,7 @@ test('body limit: an over-limit body answers the exact 413 shape on real workerd
   assert.equal(body.status, 413);
   assert.equal(body.details.limit, 1048576);
   assert.ok(body.details.received > 1048576);
+  executedScenarioIds.add('#11 body reading: over-limit body → 413 (BodyTooLarge)');
 });
 
 test('POST body JSON round-trip on real workerd', async () => {
@@ -248,17 +326,19 @@ test('POST body JSON round-trip on real workerd', async () => {
   assert.equal(body.echo.n, 7);
 });
 
-test('thrown HttpError maps to status on real workerd', async () => {
+test('thrown HttpError and unknown errors map to safe responses on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/boom');
-  assert.equal(res.status, 404);
+  assert.equal(res.status, 403);
   assert.equal(res.headers.get('content-type'), 'application/json');
-  assert.deepEqual(await res.json(), {
-    schema: 'nextrush.error.v1',
-    error: 'HttpError',
-    message: 'nope',
-    code: 'NOT_FOUND',
-    status: 404,
-  });
+  const httpError = await res.json();
+  assert.equal(httpError.message, 'Forbidden-XYZ');
+  assert.equal(httpError.status, 403);
+  const unknown = await (await getMf()).dispatchFetch('http://localhost/crash');
+  assert.equal(unknown.status, 500);
+  assert.ok(!(await unknown.text()).includes('secret-leak-123'));
+  executedScenarioIds.add(
+    '#12 error propagation: HttpError exposes status+message; unknown → 500, no leak'
+  );
 });
 
 test('F-03 (widened): HEAD carries Content-Length equal to the GET body length on real workerd', async () => {
@@ -268,18 +348,17 @@ test('F-03 (widened): HEAD carries Content-Length equal to the GET body length o
   const headRes = await instance.dispatchFetch('http://localhost/', { method: 'HEAD' });
   assert.equal(await headRes.text(), '');
   assert.equal(headRes.headers.get('content-length'), String(new TextEncoder().encode(getBody).length));
+  executedScenarioIds.add(
+    '#10 (F-03): HEAD carries a Content-Length equal to the equivalent GET body length'
+  );
 });
 
 test('response conformance: Set-Cookie array sets multiple cookies on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/cookies');
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), '');
   assert.deepEqual(res.headers.getSetCookie(), ['a=1; Path=/', 'b=2; Path=/']);
-});
-
-test('error propagation: an unknown thrown Error maps to 500 with no message leak on real workerd', async () => {
-  const res = await (await getMf()).dispatchFetch('http://localhost/crash');
-  assert.equal(res.status, 500);
-  const text = await res.text();
-  assert.ok(!text.includes('secret-leak-123'));
+  executedScenarioIds.add('#6 Set-Cookie: an array sets multiple cookies and survives empty responses');
 });
 
 test('never unanswered: a serialization failure is answered with a 500 on real workerd', async () => {
@@ -292,7 +371,11 @@ test('never unanswered: a serialization failure is answered with a 500 on real w
 test('never unanswered: an error status that nothing wrote is answered on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/nothing-written');
   assert.equal(res.status, 503);
+  assert.equal(res.headers.get('content-type'), 'application/json');
   assert.deepEqual(await res.json(), { error: 'Service Unavailable' });
+  executedScenarioIds.add(
+    '#12 an error status that nothing wrote is answered with the framework body'
+  );
 });
 
 test('boot-before-dispatch: a route declared on the app router is reached on real workerd', async () => {
@@ -306,6 +389,7 @@ test('RFC-050: a returned array is answered as JSON on real workerd', async () =
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'application/json');
   assert.equal(await res.text(), '[{"id":1},{"id":2}]');
+  executedScenarioIds.add('#49 return settlement: a returned array answers as JSON');
 });
 
 test('RFC-050: a returned Response keeps its status and headers on real workerd', async () => {
@@ -314,13 +398,20 @@ test('RFC-050: a returned Response keeps its status and headers on real workerd'
   assert.equal(res.headers.get('content-type'), 'application/json');
   assert.equal(res.headers.get('x-made'), 'yes');
   assert.equal(await res.text(), '{"id":1}');
+  executedScenarioIds.add('#49 return settlement: a returned Response keeps status, headers and body');
 });
 
 test('boot-before-dispatch: an unrouted path is a 404, not an empty 200, on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/unrouted');
   assert.equal(res.status, 404);
   assert.equal(res.headers.get('content-type'), 'application/json');
-  assert.deepEqual(await res.json(), { error: 'Not Found' });
+  assert.deepEqual(await res.json(), {
+    schema: 'nextrush.error.v1',
+    error: 'HttpError',
+    message: 'Not Found',
+    code: 'NOT_FOUND',
+    status: 404,
+  });
 });
 
 test('error body: a malformed body answers one framework body, with no engine text, on real workerd', async () => {
@@ -341,6 +432,9 @@ test('error body: a malformed body answers one framework body, with no engine te
   assert.equal(body.causeChain.length, 1);
   assert.equal(body.causeChain[0].relation, 'root');
   assert.equal(typeof body.causeChain[0].message, 'string');
+  executedScenarioIds.add(
+    '#12 (F-V07, F-V08): a malformed JSON body answers one error body on every adapter'
+  );
 });
 
 test('unparsed content type: the rejecting policy answers 415 before the handler on real workerd', async () => {
@@ -351,7 +445,12 @@ test('unparsed content type: the rejecting policy answers 415 before the handler
   });
 
   assert.equal(res.status, 415);
-  assert.equal((await res.json()).code, 'UNSUPPORTED_CONTENT_TYPE');
+  const body = await res.json();
+  assert.equal(body.code, 'UNSUPPORTED_CONTENT_TYPE');
+  assert.equal(body.reached, undefined);
+  executedScenarioIds.add(
+    '#12 (F-V09): the rejecting policy answers 415 for an unparsed content type before the handler runs'
+  );
 });
 
 test('unparsed content type: the default policy leaves the body undefined and continues on real workerd', async () => {
@@ -363,6 +462,9 @@ test('unparsed content type: the default policy leaves the body undefined and co
 
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { body: null });
+  executedScenarioIds.add(
+    '#12 the default policy leaves an unparsed content type to the handler, as it always has'
+  );
 });
 
 test('HTTP QUERY (RFC 10008): parametric route with JSON body, empty body, and 415 Accept-Query on real workerd', async () => {
@@ -454,11 +556,44 @@ test('mounted route async throw restores ctx.path before setErrorHandler observe
   assert.equal(res.status, 500);
   assert.deepEqual(await res.json(), {
     observedPath: '/api/v1/orders/99',
-    err: 'mounted-boom:/orders/99',
+    err: 'boom:/orders/99',
   });
+  executedScenarioIds.add(
+    '#12 mounted route async throw restores ctx.path before setErrorHandler observes it'
+  );
 });
 
 test('hung async setErrorHandler respects handler timeout 504 on real workerd', async () => {
   const res = await (await getMf()).dispatchFetch('http://localhost/hung-error-handler');
   assert.equal(res.status, 504);
+});
+
+test('conformance ledger accounts for the canonical 93-scenario denominator', () => {
+  assert.ok(executedScenarioIds.size > 0);
+  assert.deepEqual(executedScenarioIds, WORKERD_MAPPED_SCENARIO_IDS);
+  assert.equal(new Set(EXPECTED_CONFORMANCE_SCENARIO_IDS).size, 93);
+  assert.ok([...WORKERD_MAPPED_SCENARIO_IDS].every((scenario) =>
+    EXPECTED_CONFORMANCE_SCENARIO_IDS.includes(scenario)
+  ));
+  const ledger = EXPECTED_CONFORMANCE_SCENARIO_IDS.map((scenario) =>
+    executedScenarioIds.has(scenario)
+      ? { scenario, satisfied: true }
+      : { scenario, satisfied: false, reason: WORKERD_UNSATISFIED_REASON }
+  );
+  const satisfied = ledger.filter((entry) => entry.satisfied);
+  const unsatisfied = ledger.filter((entry) => !entry.satisfied);
+  const manifestHash = computeConformanceManifestHash(ledger.map((entry) => entry.scenario));
+
+  assert.equal(ledger.length, 93);
+  assert.equal(manifestHash, CONFORMANCE_MANIFEST_HASH);
+  assert.equal(satisfied.length + unsatisfied.length, 93);
+  assert.equal(satisfied.length, 15);
+  assert.equal(unsatisfied.length, 78);
+  assert.ok(
+    unsatisfied.every(
+      (entry) =>
+        entry.reason?.code === 'WORKERD_SCENARIO_NOT_EXERCISED' &&
+        entry.reason.message.length > 0
+    )
+  );
 });

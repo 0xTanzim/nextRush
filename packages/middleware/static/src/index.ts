@@ -122,6 +122,31 @@ async function failOrNext(
   ctx.json({ error: message });
 }
 
+function hasDotDotSegment(value: string): boolean {
+  for (const segment of value.split(/[\\/]/)) {
+    if (segment === '..') return true;
+  }
+  return false;
+}
+
+function hasTraversalSegment(value: string): boolean {
+  if (hasDotDotSegment(value)) return true;
+  if (value.includes('%')) {
+    let decoded = value;
+    for (let pass = 0; pass < 3; pass++) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        break;
+      }
+      if (hasDotDotSegment(decoded)) return true;
+    }
+  }
+  return false;
+}
+
 export function serveStatic(options: StaticOptions): Middleware {
   const opts = normalizeOptions(options);
   const { root, prefix, fallthrough, followSymlinks } = opts;
@@ -147,7 +172,7 @@ export function serveStatic(options: StaticOptions): Middleware {
     }
 
     if (
-      decodedPath.includes('..') ||
+      hasTraversalSegment(decodedPath) ||
       decodedPath.includes('\0') ||
       decodedPath.includes('//')
     ) {

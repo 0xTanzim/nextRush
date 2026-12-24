@@ -453,17 +453,14 @@ describe('Security: Prototype Pollution Prevention', () => {
   });
 
   describe('JSON prototype pollution', () => {
-    it('should parse JSON with __proto__ as data (JSON.parse behavior)', async () => {
+    it('rejects unescaped __proto__ and constructor/prototype keys with 400 INVALID_JSON', async () => {
       const ctx = createMockContext('POST', 'application/json', '{"__proto__":{"polluted":true}}');
 
-      await json()(ctx, next);
-
-      expect(next).toHaveBeenCalledTimes(1);
-      const body = ctx.body as Record<string, unknown>;
-      expect(Object.keys(body)).toEqual(['__proto__']);
-      expect(Object.prototype.hasOwnProperty.call(body, '__proto__')).toBe(true);
-      expect(Object.getOwnPropertyDescriptor(body, '__proto__')?.value).toEqual({ polluted: true });
-      expect(Object.getPrototypeOf(body)).toBe(Object.prototype);
+      await expect(json()(ctx, next)).rejects.toMatchObject({
+        status: 400,
+        code: 'INVALID_JSON',
+      });
+      expect(next).not.toHaveBeenCalled();
       expect(({} as Record<string, unknown>).polluted).toBeUndefined();
       expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
 
@@ -472,9 +469,11 @@ describe('Security: Prototype Pollution Prevention', () => {
         'application/json',
         '{"a":{"constructor":{"prototype":{"polluted":true}}}}'
       );
-      await json()(nestedCtx, next);
-      expect(next).toHaveBeenCalledTimes(2);
-      expect(nestedCtx.body).toEqual({ a: { constructor: { prototype: { polluted: true } } } });
+      await expect(json()(nestedCtx, next)).rejects.toMatchObject({
+        status: 400,
+        code: 'INVALID_JSON',
+      });
+      expect(next).not.toHaveBeenCalled();
       expect(({} as Record<string, unknown>).polluted).toBeUndefined();
       expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
     });
@@ -854,13 +853,16 @@ describe('Verify callback', () => {
     await expect(json({ verify })(ctx, next)).rejects.toThrow('Verify failed');
   });
 
-  it('should not call verify for empty body', async () => {
+  it('should call verify once for empty body with 0-byte buffer', async () => {
     const verifySpy = vi.fn();
     const ctx = createMockContext('POST', 'application/json', '');
 
     await json({ verify: verifySpy })(ctx, next);
 
-    expect(verifySpy).not.toHaveBeenCalled();
+    expect(verifySpy).toHaveBeenCalledOnce();
+    const [, rawBuf, encoding] = verifySpy.mock.calls[0]!;
+    expect((rawBuf as Uint8Array).byteLength).toBe(0);
+    expect(encoding).toBe('utf-8');
   });
 
   it('should support async verify', async () => {

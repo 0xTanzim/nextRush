@@ -40,13 +40,19 @@ function getBlindingKey(): Promise<CryptoKey> {
   if (!blindingKeyPromise) {
     const keyBytes = new Uint8Array(32);
     crypto.getRandomValues(keyBytes);
-    blindingKeyPromise = crypto.subtle.importKey(
-      'raw',
-      keyBytes as ArrayBufferView<ArrayBuffer>,
-      { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
-      false,
-      ['sign', 'verify']
-    );
+    const current = crypto.subtle
+      .importKey(
+        'raw',
+        keyBytes as ArrayBufferView<ArrayBuffer>,
+        { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
+        false,
+        ['sign', 'verify']
+      )
+      .catch((err: unknown) => {
+        if (blindingKeyPromise === current) blindingKeyPromise = undefined;
+        throw err;
+      });
+    blindingKeyPromise = current;
   }
   return blindingKeyPromise;
 }

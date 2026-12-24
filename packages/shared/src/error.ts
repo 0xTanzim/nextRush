@@ -7,6 +7,7 @@ export interface StructuredErrorOptions {
 
 export interface StructuredErrorJSON {
   readonly schema: 'nextrush.error.v1';
+  readonly error: string;
   readonly code: string;
   readonly message: string;
   readonly status: number;
@@ -28,6 +29,7 @@ export class StructuredError extends Error {
   toJSON(): StructuredErrorJSON {
     return {
       schema: this.schema,
+      error: this.code,
       code: this.code,
       message: this.message,
       status: this.status,

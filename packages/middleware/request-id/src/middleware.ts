@@ -21,7 +21,7 @@ import type {
 import { defaultValidator, isValidUuid, validateId } from './validation';
 
 const HAS_NATIVE_RANDOM_UUID =
-  typeof globalThis.crypto.randomUUID === 'function';
+  typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 

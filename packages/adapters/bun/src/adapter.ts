@@ -8,6 +8,7 @@ import {
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  DeadlineScheduler,
   jsonErrorResponse,
   normalizeStartupError,
   resolveBodyLimit,
@@ -123,7 +124,8 @@ export function buildBunNativeRoutes(
   options: ServeOptions,
   logger: Logger,
   fallbackFetch?: BunFetchHandler,
-  limitView?: BodyLimitView
+  limitView?: BodyLimitView,
+  scheduler?: DeadlineScheduler
 ): Record<string, Record<string, BunFetchHandler>> | undefined {
   if (
     options.loadShedding ||
@@ -176,6 +178,7 @@ export function buildBunNativeRoutes(
     onFormatterError: (formatterErr, originalErr) => {
       logger.error('Request error formatter failed:', formatterErr, 'Original error:', originalErr);
     },
+    scheduler,
   });
 }
 
@@ -244,6 +247,8 @@ export async function serve(
   }
   const fetchHandler: BunFetchHandler = wrapWithLoadShedder(currentBaseHandler, shedder);
   let currentFetch: BunFetchHandler = fetchHandler;
+  let nativeDeadlines = new DeadlineScheduler();
+  const retiredDisposers = new Set<() => void>();
 
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
     port,
@@ -259,7 +264,8 @@ export async function serve(
       { ...options, maxRequestBodySize: limitView.value },
       logger,
       fetchHandler,
-      limitView
+      limitView,
+      nativeDeadlines
     );
     if (nativeRoutes !== undefined) {
       (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
@@ -289,6 +295,8 @@ export async function serve(
     server = Bun.serve(bunOptions);
   } catch (error: unknown) {
     shedder?.stop();
+    nativeDeadlines.dispose();
+    (currentBaseHandler as BunFetchHandler & { dispose?: () => void }).dispose?.();
     throw normalizeStartupError(error, { port, host });
   }
 
@@ -306,9 +314,21 @@ export async function serve(
     port: actualPort,
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, () => shedder?.stop())
-    ),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
+      try {
+        await drainAndCloseServer(
+          (force) => server.stop(force),
+          () => app.close({ timeout: effectiveTimeout }),
+          effectiveTimeout,
+          () => shedder?.stop()
+        );
+      } finally {
+        nativeDeadlines.dispose();
+        (currentBaseHandler as BunFetchHandler & { dispose?: () => void }).dispose?.();
+        for (const disposeRetired of retiredDisposers) disposeRetired();
+        retiredDisposers.clear();
+      }
+    }),
     reload: (newOptions?: Partial<ServeOptions>) => {
       const reloadBodySize =
         newOptions?.maxRequestBodySize === undefined
@@ -359,8 +379,10 @@ export async function serve(
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };
+      let rebuiltNativeDeadlines: DeadlineScheduler | undefined;
       if (newOptions?.timeout !== undefined || loadSheddingChanged) {
         if (typeof app.compile === 'function') {
+          const nextNativeDeadlines = new DeadlineScheduler();
           const rebuiltNative = buildBunNativeRoutes(
             app,
             app.compile(),
@@ -372,24 +394,60 @@ export async function serve(
             },
             logger,
             nextFetch,
-            limitView
+            limitView,
+            nextNativeDeadlines
           );
           if (rebuiltNative !== undefined) {
             reloadOptions.routes = rebuiltNative;
+            rebuiltNativeDeadlines = nextNativeDeadlines;
           } else {
+            nextNativeDeadlines.dispose();
             delete reloadOptions.routes;
           }
         } else {
           delete reloadOptions.routes;
         }
       }
-      server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      try {
+        server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      } catch (error: unknown) {
+        rebuiltNativeDeadlines?.dispose();
+        if (rebuiltBase !== currentBaseHandler) {
+          (rebuiltBase as BunFetchHandler & { dispose?: () => void }).dispose?.();
+        }
+        if (nextShedder !== shedder) nextShedder?.stop();
+        throw error;
+      }
+      if (newOptions?.timeout !== undefined || loadSheddingChanged) {
+        const previousNative = nativeDeadlines;
+        if (!previousNative.retire()) {
+          retiredDisposers.add(() => {
+            previousNative.dispose();
+          });
+        }
+        nativeDeadlines = rebuiltNativeDeadlines ?? new DeadlineScheduler();
+      }
       if (loadSheddingChanged) {
         shedder?.stop();
         shedder = nextShedder;
         currentLoadShedding = nextLoadShedding;
       }
       currentTimeout = nextTimeout;
+      if (rebuiltBase !== currentBaseHandler) {
+        const previousBase = currentBaseHandler as BunFetchHandler & {
+          dispose?: () => void;
+          retire?: () => boolean;
+        };
+        if (typeof previousBase.retire === 'function') {
+          if (!previousBase.retire()) {
+            retiredDisposers.add(() => {
+              previousBase.dispose?.();
+            });
+          }
+        } else {
+          previousBase.dispose?.();
+        }
+      }
       currentBaseHandler = rebuiltBase;
       currentFetch = nextFetch;
       bunOptions.fetch = nextFetch;

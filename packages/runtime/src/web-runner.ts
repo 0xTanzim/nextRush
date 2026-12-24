@@ -160,6 +160,13 @@ function captureSettleResolve(resolve: (res: Response | PromiseLike<Response>) =
   capturedSettleResolve = resolve;
 }
 
+type DeadlineSettler<TCtx extends WebRunnerContext> = (
+  (ctx: TCtx, dispatch: Dispatch) => Promise<Response>
+) & {
+  dispose(): void;
+  retire(): boolean;
+};
+
 function createDeadlineSettler<TCtx extends WebRunnerContext>(
   timeoutMs: number,
   handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
@@ -167,7 +174,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
   finishCtx: (ctx: TCtx) => Response | Promise<Response>,
   settleTelemetry: (ctx: TCtx, statusCode: number, error?: unknown) => void,
   logger: Logger
-): (ctx: TCtx, dispatch: Dispatch) => Promise<Response> {
+): DeadlineSettler<TCtx> {
   const deadlines = new DeadlineScheduler();
 
   function settleFinal(s: WebSettleState<TCtx>, response: Response, error?: unknown): void {
@@ -253,7 +260,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
     resolveError(s, error);
   }
 
-  return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
+  const settle = function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
     const turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
     const promise = new Promise<Response>(captureSettleResolve);
@@ -284,7 +291,19 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
     deferMicrotasks(turns, () => state.d, registerOrShed);
     return promise;
   };
+  return Object.assign(settle, {
+    dispose: (): void => {
+      deadlines.dispose();
+    },
+    retire: (): boolean => deadlines.retire(),
+  });
 }
+
+type WebRunnerHandler<TExtra> = (
+  (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response>
+) & {
+  dispose(): void;
+};
 
 /**
  * Build the per-request runner for one Web adapter entry point.
@@ -313,7 +332,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
 export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefined>(
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
-): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
+): WebRunnerHandler<TExtra> {
   const boot = createBootGate(app, {
     label: options.label,
     markRunning: options.markRunning,
@@ -433,7 +452,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
   async function bootAndAnswer(ctx: TCtx): Promise<Response> {
     try {
-      handler ??= await boot.ensure();
+      handler = await boot.ensure();
       syncDispatchSafe = app.compile?.().syncDispatchSafe === true;
       hasTelemetry = app.telemetryObserver !== undefined;
       return await answer(ctx, handler(ctx));
@@ -442,7 +461,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     }
   }
 
-  return function run(
+  const run = function run(
     request: Request,
     extra: TExtra,
     executionCtx?: unknown
@@ -458,7 +477,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       stampIngress(ctx);
     }
 
-    const ready = handler;
+    const ready = boot.handler;
     if (ready === undefined) return bootAndAnswer(ctx);
 
     try {
@@ -486,4 +505,10 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       return settleAndReturn(ctx, handleError(error, ctx), error);
     }
   };
+  return Object.assign(run, {
+    dispose: (): void => {
+      settleWithTimeout?.dispose();
+    },
+    retire: (): boolean => settleWithTimeout?.retire() ?? true,
+  });
 }

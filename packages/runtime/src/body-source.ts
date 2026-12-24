@@ -276,7 +276,13 @@ function parseJsonBodyText(text: string): unknown {
   } catch {
     throw new BadRequestError('Invalid JSON in request body', { code: 'INVALID_JSON' });
   }
-  if (text.includes('\\u') && hasForbiddenKey(parsed)) {
+  if (
+    (text.includes('\\u') ||
+      text.includes('__proto__') ||
+      text.includes('constructor') ||
+      text.includes('prototype')) &&
+    hasForbiddenKey(parsed)
+  ) {
     throw new BadRequestError('Invalid JSON in request body', { code: 'INVALID_JSON' });
   }
   return parsed;

@@ -15,6 +15,7 @@
     "@nextrush/shared/thenable": "../../../shared/dist/thenable.js",
     "@nextrush/shared/schema": "../../../shared/dist/schema.js",
     "@nextrush/errors": "../../../errors/dist/index.js",
+    "@nextrush/errors/capabilities": "../../../errors/dist/capabilities.js",
     "@nextrush/core": "../../../core/dist/index.js",
     "@nextrush/ax": "../../../ax/dist/index.js",
     "@nextrush/router": "../../../router/dist/index.js",

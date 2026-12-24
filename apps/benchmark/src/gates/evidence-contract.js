@@ -1,21 +1,34 @@
+import {
+  EVIDENCE_POLICY,
+  MAX_CLIENT_CPU_BUSY_PCT,
+  MAX_CLIENT_SIBLING_NOISE_PCT,
+  MAX_HOST_LOAD_AVG,
+  MAX_HOST_LOAD_PER_CPU,
+  MAX_SERVER_SIBLING_NOISE_PCT,
+  MIN_PMU_MUX_PCT,
+  PUBLISHABLE_MIN_PAIRS,
+  VERDICT_MIN_DURATION_SEC,
+  VERDICT_MIN_PAIRS,
+  VERDICT_MIN_WARMUP_SEC,
+  isClientCpuSaturated,
+  maxHostLoadForCpus,
+} from '../core/evidence-policy.js';
 import { DEFAULT_POLICY_CONFIG } from '../core/policy.js';
-import { MIN_PMU_MUX_PCT } from '../measure/perf-stat.js';
-export { MIN_PMU_MUX_PCT };
 
-export const MAX_HOST_LOAD_AVG = 1.0;
-export const MAX_HOST_LOAD_PER_CPU = 0.35;
-export const MAX_CLIENT_CPU_BUSY_PCT = 70;
-export const MAX_CLIENT_SIBLING_NOISE_PCT = 15;
-export const VERDICT_MIN_DURATION_SEC = 30;
-export const VERDICT_MIN_WARMUP_SEC = 15;
-export const VERDICT_MIN_PAIRS = 5;
-
-export function maxHostLoadForCpus(logicalCpus = null) {
-  if (typeof logicalCpus !== 'number' || !Number.isFinite(logicalCpus) || logicalCpus <= 0) {
-    return MAX_HOST_LOAD_AVG;
-  }
-  return Number((logicalCpus * MAX_HOST_LOAD_PER_CPU).toFixed(2));
-}
+export {
+  EVIDENCE_POLICY,
+  MAX_CLIENT_CPU_BUSY_PCT,
+  MAX_CLIENT_SIBLING_NOISE_PCT,
+  MAX_HOST_LOAD_AVG,
+  MAX_HOST_LOAD_PER_CPU,
+  MAX_SERVER_SIBLING_NOISE_PCT,
+  MIN_PMU_MUX_PCT,
+  PUBLISHABLE_MIN_PAIRS,
+  VERDICT_MIN_DURATION_SEC,
+  VERDICT_MIN_PAIRS,
+  VERDICT_MIN_WARMUP_SEC,
+  maxHostLoadForCpus,
+};
 
 export function classifyEvidenceTier({
   passesRun = [],
@@ -50,7 +63,7 @@ export function classifyEvidenceTier({
   }
 
   const maxClient = clientCpuPeaks.filter((v) => typeof v === 'number' && Number.isFinite(v));
-  if (maxClient.length > 0 && Math.max(...maxClient) >= MAX_CLIENT_CPU_BUSY_PCT) {
+  if (maxClient.length > 0 && isClientCpuSaturated(Math.max(...maxClient))) {
     invalidReasons.push(`client CPU saturated (${Math.max(...maxClient)}% >= ${MAX_CLIENT_CPU_BUSY_PCT}%)`);
   }
 
@@ -97,8 +110,8 @@ export function classifyEvidenceTier({
   }
 
   const maxServerSibling = serverSiblingNoisePeaks.filter((v) => typeof v === 'number' && Number.isFinite(v));
-  if (maxServerSibling.length > 0 && Math.max(...maxServerSibling) >= MAX_CLIENT_SIBLING_NOISE_PCT) {
-    const msg = `server HT-sibling interference (${Math.max(...maxServerSibling)}% >= ${MAX_CLIENT_SIBLING_NOISE_PCT}%)`;
+  if (maxServerSibling.length > 0 && Math.max(...maxServerSibling) >= MAX_SERVER_SIBLING_NOISE_PCT) {
+    const msg = `server HT-sibling interference (${Math.max(...maxServerSibling)}% >= ${MAX_SERVER_SIBLING_NOISE_PCT}%)`;
     warnings.push(msg);
     if (isDev) diagnosticReasons.push(msg);
     else invalidReasons.push(msg);
@@ -189,6 +202,11 @@ export function classifyEvidenceTier({
 
   if (diagnosticReasons.length > 0) {
     return { tier: 'DIAGNOSTIC_ONLY', reasons: diagnosticReasons, warnings };
+  }
+
+  if (publishable && pairs !== null && pairs < PUBLISHABLE_MIN_PAIRS) {
+    warnings.push(`paired trials ${pairs} < ${PUBLISHABLE_MIN_PAIRS} required for PUBLISHABLE`);
+    return { tier: 'VERDICT_ELIGIBLE', reasons: [], warnings };
   }
 
   return { tier: publishable ? 'PUBLISHABLE' : 'VERDICT_ELIGIBLE', reasons: [], warnings };

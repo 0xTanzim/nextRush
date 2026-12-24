@@ -37,6 +37,7 @@ describe('Public API surface (runtime exports)', () => {
       'createEmptyMiddlewareRunner',
       'createFourMiddlewareRunner',
       'createHmacKeyCache',
+      'createRetryableLazy',
       'createSingleMiddlewareRunner',
       'createThreeMiddlewareRunner',
       'createTwoMiddlewareRunner',
@@ -64,6 +65,7 @@ describe('Public API surface (runtime exports)', () => {
       'isNodeReadable',
       'readStreamBounded',
       'isPrivateOrMetadataHost',
+      'isStandardSchema',
       'isThenable',
       'isValidExecutionTier',
       'isValidIpv4',
@@ -199,10 +201,11 @@ describe('Public API surface (runtime exports)', () => {
       [
         'formatStandardIssuePath',
         'formatStandardIssues',
+        'isStandardSchema',
         'runStandardSchemaSyncOrAsync',
       ].sort(),
     );
-    expect(Object.keys(sharedThenableApi).sort()).toEqual(['isThenable']);
+    expect(Object.keys(sharedThenableApi).sort()).toEqual(['createRetryableLazy', 'isThenable']);
   });
 });
 

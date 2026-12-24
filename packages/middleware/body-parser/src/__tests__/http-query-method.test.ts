@@ -127,9 +127,11 @@ describe('HTTP QUERY payload handling in @nextrush/body-parser', () => {
     const protoCtx = createCtx('{"__proto__":{"polluted":true},"ok":1}', {
       contentType: 'application/json',
     });
-    await bodyParser()(protoCtx as never, async () => {});
+    await expect(bodyParser()(protoCtx as never, async () => {})).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_JSON',
+    });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    expect((protoCtx.body as Record<string, unknown>).ok).toBe(1);
   });
 
   it('includes QUERY in BodyMethod and fails closed (415) on non-identity Content-Encoding for QUERY', async () => {

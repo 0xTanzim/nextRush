@@ -141,4 +141,81 @@ describe('SEC-08: secure "auto" default', () => {
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
     expect(setCookie[0]).toMatch(/(^|; )Secure(;|$)/);
   });
+
+  it('omits Secure on plaintext IPv4-mapped IPv6 loopback', async () => {
+    const ctx = createMockContext({ ip: '::ffff:127.0.0.1', encrypted: false });
+    const cookie = await setAndCapture(ctx);
+    expect(cookie).not.toMatch(/(^|; )Secure(;|$)/);
+  });
+
+  it('fails closed: treats unspecified address :: as non-loopback and emits Secure', async () => {
+    const ctx = createMockContext({ ip: '::', encrypted: false });
+    const cookie = await setAndCapture(ctx);
+    expect(cookie).toMatch(/(^|; )Secure(;|$)/);
+  });
+
+  it('reads rightmost x-forwarded-proto hop so spoofed leftmost https cannot override trailing http', async () => {
+    const middleware = cookies({ trustProxy: true });
+    const ctx = createMockContext({
+      ip: '127.0.0.1',
+      encrypted: false,
+      headers: { 'x-forwarded-proto': 'https, http' },
+    });
+    const next = vi.fn(async () => {
+      const api = ctx.cookies as CookieContext;
+      api.set('session', 'value');
+    });
+    await middleware(ctx as never, next);
+    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    expect(setCookie[0]).not.toMatch(/(^|; )Secure(;|$)/);
+  });
+
+  it('emits Secure when rightmost x-forwarded-proto hop is https', async () => {
+    const middleware = cookies({ trustProxy: true });
+    const ctx = createMockContext({
+      ip: '127.0.0.1',
+      encrypted: false,
+      headers: { 'x-forwarded-proto': 'http, https' },
+    });
+    const next = vi.fn(async () => {
+      const api = ctx.cookies as CookieContext;
+      api.set('session', 'value');
+    });
+    await middleware(ctx as never, next);
+    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    expect(setCookie[0]).toMatch(/(^|; )Secure(;|$)/);
+  });
+
+  it('does not treat empty trailing x-forwarded-proto hop as https', async () => {
+    const middleware = cookies({ trustProxy: true });
+    const ctx = createMockContext({
+      ip: '127.0.0.1',
+      encrypted: false,
+      headers: { 'x-forwarded-proto': 'https, ' },
+    });
+    const next = vi.fn(async () => {
+      const api = ctx.cookies as CookieContext;
+      api.set('session', 'value');
+    });
+    await middleware(ctx as never, next);
+    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    expect(setCookie[0]).not.toMatch(/(^|; )Secure(;|$)/);
+  });
+
+  it('reads the last element when x-forwarded-proto arrives as an array header', async () => {
+    const middleware = cookies({ trustProxy: true });
+    const ctx = createMockContext({
+      ip: '127.0.0.1',
+      encrypted: false,
+    });
+    (ctx.headers as Record<string, string | string[]>)['x-forwarded-proto'] = ['https', 'http'];
+    ctx.get = vi.fn(() => undefined);
+    const next = vi.fn(async () => {
+      const api = ctx.cookies as CookieContext;
+      api.set('session', 'value');
+    });
+    await middleware(ctx as never, next);
+    const setCookie = ctx._responseHeaders['set-cookie'] as string[];
+    expect(setCookie[0]).not.toMatch(/(^|; )Secure(;|$)/);
+  });
 });

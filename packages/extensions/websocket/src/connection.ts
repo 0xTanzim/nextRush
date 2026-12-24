@@ -2,13 +2,41 @@ import { toError } from '@nextrush/errors';
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
 import { getObserveHandle } from './observe-handle';
-import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from './types';
+import {
+  DEFAULT_MAX_BUFFERED_AMOUNT,
+  WS_READY_STATE_OPEN,
+  type EdgeWebSocketLike,
+  type WSConnection,
+} from './types';
+
+export { DEFAULT_MAX_BUFFERED_AMOUNT };
 
 const randomUUID = (): string => crypto.randomUUID();
 const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
-const TEXT_ENCODER = new TextEncoder();
-const DEFAULT_MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
+
+export function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
 
 function toBytes(raw: unknown): Uint8Array {
   if (raw instanceof Uint8Array) return raw;
@@ -75,6 +103,11 @@ export class Connection implements WSConnection {
   private readonly listenerMap = new Map<string, Map<RawListener, RawListener[]>>();
   private readonly socketSupportsOff: boolean;
   private readonly maxBufferedAmount: number;
+  private readonly onBackpressureDrop?: (
+    connection: WSConnection,
+    droppedBytes: number,
+    bufferedAmount: number,
+  ) => void;
 
   constructor(
     ws: WsInstance | EdgeWebSocketLike,
@@ -83,6 +116,11 @@ export class Connection implements WSConnection {
     onError?: (connection: WSConnection, error: Error) => void,
     traceContext?: ConnectionTraceContext,
     maxBufferedAmount = DEFAULT_MAX_BUFFERED_AMOUNT,
+    onBackpressureDrop?: (
+      connection: WSConnection,
+      droppedBytes: number,
+      bufferedAmount: number,
+    ) => void,
   ) {
     this.id = randomUUID();
     this.url = request.url ?? '/';
@@ -92,6 +130,7 @@ export class Connection implements WSConnection {
     this.onErrorCallback = onError;
     this.traceContext = traceContext;
     this.maxBufferedAmount = maxBufferedAmount;
+    this.onBackpressureDrop = onBackpressureDrop;
     this.isEdgeSocket = typeof this.ws.on !== 'function' && typeof this.ws.addEventListener === 'function';
     this.socketSupportsOff = !this.isEdgeSocket && typeof this.ws.off === 'function';
 
@@ -164,11 +203,14 @@ export class Connection implements WSConnection {
   send(data: string | Buffer): void {
     if (this.isOpen) {
       const bufferedAmount = this.ws.bufferedAmount;
-      const dataBytes = typeof data === 'string' ? TEXT_ENCODER.encode(data).byteLength : data.byteLength;
+      const dataBytes = typeof data === 'string' ? utf8ByteLength(data) : data.byteLength;
       if (
         typeof bufferedAmount === 'number' &&
         bufferedAmount + dataBytes > this.maxBufferedAmount
-      ) return;
+      ) {
+        this.onBackpressureDrop?.(this, dataBytes, bufferedAmount);
+        return;
+      }
       this.ws.send(data);
     }
   }
@@ -183,7 +225,11 @@ export class Connection implements WSConnection {
 
   close(code = 1000, reason = 'Normal closure'): void {
     this.roomManager.leaveAll(this);
-    this.ws.close(code, reason);
+    try {
+      this.ws.close(code, reason);
+    } catch (err) {
+      this.reportError(err);
+    }
   }
 
   join(room: string): void {

@@ -46,9 +46,42 @@ abstract class BaseWriter<T> {
     let hasBodyError = false;
     let cleanupError: unknown;
     let hasCleanupError = false;
+    let returnPromise: Promise<unknown> | undefined;
+    const closeIterator = (): Promise<unknown> | undefined => {
+      if (returnPromise !== undefined || iterator.return === undefined) {
+        return returnPromise;
+      }
+      try {
+        returnPromise = Promise.resolve(iterator.return(undefined));
+      } catch (err) {
+        returnPromise = Promise.reject(err);
+      }
+      return returnPromise;
+    };
+    const signal = this.controller.signal;
+    let onAbort: (() => void) | undefined;
+    let abortPromise: Promise<never> | undefined;
+    if (!signal.aborted) {
+      abortPromise = new Promise<never>((_, reject) => {
+        onAbort = (): void => {
+          closeIterator()?.catch((): undefined => undefined);
+          reject(new StreamAbortedError());
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      abortPromise.catch((): undefined => undefined);
+    }
     try {
       for (;;) {
-        const result: IteratorResult<unknown> = await iterator.next();
+        if (this.aborted) {
+          throw new StreamAbortedError();
+        }
+        const nextPromise = Promise.resolve(iterator.next());
+        nextPromise.catch((): undefined => undefined);
+        const result: IteratorResult<unknown> =
+          abortPromise !== undefined
+            ? await Promise.race([nextPromise, abortPromise])
+            : await nextPromise;
         if (result.done) {
           completed = true;
           break;
@@ -60,6 +93,9 @@ abstract class BaseWriter<T> {
       bodyError = err;
       hasBodyError = true;
     } finally {
+      if (onAbort !== undefined) {
+        signal.removeEventListener('abort', onAbort);
+      }
       if (completed) {
         try {
           await this.onEnd();
@@ -68,15 +104,21 @@ abstract class BaseWriter<T> {
           hasCleanupError = true;
         }
       }
-      if (iterator.return !== undefined) {
-        try {
-          await iterator.return(undefined);
-        } catch (err) {
-          if (hasCleanupError) {
-            cleanupError = new SuppressedError(err, cleanupError, 'Multiple cleanup errors during stream consume');
-          } else {
-            cleanupError = err;
-            hasCleanupError = true;
+      const closing = closeIterator();
+      if (closing !== undefined) {
+        if (this.aborted) {
+          // Do not block consume() on an iterator whose return() queues behind a stalled next().
+          closing.catch((): undefined => undefined);
+        } else {
+          try {
+            await closing;
+          } catch (err) {
+            if (hasCleanupError) {
+              cleanupError = new SuppressedError(err, cleanupError, 'Multiple cleanup errors during stream consume');
+            } else {
+              cleanupError = err;
+              hasCleanupError = true;
+            }
           }
         }
       }

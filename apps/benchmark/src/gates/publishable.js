@@ -1,8 +1,22 @@
-import { MAX_CLIENT_CPU_BUSY_PCT } from '../measure/cpu-busy.js';
-import { MAX_HOST_LOAD_AVG } from './evidence-contract.js';
+import {
+  EVIDENCE_POLICY,
+  MAX_CLIENT_CPU_BUSY_PCT,
+  MIN_CONCURRENCY_LEVELS,
+  MIN_RUNS,
+  PUBLISHABLE_MIN_PAIRS,
+  VERDICT_MIN_DURATION_SEC,
+  VERDICT_MIN_SCENARIO_WARMUP_SEC,
+  VERDICT_MIN_WARMUP_SEC,
+  checkBuildFreshness,
+  checkHostLoad,
+  checkPublishProfile,
+  checkPublishTool,
+  isClientCpuSaturated,
+} from '../core/evidence-policy.js';
 import { parseDuration } from '../core/time.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
+import { PUBLISHABLE_PROFILE_NAMES } from '../../catalog/profiles.js';
 import { getScenario } from '../../catalog/scenarios.js';
 import { connectionsForScenario } from '../measure/scenario-connections.js';
 import { CELL_STATUS, RUN_MODES } from '../core/policy.js';
@@ -14,13 +28,8 @@ const HARD_INVALID_REASON_CODES = new Set([
   'REMOTE_SERVER_CONTAMINATED',
 ]);
 
-const MIN_RUNS = 3;
-const FORMAL_WILCOXON_MIN_PAIRS = 8;
-const MIN_CONCURRENCY_LEVELS = 2;
-const MIN_DURATION_SECONDS = 10;
-const MIN_WARMUP_SECONDS = 1;
 const ERROR_COUNT_KEYS = ['total', 'timeout', 'nonOk', 'connect', 'read', 'write'];
-export const MAX_HOST_LOAD_AVG_AT_START = MAX_HOST_LOAD_AVG;
+export const MAX_HOST_LOAD_AVG_AT_START = EVIDENCE_POLICY.unknownCpuHostLoadAvg;
 
 const fail = (reason, extra = {}) => ({ publishable: false, reason, ...extra });
 
@@ -190,16 +199,16 @@ function findClientCpuProblem(results) {
           const where = `${frameworkId}/${scenarioId}@${connections}`;
           const busyPct = run.clientCpu?.busyPct;
           if (typeof busyPct !== 'number') unrecorded.push(where);
-          else if (busyPct > MAX_CLIENT_CPU_BUSY_PCT) saturated.push(`${where} (${busyPct}%)`);
+          else if (isClientCpuSaturated(busyPct)) saturated.push(`${where} (${busyPct}%)`);
         }
       }
     }
   }
   if (saturated.length > 0) {
-    return `client CPU exceeded ${MAX_CLIENT_CPU_BUSY_PCT}% of its pinned cores in ${saturated.length} run(s), e.g. ${saturated[0]} — the load generator may have been the bottleneck`;
+    return `client CPU reached or exceeded ${MAX_CLIENT_CPU_BUSY_PCT}% of its pinned cores in ${saturated.length} run(s), e.g. ${saturated[0]} — the load generator may have been the bottleneck`;
   }
   if (unrecorded.length > 0) {
-    return `client CPU was not recorded for ${unrecorded.length} run(s) of a pinned client, e.g. ${unrecorded[0]} — saturation cannot be ruled out`;
+    return `client CPU was not recorded for ${unrecorded.length} run(s), e.g. ${unrecorded[0]} — saturation cannot be ruled out`;
   }
   return null;
 }
@@ -373,19 +382,20 @@ function findCellValidityProblem(results, config) {
 }
 
 function checkRecordedEvidence(config, measuredFrameworks) {
-  if (config.profilePublishable !== true) {
-    return config.profile
-      ? fail(`the "${config.profile}" profile is not publishable — use --profile full or modern for numbers that leave the repo`)
-      : fail('no profile recorded — a publishable run must record the profile it ran under');
-  }
+  const profileBlocker = checkPublishProfile({
+    profile: config.profile,
+    profilePublishable: config.profilePublishable,
+    publishableProfiles: PUBLISHABLE_PROFILE_NAMES,
+  });
+  if (profileBlocker) return fail(profileBlocker.message);
 
-  if (typeof config.tool !== 'string' || config.tool === '') {
-    return fail('no load-generator tool recorded — a publishable run must record which tool measured it');
-  }
-  if (!driverCapabilities(config.tool).publishable) {
-    const alternatives = publishableDriverIds().join(', ');
-    return fail(`${config.tool} is a fallback load generator and cannot back a publishable run — use one of: ${alternatives}`);
-  }
+  const hasTool = typeof config.tool === 'string' && config.tool !== '';
+  const toolBlocker = checkPublishTool({
+    toolName: config.tool,
+    isPublishableDriver: hasTool && driverCapabilities(config.tool).publishable,
+    publishableDrivers: publishableDriverIds(),
+  });
+  if (toolBlocker) return fail(toolBlocker.message);
 
   if (measuredFrameworks > 1) {
     const parity = config.parity;
@@ -395,15 +405,8 @@ function checkRecordedEvidence(config, measuredFrameworks) {
     }
   }
 
-  const freshness = config.buildFreshness;
-  if (!freshness || freshness.checked !== true) {
-    return fail('build freshness was not checked — a publishable run must prove dist/ matches source');
-  }
-  if (freshness.staleCount > 0) {
-    return fail(
-      `${freshness.staleCount} package build(s) older than their source (${(freshness.stale ?? []).join(', ')}) — run pnpm build`
-    );
-  }
+  const freshnessBlocker = checkBuildFreshness(config.buildFreshness);
+  if (freshnessBlocker) return fail(freshnessBlocker.message);
 
   return null;
 }
@@ -423,13 +426,18 @@ export function derivePublishable(config, results, options = {}) {
   const evidenceFailure = checkRecordedEvidence(config, measuredFrameworks);
   if (evidenceFailure) return evidenceFailure;
 
-  if (config.mode === RUN_MODES.DEVELOPER) {
-    return fail('developer mode run — never publishable by default (use --publish / --mode controlled)');
+  if (config.mode !== RUN_MODES.CONTROLLED) {
+    return fail('publishable evidence requires controlled mode (use --publish / --mode controlled)');
   }
 
   if ((config.runs ?? 0) < MIN_RUNS) {
     return fail(
       `only ${config.runs ?? 0} run(s) recorded — a publishable run needs at least ${MIN_RUNS} to report variance`
+    );
+  }
+  if ((config.runs ?? 0) < PUBLISHABLE_MIN_PAIRS) {
+    return fail(
+      `only ${config.runs ?? 0} run(s) recorded — publishable evidence needs at least ${PUBLISHABLE_MIN_PAIRS} paired runs`
     );
   }
 
@@ -444,18 +452,20 @@ export function derivePublishable(config, results, options = {}) {
   if (measured === null) {
     return fail(`duration ${JSON.stringify(config.duration)} is not a valid duration (expected <number><ms|s|m|h>)`);
   }
-  if (measured < MIN_DURATION_SECONDS) {
-    return fail(`duration ${config.duration} is below the ${MIN_DURATION_SECONDS}s minimum for a publishable run`);
+  if (measured < VERDICT_MIN_DURATION_SEC) {
+    return fail(`duration ${config.duration} is below the ${VERDICT_MIN_DURATION_SEC}s minimum for a publishable run`);
   }
 
-  for (const [field, label] of [
-    ['warmupDuration', 'framework warmup'],
-    ['scenarioWarmupDuration', 'scenario warmup'],
+  for (const [field, label, minSec] of [
+    ['warmupDuration', 'framework warmup', VERDICT_MIN_WARMUP_SEC],
+    ['scenarioWarmupDuration', 'scenario warmup', VERDICT_MIN_SCENARIO_WARMUP_SEC],
   ]) {
-    if (config[field] === undefined) continue;
+    if (config[field] === undefined) {
+      return fail(`${label} duration was not recorded — a publishable run must prove the ${minSec}s minimum`);
+    }
     const warmup = durationSeconds(config[field]);
-    if (warmup === null || warmup < MIN_WARMUP_SECONDS) {
-      return fail(`${label} ${config[field]} is below the ${MIN_WARMUP_SECONDS}s minimum for a publishable run`);
+    if (warmup === null || warmup < minSec) {
+      return fail(`${label} ${config[field]} is below the ${minSec}s minimum for a publishable run`);
     }
   }
 
@@ -470,6 +480,9 @@ export function derivePublishable(config, results, options = {}) {
     runs: config.runs ?? 0,
   });
 
+  if (measuredFrameworks > 1 && (!Array.isArray(config.positionLog) || config.positionLog.length === 0)) {
+    return fail('a cross-framework ranking requires a non-empty position log', { positionBalance });
+  }
   if (measuredFrameworks > 1 && config.positionControl !== 'rotated') {
     return fail(
       `position control was "${config.positionControl ?? 'not recorded'}" — a cross-framework ` +
@@ -481,19 +494,12 @@ export function derivePublishable(config, results, options = {}) {
     return fail(positionBalance.reason, { positionBalance });
   }
 
-  const loadAvg = config.hostLoadAvgAtStart;
-  if (typeof loadAvg !== 'number' || !Number.isFinite(loadAvg)) {
-    return fail('host load average at run start was not recorded — a publishable run must prove the host was idle');
-  }
-  const loadEnd = config.environmentEnd?.hostLoadAvg ?? config.hostLoadAvgAtEnd;
-  const worstLoad = typeof loadEnd === 'number' && Number.isFinite(loadEnd) ? Math.max(loadAvg, loadEnd) : loadAvg;
-  if (worstLoad > MAX_HOST_LOAD_AVG_AT_START) {
-    return fail(
-      `host 1-minute load average reached ${worstLoad} (start=${loadAvg}${typeof loadEnd === 'number' ? `, end=${loadEnd}` : ''}), above the ` +
-        `${MAX_HOST_LOAD_AVG_AT_START} ceiling for a publishable run — competing work on the same ` +
-        'cores inflates run-to-run variance beyond the differences being compared'
-    );
-  }
+  const loadBlocker = checkHostLoad({
+    hostLoadAvg: config.hostLoadAvgAtStart,
+    hostLoadAvgEnd: config.environmentEnd?.hostLoadAvg ?? config.hostLoadAvgAtEnd ?? null,
+    logicalCpus: config.logicalCpus ?? config.environmentStart?.logicalCpus ?? null,
+  });
+  if (loadBlocker) return fail(loadBlocker.message);
 
   const cellProblem = findCellValidityProblem(results, config);
   if (cellProblem) return fail(cellProblem, { positionBalance });
@@ -515,18 +521,16 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
-  if (config.mode === 'controlled' || (typeof config.clientPinCores === 'string' && config.clientPinCores !== '')) {
-    const clientProblem = findClientCpuProblem(results);
-    if (clientProblem) return fail(clientProblem, { positionBalance });
-  }
+  const clientProblem = findClientCpuProblem(results);
+  if (clientProblem) return fail(clientProblem, { positionBalance });
 
   const effectiveRuns = config.runs ?? 0;
   return {
     publishable: true,
     reason: null,
     positionBalance,
-    evidenceStrength: effectiveRuns >= FORMAL_WILCOXON_MIN_PAIRS ? 'confirmatory' : 'descriptive',
-    statisticalThreshold: FORMAL_WILCOXON_MIN_PAIRS,
+    evidenceStrength: effectiveRuns >= PUBLISHABLE_MIN_PAIRS ? 'confirmatory' : 'descriptive',
+    statisticalThreshold: PUBLISHABLE_MIN_PAIRS,
     ...(timeouts.competitor > 0
       ? {
           competitorTimeouts: {

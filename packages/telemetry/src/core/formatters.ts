@@ -59,7 +59,7 @@ interface CachedRouteFormat {
 
 const MAX_PROM_ROUTE_CACHE = 4096;
 const routeFormatCache = new Map<string, CachedRouteFormat>();
-const boundLabelsCache = new Map<readonly number[], readonly string[]>();
+const boundLabelsCache = new WeakMap<readonly number[], readonly string[]>();
 
 function getBoundLabels(bounds: readonly number[]): readonly string[] {
   const cached = boundLabelsCache.get(bounds);
@@ -69,18 +69,16 @@ function getBoundLabels(bounds: readonly number[]): readonly string[] {
     const bound = bounds[b] ?? Number.POSITIVE_INFINITY;
     labels[b] = bound === Number.POSITIVE_INFINITY ? '+Inf' : String(bound);
   }
-  if (boundLabelsCache.size < 32) {
-    boundLabelsCache.set(bounds, labels);
-  }
+  boundLabelsCache.set(bounds, labels);
   return labels;
 }
 
-function getCachedRouteFormat(
+export function getCachedRouteFormat(
   durationName: string,
   route: RouteMetricSnapshot,
   boundLabels: readonly string[],
 ): CachedRouteFormat {
-  const key = `${route.routePattern}\0${route.statusClass}\0${route.tier}`;
+  const key = `${durationName}\0${route.routePattern}\0${route.statusClass}\0${route.tier}`;
   const cached = routeFormatCache.get(key);
   if (cached !== undefined && cached.bucketPrefixes.length === boundLabels.length) {
     return cached;

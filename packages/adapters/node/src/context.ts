@@ -39,10 +39,22 @@ import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } fr
 import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
 
 let cachedNodeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedNodeStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedNodeStreams = m as unknown as WebStreamRunners)
-  ));
+const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedNodeStreams !== undefined) return cachedNodeStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedNodeStreams === current) cachedNodeStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedNodeStreams === current) cachedNodeStreams = undefined;
+      throw err;
+    }
+  );
+  cachedNodeStreams = current;
+  return current;
+};
 
 export { RAW_CLOSE_TARGET_KEY };
 const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
@@ -114,7 +126,7 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
   if (state.totalLength > state.limit) {
     const res = state.res;
     if (cleanupFastRead(this, state)) {
-      if (!res.headersSent) res.setHeader('Connection', 'close');
+      if (!res.headersSent && !(this.httpVersionMajor >= 2)) res.setHeader('Connection', 'close');
       failFastRead(state, new BodyTooLargeError(state.limit, state.totalLength));
     }
     this.pause();
@@ -174,7 +186,9 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const base = res.writeHead as (...args: unknown[]) => ServerResponse;
   const wrapped = function (this: ServerResponse, ...args: unknown[]): ServerResponse {
-    if (drainState.draining && !this.headersSent) this.setHeader('Connection', 'close');
+    if (drainState.draining && !this.headersSent && !(this.req?.httpVersionMajor >= 2)) {
+      this.setHeader('Connection', 'close');
+    }
     return base.apply(this, args);
   };
   (wrapped as unknown as Record<symbol, boolean>)[NEXTRUSH_DRAIN_WH] = true;
@@ -693,7 +707,9 @@ export class NodeContext implements AdapterContext {
     const cold = this._ensureCold();
     let pair = cold.raw;
     if (pair === undefined) {
-      if (this._drain !== undefined) attachDrainWriteHead(this._res, this._drain);
+      if (this._drain !== undefined && !(this._req.httpVersionMajor >= 2)) {
+        attachDrainWriteHead(this._res, this._drain);
+      }
       pair = cold.raw = { req: this._req, res: this._res };
     }
     return pair;
@@ -896,7 +912,7 @@ export class NodeContext implements AdapterContext {
     let nextFlags = flags & ~NODE_RES_FLUSHING;
     try {
       const drain = this._drain;
-      const draining = drain?.draining ?? false;
+      const draining = (drain?.draining ?? false) && !(this._req.httpVersionMajor >= 2);
       const statusBodyless = isBodylessResponse('', status);
       const suppressBody = statusBodyless || this._method === 'HEAD';
       const arr = this._fastHeaders;
@@ -956,7 +972,11 @@ export class NodeContext implements AdapterContext {
     let succeeded = false;
     try {
       const body = record.body;
-      const head = this.nodeHeaders(record, body, this._drain?.draining === true);
+      const head = this.nodeHeaders(
+        record,
+        body,
+        this._drain?.draining === true && !(this._req.httpVersionMajor >= 2)
+      );
       this.writeHeadAndEnd(res, record.status, head, body);
       succeeded = true;
     } finally {
@@ -969,7 +989,11 @@ export class NodeContext implements AdapterContext {
     const out = this._ensureRecord();
     out.status = this.status;
     out.commit();
-    if (this._drain?.draining === true && !res.hasHeader('Connection')) {
+    if (
+      this._drain?.draining === true &&
+      !(this._req.httpVersionMajor >= 2) &&
+      !res.hasHeader('Connection')
+    ) {
       res.setHeader('Connection', 'close');
     }
     out.flush((record) => {
@@ -1029,7 +1053,7 @@ export class NodeContext implements AdapterContext {
         typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
       );
     }
-    if (draining && headers.Connection === undefined) {
+    if (draining && !(this._req.httpVersionMajor >= 2) && headers.Connection === undefined) {
       headers.Connection = 'close';
     }
 
@@ -1161,8 +1185,10 @@ export class NodeContext implements AdapterContext {
         if (!res.writableFinished && !ctrl.signal.aborted) ctrl.abort();
       };
       const onReqClose = (): void => {
-        cleanup();
-        if (!req.complete && !ctrl.signal.aborted) ctrl.abort();
+        if (!req.complete) {
+          cleanup();
+          if (!ctrl.signal.aborted) ctrl.abort();
+        }
       };
       NodeContext._abortCleanups.set(this, cleanup);
       res.on('close', onResClose);

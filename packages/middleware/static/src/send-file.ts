@@ -18,6 +18,16 @@ class StaticFileChangedError extends Error {
     super('Static file changed before it could be opened');
     this.name = 'StaticFileChangedError';
   }
+
+  toJSON(): Record<string, unknown> {
+    return {
+      schema: 'nextrush.error.v1',
+      error: this.name,
+      message: this.message,
+      code: this.code,
+      status: this.status,
+    };
+  }
 }
 
 function removeStagedHeader(ctx: NodeContext, field: string): void {
@@ -154,11 +164,16 @@ function streamToResponse(
   return new Promise((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
+    let closeListener: (() => void) | undefined;
 
     const cleanup = () => {
       if (timeoutId) {
         clearTimeout(timeoutId);
         timeoutId = undefined;
+      }
+      if (closeListener !== undefined) {
+        ctx.raw.res.removeListener('close', closeListener);
+        closeListener = undefined;
       }
     };
 
@@ -201,12 +216,13 @@ function streamToResponse(
       settle(resolve);
     });
 
-    ctx.raw.res.on('close', () => {
+    closeListener = () => {
       if (!settled) {
         stream.destroy();
         settle(resolve);
       }
-    });
+    };
+    ctx.raw.res.on('close', closeListener);
 
     ctx.send(stream);
   });

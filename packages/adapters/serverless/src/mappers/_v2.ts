@@ -3,6 +3,7 @@ import { isValidClientIp } from '@nextrush/runtime';
 import {
   TEXT_CONTENT_TYPE,
   base64ToBytes,
+  buildServerlessRequest,
   bytesToBase64,
   collectResponseHeaders,
   readResponsePayload,
@@ -11,10 +12,36 @@ import {
 export {
   TEXT_CONTENT_TYPE,
   base64ToBytes,
+  buildServerlessRequest,
   bytesToBase64,
   collectResponseHeaders,
   readResponsePayload,
 };
+
+export function validateServerlessPath(provider: string, rawPath: string | undefined): string {
+  if (rawPath === undefined) return '/';
+  if (
+    typeof rawPath !== 'string' ||
+    rawPath.length === 0 ||
+    rawPath.charCodeAt(0) !== 47 ||
+    rawPath.includes('//')
+  ) {
+    throw new NextRushError(
+      `[nextrush/serverless] The ${provider} mapper received an invalid request path. Expected a relative path starting with a single "/".`,
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+    );
+  }
+  for (let i = 0; i < rawPath.length; i++) {
+    const code = rawPath.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 92 || code === 0x3f || code === 0x23) {
+      throw new NextRushError(
+        `[nextrush/serverless] The ${provider} mapper received a request path containing forbidden query, fragment, backslash, or control characters.`,
+        { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
+      );
+    }
+  }
+  return rawPath;
+}
 
 export interface ApiGatewayV2Event {
   version?: string;
@@ -48,8 +75,6 @@ export function appendPlatformHop(headers: Headers, sourceIp: string | undefined
     headers.set('x-forwarded-for', peer);
     return;
   }
-  const lastComma = forwarded.lastIndexOf(',');
-  if (forwarded.slice(lastComma + 1).trim() === peer) return;
   headers.set('x-forwarded-for', `${forwarded}, ${peer}`);
 }
 
@@ -83,7 +108,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
     rawMethod === 'OPTIONS'
       ? rawMethod
       : rawMethod.toUpperCase();
-  const path = event.rawPath ?? '/';
+  const path = validateServerlessPath('apigw-v2', event.rawPath);
   const qs = event.rawQueryString !== undefined && event.rawQueryString !== '' ? `?${event.rawQueryString}` : '';
 
   const headers = new Headers();
@@ -106,7 +131,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  return new Request(`http://localhost${path}${qs}`, { method, headers, body });
+  return buildServerlessRequest('apigw-v2', `http://localhost${path}${qs}`, { method, headers, body });
 }
 
 export async function v2FromResponse(response: Response): Promise<ApiGatewayV2Result> {

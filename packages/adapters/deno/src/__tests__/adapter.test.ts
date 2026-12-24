@@ -1,5 +1,5 @@
 import { createApp } from '@nextrush/core';
-import { ServerStartError } from '@nextrush/runtime';
+import { DeadlineScheduler, ServerStartError } from '@nextrush/runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHandler, serve } from '../adapter';
 
@@ -69,6 +69,34 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
       await expect(serve(app, { loadShedding: true })).rejects.toThrow('bind failed');
       expect(vi.getTimerCount()).toBe(0);
     } finally {
+      if (originalDeno === undefined) {
+        delete (globalThis as unknown as { Deno?: unknown }).Deno;
+      } else {
+        (globalThis as unknown as { Deno?: unknown }).Deno = originalDeno;
+      }
+    }
+  });
+
+  it('disposes the web runner deadline scheduler when the Deno server closes', async () => {
+    const disposeSpy = vi.spyOn(DeadlineScheduler.prototype, 'dispose');
+    const originalDeno = (globalThis as unknown as { Deno?: unknown }).Deno;
+    (globalThis as unknown as { Deno: { serve: () => unknown } }).Deno = {
+      serve() {
+        return {
+          addr: { hostname: '127.0.0.1', port: 8000 },
+          finished: Promise.resolve(),
+          shutdown: () => Promise.resolve(),
+        };
+      },
+    };
+
+    try {
+      const app = createApp();
+      const instance = await serve(app, { port: 8000, timeout: 1000, gracefulShutdown: false });
+      await instance.close();
+      expect(disposeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      disposeSpy.mockRestore();
       if (originalDeno === undefined) {
         delete (globalThis as unknown as { Deno?: unknown }).Deno;
       } else {

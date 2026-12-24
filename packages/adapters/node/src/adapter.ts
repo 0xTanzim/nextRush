@@ -35,7 +35,6 @@ import { createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './cont
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
 import {
   createNodeServer,
-  isHttp2Server,
   safeCloseConnections,
 } from './tls-server';
 
@@ -258,8 +257,14 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
   const onNodeTimeout = (ctx: NodeContext): void => {
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
-    if (res.headersSent) return;
     ctx.triggerTimeout();
+    if (res.headersSent) {
+      if (!res.writableEnded && !res.destroyed) {
+        res.destroy();
+      }
+      if (claimSettle(ctx)) finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
+      return;
+    }
     if (res.writableEnded || res.destroyed) {
       if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
       return;
@@ -324,13 +329,18 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
 
 
+type DisposableNodeHandler = ((req: IncomingMessage, res: ServerResponse) => void) & {
+  dispose(): void;
+  retire(): boolean;
+};
+
 function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean },
   drainState?: DrainState,
   deadlines: DeadlineScheduler = new DeadlineScheduler()
-): (req: IncomingMessage, res: ServerResponse) => void {
+): DisposableNodeHandler {
   const boot = createBootGate(app, { label: 'node', runnerManagedErrors: true });
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
@@ -452,13 +462,15 @@ function createNodeHandler(
     );
   };
 
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
+  const listener = ((req: IncomingMessage, res: ServerResponse): void => {
     if (handler === undefined) {
       bootAndDispatch(req, res);
       return;
     }
     dispatchReady(handler, req, res);
-  };
+  }) as DisposableNodeHandler;
+  listener.dispose = (): void => deadlines.dispose();
+  listener.retire = (): boolean => deadlines.retire();
 
   return listener;
 }
@@ -467,7 +479,7 @@ export function createHandler(
   app: Application,
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean }
-): (req: IncomingMessage, res: ServerResponse) => void {
+): DisposableNodeHandler {
   return createNodeHandler(app, options, diagnostics);
 }
 
@@ -560,26 +572,55 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
       }
     : handler;
 
-  const server = await createNodeServer(httpHandler, tls);
-
-  if (!isHttp2Server(server)) {
-    const sockTimeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
-    server.timeout = sockTimeout;
-    server.keepAliveTimeout = keepAliveTimeout;
-    server.headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
-    server.requestTimeout = sockTimeout;
-    server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
-      if (Number(req.headers['content-length']) > maxBodySize) {
-        endJson(res, 413, 'Payload Too Large', { Connection: 'close' });
-        return;
+  const sockTimeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
+  const attachHttp2Timeout = (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.httpVersionMajor !== 2 || sockTimeout <= 0) return;
+    req.setTimeout(sockTimeout, () => {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        endJson(res, 408, 'Request Timeout');
+        if (!res.writableFinished) {
+          res.once('finish', () => {
+            if (!req.destroyed) req.destroy();
+          });
+          return;
+        }
       }
-      res.writeContinue();
-      httpHandler(req, res);
+      if (!req.destroyed) req.destroy();
     });
-  }
+  };
+  const requestListener = (req: IncomingMessage, res: ServerResponse): void => {
+    attachHttp2Timeout(req, res);
+    httpHandler(req, res);
+  };
+
+  const server = await createNodeServer(requestListener, tls);
+
+  server.timeout = sockTimeout;
+  server.keepAliveTimeout = keepAliveTimeout;
+  (server as Server & { headersTimeout: number }).headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
+  (server as Server & { requestTimeout: number }).requestTimeout = sockTimeout;
+  server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
+    if (Number(req.headers['content-length']) > maxBodySize) {
+      endJson(res, 413, 'Payload Too Large', req.httpVersionMajor === 2 ? undefined : { Connection: 'close' });
+      if (req.httpVersionMajor === 2) {
+        if (!res.writableFinished) {
+          res.once('finish', () => {
+            if (!req.destroyed) req.destroy();
+          });
+        } else if (!req.destroyed) {
+          req.destroy();
+        }
+      }
+      return;
+    }
+    attachHttp2Timeout(req, res);
+    res.writeContinue();
+    httpHandler(req, res);
+  });
 
   return new Promise((resolve, reject) => {
     const onStartupError = (error: Error): void => {
+      deadlines.dispose();
       reject(normalizeStartupError(error, { port, host }));
     };
     server.once('error', onStartupError);

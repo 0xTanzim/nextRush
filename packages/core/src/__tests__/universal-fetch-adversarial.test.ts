@@ -178,7 +178,13 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       const res = await timeoutApp.fetch(req('/hanging'));
       expect(res.status).toBe(504);
-      expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'GATEWAY_TIMEOUT',
+        message: 'Gateway Timeout',
+        status: 504,
+      });
       expect(aborted).toBe(true);
       expect(abortReason).toBeDefined();
 
@@ -375,7 +381,13 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       const res = await brokenHookApp.fetch(req('/crash-both'));
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+      expect(await res.json()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+      });
 
       await brokenHookApp.close();
     });

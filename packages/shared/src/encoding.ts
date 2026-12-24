@@ -87,7 +87,11 @@ export function createHmacKeyCache(
   return {
     getOrImport(secret: string): CryptoKey | Promise<CryptoKey> {
       const cached = cache.get(secret);
-      if (cached !== undefined) return cached;
+      if (cached !== undefined) {
+        cache.delete(secret);
+        cache.set(secret, cached);
+        return cached;
+      }
       const pending = crypto.subtle
         .importKey('raw', UTF8_ENCODER.encode(secret), { name: 'HMAC', hash }, false, [
           'sign',

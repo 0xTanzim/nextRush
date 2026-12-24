@@ -114,6 +114,8 @@ export function createAzureHandler(
 ): (req: AzureHttpRequestLike, ctx?: unknown) => Promise<AzureHttpResponseLike> {
   const engine = createEdgeFetchHandler(app, {
     platform: 'azure',
+    cloudflare: false,
+    requirePlatformPeerIp: true,
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
     ...(options.onError !== undefined ? { onError: options.onError } : {}),
   });

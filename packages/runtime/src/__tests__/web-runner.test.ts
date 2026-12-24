@@ -195,7 +195,13 @@ describe('createWebRunner', () => {
 
     expect(response.status).toBe(404);
     expect(response.headers.get('x-kept')).toBe('yes');
-    expect(await response.json()).toEqual({ error: 'Not Found' });
+    expect(await response.json()).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'NOT_FOUND',
+      message: 'Not Found',
+      status: 404,
+    });
   });
 
   it('answers a thrown error with 500 and logs it, without leaking the message', async () => {

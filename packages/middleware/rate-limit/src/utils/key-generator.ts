@@ -5,6 +5,7 @@ import {
   CIDR_MAX_IPV6,
   CIDR_PATTERN,
   DEFAULT_KEY_PREFIX,
+  INVALID_IP_BUCKET,
   IPV4_MAPPED_PREFIX,
 } from '../constants';
 
@@ -25,7 +26,7 @@ function isCleanLowerNoPortOrZone(ip: string): boolean {
 }
 
 export function normalizeIp(ip: string): string {
-  if (isCleanLowerNoPortOrZone(ip)) return ip;
+  if (isCleanLowerNoPortOrZone(ip) && isValidIpv4(ip)) return ip;
 
   const len = ip.length;
   if (len >= 2 && ip.charCodeAt(0) > 0x20 && ip.charCodeAt(len - 1) > 0x20) {
@@ -43,10 +44,7 @@ export function normalizeIp(ip: string): string {
 
   normalized = normalized.replace(/^\[|\]$/g, '');
 
-  const zoneIdx = normalized.indexOf('%');
-  if (zoneIdx !== -1) {
-    normalized = normalized.slice(0, zoneIdx);
-  }
+  if (normalized.includes('%')) return '';
 
   const portMatch = /^(.+):(\d+)$/.exec(normalized);
   if (portMatch?.[1] && isValidIpv4(portMatch[1])) {
@@ -75,7 +73,7 @@ export function normalizeIp(ip: string): string {
     }
   }
 
-  return normalized.toLowerCase();
+  return isValidIpv4(normalized) ? normalized.toLowerCase() : '';
 }
 
 function formatIpv6Canonical(groups: readonly number[]): string {
@@ -131,7 +129,7 @@ function formatIpv6Canonical(groups: readonly number[]): string {
  * scan independent of `ctx.ip`'s own trust decision).
  */
 export function defaultKeyGenerator(ctx: Context): string {
-  return `${DEFAULT_KEY_PREFIX}${normalizeIp(ctx.ip || '127.0.0.1')}`;
+  return `${DEFAULT_KEY_PREFIX}${normalizeIp(ctx.ip || '') || INVALID_IP_BUCKET}`;
 }
 
 export function ipv4ToInt(ip: string): number {
@@ -165,6 +163,7 @@ export function parseCidr(entry: string): { ip: string; prefix: number } | null 
   if (!match?.[1] || !match[2]) return null;
 
   const ip = match[1];
+  if (ip.includes('%')) return null;
   const prefix = parseInt(match[2], 10);
 
   if (isValidIpv4(ip)) {
@@ -192,6 +191,7 @@ export function parseCidr(entry: string): { ip: string; prefix: number } | null 
  */
 export function isIpInList(ip: string, list: string[]): boolean {
   const normalizedIp = normalizeIp(ip);
+  if (normalizedIp === '') return false;
 
   return list.some((entry) => {
     const cidr = parseCidr(entry);
@@ -199,6 +199,7 @@ export function isIpInList(ip: string, list: string[]): boolean {
       return isIpInCidr(normalizedIp, `${cidr.ip}/${String(cidr.prefix)}`);
     }
 
-    return normalizeIp(entry) === normalizedIp;
+    const normalizedEntry = normalizeIp(entry);
+    return normalizedEntry !== '' && normalizedEntry === normalizedIp;
   });
 }

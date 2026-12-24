@@ -35,19 +35,35 @@ export function createEngineLoader<M>(
   install: () => Promise<unknown>
 ): EngineLoader<M> {
   let module: M | null = null;
+  let pending: Promise<M> | undefined;
 
-  const loader = async (): Promise<M> => {
-    if (module) return module;
+  const loader = (): Promise<M> => {
+    if (module !== null) return Promise.resolve(module);
+    if (pending !== undefined) return pending;
 
+    let installing: Promise<unknown>;
     try {
-      module = (await install()) as M;
-      return module;
+      installing = install();
     } catch {
-      throw new TemplateError(
-        'TEMPLATE_ADAPTER_NOT_INSTALLED',
-        `${displayName} is not installed. Please install it with: npm install ${displayName.toLowerCase()}`
-      );
+      installing = Promise.reject();
     }
+
+    const current = installing
+      .then((installed) => {
+        const loaded = installed as M;
+        module = loaded;
+        if (pending === current) pending = undefined;
+        return loaded;
+      })
+      .catch(() => {
+        if (pending === current) pending = undefined;
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_INSTALLED',
+          `${displayName} is not installed. Please install it with: npm install ${displayName.toLowerCase()}`
+        );
+      });
+    pending = current;
+    return current;
   };
 
   return Object.assign(loader, { peek: (): M | null => module });

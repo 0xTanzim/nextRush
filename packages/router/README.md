@@ -223,6 +223,10 @@ router.redirect('/legacy', '/v2', 308);     // 307/308 preserve the HTTP method
 app.use(router.allowedMethods()); // OPTIONS → Allow header; unknown method on a known path → 405
 ```
 
+Redirect targets must be single-slash relative paths or static `http(s)` URLs. Unsafe targets,
+including protocol-relative URLs, backslashes, control characters, and unsafe schemes, are rejected
+with `NR_RTR_UNSAFE_REDIRECT` (HTTP 400).
+
 ### Return values
 
 A handler may `return` its response instead of calling a context method. The router settles the

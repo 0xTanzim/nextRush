@@ -1,7 +1,12 @@
 import type { Application } from '@nextrush/core';
 import { createWebRunner, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
 import { type AdapterContextFactory, type AppSource, type FetchAdapter, type PlatformId, type ProxyTrust } from '@nextrush/types';
-import { createEdgeContext, EdgeContext, type EdgeExecutionContext } from './context';
+import {
+  assertEdgeProxySupported,
+  createEdgeContext,
+  EdgeContext,
+  type EdgeExecutionContext,
+} from './context';
 
 export const DEFAULT_EDGE_TIMEOUT_MS = 24_000;
 
@@ -10,6 +15,8 @@ export interface FetchHandlerOptions {
   onFlushError?: (error: unknown) => void;
   timeout?: number;
   platform?: PlatformId;
+  cloudflare?: boolean;
+  requirePlatformPeerIp?: boolean;
 }
 
 export type FetchHandler = (
@@ -25,7 +32,10 @@ const REUSABLE_EDGE_EXTRAS: EdgeExtras = {
   platformPeerIp: undefined,
 };
 
-type EdgeRun = (request: Request, extras: EdgeExtras) => Response | Promise<Response>;
+type EdgeRun = ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) & {
+  dispose: () => void;
+  retire: () => boolean;
+};
 
 function createEdgeRunnerResolver(appSource: AppSource<Application>, options: FetchHandlerOptions) {
   const syncApp = resolveAppSourceSync(appSource);
@@ -121,8 +131,9 @@ function scheduleFlush(
 function createEdgeRunner(
   app: Application,
   options: FetchHandlerOptions
-): (request: Request, extras: EdgeExtras) => Response | Promise<Response> {
+): EdgeRun {
   const proxy = app.options.proxy ?? false;
+  assertEdgeProxySupported(proxy);
   const timeout = options.timeout ?? DEFAULT_EDGE_TIMEOUT_MS;
   const timeoutSource = options.timeout === undefined ? 'default' : 'explicit options.timeout';
 
@@ -140,12 +151,14 @@ function createEdgeRunner(
         app.isProduction,
         options.platform,
         extras.platformPeerIp,
-        app.options.maxBodySize
+        app.options.maxBodySize,
+        options.cloudflare,
+        options.requirePlatformPeerIp
       ),
     onError: options.onError,
   });
 
-  return (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
+  const run = (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
     const execCtx = extras.executionContext;
     const obs = app.telemetryObserver;
     if (!execCtx || typeof execCtx.waitUntil !== 'function' || typeof obs?.flush !== 'function') {
@@ -166,6 +179,13 @@ function createEdgeRunner(
       throw err;
     }
   };
+
+  return Object.assign(run, {
+    dispose: (): void => {
+      runner.dispose();
+    },
+    retire: (): boolean => runner.retire(),
+  });
 }
 
 export type CloudflareFetchHandler<Env = Record<string, unknown>> = (
@@ -178,7 +198,11 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): { fetch: CloudflareFetchHandler<Env> } {
-  const resolver = createEdgeRunnerResolver(appSource, options);
+  const resolver = createEdgeRunnerResolver(appSource, {
+    platform: 'cloudflare-workers',
+    cloudflare: true,
+    ...options,
+  });
 
   return {
     fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
@@ -203,14 +227,22 @@ export function createVercelHandler(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): FetchHandler {
-  return createFetchHandler(appSource, options);
+  return createFetchHandler(appSource, {
+    platform: 'vercel-edge',
+    cloudflare: false,
+    ...options,
+  });
 }
 
 export function createNetlifyHandler(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): FetchHandler {
-  return createFetchHandler(appSource, options);
+  return createFetchHandler(appSource, {
+    platform: 'netlify-edge',
+    cloudflare: false,
+    ...options,
+  });
 }
 
 const _edgeConformance: FetchAdapter<Application, EdgeExecutionContext> = { createFetchHandler };

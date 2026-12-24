@@ -21,10 +21,22 @@ function denoResponseJson(payload: unknown, init: ResponseInit): Response {
 }
 
 let cachedDenoStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
-const DENO_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  (cachedDenoStreams ??= import('@nextrush/stream').then(
-    (m) => (cachedDenoStreams = m as unknown as WebStreamRunners)
-  ));
+const DENO_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedDenoStreams !== undefined) return cachedDenoStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      const runners = m as unknown as WebStreamRunners;
+      if (cachedDenoStreams === current) cachedDenoStreams = runners;
+      return runners;
+    },
+    (err: unknown) => {
+      if (cachedDenoStreams === current) cachedDenoStreams = undefined;
+      throw err;
+    }
+  );
+  cachedDenoStreams = current;
+  return current;
+};
 
 export class DenoContext extends WebContextBase {
   declare private _denoJsonBody: string | null;

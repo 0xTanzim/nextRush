@@ -110,7 +110,7 @@ listen(app, 8080);
 
 **Client identification**
 - Default key generator uses `ctx.ip` (resolved by the app-level `proxy` trust policy in `createApp({ proxy })`)
-- IPv4 and IPv6 normalization, including IPv4-mapped IPv6 addresses and zone-ID stripping
+- IPv4 and IPv6 normalization, including IPv4-mapped IPv6 addresses; IPv6 zone IDs are rejected and invalid or missing IPs use the isolated `rl:unknown` bucket
 - Fully custom `keyGenerator` support (e.g. API key instead of IP)
 
 **Access lists**

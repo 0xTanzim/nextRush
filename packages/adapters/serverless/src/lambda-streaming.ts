@@ -44,6 +44,8 @@ export function createLambdaStreamingHandler(
 ): StreamingLambdaHandler {
   const engine = createEdgeFetchHandler(app, {
     platform: 'lambda',
+    cloudflare: false,
+    requirePlatformPeerIp: true,
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
     ...(options.onError !== undefined ? { onError: options.onError } : {}),
   });

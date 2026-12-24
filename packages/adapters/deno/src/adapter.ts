@@ -112,6 +112,9 @@ export async function serve(
     logger: options.logger,
     maxBodySize: app.options.maxBodySize,
   });
+  const disposeBaseHandler = (): void => {
+    (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();
+  };
   const shedder = options.loadShedding
     ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
     : undefined;
@@ -131,6 +134,7 @@ export async function serve(
         onListen?.({ port: params.port, host: params.hostname, hostname: params.hostname });
       } catch (error: unknown) {
         shedder?.stop();
+        disposeBaseHandler();
         abortController.abort();
         throw error;
       }
@@ -148,6 +152,7 @@ export async function serve(
     server = Deno.serve(denoOptions);
   } catch (error: unknown) {
     shedder?.stop();
+    disposeBaseHandler();
     abortController.abort();
     throw normalizeStartupError(error, { port, host });
   }
@@ -161,20 +166,24 @@ export async function serve(
       host: server.addr.hostname,
       hostname: server.addr.hostname,
     }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndCloseServer(
-        (force) => {
-          if (force) {
-            abortController.abort();
-            return Promise.resolve();
-          }
-          return server.shutdown();
-        },
-        () => app.close({ timeout: effectiveTimeout }),
-        effectiveTimeout,
-        shedder ? () => { shedder.stop(); } : undefined
-      )
-    ),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
+      try {
+        await drainAndCloseServer(
+          (force) => {
+            if (force) {
+              abortController.abort();
+              return Promise.resolve();
+            }
+            return server.shutdown();
+          },
+          () => app.close({ timeout: effectiveTimeout }),
+          effectiveTimeout,
+          shedder ? () => { shedder.stop(); } : undefined
+        );
+      } finally {
+        disposeBaseHandler();
+      }
+    }),
     finished: server.finished,
   };
 }

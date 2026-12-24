@@ -105,19 +105,27 @@ export async function pumpWebStreamToRes(
   res: ServerResponse,
   reader: ReadableStreamDefaultReader<Uint8Array>
 ): Promise<void> {
-  if (res.destroyed || res.writableEnded) {
-    await reader.cancel().catch((): undefined => undefined);
-    return;
-  }
+  const state = { disconnected: false };
+  const isClosed = (): boolean => state.disconnected || res.destroyed || res.writableEnded;
   const onClose = (): void => {
+    state.disconnected = true;
     void reader.cancel().catch((): undefined => undefined);
   };
   res.on('close', onClose);
+  res.on('error', onClose);
   try {
+    if (isClosed()) {
+      await reader.cancel().catch((): undefined => undefined);
+      return;
+    }
     for (;;) {
       const { done, value } = await reader.read();
+      if (isClosed()) {
+        await reader.cancel().catch((): undefined => undefined);
+        return;
+      }
       if (done) {
-        res.end();
+        if (!isClosed()) res.end();
         return;
       }
       if (!res.write(value)) {
@@ -129,5 +137,7 @@ export async function pumpWebStreamToRes(
     throw err;
   } finally {
     res.off('close', onClose);
+    res.off('error', onClose);
+    reader.releaseLock();
   }
 }

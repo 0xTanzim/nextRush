@@ -47,7 +47,7 @@ function getBunCompression(): BunCompressionApi | undefined {
 function loadNodeZlib(): Promise<CachedNodeZlib> {
   if (cachedZlib !== undefined) return Promise.resolve(cachedZlib);
   if (zlibPromise !== undefined) return zlibPromise;
-  zlibPromise = (async () => {
+  const current = (async () => {
     const zlib = await import('node:zlib');
     const { promisify } = await import('node:util');
     const qParam = zlib.constants.BROTLI_PARAM_QUALITY;
@@ -73,8 +73,12 @@ function loadNodeZlib(): Promise<CachedNodeZlib> {
       brotliQualityParam: qParam,
     };
     return cachedZlib;
-  })();
-  return zlibPromise;
+  })().catch((err: unknown) => {
+    if (zlibPromise === current) zlibPromise = undefined;
+    throw err;
+  });
+  zlibPromise = current;
+  return current;
 }
 
 function hasGlobal(name: string): boolean {

@@ -128,13 +128,16 @@ test('a multi-framework run with no recorded position control is rejected, not s
 });
 
 test('a rotated balanced multi-framework run is not rejected on position control', () => {
-  const config = makeConfig({ positionControl: 'rotated', runs: 4 });
-  const outcome = derivePublishable(config, multiFrameworkResults(0, 4));
+  const positionLog = Array.from({ length: 8 }, (_, i) =>
+    i % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node']
+  );
+  const config = makeConfig({ positionControl: 'rotated', runs: 8, positionLog });
+  const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
 
   assert.equal(outcome.publishable, true);
   assert.equal(outcome.reason, null);
   assert.equal(outcome.positionBalance.balanced, true);
-  assert.equal(outcome.evidenceStrength, 'descriptive');
+  assert.equal(outcome.evidenceStrength, 'confirmatory');
 });
 
 test('a rotated unbalanced multi-framework run is rejected even when positionControl is rotated', () => {

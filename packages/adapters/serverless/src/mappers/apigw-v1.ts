@@ -1,6 +1,14 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { appendPlatformHop, base64ToBytes, collectResponseHeaders, readPlatformSourceIp, readResponsePayload } from './_v2';
+import {
+  appendPlatformHop,
+  base64ToBytes,
+  buildServerlessRequest,
+  collectResponseHeaders,
+  readPlatformSourceIp,
+  readResponsePayload,
+  validateServerlessPath,
+} from './_v2';
 
 export interface ApiGatewayV1Event {
   httpMethod: string;
@@ -96,7 +104,8 @@ function toRequest(event: ApiGatewayV1Event): Request {
     event.httpMethod === 'OPTIONS'
       ? event.httpMethod
       : event.httpMethod.toUpperCase();
-  const url = `http://localhost${event.path ?? '/'}${buildQueryString(event)}`;
+  const path = validateServerlessPath('apigw-v1', event.path);
+  const url = `http://localhost${path}${buildQueryString(event)}`;
 
   const headers = new Headers();
   if (event.multiValueHeaders) {
@@ -121,7 +130,7 @@ function toRequest(event: ApiGatewayV1Event): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  return new Request(url, { method, headers, body });
+  return buildServerlessRequest('apigw-v1', url, { method, headers, body });
 }
 
 async function fromResponse(response: Response, event?: ApiGatewayV1Event): Promise<ApiGatewayV1Result> {

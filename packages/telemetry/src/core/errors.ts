@@ -18,8 +18,10 @@ export interface TelemetryErrorOptions {
 
 export interface TelemetryErrorEnvelope {
   readonly schema: 'nextrush.error.v1';
+  readonly error: string;
   readonly code: TelemetryErrorCode;
   readonly message: string;
+  readonly status: number;
   readonly fix: string;
   readonly severity: 'error' | 'warn';
   readonly retryable: boolean;
@@ -58,8 +60,10 @@ export class TelemetryConfigError extends Error {
   toJSON(): TelemetryErrorEnvelope {
     return {
       schema: this.schema,
+      error: this.code,
       code: this.code,
       message: this.message,
+      status: this.status,
       fix: this.fix,
       severity: this.severity,
       retryable: this.retryable,

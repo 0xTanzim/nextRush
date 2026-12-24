@@ -452,13 +452,25 @@ describe('F-05: jsonErrorResponse', () => {
     const res = jsonErrorResponse(500, 'Internal Server Error');
     expect(res.status).toBe(500);
     expect(res.headers.get('content-type')).toBe('application/json');
-    expect(await res.json()).toEqual({ error: 'Internal Server Error' });
+    expect(await res.json()).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal Server Error',
+      status: 500,
+    });
   });
 
   it('supports arbitrary status codes and messages (e.g. 504 Gateway Timeout)', async () => {
     const res = jsonErrorResponse(504, 'Gateway Timeout');
     expect(res.status).toBe(504);
-    expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+    expect(await res.json()).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'GATEWAY_TIMEOUT',
+      message: 'Gateway Timeout',
+      status: 504,
+    });
   });
 
   it('throws a descriptive error for a 1xx fallback status', () => {

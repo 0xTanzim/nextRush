@@ -22,6 +22,7 @@ export const SOCKET_UNSATISFIED_REASON =
 export type ScenarioRegistrar = (name: string, fn: () => void | Promise<void>) => void;
 
 export interface ScenarioLedger {
+  readonly manifestHash: string;
   register(
     driver: ConformanceDriver,
     name: string,
@@ -31,6 +32,10 @@ export interface ScenarioLedger {
 
   records(): readonly ScenarioRecord[];
   report(): string;
+}
+
+interface MutableScenarioRecord extends Omit<ScenarioRecord, 'satisfied'> {
+  satisfied: boolean;
 }
 
 export function proofLevelOf(record: ScenarioRecord): string {
@@ -52,6 +57,8 @@ function renderReport(records: readonly ScenarioRecord[]): string {
   const socket = satisfied.filter((r) => r.transport === 'socket').length;
   const onRealRuntime = satisfied.filter((r) => r.runtimeFidelity === 'real-runtime').length;
   const refused = records.length - satisfied.length;
+  const manifestHash = computeConformanceManifestHash(records.map((record) => record.scenario));
+  lines.push(`  manifestHash ${manifestHash}`);
   lines.push(
     `  ${String(records.length)} recorded — ${String(satisfied.length)} satisfied ` +
       `(${String(socket)} over a real socket, ${String(onRealRuntime)} on the real runtime), ` +
@@ -60,12 +67,25 @@ function renderReport(records: readonly ScenarioRecord[]): string {
   return lines.join('\n');
 }
 
+export function computeConformanceManifestHash(names: readonly string[]): string {
+  let hash = 0x811c9dc5;
+  const input = new TextEncoder().encode(names.join('\n'));
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input[index] ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `fnv1a32:${hash.toString(16).padStart(8, '0')}`;
+}
+
 // Inject registrar so runners wire their own `it` and tests need no framework.
 export function createScenarioLedger(test: ScenarioRegistrar): ScenarioLedger {
-  const entries: ScenarioRecord[] = [];
+  const entries: MutableScenarioRecord[] = [];
   const registeredKeys = new Set<string>();
 
   return {
+    get manifestHash() {
+      return computeConformanceManifestHash(entries.map((record) => record.scenario));
+    },
     register(driver, name, options, fn) {
       const key = `${driver.name}\0${name}`;
       if (registeredKeys.has(key)) {
@@ -86,8 +106,12 @@ export function createScenarioLedger(test: ScenarioRegistrar): ScenarioLedger {
         return false;
       }
 
-      entries.push({ ...base, satisfied: true });
-      test(name, fn);
+      const record: MutableScenarioRecord = { ...base, satisfied: false };
+      entries.push(record);
+      test(name, async () => {
+        await fn();
+        record.satisfied = true;
+      });
       return true;
     },
     records: () => entries,

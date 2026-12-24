@@ -38,7 +38,8 @@ export function matchesFoldedMountPrefix(
 export function assignMountOwnership(
   routes: readonly MountOwnershipRoute[],
   specs: readonly MountGuardSpec[],
-  maxIndex = Number.POSITIVE_INFINITY
+  maxIndex = Number.POSITIVE_INFINITY,
+  caseSensitive = false
 ): MountOwnershipAssignment[] {
   const assigned = new Set<string>();
   const explicitlyClaimed = new Set<string>();
@@ -73,12 +74,12 @@ export function assignMountOwnership(
     specOrdinals.push(ordinals);
   }
 
-  const specFoldedPrefixes = new Array<string[]>(specs.length);
+  const specFoldedPrefixes = new Array<readonly string[]>(specs.length);
   const specResolvedKeys = new Array<string[] | undefined>(specs.length);
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
-    const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
+    const foldedPrefixes = caseSensitive ? spec.prefixes : spec.prefixes.map((p) => p.toLowerCase());
     specFoldedPrefixes[si] = foldedPrefixes;
     if (spec.patterns !== undefined) {
       const ordinals = specOrdinals[si]!;
@@ -86,7 +87,8 @@ export function assignMountOwnership(
       for (const key of spec.patterns) {
         if (lastClaimSpecIndex.get(key) !== si) continue;
         const route = routeByKey.get(key);
-        if (route === undefined || !matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes)) {
+        const routePrefix = route === undefined ? undefined : caseSensitive ? route.mountPrefix : route.mountPrefix?.toLowerCase();
+        if (route === undefined || !matchesFoldedMountPrefix(routePrefix, foldedPrefixes)) {
           continue;
         }
         if (
@@ -113,7 +115,7 @@ export function assignMountOwnership(
   for (let ri = 0; ri < routes.length; ri++) {
     const route = routes[ri]!;
     routeKeys[ri] = `${route.method} ${route.pattern}`;
-    routeFoldedPrefixes[ri] = route.mountPrefix?.toLowerCase();
+    routeFoldedPrefixes[ri] = caseSensitive ? route.mountPrefix : route.mountPrefix?.toLowerCase();
     if (routesByOrdinal !== undefined && route.mountOrdinal !== undefined) {
       let bucket = routesByOrdinal.get(route.mountOrdinal);
       if (bucket === undefined) {
@@ -127,7 +129,7 @@ export function assignMountOwnership(
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
-    const foldedPrefixes = specFoldedPrefixes[si] ?? spec.prefixes.map((p) => p.toLowerCase());
+    const foldedPrefixes = specFoldedPrefixes[si] ?? (caseSensitive ? spec.prefixes : spec.prefixes.map((p) => p.toLowerCase()));
     const ordinals = specOrdinals[si]!;
     const patterns = new Set<string>();
     const routeIds = new Set<number>();

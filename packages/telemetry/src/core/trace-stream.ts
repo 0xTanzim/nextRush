@@ -60,6 +60,7 @@ function sendAxError(
       code,
       error,
       message,
+      status,
       fix,
       severity: 'error',
       retryable,
@@ -87,7 +88,7 @@ function enforceTraceEndpointSecurity(ctx: Context): boolean {
 
   const origin = ctx.get('origin');
   if (origin !== undefined && origin.length > 0) {
-    const host = ctx.get('x-forwarded-host') ?? ctx.get('host');
+    const host = ctx.get('host');
     let originHost: string | undefined;
     try {
       originHost = new URL(origin).host;
@@ -291,21 +292,28 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }
 
         if (clients.size >= maxClients) {
-          ctx.status = 429;
-          ctx.json(
-            {
-              error: 'Too Many Trace Stream Clients',
-              code: 'TELEMETRY_TRACE_STREAM_LIMIT',
-              maxClients,
-            },
+          sendAxError(
+            ctx,
             429,
+            'TELEMETRY_TRACE_STREAM_LIMIT',
+            'Too Many Trace Stream Clients',
+            `Trace stream client limit (${String(maxClients)}) reached.`,
+            'Close an existing trace stream connection or increase maxClients.',
+            true,
+            { maxClients },
           );
           return;
         }
@@ -367,7 +375,6 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         ctx.status = 200;
         ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
         ctx.set('Cache-Control', 'no-cache, no-transform');
-        ctx.set('Connection', 'keep-alive');
         await ctx.sendStream(stream);
       };
     },
@@ -380,8 +387,14 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }
@@ -399,8 +412,14 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }

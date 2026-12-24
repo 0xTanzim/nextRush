@@ -11,6 +11,7 @@ export type ProfilerErrorCode =
 
 export class ProfilerConfigError extends Error {
   readonly schema = 'nextrush.error.v1' as const;
+  readonly status = 500;
   readonly code: ProfilerErrorCode;
   readonly fix: string;
   readonly severity = 'fatal' as const;
@@ -26,9 +27,11 @@ export class ProfilerConfigError extends Error {
 
   toJSON(): {
     schema: 'nextrush.error.v1';
+    error: ProfilerErrorCode;
     name: string;
     code: ProfilerErrorCode;
     message: string;
+    status: number;
     fix: string;
     severity: 'fatal';
     retryable: false;
@@ -36,9 +39,11 @@ export class ProfilerConfigError extends Error {
   } {
     return {
       schema: this.schema,
+      error: this.code,
       name: this.name,
       code: this.code,
       message: this.message,
+      status: this.status,
       fix: this.fix,
       severity: this.severity,
       retryable: this.retryable,

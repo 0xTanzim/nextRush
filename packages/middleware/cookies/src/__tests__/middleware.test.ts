@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/errors/capabilities';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware';
 import type { CookieContext } from '../middleware-types';
 import { parseCookies } from '../parser';

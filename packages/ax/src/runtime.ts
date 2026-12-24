@@ -164,12 +164,20 @@ function parseBody(raw: string, contentType: string | null): unknown {
 let cachedStreamRunners: Promise<WebStreamRunners> | undefined;
 
 function loadTraceStreams(): Promise<WebStreamRunners> {
-  cachedStreamRunners ??= import('@nextrush/stream').then((m) => ({
-    runTextStream: m.runTextStream,
-    runSSEStream: m.runSSEStream,
-    runNDJSONStream: m.runNDJSONStream,
-  }));
-  return cachedStreamRunners;
+  if (cachedStreamRunners !== undefined) return cachedStreamRunners;
+  const current = import('@nextrush/stream').then(
+    (m) => ({
+      runTextStream: m.runTextStream,
+      runSSEStream: m.runSSEStream,
+      runNDJSONStream: m.runNDJSONStream,
+    }),
+    (err: unknown) => {
+      if (cachedStreamRunners === current) cachedStreamRunners = undefined;
+      throw err;
+    }
+  );
+  cachedStreamRunners = current;
+  return current;
 }
 
 async function readBoundedBody(

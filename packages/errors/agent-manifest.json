@@ -6,6 +6,7 @@
   "source": "packages/errors",
   "entrypoints": [
     ".",
+    "./capabilities",
     "./catalog"
   ],
   "dependencies": {

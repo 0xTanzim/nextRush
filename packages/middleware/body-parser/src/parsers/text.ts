@@ -59,14 +59,14 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), encoding);
+      }
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return '';
-      }
-      if (verify) {
-        await verify(ctx, toRawBody(buffer), encoding);
       }
       return bufferToString(buffer, encoding);
     });

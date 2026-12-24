@@ -163,7 +163,10 @@ export class WebSocketServer {
   private initialized = false;
 
   private readonly resolvedOptions: Required<
-    Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
+    Omit<
+      WebSocketOptions,
+      'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop'
+    >
   >;
   private readonly allowAllOrigins: boolean;
   private readonly exactOrigins: Set<string>;
@@ -172,7 +175,7 @@ export class WebSocketServer {
   private pendingConnections = 0;
   private readonly customCallbacks: Pick<
     WebSocketOptions,
-    'verifyClient' | 'onConnection' | 'onClose' | 'onError'
+    'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop'
   >;
 
   constructor(options: WebSocketOptions = {}) {
@@ -180,6 +183,7 @@ export class WebSocketServer {
       ...DEFAULT_WS_OPTIONS,
       ...options,
       clientTimeout: options.clientTimeout ?? DEFAULT_WS_OPTIONS.clientTimeout,
+      maxBufferedAmount: options.maxBufferedAmount ?? DEFAULT_WS_OPTIONS.maxBufferedAmount,
     };
     if (
       typeof this.resolvedOptions.clientTimeout !== 'number' ||
@@ -225,6 +229,7 @@ export class WebSocketServer {
       onConnection: options.onConnection,
       onClose: options.onClose,
       onError: options.onError,
+      onBackpressureDrop: options.onBackpressureDrop,
     };
     this.roomManager = new RoomManager(
       this.resolvedOptions.maxRoomsPerConnection,
@@ -655,6 +660,8 @@ export class WebSocketServer {
         this.reportError(conn, err);
       },
       traceCtx,
+      this.resolvedOptions.maxBufferedAmount,
+      this.customCallbacks.onBackpressureDrop,
     );
 
     const establish = (): void => {

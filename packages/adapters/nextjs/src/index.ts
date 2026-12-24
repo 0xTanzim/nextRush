@@ -40,6 +40,8 @@ interface SharedEntry {
   readonly handlerSet: NextRouteHandlerSet;
 }
 
+const MAX_SHARED_SETS_PER_APP = 16;
+
 const sharedSets = new WeakMap<object, SharedEntry[]>();
 
 export function handle(app: AppSource<Application>, options: NextHandlerOptions = {}): NextRouteHandlerSet {
@@ -52,10 +54,22 @@ export function handle(app: AppSource<Application>, options: NextHandlerOptions 
     sharedSets.set(app, entries);
   }
 
-  const shared = entries.find((entry) => entry.timeout === timeout && entry.onError === onError);
-  if (shared !== undefined) return shared.handlerSet;
+  const sharedIndex = entries.findIndex(
+    (entry) => entry.timeout === timeout && entry.onError === onError
+  );
+  if (sharedIndex !== -1) {
+    const shared = entries[sharedIndex]!;
+    if (sharedIndex < entries.length - 1) {
+      entries.splice(sharedIndex, 1);
+      entries.push(shared);
+    }
+    return shared.handlerSet;
+  }
 
   const handlerSet = createHandlerSet(app, { timeout, onError });
+  if (entries.length >= MAX_SHARED_SETS_PER_APP) {
+    entries.shift();
+  }
   entries.push({ timeout, onError, handlerSet });
   return handlerSet;
 }
@@ -151,28 +165,55 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     return dispatchCold(request, context);
   };
 
+  let afterInitPromise: Promise<EdgeExecutionContext | undefined> | undefined;
+  const ensureAfter = (): Promise<EdgeExecutionContext | undefined> => {
+    if (afterResolved) return Promise.resolve(warmExecCtx);
+    afterInitPromise ??= (async () => {
+      try {
+        const after = await resolveAfter();
+        warmExecCtx = after
+          ? {
+              waitUntil: (p: Promise<unknown>) => {
+                const safeTask = Promise.resolve(p).then(
+                  () => undefined,
+                  () => undefined
+                );
+                try {
+                  const afterFn = after as (task: () => unknown) => unknown;
+                  const result = afterFn(() => safeTask);
+                  if (
+                    result !== null &&
+                    (typeof result === 'object' || typeof result === 'function') &&
+                    typeof (result as PromiseLike<unknown>).then === 'function'
+                  ) {
+                    void Promise.resolve(result).then(undefined, () => undefined);
+                  }
+                } catch {
+                  void 0;
+                }
+              },
+            }
+          : undefined;
+      } catch {
+        warmExecCtx = undefined;
+      } finally {
+        afterResolved = true;
+      }
+      return warmExecCtx;
+    })();
+    return afterInitPromise;
+  };
+
   const dispatchCold = async (
     request: Request,
     context?: NextRouteContext
   ): Promise<Response> => {
-    const { engine, resolvedApp: appInstance } = await ensureEngine();
-    const after = await resolveAfter();
-    if (!afterResolved) {
-      warmExecCtx = after
-        ? {
-            waitUntil: (p: Promise<unknown>) => {
-              try {
-                after(() => p.then(() => undefined));
-              } catch {
-                void 0;
-              }
-            },
-          }
-        : undefined;
-      afterResolved = true;
-    }
+    const [{ engine, resolvedApp: appInstance }, execCtx] = await Promise.all([
+      ensureEngine(),
+      ensureAfter(),
+    ]);
 
-    const response = await engine(request, warmExecCtx);
+    const response = await engine(request, execCtx);
     if (response.status === 404) {
       await diagnoseIfMismatched(appInstance, request.method, extractPathname(request.url), context);
     }

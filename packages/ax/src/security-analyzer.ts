@@ -1,3 +1,4 @@
+import { isStandardSchema } from '@nextrush/shared/schema';
 import {
   StageEffects,
   StageKind,
@@ -25,16 +26,9 @@ function effectsOf(stage: StageIR): number {
 }
 
 function hasInlineBodySchema(route: CompiledRouteIR): boolean {
-  const body = route.metadata?.request?.body;
+  const body: unknown = route.metadata?.request?.body;
+  if (isStandardSchema(body)) return true;
   if (body === null || typeof body !== 'object') return false;
-  if ('~standard' in body) {
-    const std = (body as { '~standard'?: unknown })['~standard'];
-    return (
-      std !== null &&
-      typeof std === 'object' &&
-      typeof (std as { validate?: unknown }).validate === 'function'
-    );
-  }
   return Object.keys(body).length > 0;
 }
 

@@ -352,6 +352,20 @@ See `createApp`'s `proxy` option in [`@nextrush/core`'s README](https://github.c
 for what setting it does elsewhere in the framework; this warning exists only on this adapter,
 since Node/Bun/Deno have a real socket to fall back to and never hit an unconditionally-empty `ip`.
 
+### Proxy IP options and platform peer trust
+
+`createCloudflareHandler`, `createVercelHandler`, and `createNetlifyHandler` accept a
+`cloudflare` option. It defaults on for Cloudflare Workers and off for Vercel and Netlify; set it
+to `true` only when another edge platform guarantees that `cf-connecting-ip` is platform-authored.
+Client-supplied Cloudflare headers are otherwise ignored.
+
+Set `requirePlatformPeerIp: true` when the adapter must use a validated peer IP supplied by the
+platform. Requests without a valid platform peer then resolve `ctx.ip` to an empty string instead
+of trusting forwarding headers.
+
+Edge runtimes do not expose a socket peer for CIDR proxy trust. Passing an array of trusted CIDRs
+as `proxy` throws `EDGE_PROXY_CIDR_UNSUPPORTED`; use a numeric hop count instead.
+
 ## Runtime detection
 
 `detectEdgeRuntime()` (re-exported from `@nextrush/runtime`) answers "which edge platform am I

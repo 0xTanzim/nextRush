@@ -52,16 +52,30 @@ function ensureCsprngPool(): Uint8Array<ArrayBuffer> {
 
 const HAS_TO_HEX = typeof (Uint8Array.prototype as { toHex?: () => string }).toHex === 'function';
 
-const allowKeysCache = new WeakMap<readonly string[], Set<string>>();
+interface AllowKeysEntry {
+  readonly snapshot: readonly string[];
+  readonly set: Set<string>;
+}
+
+const allowKeysCache = new WeakMap<readonly string[], AllowKeysEntry>();
 
 function getAllowKeysSet(allowKeys: readonly string[] | undefined): Set<string> | undefined {
   if (!allowKeys || allowKeys.length === 0) return undefined;
-  let cached = allowKeysCache.get(allowKeys);
-  if (cached === undefined) {
-    cached = new Set(allowKeys);
-    allowKeysCache.set(allowKeys, cached);
+  const cached = allowKeysCache.get(allowKeys);
+  if (cached !== undefined && cached.snapshot.length === allowKeys.length) {
+    let same = true;
+    for (let i = 0; i < allowKeys.length; i++) {
+      if (cached.snapshot[i] !== allowKeys[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return cached.set;
   }
-  return cached;
+  const snapshot = allowKeys.slice();
+  const set = new Set(snapshot);
+  allowKeysCache.set(allowKeys, { snapshot, set });
+  return set;
 }
 
 function formatBytesFallback(buf: Uint8Array, start: number, byteLength: number): string {

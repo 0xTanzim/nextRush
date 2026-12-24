@@ -7,6 +7,7 @@ import {
   DEFAULT_BLACKLIST_MULTIPLIER,
   DEFAULT_CLEANUP_INTERVAL,
   DEFAULT_KEY_PREFIX,
+  INVALID_IP_BUCKET,
   DEFAULT_MAX,
   DEFAULT_MESSAGE,
   DEFAULT_STATUS_CODE,
@@ -129,13 +130,15 @@ function compileIpList(entries: string[] | undefined): CompiledIpList | undefine
         cidr6.push({ groups: expandIpv6(cidr.ip), prefix: cidr.prefix });
       }
     } else {
-      exact.add(normalizeIp(entry));
+      const normalized = normalizeIp(entry);
+      if (normalized !== '') exact.add(normalized);
     }
   }
   return { exact, cidr4, cidr6 };
 }
 
 function isNormalizedIpInCompiledList(normalized: string, list: CompiledIpList): boolean {
+  if (normalized === '') return false;
   if (list.exact.has(normalized)) return true;
   if (list.cidr4.length > 0 && isValidIpv4(normalized)) {
     const ipInt = ipv4ToInt(normalized);
@@ -287,7 +290,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
         ? blacklistedLimit
         : config.max;
     hit = {
-      key: `${DEFAULT_KEY_PREFIX}${normalized}`,
+      key: `${DEFAULT_KEY_PREFIX}${normalized || INVALID_IP_BUCKET}`,
       whitelisted,
       effectiveLimit,
     };
@@ -335,7 +338,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       return next ? next() : ctx.next();
     }
 
-    const rawIp = ctx.ip || '127.0.0.1';
+    const rawIp = ctx.ip || '';
     const meta = hasIpLists || !hasCustomKeyGen ? resolveIpMeta(rawIp) : undefined;
 
     if (meta?.whitelisted) {
@@ -358,7 +361,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       return continueAsync(ctx, next);
     }
 
-    const meta = resolveIpMeta(ctx.ip || '127.0.0.1');
+    const meta = resolveIpMeta(ctx.ip || '');
     if (meta.whitelisted) {
       return next ? next() : ctx.next();
     }
@@ -472,7 +475,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
       return ctx.next();
     }
 
-    const clientIp = normalizeIp(ctx.ip || '127.0.0.1');
+    const clientIp = normalizeIp(ctx.ip || '');
 
     if (baseOptions.whitelist && isIpInList(clientIp, baseOptions.whitelist)) {
       return ctx.next();

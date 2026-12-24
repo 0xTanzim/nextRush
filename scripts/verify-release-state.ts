@@ -36,19 +36,39 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function discoverWorkspacePackages(): Promise<WorkspacePackage[]> {
-  const globs = ['packages', 'packages/middleware', 'packages/extensions', 'packages/adapters', 'apps', 'examples'];
+export const PRIVATE_FIXTURE_PREFIXES = Object.freeze([
+  'packages/adapters/conformance/deploy-verification',
+]);
+
+export async function discoverWorkspacePackages(repoRoot = REPO_ROOT): Promise<WorkspacePackage[]> {
+  const globs = [
+    'packages',
+    'packages/middleware',
+    'packages/extensions',
+    'packages/adapters',
+    'packages/interop',
+    'packages/adapters/conformance/deploy-verification',
+    'apps',
+    'examples',
+  ];
   const found: WorkspacePackage[] = [];
 
   for (const glob of globs) {
-    const dir = path.join(REPO_ROOT, glob);
+    const dir = path.join(repoRoot, glob);
     if (!(await pathExists(dir))) continue;
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name === 'node_modules') continue;
+      const relDir = `${glob}/${entry.name}`.replaceAll('\\', '/');
       const manifestPath = path.join(dir, entry.name, 'package.json');
       if (!(await pathExists(manifestPath))) continue;
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as PackageManifest;
+      if (PRIVATE_FIXTURE_PREFIXES.some((prefix) => relDir === prefix || relDir.startsWith(`${prefix}/`))) {
+        if (manifest.private !== true) {
+          throw new Error(`Private fixture package ${manifestPath} must declare "private": true`);
+        }
+        continue;
+      }
       found.push({ manifest, manifestPath });
     }
   }
@@ -94,7 +114,7 @@ function looksInflatedForFirstRelease(version: string): boolean {
   return major >= 2;
 }
 
-async function checkFixedGroupConsistency(
+export async function checkFixedGroupConsistency(
   packages: WorkspacePackage[],
   config: ChangesetConfig
 ): Promise<string[]> {
@@ -125,13 +145,16 @@ async function checkFixedGroupConsistency(
   return problems;
 }
 
-async function checkNeverPublishedVersionSanity(packages: WorkspacePackage[]): Promise<string[]> {
+export async function checkNeverPublishedVersionSanity(
+  packages: WorkspacePackage[],
+  checkHistory: (packageName: string) => Promise<PublishCheckResult> = checkPublishedHistory
+): Promise<string[]> {
   const problems: string[] = [];
   for (const { manifest, manifestPath } of packages) {
     if (manifest.private) continue;
     if (!looksInflatedForFirstRelease(manifest.version)) continue;
 
-    const result = await checkPublishedHistory(manifest.name);
+    const result = await checkHistory(manifest.name);
     if (result.status === 'not-found') {
       const relPath = path.relative(REPO_ROOT, manifestPath);
       problems.push(
@@ -151,7 +174,7 @@ async function checkNeverPublishedVersionSanity(packages: WorkspacePackage[]): P
   return problems;
 }
 
-async function checkIgnoreVsDependencyGraph(
+export async function checkIgnoreVsDependencyGraph(
   packages: WorkspacePackage[],
   config: ChangesetConfig
 ): Promise<string[]> {
@@ -162,7 +185,11 @@ async function checkIgnoreVsDependencyGraph(
   for (const { manifest } of packages) {
     if (manifest.private) continue;
     if (ignored.has(manifest.name)) continue;
-    const allDeps = { ...manifest.dependencies, ...manifest.peerDependencies };
+    const allDeps = {
+      ...manifest.dependencies,
+      ...manifest.peerDependencies,
+      ...(manifest as { optionalDependencies?: Record<string, string> }).optionalDependencies,
+    };
     for (const depName of Object.keys(allDeps ?? {})) {
       if (ignored.has(depName)) {
         problems.push(
@@ -179,8 +206,11 @@ async function checkIgnoreVsDependencyGraph(
   return problems;
 }
 
-async function checkStalePreJson(packages: WorkspacePackage[]): Promise<string[]> {
-  const preJsonPath = path.join(REPO_ROOT, '.changeset', 'pre.json');
+export async function checkStalePreJson(
+  packages: WorkspacePackage[],
+  repoRoot = REPO_ROOT
+): Promise<string[]> {
+  const preJsonPath = path.join(repoRoot, '.changeset', 'pre.json');
   if (!(await pathExists(preJsonPath))) return [];
 
   const preJson = JSON.parse(await readFile(preJsonPath, 'utf8')) as {

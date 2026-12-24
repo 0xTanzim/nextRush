@@ -4,6 +4,7 @@ import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { createServiceUnavailableResponse } from './load-shedder';
+import { parseTargetInto, TARGET_SLOT } from './request-target';
 import { jsonErrorResponse } from './response-builder';
 
 type NativeContext = Context & {
@@ -23,6 +24,11 @@ export interface NativeRouteTableOptions {
   onFormatterError?: (formatterErr: unknown, originalErr: unknown) => void;
   fallbackFetch?: NativeRouteHandlerFn;
   timeout?: number;
+  scheduler?: DeadlineScheduler;
+}
+
+export interface NativeRouteTable extends Record<string, Record<string, NativeRouteHandlerFn>> {
+  readonly dispose?: () => void;
 }
 
 const defaultNativeDeadlines = new DeadlineScheduler();
@@ -350,13 +356,14 @@ export function createNativeRouteHandler(
     }
 
     let outerPath: string | undefined;
+    if (mountPrefix !== undefined && mountPrefix !== '/') {
+      parseTargetInto(req.url);
+      (ctx as { originalPath: string }).originalPath = TARGET_SLOT.path;
+    }
     if (hasMount) {
       const stripped = resolveMountPathEquivalence(ctx.path, mountPrefix, mountCaseSensitive);
       if (stripped !== undefined) {
         outerPath = ctx.path;
-        if (ctx.originalPath === outerPath) {
-          (ctx as { originalPath: string }).originalPath = outerPath;
-        }
         (ctx as { path: string }).path = stripped;
         const restoredPath = outerPath;
         (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY] =
@@ -409,12 +416,12 @@ export function createNativeRouteHandler(
 export function buildNativeRouteTable(
   compiled: CompiledApp,
   options: NativeRouteTableOptions
-): Record<string, Record<string, NativeRouteHandlerFn>> | undefined {
+): NativeRouteTable | undefined {
   const explicitHeadPatterns = new Set<string>();
   for (const route of compiled.ir.routes) {
     if (route.method === 'HEAD' && !route.autoHead) explicitHeadPatterns.add(route.pattern);
   }
-  const routesTable = Object.create(null) as Record<string, Record<string, NativeRouteHandlerFn>>;
+  const routesTable = Object.create(null) as NativeRouteTable;
   const shapeOf = (pattern: string): string =>
     pattern
       .split('/')
@@ -425,17 +432,28 @@ export function buildNativeRouteTable(
     const key = `${route.method} ${shapeOf(route.pattern)}`;
     familySizes.set(key, (familySizes.get(key) ?? 0) + 1);
   }
-  const serverDeadlines = new DeadlineScheduler();
+  const ownsScheduler = options.scheduler === undefined;
+  let serverDeadlines = options.scheduler;
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
     if (!isNativeRouteEligible(route)) continue;
     if ((familySizes.get(`${route.method} ${shapeOf(route.pattern)}`) ?? 0) > 1) continue;
     if (route.params.length > 0 && options.fallbackFetch === undefined) continue;
     if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
+    serverDeadlines ??= new DeadlineScheduler();
     (routesTable[route.pattern] ??= Object.create(null) as Record<string, NativeRouteHandlerFn>)[
       route.method
     ] = createNativeRouteHandler(route, options, compiled, serverDeadlines);
     loweredCount++;
   }
-  return loweredCount > 0 ? routesTable : undefined;
+  if (loweredCount === 0) return undefined;
+  if (ownsScheduler && serverDeadlines !== undefined) {
+    Object.defineProperty(routesTable, 'dispose', {
+      configurable: false,
+      enumerable: false,
+      value: (): void => serverDeadlines?.dispose(),
+      writable: false,
+    });
+  }
+  return routesTable;
 }

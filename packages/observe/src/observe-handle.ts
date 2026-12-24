@@ -315,6 +315,9 @@ const SEVERITY_NUMBERS: Readonly<Record<CorrelatedLogRecord['severityText'], num
 };
 
 let defaultObserveHandle: ObserveHandle | undefined;
+const liveObserveHandles: ObserveHandle[] = [];
+let baseGlobalObserveHandle: unknown;
+let hasBaseGlobalObserveHandle = false;
 
 export function getDefaultObserveHandle(): ObserveHandle | undefined {
   return defaultObserveHandle;
@@ -811,16 +814,28 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     },
 
     async shutdown(): Promise<void> {
+      const idx = liveObserveHandles.indexOf(handle);
+      if (idx !== -1) {
+        liveObserveHandles.splice(idx, 1);
+      }
+      const nextLive = liveObserveHandles[liveObserveHandles.length - 1];
       const globalRec = globalThis as Record<symbol, unknown>;
       if (globalRec[OBSERVE_HANDLE_KEY] === handle) {
-        if (prevGlobalObserveHandle === undefined) {
-          Reflect.deleteProperty(globalRec, OBSERVE_HANDLE_KEY);
+        if (nextLive !== undefined) {
+          globalRec[OBSERVE_HANDLE_KEY] = nextLive;
+        } else if (hasBaseGlobalObserveHandle) {
+          globalRec[OBSERVE_HANDLE_KEY] = baseGlobalObserveHandle;
+          baseGlobalObserveHandle = undefined;
+          hasBaseGlobalObserveHandle = false;
         } else {
-          globalRec[OBSERVE_HANDLE_KEY] = prevGlobalObserveHandle;
+          Reflect.deleteProperty(globalRec, OBSERVE_HANDLE_KEY);
         }
+      } else if (liveObserveHandles.length === 0) {
+        baseGlobalObserveHandle = undefined;
+        hasBaseGlobalObserveHandle = false;
       }
       if (getDefaultObserveHandle() === handle) {
-        setDefaultObserveHandle(undefined);
+        setDefaultObserveHandle(nextLive);
       }
       await cleanupObserveLifecycle();
       await tel.shutdown();
@@ -830,7 +845,16 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
   internal.setObserveHandle(handle);
 
   const globalRec = globalThis as Record<symbol, unknown>;
-  const prevGlobalObserveHandle = globalRec[OBSERVE_HANDLE_KEY];
+  if (liveObserveHandles.length === 0) {
+    if (OBSERVE_HANDLE_KEY in globalRec) {
+      baseGlobalObserveHandle = globalRec[OBSERVE_HANDLE_KEY];
+      hasBaseGlobalObserveHandle = true;
+    } else {
+      baseGlobalObserveHandle = undefined;
+      hasBaseGlobalObserveHandle = false;
+    }
+  }
+  liveObserveHandles.push(handle);
   globalRec[OBSERVE_HANDLE_KEY] = handle;
 
   const obsRec = tel.observer as unknown as Record<symbol, unknown>;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
+import {
+  UNINITIALIZED_COOKIES as ERRORS_UNINITIALIZED_COOKIES,
+  UNINITIALIZED_SIGNED_COOKIES as ERRORS_UNINITIALIZED_SIGNED_COOKIES,
+} from '@nextrush/errors/capabilities';
 import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '../capabilities';
 
 describe('UNINITIALIZED_COOKIES', () => {
@@ -63,9 +67,10 @@ describe('UNINITIALIZED_COOKIES', () => {
     }
   });
 
-  it('is frozen and process-shared', () => {
+  it('is frozen and process-shared with @nextrush/errors/capabilities', () => {
     expect(Object.isFrozen(UNINITIALIZED_COOKIES)).toBe(true);
     expect(UNINITIALIZED_COOKIES.signed).toBe(UNINITIALIZED_SIGNED_COOKIES);
-    expect(UNINITIALIZED_COOKIES).toBe(UNINITIALIZED_COOKIES);
+    expect(UNINITIALIZED_COOKIES).toBe(ERRORS_UNINITIALIZED_COOKIES);
+    expect(UNINITIALIZED_SIGNED_COOKIES).toBe(ERRORS_UNINITIALIZED_SIGNED_COOKIES);
   });
 });

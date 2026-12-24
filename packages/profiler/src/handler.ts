@@ -43,10 +43,10 @@ async function extractRequestParams(ctx: Context): Promise<ExtractParamsResult> 
   let body: unknown;
   try {
     body = await ctx.readBody();
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      message: err instanceof Error ? `Invalid JSON body: ${err.message}` : 'Invalid JSON body',
+      message: 'Invalid JSON body',
     };
   }
 
@@ -74,15 +74,19 @@ function sendAxError(
   status: number,
   code: string,
   message: string,
-  fix: string,
+  fix?: string,
+  extra?: Record<string, unknown>,
 ): void {
   ctx.json(
     {
       schema: 'nextrush.error.v1',
+      error: code,
       code,
       message,
-      fix,
+      ...(fix !== undefined ? { fix } : {}),
       retryable: false,
+      status,
+      ...extra,
     },
     status,
   );
@@ -110,27 +114,29 @@ export function createProfileHandler(
   let lastCompletedAt = 0;
 
   return async (ctx: Context): Promise<void> => {
-    const method = typeof ctx.method === 'string' ? ctx.method.toUpperCase() : undefined;
-    if (method !== undefined && method !== 'POST') {
+    const rawMethod = typeof ctx.method === 'string' ? ctx.method.toUpperCase() : undefined;
+    if (rawMethod !== undefined && rawMethod !== 'POST') {
+      const safeMethod = rawMethod.replace(/[^A-Z0-9-]/g, '').slice(0, 16);
       ctx.set('Allow', 'POST');
       sendAxError(
         ctx,
         405,
         'METHOD_NOT_ALLOWED',
-        `Method ${method} is not allowed on the profiler endpoint.`,
+        safeMethod.length > 0
+          ? `Method ${safeMethod} is not allowed on the profiler endpoint.`
+          : 'Method is not allowed on the profiler endpoint.',
         'Send a POST request to trigger a CPU profile capture.',
       );
       return;
     }
 
     if (isProd && !allowInProduction) {
-      ctx.json(
-        {
-          error: 'Profiling is disabled in production',
-          code: 'DISABLED_IN_PRODUCTION',
-          fix: 'Set allowInProduction: true and provide an authorize(ctx) guard.',
-        },
+      sendAxError(
+        ctx,
         403,
+        'DISABLED_IN_PRODUCTION',
+        'Profiling is disabled in production',
+        'Set allowInProduction: true and provide an authorize(ctx) guard.',
       );
       return;
     }
@@ -138,18 +144,24 @@ export function createProfileHandler(
     if (options.authorize) {
       const allowed = await options.authorize(ctx);
       if (!allowed) {
-        ctx.json({ error: 'Forbidden', code: 'FORBIDDEN' }, 403);
+        sendAxError(
+          ctx,
+          403,
+          'FORBIDDEN',
+          'Forbidden',
+          'Provide valid credentials accepted by the profiler authorize(ctx) guard.',
+        );
         return;
       }
     }
 
     if (inFlight) {
-      ctx.json(
-        {
-          error: 'Profile capture already in progress',
-          code: 'PROFILER_BUSY',
-        },
+      sendAxError(
+        ctx,
         409,
+        'PROFILER_BUSY',
+        'Profile capture already in progress',
+        'Wait for the active profile capture to finish before retrying.',
       );
       return;
     }
@@ -160,13 +172,13 @@ export function createProfileHandler(
       if (elapsed < cooldownMs) {
         const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000));
         ctx.set('Retry-After', String(retryAfterSeconds));
-        ctx.json(
-          {
-            error: 'Profiler cooldown active',
-            code: 'PROFILER_COOLDOWN',
-            retryAfterSeconds,
-          },
+        sendAxError(
+          ctx,
           429,
+          'PROFILER_COOLDOWN',
+          'Profiler cooldown active',
+          `Wait ${String(retryAfterSeconds)}s before triggering another profile capture.`,
+          { retryable: true, retryAfterSeconds },
         );
         return;
       }

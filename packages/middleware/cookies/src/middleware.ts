@@ -7,7 +7,7 @@
 import type { Context, Middleware } from '@nextrush/types';
 import type { CookieCapability, CookieOptions, ParsedCookies, SignedCookieCapability } from '@nextrush/types';
 import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/errors/capabilities';
 import type { CookieContext, CookieMiddlewareOptions } from './middleware-types.js';
 import { parseCookies } from './parser.js';
 import { createDeleteCookie, serializeCookie } from './serializer.js';

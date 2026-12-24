@@ -513,6 +513,13 @@ async function rollbackFailedBoot(
 export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
+  while (target._closePromise !== null) {
+    try {
+      await target._closePromise;
+    } catch {
+      // Teardown errors belong to close() callers; wait until shutdown settles before capturing epoch.
+    }
+  }
   const addedDecorations: string[] = [];
   const booted: Extension<unknown>[] = [];
   const bootOwnedHooks = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
@@ -619,9 +626,27 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 let cachedCoreStreams: WebStreamRunners | undefined;
 let loadingCoreStreams: Promise<WebStreamRunners> | undefined;
 
-const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> =>
-  cachedCoreStreams ??
-  (loadingCoreStreams ??= import('@nextrush/stream').then((m) => (cachedCoreStreams = m)));
+const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedCoreStreams !== undefined) return cachedCoreStreams;
+  if (loadingCoreStreams !== undefined) return loadingCoreStreams;
+  const current = import('@nextrush/stream').then(
+    (m) => {
+      if (loadingCoreStreams === current) {
+        cachedCoreStreams = m;
+        loadingCoreStreams = undefined;
+      }
+      return m;
+    },
+    (err: unknown) => {
+      if (loadingCoreStreams === current) {
+        loadingCoreStreams = undefined;
+      }
+      throw err;
+    }
+  );
+  loadingCoreStreams = current;
+  return current;
+};
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
   if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {

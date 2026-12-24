@@ -1,4 +1,5 @@
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
+import { jsonErrorResponse } from '@nextrush/runtime';
 import type { Application } from '@nextrush/core';
 import { NextRushError } from '@nextrush/errors';
 import { decodeTextBytes } from '@nextrush/runtime';
@@ -82,6 +83,8 @@ export function createGoogleHandler(
 ): (req: GcfHttpRequest, res: GcfHttpResponse) => Promise<void> {
   const engine = createEdgeFetchHandler(app, {
     platform: 'gcf',
+    cloudflare: false,
+    requirePlatformPeerIp: true,
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
     ...(options.onError !== undefined ? { onError: options.onError } : {}),
   });
@@ -93,9 +96,10 @@ export function createGoogleHandler(
     } catch (err) {
       console.error('[nextrush/serverless] Unhandled error in Google Cloud Function handler:', err);
       if (!res.headersSent) {
-        res.status(500);
+        const errorResponse = jsonErrorResponse(500, 'Internal Server Error');
+        res.status(errorResponse.status);
         res.setHeader('content-type', 'application/json; charset=utf-8');
-        res.send(JSON.stringify({ error: 'Internal Server Error' }));
+        res.send(await errorResponse.text());
       }
       return;
     }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES } from '@nextrush/errors/capabilities';
 import { MAX_COOKIES_PER_DOMAIN } from '../constants.js';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware.js';
 import { parseCookies } from '../parser.js';

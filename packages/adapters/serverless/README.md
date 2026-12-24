@@ -354,6 +354,11 @@ build the event themselves.
 missing capability, instead of stringifying the object into `"[object Object]"`. Configure your
 function host to preserve `rawBody` if the request body matters.
 
+**Invalid request paths and URLs.** Mappers reject malformed paths and unsafe URLs, including
+protocol-relative paths, backslashes, control characters, fragments, and untrusted origins where
+the provider contract requires a local origin. These inputs produce `SERVERLESS_INVALID_EVENT`
+(HTTP 400).
+
 **Diagnostics inherited from `@nextrush/adapter-edge`.** Because every invocation here runs through
 edge's fetch engine, three of its development-mode diagnostics apply on Lambda/GCF/Azure too:
 

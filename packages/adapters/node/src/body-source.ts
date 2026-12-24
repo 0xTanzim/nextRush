@@ -63,7 +63,7 @@ export class NodeBodySource extends AbstractBodySource {
 
   protected override _oversizedError(limit: number, actual: number): BodyTooLargeError {
     const res = this.res;
-    if (res !== undefined && !res.headersSent) {
+    if (res !== undefined && !res.headersSent && !(this.req.httpVersionMajor >= 2)) {
       res.setHeader('Connection', 'close');
     }
     return new BodyTooLargeError(limit, actual);

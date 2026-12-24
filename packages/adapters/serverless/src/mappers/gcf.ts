@@ -6,6 +6,7 @@ import {
   buildServerlessRequest,
   collectResponseHeaders,
   readResponsePayload,
+  validateServerlessUrl,
 } from './_shared';
 
 export interface GcfEvent {
@@ -40,7 +41,7 @@ export function gcfUrl(
     }
     qs = params.toString();
   }
-  const normalizedPath = basePath.startsWith('/') ? basePath : `/${basePath}`;
+  const normalizedPath = validateServerlessUrl('gcf', basePath);
   const separator = normalizedPath.includes('?') ? '&' : '?';
   return `http://localhost${normalizedPath}${qs === '' ? '' : `${separator}${qs}`}`;
 }
@@ -85,4 +86,5 @@ export const gcf: EventMapper<GcfEvent, GcfResult> = {
   name: 'gcf',
   toRequest,
   fromResponse,
+  platformSourceIp: () => '',
 };

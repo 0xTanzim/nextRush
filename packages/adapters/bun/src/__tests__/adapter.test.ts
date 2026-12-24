@@ -55,7 +55,13 @@ describe('bun adapter — F-07/F-08 timeout', () => {
 
     const res = await handler(new Request('http://localhost/'), fakeBunServer());
     expect(res.status).toBe(504);
-    expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+    expect(await res.json()).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'GATEWAY_TIMEOUT',
+      message: 'Gateway Timeout',
+      status: 504,
+    });
   });
 
   it('aborts ctx.signal on timeout so the handler can stop', async () => {
