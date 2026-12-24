@@ -1141,18 +1141,15 @@ export function collectRealImportSpecifiers(source: string): Set<string> {
     if (tok.value === 'import' && !isMemberAccess(i)) {
       const next = tokens[i + 1];
       if (!next) continue;
-      if (next.kind === 'punct' && next.value === '.') continue;
+      if (next.kind === 'punct' && (next.value === '.' || next.value === ':')) continue;
       if (next.kind === 'string' && next.value) {
         specs.add(next.value);
         continue;
       }
-      if (
-        next.kind === 'punct' &&
-        next.value === '(' &&
-        tokens[i + 2]?.kind === 'string' &&
-        tokens[i + 2]?.value
-      ) {
-        specs.add(tokens[i + 2]!.value);
+      if (next.kind === 'punct' && next.value === '(') {
+        if (tokens[i + 2]?.kind === 'string' && tokens[i + 2]?.value) {
+          specs.add(tokens[i + 2]!.value);
+        }
         continue;
       }
       let depth = 0;

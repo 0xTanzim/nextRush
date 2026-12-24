@@ -662,6 +662,17 @@ describe('validate-v5-invariants', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+
+    const stringSpoofCases = [
+      `export const x = ("typeof process !== 'undefined'", process.env.SECRET);`,
+      `export function f() { const s = "if (typeof process === 'undefined') return"; return process.env.SECRET; }`,
+    ];
+    for (const src of stringSpoofCases) {
+      const vs = checkV5InvariantsInSource('packages/router/src/spoof.ts', src, {
+        checkPortableNodeImport: true,
+      });
+      expect(vs.some((v) => v.rule === 'l1-node-import')).toBe(true);
+    }
   });
 
   it('passes cleanly across the live repository', () => {

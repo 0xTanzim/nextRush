@@ -349,6 +349,28 @@ function maskSourcePreservingOffsets(
   return { codeOnly, commentsStripped };
 }
 
+function hasUnmaskedGuardMatch(
+  re: RegExp,
+  commentsStripped: string,
+  codeOnly: string,
+  start: number,
+  end: number,
+): boolean {
+  const slice = commentsStripped.slice(start, end);
+  const globalRe = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`);
+  for (const m of slice.matchAll(globalRe)) {
+    const absIdx = start + (m.index ?? 0);
+    const procOffset = m[0].indexOf('process');
+    if (
+      codeOnly[absIdx] !== ' ' &&
+      (procOffset === -1 || codeOnly.startsWith('process', absIdx + procOffset))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasUnguardedProcessAccess(codeOnly: string, commentsStripped: string): boolean {
   const matches = codeOnly.matchAll(new RegExp(UNGUARDED_PROCESS_RE.source, 'g'));
   for (const match of matches) {
@@ -362,7 +384,7 @@ function hasUnguardedProcessAccess(codeOnly: string, commentsStripped: string): 
       strippedBefore.lastIndexOf('{')
     );
     const stmtStart = stmtBoundary === -1 ? windowStart : windowStart + stmtBoundary + 1;
-    if (PROCESS_GUARD_RE.test(commentsStripped.slice(stmtStart, end + 40))) continue;
+    if (hasUnmaskedGuardMatch(PROCESS_GUARD_RE, commentsStripped, codeOnly, stmtStart, end + 40)) continue;
 
     let guarded = false;
     let depth = 0;
@@ -382,11 +404,11 @@ function hasUnguardedProcessAccess(codeOnly: string, commentsStripped: string): 
             headerStripped.lastIndexOf('}')
           );
           const condStart = prevSep === -1 ? headerStart : headerStart + prevSep + 1;
-          if (PROCESS_GUARD_RE.test(commentsStripped.slice(condStart, i))) {
+          if (hasUnmaskedGuardMatch(PROCESS_GUARD_RE, commentsStripped, codeOnly, condStart, i)) {
             guarded = true;
             break;
           }
-          if (EARLY_RETURN_PROCESS_GUARD_RE.test(commentsStripped.slice(i + 1, start))) {
+          if (hasUnmaskedGuardMatch(EARLY_RETURN_PROCESS_GUARD_RE, commentsStripped, codeOnly, i + 1, start)) {
             guarded = true;
             break;
           }

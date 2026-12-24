@@ -285,6 +285,24 @@ export function send(): unknown {
     const computedViolations = scanSourceForAxErrors(computedKeyEnvelope, 'packages/demo/src/computed.ts');
     expect(computedViolations).toHaveLength(1);
     expect(computedViolations[0]?.kind).toBe('HAND_ROLLED_ENVELOPE');
+
+    const nonIdentAsiCases = [
+      `type Foo = Array<number>\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+      `type Foo = { a: number }\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+      `type Foo = "bar"\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+      `type Foo = (number)\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+      `type Foo = [number]\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+      `interface Foo { a: number }\nres = { schema: "nextrush.error.v1", code: "BAD" };\n`,
+    ];
+    for (const src of nonIdentAsiCases) {
+      const vs = scanSourceForAxErrors(src, 'packages/demo/src/asi-edge.ts');
+      expect(vs).toHaveLength(1);
+      expect(vs[0]?.kind).toBe('HAND_ROLLED_ENVELOPE');
+    }
+
+    const templateStaticPrefix =
+      "export const msg = `Never throw new Error('x')\\nin ${pkg}`;\nexport function ok() { return msg; }\n";
+    expect(scanSourceForAxErrors(templateStaticPrefix, 'packages/demo/src/tpl.ts')).toEqual([]);
   });
 
   it('scans a fixture workspace packages/*/src and ignores __tests__', () => {

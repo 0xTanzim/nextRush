@@ -280,4 +280,25 @@ describe('validate-hot-path-fences', () => {
     expect(parsed.bytesPerStaticMatch).toBeLessThan(256);
     expect(parsed.retained).toBeLessThan(65536);
   });
+
+  it('scans pathological newline runs and unclosed generic constructors in linear time', () => {
+    const manifest: FenceManifest = {
+      fences: [
+        {
+          id: 'linear-newline',
+          file: 'packages/demo/src/hot.ts',
+          symbols: ['hotFn'],
+          forbidden: ['new Map('],
+          invariant: 'linear scan',
+        },
+      ],
+    };
+    const newlineHeavy = `${'\n'.repeat(20_000)}export function hotFn() { return 1; }\n`;
+    const unclosedGenerics = `export function hotFn() { ${'new Map<'.repeat(5_000)} return 1; }\n`;
+
+    const t0 = performance.now();
+    expect(findFenceViolations(manifest, '/repo', { read: () => newlineHeavy })).toEqual([]);
+    expect(findFenceViolations(manifest, '/repo', { read: () => unclosedGenerics })).toEqual([]);
+    expect(performance.now() - t0).toBeLessThan(250);
+  });
 });

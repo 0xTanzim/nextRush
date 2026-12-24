@@ -315,7 +315,7 @@ function findTypeAnnotationEnd(code: string, start: number, stopChar: '=' | '=>'
 function findArrowBodySpans(code: string, escaped: string): string[] {
   const spans: string[] = [];
   const headerRe = new RegExp(
-    `(?:^|[;{}\n])\\s*(?:((?:export\\s+)?(?:const|let|var)\\s+)|(?:(?:public|private|protected|static|readonly|override|declare|accessor)\\s+)*)${escaped}(?![A-Za-z0-9_$])`,
+    `(?:^|[;{}\n])[ \\t\\r]*(?:((?:export\\s+)?(?:const|let|var)\\s+)|(?:(?:public|private|protected|static|readonly|override|declare|accessor)\\s+)*)${escaped}(?![A-Za-z0-9_$])`,
     'g',
   );
   for (const match of code.matchAll(headerRe)) {
@@ -452,7 +452,7 @@ function findSymbolDeclarations(code: string, symbol: string): { found: boolean;
     'g',
   );
   const methodHeaderRe = new RegExp(
-    `(?:^|[;{}\\n])\\s*(?:(?:public|private|protected|static|async|override|get|set)\\s+)*${escaped}(?![A-Za-z0-9_$])`,
+    `(?:^|[;{}\\n])[ \\t\\r]*(?:(?:public|private|protected|static|async|override|get|set)\\s+)*${escaped}(?![A-Za-z0-9_$])`,
     'g',
   );
   const spans: string[] = [];
@@ -482,9 +482,11 @@ function bodyContainsForbiddenToken(body: string, token: string): boolean {
     const ctor = token.slice(4, -1).trim();
     if (ctor.length > 0) {
       const re = new RegExp(`\\bnew\\s+${escapeRegExp(ctor)}\\s*(?=<|\\()`, 'g');
+      const lastCloseAngle = body.lastIndexOf('>');
       for (const match of body.matchAll(re)) {
         let i = match.index + match[0].length;
         if (body[i] === '<') {
+          if (i > lastCloseAngle) break;
           i = skipBalancedAngleGroup(body, i);
           if (i === -1) continue;
           i = skipWhitespace(body, i);

@@ -960,6 +960,7 @@ export async function runApplicationShutdown(
     target._detachObserveCapabilities?.();
     target._detachObserveCapabilities = undefined;
     target.capabilities.delete(OBSERVE_HANDLE_KEY);
+    target._compiledApp = undefined;
 
     applyRouterSeal(target, false);
 

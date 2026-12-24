@@ -112,7 +112,13 @@ function scanAxSource(source: string): { readonly masked: string; readonly token
       const c = source[i]!;
       if (c === '\\') {
         hasEscape = true;
-        i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
+        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
+          line++;
+          i += 3;
+        } else {
+          if (source[i + 1] === '\n') line++;
+          i += 2;
+        }
       } else if (c === '`') {
         const raw = source.slice(start, i);
         i++;
@@ -120,13 +126,13 @@ function scanAxSource(source: string): { readonly masked: string; readonly token
         tokens.push({ kind: 'str', text: hasEscape ? '' : raw, line: chunkLine });
         return;
       } else if (c === '$' && source[i + 1] === '{') {
-        const exprStart = i;
         i += 2;
-        blankRange(exprStart, i);
+        blankRange(start, i);
         templateBraceDepths.push(0);
         tokens.push({ kind: 'punct', text: '${', line });
         return;
       } else {
+        if (c === '\n') line++;
         i++;
       }
     }
@@ -309,6 +315,18 @@ function isTypeContextAtBrace(tokens: readonly AxToken[], openBraceIdx: number):
 
   for (let k = openBraceIdx - 1; k >= 0; k--) {
     const tk = tokens[k]!;
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0) {
+      const nextTk = tokens[k + 1];
+      if (nextTk !== undefined && nextTk.line > tk.line) {
+        const prevContinues =
+          (tk.kind === 'punct' && TYPE_LINE_CONT_PREV.has(tk.text)) ||
+          (tk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(tk.text));
+        const curContinues =
+          (nextTk.kind === 'punct' && TYPE_LINE_CONT_CUR.has(nextTk.text)) ||
+          (nextTk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(nextTk.text));
+        if (!prevContinues && !curContinues) return false;
+      }
+    }
     if (tk.kind === 'punct') {
       if (tk.text === ')') {
         parenDepth++;
@@ -360,28 +378,12 @@ function isTypeContextAtBrace(tokens: readonly AxToken[], openBraceIdx: number):
       }
       if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0) {
         if (tk.text === ';') return false;
-        const nextTk = tokens[k + 1];
-        if (nextTk !== undefined && nextTk.line > tk.line) {
-          const prevContinues = TYPE_LINE_CONT_PREV.has(tk.text);
-          const curContinues =
-            (nextTk.kind === 'punct' && TYPE_LINE_CONT_CUR.has(nextTk.text)) ||
-            (nextTk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(nextTk.text));
-          if (!prevContinues && !curContinues) return false;
-        }
         if (tk.text === '=') sawEq = true;
       }
       continue;
     }
 
     if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0 && tk.kind === 'ident') {
-      const nextTk = tokens[k + 1];
-      if (nextTk !== undefined && nextTk.line > tk.line) {
-        const prevContinues = TYPE_LINE_CONT_KEYWORDS.has(tk.text);
-        const curContinues =
-          (nextTk.kind === 'punct' && TYPE_LINE_CONT_CUR.has(nextTk.text)) ||
-          (nextTk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(nextTk.text));
-        if (!prevContinues && !curContinues) return false;
-      }
       if (tk.text === 'interface') return true;
       if (tk.text === 'type' && sawEq) return true;
       if (VALUE_DECL_KEYWORDS.has(tk.text)) return false;

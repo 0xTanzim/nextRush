@@ -1187,11 +1187,17 @@ describe('validate-architecture-boundaries', () => {
     });
   });
 
-  it('collects require calls that follow import.meta without a semicolon', () => {
-    const source = `import.meta.url\nconst x = require('../../../packages/router/dist/index.js')\nimport { y } from './other.js';\nexport { x, y };`;
-    expect(collectRealImportSpecifiers(source)).toEqual(
-      new Set(['../../../packages/router/dist/index.js', './other.js'])
-    );
+  it('collects require calls that follow import.meta, dynamic import(expr), or object key import without semicolons', () => {
+    const cases = [
+      `import.meta.url\nconst x = require('../../../packages/router/dist/index.js')\nimport { y } from './other.js';\nexport { x, y };`,
+      `const mod = await import(spec)\nconst x = require('../../../packages/router/dist/index.js')\nimport { y } from './other.js';\nexport { mod, x, y };`,
+      `const o = { import: 1 }\nconst x = require('../../../packages/router/dist/index.js')\nimport { y } from './other.js';\nexport { o, x, y };`,
+    ];
+    for (const source of cases) {
+      expect(collectRealImportSpecifiers(source)).toEqual(
+        new Set(['../../../packages/router/dist/index.js', './other.js'])
+      );
+    }
   });
 
   it('fails closed in checkUniversalTestTypingAndLint when ledger JSON is malformed', () => {
