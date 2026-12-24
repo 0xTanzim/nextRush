@@ -208,7 +208,10 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     if (existing === undefined) {
       store.set('set-cookie', { name: 'Set-Cookie', value: serialized });
     } else if (Array.isArray(existing.value)) {
-      (existing.value as string[]).push(serialized);
+      store.set('set-cookie', {
+        name: 'Set-Cookie',
+        value: [...(existing.value as unknown[]).map(toHeaderString), serialized],
+      });
     } else {
       store.set('set-cookie', { name: 'Set-Cookie', value: [toHeaderString(existing.value), serialized] });
     }

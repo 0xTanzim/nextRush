@@ -662,6 +662,9 @@ export function diffSnapshotFiles(beforeFile: string, afterFile: string, cwd: st
     if ((prev.executionTier ?? '') !== (next.executionTier ?? '')) changes.push('executionTier');
     if ((prev.authPolicy ?? '') !== (next.authPolicy ?? '')) changes.push('authPolicy');
     if ((prev.effects ?? 0) !== (next.effects ?? 0)) changes.push('effects');
+    if (stableJson(prev.securityCapabilities ?? []) !== stableJson(next.securityCapabilities ?? [])) {
+      changes.push('securityCapabilities');
+    }
     if (stableJson(prev.params ?? []) !== stableJson(next.params ?? [])) changes.push('params');
     if ((prev.routeSemanticHash ?? '') !== (next.routeSemanticHash ?? '')) changes.push('routeSemanticHash');
     if (stableJson(prev.stages ?? []) !== stableJson(next.stages ?? [])) changes.push('stages');

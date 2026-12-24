@@ -361,4 +361,19 @@ describe('snapshot diff identical snapshots', () => {
     expect(breaking).toContain('parameter "user" was removed');
     expect(breaking).toContain('parameter "org" was removed');
   });
+
+  it('flags removed route-level securityCapabilities even when stages and routeSemanticHash are absent or unchanged', () => {
+    const before = snapshot([
+      route({ method: 'POST', path: '/transfer', securityCapabilities: ['csrf'] }),
+    ]);
+    const after = snapshot([
+      route({ method: 'POST', path: '/transfer' }),
+    ]);
+
+    const data = dataOf(runDiff(before, after));
+    expect(data.changed).toBe(true);
+    expect(data.summary.securityWeakened).toBe(1);
+    const weakened = entriesFor(data, 'security-weakened', 'POST /transfer');
+    expect(weakened.some((e) => e.reason.includes('csrf'))).toBe(true);
+  });
 });

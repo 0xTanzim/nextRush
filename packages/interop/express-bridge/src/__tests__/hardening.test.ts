@@ -285,4 +285,43 @@ describe('express-bridge res.writeHead / res.end propagation', () => {
     expect(() => res.writeHead(200, { 'X-Evil': evilScalar })).toThrow(HeaderValidationError);
     expect(() => res.writeHead(200, ['X-Evil', evilScalar])).toThrow(HeaderValidationError);
   });
+
+  it('does not mutate a caller-owned Set-Cookie array passed to setHeader when res.cookie appends', () => {
+    const recorded = new Map<string, unknown>();
+    const rawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name: string, value: unknown) {
+        recorded.set(name.toLowerCase(), value);
+      },
+      getHeader(name: string) {
+        return recorded.get(name.toLowerCase());
+      },
+      removeHeader(name: string) {
+        recorded.delete(name.toLowerCase());
+      },
+      write() {
+        return true;
+      },
+      end() {
+        rawRes.headersSent = true;
+      },
+      writeHead() {},
+    };
+    const res = createResponseProxy({ ctx: makeCtx(), rawRes, onTerminal: vi.fn() }) as {
+      setHeader: (name: string, value: unknown) => void;
+      cookie: (name: string, value: string) => typeof res;
+      end: (chunk?: unknown) => unknown;
+    };
+
+    const callerCookies = ['a=1'];
+    res.setHeader('Set-Cookie', callerCookies);
+    res.cookie('b', '2').end('ok');
+
+    expect(callerCookies).toEqual(['a=1']);
+    const flushed = recorded.get('set-cookie') as string[];
+    expect(flushed).toHaveLength(2);
+    expect(flushed[0]).toBe('a=1');
+    expect(flushed[1]).toContain('b=2');
+  });
 });

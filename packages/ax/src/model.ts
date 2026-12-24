@@ -18,6 +18,7 @@ import {
   type KnowledgeState,
   type MiddlewareIdentity,
   type ModelHashes,
+  type SecurityCapability,
   type SourceOrigin,
 } from '@nextrush/types';
 import { CLASS_CONTAINER_KEY, CLASS_INSPECTION_KEY } from '@nextrush/types/symbols';
@@ -726,13 +727,14 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
         routeSecurityEntries.push(`rsec:${route.method}:${route.path}:${name}`);
       }
     }
-    const routeCapSet = new Set<string>();
+    const routeCapSet = new Set<SecurityCapability>();
     for (const stage of projected.stages) {
       if (stage.securityCapabilities !== undefined) {
         for (const cap of stage.securityCapabilities) routeCapSet.add(cap);
       }
     }
-    for (const cap of [...routeCapSet].sort()) {
+    const routeCapabilities = [...routeCapSet].sort();
+    for (const cap of routeCapabilities) {
       routeSecurityEntries.push(`rsec:${route.method}:${route.path}:capability:${cap}`);
     }
     const compiledAuthPolicy = projected.authPolicy ?? route.authPolicy;
@@ -744,6 +746,7 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
       executionTier: compiledRoute.executionTier,
       ...(compiledAuthPolicy !== undefined ? { authPolicy: compiledAuthPolicy } : {}),
       effects: combinedEffects,
+      ...(routeCapabilities.length > 0 ? { securityCapabilities: routeCapabilities } : {}),
       params: compiledRoute.params,
       routeSemanticHash: computeRouteSemanticHash(projected),
     };

@@ -409,4 +409,53 @@ describe('router INSPECT_PROVIDER receiver binding', () => {
     expect(model.routes).toEqual([expect.objectContaining({ method: 'GET', path: '/health' })]);
     expect(model.missingProviders).not.toContain('router');
   });
+
+  it('includes sorted route-level securityCapabilities in ApplicationModel and snapshot() output', async () => {
+    const orderHandler = ((ctx: Context) => ctx.json({ ok: true })) as never;
+    const csrfGuard = tagSecurityCapabilities(
+      async (_ctx, next) => {
+        await next();
+      },
+      ['csrf'],
+    );
+    const corsGuard = tagSecurityCapabilities(
+      async (_ctx, next) => {
+        await next();
+      },
+      ['cors'],
+    );
+
+    const postRouter = withCompileContract(
+      {
+        routes: (): Middleware => async (_ctx, next) => next(),
+        [INSPECT_PROVIDER]: () => ({
+          routes: [{ method: 'POST', path: '/orders', state: 'declared' as const }],
+        }),
+      },
+      () => [
+        {
+          id: 1,
+          method: 'POST',
+          pattern: '/orders',
+          handler: orderHandler,
+          staticSegments: ['orders'],
+          params: [],
+          isWildcard: false,
+          autoHead: false,
+          caps: 0 as CompiledRouteIR['caps'],
+          executionTier: 'tier1-direct',
+          allowHeader: 'POST',
+          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: orderHandler }],
+        },
+      ],
+    ) as unknown as Router;
+
+    const app = createApp({ router: postRouter });
+    app.use(csrfGuard);
+    app.use(corsGuard);
+
+    const snap = await snapshot(app);
+    const orderRoute = snap.model.routes.find((r) => r.method === 'POST' && r.path === '/orders');
+    expect(orderRoute?.securityCapabilities).toEqual(['cors', 'csrf']);
+  });
 });

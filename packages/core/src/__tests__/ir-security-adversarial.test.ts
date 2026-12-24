@@ -826,4 +826,29 @@ describe('IR security adversarial closure (Batch 2)', () => {
     expect(originThrew).toBe(true);
     expect(nestedArrThrew).toBe(true);
   });
+
+  it('rejects transform pass injecting authPolicy "public" onto an existing mutating route with undefined prior policy', () => {
+    const existingPost = makeRoute({ method: 'POST', pattern: '/items', metadata: undefined });
+    const injectPublicPass: IrPass = {
+      name: 'inject-public-on-existing-mutation',
+      phase: 'transform',
+      apply(ir) {
+        return {
+          ir: {
+            ...ir,
+            routes: ir.routes.map((r) => ({
+              ...r,
+              metadata: { authPolicy: 'public' },
+            })),
+          },
+        };
+      },
+    };
+    expect(() =>
+      runIrPasses(makeBaseApp([existingPost]), [injectPublicPass], {
+        app: {} as never,
+        stackStages: [],
+      }),
+    ).toThrow(/IR-INV-08/);
+  });
 });

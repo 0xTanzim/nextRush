@@ -214,4 +214,28 @@ describe('canonical upgrade-gate module and fail-closed defaults', () => {
     expect(sameWs.accepted).toBe(true);
     expect(onConnection).toHaveBeenCalledTimes(1);
   });
+
+  it('suppresses unhandledRejection when a rejecting async verifyClient is passed to sync handleUpgradeWeb', async () => {
+    const rejections: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const asyncRejectWss = new WebSocketServer({
+        allowedOrigins: '*',
+        verifyClient: async () => {
+          throw new Error('async verify boom');
+        },
+      });
+      const res = asyncRejectWss.handleUpgradeWeb(
+        new Request('https://app.example/', { headers: { host: 'app.example' } }),
+      );
+      expect(res.status).toBe(500);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });

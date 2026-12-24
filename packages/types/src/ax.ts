@@ -1,6 +1,6 @@
 import type { HttpMethod } from './http';
 import type { Runtime } from './runtime';
-import type { ExecutionTier, ParamDescriptorIR } from './app-ir';
+import type { ExecutionTier, ParamDescriptorIR, SecurityCapability } from './app-ir';
 import type { RouteAuthPolicy } from './route-metadata';
 
 export const NEXTRUSH_ERROR_BRAND: unique symbol = Symbol.for('nextrush.error.v1');
@@ -179,6 +179,7 @@ export interface ApplicationModel {
     readonly executionTier?: ExecutionTier;
     readonly authPolicy?: RouteAuthPolicy;
     readonly effects?: number;
+    readonly securityCapabilities?: readonly SecurityCapability[];
     readonly params?: readonly ParamDescriptorIR[];
     readonly routeSemanticHash?: string;
   }[];

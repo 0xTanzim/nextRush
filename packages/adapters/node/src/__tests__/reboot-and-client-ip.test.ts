@@ -206,6 +206,29 @@ describe('node createHandler reboot epoch tracking', () => {
       await app.close();
     }
   });
+
+  it('bounds bootAndDispatch retries and responds with 503 instead of spinning when app stays unready after ready()', async () => {
+    const app = createApp();
+    app.use((ctx) => ctx.json({ ok: true }));
+    const origReady = app.ready.bind(app);
+    app.ready = async () => {
+      await origReady();
+      await app.close();
+    };
+
+    const handler = createHandler(app, { timeout: 0 });
+    const base = await startServer(handler);
+    try {
+      const res = await fetch(`${base}/`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as { schema?: string; code?: string };
+      expect(body.schema).toBe('nextrush.error.v1');
+    } finally {
+      handler.dispose();
+    }
+  });
 });
 
 describe('NodeContext client IP parsing for array headers', () => {

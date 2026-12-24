@@ -399,6 +399,7 @@ export class UpgradeGate {
       };
     }
     if (isThenable(result)) {
+      void Promise.resolve(result).catch(() => undefined);
       return {
         ok: false,
         status: 500,

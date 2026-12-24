@@ -450,12 +450,18 @@ function createNodeHandler(
     settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
   };
 
-  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
+  const MAX_BOOT_RETRIES = 3;
+
+  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse, attempt = 0): void => {
     boot
       .ensure()
       .then((booted) => {
         if (boot.handler !== booted || !app.isReady) {
-          bootAndDispatch(req, res);
+          if (attempt >= MAX_BOOT_RETRIES) {
+            endJson(res, 503, 'Service Unavailable');
+            return;
+          }
+          bootAndDispatch(req, res, attempt + 1);
           return;
         }
         const nextEpoch = app.lifecycleEpoch;

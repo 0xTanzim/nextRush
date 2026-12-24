@@ -525,6 +525,14 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
       if (prevPolicy !== undefined && !isAuthPolicyPreserved(prevPolicy, nextPolicy)) {
         failInvariant('IR-INV-08', `${label} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, FIX_AUTH_POLICY, passName);
       }
+      if (prevPolicy === undefined && nextPolicy === 'public' && isMutatingMethod(after.method)) {
+        failInvariant(
+          'IR-INV-08',
+          `${label} transform pass cannot inject authPolicy "public" on an existing mutating route.`,
+          FIX_PRESERVE_SEC,
+          passName,
+        );
+      }
       if (nextPolicy !== prevPolicy) {
         assertPolicyEnforcement(nextPolicy, nextCapabilities, label, passName);
       }
