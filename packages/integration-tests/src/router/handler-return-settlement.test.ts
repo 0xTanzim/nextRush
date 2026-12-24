@@ -19,7 +19,7 @@ interface Recorded {
   body: unknown;
   committed: boolean;
   calls: Call[];
-  headers: Array<[string, string | number | string[]]>;
+  headers: [string, string | number | string[]][];
 }
 
 type RecordingContext = Context & DispatchMarkerCarrier & { recorded: Recorded };

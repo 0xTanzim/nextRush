@@ -6,6 +6,7 @@ import {
   StageKind,
   type CompiledAppIR,
   type CompiledRouteIR,
+  type Middleware,
   type RouteAuthPolicy,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -538,7 +539,7 @@ describe('IR-INV-10 trace opt-out', () => {
   it('accepts traced routes carrying the telemetry cap', () => {
     expect(() =>
       verifyIR(
-        ir({ hasTelemetry: true, routes: [route({ metadata: { trace: true }, caps: RouteCaps.HAS_TELEMETRY })] }),
+        ir({ hasTelemetry: true, routes: [route({ metadata: { trace: 'enabled' }, caps: RouteCaps.HAS_TELEMETRY })] }),
         { stage: 'final' }
       )
     ).not.toThrow();

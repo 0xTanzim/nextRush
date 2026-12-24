@@ -1,3 +1,4 @@
+import type { RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import {
   INSPECT_PROVIDER,
@@ -8,8 +9,8 @@ import {
 import { Router, createRouter } from '../index';
 import { doctorRouter, explainRoute, inspectRouter } from '../ax';
 
-const noopHandler = (ctx: { text: (s: string) => void }): void => {
-  ctx.text('ok');
+const noopHandler: RouteHandler = (ctx) => {
+  ctx.send('ok');
 };
 
 describe('Wave 1 — @nextrush/router AX & RouterError', () => {

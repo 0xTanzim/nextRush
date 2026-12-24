@@ -46,8 +46,8 @@ describe('Public API surface (type-only exports)', () => {
       SSEStreamOptions,
       SSEStreamWriter,
       StreamOptions,
-      StreamRun,
-      StreamSource,
+      StreamRun<BaseStreamWriter>,
+      StreamSource<unknown>,
       TextStreamWriter,
     ];
     expectTypeOf<Surface>().not.toBeNever();

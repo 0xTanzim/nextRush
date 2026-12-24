@@ -1,3 +1,4 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json.js';
 import { text } from '../parsers/text.js';
@@ -21,13 +22,13 @@ function nodeBufferSource(text_: string): Source {
   } as unknown as Source;
 }
 
-function utf8Context(contentType: string, raw: string): BodyParserContext {
+function utf8Context(contentType: string, raw: string): Context {
   return {
     method: 'POST',
     path: '/',
     headers: { 'content-type': contentType },
     bodySource: nodeBufferSource(raw),
-  } as unknown as BodyParserContext;
+  } as unknown as Context;
 }
 
 describe('bufferToString UTF-8 label normalization', () => {
@@ -54,7 +55,7 @@ describe('parsers strip a leading UTF-8 BOM under an uppercase charset label', (
   it('parses JSON declared as charset=UTF-8 with a BOM prefix', async () => {
     const ctx = utf8Context('application/json; charset=UTF-8', `${BOM}{"name":"Asha"}`);
 
-    await json({ limit: 1024, rawBody: true })(ctx);
+    await json({ limit: 1024, rawBody: true })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ name: 'Asha' });
   });
@@ -62,7 +63,7 @@ describe('parsers strip a leading UTF-8 BOM under an uppercase charset label', (
   it('parses JSON declared as charset=UTF8 with a BOM prefix', async () => {
     const ctx = utf8Context('application/json; charset=UTF8', `${BOM}{"name":"Asha"}`);
 
-    await json({ limit: 1024, rawBody: true })(ctx);
+    await json({ limit: 1024, rawBody: true })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ name: 'Asha' });
   });
@@ -73,7 +74,7 @@ describe('parsers strip a leading UTF-8 BOM under an uppercase charset label', (
       `${BOM}name=Asha&role=admin`,
     );
 
-    await urlencoded({ limit: 1024, rawBody: true })(ctx);
+    await urlencoded({ limit: 1024, rawBody: true })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toEqual({ name: 'Asha', role: 'admin' });
   });
@@ -81,7 +82,7 @@ describe('parsers strip a leading UTF-8 BOM under an uppercase charset label', (
   it('decodes text bodies declared as charset=UTF-8 with a BOM prefix', async () => {
     const ctx = utf8Context('text/plain; charset=UTF-8', `${BOM}hello world`);
 
-    await text({ limit: 1024, rawBody: true })(ctx);
+    await text({ limit: 1024, rawBody: true })(ctx, vi.fn(async () => undefined));
 
     expect(ctx.body).toBe('hello world');
   });

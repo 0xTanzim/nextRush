@@ -79,6 +79,7 @@ describe('observe integration', () => {
     (globalThis as unknown as Record<symbol, unknown>)[Symbol.for('nr.observeHandle')] = { trace: globalTrace };
     const app = {
       capabilities: {
+        // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
         get: <T>(key: symbol | string) =>
           (key === Symbol.for('nr.observeHandle') ? { trace: 1 } : undefined) as T | undefined,
       },

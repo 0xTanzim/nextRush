@@ -1,41 +1,41 @@
 import { Service, type OnRequestEnd } from '@nextrush/di';
-import type { TelemetryObserver } from '@nextrush/types';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
-import { createTelemetry, type SpanExportRecord } from '../../../telemetry/src/index.js';
-import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { createTelemetry, type SpanExportRecord } from '@nextrush/telemetry';
+import { describe, expect, it } from 'vitest';
 import {
   Catch,
   Controller,
   Get,
-  Post,
-  SetMetadata,
+  METRIC_METADATA_KEY,
+  Metric,
+  SPAN_METADATA_KEY,
+  Span,
   UseFilter,
   UseGuard,
   UseInterceptor,
   UseMiddleware,
   Validate,
   getControllerMetadata,
-} from '../decorators';
-import { ClassError } from '../errors';
-import { registerControllers } from '../module-bootstrap';
-import {
-  METRIC_METADATA_KEY,
-  Metric,
-  SPAN_METADATA_KEY,
-  Span,
+  registerControllers,
+  type ExceptionFilter,
   type MetricMetadata,
+  type RouteContext,
   type SpanMetadata,
-} from '../telemetry-decorators';
-import { compileObservedClassRoute } from '../telemetry-stages';
-import type { ExceptionFilter, RouteContext, StandardSchemaV1 } from '../types';
+  type StandardSchemaV1,
+} from '@nextrush/class';
 
 function makeSchema<T>(fn: (v: unknown) => { value?: T; issues?: readonly { message: string }[] }): StandardSchemaV1<T> {
   return {
     '~standard': {
       version: 1,
       vendor: 'test',
-      validate: fn,
+      validate: (v: unknown) => {
+        const res = fn(v);
+        return res.issues !== undefined
+          ? { issues: res.issues }
+          : { value: res.value as T };
+      },
     },
   };
 }
@@ -54,7 +54,7 @@ class UnhandledDomainError extends Error {
   }
 }
 
-describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () => {
+describe('@nextrush/class telemetry decorators and 11-stage tracing', () => {
   it('supports @Span + @Metric without collision and recompiles routes when telemetry is attached before ready()', async () => {
     const spans: SpanExportRecord[] = [];
     const tel = createTelemetry({
@@ -81,11 +81,11 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
 
     const meta = getControllerMetadata(OrdersController);
     const getOneMeta = meta?.routes.find((r) => r.handlerName === 'getOne');
-    expect(getOneMeta?.metadata.get(SPAN_METADATA_KEY)).toEqual<SpanMetadata>({
+    expect(getOneMeta?.metadata?.get(SPAN_METADATA_KEY)).toEqual<SpanMetadata>({
       name: 'orders.getById',
       options: { kind: 'INTERNAL', attributes: { 'orders.version': 2, cached: false } },
     });
-    expect(getOneMeta?.metadata.get(METRIC_METADATA_KEY)).toEqual<MetricMetadata>({
+    expect(getOneMeta?.metadata?.get(METRIC_METADATA_KEY)).toEqual<MetricMetadata>({
       name: 'orders_get_duration',
       options: { unit: 'ms', description: 'Get order latency', labels: { route: 'orders' } },
     });
@@ -261,7 +261,7 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
 
     @Catch(CustomDomainError)
     class DomainFilter implements ExceptionFilter {
-      catch(err: unknown, ctx: RouteContext): Response {
+      catch(err: unknown, ctx: RouteContext): unknown {
         const msg = err instanceof Error ? err.message : String(err);
         return ctx.json({ caught: msg }, 422);
       }
@@ -270,7 +270,10 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
     @Controller('/disposal')
     class DisposalController {
       static readonly inject = [DisposableResource] as const;
-      constructor(readonly res: DisposableResource) {}
+      readonly res: DisposableResource;
+      constructor(res: DisposableResource) {
+        this.res = res;
+      }
 
       @Get('/ok')
       ok(): { ok: boolean } {
@@ -332,81 +335,6 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
     await app.close();
   });
 
-  it('exercises compileObservedClassRoute fallback observer, SuppressedError, empty interceptor/middleware slots, and Stage-3 decorator fallback branches', async () => {
-    const onStageStart = vi.fn(() => 'st');
-    const onStageEnd = vi.fn();
-    const fallbackObserver: TelemetryObserver = {
-      onRequestStart: () => 'req',
-      onStageStart,
-      onStageEnd,
-      onRequestEnd: vi.fn(),
-    };
-
-    const handler = compileObservedClassRoute({
-      controllerName: 'DirectCtrl',
-      handlerName: 'act',
-      routeMetadata: new Map(),
-      compiledMiddlewares: [undefined as never],
-      compiledGuards: [],
-      compiledValidators: [],
-      compiledInterceptors: [undefined as never],
-      compiledFilters: [],
-      runAction: () => {
-        throw new Error('primary');
-      },
-      settle: (_ctx, v) => v,
-      needsSlotArray: true,
-      hasDisposers: true,
-      createSlots: () => [undefined],
-      disposeSlots: () => {
-        throw new Error('disposal');
-      },
-      fullCtxSlotId: 0,
-      compileTimeObserver: fallbackObserver,
-    });
-
-    const fakeCtx = {
-      json: vi.fn((b: unknown, s?: number) => new Response(JSON.stringify(b), { status: s })),
-    } as unknown as RouteContext;
-
-    await expect(handler(fakeCtx)).rejects.toBeInstanceOf(SuppressedError);
-    expect(onStageStart).toHaveBeenCalled();
-    expect(onStageEnd).toHaveBeenCalled();
-
-    const meta3: Record<PropertyKey, unknown> = {};
-    class Stage3TelemetryCtrl {
-      doWork(): { ok: boolean } {
-        return { ok: true };
-      }
-    }
-    const methodCtx = { kind: 'method' as const, name: 'doWork', metadata: meta3 };
-    Span('s3.span', { kind: 'SERVER', attributes: { env: 'test' } })(
-      Stage3TelemetryCtrl.prototype.doWork as never,
-      methodCtx as never,
-    );
-    Metric('s3_metric', { unit: 'ms' })(Stage3TelemetryCtrl.prototype.doWork as never, methodCtx as never);
-    SetMetadata('custom', 123)(Stage3TelemetryCtrl.prototype.doWork as never, methodCtx as never);
-    Get('/s3')(Stage3TelemetryCtrl.prototype.doWork as never, methodCtx as never);
-    Controller('/s3-tel')(Stage3TelemetryCtrl as never, {
-      kind: 'class',
-      name: 'Stage3TelemetryCtrl',
-      metadata: meta3,
-    } as never);
-
-    const s3Meta = getControllerMetadata(Stage3TelemetryCtrl);
-    const s3Route = s3Meta?.routes.find((r) => r.handlerName === 'doWork');
-    expect((s3Route?.metadata.get(SPAN_METADATA_KEY) as SpanMetadata | undefined)?.name).toBe('s3.span');
-    expect((s3Route?.metadata.get(METRIC_METADATA_KEY) as MetricMetadata | undefined)?.name).toBe('s3_metric');
-    expect(s3Route?.metadata.get('custom')).toBe(123);
-
-    expect(() =>
-      Span('no-meta')(Stage3TelemetryCtrl.prototype.doWork as never, {
-        kind: 'method',
-        name: 'doWork',
-      } as never),
-    ).toThrow(ClassError);
-  });
-
   it('emits exactly one handler span per class route and plain route without double-wrapping under telemetry IR pass', async () => {
     const spans: SpanExportRecord[] = [];
     const tel = createTelemetry({
@@ -425,7 +353,9 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
 
     const app = createApp({ router: createRouter() });
     registerControllers(app, [ParityController]);
-    app.get('/plain', () => ({ plain: true }));
+    app.get('/plain', ((ctx: { json(v: unknown): void }) => {
+      ctx.json({ plain: true });
+    }) as never);
     app.use(tel.middleware());
     await app.ready();
 

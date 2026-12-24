@@ -6,7 +6,9 @@ describe('Vercel response stream disconnect', () => {
   it('settles a backpressured write when the client closes', async () => {
     const listeners = new Map<string, (() => void)[]>();
     let ended = false;
-    const res: VercelServerResponseLike = {
+    const res: VercelServerResponseLike & {
+      off(event: string, listener: (...args: unknown[]) => void): unknown;
+    } = {
       statusCode: 200,
       headersSent: false,
       writableEnded: false,

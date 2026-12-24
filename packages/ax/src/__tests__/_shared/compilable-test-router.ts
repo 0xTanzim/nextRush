@@ -141,7 +141,7 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
         })),
         {
           kind: StageKind.HANDLER,
-          name: (e.handler as { name?: string }).name || 'handler',
+          name: (e.handler as { name?: string }).name ?? 'handler',
           fn: e.handler as unknown as Middleware,
         },
       ],

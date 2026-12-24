@@ -1,3 +1,4 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { SKIP_ON_BODYLESS } from '../constants.js';
 import { bodyParser } from '../parsers/combined.js';
@@ -7,7 +8,7 @@ import { text } from '../parsers/text.js';
 import { urlencoded } from '../parsers/urlencoded.js';
 import type { BodyParserContext } from '../types.js';
 
-function makeWebCtx(body: string, contentType = 'application/json', method = 'POST'): BodyParserContext {
+function makeWebCtx(body: string, contentType = 'application/json', method = 'POST'): Context {
   const bytes = new TextEncoder().encode(body);
   let consumed = false;
   const source = {
@@ -52,7 +53,7 @@ function makeWebCtx(body: string, contentType = 'application/json', method = 'PO
       'content-length': String(bytes.byteLength),
     },
     bodySource: source as unknown as NonNullable<BodyParserContext['bodySource']>,
-  };
+  } as unknown as Context;
 }
 
 describe('Wave 2: Two-stage pre-parse JSON depth shield', () => {

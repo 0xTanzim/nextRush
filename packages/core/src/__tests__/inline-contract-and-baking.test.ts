@@ -53,12 +53,12 @@ function createBodySchema(): StandardSchemaV1<{ name: string }, { name: string }
 }
 
 function createStubRouter(): Router & {
-  readonly registered: Array<{ method: string; path: string; entries: RouteEntry[] }>;
-  readonly mounted: Array<{ path: string | readonly string[]; router: Router }>;
+  readonly registered: { method: string; path: string; entries: RouteEntry[] }[];
+  readonly mounted: { path: string | readonly string[]; router: Router }[];
   sealed: boolean;
 } {
-  const registered: Array<{ method: string; path: string; entries: RouteEntry[] }> = [];
-  const mounted: Array<{ path: string | readonly string[]; router: Router }> = [];
+  const registered: { method: string; path: string; entries: RouteEntry[] }[] = [];
+  const mounted: { path: string | readonly string[]; router: Router }[] = [];
   const stub = {
     registered,
     mounted,
@@ -199,7 +199,6 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
     expect(classifyStageKind(validateStage)).toBe(StageKind.VALIDATE);
     expect(entry.entries[2]).toBe(handler);
 
-    let jsonOut: unknown;
     const badCtx = {
       status: 200,
       params: {},
@@ -207,8 +206,7 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
       headers: {},
       body: { name: '' },
       responded: false,
-      json(v: unknown) {
-        jsonOut = v;
+      json(_v: unknown) {
         (this as unknown as { responded: boolean }).responded = true;
       },
     } as unknown as Context;

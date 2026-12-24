@@ -8,7 +8,7 @@ import {
 describe('UniversalWebContext', () => {
   it('creates a dense array for lazily allocated cold context slots', () => {
     const ctx = new UniversalWebContext(new Request('http://localhost/'));
-    ctx.headers;
+    expect(ctx.headers).toBeDefined();
     const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
     expect(Array.isArray(cold)).toBe(true);
     expect(cold).toBeDefined();

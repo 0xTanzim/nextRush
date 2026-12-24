@@ -30,9 +30,9 @@ function makeStreamCtx(bridge?: StreamTelemetryBridge, alreadyAborted = false) {
 
 function makeBridge(overrides: Partial<TelemetryObserver> = {}): {
   bridge: StreamTelemetryBridge;
-  onStreamFirstToken: ReturnType<typeof vi.fn>;
-  onStreamTokens: ReturnType<typeof vi.fn>;
-  onRequestEnd: ReturnType<typeof vi.fn>;
+  onStreamFirstToken: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
+  onStreamTokens: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
+  onRequestEnd: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
 } {
   const onStreamFirstToken = vi.fn();
   const onStreamTokens = vi.fn();
@@ -272,10 +272,10 @@ describe('Phase 2: @nextrush/stream 5 Telemetry Traps', () => {
     const reader = getStream()!.getReader();
     const chunks: string[] = [];
     const dec = new TextDecoder();
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(dec.decode(value));
+    let readResult = await reader.read();
+    while (!readResult.done) {
+      chunks.push(dec.decode(readResult.value));
+      readResult = await reader.read();
     }
     expect(chunks.join('')).toContain('\ufffd');
 
@@ -338,7 +338,7 @@ describe('Phase 2: @nextrush/stream 5 Telemetry Traps', () => {
     });
     bridge.finalize = finalize;
     const { ctx, getStream } = makeStreamCtx(bridge);
-    ctx.status = 201;
+    (ctx as unknown as { status?: number }).status = 201;
 
     await runSSEStream(
       ctx,

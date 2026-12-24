@@ -132,10 +132,15 @@ async function verbatimFetch(port: number, init: DispatchInit): Promise<Dispatch
 
     return parseHttpResponse(await readToEof(conn));
   } finally {
-    try {
-      conn.close();
-    } catch {
-    }
+    safeCloseConn(conn);
+  }
+}
+
+function safeCloseConn(conn: Deno.TcpConn): void {
+  try {
+    conn.close();
+  } catch {
+    return;
   }
 }
 

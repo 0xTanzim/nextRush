@@ -27,7 +27,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",

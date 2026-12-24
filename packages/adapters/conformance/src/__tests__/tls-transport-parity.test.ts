@@ -8,7 +8,7 @@ import { serve, type ServerInstance } from '@nextrush/adapter-node';
 import { createApp } from '@nextrush/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-let instance: ServerInstance;
+let instance: ServerInstance | undefined;
 let cert: string;
 let key: string;
 let tmpDir: string;
@@ -28,7 +28,7 @@ beforeAll(() => {
 afterEach(async () => {
   if (instance) {
     await instance.close().catch(() => undefined);
-    instance = undefined as unknown as ServerInstance;
+    instance = undefined;
   }
 });
 
@@ -107,21 +107,23 @@ async function requestOverHttp2(
 
 describe('TLS transport parity — HTTP/1.1 vs negotiated HTTP/2 (Node adapter)', () => {
   it('GET routing produces byte-identical response over HTTP/1.1 and HTTP/2', async () => {
-    instance = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    const server = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    instance = server;
 
-    const h1 = await requestOverHttp1Tls(instance.port, '/foo?a=1', 'GET');
-    const h2 = await requestOverHttp2(instance.port, '/foo?a=1', 'GET');
+    const h1 = await requestOverHttp1Tls(server.port, '/foo?a=1', 'GET');
+    const h2 = await requestOverHttp2(server.port, '/foo?a=1', 'GET');
 
     expect(h2.status).toBe(h1.status);
     expect(JSON.parse(h2.body)).toEqual(JSON.parse(h1.body));
   });
 
   it('POST request body handling produces byte-identical response over HTTP/1.1 and HTTP/2', async () => {
-    instance = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    const server = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    instance = server;
     const payload = JSON.stringify({ key: 'value' });
 
-    const h1 = await requestOverHttp1Tls(instance.port, '/', 'POST', payload);
-    const h2 = await requestOverHttp2(instance.port, '/', 'POST', payload);
+    const h1 = await requestOverHttp1Tls(server.port, '/', 'POST', payload);
+    const h2 = await requestOverHttp2(server.port, '/', 'POST', payload);
 
     expect(h2.status).toBe(h1.status);
     expect(h2.status).toBe(201);
@@ -129,10 +131,11 @@ describe('TLS transport parity — HTTP/1.1 vs negotiated HTTP/2 (Node adapter)'
   });
 
   it('error handling produces byte-identical response over HTTP/1.1 and HTTP/2', async () => {
-    instance = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    const server = await serve(buildApp(), { port: 0, tls: { cert, key } });
+    instance = server;
 
-    const h1 = await requestOverHttp1Tls(instance.port, '/error', 'GET');
-    const h2 = await requestOverHttp2(instance.port, '/error', 'GET');
+    const h1 = await requestOverHttp1Tls(server.port, '/error', 'GET');
+    const h2 = await requestOverHttp2(server.port, '/error', 'GET');
 
     expect(h2.status).toBe(h1.status);
     expect(h2.status).toBe(400);

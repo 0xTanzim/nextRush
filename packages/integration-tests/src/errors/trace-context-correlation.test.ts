@@ -1,11 +1,10 @@
 import { createApp } from '@nextrush/core';
+import { errorHandler, readActiveTraceId } from '@nextrush/errors';
 import { createRouter } from '@nextrush/router';
 import { createTelemetry } from '@nextrush/telemetry';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { errorHandler } from '../index';
-import { readActiveTraceId } from '../trace-context';
 
-const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const UNTRACEABLE = '00000000000000000000000000000000';
 const W3C_TRACE = /^[0-9a-f]{32}$/;
 
@@ -15,7 +14,7 @@ describe('live createTelemetry() error-envelope trace correlation', () => {
     const tel = createTelemetry({
       serviceName: 'errors-trace-correlation',
       sampling: { ratio: 1 },
-      sinks: [{ onSpan: (s) => spans.push(s) }],
+      sinks: [{ onSpan: (s: { traceId: string }) => spans.push(s) }],
     });
     const app = createApp({ router: createRouter(), telemetry: tel });
     app.use(errorHandler({ isProduction: false, logger: () => {} }));

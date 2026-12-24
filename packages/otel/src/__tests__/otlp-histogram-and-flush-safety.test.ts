@@ -18,11 +18,11 @@ describe('M3 Adversarial: OTLP Histogram Math, Custom Histograms, Timer Flush & 
     const mockCtx = { headers: {}, params: {}, get: () => undefined, set: () => {} } as never;
     // Record two requests in two distinct latency buckets
     const t1 = obs.onRequestStart(mockCtx, 1_000_000);
-    obs.onRouteMatched(t1, 2, '/a', 0);
+    obs.onRouteMatched?.(t1, 2, '/a', 0);
     obs.onRequestEnd(t1, 200, 0, 10, false);
 
     const t2 = obs.onRequestStart(mockCtx, 1_000_000);
-    obs.onRouteMatched(t2, 2, '/a', 0);
+    obs.onRouteMatched?.(t2, 2, '/a', 0);
     obs.onRequestEnd(t2, 200, 0, 10, false);
 
     const snap = tel.snapshot();
@@ -73,8 +73,10 @@ describe('M3 Adversarial: OTLP Histogram Math, Custom Histograms, Timer Flush & 
       flushIntervalMs: 30,
       fetch: async (_url, init) => {
         sentBatches++;
-        const parsed = JSON.parse(new TextDecoder().decode(init?.body as Uint8Array));
-        sentSpans += parsed.resourceSpans[0].scopeSpans[0].spans.length;
+        const parsed = JSON.parse(new TextDecoder().decode(init?.body as Uint8Array)) as {
+          resourceSpans: { scopeSpans: { spans: unknown[] }[] }[];
+        };
+        sentSpans += parsed.resourceSpans[0]!.scopeSpans[0]!.spans.length;
         return new Response('{}', { status: 200 });
       },
     });
@@ -94,8 +96,8 @@ describe('M3 Adversarial: OTLP Histogram Math, Custom Histograms, Timer Flush & 
     await new Promise((r) => setTimeout(r, 80));
     expect(sentBatches).toBeGreaterThanOrEqual(2);
     expect(sentSpans).toBe(25);
-    expect(sink.stats().droppedSpans).toBe(0);
-    await sink.shutdown(200);
+    expect(sink.stats!().droppedSpans).toBe(0);
+    await sink.shutdown!(200);
   });
 
   it('catches RangeError in encodeFn without aborting shutdown or losing failedBatches accounting', async () => {
@@ -137,9 +139,9 @@ describe('M3 Adversarial: OTLP Histogram Math, Custom Histograms, Timer Flush & 
       statusCode: 200,
     });
 
-    await expect(sink.shutdown(200)).resolves.toBeUndefined();
+    await expect(sink.shutdown!(200)).resolves.toBeUndefined();
     expect(closedCalled).toBe(true);
-    expect(sink.stats().failedBatches).toBe(1);
-    expect(sink.stats().droppedSpans).toBe(1);
+    expect(sink.stats!().failedBatches).toBe(1);
+    expect(sink.stats!().droppedSpans).toBe(1);
   });
 });

@@ -1,8 +1,8 @@
-import { BODY_READER, type BodyReaderCarrier } from '@nextrush/types';
+import type { Context } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../../core/src/index.js';
-import { createRouter } from '../../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { bodyParser, json, text, type BodyParserContext } from '../index.js';
 import { parseContentLength } from '../utils/content-type.js';
 
@@ -31,10 +31,11 @@ function trackedStream(
         controller.error(new Error('producer boom'));
         return;
       }
-      if (i < chunks.length) {
+      const chunk = chunks[i];
+      if (chunk !== undefined) {
         stats.enqueuedChunks++;
-        stats.enqueuedBytes += chunks[i]!.byteLength;
-        controller.enqueue(chunks[i]);
+        stats.enqueuedBytes += chunk.byteLength;
+        controller.enqueue(chunk);
       } else {
         controller.close();
       }
@@ -72,7 +73,7 @@ function errorFields(body: Record<string, unknown>): Record<string, unknown> {
   return { error: body.error, code: body.code, message: body.message, status: body.status, schema: body.schema };
 }
 
-async function errorShape(err: Promise<unknown>): Promise<Record<string, unknown>> {
+async function errorShape(err: unknown): Promise<Record<string, unknown>> {
   try {
     await err;
   } catch (e) {
@@ -320,7 +321,7 @@ describe('streaming properties against independent oracles (seeded)', () => {
     });
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         capped,
         fc.array(fc.nat({ max: 64 }), { maxLength: 8 }),
         async (value, cuts) => {
@@ -351,7 +352,7 @@ describe('streaming properties against independent oracles (seeded)', () => {
   it('streaming limit oracle: pass iff byte length <= limit, else the exact 413', async () => {
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.nat({ max: 300 }),
         fc.nat({ max: 300 }),
         fc.nat({ max: 3 }),
@@ -389,13 +390,13 @@ describe('streaming properties against independent oracles (seeded)', () => {
     );
   });
 
-  it('parseContentLength matches an independent regex/safe-integer oracle on arbitrary strings', () => {
+  it('parseContentLength matches an independent regex/safe-integer oracle on arbitrary strings', async () => {
     const oracle = (s: string): number | undefined => {
       if (!/^[0-9]+$/.test(s)) return undefined;
       const n = Number(s);
       return Number.isSafeInteger(n) ? n : undefined;
     };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 25 }), (s) => {
         expect(parseContentLength(s)).toBe(oracle(s));
       }),
@@ -444,13 +445,13 @@ describe('body-parser boundary with a counting BodySource (package-owned contrac
     };
   }
 
-  function ctxWith(source: CountingSource, extraHeaders: Record<string, string> = {}): BodyParserContext {
+  function ctxWith(source: CountingSource, extraHeaders: Record<string, string> = {}): Context {
     return {
       method: 'POST',
       path: '/echo',
       headers: { 'content-type': 'application/json', ...extraHeaders },
       bodySource: source as unknown as NonNullable<BodyParserContext['bodySource']>,
-    };
+    } as unknown as Context;
   }
 
   it('honest oversized Content-Length rejects before any read (zero source calls)', async () => {

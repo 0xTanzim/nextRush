@@ -46,7 +46,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
     expect(onStageEnd).not.toHaveBeenCalled();
 
     await app.close();
-    await tel.shutdown(200);
+    await tel.shutdown();
   });
 
   it('does not touch ctx.signal (combineAbortSignal) on unsampled async non-Node routes', async () => {
@@ -126,7 +126,7 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
       });
       await obs.flush(200);
       expect(flushCount).toBe(1);
-      await obs.shutdown(200);
+      await obs.shutdown();
     } finally {
       Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true });
       if (origWs === undefined) delete (globalThis as Record<string, unknown>).WebSocketPair;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT, type Middleware } from '@nextrush/types';
-import { createRouter } from '../../../router/src/index.js';
-import { compose } from '../../../shared/src/executor/middleware.js';
-import { cors } from '../../../middleware/cors/src/index.js';
-import { createApp } from '../index';
+import { createRouter } from '@nextrush/router';
+import { compose } from '@nextrush/shared/executor';
+import { cors } from '@nextrush/cors';
+import { createApp } from '@nextrush/core';
 
 const ATTACK_ORIGIN = 'https://attacker.example';
 
@@ -97,6 +97,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     mounted.get('/x', (ctx) => ctx.json({ ok: true }));
     const unrelatedApp = createApp({ env: 'production', router: createRouter() });
     const unrelated = unrelatedApp.router;
+    if (unrelated === undefined) throw new Error('expected router');
     unrelated.get('/y', (ctx) => ctx.json({ y: true }));
 
     const app = createApp({ env: 'production' });
@@ -144,10 +145,10 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     expect(outer.isSealed).toBe(true);
     expect(inner.isSealed).toBe(true);
-    expect(() => inner.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => inner.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
-    expect(() => inner.get('/late', (ctx) => ctx.json({ late: true }))).toThrowError(
+    expect(() => inner.get('/late', (ctx) => ctx.json({ late: true }))).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
@@ -164,7 +165,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     expect(mid.isSealed).toBe(true);
     expect(leaf.isSealed).toBe(true);
-    expect(() => leaf.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => leaf.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
@@ -186,7 +187,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     await appA.close();
     expect(shared.isSealed).toBe(true);
-    expect(() => shared.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => shared.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
@@ -206,7 +207,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     await app.close();
 
     expect(explicit.isSealed).toBe(true);
-    expect(() => explicit.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => explicit.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
@@ -249,7 +250,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     expect(parent.match('GET', '/api/items')).not.toBeNull();
     expect(child.isSealed).toBe(true);
-    expect(() => child.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => child.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
@@ -264,7 +265,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(() => app.route(['/v1', '/v2'], child)).toThrow();
     expect(root.match('GET', '/v1/items')).not.toBeNull();
     expect(child.isSealed).toBe(true);
-    expect(() => child.reset()).toThrowError(expect.objectContaining({ code: 'NR_APP_SEALED' }));
+    expect(() => child.reset()).toThrow(expect.objectContaining({ code: 'NR_APP_SEALED' }));
 
     await app.close();
 
@@ -322,7 +323,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 
     await appA.close();
     expect(shared.isSealed).toBe(true);
-    expect(() => shared.reset()).toThrowError(
+    expect(() => shared.reset()).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
@@ -364,7 +365,7 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(() => app.route('/b', shared)).toThrow('simulated mount failure');
 
     expect(shared.isSealed).toBe(true);
-    expect(() => shared.use(async (_ctx, next) => next())).toThrowError(
+    expect(() => shared.use(async (_ctx, next) => next())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
     await app.close();
@@ -445,12 +446,12 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     const app = createApp({ router: createRouter() });
     app.extend({
       name: 'cancelled-boot-route',
-      async setup(a) {
+      async setup() {
         runCount += 1;
         if (runCount === 1) {
           extensionStarted();
           await gate;
-          a.route('/cancelled', child);
+          app.route('/cancelled', child);
         }
       },
     });
@@ -469,6 +470,168 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/cancelled/late'));
     expect(res.status).toBe(404);
+    await app.close();
+  });
+
+  it('keeps pre-boot mounted child routers unsealed when a resumed extension adds a cancelled boot mount', async () => {
+    const preBootChild = createRouter();
+    preBootChild.get('/existing', (ctx) => ctx.json({ pre: true }));
+    const lateChild = createRouter();
+    lateChild.get('/late', (ctx) => ctx.json({ late: true }));
+
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    const app = createApp({ router: createRouter() });
+    app.route('/pre', preBootChild);
+    app.extend({
+      name: 'cancelled-preboot-seal',
+      async setup() {
+        extensionStarted();
+        await gate;
+        app.route('/cancelled', lateChild);
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    const closePromise = app.close();
+    resumeExtension();
+
+    await expect(bootPromise).rejects.toThrow();
+    await closePromise;
+
+    expect(preBootChild.isSealed).toBe(false);
+    expect(lateChild.isSealed).toBe(false);
+    expect(() => preBootChild.reset()).not.toThrow();
+    expect(() => lateChild.reset()).not.toThrow();
+  });
+
+  it('preserves post-close user routes when an orphaned cancelled extension settles later', async () => {
+    const freshChild = createRouter();
+    freshChild.get('/fresh', (ctx) => ctx.json({ fresh: true }));
+
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    let runCount = 0;
+    const app = createApp({ router: createRouter() });
+    app.extend({
+      name: 'orphaned-after-close',
+      async setup() {
+        runCount += 1;
+        if (runCount === 1) {
+          extensionStarted();
+          await gate;
+        }
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    await app.close();
+
+    app.route('/fresh', freshChild);
+    resumeExtension();
+    await expect(bootPromise).rejects.toThrow();
+
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/fresh/fresh'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ fresh: true });
+    await app.close();
+    expect(freshChild.isSealed).toBe(false);
+  });
+
+  it('releases late child router claims even when the root router is non-replayable', async () => {
+    const root = createRouter();
+    root.get('/users/:id<int>', (ctx) => ctx.json({ id: ctx.params.id }));
+    const lateChild = createRouter();
+    lateChild.get('/late', (ctx) => ctx.json({ late: true }));
+
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    const app = createApp({ router: root });
+    app.extend({
+      name: 'cancelled-non-replayable',
+      async setup() {
+        extensionStarted();
+        await gate;
+        app.route('/cancelled', lateChild);
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    const closePromise = app.close();
+    resumeExtension();
+
+    await expect(bootPromise).rejects.toThrow();
+    await closePromise;
+
+    expect(lateChild.isSealed).toBe(false);
+    expect(() => lateChild.reset()).not.toThrow();
+  });
+
+  it('rolls back middleware registered by a resumed extension after close() cancelled boot on a routerless app', async () => {
+    let leakedMiddlewareRan = false;
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    let runCount = 0;
+    const app = createApp();
+    app.extend({
+      name: 'cancelled-routerless-mw',
+      async setup() {
+        runCount += 1;
+        if (runCount === 1) {
+          extensionStarted();
+          await gate;
+          app.use(async (_ctx, next) => {
+            leakedMiddlewareRan = true;
+            await next();
+          });
+        }
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    const closePromise = app.close();
+    resumeExtension();
+
+    await expect(bootPromise).rejects.toThrow();
+    await closePromise;
+
+    expect(app.middlewareCount).toBe(0);
+    await app.ready();
+    await app.fetch(new Request('http://localhost/ping'));
+    expect(leakedMiddlewareRan).toBe(false);
     await app.close();
   });
 

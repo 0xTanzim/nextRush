@@ -18,7 +18,7 @@ function makeCtx(): Context {
 
 const passthrough: Middleware = (_ctx, next) => next();
 
-function bothPaths(body: Middleware): Array<[string, ReturnType<typeof compose>]> {
+function bothPaths(body: Middleware): [string, ReturnType<typeof compose>][] {
   return [
     ['fast path (len 1)', compose([body])],
     ['general path (len 2)', compose([passthrough, body])],
@@ -59,7 +59,7 @@ describe('compose() adopts a non-Promise thenable rather than dropping it', () =
 });
 
 describe('compose() preserves a falsy-but-defined middleware return', () => {
-  const falsyValues: Array<[string, unknown]> = [
+  const falsyValues: [string, unknown][] = [
     ['null', null],
     ['false', false],
     ['zero', 0],

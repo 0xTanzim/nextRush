@@ -5,97 +5,97 @@
       "name": "@nextrush/adapter-bun",
       "dir": "packages/adapters/bun",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-conformance",
       "dir": "packages/adapters/conformance",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-deno",
       "dir": "packages/adapters/deno",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-edge",
       "dir": "packages/adapters/edge",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-nextjs",
       "dir": "packages/adapters/nextjs",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-node",
       "dir": "packages/adapters/node",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/adapter-serverless",
       "dir": "packages/adapters/serverless",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/ax",
       "dir": "packages/ax",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/class",
       "dir": "packages/class",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/cls",
       "dir": "packages/cls",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/core",
       "dir": "packages/core",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "create-nextrush",
       "dir": "packages/create-nextrush",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/dev",
@@ -109,33 +109,33 @@
       "name": "@nextrush/di",
       "dir": "packages/di",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/errors",
       "dir": "packages/errors",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/events",
       "dir": "packages/extensions/events",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/websocket",
       "dir": "packages/extensions/websocket",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/integration-tests",
@@ -149,81 +149,81 @@
       "name": "@nextrush/express-bridge",
       "dir": "packages/interop/express-bridge",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/body-parser",
       "dir": "packages/middleware/body-parser",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/compression",
       "dir": "packages/middleware/compression",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/cookies",
       "dir": "packages/middleware/cookies",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/cors",
       "dir": "packages/middleware/cors",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/csrf",
       "dir": "packages/middleware/csrf",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/form-data",
       "dir": "packages/middleware/form-data",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/health",
       "dir": "packages/middleware/health",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/helmet",
       "dir": "packages/middleware/helmet",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/logger",
       "dir": "packages/middleware/logger",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/openapi",
@@ -237,41 +237,41 @@
       "name": "@nextrush/rate-limit",
       "dir": "packages/middleware/rate-limit",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/request-id",
       "dir": "packages/middleware/request-id",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/security",
       "dir": "packages/middleware/security",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/static",
       "dir": "packages/middleware/static",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/template",
       "dir": "packages/middleware/template",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/validation",
@@ -293,73 +293,73 @@
       "name": "@nextrush/observe",
       "dir": "packages/observe",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/otel",
       "dir": "packages/otel",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/profiler",
       "dir": "packages/profiler",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/router",
       "dir": "packages/router",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/runtime",
       "dir": "packages/runtime",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/shared",
       "dir": "packages/shared",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/stream",
       "dir": "packages/stream",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/telemetry",
       "dir": "packages/telemetry",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/testing",
       "dir": "packages/testing",
       "hasTsconfig": true,
-      "excludesTestsInTsconfig": true,
+      "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,
-      "status": "excluded-in-tsconfig"
+      "status": "typechecked-with-src"
     },
     {
       "name": "@nextrush/types",

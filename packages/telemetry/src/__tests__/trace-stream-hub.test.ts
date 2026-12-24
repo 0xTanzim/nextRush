@@ -134,7 +134,7 @@ describe('trace stream endpoint security', () => {
     const handler = hub.handler({ environment: 'test' });
 
     const crossSite = fakeCtx({ headers: { 'sec-fetch-site': 'cross-site' } });
-    await handler(crossSite.ctx);
+    await handler(crossSite.ctx, async () => undefined);
     expect(crossSite.ctx.status).toBe(403);
     expect(crossSite.json).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN' }),
@@ -142,15 +142,15 @@ describe('trace stream endpoint security', () => {
     );
 
     const badOrigin = fakeCtx({ headers: { origin: 'https://evil.example', host: 'app.example' } });
-    await handler(badOrigin.ctx);
+    await handler(badOrigin.ctx, async () => undefined);
     expect(badOrigin.ctx.status).toBe(403);
 
     const invalidOrigin = fakeCtx({ headers: { origin: 'not-a-url' } });
-    await handler(invalidOrigin.ctx);
+    await handler(invalidOrigin.ctx, async () => undefined);
     expect(invalidOrigin.ctx.status).toBe(403);
 
     const matched = fakeCtx({ headers: { origin: 'https://app.example', host: 'app.example' } });
-    await handler(matched.ctx);
+    await handler(matched.ctx, async () => undefined);
     expect(matched.ctx.status).toBe(200);
     expect(matched.stream()).toBeInstanceOf(ReadableStream);
     hub.closeAll();
@@ -160,12 +160,12 @@ describe('trace stream endpoint security', () => {
     const hub = createTraceStreamHub({ ringSize: 2, maxClients: 1 });
     const denyAll: EndpointAuthOptions = { environment: 'test', authorize: () => false };
     const denied = fakeCtx();
-    await hub.handler(denyAll)(denied.ctx);
+    await hub.handler(denyAll)(denied.ctx, async () => undefined);
     expect(denied.ctx.status).toBe(403);
 
     const open: EndpointAuthOptions = { environment: 'test' };
     const first = fakeCtx();
-    await hub.handler(open)(first.ctx);
+    await hub.handler(open)(first.ctx, async () => undefined);
     expect(hub.clientCount).toBe(1);
     expect(first.stream()).toBeInstanceOf(ReadableStream);
 
@@ -180,7 +180,7 @@ describe('trace stream endpoint security', () => {
     }
 
     const numeric = fakeCtx({ query: { replay: '2' } });
-    await hub.handler({ environment: 'test' })(numeric.ctx);
+    await hub.handler({ environment: 'test' })(numeric.ctx, async () => undefined);
     const numericStream = numeric.stream();
     expect(numericStream).toBeInstanceOf(ReadableStream);
     if (numericStream === undefined) throw new Error('expected a trace stream');
@@ -191,7 +191,7 @@ describe('trace stream endpoint security', () => {
     expect(numericChunk).not.toContain('"name":"r0"');
 
     const asArray = fakeCtx({ query: { replay: ['1'] } });
-    await hub.handler({ environment: 'test' })(asArray.ctx);
+    await hub.handler({ environment: 'test' })(asArray.ctx, async () => undefined);
     const arrayStream = asArray.stream();
     if (arrayStream === undefined) throw new Error('expected a trace stream');
     const arrayChunk = await readFirstChunk(arrayStream);
@@ -199,7 +199,7 @@ describe('trace stream endpoint security', () => {
     expect(arrayChunk).not.toContain('"name":"r1"');
 
     const absent = fakeCtx();
-    await hub.handler({ environment: 'test' })(absent.ctx);
+    await hub.handler({ environment: 'test' })(absent.ctx, async () => undefined);
     const absentStream = absent.stream();
     if (absentStream === undefined) throw new Error('expected a trace stream');
     const absentChunk = await readFirstChunk(absentStream);
@@ -211,7 +211,7 @@ describe('trace stream endpoint security', () => {
     const hub = createTraceStreamHub({ ringSize: 2 });
     const ctrl = new AbortController();
     const client = fakeCtx({ abort: ctrl });
-    await hub.handler({ environment: 'test' })(client.ctx);
+    await hub.handler({ environment: 'test' })(client.ctx, async () => undefined);
     expect(hub.clientCount).toBe(1);
     ctrl.abort();
     expect(hub.clientCount).toBe(0);
@@ -222,20 +222,20 @@ describe('trace stream endpoint security', () => {
     hub.push(span({ traceId: 'f'.repeat(32), name: '/one' }), true);
 
     const recent = fakeCtx({ path: '/_nextrush/traces/recent', query: { limit: '5' } });
-    await hub.recentTracesHandler({ environment: 'test' })(recent.ctx);
+    await hub.recentTracesHandler({ environment: 'test' })(recent.ctx, async () => undefined);
     expect(recent.ctx.status).toBe(200);
     expect(recent.jsonCalls).toHaveLength(1);
-    const recentCall = recent.jsonCalls[0];
+    const recentCall = recent.jsonCalls[0]!;
     expect(recentCall.status).toBe(200);
     const recentPayload = recentCall.payload as { traces: unknown[] };
     expect(Array.isArray(recentPayload.traces)).toBe(true);
 
     const byId = fakeCtx({ path: '/_nextrush/traces/f', params: { traceId: 'f'.repeat(32) } });
-    await hub.traceByIdHandler({ environment: 'test' })(byId.ctx);
+    await hub.traceByIdHandler({ environment: 'test' })(byId.ctx, async () => undefined);
     expect(byId.ctx.status).toBe(200);
 
     const missing = fakeCtx({ path: '/_nextrush/traces/missing', params: { traceId: '0'.repeat(32) } });
-    await hub.traceByIdHandler({ environment: 'test' })(missing.ctx);
+    await hub.traceByIdHandler({ environment: 'test' })(missing.ctx, async () => undefined);
     expect(missing.ctx.status).toBe(404);
   });
 });

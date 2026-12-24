@@ -90,12 +90,16 @@ describe('copyRoutes skips duplicate child visits when multiple keys alias one n
       handler: noop,
       middleware: [],
       routePattern: '/users/profile',
+      autoHead: false,
+      routeId: 2,
+      mountPrefix: undefined,
+      mountOrdinal: undefined,
     });
     users.children.set('profile', profile);
     root.children.set('users', users);
     root.children.set('USERS', users);
 
-    const added: Array<{ method: HttpMethod; path: string }> = [];
+    const added: { method: HttpMethod; path: string }[] = [];
     copyRoutes(root, '', [], [], (method, path) => {
       added.push({ method, path });
     });

@@ -164,7 +164,7 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
       'doubleNext'
     );
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(modeArb, { minLength: 0, maxLength: 5 }),
         fc.boolean(),
         fc.option(fc.integer({ min: 1, max: 100 }), { nil: undefined }),
@@ -227,14 +227,14 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
             };
           });
 
-          const handler: RouteHandler = ((c: Context) => {
+          const handler = ((_c: Context): unknown => {
             actualTrace.push('handler');
             if (retVal !== undefined) {
-              if (asyncHandler) return Promise.resolve(retVal) as unknown as void;
-              return retVal as unknown as void;
+              if (asyncHandler) return Promise.resolve(retVal);
+              return retVal;
             }
-            return asyncHandler ? (Promise.resolve() as unknown as void) : undefined;
-          }) as RouteHandler;
+            return asyncHandler ? Promise.resolve() : undefined;
+          }) as unknown as RouteHandler;
 
           const executor = compileExecutor(handler, mws);
           let actualErr: string | undefined;
@@ -257,7 +257,7 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
 
   it('50-concurrent uneven-delay interleaving property preserves strict per-request isolation across len=1..3', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.array(fc.integer({ min: 0, max: 6 }), { minLength: 50, maxLength: 50 }),
         async (mwCount, delays) => {

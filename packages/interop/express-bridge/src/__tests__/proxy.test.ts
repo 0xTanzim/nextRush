@@ -26,12 +26,17 @@ function ctx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       headers[field.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
     }),
-    get: vi.fn((field: string) => headers[field.toLowerCase()]),
+    get: vi.fn((field: string) => {
+      const val = headers[field.toLowerCase()];
+      return typeof val === 'string' ? val : undefined;
+    }),
     next: vi.fn(),
     responded: false,
     bodySource: {} as never,
@@ -40,8 +45,9 @@ function ctx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 function rawReq() {

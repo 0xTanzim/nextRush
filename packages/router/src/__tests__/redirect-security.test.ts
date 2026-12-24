@@ -31,16 +31,16 @@ describe('createRedirectHandler redirect target security', () => {
       .array(fc.stringMatching(/^[A-Za-z0-9_-]{1,12}$/), { minLength: 1, maxLength: 5 })
       .map((segments) => `/${segments.join('/')}`);
 
-    fc.assert(
+    await fc.assert(
       fc.property(unsafeTarget, (target) => {
-        expect(() => createRedirectHandler(target, 302)).toThrowError(
+        expect(() => createRedirectHandler(target, 302)).toThrow(
           expect.objectContaining({ code: 'NR_RTR_UNSAFE_REDIRECT', status: 400 })
         );
       }),
       { seed: 20261224, numRuns: 100 }
     );
     await fc.assert(
-      fc.asyncProperty(relativePath, async (target) => {
+      fc.property(relativePath, async (target) => {
         const handler = createRedirectHandler(target, 302);
         const ctx = createMockContext();
         await handler(ctx, async () => undefined);
@@ -73,7 +73,7 @@ describe('createRedirectHandler redirect target security', () => {
     ];
 
     for (const target of unsafeTargets) {
-      expect(() => createRedirectHandler(target, 302), target).toThrowError(
+      expect(() => createRedirectHandler(target, 302), target).toThrow(
         expect.objectContaining({
           code: 'NR_RTR_UNSAFE_REDIRECT',
           status: 400,
@@ -104,7 +104,7 @@ describe('createRedirectHandler redirect target security', () => {
   });
 
   it('rejects unsafe param expansions without setting Location', async () => {
-    const cases: Array<{ template: string; params: Record<string, string> }> = [
+    const cases: { template: string; params: Record<string, string> }[] = [
       { template: '/:next', params: { next: '/evil.com' } },
       { template: '/:next', params: { next: '//evil.com' } },
       { template: '/:next', params: { next: '\\evil.com' } },
@@ -122,7 +122,7 @@ describe('createRedirectHandler redirect target security', () => {
     for (const { template, params } of cases) {
       const handler = createRedirectHandler(template, 302);
       const ctx = createMockContext(params);
-      expect(() => handler(ctx, async () => undefined), `${template} ${JSON.stringify(params)}`).toThrowError(
+      expect(() => handler(ctx, async () => undefined), `${template} ${JSON.stringify(params)}`).toThrow(
         expect.objectContaining({
           code: 'NR_RTR_UNSAFE_REDIRECT',
           status: 400,

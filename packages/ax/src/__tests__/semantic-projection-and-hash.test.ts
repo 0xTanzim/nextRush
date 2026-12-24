@@ -45,10 +45,8 @@ const EFFECT_MASKS = Object.values(StageEffects).filter(
 );
 const STAGE_KINDS = Object.values(StageKind) as readonly StageKindValue[];
 
-function makeMiddleware(label: string): Middleware {
-  return () => {
-    void label;
-  };
+function makeMiddleware(_label: string): Middleware {
+  return () => {};
 }
 
 function makeHandler(label: string): RouteHandler {
@@ -67,6 +65,7 @@ interface StageSpec {
   readonly effects?: number;
   readonly skipOnBodyless?: boolean;
   readonly category?: string;
+  readonly securityCapabilities?: readonly string[];
 }
 
 function makeStage(spec: StageSpec = {}): StageIR {
@@ -79,7 +78,8 @@ function makeStage(spec: StageSpec = {}): StageIR {
     ...(spec.effects !== undefined ? { effects: spec.effects } : {}),
     ...(spec.skipOnBodyless !== undefined ? { skipOnBodyless: spec.skipOnBodyless } : {}),
     ...(spec.category !== undefined ? { category: spec.category } : {}),
-  };
+    ...(spec.securityCapabilities !== undefined ? { securityCapabilities: spec.securityCapabilities } : {}),
+  } as StageIR;
 }
 
 interface RouteSpec {
@@ -568,6 +568,7 @@ describe('semantic, plan, model, and route hashes', () => {
   it('emits lowercase 64-character SHA-256 hex digests', () => {
     const ir = sampleIr();
     const route = ir.routes[0];
+    if (!route) throw new Error('expected route');
     const projected = projectRoute(route);
 
     expect(computeSemanticHash(ir)).toMatch(SHA256_HEX_RE);
@@ -579,6 +580,7 @@ describe('semantic, plan, model, and route hashes', () => {
 
   it('computes route semantic hash identically for compiled and already projected routes', () => {
     const route = sampleIr().routes[0];
+    if (!route) throw new Error('expected route');
     const projected = projectRoute(route);
     expect(computeRouteSemanticHash(route)).toBe(computeRouteSemanticHash(projected));
     expect(computeRouteSemanticHash(projected)).toBe(
@@ -625,8 +627,8 @@ describe('semantic, plan, model, and route hashes', () => {
     expect(computeRouteSemanticHash(routeA)).toBe(computeRouteSemanticHash(routeB));
   });
 
-  it('swapping two distinct stages on a route always changes the semantic hash', () => {
-    fc.assert(
+  it('swapping two distinct stages on a route always changes the semantic hash', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 12 }),
         fc.constantFrom(...STAGE_KINDS),
@@ -673,7 +675,7 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('reordering disjoint static routes always preserves semantic and plan hashes', () => {
+  it('reordering disjoint static routes always preserves semantic and plan hashes', async () => {
     const staticRouteArb = fc.uniqueArray(
       fc.record({
         segment: fc.stringMatching(/^[a-z]{1,10}$/),
@@ -686,7 +688,7 @@ describe('semantic, plan, model, and route hashes', () => {
       }
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(staticRouteArb, (specs) => {
         const routes = specs.map((spec, index) =>
           makeRoute({
@@ -698,7 +700,9 @@ describe('semantic, plan, model, and route hashes', () => {
           })
         );
         const reversed = [...routes].reverse();
-        const rotated = [...routes.slice(1), routes[0]];
+        const firstRoute = routes[0];
+        if (!firstRoute) throw new Error('expected first route');
+        const rotated = [...routes.slice(1), firstRoute];
 
         expect(computeSemanticHash(makeIr(reversed))).toBe(computeSemanticHash(makeIr(routes)));
         expect(computeSemanticHash(makeIr(rotated))).toBe(computeSemanticHash(makeIr(routes)));
@@ -709,8 +713,8 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('reordering two distinct dynamic or wildcard routes preserves canonical hashes', () => {
-    fc.assert(
+  it('reordering two distinct dynamic or wildcard routes preserves canonical hashes', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 12 }), fc.boolean(), (suffix, wildcard) => {
         const routeA = makeRoute({
           id: 1,
@@ -735,7 +739,7 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('reordering object keys inside route metadata and nested schemas preserves the semantic hash', () => {
+  it('reordering object keys inside route metadata and nested schemas preserves the semantic hash', async () => {
     const entriesArb = fc.uniqueArray(
       fc.tuple(
         fc.constantFrom('extraA', 'extraB', 'extraC', 'extraD'),
@@ -744,7 +748,7 @@ describe('semantic, plan, model, and route hashes', () => {
       { minLength: 2, maxLength: 4, selector: ([key]) => key }
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(entriesArb, (entries) => {
         const reversed = [...entries].reverse();
         const schemaForward = makeStandardSchema({
@@ -795,8 +799,8 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('bumping compilerVersion changes plan hash while semantic hash stays identical', () => {
-    fc.assert(
+  it('bumping compilerVersion changes plan hash while semantic hash stays identical', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 12 }),
         fc.boolean(),
@@ -945,7 +949,7 @@ describe('semantic, plan, model, and route hashes', () => {
         return 'public';
       },
     });
-    expect(readRouteAuthPolicy(makeRoute({ metadata: accessorMeta }))).toBeUndefined();
+    expect(readRouteAuthPolicy(makeRoute({ pattern: '/a', metadata: accessorMeta }))).toBeUndefined();
     expect(getterCalls).toBe(0);
 
     const proxyMeta = new Proxy(
@@ -960,7 +964,11 @@ describe('semantic, plan, model, and route hashes', () => {
         get: () => 'public',
       }
     );
-    expect(readRouteAuthPolicy(makeRoute({ metadata: proxyMeta }))).toBe('authorized');
-    expect(readRouteAuthPolicy(makeRoute({ metadata: Object.assign([], { authPolicy: 'public' }) }))).toBeUndefined();
+    expect(readRouteAuthPolicy(makeRoute({ pattern: '/a', metadata: proxyMeta }))).toBe('authorized');
+    expect(
+      readRouteAuthPolicy(
+        makeRoute({ pattern: '/a', metadata: Object.assign([], { authPolicy: 'public' }) as unknown as RouteMetadata }),
+      ),
+    ).toBeUndefined();
   });
 });

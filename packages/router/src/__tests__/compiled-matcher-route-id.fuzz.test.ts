@@ -1,12 +1,11 @@
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
-  StageKind,
   UNMATCHED_ROUTE_ID,
-  type CompiledMatcher,
   type CompiledRouteIR,
   type Context,
   type HttpMethod,
+  type ParamDescriptorIR,
   type RouteHandler,
 } from '@nextrush/types';
 import * as fc from 'fast-check';
@@ -118,7 +117,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
     const matcher = root.compileMatcher();
     expect(matcher.hasUnsafeStaticKey).toBe(true);
 
-    const staticSeen: Array<{ method: HttpMethod; key: string; routeId: number }> = [];
+    const staticSeen: { method: HttpMethod; key: string; routeId: number }[] = [];
     matcher.forEachStaticKey!((method, key, routeId) => {
       staticSeen.push({ method, key, routeId });
     });
@@ -142,10 +141,31 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
   it('returns -3 for both DYNAMIC_OVERFLOW_ROUTE_ID (1) and UNMATCHED_ROUTE_ID (0) across all matcher lanes', () => {
     const buildOverflowEntry = (pattern: string, routeId: number): HandlerEntry => ({
       handler: noop,
-      paramNames: pattern.includes(':') ? ['id'] : [],
+      params: pattern.includes(':') ? [{ name: 'id', segmentIndex: 1 }] : [],
       middleware: [],
       routeId,
       routePattern: pattern,
+      autoHead: false,
+      mountPrefix: undefined,
+      mountOrdinal: undefined,
+    });
+
+    const buildIrRoute = (
+      id: number,
+      pattern: string,
+      params: readonly ParamDescriptorIR[] = []
+    ): CompiledRouteIR => ({
+      id,
+      method: 'GET',
+      pattern,
+      staticSegments: [],
+      params,
+      isWildcard: false,
+      allowHeader: 'GET, HEAD',
+      caps: 0,
+      executionTier: 'route-first-lean',
+      stages: [],
+      handler: noop,
       autoHead: false,
     });
 
@@ -184,23 +204,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       filesNode.wildcardChild = wildNode;
       root.children.set('files', filesNode);
 
-      const irRoutes: CompiledRouteIR[] = [
-        {
-          id: sentinel,
-          method: 'GET',
-          pattern: '/static',
-          handler: noop,
-          middleware: [],
-          params: [],
-          paramCount: 0,
-          hasWildcard: false,
-          hasConstrainedParams: false,
-          hasMountPrefix: false,
-          hasRouteMiddleware: false,
-          autoHead: false,
-          caps: 0,
-        },
-      ];
+      const irRoutes: CompiledRouteIR[] = [buildIrRoute(sentinel, '/static')];
 
       const state: MatchState = {
         root,
@@ -212,6 +216,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
         strict: false,
         decode: true,
         routerMiddleware: [],
+        version: 0,
       };
 
       const matcher = createCompiledMatcher(state, irRoutes);
@@ -246,6 +251,9 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
         routePattern: '/overflow/alpha',
         routeId: sentinel,
         params: [],
+        autoHead: false,
+        mountPrefix: undefined,
+        mountOrdinal: undefined,
       };
       alphaNode.handlers.set('GET', alphaEntry);
       ovfNode.children.set('alpha', alphaNode);
@@ -257,6 +265,9 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
         routePattern: '/overflow/beta',
         routeId: sentinel,
         params: [],
+        autoHead: false,
+        mountPrefix: undefined,
+        mountOrdinal: undefined,
       };
       betaNode.handlers.set('GET', betaEntry);
       ovfNode.children.set('beta', betaNode);
@@ -265,26 +276,34 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       staticGet.set('/overflow/beta', betaEntry);
       staticRoutes.set('GET', staticGet);
 
-      const dynNode = createNode(':id', NodeType.PARAM, 'id');
+      const dynNode = createNode(':id', NodeType.PARAM);
+      dynNode.paramName = 'id';
       const dynEntry: HandlerEntry = {
         handler: noop,
         middleware: [],
         routePattern: '/overflow/dyn/:id',
         routeId: sentinel,
-        params: [{ name: 'id', index: 2 }],
+        params: [{ name: 'id', segmentIndex: 2 }],
+        autoHead: false,
+        mountPrefix: undefined,
+        mountOrdinal: undefined,
       };
       const dynParent = createNode('dyn', NodeType.STATIC);
       dynParent.paramChild = dynNode;
       dynNode.handlers.set('GET', dynEntry);
       ovfNode.children.set('dyn', dynParent);
 
-      const otherNode = createNode(':id', NodeType.PARAM, 'id');
+      const otherNode = createNode(':id', NodeType.PARAM);
+      otherNode.paramName = 'id';
       const otherEntry: HandlerEntry = {
         handler: noop,
         middleware: [],
         routePattern: '/overflow/other/:id',
         routeId: sentinel,
-        params: [{ name: 'id', index: 2 }],
+        params: [{ name: 'id', segmentIndex: 2 }],
+        autoHead: false,
+        mountPrefix: undefined,
+        mountOrdinal: undefined,
       };
       const otherParent = createNode('other', NodeType.STATIC);
       otherParent.paramChild = otherNode;
@@ -292,66 +311,10 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       ovfNode.children.set('other', otherParent);
 
       const irRoutes: CompiledRouteIR[] = [
-        {
-          id: sentinel,
-          method: 'GET',
-          pattern: '/overflow/alpha',
-          handler: noop,
-          middleware: [],
-          params: [],
-          paramCount: 0,
-          hasWildcard: false,
-          hasConstrainedParams: false,
-          hasMountPrefix: false,
-          hasRouteMiddleware: false,
-          autoHead: false,
-          caps: 0,
-        },
-        {
-          id: sentinel,
-          method: 'GET',
-          pattern: '/overflow/beta',
-          handler: noop,
-          middleware: [],
-          params: [],
-          paramCount: 0,
-          hasWildcard: false,
-          hasConstrainedParams: false,
-          hasMountPrefix: false,
-          hasRouteMiddleware: false,
-          autoHead: false,
-          caps: 0,
-        },
-        {
-          id: sentinel,
-          method: 'GET',
-          pattern: '/overflow/dyn/:id',
-          handler: noop,
-          middleware: [],
-          params: [{ name: 'id', index: 2 }],
-          paramCount: 1,
-          hasWildcard: false,
-          hasConstrainedParams: false,
-          hasMountPrefix: false,
-          hasRouteMiddleware: false,
-          autoHead: false,
-          caps: 0,
-        },
-        {
-          id: sentinel,
-          method: 'GET',
-          pattern: '/overflow/other/:id',
-          handler: noop,
-          middleware: [],
-          params: [{ name: 'id', index: 2 }],
-          paramCount: 1,
-          hasWildcard: false,
-          hasConstrainedParams: false,
-          hasMountPrefix: false,
-          hasRouteMiddleware: false,
-          autoHead: false,
-          caps: 0,
-        },
+        buildIrRoute(sentinel, '/overflow/alpha'),
+        buildIrRoute(sentinel, '/overflow/beta'),
+        buildIrRoute(sentinel, '/overflow/dyn/:id', [{ name: 'id', segmentIndex: 2 }]),
+        buildIrRoute(sentinel, '/overflow/other/:id', [{ name: 'id', segmentIndex: 2 }]),
       ];
 
       const matcher = createCompiledMatcher(
@@ -365,6 +328,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
           strict: false,
           decode: true,
           routerMiddleware: [],
+          version: 0,
         },
         irRoutes
       );
@@ -385,7 +349,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
     expect(unsafeMatcher.matchRouteId!('PUT', '/files/../secret', makeCtx('/files/../secret', 'PUT'))).toBe(-2);
   });
 
-  it('classifies executionTier accurately across static, parameterized, wildcard, and onion routes', () => {
+  it('classifies executionTier accurately across static, parameterized, wildcard, and onion routes', async () => {
     const onionMw = async (_ctx: Context, next: () => Promise<void>) => {
       await next();
     };
@@ -398,7 +362,7 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       { minLength: 1, maxLength: 6 }
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(arb, (specs) => {
         const router = createRouter();
         const expected = new Map<string, { isDynamic: boolean; withOnion: boolean }>();

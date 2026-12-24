@@ -56,7 +56,11 @@ class FakeApp implements WebRunnerApp<(ctx: TestCtx) => Promise<void>> {
     debug: vi.fn(),
   };
 
-  constructor(private readonly dispatch: (ctx: TestCtx) => Promise<void>) {}
+  private readonly dispatch: (ctx: TestCtx) => Promise<void>;
+
+  constructor(dispatch: (ctx: TestCtx) => Promise<void>) {
+    this.dispatch = dispatch;
+  }
 
   ready(): Promise<unknown> {
     this.readyCount += 1;
@@ -120,7 +124,7 @@ function runnerFor(
   app: FakeApp,
   overrides: Partial<Parameters<typeof createWebRunner<TestCtx, undefined>>[1]> = {}
 ) {
-  return createWebRunner<TestCtx, undefined>(app as never, {
+  return createWebRunner<TestCtx>(app as never, {
     label: 'test',
     timeout: 30,
     makeContext: () => makeContext(),
@@ -172,7 +176,7 @@ describe('createWebRunner', () => {
       ctx.set('x-late', 'after-handler');
     });
 
-    const run = createWebRunner<TestCtx, undefined>(app as never, {
+    const run = createWebRunner<TestCtx>(app as never, {
       label: 'test',
       timeout: 30,
       makeContext: makeBuilderContext,
@@ -265,7 +269,7 @@ describe('createWebRunner', () => {
     );
 
     let ctx: TestCtx | undefined;
-    const run = createWebRunner<TestCtx, undefined>(app as never, {
+    const run = createWebRunner<TestCtx>(app as never, {
       label: 'test',
       timeout: 5,
       timeoutWarningSource: 'default',
@@ -287,7 +291,7 @@ describe('createWebRunner', () => {
     });
 
     let ctx: TestCtx | undefined;
-    const run = createWebRunner<TestCtx, undefined>(app as never, {
+    const run = createWebRunner<TestCtx>(app as never, {
       label: 'test',
       timeout: 5,
       makeContext: () => (ctx = makeContext()),
@@ -307,7 +311,7 @@ describe('createWebRunner', () => {
     });
 
     let ctx: TestCtx | undefined;
-    const run = createWebRunner<TestCtx, undefined>(app as never, {
+    const run = createWebRunner<TestCtx>(app as never, {
       label: 'test',
       timeout: 5,
       makeContext: () => (ctx = makeContext()),
@@ -339,7 +343,7 @@ describe('createWebRunner', () => {
       globalThis.setTimeout = realSetTimeout;
     }
 
-    expect(response?.status).toBe(504);
+    expect(response.status).toBe(504);
     expect(armed).toBeGreaterThanOrEqual(1);
   });
 

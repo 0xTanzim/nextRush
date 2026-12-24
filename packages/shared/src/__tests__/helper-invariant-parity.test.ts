@@ -16,8 +16,8 @@ function corsHelmetHasCtlChar(value: string): boolean {
 }
 
 describe('shared helper invariants (pre-extraction parity locks)', () => {
-  it('describeThrown never throws and stringifies adversarial values', () => {
-    fc.assert(
+  it('describeThrown never throws and stringifies adversarial values', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),
@@ -55,8 +55,8 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('toError always returns Error and preserves Error identity', () => {
-    fc.assert(
+  it('toError always returns Error and preserves Error identity', async () => {
+    await fc.assert(
       fc.property(fc.string(), (message) => {
         const original = new Error(message);
         expect(toError(original)).toBe(original);
@@ -74,7 +74,7 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     expect((withStatus as Error & { status?: number; code?: string }).code).toBe('TEAPOT');
   });
 
-  it('hasCtlChar detects C0, DEL, and C1 CTL bytes and optional HTAB', () => {
+  it('hasCtlChar detects C0, DEL, and C1 CTL bytes and optional HTAB', async () => {
     expect(hasCtlChar('ok')).toBe(false);
     expect(hasCtlChar('a\x00b')).toBe(true);
     expect(hasCtlChar('a\nb')).toBe(true);
@@ -89,7 +89,7 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     expect(hasCtlChar('a\tb')).toBe(true);
     expect(hasCtlChar('a\tb', true)).toBe(false);
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', minLength: 0, maxLength: 32 }), (value) => {
         let expected = false;
         for (let i = 0; i < value.length; i++) {
@@ -105,11 +105,11 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('documents HTAB and C1 divergence between shared.hasCtlChar and cors/helmet allowHtab copies', () => {
+  it('documents HTAB and C1 divergence between shared.hasCtlChar and cors/helmet allowHtab copies', async () => {
     expect(hasCtlChar('\t')).toBe(true);
     expect(corsHelmetHasCtlChar('\t')).toBe(false);
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: 'binary', minLength: 0, maxLength: 24 }), (value) => {
         const typesResult = hasCtlChar(value);
         const localResult = corsHelmetHasCtlChar(value);
@@ -147,8 +147,8 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('isWildcardShadowing only shadows when earlier has * and later shares the prefix', () => {
-    fc.assert(
+  it('isWildcardShadowing only shadows when earlier has * and later shares the prefix', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 24 }), fc.string({ maxLength: 24 }), (earlier, later) => {
         const starIdx = earlier.indexOf('*');
         const expected =
@@ -159,8 +159,8 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('normalizeExplainPath strips query and trailing slash except root', () => {
-    fc.assert(
+  it('normalizeExplainPath strips query and trailing slash except root', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 48 }),
         fc.option(fc.string({ maxLength: 16 }), { nil: undefined }),

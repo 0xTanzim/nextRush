@@ -150,7 +150,7 @@ function createDispatchRouterDouble(
     },
     mount(prefix: string | readonly string[], sub: Router) {
       const prefixes = Array.isArray(prefix) ? prefix : [prefix];
-      const subRoutes = sub.compileRoutes ? sub.compileRoutes() : [];
+      const subRoutes = sub.compileRoutes();
       for (const p of prefixes) {
         const cleanPrefix = p === '/' ? '' : p;
         for (const sr of subRoutes) {
@@ -163,7 +163,7 @@ function createDispatchRouterDouble(
             id: newId,
             method: sr.method,
             pattern: fullPattern,
-            mountPrefix: cleanPrefix || '/',
+            mountPrefix: cleanPrefix === '' ? '/' : cleanPrefix,
             handler: sr.handler,
             middleware: sr.stages
               .filter((s) => s.kind !== StageKind.HANDLER)
@@ -499,7 +499,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         await next();
       },
       async (ctx, next) => {
-        const delay = (ctx.state.delay as number) ?? 0;
+        const delay = (ctx.state.delay as number | undefined) ?? 0;
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
         if (ctx.state.mode === 'double-shortcircuit') {
           ctx.status = 204;
@@ -540,7 +540,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         await next();
       },
       async (ctx, next) => {
-        const delay = (ctx.state.delay as number) ?? 0;
+        const delay = (ctx.state.delay as number | undefined) ?? 0;
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
         if (ctx.state.mode === 'double-shortcircuit') {
           ctx.status = 204;
@@ -958,7 +958,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       },
       compileRoutes: () => [],
     } as unknown as Router;
-    expect(() => createApp({ env: 'production', router: noCompileMatcherRouter })).toThrowError(
+    expect(() => createApp({ env: 'production', router: noCompileMatcherRouter })).toThrow(
       expect.objectContaining({ code: 'NR_CORE_UNCOMPILABLE_ROUTER' })
     );
 
@@ -1154,13 +1154,13 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
     let structuralRoutesCalls = 0;
     const structuralEvents: string[] = [];
-    const structuralAdminRoutes: Array<{
+    const structuralAdminRoutes: {
       id: number;
       method: HttpMethod;
       pattern: string;
       mountPrefix?: string;
       handler: RouteHandler;
-    }> = [];
+    }[] = [];
     const structuralMain = {
       routes: () => async (ctx: Context, next: () => Promise<void>) => {
         structuralRoutesCalls++;
@@ -1168,7 +1168,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           (r) => r.method === ctx.method && r.pattern === ctx.path
         );
         if (hit !== undefined) {
-          hit.handler(ctx, next);
+          void hit.handler(ctx, next);
           return;
         }
         await next();
@@ -1176,7 +1176,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       mount(prefix: string | readonly string[], sub: Router) {
         const raw = typeof prefix === 'string' ? prefix : prefix[0]!;
         const norm = raw.endsWith('/') && raw.length > 1 ? raw.slice(0, -1) : raw;
-        for (const r of sub.compileRoutes?.() ?? []) {
+        for (const r of sub.compileRoutes()) {
           structuralAdminRoutes.push({
             id: r.id,
             method: r.method,
@@ -1472,7 +1472,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
   it('property: stage continuation preserves AFTER, ONION symmetry, and handler suppression across arbitrary GUARD/ONION/AFTER sequences', async () => {
     type StageOp = 'guard-pass' | 'guard-respond' | 'onion' | 'after';
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom<StageOp>('guard-pass', 'guard-respond', 'onion', 'after'), {
           minLength: 1,
           maxLength: 6,
@@ -1716,7 +1716,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     let inspectAuthCalls = 0;
     let adminHandlerCalls = 0;
     let overflowHandlerCalls = 0;
-    const observedAtAuth: Array<{ path: string; orig: string | undefined; paramKeys: string[] }> = [];
+    const observedAtAuth: { path: string; orig: string | undefined; paramKeys: string[] }[] = [];
 
     const makeDynamicRoute = (
       id: number,
@@ -1819,7 +1819,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
     const mainRouter = {
       mount(_prefix: string | readonly string[], child: Router) {
-        for (const r of child.compileRoutes?.() ?? []) {
+        for (const r of child.compileRoutes()) {
           allRoutes.push(r);
         }
         return mainRouter;
@@ -2028,7 +2028,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     };
     routes.push(dynFallbackRoute);
 
-    const staticEntries: Array<[HttpMethod, string, number]> = [
+    const staticEntries: [HttpMethod, string, number][] = [
       ['GET', '/', 2],
       ['GET', '/static/bench.txt', 3],
       ['GET', longStatic40, 4],

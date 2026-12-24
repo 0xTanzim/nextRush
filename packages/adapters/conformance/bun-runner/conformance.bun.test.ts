@@ -90,6 +90,9 @@ const realBunDriver: ConformanceDriver = {
     if (init?.beforeBoot === true) {
       const bare = Bun.serve({ port: 0, fetch: createHandler(app) });
       try {
+        if (bare.port === undefined) {
+          throw new Error('Bun.serve did not bind an ephemeral port');
+        }
         const res = await rawFetch(bare.port, init);
         return toResult(res, await res.text());
       } finally {
@@ -186,7 +189,7 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
     console.log(scenarioReport());
     const records = scenarioRecords();
     expect(records.length).toBe(EXPECTED_CONFORMANCE_SCENARIO_COUNT);
-    expect(records.map((record) => record.scenario)).toEqual(EXPECTED_CONFORMANCE_SCENARIO_IDS);
+    expect(records.map((record) => record.scenario)).toEqual([...EXPECTED_CONFORMANCE_SCENARIO_IDS]);
     expect(computeConformanceManifestHash(records.map((record) => record.scenario))).toBe(
       CONFORMANCE_MANIFEST_HASH
     );
@@ -380,11 +383,12 @@ describe('bun direct-stream pull-through', () => {
     try {
       const res = await fetch(`http://127.0.0.1:${String(server.port)}/big-head`, { method: 'HEAD' });
       expect(res.status).toBe(200);
+      const isCleaned = (): boolean => cleaned;
       const deadline = Date.now() + 3000;
-      while (!cleaned && Date.now() < deadline) {
+      while (!isCleaned() && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      expect(cleaned).toBe(true);
+      expect(isCleaned()).toBe(true);
     } finally {
       await server.close();
     }
@@ -446,11 +450,12 @@ describe('bun direct-stream pull-through', () => {
       } catch {
         // expected after abort
       }
+      const isProducerAborted = (): boolean => producerAborted;
       const deadline = Date.now() + 3000;
-      while (!producerAborted && Date.now() < deadline) {
+      while (!isProducerAborted() && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      expect(producerAborted).toBe(true);
+      expect(isProducerAborted()).toBe(true);
     } finally {
       await server.close();
     }
@@ -466,7 +471,7 @@ describe('SEC-001 — Bun native parametric routes fail closed on dot-segment re
       let raw = '';
       socket.setEncoding('utf8');
       socket.on('data', (chunk) => {
-        raw += chunk;
+        raw += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       });
       socket.on('end', () => {
         const sep = raw.indexOf('\r\n\r\n');

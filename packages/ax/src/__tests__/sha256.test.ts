@@ -85,8 +85,8 @@ describe('sha256Bytes returns the raw 32-byte digest', () => {
 });
 
 describe('sha256 differential properties against node:crypto', () => {
-  it('hashes arbitrary UTF-8 strings identically', () => {
-    fc.assert(
+  it('hashes arbitrary UTF-8 strings identically', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 1024 }), (input) => {
         expect(sha256Hex(input)).toBe(nodeSha256Hex(input));
       }),
@@ -94,8 +94,8 @@ describe('sha256 differential properties against node:crypto', () => {
     );
   });
 
-  it('hashes arbitrary byte arrays identically', () => {
-    fc.assert(
+  it('hashes arbitrary byte arrays identically', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 1024 }), (input) => {
         expect(Array.from(sha256Bytes(input))).toEqual(Array.from(nodeSha256Bytes(input)));
       }),

@@ -57,7 +57,7 @@ async function resolveIp<E, R>(
     ctx.json({ ip: ctx.ip });
   });
   const adapter = createServerlessAdapter<E, R>({ mappers: [mapper], provider: mapper.name });
-  const res = await adapter.createHandler(app)(event);
+  const res = (await adapter.createHandler(app)(event)) as { statusCode: number };
   expect(res.statusCode).toBe(200);
   return resolved;
 }

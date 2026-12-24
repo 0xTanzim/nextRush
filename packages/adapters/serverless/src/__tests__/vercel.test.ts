@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from '../platform-shapes';
 import {
   createVercelHandler,
   isServerlessEnvironment,
   isStandaloneEnvironment,
-  listenIfStandalone,
   toVercelWebRequest,
   writeVercelWebResponse,
 } from '../vercel';
@@ -55,7 +54,7 @@ interface MockVercelRes extends VercelServerResponseLike {
   eventListeners: Record<string, ((...args: unknown[]) => void)[]>;
   emit(event: string, ...args: unknown[]): void;
   bodyText(): string;
-  bodyJson<T = unknown>(): T;
+  bodyJson(): unknown;
 }
 
 function createMockRes(options?: {
@@ -111,7 +110,7 @@ function createMockRes(options?: {
     emit(event: string, ...args: unknown[]) {
       const listeners = eventListeners[event];
       if (listeners) {
-        delete eventListeners[event];
+        Reflect.deleteProperty(eventListeners, event);
         for (const listener of listeners) {
           listener(...args);
         }
@@ -127,8 +126,8 @@ function createMockRes(options?: {
       }
       return new TextDecoder().decode(merged);
     },
-    bodyJson<T = unknown>(): T {
-      return JSON.parse(res.bodyText()) as T;
+    bodyJson(): unknown {
+      return JSON.parse(res.bodyText());
     },
   };
 
@@ -353,6 +352,7 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
     expect(res.statusCode).toBe(200);
     const setCookie = res.headers['set-cookie'];
     expect(Array.isArray(setCookie)).toBe(true);
+    if (!Array.isArray(setCookie)) throw new Error('expected set-cookie array');
     expect(setCookie).toHaveLength(2);
     expect(setCookie[0]).toContain('session=xyz123');
     expect(setCookie[1]).toContain('theme=dark');
@@ -391,7 +391,7 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
 
     const handler = createVercelHandler(app);
 
-    const { GET, POST, fetch: webFetch } = handler;
+    const { GET, fetch: webFetch } = handler;
 
     const fetchRes = await webFetch(new Request('https://api.luna.space/health'));
     expect(await fetchRes.json()).toEqual({ ok: true, platform: 'vercel' });

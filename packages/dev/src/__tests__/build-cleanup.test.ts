@@ -12,16 +12,13 @@ describe('cleanDirectory safety guards (C2)', () => {
     const fs = await import( NODE_FS_PROMISES);
     const path = await import( NODE_PATH);
 
-    testDir = path.join(cwd, '.nextrush-test-cleanup-' + Date.now());
+    testDir = path.join(cwd, `.nextrush-test-cleanup-${Date.now()}`);
     await fs.mkdir(testDir, { recursive: true });
   });
 
   afterEach(async () => {
     const fs = await import( NODE_FS_PROMISES);
-    try {
-      await fs.rm(testDir, { recursive: true, force: true });
-    } catch {
-    }
+    await fs.rm(testDir, { recursive: true, force: true });
   });
 
   it('should refuse to clean parent directory', async () => {

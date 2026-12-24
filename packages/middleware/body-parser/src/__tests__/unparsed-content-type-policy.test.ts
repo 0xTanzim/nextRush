@@ -1,11 +1,12 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { bodyParser, type BodyParserContext } from '../index';
+import { bodyParser } from '../index';
 
 function createMockContext(
   method: string,
   contentType?: string,
   body?: string
-): BodyParserContext {
+): Context {
   const headers: Record<string, string | undefined> = {};
   if (contentType !== undefined) headers['content-type'] = contentType;
   if (body !== undefined) headers['content-length'] = String(body.length);
@@ -34,7 +35,7 @@ function createMockContext(
         return undefined;
       },
     },
-  };
+  } as unknown as Context;
 }
 
 const XML = 'application/xml';
@@ -75,9 +76,9 @@ describe("onUnsupportedContentType: 'reject'", () => {
     });
     expect(next).not.toHaveBeenCalled();
 
-    const namedError = await parser(createMockContext('POST', XML, '<a/>'), vi.fn()).catch(
-      (err: unknown) => err
-    );
+    const namedError = await Promise.resolve(
+      parser(createMockContext('POST', XML, '<a/>'), vi.fn())
+    ).catch((err: unknown) => err);
     expect((namedError as Error).message).toContain(XML);
   });
 

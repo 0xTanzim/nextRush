@@ -80,8 +80,9 @@ describe('express-bridge IPv6 host parsing & proxy trust gating', () => {
 
   it('does not trust spoofed X-Forwarded-Proto or X-Forwarded-Host without proxy trust', () => {
     const c = makeCtx('real.example.com');
-    c.headers['x-forwarded-proto'] = 'https';
-    c.headers['x-forwarded-host'] = 'evil.example.com';
+    const headers = c.headers as Record<string, string | string[]>;
+    headers['x-forwarded-proto'] = 'https';
+    headers['x-forwarded-host'] = 'evil.example.com';
     const req = createRequestProxy(c, {
       socket: { encrypted: false },
     }) as { protocol: string; secure: boolean; hostname: string };

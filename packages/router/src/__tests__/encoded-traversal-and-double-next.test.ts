@@ -1,3 +1,4 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../index';
 
@@ -56,7 +57,7 @@ describe('encoded traversal rejection (NR-RT-011)', () => {
 
     for (const path of ['/files/%2e%2e%2fadmin', '/files/..%2fadmin', '/s/%2e%2e%2fetc%2fpasswd']) {
       const ctx = createMockCtx('GET', path);
-      await mw(ctx as never);
+      await (mw as unknown as (ctx: Context) => void | Promise<void>)(ctx as unknown as Context);
       expect(ctx.status, path).toBe(400);
       expect(ctx._body()).toBeNull();
       expect(matcher.match('GET', path)).toBeNull();
@@ -102,7 +103,9 @@ describe('>=3 route middleware double-next isolation (NR-RT-013)', () => {
     );
 
     const ctx = createMockCtx('GET', '/guarded');
-    await router.routes()(ctx as never);
+    await (router.routes() as unknown as (ctx: Context) => void | Promise<void>)(
+      ctx as unknown as Context
+    );
 
     expect(ctx.status).toBe(200);
     expect(String(secondCallErr)).toContain('next() called multiple times');

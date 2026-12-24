@@ -8,12 +8,10 @@ import { MaxRoomsExceededError, RoomManager } from '../room-manager';
 import { WebSocketServer } from '../server';
 import type { WSConnection } from '../types';
 import {
-    DEFAULT_MAX_ROOMS_PER_CONNECTION,
     DEFAULT_WS_OPTIONS,
     escapeRegex,
     MAX_ROOM_NAME_LENGTH,
     validateRoomName,
-    WS_READY_STATE_OPEN,
 } from '../types';
 
 interface WithHeartbeatTimer {
@@ -396,7 +394,7 @@ describe('WebSocketServer heartbeat unref (F-04a, D4a)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
 
     expect(heartbeatTimer).not.toBeNull();
-    expect(heartbeatTimer?.hasRef?.()).toBe(false);
+    expect(heartbeatTimer?.hasRef()).toBe(false);
 
     wss.close();
   });
@@ -455,7 +453,7 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
     expect(heartbeatTimer).not.toBeNull();
 
-    await ext.destroy?.();
+    await ext.destroy?.({} as never);
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect((wss as unknown as WithHeartbeatTimer).heartbeatTimer).toBeNull();
@@ -593,7 +591,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
 
   const nextMessage = (client: WebSocket): Promise<string> =>
     new Promise((resolve) => {
-      client.once('message', (data) => resolve(data.toString()));
+      client.once('message', (data) => resolve(typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf8')));
     });
   const waitClose = (client: WebSocket): Promise<{ code: number; reason: string }> =>
     new Promise((resolve) => {
@@ -632,7 +630,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
   });
 
   it('closes oversized single and fragmented messages with exact 1009 and no delivery', async () => {
-    const senders: Array<(client: WebSocket) => void> = [
+    const senders: ((client: WebSocket) => void)[] = [
       (client) => client.send('123456789'),
       (client) => {
         const frame = client as unknown as { send(data: string, options: object): void };
@@ -771,7 +769,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
         const client = await connect(port);
         clientList.push(client);
         client.on('message', (data) => {
-          received[i]!.push(data.toString());
+          received[i]!.push(typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf8'));
         });
         client.once('close', () => {
           closeCounts[i] = closeCounts[i]! + 1;

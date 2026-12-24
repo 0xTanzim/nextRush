@@ -1,8 +1,8 @@
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
-import { createTelemetry, type SpanExportRecord } from '../../../telemetry/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { createTelemetry, type SpanExportRecord } from '@nextrush/telemetry';
 import { describe, expect, it } from 'vitest';
-import { Controller, Get, Module, registerModule } from '../index';
+import { Controller, Get, Module, registerModule } from '@nextrush/class';
 
 @Controller('/late')
 class LateController {
@@ -24,7 +24,7 @@ describe('M2 Adversarial: Class/DI Telemetry Late Rebind Parity', () => {
       sinks: [{ onSpan: (s) => spans.push(s) }],
     });
     const app = createApp({ router: createRouter() });
-    await registerModule(app, LateModule);
+    registerModule(app, LateModule);
     app.use(tel.middleware());
     await app.ready();
 

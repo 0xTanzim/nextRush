@@ -70,6 +70,7 @@ describe('Cookie Tampering Prevention', () => {
 
     const parts = signed.split('.');
     const signature = parts[2];
+    if (!signature) throw new Error('expected signature segment');
     const original = signature[10];
     const replacement = original === 'A' ? 'B' : 'A';
     parts[2] = signature.slice(0, 10) + replacement + signature.slice(11);
@@ -238,7 +239,7 @@ describe('Size Limit Enforcement', () => {
 
     expect(() => {
       serializeCookie('name', largeValue);
-    }).toThrowError(
+    }).toThrow(
       new RangeError('Cookie "name" exceeds maximum size of 4096 bytes (got 5045)')
     );
   });

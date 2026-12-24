@@ -57,7 +57,7 @@ describe('scenario proof-level ledger', () => {
 
   it('1.4 registers the same scenario for a socket driver and reports real-runtime + socket', async () => {
     const registered: string[] = [];
-    const callbacks: Array<() => void | Promise<void>> = [];
+    const callbacks: (() => void | Promise<void>)[] = [];
     const ledger = createScenarioLedger((name, fn) => {
       registered.push(name);
       callbacks.push(fn);
@@ -78,7 +78,7 @@ describe('scenario proof-level ledger', () => {
   });
 
   it('1.4 registers a scenario with no socket requirement for any driver, at that driver’s own level', async () => {
-    const callbacks: Array<() => void | Promise<void>> = [];
+    const callbacks: (() => void | Promise<void>)[] = [];
     const ledger = createScenarioLedger((_name, fn) => {
       callbacks.push(fn);
     });
@@ -106,7 +106,7 @@ describe('scenario proof-level ledger', () => {
 
   it('1.4 only the built-in socket driver can satisfy a socket-required scenario', async () => {
     const registered: string[] = [];
-    const callbacks: Array<() => void | Promise<void>> = [];
+    const callbacks: (() => void | Promise<void>)[] = [];
     const ledger = createScenarioLedger((name, fn) => {
       registered.push(name);
       callbacks.push(fn);

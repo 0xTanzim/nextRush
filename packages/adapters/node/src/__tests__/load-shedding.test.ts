@@ -30,6 +30,7 @@ describe('adapter-node CoDel load shedding', () => {
 
     const start = performance.now();
     while (performance.now() - start < 100) {
+      void 0;
     }
 
     const shed = await fetch(`${base}/`);
@@ -69,7 +70,7 @@ describe('adapter-node CoDel load shedding', () => {
   });
 
   it('reports real request method and strips query string in shed telemetry', async () => {
-    const recorded: Array<{ method: string; path: string; url: string }> = [];
+    const recorded: { method: string; path: string; url: string }[] = [];
     const app = createApp({ router: createRouter() });
     app.post('/items', (ctx) => ctx.json({ ok: true }));
     app.setTelemetryObserver({

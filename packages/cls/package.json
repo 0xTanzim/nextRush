@@ -35,7 +35,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "clean": "rm -rf dist .turbo",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "dependencies": {
     "@nextrush/types": "workspace:*"

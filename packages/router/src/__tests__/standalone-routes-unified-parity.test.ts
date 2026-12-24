@@ -33,7 +33,11 @@ function createCtx(overrides: Partial<Context> = {}): Context {
 }
 
 const dispatch = (router: Router, ctx: Context, next?: () => Promise<void>): Promise<void> =>
-  router.routes()(ctx, next);
+  Promise.resolve(
+    next !== undefined
+      ? router.routes()(ctx, next)
+      : (router.routes() as (ctx: Context) => void | Promise<void>)(ctx)
+  );
 
 describe('standalone routes dispatch parity for static, param, wildcard, constrained, and auto-HEAD routes', () => {
   it('dispatches static, param, wildcard, constrained routes and derived HEAD with bound params', async () => {
@@ -117,8 +121,8 @@ describe('standalone routes dispatch parity for static, param, wildcard, constra
 
   it('isolates a double-next rejection to its own request while a concurrent sibling succeeds', async () => {
     const greedy: Middleware = async (_ctx, next) => {
-      await next?.();
-      await next?.();
+      await next();
+      await next();
     };
     const router = createRouter();
     router.get('/greedy', greedy, (ctx) => {
@@ -177,7 +181,7 @@ describe('standalone routes nesting, chaining, and telemetry parity', () => {
       const child = createRouter();
       child.get('/items', (ctx) => {
         seenInside.push(ctx.path);
-        return exit(ctx);
+        return exit(ctx) as void | Promise<void>;
       });
       const grandchild = createRouter();
       grandchild.get('/deep', (ctx) => {

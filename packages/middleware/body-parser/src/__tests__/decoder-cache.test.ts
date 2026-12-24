@@ -85,7 +85,7 @@ describe('charset decoder reuse', () => {
       }
       expect(counter.count()).toBe(NON_UTF8_LABELS.length);
 
-      expect(getDecoder(NON_UTF8_LABELS[NON_UTF8_LABELS.length - 1])).toBeDefined();
+      expect(getDecoder(NON_UTF8_LABELS[NON_UTF8_LABELS.length - 1]!)).toBeDefined();
       expect(counter.count()).toBe(NON_UTF8_LABELS.length);
 
       getDecoder(NON_UTF8_LABELS[0]);

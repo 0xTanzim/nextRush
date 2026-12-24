@@ -27,7 +27,7 @@ function schema(): StandardSchemaV1 {
 
 function metadataOf(entries: ReturnType<typeof expandInlineContractEntries>): Record<string, unknown> | undefined {
   for (const entry of entries) {
-    if (typeof entry === 'object' && entry !== null && ROUTE_METADATA in entry) {
+    if (typeof entry === 'object' && ROUTE_METADATA in entry) {
       return (entry as RouteMetaMarker)[ROUTE_METADATA] as Record<string, unknown>;
     }
   }
@@ -129,12 +129,12 @@ describe('inline contract validation stages declare their runtime effects', () =
     expect(first & StageEffects.READS_BODY).toBe(StageEffects.READS_BODY);
   });
 
-  it('property: every contract with a body reports READS_BODY and every contract with any schema reports VALIDATES_INPUT', () => {
+  it('property: every contract with a body reports READS_BODY and every contract with any schema reports VALIDATES_INPUT', async () => {
     const field = fc.constantFrom('body', 'query', 'params', 'headers') as fc.Arbitrary<
       'body' | 'query' | 'params' | 'headers'
     >;
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.uniqueArray(field, { minLength: 1, maxLength: 4 }), (fields) => {
         const contract: Record<string, StandardSchemaV1> = {};
         for (const f of fields) contract[f] = schema();

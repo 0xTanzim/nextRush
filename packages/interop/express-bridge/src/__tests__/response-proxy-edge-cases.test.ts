@@ -26,7 +26,9 @@ function createStubCtx(partial: Partial<Context> = {}): Context {
     send: vi.fn(),
     html: vi.fn(),
     redirect: vi.fn(),
-    throw: vi.fn(),
+    throw: vi.fn(() => {
+      throw new Error('stub');
+    }),
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       headers[field.toLowerCase()] = Array.isArray(value) ? value : String(value);
@@ -43,8 +45,9 @@ function createStubCtx(partial: Partial<Context> = {}): Context {
     stream: vi.fn(),
     sse: vi.fn(),
     ndjson: vi.fn(),
+    readBody: vi.fn(),
     ...partial,
-  };
+  } as Context;
 }
 
 function createRawRes() {
@@ -111,8 +114,8 @@ describe('response proxy header store parity and edge cases', () => {
     const c = createStubCtx();
     const raw = createRawRes();
     const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal: vi.fn() }) as {
-      status(code: number): unknown;
-      setHeader(name: string, value: unknown): unknown;
+      status(code: number): typeof res;
+      setHeader(name: string, value: unknown): typeof res;
       writeHead(...args: unknown[]): unknown;
       write(chunk: string): unknown;
       end(): unknown;
@@ -167,8 +170,8 @@ describe('response proxy header store parity and edge cases', () => {
     const raw = createRawRes();
     raw.headersSent = true;
     const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal: vi.fn() }) as {
-      status(code: number): unknown;
-      setHeader(name: string, value: string): unknown;
+      status(code: number): typeof res;
+      setHeader(name: string, value: string): typeof res;
       end(): unknown;
     };
 
@@ -182,7 +185,7 @@ describe('response proxy header store parity and edge cases', () => {
     const c = createStubCtx();
     const raw = createRawRes();
     const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal: vi.fn() }) as {
-      cookie(name: string, value: string): unknown;
+      cookie(name: string, value: string): typeof res;
       end(): unknown;
     };
 

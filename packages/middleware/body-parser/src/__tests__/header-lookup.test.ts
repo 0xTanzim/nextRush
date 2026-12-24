@@ -1,3 +1,4 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { bodyParser, getContentLength, getContentType, json, type BodyParserContext } from '../index';
 
@@ -29,7 +30,7 @@ function source(payload: string): BodyParserContext['bodySource'] {
   };
 }
 
-function contextWithThrowingRecord(values: Record<string, string>): BodyParserContext {
+function contextWithThrowingRecord(values: Record<string, string>): Context {
   return {
     method: 'POST',
     path: '/echo',
@@ -40,7 +41,7 @@ function contextWithThrowingRecord(values: Record<string, string>): BodyParserCo
       throw new Error('the parser materialized the header record');
     },
     bodySource: source('{"ok":true}'),
-  };
+  } as unknown as Context;
 }
 
 describe('header lookup', () => {
@@ -75,12 +76,12 @@ describe('header lookup', () => {
   });
 
   it('falls back to the header record when the context has no get()', async () => {
-    const ctx: BodyParserContext = {
+    const ctx = {
       method: 'POST',
       path: '/echo',
       headers: { 'content-type': 'application/json' },
       bodySource: source('{"ok":true}'),
-    };
+    } as unknown as Context;
     const next = vi.fn().mockResolvedValue(undefined);
 
     await bodyParser()(ctx, next);

@@ -35,12 +35,15 @@ function makeCompilableRouter(
     id: 2,
     method: 'GET',
     pattern: '/',
-    path: '/',
+    allowHeader: 'GET',
+    autoHead: false,
+    handler,
+    isWildcard: false,
     params: [],
     staticSegments: [''],
     caps: RouteCaps.NONE,
     executionTier: 'route-first-lean',
-    stages: [{ kind: StageKind.HANDLER, fn: handler }],
+    stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: handler }],
     metadata: {},
   };
 
@@ -56,7 +59,7 @@ function makeCompilableRouter(
       return -1;
     },
     findAllowed() {
-      return [];
+      return { allowed: [], allowHeader: '' };
     },
   };
 
@@ -102,12 +105,12 @@ describe('compileApp root unbaked-mount promotion', () => {
     expect(compiled.hasGlobalFallback).toBe(false);
 
     const hit = makeContext('GET', '/');
-    await compiled.dispatch(hit);
+    await compiled.dispatch?.(hit);
     expect(hit.status).toBe(200);
     expect(hit.payload).toEqual({ ok: true });
 
     const miss = makeContext('GET', '/missing');
-    await compiled.dispatch(miss);
+    await compiled.dispatch?.(miss);
     expect(miss.status).toBe(404);
   });
 
@@ -137,12 +140,12 @@ describe('compileApp root unbaked-mount promotion', () => {
     expect(compiled.syncDispatchSafe).toBe(false);
 
     const hit = makeContext('GET', '/');
-    await compiled.dispatch(hit);
+    await compiled.dispatch?.(hit);
     expect(trace).toEqual(['before', 'handler', 'after-unwind']);
 
     trace.length = 0;
     const miss = makeContext('GET', '/missing');
-    await compiled.dispatch(miss);
+    await compiled.dispatch?.(miss);
     expect(trace).toEqual(['before', 'post', 'after-unwind']);
   });
 

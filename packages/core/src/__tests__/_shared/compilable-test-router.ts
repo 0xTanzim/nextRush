@@ -138,9 +138,10 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
           ...e.middlewares.map((fn, idx) => toStageIR(fn, idx)),
           (() => {
             const handlerEffects = classifyStageEffects(e.handler as unknown as Middleware);
+            const rawName = (e.handler as { name?: string }).name;
             return {
               kind: StageKind.HANDLER,
-              name: (e.handler as { name?: string }).name || 'handler',
+              name: rawName !== undefined && rawName.length > 0 ? rawName : 'handler',
               fn: e.handler as unknown as Middleware,
               ...(handlerEffects !== 0 ? { effects: handlerEffects } : {}),
             };

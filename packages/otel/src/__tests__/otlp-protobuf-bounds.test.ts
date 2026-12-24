@@ -241,12 +241,12 @@ describe('bounded OTLP protobuf decoding', () => {
       assertWireParity(
         batches.traces,
         otlpProtobufCodec.encodeTraces,
-        otlpProtobufCodec.decodeTraces,
+        otlpProtobufCodec.decodeTraces!,
       );
       assertWireParity(
         batches.metrics,
         otlpProtobufCodec.encodeMetrics,
-        otlpProtobufCodec.decodeMetrics,
+        otlpProtobufCodec.decodeMetrics!,
       );
       assertWireParity(batches.logs, otlpProtobufCodec.encodeLogs!, otlpProtobufCodec.decodeLogs!);
       assertWireParity(
@@ -260,8 +260,8 @@ describe('bounded OTLP protobuf decoding', () => {
   it('returns only structured OTLP errors when generated malformed payloads fail decoding', () => {
     const random = nextRandom(20261224);
     const decoders = [
-      (bytes: Uint8Array) => otlpProtobufCodec.decodeTraces(bytes),
-      (bytes: Uint8Array) => otlpProtobufCodec.decodeMetrics(bytes),
+      (bytes: Uint8Array) => otlpProtobufCodec.decodeTraces!(bytes),
+      (bytes: Uint8Array) => otlpProtobufCodec.decodeMetrics!(bytes),
       (bytes: Uint8Array) => otlpProtobufCodec.decodeLogs?.(bytes),
       (bytes: Uint8Array) => otlpProtobufCodec.decodeProfiles?.(bytes),
     ] as const;
@@ -276,7 +276,7 @@ describe('bounded OTLP protobuf decoding', () => {
           case 2:
             return Uint8Array.of(0x0a, random() & 0xff);
           case 3: {
-            let nested = Uint8Array.of(0);
+            let nested: Uint8Array = Uint8Array.of(0);
             const depth = 65 + (random() % 6);
             for (let index = 0; index < depth; index += 1) {
               nested = encodeBytesField(1, nested);
@@ -317,22 +317,22 @@ describe('bounded OTLP protobuf decoding', () => {
       const batch = mapSpansToBatchIR([span], resource);
       const encoded = otlpProtobufCodec.encodeTraces(batch);
 
-      expect(otlpProtobufCodec.decodeTraces(Uint8Array.from(encoded.bytes))).toEqual(batch);
+      expect(otlpProtobufCodec.decodeTraces!(Uint8Array.from(encoded.bytes))).toEqual(batch);
     }
   });
 
   it('rejects a thousand-byte continuation-only varint within the width cap', () => {
-    expect(() => otlpProtobufCodec.decodeTraces(new Uint8Array(1000).fill(0x80))).toThrow(
+    expect(() => otlpProtobufCodec.decodeTraces!(new Uint8Array(1000).fill(0x80))).toThrow(
       /varint.*(10|width|long)|too many bytes/i,
     );
   });
 
   it('rejects a truncated varint', () => {
-    expect(() => otlpProtobufCodec.decodeTraces(Uint8Array.of(0x80))).toThrow(/varint/i);
+    expect(() => otlpProtobufCodec.decodeTraces!(Uint8Array.of(0x80))).toThrow(/varint/i);
   });
 
   it('rejects a declared length larger than the remaining message', () => {
-    expect(() => otlpProtobufCodec.decodeTraces(Uint8Array.of(0x0a, 0x02, 0xff))).toThrow(
+    expect(() => otlpProtobufCodec.decodeTraces!(Uint8Array.of(0x0a, 0x02, 0xff))).toThrow(
       /length|truncated/i,
     );
   });
@@ -341,17 +341,17 @@ describe('bounded OTLP protobuf decoding', () => {
     const declaredLength = encodeVarint(BigInt(Number.MAX_SAFE_INTEGER) + 1n);
     const message = concatBytes(Uint8Array.of(0x0a), declaredLength);
 
-    expect(() => otlpProtobufCodec.decodeTraces(message)).toThrow(/unsafe.*length|length.*safe/i);
+    expect(() => otlpProtobufCodec.decodeTraces!(message)).toThrow(/unsafe.*length|length.*safe/i);
   });
 
   it.each([3, 4, 6, 7])('rejects invalid wire type %i', (wireType) => {
-    expect(() => otlpProtobufCodec.decodeTraces(Uint8Array.of((1 << 3) | wireType))).toThrow(
+    expect(() => otlpProtobufCodec.decodeTraces!(Uint8Array.of((1 << 3) | wireType))).toThrow(
       /wire type/i,
     );
   });
 
   it('rejects protobuf message nesting deeper than the decoder cap', () => {
-    let nested = Uint8Array.of(0);
+    let nested: Uint8Array = Uint8Array.of(0);
     for (let depth = 0; depth < 65; depth += 1) {
       nested = encodeBytesField(1, nested);
     }
@@ -366,7 +366,7 @@ describe('bounded OTLP protobuf decoding', () => {
       fields[index * 2 + 1] = 0;
     }
 
-    expect(() => otlpProtobufCodec.decodeTraces(fields)).toThrow(/field.*(limit|count|maximum)/i);
+    expect(() => otlpProtobufCodec.decodeTraces!(fields)).toThrow(/field.*(limit|count|maximum)/i);
   });
 
   it('shares the field budget across sibling protobuf messages', () => {
@@ -379,7 +379,7 @@ describe('bounded OTLP protobuf decoding', () => {
     const resourceSpans = encodeBytesField(2, concatBytes(span, span));
     const request = encodeBytesField(1, resourceSpans);
 
-    expect(() => otlpProtobufCodec.decodeTraces(request)).toThrow(/field.*(limit|count|maximum)/i);
+    expect(() => otlpProtobufCodec.decodeTraces!(request)).toThrow(/field.*(limit|count|maximum)/i);
   });
 
   it.each([6, 7])('rejects misaligned repeated histogram field %i', (fieldNumber) => {
@@ -390,7 +390,7 @@ describe('bounded OTLP protobuf decoding', () => {
     const resourceMetrics = encodeBytesField(2, scopeMetrics);
     const request = encodeBytesField(1, resourceMetrics);
 
-    expect(() => otlpProtobufCodec.decodeMetrics(request)).toThrow(/whole 64-bit values/i);
+    expect(() => otlpProtobufCodec.decodeMetrics!(request)).toThrow(/whole 64-bit values/i);
   });
 
   it('counts every field in repeated child messages', () => {

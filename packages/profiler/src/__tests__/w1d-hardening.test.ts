@@ -2,14 +2,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Context } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   ProfilerConfigError,
   createBunJscDriver,
   createDenoV8Driver,
   createNodeV8Driver,
-  createProfileHandler,
   createProfiler,
   createWatchdog,
   summarizeCpuProfile,
@@ -99,17 +98,19 @@ describe('@nextrush/profiler W1D hardening (M0.2, A4, ERR-09, BIT-09, D1)', () =
     ) as {
       exports: {
         '.': {
-          workerd?: { import?: string; types?: string };
-          'edge-light'?: { import?: string; types?: string };
+          workerd?: { 'nextrush-source'?: string; import?: string; types?: string };
+          'edge-light'?: { 'nextrush-source'?: string; import?: string; types?: string };
         };
       };
     };
 
     expect(pkg.exports['.'].workerd).toEqual({
+      'nextrush-source': './src/edge.ts',
       types: './dist/edge.d.ts',
       import: './dist/edge.js',
     });
     expect(pkg.exports['.']['edge-light']).toEqual({
+      'nextrush-source': './src/edge.ts',
       types: './dist/edge.d.ts',
       import: './dist/edge.js',
     });

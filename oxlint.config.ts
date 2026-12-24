@@ -212,5 +212,28 @@ export default defineConfig({
         'nextrush/no-runtime-identity-capability': 'error',
       },
     },
+
+    {
+      files: ['**/__tests__/**/*.ts', '**/*.test.ts', '**/*.spec.ts'],
+      rules: {
+        'no-empty-function': 'off',
+        'typescript/dot-notation': 'off',
+        'typescript/no-confusing-void-expression': 'off',
+        'typescript/no-explicit-any': 'off',
+        'typescript/no-extraneous-class': 'off',
+        'typescript/no-non-null-assertion': 'off',
+        'typescript/no-unnecessary-type-assertion': 'off',
+        'typescript/no-unsafe-argument': 'off',
+        'typescript/no-unsafe-assignment': 'off',
+        'typescript/no-unsafe-call': 'off',
+        'typescript/no-unsafe-member-access': 'off',
+        'typescript/no-unsafe-return': 'off',
+        'typescript/only-throw-error': 'off',
+        'typescript/prefer-promise-reject-errors': 'off',
+        'typescript/require-await': 'off',
+        'typescript/restrict-template-expressions': 'off',
+        'typescript/unbound-method': 'off',
+      },
+    },
   ],
 });

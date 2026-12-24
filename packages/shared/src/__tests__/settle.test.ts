@@ -8,7 +8,7 @@ class FakeCtx {
   status = 200;
   jsonCalls: unknown[] = [];
   sendCalls: unknown[] = [];
-  setCalls: Array<[string, unknown]> = [];
+  setCalls: [string, unknown][] = [];
   adoptResult = false;
   json(value: unknown): void {
     this.jsonCalls.push(value);
@@ -58,11 +58,11 @@ const sendValues: fc.Arbitrary<{ value: unknown; expected: unknown }> = fc.oneof
 );
 
 describe('settleHandlerReturn — property oracle', () => {
-  it('routes arbitrary JSON-kind values to ctx.json with identity preserved', () => {
-    fc.assert(
+  it('routes arbitrary JSON-kind values to ctx.json with identity preserved', async () => {
+    await fc.assert(
       fc.property(jsonValues, (value) => {
         const fake = new FakeCtx();
-        settleHandlerReturn(asCtx(fake), value);
+        expect(settleHandlerReturn(asCtx(fake), value)).toBeUndefined();
         expect(fake.jsonCalls).toHaveLength(1);
         expect(fake.jsonCalls[0]).toBe(value);
         expect(fake.sendCalls).toEqual([]);
@@ -71,11 +71,11 @@ describe('settleHandlerReturn — property oracle', () => {
     );
   });
 
-  it('routes arbitrary send-kind values to ctx.send with the oracle conversion, and is a no-op for undefined/responded', () => {
-    fc.assert(
+  it('routes arbitrary send-kind values to ctx.send with the oracle conversion, and is a no-op for undefined/responded', async () => {
+    await fc.assert(
       fc.property(sendValues, ({ value, expected }) => {
         const fake = new FakeCtx();
-        settleHandlerReturn(asCtx(fake), value);
+        expect(settleHandlerReturn(asCtx(fake), value)).toBeUndefined();
         expect(fake.sendCalls).toHaveLength(1);
         expect(fake.sendCalls[0]).toBe(expected);
         expect(fake.jsonCalls).toEqual([]);
@@ -83,15 +83,15 @@ describe('settleHandlerReturn — property oracle', () => {
       { numRuns: 300 }
     );
     const fresh = new FakeCtx();
-    settleHandlerReturn(asCtx(fresh), undefined);
+    expect(settleHandlerReturn(asCtx(fresh), undefined)).toBeUndefined();
     expect(fresh.jsonCalls).toEqual([]);
     expect(fresh.sendCalls).toEqual([]);
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(jsonValues, sendValues.map((s) => s.value), fc.constant(undefined)), (value) => {
         const done = new FakeCtx();
         done.responded = true;
-        settleHandlerReturn(asCtx(done), value);
+        expect(settleHandlerReturn(asCtx(done), value)).toBeUndefined();
         expect(done.jsonCalls).toEqual([]);
         expect(done.sendCalls).toEqual([]);
       }),
@@ -101,7 +101,7 @@ describe('settleHandlerReturn — property oracle', () => {
 
   it('adopts arbitrary Responses: slow-adopt copies status, headers, cookies, and body bytes', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(200, 201, 202, 301, 400, 404, 418, 500),
         fc.string({ maxLength: 24 }),
         fc.boolean(),
@@ -134,8 +134,8 @@ describe('settleHandlerReturn — property oracle', () => {
     );
   });
 
-  it('sends streams and node-readable lookalikes as-is, routes pipe-only and null-prototype objects to json', () => {
-    fc.assert(
+  it('sends streams and node-readable lookalikes as-is, routes pipe-only and null-prototype objects to json', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 255 }), (byte) => {
         const fake = new FakeCtx();
         const stream = new ReadableStream({
@@ -144,7 +144,7 @@ describe('settleHandlerReturn — property oracle', () => {
             controller.close();
           },
         });
-        settleHandlerReturn(asCtx(fake), stream);
+        expect(settleHandlerReturn(asCtx(fake), stream)).toBeUndefined();
         expect(fake.sendCalls[0]).toBe(stream);
 
         const fake2 = new FakeCtx();
@@ -154,20 +154,20 @@ describe('settleHandlerReturn — property oracle', () => {
             yield new Uint8Array([byte]);
           },
         };
-        settleHandlerReturn(asCtx(fake2), nodeReadable);
+        expect(settleHandlerReturn(asCtx(fake2), nodeReadable)).toBeUndefined();
         expect(fake2.sendCalls[0]).toBe(nodeReadable);
       }),
       { numRuns: 50 }
     );
     const pipeFake = new FakeCtx();
     const pipeOnly = { pipe: () => undefined };
-    settleHandlerReturn(asCtx(pipeFake), pipeOnly);
+    expect(settleHandlerReturn(asCtx(pipeFake), pipeOnly)).toBeUndefined();
     expect(pipeFake.jsonCalls).toEqual([pipeOnly]);
     expect(pipeFake.sendCalls).toEqual([]);
     const nullFake = new FakeCtx();
     const nullProto: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     nullProto['a'] = 1;
-    settleHandlerReturn(asCtx(nullFake), nullProto);
+    expect(settleHandlerReturn(asCtx(nullFake), nullProto)).toBeUndefined();
     expect(nullFake.jsonCalls).toEqual([nullProto]);
     expect(nullFake.sendCalls).toEqual([]);
   });

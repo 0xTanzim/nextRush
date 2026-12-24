@@ -1,12 +1,8 @@
-import { gunzipSync } from 'node:zlib';
-import { MIDDLEWARE_NAME_KEY, STREAM_OBSERVER_KEY, type Context, type Middleware, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { STREAM_OBSERVER_KEY, type Context, type TelemetryObserver } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { applyTelemetryIRPass } from '../core/ir-pass';
 import {
-  assertEndpointAuth,
-  createMetricsHandler,
   createTracedFetch,
   getLogCorrelation,
   getTraceContext,
@@ -15,21 +11,15 @@ import {
   setTraceContext,
 } from '../core/endpoints';
 import { TelemetryConfigError } from '../core/errors';
-import { CardinalityGuard } from '../core/cardinality-guard';
-import { formatPrometheusText } from '../core/formatters';
-import { HistogramBank } from '../core/histogram-bank';
-import { createTelemetry } from '../core/telemetry';
 import {
   MAX_ATTRIBUTE_LENGTH,
   REDACTED_ERROR_VALUE,
   REDACTED_VALUE,
   createRedactor,
 } from '../core/redactor';
-import { createSampler } from '../core/sampler';
 import { buildSpanRecord, executeWithSpan } from '../core/span-record';
 import { createTraceStreamHub } from '../core/trace-stream';
-import type { SpanExportRecord, TelemetryInstance, TelemetrySink, TraceContext } from '../core/types';
-import { parseBaggage, parseTraceparent, serializeBaggage } from '../core/w3c-codec';
+import type { SpanExportRecord, TelemetryInstance, TelemetrySink } from '../core/types';
 
 function createMockContext(opts: {
   method?: string;
@@ -39,13 +29,13 @@ function createMockContext(opts: {
 } = {}): {
   ctx: Context;
   responseHeaders: Record<string, string>;
-  jsonCalls: Array<{ body: unknown; status: number }>;
-  sendCalls: Array<{ body: unknown; status: number }>;
+  jsonCalls: { body: unknown; status: number }[];
+  sendCalls: { body: unknown; status: number }[];
   streamCalls: ReadableStream<Uint8Array>[];
 } {
   const responseHeaders: Record<string, string> = {};
-  const jsonCalls: Array<{ body: unknown; status: number }> = [];
-  const sendCalls: Array<{ body: unknown; status: number }> = [];
+  const jsonCalls: { body: unknown; status: number }[] = [];
+  const sendCalls: { body: unknown; status: number }[] = [];
   const streamCalls: ReadableStream<Uint8Array>[] = [];
   const reqHeaders = opts.headers ?? {};
 
@@ -199,7 +189,7 @@ describe('trace-stream coverage', () => {
   it('enforces prod auth, maxClients rejection, ring overflow, redaction, disconnect cleanup, and closeAll', async () => {
     expect(() =>
       createTraceStreamHub().handler({ environment: 'production' }),
-    ).toThrowError(TelemetryConfigError);
+    ).toThrow(TelemetryConfigError);
 
     const redactor = createRedactor();
     const hub = createTraceStreamHub({ maxClients: 4, ringSize: 2, redactor });
@@ -216,7 +206,7 @@ describe('trace-stream coverage', () => {
       authorize: async () => false,
     });
     const deniedMock = createMockContext();
-    await deniedHandler(deniedMock.ctx);
+    await deniedHandler(deniedMock.ctx, async () => undefined);
     expect(deniedMock.jsonCalls[0]).toMatchObject({
       body: {
         schema: 'nextrush.error.v1',
@@ -240,7 +230,7 @@ describe('trace-stream coverage', () => {
       const ac = new AbortController();
       controllers.push(ac);
       const mock = createMockContext({ signal: ac.signal });
-      await handler(mock.ctx);
+      await handler(mock.ctx, async () => undefined);
       expect(mock.responseHeaders['content-type']).toBe('text/event-stream; charset=utf-8');
       expect(mock.streamCalls.length).toBe(1);
       readers.push(mock.streamCalls[0]!.getReader());
@@ -248,7 +238,7 @@ describe('trace-stream coverage', () => {
     expect(hub.clientCount).toBe(4);
 
     const fifth = createMockContext();
-    await handler(fifth.ctx);
+    await handler(fifth.ctx, async () => undefined);
     expect(fifth.jsonCalls[0]).toMatchObject({
       body: {
         schema: 'nextrush.error.v1',
@@ -279,7 +269,7 @@ describe('trace-stream coverage', () => {
     const preAborted = new AbortController();
     preAborted.abort();
     const preAbortedMock = createMockContext({ signal: preAborted.signal });
-    await handler(preAbortedMock.ctx);
+    await handler(preAbortedMock.ctx, async () => undefined);
     expect(hub.clientCount).toBe(2);
 
     hub.closeAll();
@@ -463,7 +453,7 @@ describe('endpoints coverage', () => {
     expect(plainHeaders.tracestate).toBe('congo=t61rcWkgMzE');
     expect(plainHeaders.baggage).toBe('tenant=acme');
 
-    const calls: Array<{ url: string; traceparent: string | null }> = [];
+    const calls: { url: string; traceparent: string | null }[] = [];
     const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       calls.push({ url, traceparent: new Headers(init?.headers).get('traceparent') });

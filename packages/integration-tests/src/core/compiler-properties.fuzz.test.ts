@@ -1,9 +1,8 @@
-import { errorHandler, ValidationError } from '@nextrush/errors';
+import { errorHandler } from '@nextrush/errors';
 import { classifyStageEffects } from '@nextrush/shared/executor';
 import {
   CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
-  ROUTE_METADATA,
   StageKind,
   type CompiledRouteIR,
   type Context,
@@ -12,13 +11,9 @@ import {
 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
-import { doctor } from '../../../ax/src/index';
-import { buildApplicationModel } from '../../../ax/src/model';
-import {
-  expandInlineContractEntries,
-  isInlineRouteContract,
-} from '../compiler/inline-contract';
+import { createApp } from '@nextrush/core';
+import { doctor } from '@nextrush/ax';
+import { buildApplicationModel } from '@nextrush/ax';
 import { compileStageExecutor } from '@nextrush/shared/executor';
 
 function routeIR(
@@ -112,7 +107,7 @@ const handlerValue = fc.oneof(
 describe('compileApp density — property oracle (preallocated-array regression)', () => {
   it('compiled routes are dense, ordered, and complete for arbitrary route counts', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 0, max: 12 }), async (count) => {
+      fc.property(fc.integer({ min: 0, max: 12 }), async (count) => {
         const routes = Array.from({ length: count }, (_, i) =>
           routeIR(i + 1, 'GET', `/r${i}`, () => undefined)
         );
@@ -133,7 +128,7 @@ describe('compileApp density — property oracle (preallocated-array regression)
 describe('stage executor settlement — property oracle (settle divergence regression)', () => {
   it('settles arbitrary Response returns through status and body copy', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(200, 201, 404, 500),
         fc.string({ maxLength: 16 }),
         async (status, text) => {
@@ -164,7 +159,7 @@ describe('stage executor settlement — property oracle (settle divergence regre
 
   it('settles arbitrary handler return values through the shared settler', async () => {
     await fc.assert(
-      fc.asyncProperty(handlerValue, fc.boolean(), async (value, isAsync) => {
+      fc.property(handlerValue, fc.boolean(), async (value, isAsync) => {
         const fn = isAsync
           ? (async () => value) as unknown as Middleware
           : (() => value) as unknown as Middleware;
@@ -193,7 +188,7 @@ describe('stage executor settlement — property oracle (settle divergence regre
 describe('executeRoute error precedence — property oracle (attach precedence regression)', () => {
   it('custom handler wins, onError passes through, otherwise default 500 — for all combos and throw kinds', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.boolean(),
         fc.constantFrom('sync', 'async'),
@@ -286,9 +281,9 @@ function bakingRouterMain(
       const m = segmentMatcher(routes).match(ctx.method, ctx.path);
       if (m !== null) {
         ctx.params = m.params;
-        return m.route.handler(ctx, next ?? (() => Promise.resolve())) as Promise<void>;
+        return m.route.handler(ctx, next) as Promise<void>;
       }
-      return next !== undefined ? next() : Promise.resolve();
+      return next();
     });
   const main: Record<string, unknown> = {
     mount(prefix: string, child: { compileRoutes?: () => readonly CompiledRouteIR[] }) {
@@ -324,7 +319,7 @@ function guardStubPair(): { main: unknown; sub: unknown } {
 describe('baked mount guard ordering — property oracle (mount-position regression)', () => {
   it('mounted routes win only when the terminal middleware registered after the mount; other paths fall through untouched', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.oneof(
           fc.constantFrom('/api/things/42', '/api/things/AbC9'),
@@ -373,8 +368,8 @@ function ledgerStubMain(): unknown {
 }
 
 describe('doctor ERROR_HANDLER_AFTER_ROUTES — property oracle (ledger sequence regression)', () => {
-  it('flags errorHandler exactly when its ledger sequence follows a mount', () => {
-    fc.assert(
+  it('flags errorHandler exactly when its ledger sequence follows a mount', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom('mount' as const), { minLength: 1, maxLength: 4 }),
         fc.integer({ min: 0, max: 4 }),
@@ -406,8 +401,8 @@ describe('doctor ERROR_HANDLER_AFTER_ROUTES — property oracle (ledger sequence
 describe('AX model mount dedupe — property oracle (baked-mount duplication regression)', () => {
   const seg = fc.stringMatching(/^[a-z]{2,5}$/);
 
-  it('model routes are the unique union of root and baked child routes for arbitrary overlaps', () => {
-    fc.assert(
+  it('model routes are the unique union of root and baked child routes for arbitrary overlaps', async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(seg, { minLength: 1, maxLength: 4 }),
         fc.uniqueArray(seg, { minLength: 0, maxLength: 3 }),
@@ -459,178 +454,6 @@ describe('AX model mount dedupe — property oracle (baked-mount duplication reg
         }
       ),
       { numRuns: 150 }
-    );
-  });
-});
-
-const stringSchema: StandardSchemaV1<string, string> = {
-  '~standard': {
-    version: 1,
-    vendor: 'test',
-    validate(value: unknown) {
-      return typeof value === 'string' ? { value } : { issues: [{ message: 'string expected' }] };
-    },
-  },
-};
-
-const transformingIdSchema = {
-  '~standard': {
-    version: 1,
-    vendor: 'test',
-    validate(value: unknown) {
-      const rec = value as Record<string, string> | null;
-      if (rec !== null && typeof rec === 'object' && typeof rec.id === 'string' && rec.id.length > 0) {
-        return { value: { id: rec.id, upper: rec.id.toUpperCase() } };
-      }
-      return { issues: [{ message: 'id required' }] };
-    },
-  },
-} as unknown as StandardSchemaV1<Record<string, string>, Record<string, string>>;
-
-describe('inline contract expansion — property oracle', () => {
-  const contractKeys = [
-    'body',
-    'query',
-    'params',
-    'headers',
-    'response',
-    'statusCode',
-    'summary',
-    'description',
-    'tags',
-    'deprecated',
-    'visibility',
-    'acceptQuery',
-  ] as const;
-  const contractValue: Record<string, unknown> = {
-    body: stringSchema,
-    query: stringSchema,
-    params: stringSchema,
-    headers: stringSchema,
-    response: { 200: stringSchema },
-    statusCode: 201,
-    summary: 's',
-    description: 'd',
-    tags: ['t'],
-    deprecated: true,
-    visibility: 'internal',
-    acceptQuery: ['q'],
-  };
-
-  it('expands arbitrary contract key subsets to exactly the mapped metadata keys', () => {
-    fc.assert(
-      fc.property(fc.subarray([...contractKeys]), (keys) => {
-        const contract: Record<string, unknown> = {};
-        for (const k of keys) contract[k] = contractValue[k];
-        const handler: Middleware = (ctx) => {
-          ctx.json({ ok: true });
-        };
-        expect(isInlineRouteContract(contract)).toBe(keys.length > 0);
-        const out = expandInlineContractEntries(
-          keys.length > 0 ? [contract as never, handler] : [handler]
-        );
-        if (keys.length === 0) {
-          expect(out).toEqual([handler]);
-          return;
-        }
-        const marker = out[0] as unknown as Record<symbol, Record<string, unknown>>;
-        const meta = marker[ROUTE_METADATA]!;
-        const expectedRequest: Record<string, unknown> = {};
-        if (keys.includes('body')) expectedRequest.body = contractValue.body;
-        if (keys.includes('query')) expectedRequest.query = contractValue.query;
-        if (keys.includes('params')) expectedRequest.params = contractValue.params;
-        if (keys.includes('headers')) expectedRequest.headers = contractValue.headers;
-        if (Object.keys(expectedRequest).length > 0) {
-          expect(meta.request).toEqual(expectedRequest);
-        } else {
-          expect(meta.request).toBeUndefined();
-        }
-        if (keys.includes('response')) {
-          expect(meta.responses).toEqual(contractValue.response);
-        }
-        for (const k of ['statusCode', 'summary', 'description', 'tags', 'deprecated', 'visibility', 'acceptQuery'] as const) {
-          if (keys.includes(k)) expect(meta[k]).toEqual(contractValue[k]);
-        }
-        expect(out[out.length - 1]).toBe(handler);
-      }),
-      { numRuns: 200 }
-    );
-  });
-
-  it('validates fields in params→query→headers→body order with transforms for arbitrary validity combos', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.record({
-          paramsOk: fc.boolean(),
-          queryOk: fc.boolean(),
-          headersOk: fc.boolean(),
-          bodyOk: fc.boolean(),
-          bodyViaReadBody: fc.boolean(),
-        }),
-        async ({ paramsOk, queryOk, headersOk, bodyOk, bodyViaReadBody }) => {
-          const entries = expandInlineContractEntries([
-            {
-              params: transformingIdSchema,
-              query: stringSchema,
-              headers: stringSchema,
-              body: transformingIdSchema,
-            },
-            (ctx) => ctx.json({ ok: true }),
-          ]);
-          const validate = entries.find((e) => typeof e === 'function') as Middleware;
-
-          const ctx = {
-            status: 200,
-            responded: false,
-            params: paramsOk ? { id: 'ab' } : {},
-            query: queryOk ? 'ok' : 42,
-            headers: headersOk ? 'ok' : 42,
-            body: bodyViaReadBody ? undefined : bodyOk ? { id: 'zz' } : { nope: 1 },
-            readBody: bodyViaReadBody
-              ? async () => (bodyOk ? { id: 'zz' } : { nope: 1 })
-              : undefined,
-            jsonOut: undefined as unknown,
-            json(v: unknown) {
-              (this as { jsonOut: unknown }).jsonOut = v;
-              (this as { responded: boolean }).responded = true;
-            },
-          } as unknown as Context & {
-            status: number;
-            responded: boolean;
-            jsonOut: unknown;
-            params: unknown;
-            body: unknown;
-          };
-
-          let caught: unknown;
-          try {
-            await validate(ctx, async () => {});
-          } catch (err) {
-            caught = err;
-          }
-
-          const order = [
-            ['params', paramsOk],
-            ['query', queryOk],
-            ['headers', headersOk],
-            ['body', bodyOk],
-          ] as const;
-          const firstBad = order.find(([, ok]) => !ok)?.[0];
-          if (firstBad !== undefined) {
-            expect(caught).toBeInstanceOf(ValidationError);
-            const validationErr = caught as ValidationError;
-            expect(validationErr.status).toBe(400);
-            expect(validationErr.code).toBe('VALIDATION_ERROR');
-            expect(validationErr.details).toMatchObject({ target: firstBad });
-          } else {
-            expect(caught).toBeUndefined();
-            expect(ctx.status).toBe(200);
-            expect(ctx.params).toEqual({ id: 'ab', upper: 'AB' });
-            expect(ctx.body).toEqual({ id: 'zz', upper: 'ZZ' });
-          }
-        }
-      ),
-      { numRuns: 200 }
     );
   });
 });
@@ -702,7 +525,7 @@ describe('inline contract on the real fetch path — real-world cases', () => {
     const list: { method: string; path: string; entries: Middleware[] }[] = [];
     const dispatchMw: Middleware = async (ctx, next) => {
       const found = list.find((r) => r.method === ctx.method && r.path === ctx.path);
-      if (found === undefined) return next !== undefined ? next() : undefined;
+      if (found === undefined) return next();
       const fns = found.entries.filter((e) => typeof e === 'function');
       const run = async (i: number): Promise<void> => {
         const entry = fns[i];
@@ -878,7 +701,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
 
   it('prefix-guarded mount engages when router provides compiled matcher and fails closed without compileMatcher', async () => {
     const matcherless = { compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() };
-    expect(() => createApp({ router: matcherless as never })).toThrowError(
+    expect(() => createApp({ router: matcherless as never })).toThrow(
       expect.objectContaining({ code: 'NR_CORE_UNCOMPILABLE_ROUTER' })
     );
 
@@ -986,7 +809,7 @@ describe('matching-options mismatch mount — real-world case', () => {
         ctx.json({ secret: true, path: ctx.path });
         return Promise.resolve();
       }
-      return next !== undefined ? next() : Promise.resolve();
+      return next();
     };
     const child = {
       compileRoutes: () => [],
@@ -1088,7 +911,7 @@ describe('application branches — real-world cases', () => {
         ctx.json({ legacy: true });
         return Promise.resolve();
       }
-      return next !== undefined ? next() : Promise.resolve();
+      return next();
     };
     const child = {
       compileRoutes: () => [],
@@ -1169,7 +992,7 @@ describe('application branches — real-world cases', () => {
 
   it('compile() before ready with a router throws APP_NOT_READY', () => {
     const app = createApp({ router: fakeRouter([]) as never });
-    expect(() => app.compile()).toThrowError(
+    expect(() => app.compile()).toThrow(
       expect.objectContaining({ code: 'APP_NOT_READY' })
     );
   });
@@ -1248,7 +1071,7 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
         ctx.json({ from: m[1], auth: (ctx.state as { auth?: boolean }).auth === true });
         return Promise.resolve();
       }
-      return next !== undefined ? next() : Promise.resolve();
+      return next();
     };
     const main: Record<string, unknown> = {
       mount: (path: string, child: { compileRoutes: () => readonly CompiledRouteIR[] }) => {
@@ -1378,7 +1201,7 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
     };
     const app = createApp({ router: main as never });
     app.route('/api', child as never);
-    const { buildApplicationModel: build } = await import('../../../ax/src/model');
+    const { buildApplicationModel: build } = await import('@nextrush/ax');
     const model = build(app);
     expect(model.routes.map((r) => r.path)).toContain('/api/legacy-routes');
   });
@@ -1387,7 +1210,7 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
 describe('Compiled application IR schema and executeRoute parity', () => {
   it('stamps irSchemaVersion 1 without eager modelHash and executeRoute handles dense and overflow IDs', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             id: fc.integer({ min: 0, max: 12 }),

@@ -89,7 +89,7 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(headRows[0]?.handler).toBe(headHandler);
     expect(explicit.match('HEAD', '/x')?.routeId).toBe(autoHeadId);
     expect(explicit.compileRoutes().filter((r) => r.method === 'GET')).toHaveLength(1);
-    expect(() => explicit.head('/x', noop)).toThrowError(
+    expect(() => explicit.head('/x', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }),
     );
   });
@@ -105,7 +105,7 @@ describe('HEAD auto-registration for GET routes', () => {
     const paramHead = router.compileRoutes().find((r) => r.method === 'HEAD' && r.pattern === '/users/:id');
     expect(paramHead?.autoHead).toBe(false);
     expect(paramHead?.handler).toBe(headHandler);
-    expect(() => router.head('/users/:id', noop)).toThrowError(
+    expect(() => router.head('/users/:id', noop)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }),
     );
 

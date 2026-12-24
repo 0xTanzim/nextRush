@@ -15,7 +15,7 @@ describe('observe /_nextrush/logs/stream encoder reuse', () => {
     await app.ready();
 
     const callStacks: string[] = [];
-    const ctorSpy = vi.spyOn(globalThis, 'TextEncoder').mockImplementation(function () {
+    vi.spyOn(globalThis, 'TextEncoder').mockImplementation(function () {
       callStacks.push(new Error('TextEncoder stack').stack ?? '');
       return new NativeTextEncoder();
     } as unknown as typeof TextEncoder);

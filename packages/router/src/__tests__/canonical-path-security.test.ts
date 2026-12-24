@@ -50,7 +50,8 @@ describe('SEC-02: case-fold path-prefix authorization bypass (P1)', () => {
 
   it('3.1: a trailing-slash variant also dispatches while failing a naive equality guard', () => {
     const rawPath = '/admin/users/';
-    const guardWouldFire = rawPath === '/admin/users';
+    const naiveGuard = (path: string): boolean => path === '/admin/users';
+    const guardWouldFire = naiveGuard(rawPath);
 
     const match = router.match('GET', rawPath);
 
@@ -60,7 +61,8 @@ describe('SEC-02: case-fold path-prefix authorization bypass (P1)', () => {
 
   it('3.1: a repeated-slash variant also dispatches while failing a naive equality guard', () => {
     const rawPath = '//admin//users';
-    const guardWouldFire = rawPath === '/admin/users';
+    const naiveGuard = (path: string): boolean => path === '/admin/users';
+    const guardWouldFire = naiveGuard(rawPath);
 
     const match = router.match('GET', rawPath);
 
@@ -74,10 +76,10 @@ describe('SEC-09: no dot-segment normalization (P2)', () => {
 
   beforeEach(() => {
     router = createRouter();
-    router.get('/api/webhooks/handler', vi.fn());
-    router.get('/admin', vi.fn());
-    router.get('/users/:id', vi.fn());
-    router.get('/files/*', vi.fn());
+    router.get('/api/webhooks/handler', vi.fn<RouteHandler>());
+    router.get('/admin', vi.fn<RouteHandler>());
+    router.get('/users/:id', vi.fn<RouteHandler>());
+    router.get('/files/*', vi.fn<RouteHandler>());
   });
 
   it.each([
@@ -99,13 +101,13 @@ describe('SEC-09: no dot-segment normalization (P2)', () => {
   });
 
   it('3.2: a two-character segment starting with a dot but not a double-dot is not flagged as a traversal segment', () => {
-    router.get('/files/.x', vi.fn());
+    router.get('/files/.x', vi.fn<RouteHandler>());
     const match = router.match('GET', '/files/.x');
     expect(match).not.toBeNull();
   });
 
   it('3.2: a dot as filename content (not a traversal segment) is accepted and dispatches normally', () => {
-    router.get('/files/archive.tar.gz', vi.fn());
+    router.get('/files/archive.tar.gz', vi.fn<RouteHandler>());
     const match = router.match('GET', '/files/archive.tar.gz');
     expect(match).not.toBeNull();
   });
@@ -150,7 +152,7 @@ describe('3.3: published-path contract (ctx.path / ctx.originalPath)', () => {
 
   it('3.3: a dot-segment request rejected by dispatch sets 400 and still populates ctx.originalPath', async () => {
     const router = createRouter();
-    router.get('/admin', vi.fn());
+    router.get('/admin', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ path: '/../admin' });
     const middleware = router.routes();

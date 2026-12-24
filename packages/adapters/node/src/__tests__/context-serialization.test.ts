@@ -7,7 +7,7 @@ function makeCtx() {
   return { ctx: new NodeContext(createMockRequest(), res), setHeader, end, writeHead };
 }
 
-const UNSERIALIZABLE: ReadonlyArray<[label: string, value: unknown, named: RegExp]> = [
+const UNSERIALIZABLE: readonly [label: string, value: unknown, named: RegExp][] = [
   ['a BigInt', 10n, /BigInt/],
   ['undefined', undefined, /undefined/],
   ['a function', () => undefined, /function/],

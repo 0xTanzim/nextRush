@@ -36,7 +36,9 @@ function middlewareStage(effects?: StageEffectsMask): StageIR {
 }
 
 function handlerStage(effects?: StageEffectsMask): StageIR {
-  const fn = tagStageEffects(((ctx: Context) => void ctx) as unknown as Middleware, HANDLER_EFFECTS);
+  const fn = tagStageEffects(((ctx: Context) => {
+    expect(ctx).toBeDefined();
+  }) as unknown as Middleware, HANDLER_EFFECTS);
   return {
     kind: StageKind.HANDLER,
     name: 'handler',
@@ -117,7 +119,9 @@ describe('telemetry IR pass preserves stage effects', () => {
     const handler: StageIR = {
       kind: StageKind.HANDLER,
       name: 'plainHandler',
-      fn: ((ctx: Context) => void ctx) as unknown as Middleware,
+      fn: ((ctx: Context) => {
+        expect(ctx).toBeDefined();
+      }) as unknown as Middleware,
     };
     const pass = applyTelemetryIRPass(compiledIR([stage, handler]), observer, {
       childStageSpansMode: 'all',

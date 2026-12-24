@@ -76,7 +76,7 @@ describe('readContextBody', () => {
     const read = vi.fn(async <T>() => ({ parsed: 42 }) as T);
     const ctx: { body: unknown } & BodyReaderCarrier = {
       body: undefined,
-      [BODY_READER]: { read },
+      [BODY_READER]: { read: read as <T>() => Promise<T> },
     };
     await expect(readContextBody<{ parsed: number }>(ctx)).resolves.toEqual({ parsed: 42 });
     expect(read).toHaveBeenCalledTimes(1);

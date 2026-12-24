@@ -1,5 +1,5 @@
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
 import { Controller, Get } from '../decorators.js';
 import { registerControllers } from '../module-bootstrap.js';

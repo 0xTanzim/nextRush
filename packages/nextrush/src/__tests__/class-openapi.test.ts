@@ -104,7 +104,7 @@ describe('P2.2 — FastAPI-Grade Automated OpenAPI 3.1 Inference (@Validate + @R
     const postOp = doc.paths['/orders/{orgId}']?.post as {
       summary: string;
       tags: string[];
-      parameters: Array<{ name: string; in: string; required: boolean }>;
+      parameters: { name: string; in: string; required: boolean }[];
       requestBody: { content: { 'application/json': { schema: Record<string, unknown> } } };
       responses: Record<string, { description: string; content?: unknown }>;
     };

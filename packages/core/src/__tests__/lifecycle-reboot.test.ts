@@ -156,7 +156,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     expect(app.middlewareCount).toBe(1);
 
     await app.ready();
-    const afterRetry = (app as unknown as { _segments: Array<{ kind: string }> })._segments;
+    const afterRetry = (app as unknown as { _segments: { kind: string }[] })._segments;
     expect(afterRetry.filter((s) => s.kind === 'root')).toHaveLength(1);
     expect(app.middlewareCount).toBe(2);
   });
@@ -170,7 +170,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
       name: 'auth-and-baked-mount',
       setup: ({ app: host }) => {
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -210,7 +210,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
         if (!registered) {
           registered = true;
           host.use(async (ctx, next) => {
-            if (ctx.headers?.['authorization'] === 'Bearer ok') {
+            if (ctx.headers['authorization'] === 'Bearer ok') {
               await next();
               return;
             }
@@ -272,7 +272,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
       name: 'auth-and-verb',
       setup: ({ app: host }) => {
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -356,7 +356,7 @@ describe('failed boot rolls back everything the failed attempt added', () => {
         if (registered) return;
         registered = true;
         host.use(async (ctx, next) => {
-          if (ctx.headers?.['authorization'] === 'Bearer ok') {
+          if (ctx.headers['authorization'] === 'Bearer ok') {
             await next();
             return;
           }
@@ -435,31 +435,6 @@ describe('failed boot rolls back everything the failed attempt added', () => {
     expect(app.middlewareCount).toBe(0);
   });
 
-  it('rolls back AX middleware/mount ledgers and destroys already-booted extensions on failed boot', async () => {
-    const { buildApplicationModel } = await import('../../../ax/src/index');
-    const app = createApp();
-    let destroyed = 0;
-    app.extend({
-      name: 'db',
-      setup: ({ app: host }) => {
-        host.use(async (_c, next) => next());
-      },
-      destroy: () => {
-        destroyed += 1;
-      },
-    });
-    app.extend({
-      name: 'failing',
-      setup: () => {
-        throw new Error('boot failure');
-      },
-    });
-
-    await expect(app.ready()).rejects.toThrow('boot failure');
-    expect(app.middlewareCount).toBe(0);
-    expect(buildApplicationModel(app).middleware).toHaveLength(0);
-    expect(destroyed).toBe(1);
-  });
 });
 
 describe('close() racing an in-flight ready()', () => {

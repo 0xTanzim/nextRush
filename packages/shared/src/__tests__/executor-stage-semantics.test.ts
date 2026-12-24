@@ -105,7 +105,7 @@ describe('toStageIR', () => {
 describe('classifyStageKind', () => {
   it('classifies untagged middleware conservatively regardless of function shape', () => {
     const oneArg: Middleware = (ctx) => ctx.next();
-    const defaultArg: Middleware = (_ctx, next = () => Promise.resolve()) => next();
+    const defaultArg: Middleware = (_ctx, next) => next();
     const restArg: Middleware = (...args) => args[1]!();
     function rawFn(_ctx: Context, next?: () => Promise<void>): Promise<void> {
       return next ? next() : Promise.resolve();
@@ -681,7 +681,7 @@ describe('onion pipeline execution', () => {
       await ctx.next();
       trace.push('1-after');
     };
-    const defaultArg: Middleware = async (_ctx, next = () => Promise.resolve()) => {
+    const defaultArg: Middleware = async (_ctx, next) => {
       trace.push('2-before');
       await next();
       trace.push('2-after');

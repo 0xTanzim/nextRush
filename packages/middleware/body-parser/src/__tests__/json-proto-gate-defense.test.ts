@@ -1,9 +1,10 @@
+import type { Context } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json.js';
 import type { BodyParserContext } from '../types.js';
 
-function createJsonCtx(payload: string): BodyParserContext {
+function createJsonCtx(payload: string): Context {
   const bytes = new TextEncoder().encode(payload);
   let consumed = false;
   return {
@@ -45,7 +46,7 @@ function createJsonCtx(payload: string): BodyParserContext {
         return transform ? transform(payload) : (payload as unknown as T);
       },
     } as unknown as NonNullable<BodyParserContext['bodySource']>,
-  };
+  } as unknown as Context;
 }
 
 describe('JSON prototype-key gate without backslashes', () => {
@@ -54,7 +55,7 @@ describe('JSON prototype-key gate without backslashes', () => {
     const beforeProto = JSON.stringify(Object.getOwnPropertyNames(Object.prototype));
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(...forbiddenKeys),
         fc.nat({ max: 4 }),
         fc.string({ maxLength: 12 }).filter((s) => !s.includes('\\')),

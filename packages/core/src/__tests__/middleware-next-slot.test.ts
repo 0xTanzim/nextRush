@@ -74,7 +74,7 @@ describe('generic dispatcher: slot restore after async settle', () => {
 describe('generic dispatcher: terminalLast', () => {
   it('invokes the terminal step with no next and does not rewrite the slot after it', async () => {
     const { ctx, slotWrites } = slotContext();
-    const received: Array<Next | undefined> = [];
+    const received: (Next | undefined)[] = [];
     const terminal = ((_c: Context, next?: Next) => {
       received.push(next);
     }) as Middleware;
@@ -86,7 +86,7 @@ describe('generic dispatcher: terminalLast', () => {
   it('passes an outer next through when one is supplied (terminalLast is inactive)', async () => {
     const { ctx } = slotContext();
     const outer = vi.fn(() => RESOLVED_PROMISE);
-    const received: Array<Next | undefined> = [];
+    const received: (Next | undefined)[] = [];
     const last = ((_c: Context, next?: Next) => {
       received.push(next);
       return next?.();

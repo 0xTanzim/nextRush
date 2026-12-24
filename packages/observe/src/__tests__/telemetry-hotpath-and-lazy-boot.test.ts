@@ -2,18 +2,17 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { RouteCaps, type Context, type Middleware } from '@nextrush/types';
+import { RouteCaps, type Context } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {
-  applyTelemetryIRPass,
   createTelemetry,
   createTracedFetch,
   injectTraceHeaders,
   TelemetryConfigError,
 } from '@nextrush/telemetry';
 import { createDiagnosticsBridge } from '@nextrush/telemetry/diagnostics';
-import { observe, parseOtelEnv } from '../index';
+import { observe } from '../index';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OBSERVE_SRC = resolve(HERE, '..');
@@ -137,7 +136,7 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
   });
 
   it('records 499 when a sampled request aborts before settlement', async () => {
-    const spans: Array<{ statusCode: number; error?: boolean; events?: readonly { name: string }[] }> = [];
+    const spans: { statusCode: number; error?: boolean; events?: readonly { name: string }[] }[] = [];
     const tel = createTelemetry({
       serviceName: 'abort-499',
       sampling: { ratio: 1 },
@@ -160,6 +159,7 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
     try {
       await pending;
     } catch {
+      void 0;
     }
 
     expect(spans.length).toBeGreaterThanOrEqual(1);
@@ -196,7 +196,7 @@ describe('compiled telemetry envelope abort and signal fastpaths', () => {
 
 describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
   it('defaults trustParentSampling=false in production and hashes enduser.id in non-dev', async () => {
-    const spans: Array<{ attributes?: Readonly<Record<string, unknown>> }> = [];
+    const spans: { attributes?: Readonly<Record<string, unknown>> }[] = [];
     const tel = createTelemetry({
       serviceName: 'prod-sec',
       environment: 'production',
@@ -220,7 +220,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
     expect(spans.length).toBe(0);
     await app.close();
 
-    const spansDev = [] as Array<{ attributes?: Readonly<Record<string, unknown>> }>;
+    const spansDev = [] as { attributes?: Readonly<Record<string, unknown>> }[];
     const telProdSampled = createTelemetry({
       serviceName: 'prod-hash',
       environment: 'production',
@@ -244,7 +244,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
   });
 
   it('elides redundant handler:<name> child span when 0 middlewares ran and childStageSpans !== "all"', async () => {
-    const spans: Array<{ name: string; kind: string }> = [];
+    const spans: { name: string; kind: string }[] = [];
     const tel = createTelemetry({
       serviceName: 'leaf-elision',
       environment: 'development',
@@ -294,7 +294,7 @@ describe('Wave 2: observe, endpoints, C1..C3 & D2', () => {
       expect(res.errors.length).toBeGreaterThan(0);
       await obs.shutdown();
     } finally {
-      delete (globalThis as Record<symbol, unknown>)[Symbol.for('nr.otelSinkFactory')];
+      Reflect.deleteProperty(globalThis, Symbol.for('nr.otelSinkFactory'));
     }
   });
 

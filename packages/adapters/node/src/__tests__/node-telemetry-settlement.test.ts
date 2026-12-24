@@ -207,7 +207,7 @@ describe('Node adapter telemetry settlement', () => {
       removeListener: () => res,
     } as unknown as ServerResponse;
 
-    const ctx = new NodeContext(req, res, '/slow');
+    const ctx = new NodeContext(req, res);
     expect((ctx as unknown as Record<symbol, unknown>)[TIMED_OUT_KEY]).toBeUndefined();
     ctx.triggerTimeout();
     expect((ctx as unknown as Record<symbol, unknown>)[TIMED_OUT_KEY]).toBe(true);

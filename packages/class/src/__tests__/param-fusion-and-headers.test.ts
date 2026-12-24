@@ -54,8 +54,6 @@ function makeCtx(overrides: Partial<RouteContext> = {}): {
     query: {},
     headers: rawHeaders,
     state: {},
-    req: {} as RouteContext['req'],
-    res: {} as RouteContext['res'],
     get(name: string) {
       if (rawHeaders instanceof Headers) {
         return rawHeaders.get(name) ?? undefined;
@@ -71,7 +69,7 @@ function makeCtx(overrides: Partial<RouteContext> = {}): {
       status = code;
       return this;
     },
-    setHeader() {
+    set() {
       return this;
     },
     json(v: unknown) {
@@ -90,13 +88,13 @@ function makeCtx(overrides: Partial<RouteContext> = {}): {
       return new Response(null, { status: 302 });
     },
     ...overrides,
-  };
+  } as unknown as RouteContext;
   return { ctx, out: () => ({ status, body }) };
 }
 
 describe('Single-param fusion, validated bag shape & lowercase headers', () => {
   it('normalizes mixed-case headers across Web Headers and plain Record and keeps 4-key validated bag', async () => {
-    const CustomUser = createParamDecorator<string>((prefix, ctx) => `${prefix}:${ctx.get('x-user')}`);
+    const CustomUser = createParamDecorator<string>((prefix, ctx) => `${prefix}:${ctx.get?.('x-user')}`);
 
     @Controller('/fusion')
     class FusionController {

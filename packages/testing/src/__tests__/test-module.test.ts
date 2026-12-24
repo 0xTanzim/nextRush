@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
-import { CanActivate, createToken } from '@nextrush/di';
-import type { GuardContext, OnShutdown } from '@nextrush/class';
+import { createToken } from '@nextrush/di';
+import type { CanActivate, GuardContext, OnShutdown } from '@nextrush/class';
 import { createTestModule } from '../index.js';
 
 @Service()
@@ -45,7 +45,7 @@ class AuthService {
 class AuthGuard implements CanActivate {
   constructor(@inject(AuthService) private authService: AuthService) {}
 
-  canActivate(ctx: GuardContext): boolean {
+  canActivate(_ctx: GuardContext): boolean {
     return this.authService.isAuthorized();
   }
 }
@@ -60,6 +60,14 @@ class ProtectedController {
 }
 
 describe('TestModule', () => {
+  it('compiles a @UseGuard controller with AuthService', async () => {
+    const ref = await createTestModule({
+      providers: [AuthService, AuthGuard],
+      controllers: [ProtectedController],
+    }).compile();
+    expect(ref.get(AuthService).isAuthorized()).toBe(true);
+    await ref.close();
+  });
   describe('(a) get() resolves a provider from the isolated container', () => {
     it('should resolve a service from the container', async () => {
       const testModule = createTestModule({

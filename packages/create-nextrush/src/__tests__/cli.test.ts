@@ -144,7 +144,7 @@ describe('parseArgs', () => {
     ['--middleware', 'invalid', 'INVALID_MIDDLEWARE'],
     ['--pm', 'invalid', 'INVALID_PACKAGE_MANAGER'],
   ])('rejects an invalid %s value', (flag, value, code) => {
-    expect(() => parseArgs(['node', 'create-nextrush', flag, value])).toThrowError(CliInputError);
+    expect(() => parseArgs(['node', 'create-nextrush', flag, value])).toThrow(CliInputError);
     try {
       parseArgs(['node', 'create-nextrush', flag, value]);
     } catch (error) {
@@ -153,11 +153,11 @@ describe('parseArgs', () => {
   });
 
   it.each(['--style', '--runtime', '--middleware', '--pm'])('rejects a missing %s value', (flag) => {
-    expect(() => parseArgs(['node', 'create-nextrush', flag])).toThrowError(CliInputError);
+    expect(() => parseArgs(['node', 'create-nextrush', flag])).toThrow(CliInputError);
   });
 
   it('rejects unknown flags instead of silently continuing', () => {
-    expect(() => parseArgs(['node', 'create-nextrush', '--unknown'])).toThrowError(
+    expect(() => parseArgs(['node', 'create-nextrush', '--unknown'])).toThrow(
       expect.objectContaining({ code: 'UNKNOWN_OPTION' })
     );
   });
@@ -178,7 +178,7 @@ describe('parseArgs', () => {
   });
 
   it('rejects an invalid --preset value', () => {
-    expect(() => parseArgs(['node', 'create-nextrush', '--preset', 'staging'])).toThrowError(
+    expect(() => parseArgs(['node', 'create-nextrush', '--preset', 'staging'])).toThrow(
       expect.objectContaining({ code: 'INVALID_PRESET' })
     );
   });
@@ -189,7 +189,7 @@ describe('parseArgs', () => {
   });
 
   it('rejects an invalid --example value', () => {
-    expect(() => parseArgs(['node', 'create-nextrush', '--example', 'todo'])).toThrowError(
+    expect(() => parseArgs(['node', 'create-nextrush', '--example', 'todo'])).toThrow(
       expect.objectContaining({ code: 'INVALID_EXAMPLE' })
     );
   });
@@ -205,13 +205,13 @@ describe('parseArgs', () => {
   });
 
   it('rejects an option value that looks like a flag', () => {
-    expect(() => parseArgs(['node', 'create-nextrush', '--style', '--json'])).toThrowError(
+    expect(() => parseArgs(['node', 'create-nextrush', '--style', '--json'])).toThrow(
       expect.objectContaining({ code: 'MISSING_OPTION_VALUE' })
     );
   });
 
   it('rejects a second positional argument', () => {
-    expect(() => parseArgs(['node', 'create-nextrush', 'a', 'b'])).toThrowError(
+    expect(() => parseArgs(['node', 'create-nextrush', 'a', 'b'])).toThrow(
       expect.objectContaining({ code: 'UNEXPECTED_POSITIONAL' })
     );
   });

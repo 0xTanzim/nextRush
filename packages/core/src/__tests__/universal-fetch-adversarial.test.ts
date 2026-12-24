@@ -23,9 +23,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
   afterEach(async () => {
     vi.clearAllMocks();
-    if (app) {
-      await app.close();
-    }
+    await app.close();
   });
 
   describe('1. Zero-Cost Invariant on Traditional Node.js Server Lifecycle', () => {

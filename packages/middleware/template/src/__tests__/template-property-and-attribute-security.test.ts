@@ -13,7 +13,7 @@ function seededStrings(count: number, seed = 0x5f3759df): string[] {
     const len = next() % 24;
     let str = '';
     for (let j = 0; j < len; j++) {
-      str += alphabet[next() % alphabet.length];
+      str += alphabet[next() % alphabet.length] ?? '';
     }
     out.push(str);
   }

@@ -2,11 +2,11 @@
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": "./src",
+    "allowImportingTsExtensions": true,
     "lib": ["esnext", "dom"],
     "ignoreDeprecations": "6.0",
     "types": ["node", "bun"]
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "bun-runner/**/*.ts", "deno-runner/**/*.ts"],
   "exclude": ["node_modules", "dist"]
 }

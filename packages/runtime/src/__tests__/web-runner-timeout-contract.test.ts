@@ -45,7 +45,11 @@ class ContractApp implements WebRunnerApp<(ctx: Ctx) => Promise<void>> {
   isProduction = true;
   logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
 
-  constructor(private readonly dispatch: (ctx: Ctx) => Promise<void>) {}
+  private readonly dispatch: (ctx: Ctx) => Promise<void>;
+
+  constructor(dispatch: (ctx: Ctx) => Promise<void>) {
+    this.dispatch = dispatch;
+  }
 
   ready(): Promise<unknown> {
     this.isReady = true;
@@ -75,7 +79,7 @@ function runWith(
   bodyLength?: number
 ): { run: () => Promise<Response>; contexts: Ctx[] } {
   const contexts: Ctx[] = [];
-  const run = createWebRunner<Ctx, undefined>(new ContractApp(dispatch) as never, {
+  const run = createWebRunner<Ctx>(new ContractApp(dispatch) as never, {
     label: 'test',
     timeout,
     makeContext: () => {
@@ -84,7 +88,7 @@ function runWith(
       return ctx;
     },
   });
-  return { run: () => run(new Request('http://localhost/slow', { method: 'POST' }), undefined), contexts };
+  return { run: () => Promise.resolve(run(new Request('http://localhost/slow', { method: 'POST' }), undefined)), contexts };
 }
 
 async function within<T>(promise: Promise<T>, ms: number, label: string): Promise<T | string> {
@@ -238,10 +242,10 @@ describe('timeout contract — committed response vs settled dispatch', () => {
     });
     app.logger = logger;
     (app as WebRunnerApp<(ctx: Ctx) => Promise<void>>).formatDispatchError = (_err, ctx) => {
-      (ctx as ContractContext).json({ formatted: true });
+      (ctx as unknown as ContractContext).json({ formatted: true });
     };
 
-    const run = createWebRunner<Ctx, undefined>(app as never, {
+    const run = createWebRunner<Ctx>(app as never, {
       label: 'test',
       timeout: 50,
       makeContext: () => {
@@ -268,7 +272,7 @@ describe('timeout contract — committed response vs settled dispatch', () => {
       throw new Error('sync error formatter boom');
     };
 
-    const run = createWebRunner<Ctx, undefined>(app as never, {
+    const run = createWebRunner<Ctx>(app as never, {
       label: 'test',
       timeout: 50,
       makeContext: () => {

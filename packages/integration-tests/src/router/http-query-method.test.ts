@@ -388,7 +388,7 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
       acceptQuery(['application/json']) as RouteEntry,
       acceptQuery(['application/sql']) as RouteEntry,
       endpoint({ acceptQuery: ['application/graphql'] }),
-      (ctx) => ctx.json({ matched: ctx.get?.('content-type') ?? ctx.headers['content-type'] }, 200)
+      (ctx) => ctx.json({ matched: ctx.get('content-type') ?? ctx.headers['content-type'] }, 200)
     );
 
     const routesMw = router.routes();

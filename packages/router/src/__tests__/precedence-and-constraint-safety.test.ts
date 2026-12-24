@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';
-import { parseSegments } from '../segment-trie';
+import { parseSegments, type TrieNode } from '../segment-trie';
 import { RouterError } from '../errors';
 
 describe('Router precedence and parameter constraint safety', () => {
@@ -8,18 +8,19 @@ describe('Router precedence and parameter constraint safety', () => {
     for (const ch of ['_', '\u200c', '\u200d']) {
       const payload = '/:a' + ch.repeat(26) + '!';
       const t0 = performance.now();
-      expect(() => parseSegments(payload)).toThrowError(RouterError);
+      expect(() => parseSegments(payload)).toThrow(RouterError);
       expect(performance.now() - t0).toBeLessThan(100);
     }
   });
 
   it('invokes each constrained validator at most once per depth step during backtracking', () => {
     const r = createRouter();
-    r.get('/v1/:a<int>/only-int', () => 'int');
-    r.get('/v1/:a<slug>/only-slug', () => 'slug');
-    r.get('/v1/:a<alpha>/only-alpha', () => 'alpha');
+    r.get('/v1/:a<int>/only-int', () => {});
+    r.get('/v1/:a<slug>/only-slug', () => {});
+    r.get('/v1/:a<alpha>/only-alpha', () => {});
 
-    const v1 = r.root.children.get('v1')!;
+    const root = (r as unknown as { root: TrieNode }).root;
+    const v1 = root.children.get('v1')!;
     const counts: number[] = [];
     for (const child of v1.constrainedParamChildren!) {
       const orig = child.constraintValidator!;
@@ -42,9 +43,10 @@ describe('Router precedence and parameter constraint safety', () => {
     const r = createRouter();
     const kinds = ['int', 'uuid', 'slug', 'alpha', 'alnum', 'prod+v1|dev+v1', 'us|eu'] as const;
     for (const kind of kinds) {
-      r.get(`/items/:id<${kind}>/detail`, () => kind);
+      r.get(`/items/:id<${kind}>/detail`, () => {});
     }
-    expect(r.root.children.get('items')!.constrainedParamMap?.size).toBe(7);
+    const root = (r as unknown as { root: TrieNode }).root;
+    expect(root.children.get('items')!.constrainedParamMap?.size).toBe(7);
     expect(r.match('GET', '/items/123/detail')?.routePattern).toBe('/items/:id<int>/detail');
     expect(r.match('GET', '/items/deadbeef/detail')?.routePattern).toBe('/items/:id<slug>/detail');
     expect(r.match('GET', '/items/prod+v1/detail')?.routePattern).toBe(

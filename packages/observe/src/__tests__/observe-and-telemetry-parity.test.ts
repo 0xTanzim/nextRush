@@ -79,7 +79,7 @@ describe('createTelemetry custom bucketsMs & withSpan runtime', () => {
   });
 
   it('routes tel.withSpan() through makeWithSpanRuntime so maxAttributesPerSpan is enforced', async () => {
-    const emitted: Array<{ readonly attributes?: Readonly<Record<string, unknown>> }> = [];
+    const emitted: { readonly attributes?: Readonly<Record<string, unknown>> }[] = [];
     const tel = createTelemetry({
       serviceName: 'withspan-runtime',
       limits: { maxAttributesPerSpan: 1 },

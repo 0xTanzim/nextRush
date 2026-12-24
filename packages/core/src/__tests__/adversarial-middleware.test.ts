@@ -65,7 +65,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       const fn = compose([
         (_ctx, next) => next(),
         (_ctx, next) => {
-          next();
+          void next();
           return RESOLVED_PROMISE;
         },
         () => undefined,
@@ -125,7 +125,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
     it('converts synchronous throw after next() into rejected Promise', async () => {
       const fn = compose([
         (_ctx, next) => {
-          next();
+          void next();
           throw new Error('sync throw after next');
         },
         () => undefined,
@@ -276,7 +276,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       let restoredError: Error | undefined;
       const fn = compose([
         async (ctx, next) => {
-          next();
+          void next();
           try {
             await ctx.next();
           } catch (err: unknown) {

@@ -1,4 +1,3 @@
-import { HttpError } from '@nextrush/errors';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
 import {
@@ -106,7 +105,7 @@ function createMockApp(): AppLike & {
       const routesMw = router.routes();
       const allowMw = router.allowedMethods();
       try {
-        await allowMw(ctx as never, () => routesMw(ctx as never));
+        await allowMw(ctx as never, () => Promise.resolve(routesMw(ctx as never, async () => undefined)));
       } catch (err) {
         const typed = err as { status?: number; toJSON?: () => unknown; message?: string };
         if (typeof typed.status === 'number') {
@@ -202,7 +201,11 @@ describe('HTTP QUERY decorators (@HttpQuery & @AcceptQuery) in @nextrush/class',
 
     const badRes = await app
       .dispatch('QUERY', '/v2/items/99', { 'content-type': 'text/plain' }, 'bad')
-      .catch((err: { status?: number }) => ({ status: err.status ?? 500, headers: {}, body: err }));
+      .catch((err: unknown) => ({
+        status: (err as { status?: number }).status ?? 500,
+        headers: {},
+        body: err,
+      }));
     expect(badRes.status).toBe(415);
   });
 

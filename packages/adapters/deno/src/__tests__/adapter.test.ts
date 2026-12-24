@@ -3,8 +3,6 @@ import { DeadlineScheduler, ServerStartError } from '@nextrush/runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHandler, serve } from '../adapter';
 
-const info = { remoteAddr: { hostname: '127.0.0.1', port: 1234 } };
-
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -49,7 +47,7 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
   it('rejects invalid maxBodySize values in createHandler()', () => {
     const app = createApp();
     for (const bad of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY, 1.5]) {
-      expect(() => createHandler(app, { maxBodySize: bad })).toThrowError(
+      expect(() => createHandler(app, { maxBodySize: bad })).toThrow(
         expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
       );
     }

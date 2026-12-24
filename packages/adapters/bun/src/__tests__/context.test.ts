@@ -2,7 +2,7 @@ import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 import { describe, expect, it, vi } from 'vitest';
 import { BunContext } from '../context';
 
-function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
+function createMockRequest(url = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
 

@@ -133,8 +133,9 @@ describe('Wave 3 Node adapter hardening and fast paths', () => {
         await new Promise<void>((done) => {
           releaseHandler = done;
         });
-        ctx.raw.res.statusCode = 200;
-        ctx.raw.res.end('raw-ok');
+        const rawRes = ctx.raw.res as { statusCode: number; end: (s: string) => void };
+        rawRes.statusCode = 200;
+        rawRes.end('raw-ok');
       });
     });
 

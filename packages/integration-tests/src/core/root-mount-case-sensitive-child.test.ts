@@ -1,6 +1,6 @@
-import { createRouter } from '../../../router/src/index.js';
+import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { createApp } from '@nextrush/core';
 
 describe('root-mounted option-differing child routers', () => {
   it('preserves request case for a case-sensitive child mounted at / under a case-insensitive parent', async () => {

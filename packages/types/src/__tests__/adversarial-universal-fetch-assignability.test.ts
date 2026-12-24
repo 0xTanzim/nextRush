@@ -132,22 +132,22 @@ describe('Adversarial UniversalFetchHandler Strict Type Assignability', () => {
     // @ts-expect-error - Promise<void> is not assignable to Response | Promise<Response>
     const badPromiseVoid: UniversalFetchHandler = async (_req: Request): Promise<void> => {};
     expect(typeof badPromiseVoid).toBe('function');
-    expectTypeOf<(_req: Request) => number>().not.toMatchTypeOf<UniversalFetchHandler>();
-    expectTypeOf<(_req: Request) => string>().not.toMatchTypeOf<UniversalFetchHandler>();
-    expectTypeOf<(_req: Request) => null>().not.toMatchTypeOf<UniversalFetchHandler>();
-    expectTypeOf<(_req: Request) => undefined>().not.toMatchTypeOf<UniversalFetchHandler>();
-    expectTypeOf<(_req: Request) => void>().not.toMatchTypeOf<UniversalFetchHandler>();
-    expectTypeOf<(_req: Request) => Promise<void>>().not.toMatchTypeOf<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => number>().not.toExtend<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => string>().not.toExtend<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => null>().not.toExtend<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => undefined>().not.toExtend<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => void>().not.toExtend<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request) => Promise<void>>().not.toExtend<UniversalFetchHandler>();
     // @ts-expect-error - First parameter must accept Request, but requires non-existent property
     const badParam: UniversalFetchHandler = (_req: { nonExistentPropertyOnRequest: number }) =>
       new Response('ok');
     expect(typeof badParam).toBe('function');
-    expectTypeOf<(_req: { nonExistentPropertyOnRequest: number }) => Response>().not.toMatchTypeOf<UniversalFetchHandler>();
+    expectTypeOf<(_req: { nonExistentPropertyOnRequest: number }) => Response>().not.toExtend<UniversalFetchHandler>();
     // @ts-expect-error - 4 parameters exceeds maximum allowed arity
     const badArity: UniversalFetchHandler = (_req: Request, _b: unknown, _c: unknown, _d: unknown) =>
       new Response('ok');
     expect(typeof badArity).toBe('function');
     expect(badArity.length).toBe(4);
-    expectTypeOf<(_req: Request, _b: unknown, _c: unknown, _d: unknown) => Response>().not.toMatchTypeOf<UniversalFetchHandler>();
+    expectTypeOf<(_req: Request, _b: unknown, _c: unknown, _d: unknown) => Response>().not.toExtend<UniversalFetchHandler>();
   });
 });

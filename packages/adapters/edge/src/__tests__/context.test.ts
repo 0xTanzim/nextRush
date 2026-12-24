@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EdgeContext, _resetEdgeWarningsForTesting, createEdgeContext, type EdgeExecutionContext } from '../context';
 
-function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
+function createMockRequest(url = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
 

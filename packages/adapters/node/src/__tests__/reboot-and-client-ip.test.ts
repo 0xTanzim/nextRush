@@ -214,6 +214,7 @@ describe('node createHandler reboot epoch tracking', () => {
     app.ready = async () => {
       await origReady();
       await app.close();
+      return app;
     };
 
     const handler = createHandler(app, { timeout: 0 });

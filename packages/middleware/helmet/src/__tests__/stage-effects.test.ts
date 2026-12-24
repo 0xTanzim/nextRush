@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Context } from '@nextrush/types';
 import { StageEffects } from '@nextrush/types';
 import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
 
@@ -40,6 +41,6 @@ describe('stage effects tagging', () => {
     const mw = helmet({ reportingEndpoints: { default: 'https://reports.example.com/"' } });
     expect(classifyStageEffects(mw)).toBe(hardens);
     expect(toStageIR(mw).effects).toBe(hardens);
-    await expect(mw({}, async () => {})).rejects.toThrow(/Reporting endpoint/i);
+    await expect(mw({} as Context, async () => {})).rejects.toThrow(/Reporting endpoint/i);
   });
 });

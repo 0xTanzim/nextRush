@@ -39,7 +39,7 @@ function createStagedNodeContext(req: IncomingMessage, res: ServerResponse): Con
     for (const [k, v] of staged) {
       out[k] = v;
     }
-    res.writeHead(status, out);
+    res.writeHead(status, out as never);
   };
 
   const ctx = {
@@ -81,7 +81,7 @@ function createStagedNodeContext(req: IncomingMessage, res: ServerResponse): Con
       } else if (Buffer.isBuffer(body) || typeof body === 'string') {
         res.end(body);
       } else {
-        res.end(String(body));
+        res.end(typeof body === 'number' || typeof body === 'boolean' ? String(body) : '');
       }
     },
     get _responded() {
@@ -235,7 +235,9 @@ describe('a streamed static file reaches the wire with its headers', () => {
 
     await sendFile(ctx as never, filePath, stat, {
       root,
-      index: ['index.html'],
+      prefix: '',
+      followSymlinks: false,
+      index: 'index.html',
       dotfiles: 'ignore',
       etag: false,
       lastModified: false,
@@ -245,7 +247,6 @@ describe('a streamed static file reaches the wire with its headers', () => {
       extensions: [],
       fallthrough: true,
       redirect: true,
-      cacheControl: false,
       cacheControlValue: '',
       highWaterMark: 1,
       streamTimeout: 0,
@@ -354,7 +355,7 @@ describe('streamed static error responses clear staged Content-Length before end
       const resHeaders = new Map<string, string | number>();
       let ended = false;
       let statusCode = 200;
-      const closeListeners: Array<() => void> = [];
+      const closeListeners: (() => void)[] = [];
       const rawRes = {
         headersSent: false,
         get statusCode() {
@@ -413,7 +414,9 @@ describe('streamed static error responses clear staged Content-Length before end
       await expect(
         sendFile(ctx as never, filePath, stat, {
           root,
-          index: ['index.html'],
+          prefix: '',
+          followSymlinks: false,
+          index: 'index.html',
           dotfiles: 'ignore',
           etag: true,
           lastModified: true,
@@ -423,7 +426,6 @@ describe('streamed static error responses clear staged Content-Length before end
           extensions: [],
           fallthrough: true,
           redirect: true,
-          cacheControl: true,
           cacheControlValue: '',
           highWaterMark: 1,
           streamTimeout: mode === 'timeout' ? 15 : 5000,

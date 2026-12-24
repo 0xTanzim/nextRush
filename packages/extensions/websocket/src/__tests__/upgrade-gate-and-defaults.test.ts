@@ -98,7 +98,7 @@ describe('canonical upgrade-gate module and fail-closed defaults', () => {
     );
     expect(wildcardWs.accepted).toBe(true);
 
-    expect(() => new WebSocketServer({ maxPayload: 1.5 })).toThrowError(
+    expect(() => new WebSocketServer({ maxPayload: 1.5 })).toThrow(
       expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
     );
     expect(parseUpgradePath('//evil.example/ws', 'app.example')).toBeNull();
@@ -160,7 +160,7 @@ describe('canonical upgrade-gate module and fail-closed defaults', () => {
   it('defaults maxPayload to 1 MiB and rejects zero, negative, NaN, and Infinity', () => {
     expect(DEFAULT_WS_OPTIONS.maxPayload).toBe(1024 * 1024);
     for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(() => new WebSocketServer({ maxPayload: invalid })).toThrowError(
+      expect(() => new WebSocketServer({ maxPayload: invalid })).toThrow(
         expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
       );
     }
@@ -223,7 +223,7 @@ describe('canonical upgrade-gate module and fail-closed defaults', () => {
     process.on('unhandledRejection', onUnhandled);
     try {
       const asyncRejectWss = new WebSocketServer({
-        allowedOrigins: '*',
+        allowedOrigins: ['*'],
         verifyClient: async () => {
           throw new Error('async verify boom');
         },

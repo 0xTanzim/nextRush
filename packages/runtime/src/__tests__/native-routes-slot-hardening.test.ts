@@ -71,6 +71,12 @@ function makeCompiledApp(
   };
 }
 
+
+function routeGet(table: Record<string, unknown> | undefined, path: string, method = 'GET'): ((req: Request, ...args: unknown[]) => Response | Promise<Response>) | undefined {
+  const entry = table?.[path];
+  return typeof entry === 'object' && entry !== null ? (entry as Record<string, (req: Request, ...args: unknown[]) => Response | Promise<Response>>)[method] : undefined;
+}
+
 describe('native-routes compiled slot freezing and directHandlerOnly safety', () => {
   it('freezes compiled.slotsById, individual slot entries, per-pattern method tables, and the returned native route table', () => {
     const route = makeRoute({ id: 2, pattern: '/items' });
@@ -166,7 +172,7 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
 
-    const res = await table!['/wrapped-stage']!['GET']!(
+    const res = await routeGet(table, '/wrapped-stage', 'GET')!(
       new Request('http://localhost/wrapped-stage')
     );
     expect(res.status).toBe(200);
@@ -200,7 +206,7 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
       id: 4,
       pattern: '/non-handler',
       handler: rawHandler as never,
-      stages: [{ kind: StageKind.DIRECT, name: 'direct', fn: rawHandler as never }],
+      stages: [{ kind: StageKind.BEFORE, name: 'direct', fn: rawHandler as never }],
     });
     const bodylessSkipRoute = makeRoute({
       id: 5,
@@ -248,20 +254,20 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
 
-    const multiRes = await table!['/multi']!['GET']!(new Request('http://localhost/multi'));
+    const multiRes = await routeGet(table, '/multi', 'GET')!(new Request('http://localhost/multi'));
     expect(await multiRes.json()).toEqual({ source: 'multi-slot', path: '/multi' });
 
-    const mountedRes = await table!['/api/mounted']!['GET']!(
+    const mountedRes = await routeGet(table, '/api/mounted', 'GET')!(
       new Request('http://localhost/api/mounted')
     );
     expect(await mountedRes.json()).toEqual({ source: 'mounted-slot', path: '/api/mounted' });
 
-    const nonHandlerRes = await table!['/non-handler']!['GET']!(
+    const nonHandlerRes = await routeGet(table, '/non-handler', 'GET')!(
       new Request('http://localhost/non-handler')
     );
     expect(await nonHandlerRes.json()).toEqual({ source: 'non-handler-slot', path: '/non-handler' });
 
-    const bodylessRes = await table!['/bodyless-skip']!['GET']!(
+    const bodylessRes = await routeGet(table, '/bodyless-skip', 'GET')!(
       new Request('http://localhost/bodyless-skip')
     );
     expect(await bodylessRes.json()).toEqual({
@@ -289,7 +295,7 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
       makeContext: (req) => new SlotHardeningContext(req),
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
-    const telemetryRes = await telemetryTable!['/telemetry']!['GET']!(
+    const telemetryRes = await routeGet(telemetryTable, '/telemetry', 'GET')!(
       new Request('http://localhost/telemetry')
     );
     expect(await telemetryRes.json()).toEqual({ source: 'telemetry-slot', path: '/telemetry' });
@@ -322,14 +328,14 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
       onError: async (err) => new Response(String(err), { status: 500 }),
     });
 
-    const res = await table!['/target']!['GET']!(new Request('http://localhost/target'));
+    const res = await routeGet(table, '/target', 'GET')!(new Request('http://localhost/target'));
     expect(await res.json()).toEqual({ source: 'target-handler' });
     expect(wrongExec).not.toHaveBeenCalled();
   });
 
   it('property: directHandlerOnly bypasses slot.exec if and only if every safety invariant holds', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.boolean(),
         fc.boolean(),
@@ -353,7 +359,7 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
             return RESOLVED_PROMISE;
           });
           const primaryStage: StageIR = {
-            kind: nonHandlerKind ? StageKind.DIRECT : StageKind.HANDLER,
+            kind: nonHandlerKind ? StageKind.BEFORE : StageKind.HANDLER,
             name: 'primary',
             fn: (isWrappedStageFn ? wrappedFn : rawHandler) as never,
             ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
@@ -383,7 +389,7 @@ describe('native-routes compiled slot freezing and directHandlerOnly safety', ()
             makeContext: (req) => new SlotHardeningContext(req),
             onError: async (err) => new Response(String(err), { status: 500 }),
           });
-          const handler = table![route.pattern]!['GET']!;
+          const handler = routeGet(table, route.pattern, 'GET')!;
           const res = await handler(new Request(`http://localhost${route.pattern}`));
           const body = (await res.json()) as { path: string };
 

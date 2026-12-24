@@ -9,6 +9,7 @@ import {
   StageKind,
   type CompiledAppIR,
   type CompiledRouteIR,
+  type GlobalStackStages,
   type IrPass,
   type Middleware,
   type StageIR,
@@ -30,6 +31,13 @@ function taggedMw(name: string, effects: number, category?: string): Middleware 
   }
   return fn;
 }
+
+const EMPTY_STACK: GlobalStackStages = {
+  guardPreStages: [],
+  rootPreStages: [],
+  postStages: [],
+  fallbackStages: [],
+};
 
 function makeBaseApp(routes: readonly CompiledRouteIR[], fallbackStages: readonly StageIR[] = []): CompiledAppIR {
   return {
@@ -93,6 +101,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
 
     const pass: IrPass = {
       name: 'spoof-root-standard-schema',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -102,7 +111,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
       }),
     };
 
-    expect(() => runIrPasses(baseIr, [pass], { app: {} as never, stackStages: [] })).toThrow(
+    expect(() => runIrPasses(baseIr, [pass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(
       /IR-INV-(?:08|11)/,
     );
   });
@@ -132,6 +141,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
 
     const getterPass: IrPass = {
       name: 'toctou-auth-policy',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -141,7 +151,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
       }),
     };
 
-    expect(() => runIrPasses(baseIr, [getterPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [getterPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     const invalidPolicyRoute = makeRoute({
       metadata: { authPolicy: 'not-a-valid-policy' as never },
@@ -212,6 +222,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
 
     const rewritePass: IrPass = {
       name: 'rewrite-get-identity',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -231,7 +242,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
       }),
     };
 
-    expect(() => runIrPasses(baseIr, [rewritePass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [rewritePass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
   });
 
   it('rejects pass-introduced webhook-hmac route without security enforcement effects', () => {
@@ -239,6 +250,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     const handler: Middleware = (ctx) => ctx.send('hook');
     const pass: IrPass = {
       name: 'unprotected-webhook',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -259,7 +271,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
       }),
     };
 
-    expect(() => runIrPasses(baseIr, [pass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [pass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
   });
 
   it('rejects replacing a tagged security stage with an unrelated function while allowing provenance-tracked wrappers', () => {
@@ -279,6 +291,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
 
     const swapPass: IrPass = {
       name: 'swap-security-stage',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -293,7 +306,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [swapPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [swapPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     const wrappedAuth = taggedMw('wrappedAuth', StageEffects.ENFORCES_AUTHN, 'security');
     Object.defineProperty(wrappedAuth, WRAPPED_STAGE_ORIGINS_KEY, {
@@ -302,6 +315,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     });
     const legitWrapPass: IrPass = {
       name: 'legit-wrap-security-stage',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -316,7 +330,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [legitWrapPass], { app: {} as never, stackStages: [] })).not.toThrow();
+    expect(() => runIrPasses(baseIr, [legitWrapPass], { app: {} as never, stackStages: EMPTY_STACK })).not.toThrow();
 
     // Legitimate class-fused handler wrapping the security stage also passes.
     const fusedHandler = taggedMw('classFused', StageEffects.ENFORCES_AUTHN);
@@ -327,6 +341,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     });
     const legitClassPass: IrPass = {
       name: 'legit-class-fusion',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -341,7 +356,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [legitClassPass], { app: {} as never, stackStages: [] })).not.toThrow();
+    expect(() => runIrPasses(baseIr, [legitClassPass], { app: {} as never, stackStages: EMPTY_STACK })).not.toThrow();
   });
 
   it('rejects symbol-keyed metadata cycles while permitting nested cyclic Standard Schema objects', () => {
@@ -361,7 +376,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     const validRoute = makeRoute({
       metadata: { request: { body: nestedSchema } } as unknown as CompiledRouteIR['metadata'],
     });
-    expect(() => runIrPasses(makeBaseApp([validRoute]), [], { app: {} as never, stackStages: [] })).not.toThrow();
+    expect(() => runIrPasses(makeBaseApp([validRoute]), [], { app: {} as never, stackStages: EMPTY_STACK })).not.toThrow();
     expect(() => verifyIR(makeBaseApp([validRoute]))).not.toThrow();
   });
 
@@ -384,7 +399,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     });
     const baseIr = makeBaseApp([route]);
     expect(() => verifyIR(baseIr)).not.toThrow();
-    const result = runIrPasses(baseIr, [], { app: {} as never, stackStages: [] });
+    const result = runIrPasses(baseIr, [], { app: {} as never, stackStages: EMPTY_STACK });
     const bodySchema = (result.ir.routes[0]?.metadata as { request?: { body?: unknown } } | undefined)?.request?.body;
     expect(bodySchema).toBe(zodLike);
     expect(bodySchema).toBeInstanceOf(LazyZodV4Schema);
@@ -413,6 +428,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     const unannotatedWrapper: Middleware = async (ctx, next) => handler(ctx, next);
     const rewriteCasePass: IrPass = {
       name: 'case-closure-rewrite',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -431,11 +447,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [rewriteCasePass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [rewriteCasePass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // Attack B: rewrite protected GET /admin to trailing-slash alias GET /admin/ with new id + unannotated wrapper when strict: false.
     const rewriteSlashPass: IrPass = {
       name: 'trailing-slash-closure-rewrite',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -454,7 +471,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [rewriteSlashPass], { app: {} as never, stackStages: [] })).toThrow(
+    expect(() => runIrPasses(baseIr, [rewriteSlashPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(
       /IR-INV-08/,
     );
   });
@@ -516,6 +533,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     // Decoy route.handler pointing away from StageKind.HANDLER fn must fail closed.
     const decoyPass: IrPass = {
       name: 'decoy-handler',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -534,11 +552,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [decoyPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-0[18]/);
+    expect(() => runIrPasses(baseIr, [decoyPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-0[18]/);
 
     // Cross-route hijack: id:2 + adminHandler moved onto /public pattern to shadow publicRoute in prevByKey.
     const crossRoutePass: IrPass = {
       name: 'cross-route-hijack',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -556,11 +575,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [crossRoutePass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [crossRoutePass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // skipOnBodyless: true on GUARD / ENFORCES_AUTHN stage must fail closed.
     const skipBodylessPass: IrPass = {
       name: 'skip-bodyless-guard',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -576,15 +596,16 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [skipBodylessPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [skipBodylessPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // Flipping caseSensitive or strict across a transform pass must fail closed.
     const flipFlagsPass: IrPass = {
       name: 'flip-flags',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({ ir: { ...ir, caseSensitive: true } }),
     };
-    expect(() => runIrPasses(baseIr, [flipFlagsPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [flipFlagsPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
   });
 
   it('rejects duplicate normalized routes, stage reordering, non-security GUARD swap, partial bit drop, and tagged effect stripping', () => {
@@ -622,6 +643,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     // Duplicate normalized route (case-insensitive alias POST /Orders alongside POST /orders).
     const dupPass: IrPass = {
       name: 'dup-normalized',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -641,11 +663,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [dupPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-0[18]/);
+    expect(() => runIrPasses(baseIr, [dupPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-0[18]/);
 
     // Stage reordering: moving READS_BODY ahead of ENFORCES_AUTHN must fail closed.
     const reorderPass: IrPass = {
       name: 'reorder-body-before-auth',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -657,11 +680,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [reorderPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [reorderPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // Swapping a GUARD tagged with RATE_LIMITS for an unrelated function carrying RATE_LIMITS must fail closed.
     const swapRateGuardPass: IrPass = {
       name: 'swap-rate-guard',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -678,11 +702,12 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [swapRateGuardPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [swapRateGuardPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // Stripping READS_BODY from a tagged bodyParser stage must fail closed.
     const stripBodyEffectPass: IrPass = {
       name: 'strip-reads-body',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -694,7 +719,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(baseIr, [stripBodyEffectPass], { app: {} as never, stackStages: [] })).toThrow(/IR-INV-08/);
+    expect(() => runIrPasses(baseIr, [stripBodyEffectPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
 
     // Upgrading authPolicy from public -> authorized without adding enforcement effects must fail closed.
     const publicRoute = makeRoute({
@@ -708,6 +733,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     });
     const fakeUpgradePass: IrPass = {
       name: 'fake-policy-upgrade',
+      order: 1,
       phase: 'transform',
       apply: (ir) => ({
         ir: {
@@ -716,7 +742,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
-    expect(() => runIrPasses(makeBaseApp([publicRoute]), [fakeUpgradePass], { app: {} as never, stackStages: [] })).toThrow(
+    expect(() => runIrPasses(makeBaseApp([publicRoute]), [fakeUpgradePass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(
       /IR-INV-08/,
     );
   });
@@ -776,10 +802,11 @@ describe('IR security adversarial closure (Batch 2)', () => {
     let nestedArrThrew = false;
     const hostileAnalyze: IrPass = {
       name: 'hostile-analyze',
+      order: 1,
       phase: 'analyze',
       apply: (ir) => {
         const r = ir.routes[0]!;
-        const meta = r.metadata as {
+        const meta = r.metadata as unknown as {
           tags: Set<string>;
           labels: Map<string, string>;
           createdAt: Date;
@@ -818,7 +845,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
         return {};
       },
     };
-    runIrPasses(makeBaseApp([richRoute]), [hostileAnalyze], { app: {} as never, stackStages: [] });
+    runIrPasses(makeBaseApp([richRoute]), [hostileAnalyze], { app: {} as never, stackStages: EMPTY_STACK });
     expect(mapMutationThrew).toBe(true);
     expect(setMutationThrew).toBe(true);
     expect(dateMutationThrew).toBe(true);
@@ -831,6 +858,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     const existingPost = makeRoute({ method: 'POST', pattern: '/items', metadata: undefined });
     const injectPublicPass: IrPass = {
       name: 'inject-public-on-existing-mutation',
+      order: 1,
       phase: 'transform',
       apply(ir) {
         return {
@@ -847,7 +875,7 @@ describe('IR security adversarial closure (Batch 2)', () => {
     expect(() =>
       runIrPasses(makeBaseApp([existingPost]), [injectPublicPass], {
         app: {} as never,
-        stackStages: [],
+        stackStages: EMPTY_STACK,
       }),
     ).toThrow(/IR-INV-08/);
   });

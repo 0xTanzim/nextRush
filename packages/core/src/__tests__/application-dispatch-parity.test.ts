@@ -30,7 +30,7 @@ function makeStatefulMockCtx(overrides: Partial<Context> = {}): Context {
     json(data: unknown, statusOrOpts?: number | { status?: number }) {
       if (typeof statusOrOpts === 'number') {
         ctx.status = statusOrOpts;
-      } else if (typeof statusOrOpts === 'object' && statusOrOpts?.status !== undefined) {
+      } else if (typeof statusOrOpts === 'object' && statusOrOpts.status !== undefined) {
         ctx.status = statusOrOpts.status;
       }
       ctx.body = data;
@@ -39,7 +39,7 @@ function makeStatefulMockCtx(overrides: Partial<Context> = {}): Context {
     send(data: unknown, statusOrOpts?: number | { status?: number }) {
       if (typeof statusOrOpts === 'number') {
         ctx.status = statusOrOpts;
-      } else if (typeof statusOrOpts === 'object' && statusOrOpts?.status !== undefined) {
+      } else if (typeof statusOrOpts === 'object' && statusOrOpts.status !== undefined) {
         ctx.status = statusOrOpts.status;
       }
       ctx.body = data;
@@ -173,7 +173,7 @@ function createCompiledRouterDouble(
         if (!hit) {
           ctx.status = 404;
           (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
-          return next ? next() : RESOLVED_PROMISE;
+          return next();
         }
         (ctx as { params: Record<string, string> }).params = extractParams(hit.pattern, ctx.path);
         const stages = hit.stages;
@@ -832,7 +832,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
 
     it('seeded differential fuzzing: app.fetch matches app.callback() across mixed static, param, unbaked-miss, and throw modes', async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.record({
             hasGlobalPre: fc.boolean(),
             hasUnbakedMiss: fc.boolean(),

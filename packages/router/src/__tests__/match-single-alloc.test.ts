@@ -24,7 +24,7 @@ function executorCtx(path: string): Context {
 describe('Router.match attaches router middleware and routes() dispatches matched routes', () => {
   it('attaches routerMiddleware on the param walk and dispatches through routes()', async () => {
     const router = createRouter();
-    const routerMiddleware: Middleware = async (_ctx, next) => next?.();
+    const routerMiddleware: Middleware = async (_ctx, next) => next();
     router.use(routerMiddleware);
     router.get('/users/:id', noop);
 
@@ -40,7 +40,7 @@ describe('Router.match attaches router middleware and routes() dispatches matche
 
   it('attaches routerMiddleware on the static fast path and dispatches through routes()', async () => {
     const router = createRouter();
-    const routerMiddleware: Middleware = async (_ctx, next) => next?.();
+    const routerMiddleware: Middleware = async (_ctx, next) => next();
     router.use(routerMiddleware);
     router.get('/s', noop);
 
@@ -53,7 +53,7 @@ describe('Router.match attaches router middleware and routes() dispatches matche
   });
 
   it('Router.match attaches the SAME routerMiddleware array on every match (attached once, not rebuilt)', () => {
-    const mw: Middleware = async (_ctx, next) => next?.();
+    const mw: Middleware = async (_ctx, next) => next();
     const router = createRouter();
     router.use(mw);
     router.get('/x', noop);

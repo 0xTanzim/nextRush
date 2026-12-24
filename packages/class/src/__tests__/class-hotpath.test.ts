@@ -336,7 +336,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     };
 
     class ClassInterceptor implements Interceptor {
-      async intercept(_ctx, next) {
+      async intercept(_ctx: RouteContext, next: () => unknown) {
         trace.push('class:before');
         const out = await next();
         trace.push('class:after');
@@ -702,7 +702,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         version: 1,
         vendor: 'test',
         validate(value: unknown) {
-          const raw = (value as Record<string, unknown>)?.['page'];
+          const raw = (value as Record<string, unknown> | null | undefined)?.['page'];
           const num = Number(raw);
           if (!Number.isInteger(num) || num < 1) {
             return { issues: [{ message: 'page must be >= 1', path: ['page'] }] };
@@ -717,7 +717,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         version: 1,
         vendor: 'test',
         validate(value: unknown) {
-          const email = (value as Record<string, unknown>)?.['email'];
+          const email = (value as Record<string, unknown> | null | undefined)?.['email'];
           if (typeof email !== 'string' || !email.includes('@')) {
             return { issues: [{ message: 'invalid email', path: ['email'] }] };
           }
@@ -749,10 +749,11 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const route = reg.graph.routes[0]!;
     assert.equal(route.hasValidation, true);
     assert.equal(route.metadata?.summary, 'Create article');
-    assert.equal(route.metadata?.deprecated, true);
-    assert.deepEqual(route.metadata?.tags, ['articles']);
-    assert.equal(route.metadata?.request?.query, querySchema);
-    assert.equal(route.metadata?.request?.body, bodySchema);
+    assert.equal(route.metadata.deprecated, true);
+    assert.deepEqual(route.metadata.tags, ['articles']);
+    assert.ok(route.metadata.request);
+    assert.equal(route.metadata.request.query, querySchema);
+    assert.equal(route.metadata.request.body, bodySchema);
     assert.equal(route.handler[ROUTE_METADATA], route.metadata);
 
     const ok = createMockCtx({
@@ -890,7 +891,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(rDb.graph.hasLifecycleHooks, true);
     assert.equal(registeredExtensions.length, 1);
 
-    await registeredExtensions[0]!.setup?.();
+    await registeredExtensions[0]!.setup();
     await registeredExtensions[0]!.destroy?.();
     assert.deepEqual(log, ['pool:init', 'pool:close']);
   });
@@ -1131,7 +1132,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         vendor: 'test',
         validate(val: unknown) {
           bodyCalls++;
-          const title = (val as Record<string, unknown>)?.['title'];
+          const title = (val as Record<string, unknown> | null | undefined)?.['title'];
           return { value: { title: String(title).trim() } };
         },
       },
@@ -1144,7 +1145,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         async validate(val: unknown) {
           queryCalls++;
           await Promise.resolve();
-          return { value: { dryRun: (val as Record<string, unknown>)?.['dryRun'] === 'true' } };
+          return { value: { dryRun: (val as Record<string, unknown> | null | undefined)?.['dryRun'] === 'true' } };
         },
       },
     };
@@ -1206,7 +1207,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       }
 
       @Get('/:id')
-      findOne(@Param('id') id: string) {
+      findOne(@Param('id') id: string): Record<string, string> {
         return { baseId: id };
       }
     }
@@ -1411,7 +1412,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         version: 1,
         vendor: 'test',
         validate(val: unknown) {
-          const n = (val as { count?: unknown })?.count;
+          const n = (val as { count?: unknown } | null | undefined)?.count;
           if (typeof n !== 'number') {
             return { issues: [{ message: 'count must be a number', path: ['count'] }] };
           }
@@ -1565,7 +1566,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
   });
 
   it('supports createParamDecorator, ClassError .code, v3 { root } migration error, and Stage 3 invalid target guards', () => {
-    const UserClaim = createParamDecorator<string, unknown>((claim, ctx) => {
+    const UserClaim = createParamDecorator<string>((claim, ctx) => {
       const user = ctx.state['user'] as Record<string, unknown> | undefined;
       return user ? user[claim] : undefined;
     });
@@ -1700,7 +1701,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
 
       @Get('/fail')
       fail() {
-        void this.res;
+        assert.ok(this.res);
         throw new Error('route-boom');
       }
     }

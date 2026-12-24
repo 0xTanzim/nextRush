@@ -26,13 +26,15 @@
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "dependencies": {
     "@nextrush/types": "workspace:^",
     "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

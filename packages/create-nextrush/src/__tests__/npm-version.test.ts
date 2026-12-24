@@ -27,7 +27,7 @@ describe('per-package version resolution (task 2.2)', () => {
 
   beforeEach(() => {
     globalThis.fetch = vi.fn((input: string | URL | Request) => {
-      const url = typeof input === 'string' ? input : input.toString();
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const match = /\/([^/]+(?:%2F[^/]+)?|@[^/]+\/[^/]+)\/latest$/.exec(url);
       const pkgName = match?.[1] ?? '';
       return stubFetch(pkgName);

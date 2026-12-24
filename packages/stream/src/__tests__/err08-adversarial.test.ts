@@ -1,7 +1,7 @@
 import { STREAM_OBSERVER_KEY, type TelemetryObserver } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { StreamAbortedError } from '../errors';
-import { runSSEStream, runTextStream } from '../run';
+import { runSSEStream } from '../run';
 import { StreamController, type StreamTelemetryBridge } from '../stream-controller';
 import { TextWriter } from '../writers';
 

@@ -4,8 +4,8 @@ import { events } from '../index';
 
 describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containment', () => {
   it('emits PRODUCER and CONSUMER spans via app.capabilities observe handle and ignores globalThis', async () => {
-    const traceCallsA: Array<{ name: string; kind?: string; attrs?: Record<string, unknown> }> = [];
-    const traceCallsGlobal: Array<{ name: string }> = [];
+    const traceCallsA: { name: string; kind?: string; attrs?: Record<string, unknown> }[] = [];
+    const traceCallsGlobal: { name: string }[] = [];
     const g = globalThis as unknown as Record<symbol, unknown>;
     const prev = g[Symbol.for('nr.observeHandle')];
     g[Symbol.for('nr.observeHandle')] = {
@@ -26,11 +26,12 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
         return fn({ setAttribute: vi.fn(), setStatus: vi.fn() });
       },
     });
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
     const appA = { capabilities: { get: <T>(k: symbol | string) => storeA.get(k) as T | undefined } };
     const appB = { capabilities: { get: () => undefined } };
 
     try {
-      const emitterA = new EventEmitter<{ 'order:created': { id: number } }>({ app: appA });
+      const emitterA = new EventEmitter<{ 'order:created': { id: number }; 'order:*': unknown }>({ app: appA });
       emitterA.on('order:created', async () => {
         await Promise.resolve();
       });
@@ -51,7 +52,7 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
       const consumerCalls = traceCallsA.filter((c) => c.kind === 'CONSUMER');
       expect(consumerCalls.length).toBe(2);
     } finally {
-      if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
+      if (prev === undefined) Reflect.deleteProperty(g, Symbol.for('nr.observeHandle'));
       else g[Symbol.for('nr.observeHandle')] = prev;
     }
   });
@@ -63,7 +64,7 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
     };
     unprintable.code = 'CUSTOM_FAIL';
 
-    const onError = vi.fn(() => {
+    const onError = vi.fn<(err: Error, eventName?: string) => void>(() => {
       throw new Error('onError itself threw');
     });
 
@@ -138,6 +139,7 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
         },
       });
       return {
+        // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
         capabilities: { get: <T>(k: symbol | string) => store.get(k) as T | undefined },
       };
     };
@@ -150,19 +152,20 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
     const extA = events<{ 'order:created': { id: number } }>();
     const extB = events<{ 'order:created': { id: number } }>();
 
-    await extA.setup({
+    const extCtxA = {
       app: appA as never,
       logger: console as never,
-      env: 'test',
+      env: 'test' as const,
       name: 'events',
-      decorate(name, value) {
+      decorate(name: string, value: unknown) {
         decoratedA[name] = value;
       },
-    });
+    };
+    await extA.setup(extCtxA);
     await extB.setup({
       app: appB as never,
       logger: console as never,
-      env: 'test',
+      env: 'test' as const,
       name: 'events',
       decorate(name, value) {
         decoratedB[name] = value;
@@ -180,7 +183,12 @@ describe('E3 @nextrush/events telemetry, CLS propagation, and AX error containme
     expect(traceCallsA).toEqual(['event.emit order:created', 'event.process order:created']);
     expect(traceCallsB).toEqual(['event.emit order:created', 'event.process order:created']);
 
-    await extA.destroy?.();
+    await extA.destroy?.({
+      ...extCtxA,
+      signal: new AbortController().signal,
+      deadlineMs: 1000,
+      remainingMs: () => 1000,
+    });
     emitterA.on('order:created', () => undefined);
     await emitterA.emit('order:created', { id: 3 });
     expect(traceCallsA).toEqual(['event.emit order:created', 'event.process order:created']);

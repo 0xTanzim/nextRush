@@ -79,8 +79,8 @@ function addSpec(router: Router, oracle: ReferenceRouterOracle, prefix: string, 
 }
 
 describe('matrix differential — router surfaces vs ReferenceRouterOracle', () => {
-  it('legacy match and compiled matcher agree with the oracle across the option matrix', () => {
-    fc.assert(
+  it('legacy match and compiled matcher agree with the oracle across the option matrix', async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           caseSensitive: fc.boolean(),
@@ -106,17 +106,17 @@ describe('matrix differential — router surfaces vs ReferenceRouterOracle', () 
           const subOracle = new ReferenceRouterOracle(opts);
           const subSeen = new Set<string>();
           for (const spec of subSpecs) addSpec(sub, subOracle, '/sub', spec, subSeen);
-          let mounted = false;
           if (subSpecs.length > 0) {
+            let mounted = true;
             try {
               router.mount('/sub', sub);
-              mounted = true;
-              for (const route of subOracle.routesSnapshot()) oracle.add(route.method, route.pattern);
             } catch {
               mounted = false;
             }
+            if (mounted) {
+              for (const route of subOracle.routesSnapshot()) oracle.add(route.method, route.pattern);
+            }
           }
-          void mounted;
 
           router.seal();
           const compiled = router.compileMatcher();
@@ -235,7 +235,7 @@ describe('registration validation symmetry', () => {
   it('unconstrained param names are validated like constrained ones', () => {
     for (const p of ['/:1abc', '/:a-b', '/:a b', '/:a.b', '/:a-b<int>']) {
       const router = createRouter();
-      expect(() => router.get(p, noop), p).toThrowError(expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' }));
+      expect(() => router.get(p, noop), p).toThrow(expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' }));
     }
     const router = createRouter();
     router.get('/:_x/:$y/:a1', noop);
@@ -270,10 +270,10 @@ describe('registration validation symmetry', () => {
     }
     expect(router.match('CONNECT', '/any/3')).toBeNull();
     expect(router.match('TRACE', '/any/3')).toBeNull();
-    expect(() => router.get('/any/:id', noop)).toThrowError(expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }));
+    expect(() => router.get('/any/:id', noop)).toThrow(expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }));
     const other = createRouter();
     other.get('/any/:id', noop);
-    expect(() => other.all('/any/:id', noop)).toThrowError(expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }));
+    expect(() => other.all('/any/:id', noop)).toThrow(expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }));
   });
 
   it('mounted param-prefix routes bind prefix and leaf params together', () => {

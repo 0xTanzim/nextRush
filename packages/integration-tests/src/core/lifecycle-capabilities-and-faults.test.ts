@@ -1,7 +1,7 @@
-import { createRouter } from '../../../router/src/index';
+import { createRouter } from '@nextrush/router';
 import type { Extension } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { createApp, type Application, type CapabilityRegistry } from '../application';
+import { createApp, type Application, type CapabilityRegistry } from '@nextrush/core';
 
 function errorCode(err: unknown): string | undefined {
   return err !== null && typeof err === 'object' && 'code' in err
@@ -413,7 +413,7 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
         name: 'admin-feature',
         setup: ({ app: host }) => {
           host.use(async (ctx, next) => {
-            if (!ctx.path.startsWith('/admin') || ctx.headers?.['authorization'] === 'Bearer ok') {
+            if (!ctx.path.startsWith('/admin') || ctx.headers['authorization'] === 'Bearer ok') {
               await next();
               return;
             }

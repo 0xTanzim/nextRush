@@ -40,8 +40,8 @@ describe('createTelemetry direct API branches', () => {
       enableHdrHistogram: true,
       hdrSignificantDigits: 3,
       bucketsMs: [5, 25, 100],
-      sampling: { baseRate: 1, slowThresholdMs: 0 },
-      ignoreRoutes: ['/health', '/internal/*', /^\/metrics/, (c) => c.path === '/skip'],
+      sampling: { ratio: 1, slowRequestThresholdMs: 0 },
+      ignore: ['/health', '/internal/*', /^\/metrics/, (c) => c.path === '/skip'],
       baggage: { allowKeys: ['tenant'] },
       cardinality: {
         allowedTenantTiers: ['pro', 'enterprise'],
@@ -136,49 +136,43 @@ describe('createTelemetry direct API branches', () => {
     });
 
     const metricsCtx = makeCtx('GET', '/metrics', { accept: 'application/json' });
-    await tel.metricsHandler()(metricsCtx);
+    await tel.metricsHandler()(metricsCtx, async () => undefined);
     const promMetricsCtx = makeCtx('GET', '/metrics', { accept: 'text/plain' });
-    await tel.metricsHandler()(promMetricsCtx);
+    await tel.metricsHandler()(promMetricsCtx, async () => undefined);
 
     const obs = tel.observer;
-    const carrier = obs.onRequestStart?.(ctxObj, 2, '/items/:id', 0);
-    obs.onRequestEnd?.(carrier, ctxObj, 200, undefined);
-    obs.onStreamEnd?.(carrier, { aborted: false, bytesWritten: 64, chunkCount: 2, durationMs: 5 });
+    const carrier = obs.onRequestStart(ctxObj, 1_000_000);
+    obs.onRouteMatched?.(carrier, 2, '/items/:id', 0);
+    obs.onRequestEnd(carrier, 200, 0, 0, false);
 
-    const errCarrier = obs.onRequestStart?.(ctxObj, 999, '/overflow', 0);
-    obs.onRequestEnd?.(errCarrier, ctxObj, 500, new Error('route boom'));
-    obs.onStreamEnd?.(errCarrier, { aborted: true, bytesWritten: 0, chunkCount: 0, durationMs: 1 });
-    obs.onRequestStart?.(makeCtx('GET', '/health'), 2, '/health', 0);
+    const errCarrier = obs.onRequestStart(ctxObj, 2_000_000);
+    obs.onRouteMatched?.(errCarrier, 999, '/overflow', 0);
+    obs.onRequestEnd(errCarrier, 500, 0, 0, false, new Error('route boom'));
+    obs.onRequestStart(makeCtx('GET', '/health'), 3_000_000);
 
-    const mwDirect = telemetry({ serviceName: 'direct-mw', sampling: { baseRate: 1 } });
+    const mwDirect = telemetry({ serviceName: 'direct-mw', sampling: { ratio: 1 } });
     await mwDirect(makeCtx('POST', '/submit', { 'content-length': '12', 'x-forwarded-for': '1.2.3.4' }), async () => {});
 
     const authedTel = createTelemetry({
       serviceName: 'authed-tel',
-      sampling: { baseRate: 1 },
-      redact: { headers: ['x-secret'] },
-      extractUserId: () => 'user-42',
+      sampling: { ratio: 1 },
+      redaction: { denyHeaders: ['x-secret'] },
     });
     const authMetrics = authedTel.metricsHandler({ authorize: () => false });
-    await authMetrics(makeCtx('GET', '/metrics'));
+    await authMetrics(makeCtx('GET', '/metrics'), async () => undefined);
     const authStream = authedTel.traceStreamHandler({ authorize: () => false });
-    await authStream(makeCtx('GET', '/traces'));
-    const cAuth = authedTel.observer.onRequestStart?.(
+    await authStream(makeCtx('GET', '/traces'), async () => undefined);
+    const cAuth = authedTel.observer.onRequestStart(
       makeCtx('GET', '/auth-route', { 'x-secret': 'topsecret', authorization: 'Bearer abc' }),
-      2,
-      '/auth-route',
-      0
+      4_000_000
     );
+    authedTel.observer.onRouteMatched?.(cAuth, 2, '/auth-route', 0);
     const stMw = authedTel.observer.onStageStart?.(cAuth, 'middleware', 'cors');
     const stH = authedTel.observer.onStageStart?.(cAuth, 'handler', 'getUser', { kind: 'SERVER', attributes: { op: 'read' } });
     const stOutOfOrder = authedTel.observer.onStageStart?.(cAuth, 'class.guard', 'authGuard');
     authedTel.observer.onStageEnd?.(cAuth, stH, undefined);
     authedTel.observer.onStageEnd?.(cAuth, stOutOfOrder, new Error('guard err'));
-    authedTel.observer.onStreamStart?.(cAuth, 'sse');
-    authedTel.observer.onStreamChunk?.(cAuth, 16, false);
-    authedTel.observer.onStreamChunk?.(cAuth, 0, true);
-    authedTel.observer.onStreamEnd?.(cAuth, { aborted: false, bytesWritten: 16, chunkCount: 1, durationMs: 2 });
-    authedTel.observer.onRequestEnd?.(cAuth, makeCtx('GET', '/auth-route'), 200, undefined);
+    authedTel.observer.onRequestEnd(cAuth, 200, 0, 0, false);
     authedTel.observer.onStageEnd?.(cAuth, stMw, undefined);
     authedTel.observer.onStageEnd?.(undefined, undefined, undefined);
     await authedTel.shutdown();
@@ -187,17 +181,13 @@ describe('createTelemetry direct API branches', () => {
       serviceName: 'edge-tel',
       maxRoutes: 4,
       sampling: {
-        baseRate: 0,
-        rules: [{ route: '/vip', rate: 1 }],
-        slowThresholdMs: 0,
+        ratio: 0,
+        slowRequestThresholdMs: 0,
       },
       sinks: [
         {
           onSpan: () => {
             throw new Error('sync sink boom');
-          },
-          exportSpans: async () => {
-            throw new Error('async export boom');
           },
           flush: async () => {
             await new Promise((r) => setTimeout(r, 50));
@@ -205,18 +195,23 @@ describe('createTelemetry direct API branches', () => {
         },
       ],
     });
-    const vipC = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/vip'), 2, '/vip', 0);
-    edgeTel.observer.onRequestEnd?.(vipC, makeCtx('GET', '/vip'), 200, undefined);
-    const ov1 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/r1'), 2, '/r1', 0);
-    edgeTel.observer.onRequestEnd?.(ov1, makeCtx('GET', '/r1'), 200, undefined);
-    const ov2 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/r2'), 3, '/r2', 0);
-    edgeTel.observer.onRequestEnd?.(ov2, makeCtx('GET', '/r2'), 200, undefined);
-    const ov3 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/r3'), 4, '/r3', 0);
-    edgeTel.observer.onRequestEnd?.(ov3, makeCtx('GET', '/r3'), 200, undefined);
-    const ov4 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/r4'), 5, '/r4', 0);
-    edgeTel.observer.onRequestEnd?.(ov4, makeCtx('GET', '/r4'), 200, undefined);
+    const vipC = edgeTel.observer.onRequestStart(makeCtx('GET', '/vip'), 5_000_000);
+    edgeTel.observer.onRouteMatched?.(vipC, 2, '/vip', 0);
+    edgeTel.observer.onRequestEnd(vipC, 200, 0, 0, false);
+    const ov1 = edgeTel.observer.onRequestStart(makeCtx('GET', '/r1'), 6_000_000);
+    edgeTel.observer.onRouteMatched?.(ov1, 2, '/r1', 0);
+    edgeTel.observer.onRequestEnd(ov1, 200, 0, 0, false);
+    const ov2 = edgeTel.observer.onRequestStart(makeCtx('GET', '/r2'), 7_000_000);
+    edgeTel.observer.onRouteMatched?.(ov2, 3, '/r2', 0);
+    edgeTel.observer.onRequestEnd(ov2, 200, 0, 0, false);
+    const ov3 = edgeTel.observer.onRequestStart(makeCtx('GET', '/r3'), 8_000_000);
+    edgeTel.observer.onRouteMatched?.(ov3, 4, '/r3', 0);
+    edgeTel.observer.onRequestEnd(ov3, 200, 0, 0, false);
+    const ov4 = edgeTel.observer.onRequestStart(makeCtx('GET', '/r4'), 9_000_000);
+    edgeTel.observer.onRouteMatched?.(ov4, 5, '/r4', 0);
+    edgeTel.observer.onRequestEnd(ov4, 200, 0, 0, false);
     await edgeTel.flush(5);
-    edgeTel.observer.onRouteMatched?.(makeCtx('GET', '/vip'), 2, '/vip');
+    edgeTel.observer.onRouteMatched?.(vipC, 2, '/vip', 0);
     const irOut = edgeTel.observer.irPass?.(
       {
         irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
@@ -229,7 +224,7 @@ describe('createTelemetry direct API branches', () => {
             staticSegments: ['vip'],
             params: [],
             stages: [
-              { kind: StageKind.PRE, fn: async (_c: unknown, n: () => Promise<void>) => n() },
+              { kind: StageKind.BEFORE, fn: async (_c: unknown, n: () => Promise<void>) => n() },
               { kind: StageKind.ONION, fn: async (_c: unknown, n: () => Promise<void>) => n() },
               { kind: StageKind.HANDLER, fn: () => {} },
             ],
@@ -242,7 +237,7 @@ describe('createTelemetry direct API branches', () => {
       edgeTel.observer,
       {
         guardPreStages: [[{ kind: StageKind.GUARD, fn: async (_c: unknown, n: () => Promise<void>) => n() }]],
-        rootPreStages: [{ kind: StageKind.PRE, fn: async (_c: unknown, n: () => Promise<void>) => n() }],
+        rootPreStages: [{ kind: StageKind.BEFORE, fn: async (_c: unknown, n: () => Promise<void>) => n() }],
         postStages: [],
         fallbackStages: [],
       } as never
@@ -250,32 +245,34 @@ describe('createTelemetry direct API branches', () => {
     expect(irOut?.envelopeHooks).toBeDefined();
     if (irOut) {
       const dummyCtx = makeCtx('GET', '/vip');
-      const liveTok = edgeTel.observer.onRequestStart?.(dummyCtx, 0);
+      const liveTok = edgeTel.observer.onRequestStart(dummyCtx, 0);
       (dummyCtx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY] = {
         observer: edgeTel.observer,
         token: liveTok,
       };
-      await irOut.stackStages.rootPreStages[0]?.fn(dummyCtx, async () => {});
-      await irOut.stackStages.guardPreStages[0]?.[0]?.fn(dummyCtx, async () => {});
+      await irOut.stackStages?.rootPreStages[0]?.fn(dummyCtx, async () => {});
+      await irOut.stackStages?.guardPreStages[0]?.[0]?.fn(dummyCtx, async () => {});
       for (const st of irOut.ir.routes[0]?.stages ?? []) {
         await st.fn(dummyCtx, async () => {});
       }
-      edgeTel.observer.onRequestEnd?.(liveTok, dummyCtx, 200, undefined);
+      edgeTel.observer.onRequestEnd(liveTok, 200, 0, 0, false);
     }
     const recCtx = makeCtx('GET', '/recent');
     (recCtx as { query: Record<string, string> }).query = { limit: '5' };
-    await getTelemetryInternal(edgeTel)?.recentTracesHandler()(recCtx);
+    await getTelemetryInternal(edgeTel)?.recentTracesHandler()(recCtx, async () => undefined);
     const idCtx = makeCtx('GET', '/trace/123');
     (idCtx as { params: Record<string, string> }).params = { traceId: '4bf92f3577b34da6a3ce929d0e0e4736' };
-    await getTelemetryInternal(edgeTel)?.traceByIdHandler()(idCtx);
+    await getTelemetryInternal(edgeTel)?.traceByIdHandler()(idCtx, async () => undefined);
     await tel.withSpan('sync.w', () => 5, {
       links: [{ traceId: '4bf92f3577b34da6a3ce929d0e0e4736', spanId: '00f067aa0ba902b7' }],
       ctx: makeCtx('GET', '/vip'),
     });
-    const c200 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/vip'), 0, 'UNMATCHED', 0);
-    edgeTel.observer.onRequestEnd?.(c200, makeCtx('GET', '/vip'), 301, undefined);
-    const c404 = edgeTel.observer.onRequestStart?.(makeCtx('GET', '/vip'), 1, 'DYNAMIC_OVERFLOW', 0);
-    edgeTel.observer.onRequestEnd?.(c404, makeCtx('GET', '/vip'), 404, undefined);
+    const c200 = edgeTel.observer.onRequestStart(makeCtx('GET', '/vip'), 10_000_000);
+    edgeTel.observer.onRouteMatched?.(c200, 0, 'UNMATCHED', 0);
+    edgeTel.observer.onRequestEnd(c200, 301, 0, 0, false);
+    const c404 = edgeTel.observer.onRequestStart(makeCtx('GET', '/vip'), 11_000_000);
+    edgeTel.observer.onRouteMatched?.(c404, 1, 'DYNAMIC_OVERFLOW', 0);
+    edgeTel.observer.onRequestEnd(c404, 404, 0, 0, false);
     expect(edgeTel.toPrometheus({ openMetrics: false })).toContain('nextrush_http_request_duration_ms_count');
     const richErr = Object.assign(new Error('rich boom'), {
       code: 'E_RICH',
@@ -283,8 +280,9 @@ describe('createTelemetry direct API branches', () => {
       docs: 'https://docs.example.com',
       retryable: true,
     });
-    const richCarrier = obs.onRequestStart?.(ctxObj, 2, '/rich', 0);
-    obs.onRequestEnd?.(richCarrier, ctxObj, 500, richErr);
+    const richCarrier = obs.onRequestStart(ctxObj, 12_000_000);
+    obs.onRouteMatched?.(richCarrier, 2, '/rich', 0);
+    obs.onRequestEnd(richCarrier, 500, 0, 0, false, richErr);
 
     const richTarget = makeCtx('GET', '/tc-rich');
     setTraceContext(richTarget, {
@@ -318,7 +316,7 @@ describe('createTelemetry direct API branches', () => {
     const overflowTel = createTelemetry({
       serviceName: 'ov-tel',
       cardinality: { maxSeries: 1, warnHighCardinalityKeys: true },
-      sampling: { baseRate: 1 },
+      sampling: { ratio: 1 },
       sinks: [
         {
           onLog: () => {
@@ -344,11 +342,11 @@ describe('createTelemetry direct API branches', () => {
       serviceName: 'wide-tel',
       wideEvents: 'all',
       exposeTraceIdHeader: true,
-      hashUserId: true,
-      sampling: { baseRate: 0, trustParentSampling: true },
+      redaction: { hashUserId: true },
+      sampling: { ratio: 0, trustParentSampling: true },
       cardinality: {
         allowedTenantTiers: ['pro'],
-        resolveTier: () => 'pro',
+        resolveTenantTier: () => 'pro',
       },
       sinks: [{ onLog: () => {}, onSpan: () => {} }],
     });
@@ -358,57 +356,56 @@ describe('createTelemetry direct API branches', () => {
     expect(parseTraceparent('00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01')).toBeUndefined();
     expect(parseTraceparent('00-4bf92f3577b34da6a3ce929d0e0e4736-' + '0'.repeat(16) + '-01')).toBeUndefined();
     expect(parseTraceparent('ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01')).toBeUndefined();
-    expect(formatTraceparent('4bf92f3577b34da6a3ce929d0e0e4736', '00f067aa0ba902b7', 1)).toBe(
+    expect(formatTraceparent('4bf92f3577b34da6a3ce929d0e0e4736', '00f067aa0ba902b7', true)).toBe(
       '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
     );
     expect(parseTracestate(undefined)).toBeUndefined();
     expect(parseTracestate('   ')).toBeUndefined();
-    expect(parseBaggage(undefined)).toBeUndefined();
-    expect(parseBaggage('k1=v1;meta=1,invalid,,k2=v2')).toBeUndefined();
+    expect(parseBaggage(undefined, undefined)).toBeUndefined();
+    expect(parseBaggage('k1=v1;meta=1,invalid,,k2=v2', undefined)).toBeUndefined();
     expect(serializeBaggage(new Map())).toBeUndefined();
     expect(serializeBaggage(new Map([['a', '1'], ['b', '2']]), ['a'])).toBe('a=1');
     const wCtx = makeCtx('GET', '/wide', {
       traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00',
       tracestate: 'rojo=00f067aa0ba902b7',
     });
-    const wTok1 = wideTel.observer.onRequestStart?.(wCtx, 1000);
-    wideTel.observer.onRequestEnd?.(wTok1, wCtx, 200, undefined);
-    const wTok2 = wideTel.observer.onRequestStart?.(
+    const wTok1 = wideTel.observer.onRequestStart(wCtx, 1000);
+    wideTel.observer.onRequestEnd(wTok1, 200, 0, 0, false);
+    const wTok2 = wideTel.observer.onRequestStart(
       makeCtx('GET', '/wide-err', {
         traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
       }),
       2000
     );
-    wideTel.observer.onRequestEnd?.(wTok2, wCtx, 500, new Error('wide boom'));
+    wideTel.observer.onRequestEnd(wTok2, 500, 0, 0, false, new Error('wide boom'));
     await wideTel.shutdown();
 
     const chainedErr = new Error('outer', { cause: new Error('inner') });
-    const nTok = authedTel.observer.onRequestStart?.(makeCtx('GET', '/nplus1'), 2, '/nplus1', 0);
+    const nTok = authedTel.observer.onRequestStart(makeCtx('GET', '/nplus1'), 13_000_000);
+    authedTel.observer.onRouteMatched?.(nTok, 2, '/nplus1', 0);
     for (let i = 0; i < 6; i++) {
       const s = authedTel.observer.onStageStart?.(nTok, 'class.service', 'db.find', { kind: 'CLIENT' });
       authedTel.observer.onStageEnd?.(nTok, s, i === 5 ? chainedErr : undefined);
     }
-    authedTel.observer.onRequestEnd?.(nTok, makeCtx('GET', '/nplus1'), 500, chainedErr);
-    authedTel.observer.onRequestEnd?.(nTok, makeCtx('GET', '/nplus1'), 500, chainedErr);
+    authedTel.observer.onRequestEnd(nTok, 500, 0, 0, false, chainedErr);
+    authedTel.observer.onRequestEnd(nTok, 500, 0, 0, false, chainedErr);
 
     const recent = getTelemetryInternal(tel)?.getRecentTraces(5) ?? [];
     if (recent[0]) {
       const hitCtx = makeCtx('GET', `/trace/${recent[0].traceId}`);
       (hitCtx as { params: Record<string, string> }).params = { traceId: recent[0].traceId };
-      await getTelemetryInternal(tel)?.traceByIdHandler()(hitCtx);
+      await getTelemetryInternal(tel)?.traceByIdHandler()(hitCtx, async () => undefined);
     }
     const replayCtx = makeCtx('GET', '/traces');
     (replayCtx as { query: Record<string, string | string[]> }).query = { replay: ['2'] };
     const liveAc = new AbortController();
     (replayCtx as { signal: AbortSignal }).signal = liveAc.signal;
-    await tel.traceStreamHandler()(replayCtx);
+    await tel.traceStreamHandler()(replayCtx, async () => undefined);
     liveAc.abort();
 
     const diagMod = await import('../diagnostics/index.js');
-    if (typeof diagMod.installDiagnosticsChannelBridge === 'function') {
-      const unsub = diagMod.installDiagnosticsChannelBridge(tel.observer);
-      unsub();
-    }
+    const wrappedObserver = diagMod.createDiagnosticsBridge().wrapObserver(tel.observer);
+    expect(wrappedObserver).toBeDefined();
     const clsMod = await import('../cls/index.js');
     const clsStore = clsMod.createTelemetryClsStore();
     const clsMw = clsMod.createTelemetryClsMiddleware(clsStore);
@@ -418,7 +415,7 @@ describe('createTelemetry direct API branches', () => {
     const promWithRoutes = tel.toPrometheus({ openMetrics: true, exemplars: true });
     expect(promWithRoutes).toContain('# EOF');
     const hdrJsonCtx = makeCtx('GET', '/metrics', { accept: 'application/json' });
-    await tel.metricsHandler()(hdrJsonCtx);
+    await tel.metricsHandler()(hdrJsonCtx, async () => undefined);
 
     await edgeTel.shutdown();
 
@@ -435,17 +432,17 @@ describe('createTelemetry direct API branches', () => {
     expect(getLogCorrelation(traceTarget)?.trace_flags).toBe('01');
     const named = nameMiddleware('my-mw', async (_c, next) => next());
     expect(typeof named).toBe('function');
-    const injected = injectTraceHeaders(traceTarget, { 'x-one': '1' });
+    const injected = injectTraceHeaders({ 'x-one': '1' }, traceTarget);
     expect(injected).toBeDefined();
 
     const openMetricsCtx = makeCtx('GET', '/metrics', { accept: 'application/openmetrics-text' });
-    await tel.metricsHandler()(openMetricsCtx);
+    await tel.metricsHandler()(openMetricsCtx, async () => undefined);
 
     const ac = new AbortController();
     const sseCtx = makeCtx('GET', '/traces', { accept: 'text/event-stream' });
     (sseCtx as { signal: AbortSignal }).signal = ac.signal;
     ac.abort();
-    await tel.traceStreamHandler()(sseCtx);
+    await tel.traceStreamHandler()(sseCtx, async () => undefined);
 
     const errCtx = makeCtx('GET', '/err-mw');
     await expect(
@@ -533,7 +530,7 @@ describe('createTelemetry direct API branches', () => {
 
     const flushErrTel = createTelemetry({
       serviceName: 'flush-err-svc',
-      sampling: { baseRate: 1, errorRate: 1 },
+      sampling: { ratio: 1, alwaysSampleErrors: true },
       sinks: [
         { onSpan: () => {} },
         {
@@ -544,7 +541,8 @@ describe('createTelemetry direct API branches', () => {
         },
       ],
     });
-    const activeTok = flushErrTel.observer.onRequestStart?.(makeCtx('GET', '/inflight'), 1, '/inflight', 0);
+    const activeTok = flushErrTel.observer.onRequestStart(makeCtx('GET', '/inflight'), 14_000_000);
+    flushErrTel.observer.onRouteMatched?.(activeTok, 1, '/inflight', 0);
     expect(activeTok).toBeDefined();
     const flushRes = await flushErrTel.flush(100);
     expect(flushRes.flushed).toBe(false);
@@ -559,17 +557,17 @@ describe('createTelemetry direct API branches', () => {
 
     const recentCtx = makeCtx('GET', '/recent');
     (recentCtx as { query: Record<string, string> }).query = { limit: '2' };
-    await internal?.recentTracesHandler()(recentCtx);
+    await internal?.recentTracesHandler()(recentCtx, async () => undefined);
 
     const missTraceCtx = makeCtx('GET', '/trace/missing');
     (missTraceCtx as { params: Record<string, string> }).params = { traceId: 'missing' };
-    await internal?.traceByIdHandler()(missTraceCtx);
+    await internal?.traceByIdHandler()(missTraceCtx, async () => undefined);
 
     const scopedTel = createTelemetry({
       serviceName: 'scoped-svc',
       wideEvents: 'errors',
-      baggage: { allowKeys: ['tenant'], maxBytes: 16, maxKeys: 1 },
-      sampling: { baseRate: 1, errorRate: 1 },
+      baggage: { allowKeys: ['tenant'], maxBytes: 16, maxEntries: 1 },
+      sampling: { ratio: 1, alwaysSampleErrors: true },
     });
     const scopedMw = scopedTel.middleware();
     const sOkCtx = makeCtx('GET', '/scoped-ok', {
@@ -592,7 +590,7 @@ describe('createTelemetry direct API branches', () => {
     await tel.shutdown();
     await tel.shutdown();
 
-    const minTel = createTelemetry({ serviceName: 'min-svc', hdr: false });
+    const minTel = createTelemetry({ serviceName: 'min-svc', enableHdrHistogram: false });
     const minSnap = minTel.snapshot();
     expect(minSnap.service.version).toBe('0.0.0');
     expect(minSnap.hdr).toBeUndefined();

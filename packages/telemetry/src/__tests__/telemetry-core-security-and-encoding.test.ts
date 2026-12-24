@@ -17,7 +17,6 @@ import {
   parseBaggage,
   parseTraceparent,
   parseTracestate,
-  randomHexBytes,
   validateBaggagePolicy,
 } from '../core/w3c-codec';
 import {
@@ -189,10 +188,10 @@ describe('A2 + BIT-04 + BIT-10: W3C codec LUT, CSPRNG pool, CTL/CRLF & fail-clos
   });
 
   it('enforces validateBaggagePolicy even when NODE_ENV is test or development', () => {
-    expect(() => validateBaggagePolicy({ acceptInbound: true }, 'development')).toThrowError(
+    expect(() => validateBaggagePolicy({ acceptInbound: true }, 'development')).toThrow(
       TelemetryConfigError,
     );
-    expect(() => validateBaggagePolicy({ acceptInbound: true }, 'test')).toThrowError(
+    expect(() => validateBaggagePolicy({ acceptInbound: true }, 'test')).toThrow(
       TelemetryConfigError,
     );
     expect(validateBaggagePolicy({ acceptInbound: true, allowKeys: ['tenant'] }, 'development')).toBeUndefined();

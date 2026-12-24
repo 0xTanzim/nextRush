@@ -20,16 +20,16 @@ describe('edge adapter proxy trust hardening', () => {
   it('fails fast at adapter construction for unsupported proxy CIDR arrays', () => {
     const app = createIpEchoApp(['10.0.0.0/8']);
 
-    expect(() => createFetchHandler(app)).toThrowError(
+    expect(() => createFetchHandler(app)).toThrow(
       expect.objectContaining({ code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 })
     );
-    expect(() => createCloudflareHandler(app)).toThrowError(
+    expect(() => createCloudflareHandler(app)).toThrow(
       expect.objectContaining({ code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 })
     );
-    expect(() => createVercelHandler(app)).toThrowError(
+    expect(() => createVercelHandler(app)).toThrow(
       expect.objectContaining({ code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 })
     );
-    expect(() => createNetlifyHandler(app)).toThrowError(
+    expect(() => createNetlifyHandler(app)).toThrow(
       expect.objectContaining({ code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 })
     );
   });

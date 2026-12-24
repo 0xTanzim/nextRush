@@ -6,7 +6,6 @@ import type {
   OtelSink,
   OtelSinkOptions,
   SpanBatchIR,
-  SpanLinkIR,
   TelemetryCompressor,
   TelemetryExporterTransport,
   TelemetryWireCodec,

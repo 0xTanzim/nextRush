@@ -110,12 +110,11 @@ serve(app);
     vi.doMock('node:module', async (importOriginal) => {
       const actual = await importOriginal<typeof import('node:module')>();
       await new Promise((r) => setTimeout(r, 20));
-      return {
-        ...actual,
+      return Object.assign({}, actual, {
         registerHooks: () => {
           registerCalls += 1;
         },
-      };
+      });
     });
 
     const { loadAppEntry } = await import('../app-entry/load-app-entry.js');
@@ -134,15 +133,14 @@ serve(app);
     vi.doMock('node:module', async (importOriginal) => {
       const actual = await importOriginal<typeof import('node:module')>();
       await new Promise((r) => setTimeout(r, 20));
-      return {
-        ...actual,
+      return Object.assign({}, actual, {
         registerHooks: () => {
           registerCalls += 1;
           if (registerCalls === 1) {
             throw new Error('transient hook failure');
           }
         },
-      };
+      });
     });
 
     const { loadAppEntry } = await import('../app-entry/load-app-entry.js');

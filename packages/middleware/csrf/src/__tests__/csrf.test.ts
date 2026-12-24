@@ -25,11 +25,14 @@ function createMockContext(
     path: string;
     body: unknown;
     query: Record<string, string>;
-    headers: Record<string, string>;
+    headers: Record<string, string | undefined>;
     state: Record<string, unknown>;
   }> = {}
 ): MockContext {
-  const requestHeaders: Record<string, string> = { ...overrides.headers };
+  const requestHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(overrides.headers ?? {})) {
+    if (v !== undefined) requestHeaders[k] = v;
+  }
   const responseHeaders: Record<string, string> = {};
 
   return {
@@ -119,7 +122,7 @@ describe('Token Engine', () => {
     it('rejects tampering either part', async () => {
       const token = await generateToken(TEST_SECRET);
       const [hmac, random] = token.split('.') as [string, string];
-      const flip = (s: string) => (s[0] === 'a' ? 'b' : 'a') + s.slice(1);
+      const flip = (s: string) => (s.startsWith('a') ? 'b' : 'a') + s.slice(1);
       expect(await validateToken(`${flip(hmac)}.${random}`, TEST_SECRET)).toBe(false);
       expect(await validateToken(`${hmac}.${flip(random)}`, TEST_SECRET)).toBe(false);
     });
@@ -326,7 +329,7 @@ describe('CSRF Middleware', () => {
     it('accepts tokens via each extraction path and rejects a non-string body token', async () => {
       const token = await generateToken(TEST_SECRET);
       const cookie = `${DEFAULT_COOKIE_NAME}=${token}`;
-      const cases: Array<Parameters<typeof createMockContext>[0]> = [
+      const cases: Parameters<typeof createMockContext>[0][] = [
         { method: 'POST', headers: { cookie, [CSRF_HEADER]: token } },
         { method: 'POST', headers: { cookie, [XSRF_HEADER]: token } },
         { method: 'POST', headers: { cookie }, body: { [CSRF_FIELD]: token } },
@@ -360,9 +363,9 @@ describe('CSRF Middleware', () => {
       const token = await generateToken(TEST_SECRET);
       const other = await generateToken(TEST_SECRET);
       const [hmac, random] = token.split('.') as [string, string];
-      const tampered = `${hmac[0] === 'a' ? 'b' : 'a'}${hmac.slice(1)}.${random}`;
+      const tampered = `${hmac.startsWith('a') ? 'b' : 'a'}${hmac.slice(1)}.${random}`;
       const foreign = await generateToken('another-secret-that-is-also-at-least-32-characters-long');
-      const pairs: Array<readonly [string, string]> = [[token, other], [tampered, tampered], [foreign, foreign]];
+      const pairs: (readonly [string, string])[] = [[token, other], [tampered, tampered], [foreign, foreign]];
       for (const [cookieToken, presented] of pairs) {
         next.mockClear();
         const ctx = await withPair(cookieToken, presented);
@@ -616,7 +619,7 @@ describe('CSRF Middleware', () => {
     it('rejects every malformed submission shape with 403 and no next', async () => {
       const token = await generateToken(TEST_SECRET);
       const cookie = `${DEFAULT_COOKIE_NAME}=${token}`;
-      const cases: Array<Parameters<typeof createMockContext>[0]> = [
+      const cases: Parameters<typeof createMockContext>[0][] = [
         { method: 'POST' },
         { method: 'POST', headers: { cookie: '' } },
         { method: 'POST', headers: { cookie: 'session=abc; other=value' } },
@@ -657,7 +660,7 @@ describe('CSRF Middleware', () => {
     it('decides 60 seeded mixed attempts independently under Promise.all', async () => {
       const good = await generateToken(TEST_SECRET);
       const [h, r] = good.split('.') as [string, string];
-      const tampered = `${h[0] === 'a' ? 'b' : 'a'}${h.slice(1)}.${r}`;
+      const tampered = `${h.startsWith('a') ? 'b' : 'a'}${h.slice(1)}.${r}`;
       let seed = 0xc0ffee;
       const rnd = () => {
         seed = (seed * 1664525 + 1013904223) >>> 0;

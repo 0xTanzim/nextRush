@@ -107,7 +107,7 @@ describe('createAzureHandler InvocationContext forwarding', () => {
   it('forwards the Azure InvocationContext argument to the serverless adapter', async () => {
     const app = createApp();
     app.use((ctx) => {
-      ctx.waitUntil(Promise.resolve());
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(Promise.resolve());
       ctx.json({ ok: true });
     });
     const handler = createAzureHandler(app);

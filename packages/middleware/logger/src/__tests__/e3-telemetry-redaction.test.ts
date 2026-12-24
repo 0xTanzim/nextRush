@@ -121,7 +121,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
       });
       expect(entriesB[entriesB.length - 1]!.data?.trace_id).toBeUndefined();
     } finally {
-      if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
+      if (prev === undefined) Reflect.deleteProperty(g, Symbol.for('nr.observeHandle'));
       else g[Symbol.for('nr.observeHandle')] = prev;
     }
   });
@@ -139,7 +139,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
       query: { ...originalQuery },
     });
 
-    const entries = await runWithCapturedLogs({ logRequestStart: true, level: 'debug' }, async (mw) => {
+    const entries = await runWithCapturedLogs({ logRequestStart: true, minLevel: 'debug' }, async (mw) => {
       await mw(ctx, async () => {
         ctx.status = 200;
       });
@@ -214,7 +214,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     app.use(
       logger({
         logRequestStart: false,
-        transports: [(entry) => entries.push(entry)],
+        transports: [(entry) => { entries.push(entry); }],
       }),
     );
     app.get('/ok', (ctx) => {
@@ -243,7 +243,7 @@ describe('E3 @nextrush/logger telemetry, redaction, and error containment', () =
     app.use(
       logger({
         logRequestStart: false,
-        transports: [(entry) => entries.push(entry)],
+        transports: [(entry) => { entries.push(entry); }],
       }),
     );
     app.get('/ok', (ctx) => {

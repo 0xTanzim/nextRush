@@ -91,6 +91,7 @@ describe('health middleware hardening', () => {
     let defaultSignal: AbortSignal | undefined;
     let restSignal: AbortSignal | undefined;
 
+    // oxlint-disable-next-line typescript/no-useless-default-assignment -- preserves Function.length === 0
     registerCheck('default-param', (signal: AbortSignal | undefined = undefined) => {
       defaultSignal = signal;
       return new Promise<boolean>(() => {});

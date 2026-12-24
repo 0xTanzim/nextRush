@@ -335,8 +335,8 @@ async function runSnapshot(
 }
 
 function assertParitySnapshot(
-  candidate: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: string[] },
-  golden: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: string[] }
+  candidate: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: readonly string[] },
+  golden: { status: number; allow: string | null; xTrace: string | null; body: unknown; stageTrace: readonly string[] }
 ): void {
   expect(candidate.status).toBe(golden.status);
   expect(candidate.allow).toBe(golden.allow);
@@ -420,7 +420,7 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
 
   it('matches baseline 88794f36 built dist across seeded random interleaved mounts, guards, and error handlers', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(opArb, { minLength: 1, maxLength: 8 }),
         fc.constantFrom('', '/api'),
         fc.record({
@@ -483,7 +483,7 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
 
   it('matches baseline 88794f36 built dist on option-differing sub-routers and hostile traversal / encoding requests', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.boolean(),
         fc.constantFrom(
@@ -523,7 +523,7 @@ describe('pipeline segment dispatch parity against origin/main golden built dist
 
   it('matches baseline 88794f36 built dist under concurrent double-next attempts and mount error unwinding', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 2, max: 6 }), async (concurrency) => {
+      fc.property(fc.integer({ min: 2, max: 6 }), async (concurrency) => {
         const makeConcurrentApp = (ns: GoldenNamespace, trace: string[]) => {
           const app = ns.createApp({ router: ns.createRouter() });
           app.use(async (ctx, next) => {

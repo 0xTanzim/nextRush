@@ -75,7 +75,7 @@ describe('native-routes indexed paramNames extraction', () => {
 
     const nativeHandler = createNativeRouteHandler(route, {
       makeContext: (req) => new UniversalWebContext(req),
-      onError: () => new Response('err', { status: 500 }),
+      onError: async () => new Response('err', { status: 500 }),
     });
 
     const req = new Request('http://localhost/orgs/acme/users/42') as Request & {

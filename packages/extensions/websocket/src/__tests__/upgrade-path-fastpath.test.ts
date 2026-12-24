@@ -3,9 +3,9 @@ import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { WebSocketServer } from '../server';
 
-type UpgradeInternals = {
+interface UpgradeInternals {
   handleUpgrade: (request: IncomingMessage, socket: Socket, head: Buffer) => void;
-};
+}
 
 function makeMockSocket() {
   return {
@@ -32,9 +32,10 @@ function upgradeWith(url: string) {
   return socket;
 }
 
-function statusOf(socket: Awaited<ReturnType<typeof makeMockSocket>>): string {
+function statusOf(socket: ReturnType<typeof makeMockSocket>): string {
   const calls = (socket.write as unknown as { mock: { calls: unknown[][] } }).mock.calls;
-  return String(calls[0]?.[0] ?? '');
+  const first = calls[0]?.[0];
+  return typeof first === 'string' ? first : '';
 }
 
 describe('upgrade path parsing without URL allocation', () => {

@@ -1,5 +1,5 @@
 import { gunzipSync } from 'node:zlib';
-import { createApp } from '../../../../core/src/index.js';
+import { createApp } from '@nextrush/core';
 import { describe, expect, it } from 'vitest';
 import { compression } from '../index';
 

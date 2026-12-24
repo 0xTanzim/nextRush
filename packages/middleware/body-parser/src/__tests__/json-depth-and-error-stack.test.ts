@@ -1,18 +1,19 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { Errors } from '../errors.js';
 import { json } from '../parsers/json.js';
-import type { BodyParserContext } from '../types.js';
 
-function makeJsonCtx(payload: string): BodyParserContext {
+function makeJsonCtx(payload: string): Context {
   const bytes = Buffer.from(payload, 'utf8');
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    'content-length': String(bytes.byteLength),
+  };
   return {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'content-length': String(bytes.byteLength),
-    },
+    headers,
     get(field: string) {
-      return (this.headers as Record<string, string>)[field.toLowerCase()];
+      return headers[field.toLowerCase()];
     },
     bodySource: {
       contentLength: bytes.byteLength,
@@ -26,7 +27,7 @@ function makeJsonCtx(payload: string): BodyParserContext {
         return transform ? transform(payload) : (payload as unknown as T);
       },
     },
-  } as unknown as BodyParserContext;
+  } as unknown as Context;
 }
 
 describe('Stage 2 body-parser optimizations', () => {

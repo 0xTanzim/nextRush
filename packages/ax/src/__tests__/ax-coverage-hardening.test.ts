@@ -23,7 +23,7 @@ import {
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createDeclarativeOnlyRouter(
-  routes: ReadonlyArray<{ method: string; path: string; origin?: { file: string; line: number } }>
+  routes: readonly { method: string; path: string; origin?: { file: string; line: number } }[]
 ): Router {
   const router: Record<string, unknown> = {
     routes: (): Middleware => async (_ctx, next) => {

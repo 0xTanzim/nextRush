@@ -22,7 +22,7 @@ const UNSAFE_PATHS = [
 ];
 
 describe('serverless mapper path validation security', () => {
-  it('rejects generated malformed API Gateway paths and URL mapper origins', () => {
+  it('rejects generated malformed API Gateway paths and URL mapper origins', async () => {
     const segment = fc.stringMatching(/^[A-Za-z0-9_-]{1,16}$/);
     const malformedApiPath = fc.oneof(
       segment.map((name) => `//${name}.example/${name}`),
@@ -43,41 +43,41 @@ describe('serverless mapper path validation security', () => {
       segment.map((name) => `https://user@localhost/${name}`)
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(malformedApiPath, (path) => {
-        expect(() => apigwV1.toRequest({ httpMethod: 'GET', path })).toThrowError(
+        expect(() => apigwV1.toRequest({ httpMethod: 'GET', path })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
         const event = { version: '2.0', rawPath: path, requestContext: { http: { method: 'GET' } } };
-        expect(() => apigwV2.toRequest(event)).toThrowError(
+        expect(() => apigwV2.toRequest(event)).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
-        expect(() => lambdaFunctionUrl.toRequest(event)).toThrowError(
+        expect(() => lambdaFunctionUrl.toRequest(event)).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
       }),
       { seed: 20261224, numRuns: 100 }
     );
-    fc.assert(
+    await fc.assert(
       fc.property(malformedUrl, (url) => {
-        expect(() => gcf.toRequest({ method: 'GET', path: url })).toThrowError(
+        expect(() => gcf.toRequest({ method: 'GET', path: url })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
-        expect(() => azure.toRequest({ method: 'GET', url })).toThrowError(
+        expect(() => azure.toRequest({ method: 'GET', url })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
-        expect(() => toVercelWebRequest({ method: 'GET', url, headers: {} })).toThrowError(
+        expect(() => toVercelWebRequest({ method: 'GET', url, headers: {} })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
       }),
       { seed: 20261224, numRuns: 100 }
     );
-    fc.assert(
+    await fc.assert(
       fc.property(segment.map((name) => `https://${name}.example/users`), (url) => {
-        expect(() => gcf.toRequest({ method: 'GET', path: url })).toThrowError(
+        expect(() => gcf.toRequest({ method: 'GET', path: url })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
-        expect(() => toVercelWebRequest({ method: 'GET', url, headers: {} })).toThrowError(
+        expect(() => toVercelWebRequest({ method: 'GET', url, headers: {} })).toThrow(
           expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
         );
       }),
@@ -90,7 +90,7 @@ describe('serverless mapper path validation security', () => {
       expect(
         () => apigwV1.toRequest({ httpMethod: 'GET', path }),
         `apigwV1 path=${JSON.stringify(path)}`
-      ).toThrowError(
+      ).toThrow(
         expect.objectContaining({
           code: 'SERVERLESS_INVALID_EVENT',
           status: 400,
@@ -106,7 +106,7 @@ describe('serverless mapper path validation security', () => {
         rawPath,
         requestContext: { http: { method: 'GET' } },
       };
-      expect(() => apigwV2.toRequest(event), `apigwV2 rawPath=${JSON.stringify(rawPath)}`).toThrowError(
+      expect(() => apigwV2.toRequest(event), `apigwV2 rawPath=${JSON.stringify(rawPath)}`).toThrow(
         expect.objectContaining({
           code: 'SERVERLESS_INVALID_EVENT',
           status: 400,
@@ -115,7 +115,7 @@ describe('serverless mapper path validation security', () => {
       expect(
         () => lambdaFunctionUrl.toRequest(event),
         `lambdaFunctionUrl rawPath=${JSON.stringify(rawPath)}`
-      ).toThrowError(
+      ).toThrow(
         expect.objectContaining({
           code: 'SERVERLESS_INVALID_EVENT',
           status: 400,
@@ -152,19 +152,19 @@ describe('serverless mapper path validation security', () => {
 
   it('rejects unsafe paths and untrusted origins across GCF, Azure, and Vercel mappers', () => {
     for (const path of UNSAFE_PATHS.filter((candidate) => !candidate.includes('?'))) {
-      expect(() => gcf.toRequest({ method: 'GET', path }), `gcf path=${JSON.stringify(path)}`).toThrowError(
+      expect(() => gcf.toRequest({ method: 'GET', path }), `gcf path=${JSON.stringify(path)}`).toThrow(
         expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
       );
       if (!/^https?:\/\//i.test(path)) {
         expect(
           () => azure.toRequest({ method: 'GET', url: path }),
           `azure url=${JSON.stringify(path)}`
-        ).toThrowError(expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 }));
+        ).toThrow(expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 }));
       }
       expect(
         () => toVercelWebRequest({ method: 'GET', url: path, headers: {} }),
         `vercel url=${JSON.stringify(path)}`
-      ).toThrowError(expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 }));
+      ).toThrow(expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 }));
     }
     expect(gcf.toRequest({ method: 'GET', path: '/items?cursor=one' }).url).toBe(
       'http://localhost/items?cursor=one'
@@ -176,17 +176,17 @@ describe('serverless mapper path validation security', () => {
       'https://localhost/items?cursor=one'
     );
     for (const origin of ['https://user@localhost/items', 'https://my-app.azurewebsites.net//evil']) {
-      expect(() => azure.toRequest({ method: 'GET', url: origin })).toThrowError(
+      expect(() => azure.toRequest({ method: 'GET', url: origin })).toThrow(
         expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
       );
     }
-    expect(() => toVercelWebRequest({ method: 'GET', url: 'https://attacker.example/items', headers: {} })).toThrowError(
+    expect(() => toVercelWebRequest({ method: 'GET', url: 'https://attacker.example/items', headers: {} })).toThrow(
       expect.objectContaining({ code: 'SERVERLESS_INVALID_EVENT', status: 400 })
     );
   });
 
   it('wraps invalid HTTP methods into SERVERLESS_INVALID_EVENT 400 instead of raw TypeError', () => {
-    expect(() => apigwV1.toRequest({ httpMethod: 'BAD METHOD', path: '/ok' })).toThrowError(
+    expect(() => apigwV1.toRequest({ httpMethod: 'BAD METHOD', path: '/ok' })).toThrow(
       expect.objectContaining({
         code: 'SERVERLESS_INVALID_EVENT',
         status: 400,
@@ -198,7 +198,7 @@ describe('serverless mapper path validation security', () => {
         rawPath: '/ok',
         requestContext: { http: { method: 'BAD METHOD' } },
       })
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: 'SERVERLESS_INVALID_EVENT',
         status: 400,

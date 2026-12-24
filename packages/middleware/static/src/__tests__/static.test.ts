@@ -71,13 +71,14 @@ interface TestContext extends Context {
     responseHeaders: Record<string, string | number>;
     statusCode: number;
     ended: boolean;
+    viaSend: boolean;
     body: unknown;
     chunks: Buffer[];
   };
 }
 
 function createMockContext(opts: MockContextOptions = {}): TestContext {
-  const headers: Record<string, string> = { ...(opts.headers || {}) };
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   const responseHeaders: Record<string, string | number> = {};
   let statusCode = 200;
   let ended = false;
@@ -102,7 +103,7 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
     responseHeaders[name] = value;
   };
   mockRes.removeHeader = function(name: string) {
-    delete responseHeaders[name];
+    Reflect.deleteProperty(responseHeaders, name);
   };
   mockRes.end = function(data?: unknown) {
     ended = true;
@@ -129,9 +130,9 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
   };
 
   const ctx = {
-    method: opts.method || 'GET',
-    path: opts.path || '/',
-    url: opts.path || '/',
+    method: opts.method ?? 'GET',
+    path: opts.path ?? '/',
+    url: opts.path ?? '/',
     headers,
     query: {},
     params: {},
@@ -943,7 +944,7 @@ describe('createSendFile', () => {
     const sendFile = createSendFile({ root: tempDir });
     const ctx = createMockContext({ path: '/' }) as TestContext;
 
-    const result = await sendFile(ctx, 'test.txt');
+    const result = await sendFile(ctx as never, 'test.txt');
 
     expect(result).toBe(true);
     expect(ctx._test.ended).toBe(true);
@@ -953,7 +954,7 @@ describe('createSendFile', () => {
     const sendFile = createSendFile({ root: tempDir });
     const ctx = createMockContext({ path: '/' });
 
-    const result = await sendFile(ctx, 'nonexistent.txt');
+    const result = await sendFile(ctx as never, 'nonexistent.txt');
 
     expect(result).toBe(false);
   });
@@ -962,7 +963,7 @@ describe('createSendFile', () => {
     const sendFile = createSendFile({ root: tempDir });
     const ctx = createMockContext({ path: '/' });
 
-    const result = await sendFile(ctx, 'subdir');
+    const result = await sendFile(ctx as never, 'subdir');
 
     expect(result).toBe(false);
   });
@@ -971,7 +972,7 @@ describe('createSendFile', () => {
     const sendFile = createSendFile({ root: tempDir, dotfiles: 'deny' });
     const ctx = createMockContext({ path: '/' });
 
-    const result = await sendFile(ctx, '.hidden');
+    const result = await sendFile(ctx as never, '.hidden');
 
     expect(result).toBe(false);
   });
@@ -980,7 +981,7 @@ describe('createSendFile', () => {
     const sendFile = createSendFile({ root: tempDir });
     const ctx = createMockContext({ path: '/' });
 
-    const result = await sendFile(ctx, '../etc/passwd');
+    const result = await sendFile(ctx as never, '../etc/passwd');
 
     expect(result).toBe(false);
   });
@@ -1063,7 +1064,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { }
+        try { unlinkSync(symlinkPath); } catch { void 0; }
         symlinkSync(targetPath, symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: false });
@@ -1075,7 +1076,7 @@ describe('Security', () => {
         expect(ctx.status).toBe(404);
 
         unlinkSync(symlinkPath);
-      } catch (err) {
+      } catch {
         console.log('Symlink test skipped (symlinks not supported)');
       }
     });
@@ -1086,7 +1087,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { }
+        try { unlinkSync(symlinkPath); } catch { void 0; }
         symlinkSync(targetPath, symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: true });
@@ -1098,7 +1099,7 @@ describe('Security', () => {
         expect(ctx._test.ended).toBe(true);
 
         unlinkSync(symlinkPath);
-      } catch (err) {
+      } catch {
         console.log('Symlink test skipped (symlinks not supported)');
       }
     });
@@ -1108,7 +1109,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { }
+        try { unlinkSync(symlinkPath); } catch { void 0; }
         symlinkSync('/tmp', symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: true });
@@ -1120,7 +1121,7 @@ describe('Security', () => {
         expect([403, 404]).toContain(ctx.status);
 
         unlinkSync(symlinkPath);
-      } catch (err) {
+      } catch {
         console.log('Symlink test skipped (symlinks not supported)');
       }
     });
@@ -1225,7 +1226,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { }
+        try { unlinkSync(symlinkPath); } catch { void 0; }
         symlinkSync(targetPath, symlinkPath);
 
         const stat = await statSafe(symlinkPath, false);
@@ -1243,7 +1244,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { }
+        try { unlinkSync(symlinkPath); } catch { void 0; }
         symlinkSync(targetPath, symlinkPath);
 
         const stat = await statSafe(symlinkPath, true, tempDir);
@@ -1399,14 +1400,14 @@ describe('Security', () => {
       write(racePath, 'SAFE', 'utf8');
       write(outsidePath, 'SECRET', 'utf8');
 
-      const openMock = fsp.open as unknown as ReturnType<typeof vi.fn>;
-      const realOpen = openMock.getMockImplementation();
-      openMock.mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const openMock = fsp.open as unknown as ReturnType<typeof vi.fn<typeof fsp.open>>;
+      const realOpen = openMock.getMockImplementation() as typeof fsp.open;
+      openMock.mockImplementation((...args: Parameters<typeof fsp.open>) => {
         if (args[0] === racePath) {
           unlinkSync(racePath);
           symlinkSync(outsidePath, racePath);
         }
-        return realOpen!(...args);
+        return realOpen(...args);
       });
 
       try {
@@ -1415,9 +1416,9 @@ describe('Security', () => {
         await expect(middleware(ctx, vi.fn())).rejects.toThrow();
         expect(Buffer.concat(ctx._test.chunks).toString('utf8')).not.toContain('SECRET');
       } finally {
-        openMock.mockImplementation(realOpen!);
-        try { unlinkSync(racePath); } catch { }
-        try { unlinkSync(outsidePath); } catch { }
+        openMock.mockImplementation(realOpen);
+        try { unlinkSync(racePath); } catch { void 0; }
+        try { unlinkSync(outsidePath); } catch { void 0; }
       }
     });
 
@@ -1429,11 +1430,11 @@ describe('Security', () => {
       write(racePath, 'ORIGINAL-SAFE-CONTENT', 'utf8');
       write(outsidePath, 'SECRET-OUTSIDE-ROOT', 'utf8');
 
-      const openMock = fsp.open as unknown as ReturnType<typeof vi.fn>;
-      const realOpen = openMock.getMockImplementation();
+      const openMock = fsp.open as unknown as ReturnType<typeof vi.fn<typeof fsp.open>>;
+      const realOpen = openMock.getMockImplementation() as typeof fsp.open;
       let swapped = false;
       openMock.mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
-        const handle = await realOpen!(...args);
+        const handle = await realOpen(...args);
         if (!swapped && args[0] === racePath) {
           swapped = true;
           unlinkSync(racePath);
@@ -1453,9 +1454,9 @@ describe('Security', () => {
         expect(served).toBe('ORIGINAL-SAFE-CONTENT');
         expect(served).not.toContain('SECRET-OUTSIDE-ROOT');
       } finally {
-        openMock.mockImplementation(realOpen!);
-        try { unlinkSync(racePath); } catch { }
-        try { unlinkSync(outsidePath); } catch { }
+        openMock.mockImplementation(realOpen);
+        try { unlinkSync(racePath); } catch { void 0; }
+        try { unlinkSync(outsidePath); } catch { void 0; }
       }
     });
 
@@ -1478,7 +1479,7 @@ describe('Security', () => {
 
       const donePromise = middleware(ctx, vi.fn());
       await new Promise((resolve) => setTimeout(resolve, 10));
-      try { unlinkSync(midReadPath); } catch { }
+      try { unlinkSync(midReadPath); } catch { void 0; }
 
       await donePromise;
       expect(ctx._test.ended).toBe(true);
@@ -1546,16 +1547,16 @@ describe('a root that sits under a dot-directory', () => {
   it('createSendFile serves ordinary files and refuses dotfiles under the same root', async () => {
     const send = createSendFile({ root });
 
-    expect(await send(createMockContext({ path: '/' }), 'bench.txt')).toBe(true);
-    expect(await send(createMockContext({ path: '/' }), 'sub/file.txt')).toBe(true);
-    expect(await send(createMockContext({ path: '/' }), '.secret')).toBe(false);
-    expect(await send(createMockContext({ path: '/' }), 'sub/.private/key.txt')).toBe(false);
+    expect(await send(createMockContext({ path: '/' }) as never, 'bench.txt')).toBe(true);
+    expect(await send(createMockContext({ path: '/' }) as never, 'sub/file.txt')).toBe(true);
+    expect(await send(createMockContext({ path: '/' }) as never, '.secret')).toBe(false);
+    expect(await send(createMockContext({ path: '/' }) as never, 'sub/.private/key.txt')).toBe(false);
   });
 
   it('createSendFile with dotfiles=allow serves the dotfile', async () => {
     const send = createSendFile({ root, dotfiles: 'allow' });
 
-    expect(await send(createMockContext({ path: '/' }), '.secret')).toBe(true);
+    expect(await send(createMockContext({ path: '/' }) as never, '.secret')).toBe(true);
   });
 
   it('statSafe populates ino and dev so sendFile rejects a hardlink inode swap after stat', async () => {
@@ -1567,7 +1568,7 @@ describe('a root that sits under a dot-directory', () => {
 
     const ctx = createMockContext({ path: '/bench.txt' }) as TestContext;
     const staticError = await sendFile(
-      ctx,
+      ctx as never,
       filePath,
       {
         ...stat!,
@@ -1576,7 +1577,7 @@ describe('a root that sits under a dot-directory', () => {
       {
         root,
         prefix: '',
-        index: ['index.html'],
+        index: 'index.html',
         fallthrough: true,
         redirect: true,
         maxAge: 0,
@@ -1587,8 +1588,11 @@ describe('a root that sits under a dot-directory', () => {
         lastModified: true,
         acceptRanges: true,
         followSymlinks: false,
-        cacheControl: true,
-        hiddenFiles: false,
+        cacheControlValue: '',
+        highWaterMark: 65536,
+        xContentTypeOptions: true,
+        untrusted: false,
+        streamTimeout: 0,
       }
     ).then(
       () => undefined,

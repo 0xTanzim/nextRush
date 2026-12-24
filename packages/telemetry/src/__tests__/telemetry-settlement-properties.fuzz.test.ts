@@ -50,7 +50,7 @@ function expectedPath(cfg: SettlementCase): { method: string; path: string; patt
 describe('telemetry settlement property fuzz', () => {
   it('records exact 1x onRequestEnd status parity across mixed routes, guards, shared middleware, and throws', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           routeKind: fc.constantFrom<RouteKind>(
             'static',
@@ -69,7 +69,7 @@ describe('telemetry settlement property fuzz', () => {
         }),
         async (cfg: SettlementCase) => {
           const ends: number[] = [];
-          const matched: Array<{ pattern: string; methodId: number }> = [];
+          const matched: { pattern: string; methodId: number }[] = [];
           const tel = createTelemetry({
             serviceName: 'settlement-fuzz',
             sampling: { ratio: 1 },
@@ -199,7 +199,7 @@ describe('telemetry settlement property fuzz', () => {
 
   it('settles armed fetch timeout 504 and client abort 499 exactly once under createTelemetry', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom<'timeout' | 'abort'>('timeout', 'abort'),
         async (mode) => {
           const ends: number[] = [];

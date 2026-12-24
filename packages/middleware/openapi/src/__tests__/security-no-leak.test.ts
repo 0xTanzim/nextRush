@@ -67,8 +67,7 @@ describe('generateDocument — no internal-detail leakage (audit-unreviewed-secu
   it('rejects CSP nonce containing whitespace, quotes, semicolons, or control chars', async () => {
     const { openapi } = await import('../index');
     const mw = openapi({
-      title: 'Test API',
-      version: '1.0.0',
+      info: { title: 'Test API', version: '1.0.0' },
       router: { compileRoutes: () => [] },
       getNonce: () => "abc'; script-src 'unsafe-inline",
     });

@@ -7,7 +7,7 @@ const NO_PARAMS = { params: Promise.resolve({}) };
 function buildApp(onRequest?: (ctx: { waitUntil: (p: Promise<unknown>) => void }) => void) {
   const router = createRouter();
   router.get('/ok', (ctx) => {
-    onRequest?.(ctx);
+    onRequest?.(ctx as unknown as { waitUntil: (p: Promise<unknown>) => void });
     ctx.json({ ok: true });
   });
   return createApp({ router });
@@ -79,7 +79,7 @@ describe('adapter-nextjs hardening (sharedSets cap, singleflight resolveAfter, a
   });
 
   it('catches waitUntil promise rejections before handing them to after()', async () => {
-    const capturedTasks: Array<Promise<unknown> | void> = [];
+    const capturedTasks: unknown[] = [];
     const after = vi.fn((task: () => void | Promise<void>) => {
       capturedTasks.push(task());
     });

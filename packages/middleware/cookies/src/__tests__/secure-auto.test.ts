@@ -45,26 +45,29 @@ function createMockContext(options: {
         } else if (Array.isArray(existing)) {
           existing.push(String(value));
         } else {
-          responseHeaders[key] = [String(existing), String(value)];
+          responseHeaders[key] = [existing, String(value)];
         }
         return;
       }
-      responseHeaders[key] = Array.isArray(value) ? value : String(value);
+      responseHeaders[key] = typeof value === 'number' ? String(value) : value;
     }),
-    get: vi.fn((field: string) => (options.headers ?? {})[field.toLowerCase()]),
+    get: vi.fn((field: string) => options.headers?.[field.toLowerCase()]),
     _responseHeaders: responseHeaders,
+    cookies: undefined as CookieContext | undefined,
   };
 }
 
 async function setAndCapture(ctx: ReturnType<typeof createMockContext>): Promise<string> {
   const middleware = cookies();
   const next = vi.fn(async () => {
-    const api = ctx.cookies as CookieContext;
+    const api = ctx.cookies!;
     api.set('session', 'value');
   });
   await middleware(ctx as never, next);
   const setCookie = ctx._responseHeaders['set-cookie'] as string[];
-  return setCookie[0];
+  const first = setCookie[0];
+  if (!first) throw new Error('expected set-cookie header');
+  return first;
 }
 
 describe('SEC-08: secure "auto" default', () => {
@@ -82,7 +85,7 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'https' },
     });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);
@@ -122,7 +125,7 @@ describe('SEC-08: secure "auto" default', () => {
     const middleware = cookies();
     const ctx = createMockContext({ ip: '203.0.113.5', encrypted: true });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value', { secure: false });
     });
     await middleware(ctx as never, next);
@@ -134,7 +137,7 @@ describe('SEC-08: secure "auto" default', () => {
     const middleware = cookies();
     const ctx = createMockContext({ ip: '127.0.0.1', encrypted: false });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value', { secure: true });
     });
     await middleware(ctx as never, next);
@@ -162,7 +165,7 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'https, http' },
     });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);
@@ -178,7 +181,7 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'http, https' },
     });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);
@@ -194,7 +197,7 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'https, ' },
     });
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);
@@ -211,7 +214,7 @@ describe('SEC-08: secure "auto" default', () => {
     (ctx.headers as Record<string, string | string[]>)['x-forwarded-proto'] = ['https', 'http'];
     ctx.get = vi.fn(() => undefined);
     const next = vi.fn(async () => {
-      const api = ctx.cookies as CookieContext;
+      const api = ctx.cookies!;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);

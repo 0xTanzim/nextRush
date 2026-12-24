@@ -417,16 +417,16 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
 
   it('catches synchronous throws from circular return values and throwing .then getters on directStaticGet routes', async () => {
     const router = createRouter();
-    router.get('/circular', () => {
+    router.get('/circular', (() => {
       const obj: Record<string, unknown> = {};
       obj.self = obj;
       return obj;
-    });
-    router.get('/throwing-then', () => ({
+    }) as never);
+    router.get('/throwing-then', (() => ({
       get then(): never {
         throw new Error('evil then getter');
       },
-    }));
+    })) as never);
     router.get('/ok', (ctx) => ctx.json({ ok: true }));
 
     const app = createApp({ router });

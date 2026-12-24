@@ -538,10 +538,17 @@ function safeLogShutdownError(
   }
 }
 
-function tryRestoreBootRouterSnapshot(target: ApplicationBootTarget): boolean {
+function isBootInProgress(target: ApplicationBootTarget): boolean {
+  return target._bootInProgress === true;
+}
+
+function tryRestoreBootRouterSnapshot(
+  target: ApplicationBootTarget,
+  snapshot: BootRouterSnapshot | undefined = target._bootRouterSnapshot,
+  baseline: ReadonlySet<string> | undefined = target._bootRouteBaseline,
+  unsealAfterRestore = false
+): boolean {
   const router = target.router;
-  const snapshot = target._bootRouterSnapshot;
-  const baseline = target._bootRouteBaseline;
   if (router === undefined || snapshot === undefined || baseline === undefined || !snapshot.canReplay) {
     return false;
   }
@@ -579,7 +586,7 @@ function tryRestoreBootRouterSnapshot(target: ApplicationBootTarget): boolean {
     }
     const restored = currentRouteKeys(target);
     const matched = restored !== undefined && setsEqual(restored, baseline);
-    if (!matched && claimedAny) {
+    if ((!matched || unsealAfterRestore) && claimedAny) {
       applyRouterSeal(target, false);
     }
     return matched;
@@ -739,7 +746,6 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   const epoch = target._lifecycleEpoch;
   let activeEpoch = epoch;
   saveBootBaselines(target);
-  const bootRouteBaseline = target._bootRouteBaseline;
   target._bootInProgress = true;
 
   try {
@@ -768,6 +774,11 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         env: target.options.env!,
         name: extension.name,
         decorate: (name: string, value: unknown): void => {
+          if (target._lifecycleEpoch !== epoch && !isBootInProgress(target)) {
+            throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {
+              code: 'APP_CLOSED_DURING_BOOT',
+            });
+          }
           applyApplicationDecoration(target, name, value);
           addedDecorations.push(name);
         },
@@ -818,13 +829,6 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     const resetState = target._lifecycleEpoch === epoch;
     if (resetState || booted.length > 0 || (failedSetupHooks !== undefined && failedSetupHooks.length > 0)) {
       await rollbackFailedBoot(target, addedDecorations, booted, resetState, failedSetupHooks, bootOwnedHooks);
-    }
-    if (
-      target._lifecycleEpoch !== epoch &&
-      (target._flags & FLAG_READY) === 0 &&
-      target._readyPromise === null
-    ) {
-      poisonIfRouterResidue(target, bootRouteBaseline);
     }
     throw err;
   } finally {
@@ -949,6 +953,9 @@ export async function runApplicationShutdown(
     target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
     target._readyPromise = null;
     target._compiledApp = undefined;
+    if (target._lifecycleEpoch === shutdownEpoch && isBootInProgress(target)) {
+      await Promise.resolve();
+    }
     if (target._lifecycleEpoch === shutdownEpoch) {
       target._bootInProgress = false;
     }
@@ -958,7 +965,7 @@ export async function runApplicationShutdown(
     let restoredRouter = false;
     const routerDelta = hasBootRouterDelta(target);
     if (routerDelta === 'delta') {
-      restoredRouter = tryRestoreBootRouterSnapshot(target);
+      restoredRouter = tryRestoreBootRouterSnapshot(target, undefined, undefined, true);
       if (!restoredRouter) {
         target._bootResiduePoisoned = true;
         markBootRouterResidueIfNeeded(target);

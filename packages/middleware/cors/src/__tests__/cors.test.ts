@@ -70,7 +70,7 @@ describe('cors middleware', () => {
       const middleware = cors({ origin: '*' });
       const ctx = createMockContext();
 
-      await middleware(ctx as any);
+      await (middleware as (c: unknown) => Promise<void>)(ctx);
 
       expect(ctx.next).toHaveBeenCalled();
     });
@@ -959,7 +959,7 @@ describe('production readiness', () => {
       await middleware(ctx as any, next);
 
       const varyCalls = (ctx.set as ReturnType<typeof vi.fn>).mock.calls.filter(
-        ([name]: [string]) => name === 'Vary'
+        (call) => call[0] === 'Vary'
       );
       const lastVaryValue = varyCalls[varyCalls.length - 1]?.[1] as string;
       expect(lastVaryValue).toBe('Origin');
@@ -980,7 +980,7 @@ describe('production readiness', () => {
       await middleware(ctx as any, next);
 
       const varyCalls = (ctx.set as ReturnType<typeof vi.fn>).mock.calls.filter(
-        ([name]: [string]) => name === 'Vary'
+        (call) => call[0] === 'Vary'
       );
       const lastVaryValue = varyCalls[varyCalls.length - 1]?.[1] as string;
       expect(lastVaryValue).toContain('Origin');

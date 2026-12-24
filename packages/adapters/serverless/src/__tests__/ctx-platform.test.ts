@@ -30,6 +30,6 @@ describe('ctx.platform (RFC-026)', () => {
   it('is "azure" for createAzureEventHandler (and therefore also the createAzureHandler drop-in, which delegates to it)', async () => {
     const handler = createAzureEventHandler(platformEchoApp());
     const result = await handler({ method: 'GET', url: 'https://x.azurewebsites.net/api/x' });
-    expect(JSON.parse(result.body ?? '{}')).toEqual({ platform: 'azure' });
+    expect(JSON.parse(result.body)).toEqual({ platform: 'azure' });
   });
 });

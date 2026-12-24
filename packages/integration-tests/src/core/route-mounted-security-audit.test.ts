@@ -1,7 +1,7 @@
 import { SECURITY_AUDIT } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createRouter } from '../../../router/src/index.js';
-import { createApp } from '../index';
+import { createRouter } from '@nextrush/router';
+import { createApp } from '@nextrush/core';
 
 function makeThrowAuditMiddleware() {
   const mw = async (_ctx: unknown, next: () => Promise<void>) => {

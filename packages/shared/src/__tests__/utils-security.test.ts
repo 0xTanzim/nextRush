@@ -41,8 +41,8 @@ describe('Web-pure utils security invariants', () => {
     expect(isIpInCidr('::ffff:10.0.0.5', '::ffff:10.0.0.0/120')).toBe(true);
   });
 
-  it('satisfies IPv4 parsing and mapped-IPv6 CIDR parity across generated addresses', () => {
-    fc.assert(
+  it('satisfies IPv4 parsing and mapped-IPv6 CIDR parity across generated addresses', async () => {
+    await fc.assert(
       fc.property(
         fc.tuple(
           fc.integer({ min: 0, max: 255 }),

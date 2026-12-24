@@ -21,7 +21,6 @@ describe('NodeContext disconnect signal lifecycle', () => {
   });
 
   it('releases the reader and skips response writes after client disconnect', async () => {
-    const req = Object.assign(new EventEmitter(), { method: 'GET', url: '/', complete: true });
     let writes = 0;
     const res = Object.assign(new EventEmitter(), {
       destroyed: false,

@@ -7,11 +7,12 @@ import {
   createVercelHandler,
   toVercelWebRequest,
 } from '../index.js';
-import type { VercelIncomingMessageLike, VercelServerResponseLike } from '../vercel';
+import type { VercelIncomingMessageLike, VercelServerResponseLike } from '../platform-shapes';
 
 function createNodeRes() {
   const headers: Record<string, string | string[]> = {};
   const chunks: Uint8Array[] = [];
+  let headersSent = false;
   const res: VercelServerResponseLike & {
     statusCode: number;
     headers: Record<string, string | string[]>;
@@ -20,14 +21,16 @@ function createNodeRes() {
   } = {
     statusCode: 200,
     headers,
-    headersSent: false,
+    get headersSent() {
+      return headersSent;
+    },
     ended: false,
     setHeader(name: string, value: string | readonly string[]) {
       headers[name.toLowerCase()] = Array.isArray(value) ? [...value] : (value as string);
       return this;
     },
     write(chunk: unknown) {
-      this.headersSent = true;
+      headersSent = true;
       chunks.push(
         typeof chunk === 'string'
           ? new TextEncoder().encode(chunk)
@@ -41,7 +44,7 @@ function createNodeRes() {
       if (chunk !== undefined) {
         this.write(chunk);
       }
-      this.headersSent = true;
+      headersSent = true;
       this.ended = true;
       return this;
     },

@@ -1,8 +1,8 @@
 import type { Context, Middleware } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createRouter } from '../../../router/src/index.js';
-import { createApp } from '../application';
+import { createRouter } from '@nextrush/router';
+import { createApp } from '@nextrush/core';
 
 const LATE_MUTATORS = [
   'use',
@@ -82,7 +82,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     sub.get('/x', (ctx) => ctx.json({ ok: true }));
     app.route('/api', sub);
 
-    expect(() => sub.get('/late', (ctx) => ctx.json({ late: true }))).toThrowError(
+    expect(() => sub.get('/late', (ctx) => ctx.json({ late: true }))).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
@@ -118,7 +118,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     const child = createRouter();
     parent.mount('/child', child);
 
-    expect(() => child.mount('/grandchild', createRouter())).toThrowError(
+    expect(() => child.mount('/grandchild', createRouter())).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
@@ -194,7 +194,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     const sub = createRouter();
     sub.get('/x', (ctx) => ctx.json({ ok: true }));
 
-    expect(() => app.route(['/api', ''], sub)).toThrowError(
+    expect(() => app.route(['/api', ''], sub)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_INVALID_MOUNT_PREFIX' })
     );
     expect(sub.isSealed).toBe(false);
@@ -321,7 +321,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     await expect(app.ready()).rejects.toThrow('boot aborted after direct mount');
     expect(root.match('GET', '/direct/x')).not.toBeNull();
     expect(sub.isSealed).toBe(true);
-    expect(() => sub.use(stampHeader('x-late', '1'))).toThrowError(
+    expect(() => sub.use(stampHeader('x-late', '1'))).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
   });
@@ -363,7 +363,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
     sub.get('/x', (ctx) => ctx.json({ child: true }));
 
     root.seal();
-    expect(() => root.mount('/api', sub)).toThrowError(
+    expect(() => root.mount('/api', sub)).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
     expect(sub.isSealed).toBe(false);
@@ -379,7 +379,7 @@ describe('a router claimed by app.route() rejects later registration', () => {
 
     expect(() => app.route(['/v1', '/v2'], sub)).toThrow();
     expect(sub.isSealed).toBe(true);
-    expect(() => sub.use(stampHeader('x-late', '1'))).toThrowError(
+    expect(() => sub.use(stampHeader('x-late', '1'))).toThrow(
       expect.objectContaining({ code: 'NR_APP_SEALED' })
     );
 
@@ -411,8 +411,8 @@ describe('a router claimed by app.route() rejects later registration', () => {
     expect(loose.isSealed).toBe(false);
   });
 
-  it('throws NR_APP_SEALED for every late registration verb on any mount prefix', () => {
-    fc.assert(
+  it('throws NR_APP_SEALED for every late registration verb on any mount prefix', async () => {
+    await fc.assert(
       fc.property(
         fc.stringMatching(/^\/[a-z]{1,8}(\/[a-z]{1,8})?$/),
         fc.constantFrom(...LATE_MUTATORS),
@@ -438,8 +438,8 @@ describe('a router claimed by app.route() rejects later registration', () => {
     );
   });
 
-  it('applies every registration verb issued before the mount', () => {
-    fc.assert(
+  it('applies every registration verb issued before the mount', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...LATE_MUTATORS), (verb) => {
         const app = createApp({ router: createRouter() });
         const sub = createRouter();

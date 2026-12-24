@@ -116,7 +116,7 @@ describe('adapter layout symlink boundary and cache clearing', () => {
         code: 'TEMPLATE_PATH_TRAVERSAL',
       });
       expect(ejsRenderFile).toHaveBeenCalledTimes(1);
-      ejsAdapter.clearCache?.();
+      ejsAdapter.clearCache();
       expect(ejsClearCache).toHaveBeenCalledOnce();
 
       const etaAdapter = createEtaAdapter({ root: viewsDir });

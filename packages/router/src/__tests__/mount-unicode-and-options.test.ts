@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { RouterError } from '../errors';
 import { createRouter } from '../router';
 
-const handler: RouteHandler = (ctx) => ctx.text('hit');
+const handler: RouteHandler = (ctx) => ctx.send('hit');
 
 describe('router.mount with non-ASCII static segments', () => {
   it.each(['/café', '/über', '/naïve', '/aéx', '/caf%C3%A9', '/résumé/details'])(
@@ -62,13 +62,13 @@ describe('router.mount matching-options parity', () => {
   it('rejects strict and decode mismatches', () => {
     const strictChild = createRouter({ strict: true });
     strictChild.get('/items/', handler);
-    expect(() => createRouter().mount('/api', strictChild)).toThrowError(
+    expect(() => createRouter().mount('/api', strictChild)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_MOUNT_OPTIONS_MISMATCH' })
     );
 
     const noDecodeChild = createRouter({ decode: false });
     noDecodeChild.get('/café', handler);
-    expect(() => createRouter().mount('/api', noDecodeChild)).toThrowError(
+    expect(() => createRouter().mount('/api', noDecodeChild)).toThrow(
       expect.objectContaining({ code: 'NR_RTR_MOUNT_OPTIONS_MISMATCH' })
     );
   });
@@ -94,7 +94,7 @@ describe('router.mount non-ASCII parity — property oracle', () => {
 
   it('mounted parent matches exactly where the standalone child matches', async () => {
     await fc.assert(
-      fc.asyncProperty(segmentArb, fc.stringMatching(/^[a-z]{2,5}$/), async (seg, leaf) => {
+      fc.property(segmentArb, fc.stringMatching(/^[a-z]{2,5}$/), async (seg, leaf) => {
         const child = createRouter();
         child.get(`/${seg}/${leaf}`, handler);
         const parent = createRouter();

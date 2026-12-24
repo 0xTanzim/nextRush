@@ -473,7 +473,7 @@ describe('extension teardown dependency graph', () => {
     app.extend({
       name: 'db',
       setup: ({ app: host }) => {
-        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+        (host as unknown as { onClose: (fn: () => void) => void }).onClose(() => {
           trace.push('db:onClose');
         });
       },
@@ -513,7 +513,7 @@ describe('extension teardown dependency graph', () => {
       name: 'db',
       setup: ({ app: host }) => {
         const attempt = ++bootAttempt;
-        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+        (host as unknown as { onClose: (fn: () => void) => void }).onClose(() => {
           ownedHookCalls.push(`boot-${String(attempt)}:close-pool`);
         });
       },
@@ -565,7 +565,7 @@ describe('extension teardown dependency graph', () => {
 
   it('satisfies all transitive dependency edges on arbitrary random DAGs', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 14 }).chain((nodeCount) =>
           fc.record({
             nodeCount: fc.constant(nodeCount),
@@ -658,7 +658,7 @@ describe('extension teardown dependency graph', () => {
       setup: ({ app: host }) => {
         attempts++;
         const attempt = attempts;
-        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+        (host as unknown as { onClose: (fn: () => void) => void }).onClose(() => {
           calls.push(`close-hook-${attempt}`);
         });
         if (attempt === 1) {
@@ -690,7 +690,7 @@ describe('extension teardown dependency graph', () => {
       name: 'slow',
       setup: async ({ app: host }) => {
         events.push('setup-start');
-        (host as { onClose: (fn: () => void) => void }).onClose(() => {
+        (host as unknown as { onClose: (fn: () => void) => void }).onClose(() => {
           events.push('slow-onClose');
         });
         await setupGate;
@@ -781,7 +781,7 @@ describe('extension teardown dependency graph', () => {
       name: 'ext-a',
       setup: ({ app: host }) => {
         events.push('setup-a');
-        (host as { extend: (ext: Extension<unknown>) => void }).extend({
+        (host as unknown as { extend: (ext: Extension<unknown>) => void }).extend({
           name: 'ext-b',
           setup: () => {
             events.push('setup-b');

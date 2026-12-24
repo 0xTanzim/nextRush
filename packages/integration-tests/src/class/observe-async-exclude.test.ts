@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ObserveModule, type SpanExportRecord } from '../../../observe/src/index.js';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { ObserveModule, type SpanExportRecord } from '@nextrush/observe';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { Service } from '@nextrush/di';
-import { ClassError, Controller, Get, Module, registerModule, registerModuleAsync } from '../index';
+import { ClassError, Controller, Get, Module, registerModule, registerModuleAsync } from '@nextrush/class';
 
 @Service()
 class ExcludedService {

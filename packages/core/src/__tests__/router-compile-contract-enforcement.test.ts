@@ -141,7 +141,7 @@ describe('Router compile contract enforcement', () => {
       compileRoutes: () => [],
     } as unknown as Router;
 
-    expect(() => app.route('/partial-a', onlyRoutes)).toThrowError(NextRushError);
+    expect(() => app.route('/partial-a', onlyRoutes)).toThrow(NextRushError);
     try {
       app.route('/partial-a', onlyRoutes);
     } catch (err) {

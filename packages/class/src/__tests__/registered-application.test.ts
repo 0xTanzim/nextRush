@@ -44,7 +44,15 @@ describe('RegisteredApplication.application', () => {
       container: {
         register: () => undefined,
         resolve: () => undefined as never,
-        has: () => false,
+        resolveAsync: async () => undefined as never,
+        bootstrap: async () => undefined,
+        resolveAll: () => [],
+        isRegistered: () => false,
+        clearInstances: () => undefined,
+        reset: () => undefined,
+        createChild() {
+          return this;
+        },
       },
       route(method: string, path: string, handler: RouteHandler) {
         routes.set(`${method} ${path}`, handler);

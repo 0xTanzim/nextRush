@@ -24,10 +24,10 @@ describe('Adversarial overhaul — MemoryStore empty-string key eviction stall (
         syncStore.setSync('c', { count: 1, windowStart: now, expiresAt: now + 60_000 });
         expect(syncStore.size).toBeLessThanOrEqual(2);
       } finally {
-        syncStore.shutdown();
+        await syncStore.shutdown();
       }
     } finally {
-      store.shutdown();
+      await store.shutdown();
     }
   });
 });

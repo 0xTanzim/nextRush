@@ -64,7 +64,8 @@ describe('TemplateEngine.loadPartials symlink containment', () => {
       const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
       const readMock = vi.mocked(fsp.readFile);
       readMock.mockImplementation(async (p, enc) => {
-        if (String(p).endsWith('vanish.html')) {
+        const pathStr = typeof p === 'string' ? p : p instanceof URL ? p.href : String(p as Uint8Array);
+        if (pathStr.endsWith('vanish.html')) {
           const err = new Error('vanished') as NodeJS.ErrnoException;
           err.code = 'ENOENT';
           throw err;

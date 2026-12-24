@@ -20,7 +20,7 @@ describe('Bun server and direct stream lifecycle', () => {
     };
     try {
       const app = createApp({ router: createRouter() });
-      app.get('/x', (ctx) => ctx.text('x'));
+      app.get('/x', (ctx) => ctx.send('x'));
       const instance = await serve(app, { port: 8080 });
 
       instance.reload({ timeout: 10 });
@@ -50,7 +50,8 @@ describe('Bun server and direct stream lifecycle', () => {
     await app.ready();
 
     const routes = buildBunNativeRoutes(app, app.compile(), {}, app.logger);
-    const handler = routes?.['/api/x']?.GET;
+    const entry = routes?.['/api/x'];
+    const handler = entry !== undefined && typeof entry !== 'function' ? entry['GET'] : undefined;
     expect(handler).toBeDefined();
     const response = await handler!(new Request('http://localhost/api/x'), {});
     expect(await response.json()).toEqual({ path: '/x', originalPath: '/api/x' });
@@ -97,7 +98,10 @@ describe('Bun server and direct stream lifecycle', () => {
     const originalBun = (globalThis as Record<string, unknown>).Bun;
 
     class MockDirectReadableStream {
-      constructor(_source: { pull?: (ctrl: unknown) => Promise<void> }) {}
+      source: { pull?: (ctrl: unknown) => Promise<void> };
+      constructor(source: { pull?: (ctrl: unknown) => Promise<void> }) {
+        this.source = source;
+      }
     }
 
     (globalThis as Record<string, unknown>).Bun = {};
@@ -128,7 +132,10 @@ describe('Bun server and direct stream lifecycle', () => {
     const originalBun = (globalThis as Record<string, unknown>).Bun;
 
     class MockDirectReadableStream {
-      constructor(_source: { pull?: (ctrl: unknown) => Promise<void> }) {}
+      source: { pull?: (ctrl: unknown) => Promise<void> };
+      constructor(source: { pull?: (ctrl: unknown) => Promise<void> }) {
+        this.source = source;
+      }
     }
 
     (globalThis as Record<string, unknown>).Bun = {};

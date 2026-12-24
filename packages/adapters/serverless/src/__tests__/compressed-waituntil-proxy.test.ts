@@ -40,7 +40,7 @@ describe('serverless compressed textual payload preservation', () => {
     for (const headers of [
       { 'content-type': 'application/json' },
       { 'content-type': 'application/json', 'content-encoding': 'identity' },
-    ]) {
+    ] as HeadersInit[]) {
       const res = new Response('{"ok":true}', { status: 200, headers });
       const payload = await readResponsePayload(res);
       expect(payload).toEqual({ body: '{"ok":true}', isBase64Encoded: false });
@@ -70,7 +70,7 @@ describe('createServerlessAdapter waitUntilTimeout forwarding', () => {
   it('bounds waitUntil drain using options.waitUntilTimeout instead of dropping it', async () => {
     const app = createApp();
     app.use((ctx) => {
-      ctx.waitUntil(new Promise(() => {}));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(new Promise(() => {}));
       ctx.json({ ok: true });
     });
 
@@ -283,7 +283,7 @@ describe('Vercel proxy trust gating for forwarded headers', () => {
   it('bounds waitUntil drain in createVercelHandler using drainTrackedWaitUntils for NaN/negative/short timeouts', async () => {
     const app = createApp();
     app.use((ctx) => {
-      ctx.waitUntil(new Promise(() => {}));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(new Promise(() => {}));
       ctx.json({ ok: true });
     });
     const handler = createVercelHandler(app, { waitUntilTimeout: Number.NaN });

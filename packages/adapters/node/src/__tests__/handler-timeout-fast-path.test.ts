@@ -29,7 +29,7 @@ async function listenAndGet(
 
 describe('no timer is armed when the handler responds synchronously', () => {
   const armedWithBound = (spy: ReturnType<typeof vi.spyOn>, bound: number): number =>
-    spy.mock.calls.filter((c) => c[1] === bound).length;
+    spy.mock.calls.filter((c: unknown[]) => c[1] === bound).length;
 
   it('arms zero timers for a synchronous JSON response', async () => {
     const app = createApp();

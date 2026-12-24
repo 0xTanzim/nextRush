@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Context, Middleware } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
 import { createCursorMiddlewareRunner } from '../executor/middleware-fastpaths';
 
 function makeCtx(id: string): Context {
@@ -144,10 +144,13 @@ describe('createCursorMiddlewareRunner concurrency and double-next invariants', 
       });
       const runner = createCursorMiddlewareRunner(stack, false, false);
       await expect(
-        runner(makeCtx(`outer-double-${stackLen}`), async (_ctx, next) => {
-          await next!();
-          await next!();
-        }),
+        runner(
+          makeCtx(`outer-double-${stackLen}`),
+          (async (_ctx: Context, next?: Next) => {
+            await next?.();
+            await next?.();
+          }) as unknown as Next,
+        ),
       ).rejects.toThrow(/multiple times/i);
     },
   );

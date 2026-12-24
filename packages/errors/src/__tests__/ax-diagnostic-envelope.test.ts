@@ -102,7 +102,7 @@ describe('AX diagnostic envelope & crash-proof error coercion', () => {
       requestId: 'req-123',
     });
     expect(Array.isArray(json.causeChain)).toBe(true);
-    expect((json.causeChain as Array<{ message: string }>)[0]?.message).toBe('upstream timeout');
+    expect((json.causeChain as { message: string }[])[0]?.message).toBe('upstream timeout');
   });
 
   it('NextRushError.toJSON hides sensitive fix/hint/docs/causeChain on non-exposed 5xx errors', () => {

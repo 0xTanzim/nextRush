@@ -1,7 +1,8 @@
+import type { Context, Next } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../../../../core/src/index.js';
-import { createRouter } from '../../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import {
   bodyParser,
   BodyParserError,
@@ -19,7 +20,13 @@ import {
   text,
   urlencoded,
   type BodyParserContext,
+  type VerifyCallback,
 } from '../index';
+
+type MockContext = Omit<Context, 'headers'> & {
+  headers: Record<string, string | undefined>;
+  rawBody?: Buffer | Uint8Array;
+};
 
 function createBodySource(body?: string | Buffer): BodyParserContext['bodySource'] {
   let consumed = false;
@@ -56,11 +63,11 @@ function createBodySource(body?: string | Buffer): BodyParserContext['bodySource
 }
 
 function createMockContext(
-  method: string = 'POST',
+  method = 'POST',
   contentType?: string,
   body?: string | Buffer,
   contentLength?: number
-): BodyParserContext {
+): MockContext {
   const headers: Record<string, string | undefined> = {};
 
   if (contentType) {
@@ -77,14 +84,14 @@ function createMockContext(
     path: '/',
     headers,
     bodySource: createBodySource(body),
-  };
+  } as unknown as MockContext;
 }
 
 describe('json middleware', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('basic parsing', () => {
@@ -179,16 +186,16 @@ describe('json middleware', () => {
 
   it('should work without next function', async () => {
     const ctx = createMockContext('POST', 'application/json', '{}');
-    await json()(ctx);
+    await (json() as (ctx: Context, next?: Next) => void | Promise<void>)(ctx);
     expect(ctx.body).toEqual({});
   });
 });
 
 describe('urlencoded middleware', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('basic parsing', () => {
@@ -211,7 +218,7 @@ describe('urlencoded middleware', () => {
     });
 
     it('should decode URL-encoded values', async () => {
-      const cases: ReadonlyArray<readonly [string, Record<string, string>]> = [
+      const cases: readonly (readonly [string, Record<string, string>])[] = [
         ['message=Hello%20World', { message: 'Hello World' }],
         ['message=Hello+World', { message: 'Hello World' }],
         ['email=test%40example.com', { email: 'test@example.com' }],
@@ -302,10 +309,10 @@ describe('urlencoded middleware', () => {
 });
 
 describe('text middleware', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should parse text body', async () => {
@@ -336,10 +343,10 @@ describe('text middleware', () => {
 });
 
 describe('raw middleware', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should parse raw body as Buffer', async () => {
@@ -362,10 +369,10 @@ describe('raw middleware', () => {
 });
 
 describe('bodyParser middleware', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should allow disabling JSON parsing', async () => {
@@ -382,10 +389,10 @@ describe('bodyParser middleware', () => {
 });
 
 describe('edge cases', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should handle wildcard content type', async () => {
@@ -409,10 +416,10 @@ describe('edge cases', () => {
 });
 
 describe('Security: Prototype Pollution Prevention', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('URL-encoded prototype pollution', () => {
@@ -443,7 +450,8 @@ describe('Security: Prototype Pollution Prevention', () => {
 
       try {
         await urlencoded({ extended: true })(ctx, next);
-      } catch {
+      } catch (err) {
+        expect(err).toBeInstanceOf(BodyParserError);
       }
 
       expect(Object.prototype).toBe(originalProto);
@@ -481,10 +489,10 @@ describe('Security: Prototype Pollution Prevention', () => {
 });
 
 describe('Security: DoS Prevention', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('Parameter limits', () => {
@@ -533,10 +541,10 @@ describe('Security: DoS Prevention', () => {
 });
 
 describe('Error Handling: Malformed Input', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('Invalid JSON', () => {
@@ -561,7 +569,7 @@ describe('Error Handling: Malformed Input', () => {
 
   describe('Invalid URL-encoded', () => {
     it('should handle malformed percent encoding gracefully', async () => {
-      const cases: ReadonlyArray<readonly [string, Record<string, string>]> = [
+      const cases: readonly (readonly [string, Record<string, string>])[] = [
         ['name=%ZZ', { name: '%ZZ' }],
         ['name=test%2', { name: 'test%2' }],
         ['=value', {}],
@@ -577,10 +585,10 @@ describe('Error Handling: Malformed Input', () => {
 });
 
 describe('Charset Handling', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should parse utf-8 charset', async () => {
@@ -603,7 +611,7 @@ describe('Charset Handling', () => {
     );
     await text()(latinCtx, next);
     expect(latinCtx.body).toBe('Café');
-    expect([...(latinCtx.body as string)].map((c) => c.codePointAt(0))).toEqual([67, 97, 102, 233]);
+    expect(Array.from(latinCtx.body as string, (c) => c.codePointAt(0))).toEqual([67, 97, 102, 233]);
 
     const asciiCtx = createMockContext('POST', 'text/plain; charset=ascii', 'Hello World');
     await text()(asciiCtx, next);
@@ -612,10 +620,10 @@ describe('Charset Handling', () => {
 });
 
 describe('Special Characters', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should handle JSON with unicode', async () => {
@@ -651,10 +659,10 @@ describe('Special Characters', () => {
 });
 
 describe('Content-Type Matching', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should match application/vnd.api+json when explicitly configured', async () => {
@@ -681,10 +689,10 @@ describe('Content-Type Matching', () => {
 });
 
 describe('Combined Parser: Content-Type Routing', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should route JSON correctly', async () => {
@@ -718,10 +726,10 @@ describe('Combined Parser: Content-Type Routing', () => {
 });
 
 describe('HTTP Method Handling', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it.each(['POST', 'PUT', 'PATCH'])('should parse %s requests', async (method) => {
@@ -738,10 +746,10 @@ describe('HTTP Method Handling', () => {
 });
 
 describe('Raw Body Preservation', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should preserve exact bytes', async () => {
@@ -756,10 +764,10 @@ describe('Raw Body Preservation', () => {
 });
 
 describe('JSON maxDepth', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should accept JSON within depth limit', async () => {
@@ -803,38 +811,38 @@ describe('JSON maxDepth', () => {
 });
 
 describe('Verify callback', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should call verify with body buffer for json', async () => {
     const cases = [
       {
         setup: () => createMockContext('POST', 'application/json', '{"name":"test"}'),
-        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => json({ verify: spy })(ctx, next),
+        run: (ctx: MockContext, spy: VerifyCallback) => json({ verify: spy })(ctx, next),
         assertArgs: true,
       },
       {
         setup: () => createMockContext('POST', 'application/x-www-form-urlencoded', 'key=value'),
-        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => urlencoded({ verify: spy })(ctx, next),
+        run: (ctx: MockContext, spy: VerifyCallback) => urlencoded({ verify: spy })(ctx, next),
         assertArgs: true,
       },
       {
         setup: () => createMockContext('POST', 'text/plain', 'hello'),
-        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => text({ verify: spy })(ctx, next),
+        run: (ctx: MockContext, spy: VerifyCallback) => text({ verify: spy })(ctx, next),
         assertArgs: false,
       },
       {
         setup: () =>
           createMockContext('POST', 'application/octet-stream', Buffer.from([0x01, 0x02])),
-        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => raw({ verify: spy })(ctx, next),
+        run: (ctx: MockContext, spy: VerifyCallback) => raw({ verify: spy })(ctx, next),
         assertArgs: false,
       },
     ];
     for (const testCase of cases) {
-      const verifySpy = vi.fn();
+      const verifySpy = vi.fn<VerifyCallback>();
       const ctx = testCase.setup();
       await testCase.run(ctx, verifySpy);
       expect(verifySpy).toHaveBeenCalledOnce();
@@ -878,10 +886,10 @@ describe('Verify callback', () => {
 });
 
 describe('Null-prototype objects (URL-encoded)', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('exposes no Object.prototype in its chain', async () => {
@@ -910,32 +918,22 @@ describe('Null-prototype objects (URL-encoded)', () => {
 });
 
 describe('MAX_DEPTH increased to 20', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should allow nesting depth up to 20 by default', async () => {
     const keys = 'abcdefghijklmno'.split('');
-    const key =
-      keys[0] +
-      keys
-        .slice(1)
-        .map((k) => `[${k}]`)
-        .join('');
+    const key = keys.map((k, i) => (i === 0 ? k : `[${k}]`)).join('');
     const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', `${key}=value`);
 
     await urlencoded({ extended: true })(ctx, next);
     expect(next).toHaveBeenCalledOnce();
 
     const deepKeys = 'abcdefghijklmnopqrstuvwxy'.split('');
-    const deepKey =
-      deepKeys[0] +
-      deepKeys
-        .slice(1)
-        .map((k) => `[${k}]`)
-        .join('');
+    const deepKey = deepKeys.map((k, i) => (i === 0 ? k : `[${k}]`)).join('');
     const deepCtx = createMockContext(
       'POST',
       'application/x-www-form-urlencoded',
@@ -1116,10 +1114,10 @@ describe('parseUrlEncoded utility', () => {
 });
 
 describe('Body re-parsing guard', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should skip JSON parsing if body already set', async () => {
@@ -1193,10 +1191,10 @@ describe('BodyParserError class', () => {
 });
 
 describe('JSON BOM handling', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('strips a leading UTF-8 BOM so BOM-prefixed JSON parses (runtime-agnostic decode)', async () => {
@@ -1205,7 +1203,7 @@ describe('JSON BOM handling', () => {
     const bodyWithBom = bom + jsonStr;
     const encoded = new TextEncoder().encode(bodyWithBom);
 
-    const ctx: BodyParserContext = {
+    const ctx = {
       method: 'POST',
       path: '/',
       headers: {
@@ -1232,7 +1230,7 @@ describe('JSON BOM handling', () => {
           return 'application/json';
         },
       },
-    };
+    } as unknown as MockContext;
 
     await expect(json()(ctx, next)).resolves.toBeUndefined();
     expect(ctx.body).toEqual({ name: 'John' });
@@ -1240,10 +1238,10 @@ describe('JSON BOM handling', () => {
 });
 
 describe('Combined parser edge cases', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should pass through when all parsers are disabled', async () => {
@@ -1264,10 +1262,10 @@ describe('Combined parser edge cases', () => {
 });
 
 describe('Raw parser edge cases', () => {
-  let next: ReturnType<typeof vi.fn>;
+  let next: ReturnType<typeof vi.fn<Next>>;
 
   beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should handle empty body as empty buffer', async () => {
@@ -1295,7 +1293,7 @@ describe('Raw parser edge cases', () => {
 });
 
 describe('Exact error, limit, charset and prototype contracts', () => {
-  async function errorOf(promise: Promise<unknown>): Promise<BodyParserError> {
+  async function errorOf(promise: unknown): Promise<BodyParserError> {
     try {
       await promise;
     } catch (err) {
@@ -1393,7 +1391,7 @@ describe('Exact error, limit, charset and prototype contracts', () => {
     const escapedKeys = ['\\u005f\\u005fproto\\u005f\\u005f', '\\u0063onstructor', 'cons\\u0074ructor', '\\u0070rototype', '_\\u005fproto__'];
     const beforeProto = JSON.stringify(Object.getOwnPropertyNames(Object.prototype));
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...escapedKeys), fc.nat({ max: 4 }), fc.string({ maxLength: 16 }), async (key, depth, safe) => {
+      fc.property(fc.constantFrom(...escapedKeys), fc.nat({ max: 4 }), fc.string({ maxLength: 16 }), async (key, depth, safe) => {
         let payload = `{"${key}":{"polluted":true}}`;
         for (let i = 0; i < depth; i++) payload = i % 2 === 0 ? `{"nested":${payload}}` : `[${payload}]`;
         if (depth === 0 && safe.length > 0) payload = payload.replace('{', `{"safe":${JSON.stringify(safe)},`);
@@ -1493,8 +1491,8 @@ describe('Exact error, limit, charset and prototype contracts', () => {
 
   it('round-trips arbitrary JSON bodies against the JSON.parse oracle (seeded property)', async () => {
     const capped = fc.jsonValue({ maxDepth: 4 }).filter((value) => {
-      const serialized: string | undefined = JSON.stringify(value);
-      if (serialized === undefined || serialized.length > 512) return false;
+      const serialized = JSON.stringify(value);
+      if (serialized.length > 512) return false;
       if (
         serialized.includes('__proto__') ||
         serialized.includes('"constructor"') ||
@@ -1508,7 +1506,7 @@ describe('Exact error, limit, charset and prototype contracts', () => {
       return JSON.stringify(JSON.parse(serialized)) === serialized;
     });
     await fc.assert(
-      fc.asyncProperty(capped, async (value) => {
+      fc.property(capped, async (value) => {
         const serialized = JSON.stringify(value) as string;
         const ctx = createMockContext('POST', 'application/json', serialized);
         const next = vi.fn().mockResolvedValue(undefined);
@@ -1617,7 +1615,7 @@ describe('Exact app.fetch boundary contracts', () => {
     });
     await app.ready();
     const responses = await Promise.all(
-      Array.from({ length: 50 }, (_, id) =>
+      Array.from({ length: 50 }, async (_, id) =>
         app.fetch(
           new Request('http://localhost/echo', {
             method: 'POST',

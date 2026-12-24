@@ -33,8 +33,8 @@ import {
 } from '../net.js';
 
 describe('@nextrush/shared encoding, schema, time, net, and text helpers', () => {
-  it('round-trips arbitrary byte arrays through base64 and base64url', () => {
-    fc.assert(
+  it('round-trips arbitrary byte arrays through base64 and base64url', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 512 }), (bytes) => {
         const b64 = toBase64(bytes);
         expect(b64).toMatch(/^[A-Za-z0-9+/]*=*$/);
@@ -149,12 +149,12 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
   });
 
   it('covers text size limits, byte formatting, control chars, dot segments, UUID, and proto keys', () => {
-    expect(parseSizeLimit(128)).toBe(128);
-    expect(parseSizeLimit('2kb')).toBe(2048);
-    expect(parseSizeLimit('1mb')).toBe(1024 * 1024);
-    expect(parseSizeLimit('1gb')).toBe(1024 * 1024 * 1024);
-    expect(() => parseSizeLimit(-1)).toThrow();
-    expect(() => parseSizeLimit('not-a-size')).toThrow();
+    expect(parseSizeLimit(128, 0)).toBe(128);
+    expect(parseSizeLimit('2kb', 0)).toBe(2048);
+    expect(parseSizeLimit('1mb', 0)).toBe(1024 * 1024);
+    expect(parseSizeLimit('1gb', 0)).toBe(1024 * 1024 * 1024);
+    expect(() => parseSizeLimit(-1, 0)).toThrow();
+    expect(() => parseSizeLimit('not-a-size', 0)).toThrow();
 
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2.00 KB');
@@ -180,7 +180,7 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(isNodeReadable({ pipe: () => {} })).toBe(false);
   });
 
-  it('covers IPv4, IPv6, CIDR, and private/metadata host detection', () => {
+  it('covers IPv4, IPv6, CIDR, and private/metadata host detection', async () => {
     expect(parseIpv4Int('192.168.1.1')).toBeDefined();
     expect(parseIpv4Int('999.1.1.1')).toBeUndefined();
     expect(isValidIpv4('127.0.0.1')).toBe(true);
@@ -209,7 +209,7 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
       '[::]',
     ]) expect(isPrivateOrMetadataHost(host)).toBe(true);
     expect(isPrivateOrMetadataHost('[2606:4700:4700::1111]')).toBe(false);
-    fc.assert(fc.property(fc.constantFrom('64:ff9b::a9fe:a9fe','2002:a9fe:a9fe::1','2001:0:4136:e378:8000:63bf:5601:5601'), ip => {
+    await fc.assert(fc.property(fc.constantFrom('64:ff9b::a9fe:a9fe','2002:a9fe:a9fe::1','2001:0:4136:e378:8000:63bf:5601:5601'), ip => {
       expect(isPrivateOrMetadataHost(`[${ip}]`)).toBe(true);
     }));
     expect(isPrivateOrMetadataHost('metadata.google.internal')).toBe(true);
@@ -229,13 +229,13 @@ describe('@nextrush/shared encoding, schema, time, net, and text helpers', () =>
     expect(escapeHtml(`<script attr="1" s='2'>a & b</script>`)).toBe(
       '&lt;script attr=&quot;1&quot; s=&#39;2&#39;&gt;a &amp; b&lt;/script&gt;'
     );
-    expect(parseSizeLimit('512B')).toBe(512);
-    expect(parseSizeLimit('1.5kb')).toBe(1536);
-    expect(parseSizeLimit('2MB')).toBe(2 * 1024 * 1024);
-    expect(parseSizeLimit('1GB')).toBe(1024 * 1024 * 1024);
-    expect(() => parseSizeLimit('')).toThrow();
-    expect(() => parseSizeLimit(Number.NaN)).toThrow();
-    expect(() => parseSizeLimit(Number.POSITIVE_INFINITY)).toThrow();
+    expect(parseSizeLimit('512B', 0)).toBe(512);
+    expect(parseSizeLimit('1.5kb', 0)).toBe(1536);
+    expect(parseSizeLimit('2MB', 0)).toBe(2 * 1024 * 1024);
+    expect(parseSizeLimit('1GB', 0)).toBe(1024 * 1024 * 1024);
+    expect(() => parseSizeLimit('', 0)).toThrow();
+    expect(() => parseSizeLimit(Number.NaN, 0)).toThrow();
+    expect(() => parseSizeLimit(Number.POSITIVE_INFINITY, 0)).toThrow();
     expect(formatBytes(0)).toBe('0 B');
     expect(parseIpv4Int('01.0.0.1')).toBeUndefined();
     expect(parseIpv4Int('1.2.3')).toBeUndefined();

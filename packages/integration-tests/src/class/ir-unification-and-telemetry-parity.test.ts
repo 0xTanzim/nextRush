@@ -2,27 +2,31 @@ import { Service, type OnRequestEnd } from '@nextrush/di';
 import { CLASS_OBSERVED_KEY, StageEffects, StageKind, type Middleware } from '@nextrush/types';
 import { tagStageEffects } from '@nextrush/shared/executor';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
-import { createTelemetry, observe, type SpanExportRecord } from '../../../observe/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { createTelemetry, observe, type SpanExportRecord } from '@nextrush/observe';
 import {
+  Body,
   Catch,
   Controller,
   Get,
+  GuardForbiddenError,
   Header,
   Param,
   Post,
   Query,
+  Span,
   UseFilter,
   UseGuard,
   UseMiddleware,
   Validate,
-} from '../decorators.js';
-import { Body } from '../decorators.js';
-import { GuardForbiddenError } from '../index.js';
-import { registerControllers } from '../module-bootstrap.js';
-import { Span } from '../telemetry-decorators.js';
-import type { ExceptionFilter, RouteContext, StandardSchemaV1 } from '../types.js';
+  registerControllers,
+  type ExceptionFilter,
+  type GuardFn,
+  type MiddlewareFn,
+  type RouteContext,
+  type StandardSchemaV1,
+} from '@nextrush/class';
 
 class SpecificError extends Error {
   constructor(msg: string) {
@@ -99,7 +103,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
   it('preserves tagged guard effects on filtered mutation handlers while filters catch guard errors', async () => {
     @Catch()
     class CatchAllFilter implements ExceptionFilter {
-      catch(_err: unknown, ctx: RouteContext): Response {
+      catch(_err: unknown, ctx: RouteContext): unknown {
         return ctx.json({ caught: true }, 409);
       }
     }
@@ -156,7 +160,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
 
     @Catch(GuardForbiddenError)
     class ForbiddenFilter implements ExceptionFilter {
-      catch(_err: unknown, ctx: RouteContext): Response {
+      catch(_err: unknown, ctx: RouteContext): unknown {
         return ctx.json({ customForbidden: true }, 418);
       }
     }
@@ -178,7 +182,10 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
 
         @Controller('/parity')
         class ParityCtrl {
-          constructor(readonly _res: ReqResource) {}
+          readonly _res: ReqResource;
+          constructor(_res: ReqResource) {
+            this._res = _res;
+          }
           static readonly inject = [ReqResource] as const;
 
           @Get('/guard-filter')
@@ -195,7 +202,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
           }
 
           @Get('/validate-mw')
-          @UseMiddleware(noopMw)
+          @UseMiddleware(noopMw as unknown as MiddlewareFn)
           @Validate({ query: nameSchema })
           validateMw(@Query('name') name: string): { name: string } {
             return { name };
@@ -265,7 +272,10 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     @Controller('/late-req')
     class LateReqController {
       static readonly inject = [LateReqService] as const;
-      constructor(private readonly svc: LateReqService) {}
+      private readonly svc: LateReqService;
+      constructor(svc: LateReqService) {
+        this.svc = svc;
+      }
 
       @Get('/')
       run(): { out: string } {
@@ -308,10 +318,12 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     @Controller('/late-filter')
     class LateFilterController {
       static readonly inject = [ExcludedReqService, IncludedReqService] as const;
-      constructor(
-        private readonly ex: ExcludedReqService,
-        private readonly inc: IncludedReqService,
-      ) {}
+      private readonly ex: ExcludedReqService;
+      private readonly inc: IncludedReqService;
+      constructor(ex: ExcludedReqService, inc: IncludedReqService) {
+        this.ex = ex;
+        this.inc = inc;
+      }
 
       @Get('/')
       handle(): { ex: string; inc: string } {
@@ -423,7 +435,7 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     }, StageEffects.RATE_LIMITS);
 
     @Controller('/tagged-class')
-    @UseMiddleware(harden, limiter)
+    @UseMiddleware(harden as unknown as MiddlewareFn, limiter as unknown as MiddlewareFn)
     class TaggedController {
       @Get('/items')
       list() {
@@ -456,11 +468,11 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     const noopMw: Middleware = async (_ctx, next) => {
       await next();
     };
-    const authGuard = tagStageEffects(() => true, StageEffects.ENFORCES_AUTHN);
+    const authGuard = tagStageEffects((() => true) as unknown as Middleware, StageEffects.ENFORCES_AUTHN);
 
     @Controller('/guard-mw-bypass')
-    @UseMiddleware(noopMw)
-    @UseGuard(authGuard)
+    @UseMiddleware(noopMw as unknown as MiddlewareFn)
+    @UseGuard(authGuard as unknown as GuardFn)
     class GuardMwController {
       @Post('/mutate')
       mutate() {

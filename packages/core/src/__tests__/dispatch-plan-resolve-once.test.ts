@@ -64,15 +64,17 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       hasUnsafeStaticKey: false,
       match: () => null,
       matchRouteId,
-      findAllowed: () => ({ allowed: [] }),
+      findAllowed: () => ({ allowed: [], allowHeader: '' }),
     };
 
     const adminAssignment: MountOwnershipAssignment = {
-      spec: { prefixes: ['/admin'] } as MountOwnershipAssignment['spec'],
+      spec: { index: 0, prefixes: ['/admin'] },
+      patterns: undefined,
       routeIds: new Set([2]),
     };
     const billingAssignment: MountOwnershipAssignment = {
-      spec: { prefixes: ['/billing'] } as MountOwnershipAssignment['spec'],
+      spec: { index: 1, prefixes: ['/billing'] },
+      patterns: undefined,
       routeIds: new Set([3]),
     };
 
@@ -82,7 +84,8 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
           assignment: adminAssignment,
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (_ctx, next) => {
                 executed.push('guard:admin');
                 await next();
@@ -94,7 +97,8 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
           assignment: billingAssignment,
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (_ctx, next) => {
                 executed.push('guard:billing');
                 await next();
@@ -159,19 +163,21 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
         (ctx as { params: Record<string, string> }).params = { id: 'Alice' };
         return 3;
       },
-      findAllowed: () => ({ allowed: [] }),
+      findAllowed: () => ({ allowed: [], allowHeader: '' }),
     };
 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
           assignment: {
-            spec: { prefixes: ['/admin'] } as MountOwnershipAssignment['spec'],
+            spec: { index: 0, prefixes: ['/admin'] },
+            patterns: undefined,
             routeIds: new Set([2]),
           },
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (_ctx, next) => {
                 await next();
               },
@@ -180,12 +186,14 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
         },
         {
           assignment: {
-            spec: { prefixes: ['/billing'] } as MountOwnershipAssignment['spec'],
+            spec: { index: 1, prefixes: ['/billing'] },
+            patterns: undefined,
             routeIds: new Set([99]),
           },
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (ctx, next) => {
                 const carrier = ctx as Context & {
                   _canonicalValuePath?: string;
@@ -265,19 +273,21 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
       hasUnsafeStaticKey: false,
       match: () => null,
       matchRouteId,
-      findAllowed: () => ({ allowed: [] }),
+      findAllowed: () => ({ allowed: [], allowHeader: '' }),
     };
 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
           assignment: {
-            spec: { prefixes: ['/admin'] } as MountOwnershipAssignment['spec'],
+            spec: { index: 0, prefixes: ['/admin'] },
+            patterns: undefined,
             routeIds: new Set([2]),
           },
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (_ctx, next) => {
                 await next();
               },
@@ -286,12 +296,14 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
         },
         {
           assignment: {
-            spec: { prefixes: ['/rewritten'] } as MountOwnershipAssignment['spec'],
+            spec: { index: 1, prefixes: ['/rewritten'] },
+            patterns: undefined,
             routeIds: new Set([3]),
           },
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (ctx, next) => {
                 (ctx as { method: HttpMethod }).method = 'POST';
                 (ctx as { path: string }).path = '/rewritten/99';
@@ -345,19 +357,21 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
         }
         return -1;
       },
-      findAllowed: () => ({ allowed: [] }),
+      findAllowed: () => ({ allowed: [], allowHeader: '' }),
     };
 
     const stackModel: GlobalStackModel = {
       guardSegments: [
         {
           assignment: {
-            spec: { prefixes: ['/admin'] } as MountOwnershipAssignment['spec'],
+            spec: { index: 0, prefixes: ['/admin'] },
+            patterns: undefined,
             routeIds: new Set([2]),
           },
           preStages: [
             {
-              kind: StageKind.MIDDLEWARE,
+              kind: StageKind.ONION,
+              name: 'mw',
               fn: async (ctx, next) => {
                 await new Promise((r) => setTimeout(r, ctx.path.endsWith('1') ? 15 : 1));
                 await next();
@@ -400,7 +414,7 @@ describe('compiled dispatch plan resolve-once and canonical restoration', () => 
   it('matches mount prefixes case-insensitively in guardOwnsRoute without mutating prefixes', () => {
     const prefixes = ['/API/V1', '/Admin'];
     const assignment: MountOwnershipAssignment = {
-      spec: { prefixes } as MountOwnershipAssignment['spec'],
+      spec: { index: 0, prefixes },
       patterns: undefined,
       routeIds: new Set(),
     };

@@ -46,7 +46,7 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
     },
 
     ...overrides,
-  };
+  } as Context;
 
   Object.defineProperty(ctx, 'status', {
     get: () => statusCode,
@@ -101,7 +101,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
       expect(typeof unseen?.resetTime).toBe('number');
       expect(typeof unseen?.resetIn).toBe('number');
 
-      await middleware(createMockContext());
+      await middleware(createMockContext(), async () => {});
       const afterOne = await middleware.getInfo(key);
       expect(peekSpy).toHaveBeenCalledTimes(2);
       expect(afterOne).toMatchObject({
@@ -112,7 +112,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
         key,
       });
 
-      await middleware(createMockContext());
+      await middleware(createMockContext(), async () => {});
       const afterTwo = await middleware.getInfo(key);
       expect(peekSpy).toHaveBeenCalledTimes(3);
       expect(afterTwo).toMatchObject({
@@ -136,7 +136,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
         key,
       });
 
-      await middleware(createMockContext());
+      await middleware(createMockContext(), async () => {});
       await middleware.reset(key);
       const afterReset = await middleware.getInfo(key);
       expect(peekSpy).toHaveBeenCalledTimes(5);
@@ -148,7 +148,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
         key,
       });
 
-      await middleware(createMockContext());
+      await middleware(createMockContext(), async () => {});
       vi.setSystemTime(1_700_000_040_000 + 121_000);
       const afterExpiry = await middleware.getInfo(key);
       expect(peekSpy).toHaveBeenCalledTimes(6);
@@ -174,9 +174,9 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
       window: '10s',
     });
 
-    await middleware(createMockContext());
-    await middleware(createMockContext());
-    await middleware(createMockContext());
+    await middleware(createMockContext(), async () => {});
+    await middleware(createMockContext(), async () => {});
+    await middleware(createMockContext(), async () => {});
 
     expect(await middleware.getInfo('rl:192.168.1.1')).toMatchObject({
       allowed: true,
@@ -205,7 +205,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
       blacklistMultiplier: 0.5,
     });
 
-    await middleware(createMockContext({ ip: '203.0.113.9' }));
+    await middleware(createMockContext({ ip: '203.0.113.9' }), async () => {});
     const info = await middleware.getInfo('rl:203.0.113.9');
     expect(info).toMatchObject({
       allowed: true,
@@ -232,7 +232,7 @@ describe('rateLimit.getInfo delegates to algorithm.peek without hot-path caching
         max: 5,
         window: '1m',
       });
-      await middleware(createMockContext());
+      await middleware(createMockContext(), async () => {});
       expect(await middleware.getInfo('rl:192.168.1.1')).toBeNull();
       await middleware.shutdown();
     } finally {
@@ -275,9 +275,9 @@ describe('tieredRateLimit.getInfo', () => {
         key: 'rl:192.168.1.1:free',
       });
 
-      await middleware(createMockContext({ state: { tier: 'free' } }));
-      await middleware(createMockContext({ state: { tier: 'premium' } }));
-      await middleware(createMockContext({ state: { tier: 'premium' } }));
+      await middleware(createMockContext({ state: { tier: 'free' } }), async () => {});
+      await middleware(createMockContext({ state: { tier: 'premium' } }), async () => {});
+      await middleware(createMockContext({ state: { tier: 'premium' } }), async () => {});
 
       const freeInfo = await middleware.getInfo('rl:192.168.1.1:free');
       expect(freeInfo).toMatchObject({
@@ -328,7 +328,7 @@ describe('tieredRateLimit.getInfo', () => {
       tierResolver: (ctx) => ((ctx.state as { tier?: string }).tier ?? 'tier'),
     });
 
-    await middleware(createMockContext({ state: { tier: 'pro-tier' } }));
+    await middleware(createMockContext({ state: { tier: 'pro-tier' } }), async () => {});
 
     const proInfo = await middleware.getInfo('rl:192.168.1.1:pro-tier');
     expect(proInfo).toMatchObject({
@@ -362,7 +362,7 @@ describe('tieredRateLimit.getInfo', () => {
       blacklistMultiplier: 0.5,
     });
 
-    await middleware(createMockContext({ ip: '203.0.113.9' }));
+    await middleware(createMockContext({ ip: '203.0.113.9' }), async () => {});
     const info = await middleware.getInfo('rl:203.0.113.9:free');
     expect(info).toMatchObject({
       allowed: true,

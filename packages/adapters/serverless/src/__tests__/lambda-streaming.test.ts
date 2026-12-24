@@ -26,7 +26,7 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
     let ended = false;
 
     const responseStream: LambdaResponseStream = {
-      write: (c) => chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)),
+      write: (c) => { chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)); return true; },
       end: () => { ended = true; },
     };
 
@@ -67,7 +67,7 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
   it('passes platform sourceIp through to ctx.ip and resists spoofed proxy headers', async () => {
     const chunks: string[] = [];
     const responseStream: LambdaResponseStream = {
-      write: (c) => chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)),
+      write: (c) => { chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)); return true; },
       end: () => {},
     };
 
@@ -96,7 +96,7 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
   it('works without the awslambda global (local/dev): writes straight to the stream', async () => {
     const chunks: string[] = [];
     const responseStream: LambdaResponseStream = {
-      write: (c) => chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)),
+      write: (c) => { chunks.push(typeof c === 'string' ? c : new TextDecoder().decode(c)); return true; },
       end: () => undefined,
     };
 

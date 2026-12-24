@@ -7,7 +7,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "bun check --no-script",
-    "lint": "oxlint src --ignore-pattern '**/*.test.ts'",
+    "lint": "oxlint src",
     "clean": "rm -rf .turbo coverage"
   },
   "devDependencies": {
@@ -19,7 +19,11 @@
     "@nextrush/cls": "workspace:*",
     "@nextrush/compression": "workspace:*",
     "@nextrush/core": "workspace:*",
+    "@nextrush/cors": "workspace:*",
+    "@nextrush/di": "workspace:*",
+    "@nextrush/errors": "workspace:*",
     "@nextrush/express-bridge": "workspace:*",
+    "@nextrush/observe": "workspace:*",
     "@nextrush/router": "workspace:*",
     "@nextrush/security": "workspace:*",
     "@nextrush/shared": "workspace:*",

@@ -26,7 +26,7 @@ beforeEach(() => {
   serializeJsonMock.mockClear();
 });
 
-function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
+function createMockRequest(url = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
 

@@ -19,7 +19,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function createMultipartBody(
-  parts: Array<{ name: string; filename?: string; type?: string; content: string | Uint8Array }>
+  parts: { name: string; filename?: string; type?: string; content: string | Uint8Array }[]
 ): Uint8Array {
   const segments: Uint8Array[] = [];
 
@@ -299,10 +299,7 @@ describe('DiskStorage', () => {
   });
 
   afterEach(() => {
-    try {
-      rmSync(tmpDir, { recursive: true, force: true });
-    } catch {
-    }
+    rmSync(tmpDir, { recursive: true, force: true });
   });
 
   it('writes file to disk', async () => {
@@ -436,10 +433,10 @@ describe('parseMultipart', () => {
     const result = await parseMultipart(body, BOUNDARY);
 
     expect(result.files).toHaveLength(1);
-    expect(result.files[0].fieldName).toBe('avatar');
-    expect(result.files[0].originalName).toBe('photo.png');
-    expect(result.files[0].mimeType).toBe('image/png');
-    expect(decoder.decode(result.files[0].buffer!)).toBe('PNG file data');
+    expect(result.files[0]!.fieldName).toBe('avatar');
+    expect(result.files[0]!.originalName).toBe('photo.png');
+    expect(result.files[0]!.mimeType).toBe('image/png');
+    expect(decoder.decode(result.files[0]!.buffer!)).toBe('PNG file data');
   });
 
   it('parses multiple files', async () => {
@@ -451,8 +448,8 @@ describe('parseMultipart', () => {
     const result = await parseMultipart(body, BOUNDARY);
 
     expect(result.files).toHaveLength(2);
-    expect(result.files[0].originalName).toBe('a.txt');
-    expect(result.files[1].originalName).toBe('b.txt');
+    expect(result.files[0]!.originalName).toBe('a.txt');
+    expect(result.files[1]!.originalName).toBe('b.txt');
   });
 
   it('parses non-file fields', async () => {
@@ -487,7 +484,7 @@ describe('parseMultipart', () => {
 
     const result = await parseMultipart(body, BOUNDARY);
 
-    expect(result.files[0].sanitizedName).toBe('passwd');
+    expect(result.files[0]!.sanitizedName).toBe('passwd');
   });
 
   it('rejects prototype pollution in field names', async () => {
@@ -539,17 +536,17 @@ describe('parseMultipart', () => {
   });
 
   it('uses custom storage strategy', async () => {
-    const stored: Array<{ name: string; size: number }> = [];
+    const stored: { name: string; size: number }[] = [];
     const customStorage: StorageStrategy = {
       async handle(stream, info) {
         const reader = stream.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          size += value.length;
+        let readResult = await reader.read();
+        while (!readResult.done) {
+          chunks.push(readResult.value);
+          size += readResult.value.length;
+          readResult = await reader.read();
         }
         reader.releaseLock();
         const buffer = new Uint8Array(size);
@@ -570,8 +567,8 @@ describe('parseMultipart', () => {
     await parseMultipart(body, BOUNDARY, { storage: customStorage });
 
     expect(stored).toHaveLength(1);
-    expect(stored[0].name).toBe('test.txt');
-    expect(stored[0].size).toBe(14);
+    expect(stored[0]!.name).toBe('test.txt');
+    expect(stored[0]!.size).toBe(14);
   });
 
   it('throws on body with no boundary marker', async () => {
@@ -707,7 +704,7 @@ describe('formData middleware', () => {
 
     expect(next).toHaveBeenCalledOnce();
     expect(ctx.state.files).toHaveLength(1);
-    expect((ctx.state.files as UploadedFile[])[0].originalName).toBe('photo.jpg');
+    expect((ctx.state.files as UploadedFile[])[0]!.originalName).toBe('photo.jpg');
     expect(ctx.state.fields).toEqual({ title: 'My Upload' });
   });
 
@@ -824,8 +821,8 @@ describe('formData middleware', () => {
 
       const files = ctx.state.files as UploadedFile[];
       expect(files).toHaveLength(1);
-      expect(dirname(files[0].path!)).toBe(tmpDir);
-      expect(existsSync(files[0].path!)).toBe(true);
+      expect(dirname(files[0]!.path!)).toBe(tmpDir);
+      expect(existsSync(files[0]!.path!)).toBe(true);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

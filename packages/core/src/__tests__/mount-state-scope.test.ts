@@ -9,7 +9,7 @@ import { withCompileContract } from './_shared/compilable-test-router';
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
-type Snapshot = { original: unknown; prefix: unknown; path: string };
+interface Snapshot { original: unknown; prefix: unknown; path: string }
 
 function snap(ctx: Context): Snapshot {
   const state = ctx.state as Record<symbol, unknown>;

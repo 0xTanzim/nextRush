@@ -70,7 +70,7 @@ describe('AX Trace IR Pass production parity, AppIntrospection, and pure compute
     await app.ready();
     const failTrace = await trace(app, '/fail');
     expect(failTrace.status).toBe(500);
-    expect(failTrace.hops.some((h) => h.threw === true)).toBe(true);
+    expect(failTrace.hops.some((h) => h.threw)).toBe(true);
 
     const streamTrace = await trace(app, '/stream', { maxEvents: 2 });
     expect(streamTrace.status).toBe(200);
@@ -178,7 +178,7 @@ describe('AX Trace IR Pass production parity, AppIntrospection, and pure compute
 
   it('matches production app.fetch() status and JSON body across seeded random routes and HTTP methods (property)', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{2,8}$/), { minLength: 1, maxLength: 5 }),
         fc.constantFrom<'GET' | 'POST' | 'PUT' | 'DELETE'>('GET', 'POST', 'PUT', 'DELETE'),
         fc.boolean(),

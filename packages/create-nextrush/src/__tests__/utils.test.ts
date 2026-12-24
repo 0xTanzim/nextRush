@@ -136,6 +136,6 @@ describe('detectPackageManager', () => {
 
 describe('isDirectoryEmpty', () => {
   it('returns true for non-existent directory', () => {
-    expect(isDirectoryEmpty('/tmp/nonexistent-dir-' + Date.now())).toBe(true);
+    expect(isDirectoryEmpty(`/tmp/nonexistent-dir-${Date.now()}`)).toBe(true);
   });
 });

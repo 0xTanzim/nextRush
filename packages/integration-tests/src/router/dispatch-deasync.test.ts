@@ -36,7 +36,7 @@ const run = async (router: Router, ctx: Context): Promise<void> => {
   await router.routes()(ctx, async () => {});
 };
 
-const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) => e);
+const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e: unknown) => e);
 
 describe('dispatch forwards without an extra async frame', () => {
   it('dispatch returns the shared resolved promise directly for a synchronous handler (identity)', () => {
@@ -52,7 +52,7 @@ describe('dispatch forwards without an extra async frame', () => {
 
   it('the len === 0 executor settles a handler promise and returns a promise', async () => {
     const rows = [{ id: 1 }];
-    const p = Promise.resolve(rows as unknown as void);
+    const p = Promise.resolve(rows) as unknown as Promise<void>;
     const json = vi.fn();
     const exec = compileExecutor((() => p) as RouteHandler, []);
     const ctx = createCtx({ json });

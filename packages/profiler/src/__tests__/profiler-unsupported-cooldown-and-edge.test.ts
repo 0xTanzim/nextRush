@@ -63,11 +63,11 @@ describe('M4 Adversarial: Profiler Unsupported Cooldown & Edge Safety', () => {
     };
 
     const c1 = makeCtx();
-    await handler(c1 as never);
+    await handler(c1 as never, async () => {});
     expect(c1.result.status).toBe(501);
 
     const c2 = makeCtx();
-    await handler(c2 as never);
+    await handler(c2 as never, async () => {});
     expect(c2.result.status).toBe(501);
   });
 });

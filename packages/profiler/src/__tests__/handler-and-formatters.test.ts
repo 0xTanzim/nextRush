@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   ProfilerConfigError,
@@ -126,7 +126,7 @@ describe('createProfileHandler (security, single-flight, cooldown)', () => {
         environment: 'production',
         allowInProduction: true,
       }),
-    ).toThrowError(ProfilerConfigError);
+    ).toThrow(ProfilerConfigError);
 
     try {
       createProfileHandler(profiler, {

@@ -11,6 +11,7 @@ import {
   checkUnusedWorkspaceDeps,
   checkWorkspaceCycles,
   collectRealImportSpecifiers,
+  validateArchitectureBoundaries,
 } from '../validate-architecture-boundaries.ts';
 
 function withTempRepo(fn: (root: string) => void): void {
@@ -806,6 +807,382 @@ describe('validate-architecture-boundaries', () => {
           v.detail.includes('@nextrush/adapter-node')
       );
       expect(coreViolations).toHaveLength(1);
+    });
+  });
+
+  it('rejects any workspace package whose tsconfig.json excludes tests', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'bun check --no-script', lint: 'oxlint src' },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts'], exclude: ['node_modules', 'dist', '**/__tests__/**'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(root, 'packages/router/src/__tests__/router.test.ts', 'export {};\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: false,
+              hasTestTsconfig: false,
+              status: 'typechecked-with-src',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/tsconfig.json' &&
+            v.detail.toLowerCase().includes('exclude')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects any workspace package whose typecheck script uses tsconfig.build.json', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'tsc --noEmit -p tsconfig.build.json', lint: 'oxlint src' },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts'], exclude: ['node_modules', 'dist'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: false,
+              hasTestTsconfig: false,
+              status: 'typechecked-with-src',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('tsconfig.build.json')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects any workspace package whose lint script ignores test files', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'bun check --no-script', lint: "oxlint src --ignore-pattern '**/__tests__/**'" },
+        })
+      );
+      write(
+        root,
+        'packages/core/package.json',
+        JSON.stringify({
+          name: '@nextrush/core',
+          scripts: { typecheck: 'bun check --no-script', lint: "oxlint src --ignore-pattern '**/*.test.ts'" },
+        })
+      );
+      write(
+        root,
+        'packages/runtime/package.json',
+        JSON.stringify({
+          name: '@nextrush/runtime',
+          scripts: { typecheck: 'bun check --no-script', lint: "oxlint src --ignore-pattern '**/*.spec.ts'" },
+        })
+      );
+      for (const name of ['router', 'core', 'runtime']) {
+        write(
+          root,
+          `packages/${name}/tsconfig.json`,
+          JSON.stringify({ include: ['src/**/*.ts'], exclude: ['node_modules', 'dist'] })
+        );
+        write(root, `packages/${name}/src/index.ts`, 'export const ok = true;\n');
+      }
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: ['router', 'core', 'runtime'].map((name) => ({
+            name: `@nextrush/${name}`,
+            dir: `packages/${name}`,
+            hasTsconfig: true,
+            excludesTestsInTsconfig: false,
+            hasTestTsconfig: false,
+            status: 'typechecked-with-src',
+          })),
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      for (const name of ['router', 'core', 'runtime']) {
+        expect(
+          violations.some(
+            (v) =>
+              v.rule === 'test-typing-ledger' &&
+              v.file === `packages/${name}/package.json` &&
+              v.detail.includes('--ignore-pattern')
+          )
+        ).toBe(true);
+      }
+    });
+  });
+
+  it('rejects any ledger entry claiming excludesTestsInTsconfig: true or status: excluded-in-tsconfig', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'bun check --no-script', lint: 'oxlint src' },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts'], exclude: ['node_modules', 'dist'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: true,
+              hasTestTsconfig: false,
+              status: 'excluded-in-tsconfig',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'scripts/package-test-typing-ledger.json' &&
+            v.detail.includes('excludesTestsInTsconfig: true')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'scripts/package-test-typing-ledger.json' &&
+            v.detail.includes('excluded-in-tsconfig')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects scripts.lint that omits a directory containing package test files', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'bun check --no-script', lint: 'oxlint src' },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts', 'extra-runner/**/*.ts'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(root, 'packages/router/extra-runner/smoke.test.ts', 'export const t = 1;\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: false,
+              hasTestTsconfig: false,
+              status: 'typechecked-with-src',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('extra-runner')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects scripts.typecheck targeting any alternate tsconfig that excludes tests or missing scripts', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'tsc -p tsconfig.src.json --noEmit', lint: 'true' },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts'] })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.src.json',
+        JSON.stringify({ include: ['src/**/*.ts'], exclude: ['src/__tests__'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(root, 'packages/router/src/__tests__/ok.test.ts', 'export const t = 1;\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: false,
+              hasTestTsconfig: false,
+              status: 'typechecked-with-src',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('tsconfig.src.json')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('scripts.lint')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects scripts.lint using --ignore-path or ignoring tests/ directories', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: {
+            typecheck: 'bun check --no-script',
+            lint: "oxlint src --ignore-path .lintignore --ignore-pattern '**/tests/**'",
+          },
+        })
+      );
+      write(
+        root,
+        'packages/router/tsconfig.json',
+        JSON.stringify({ include: ['src/**/*.ts'] })
+      );
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+      write(root, 'packages/router/src/tests/ok.test.ts', 'export const t = 1;\n');
+      write(
+        root,
+        'scripts/package-test-typing-ledger.json',
+        JSON.stringify({
+          version: 1,
+          packages: [
+            {
+              name: '@nextrush/router',
+              dir: 'packages/router',
+              hasTsconfig: true,
+              excludesTestsInTsconfig: false,
+              hasTestTsconfig: false,
+              status: 'typechecked-with-src',
+            },
+          ],
+        })
+      );
+
+      const violations = validateArchitectureBoundaries(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('--ignore-path')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('**/tests/**')
+        )
+      ).toBe(true);
     });
   });
 

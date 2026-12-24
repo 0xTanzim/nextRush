@@ -33,8 +33,8 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
         const keys = ['__proto__', 'constructor', 'prototype', 'toString', 'req'] as const;
         const store =
           mode === 'slotted'
-            ? createClsStore<Record<string, unknown>>({ keys })
-            : createClsStore<Record<string, unknown>>();
+            ? createClsStore({ keys })
+            : createClsStore();
 
         const sym = Symbol('secret-sym');
 
@@ -139,7 +139,7 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
   describe('2. Slotted mode: >32 keys, overflow keys, nesting & 60-way concurrency', () => {
     it('supports >32 slotted keys, undeclared overflow keys, and non-Error unwinds', async () => {
       const keys = Array.from({ length: 40 }, (_, i) => `k${i}`);
-      const store = createClsStore<Record<string, unknown>>({ keys });
+      const store = createClsStore({ keys });
       const dynSym = Symbol('dyn');
 
       store.run({ k0: 'outer0', k39: 'outer39' }, () => {
@@ -353,7 +353,7 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
       expect(() => dynAcc.set('x')).toThrow(ClsContextNotActiveError);
 
       let backing: Record<string, unknown> | undefined;
-      const customStore: ClsStore<Record<string, unknown>> = {
+      const customStore: ClsStore = {
         run(init, fn) {
           const prev = backing;
           backing = { ...init };

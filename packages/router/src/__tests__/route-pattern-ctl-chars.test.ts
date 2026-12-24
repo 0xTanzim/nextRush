@@ -17,7 +17,7 @@ describe('route pattern control character rejection', () => {
     ['C1 end (0x9f)', '/users\x9f/profile'],
   ])('rejects route patterns containing %s with NR_RTR_INVALID_PATH', (_label, pattern) => {
     const router = createRouter();
-    expect(() => router.get(pattern, noop)).toThrowError(
+    expect(() => router.get(pattern, noop)).toThrow(
       expect.objectContaining({
         code: 'NR_RTR_INVALID_PATH',
       })
@@ -27,7 +27,7 @@ describe('route pattern control character rejection', () => {
 
   it('rejects control characters introduced via router prefix', () => {
     const router = createRouter({ prefix: '/api\r\n' });
-    expect(() => router.get('/health', noop)).toThrowError(
+    expect(() => router.get('/health', noop)).toThrow(
       expect.objectContaining({
         code: 'NR_RTR_INVALID_PATH',
       })

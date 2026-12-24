@@ -926,7 +926,7 @@ describe('Application', () => {
       a.compile();
 
       expect(a.middlewareCount).toBe(1);
-      const segments = (a as unknown as { _segments: Array<{ kind: string }> })._segments;
+      const segments = (a as unknown as { _segments: { kind: string }[] })._segments;
       expect(segments.map((s) => s.kind)).toEqual(['stage', 'root']);
     });
 

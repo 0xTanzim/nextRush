@@ -49,11 +49,10 @@ function getFreePort(): Promise<number> {
 async function waitForHealth(port: number, timeoutMs: number): Promise<{ status: string } | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`);
+    const res = await fetch(`http://127.0.0.1:${port}/health`).catch(() => null);
+    if (res !== null) {
       const body = (await res.json().catch(() => null)) as { status: string } | null;
       if (body?.status) return body;
-    } catch {
     }
     await new Promise((r) => setTimeout(r, 200));
   }
@@ -83,7 +82,7 @@ describe('cross-runtime parity: functional /health response (task 4.4)', () => {
         { cwd: projectDir, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] }
       );
       let stderrOutput = '';
-      child.stderr?.on('data', (chunk: Buffer) => {
+      child.stderr.on('data', (chunk: Buffer) => {
         stderrOutput += chunk.toString();
       });
 

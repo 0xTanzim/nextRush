@@ -64,7 +64,12 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
   _jsonCalls: { body: unknown; status?: number }[];
 } {
   const _jsonCalls: { body: unknown; status?: number }[] = [];
-  const ctx: RouteContext & { _jsonCalls: { body: unknown; status?: number }[] } = {
+  type MutableCtx = Omit<RouteContext, 'responded'> & {
+    responded: boolean;
+    text(data: string, status?: number): unknown;
+    _jsonCalls: { body: unknown; status?: number }[];
+  };
+  const ctx: MutableCtx = {
     method: 'GET',
     path: '/',
     params: {},
@@ -74,7 +79,7 @@ function makeCtx(overrides: Partial<RouteContext> = {}): RouteContext & {
     status: 200,
     responded: false,
     _jsonCalls,
-    setHeader() {},
+    set() {},
     json(data: unknown, status?: number) {
       if (status !== undefined) ctx.status = status;
       ctx.responded = true;
@@ -116,7 +121,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
           vendor: 'adversarial',
           validate(v: unknown) {
             trace.push('validator');
-            const o = v as { name?: string };
+            const o = v as { name?: string } | null | undefined;
             if (o && typeof o.name === 'string') return { value: { name: o.name.trim() } };
             return { issues: [{ path: ['name'], message: 'bad' }] };
           },
@@ -775,7 +780,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         registerControllers(badApp1, [], {
           providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
         }),
-      ).toThrowError(ClassError);
+      ).toThrow(ClassError);
       try {
         registerControllers(badApp1, [], {
           providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
@@ -877,7 +882,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
           },
         ],
       });
-      void CurrentTenant;
+      expect(CurrentTenant).toBeTypeOf('function');
 
       const { app, routes } = createHarness();
       const reg = registerControllers(app, [AdminRbacCtrl, GuestRbacCtrl, DefMetaCtrl], {
@@ -978,7 +983,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         ],
       });
 
-      const seenMeta: Array<{ cls?: unknown; method?: unknown; scope?: unknown }> = [];
+      const seenMeta: { cls?: unknown; method?: unknown; scope?: unknown }[] = [];
       const { app: s3App, routes: s3Routes } = createHarness();
       registerControllers(s3App, [Stage3MetaCtrl, MapDefCtrl], {
         guards: [
@@ -1271,7 +1276,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
 
       const queryOnly = compileValidator(normalizeValidationSpec({ query: makeThisBoundSchema('valibot') }));
       const qCtx = { query: { a: '1' }, state: {} } as unknown as RouteContext;
-      queryOnly(qCtx);
+      await queryOnly(qCtx);
       expect(seenThis[seenThis.length - 1]).toBe(true);
 
       const malformedSchema: StandardSchemaV1 = {

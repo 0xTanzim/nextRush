@@ -53,6 +53,6 @@ describe('diagnostic timeout-arm control', () => {
 
     const res = await get(instance.port);
     expect(res.status).toBe(200);
-    expect(instance.server.timeout).toBe(0);
+    expect((instance.server as { timeout: number }).timeout).toBe(0);
   });
 });

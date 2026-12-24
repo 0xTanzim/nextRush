@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { helmet } from '../middleware.js';
+import type { Context } from '@nextrush/types';
 import type { HelmetContext } from '../types.js';
 
-function createCtx(): { ctx: HelmetContext; headers: Map<string, string> } {
+function createCtx(): { ctx: Context; headers: Map<string, string> } {
   const headers = new Map<string, string>();
   const ctx: HelmetContext = {
+    method: 'GET',
+    path: '/',
+    status: 200,
     set(name: string, value: string) {
       headers.set(name.toLowerCase(), value);
     },
@@ -12,7 +16,7 @@ function createCtx(): { ctx: HelmetContext; headers: Map<string, string> } {
       headers.delete(name.toLowerCase());
     },
   };
-  return { ctx, headers };
+  return { ctx: ctx as unknown as Context, headers };
 }
 
 describe('helmet config validation and xssFilter contract consistency', () => {

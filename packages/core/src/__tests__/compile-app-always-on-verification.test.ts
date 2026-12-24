@@ -73,7 +73,7 @@ describe('compileApp verifies the compiled IR always, before building the dispat
     });
 
     it(`builds the dispatch plan only after verification passes with isProduction=${String(isProduction)}`, () => {
-      const { app } = buildApp(isProduction);
+      const { app } = buildApp(isProduction ? 'production' : 'development');
       let matcherRequests = 0;
       const originalCompileMatcher = app.router!.compileMatcher.bind(app.router);
       (app.router as unknown as { compileMatcher: unknown }).compileMatcher = (
@@ -222,7 +222,7 @@ describe('compileApp verifies the compiled IR always, before building the dispat
       order: 10,
       apply: (ir) => {
         for (const r of ir.routes) {
-          for (const s of r.stages as Array<{ effects?: number }>) {
+          for (const s of r.stages as unknown as { effects?: number }[]) {
             s.effects = StageEffects.NONE;
           }
         }

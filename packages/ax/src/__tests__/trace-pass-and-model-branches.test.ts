@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
-import { createAxTracePass, type TraceHop } from '../trace-pass.js';
-import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
+import { createAxTracePass } from '../trace-pass.js';
+import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR, type TraceHop } from '@nextrush/types';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
 
@@ -13,7 +13,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     app.use(async (ctx, next) => {
       ctx.set('x-trace-hdr', 'initial');
       if (ctx.query.rewrite === '1') {
-        ctx.path = '/rewritten';
+        (ctx as { path: string }).path = '/rewritten';
       }
       if (ctx.query.unawaited === '1') {
         void next();
@@ -23,13 +23,13 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
       await next();
     });
 
-    app.get('/sync-return', (ctx) => {
+    app.get('/sync-return', ((ctx: { set: (k: string, v: string) => void }) => {
       ctx.set('x-trace-hdr', 'updated');
       ctx.set('x-added', 'yes');
       return { ok: 'sync' };
-    });
+    }) as never);
 
-    app.get('/async-return', async () => ({ ok: 'async' }));
+    app.get('/async-return', (async () => ({ ok: 'async' })) as never);
 
     app.get('/rewritten', (ctx) => {
       ctx.json({ rewritten: true });
@@ -99,28 +99,28 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
         stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
       } as never
     );
-    const wrappedStageFn = irRes.ir.routes[0]!.stages[0]!.fn;
+    const wrappedStageFn = (irRes as { ir: CompiledAppIR }).ir.routes[0]!.stages[0]!.fn;
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       res: { getHeaders: () => ({ 'x-arr': ['a', 1, null], 'x-num': 42, 'x-skip': undefined, 'x-obj': {} }) },
-    } as never);
+    } as never, async () => {});
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       _cold: [0, 0, 0, 0, 0, { contentType: 'text/plain', extraHeaders: () => [['x-k', ['v1', 'v2']], ['x-s', 'one']] }],
-    } as never);
+    } as never, async () => {});
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       _cold: [0, 0, 0, 0, 0, undefined, 0, 0, 0, 0, 0, 0, 0, new Headers({ 'x-fast': 'yes' })],
-    } as never);
+    } as never, async () => {});
     expect(hops.length).toBe(3);
   });
 
@@ -145,10 +145,9 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(m.routes?.length).toBe(2);
 
     const batchRes = await batch(app, [
-      { id: 's1', method: 'GET', path: '/users/42', expect: { status: 200 } },
-      { id: 's2', method: 'GET', path: '/missing', expect: { status: 404 } },
+      { method: 'GET', path: '/users/42', expect: { status: 200 } },
+      { method: 'GET', path: '/missing', expect: { status: 404 } },
       {
-        id: 's3',
         method: 'POST',
         path: '/users',
         body: { name: 'Ada' },
@@ -160,7 +159,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(batchRes.steps.length).toBe(3);
 
     const badBatch = await batch(app, [
-      { id: 'bad1', method: 'GET', path: '/users/42', expect: { status: 500 } },
+      { method: 'GET', path: '/users/42', expect: { status: 500 } },
     ]);
     expect(badBatch.ok).toBe(false);
 
@@ -182,7 +181,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(metaModel.routes?.length).toBe(2);
     const treeOut = tree(appMeta);
     expect(treeOut).toBeDefined();
-    const ctxOut = context(appMeta, 'GET', '/items/42');
+    const ctxOut = context(appMeta, { method: 'GET', route: '/items/42' });
     expect(ctxOut).toBeDefined();
     const expParam = explain(appMeta, 'GET', '/items/42');
     expect(expParam.matched).toBe(true);
@@ -193,11 +192,11 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const traceParam = await trace(appMeta, '/items/99', { method: 'GET', headers: { 'x-test': '1' } });
     expect(traceParam.status).toBe(200);
     const badHeaderBatch = await batch(appMeta, [
-      { id: 'h1', method: 'GET', path: '/items/99', expect: { status: 200, headers: { 'x-missing': 'nope' } } },
-      { id: 'b1', method: 'POST', path: '/items', body: { ok: true }, expect: { status: 201, body: { ok: false } } },
+      { method: 'GET', path: '/items/99', expect: { status: 200, headers: { 'x-missing': 'nope' } } },
+      { method: 'POST', path: '/items', body: { ok: true }, expect: { status: 201, body: { ok: false } } },
     ]);
     expect(badHeaderBatch.ok).toBe(false);
-    const tracePost = await trace(appMeta, '/items', { method: 'POST', body: '{"a":1}', query: { q: '1' } });
+    const tracePost = await trace(appMeta, '/items?q=1', { method: 'POST', body: '{"a":1}' });
     expect(tracePost.status).toBe(201);
     const metaDoc = doctor(appMeta);
     expect(Array.isArray(metaDoc.checks)).toBe(true);
@@ -224,8 +223,8 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(explain(appMeta, 'HEAD', '/items/42').matched).toBe(true);
     expect(explain(appMeta, 'DELETE', '/missing').matched).toBe(false);
     expect(explain(appMeta, 'PATCH', '/items/42').matched).toBe(false);
-    expect(context(appMeta, 'POST', '/items')).toBeDefined();
-    expect(context(appMeta, 'GET', '/missing')).toBeDefined();
+    expect(context(appMeta, { method: 'POST', route: '/items' })).toBeDefined();
+    expect(context(appMeta, { method: 'GET', route: '/missing' })).toBeDefined();
     const h3 = computeModelHash({
       irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: true,
@@ -235,7 +234,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     } as never);
     expect(h3).not.toBe(h1);
     const textMismatch = await batch(appMeta, [
-      { id: 't1', method: 'GET', path: '/items/99', expect: { status: 200, body: { id: '99' }, headers: { 'content-type': 'application/json' } } },
+      { method: 'GET', path: '/items/99', expect: { status: 200, body: { id: '99' }, headers: { 'content-type': 'application/json' } } },
     ]);
     expect(textMismatch.ok).toBe(true);
     const throwingDoc = doctor(appMeta);

@@ -21,7 +21,7 @@ function makeCtx(): Context {
 
 describe('unrolled middleware runners spend next() synchronously on entry throw', () => {
   it.each([
-    ['single', (mw: Middleware, tail: Middleware[]) => createSingleMiddlewareRunner(mw, false, false), 0],
+    ['single', (mw: Middleware, _tail: Middleware[]) => createSingleMiddlewareRunner(mw, false, false), 0],
     ['two', (mw: Middleware, tail: Middleware[]) => createTwoMiddlewareRunner(mw, tail[0]!, false, false), 1],
     ['two-terminal', (mw: Middleware, tail: Middleware[]) => createTwoMiddlewareRunner(mw, tail[0]!, false, true), 1],
     ['three', (mw: Middleware, tail: Middleware[]) => createThreeMiddlewareRunner(mw, tail[0]!, tail[1]!, false, false), 2],

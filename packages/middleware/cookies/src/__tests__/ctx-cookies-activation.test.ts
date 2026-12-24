@@ -69,8 +69,8 @@ describe('cookies() activation of ctx.cookies (RFC-034)', () => {
 
   it('joins repeated Cookie header arrays before parsing', async () => {
     const ctx = createMockContext();
-    ctx.get = vi.fn(() => ['a=1', 'b=2']);
-    ctx.headers = { cookie: ['a=1', 'b=2'] };
+    (ctx as { get: unknown }).get = vi.fn(() => ['a=1', 'b=2']);
+    (ctx as { headers: unknown }).headers = { cookie: ['a=1', 'b=2'] };
     await cookies()(ctx as never, createNext());
 
     expect(ctx.cookies.get('a')).toBe('1');

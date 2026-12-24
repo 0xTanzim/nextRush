@@ -23,13 +23,19 @@ function makeRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
     caps: 0,
     executionTier: 'route-first-lean',
     stages: [
-      { kind: StageKind.DIRECT, name: 'mw', fn: async () => undefined },
-      { kind: StageKind.DIRECT, name: 'handler', fn: handler as never },
+      { kind: StageKind.BEFORE, name: 'mw', fn: async () => undefined },
+      { kind: StageKind.HANDLER, name: 'handler', fn: handler as never },
     ],
     handler: handler as never,
     autoHead: false,
     ...overrides,
   };
+}
+
+
+function routeGet(table: Record<string, unknown> | undefined, path: string, method = 'GET'): ((req: Request, ...args: unknown[]) => Response | Promise<Response>) | undefined {
+  const entry = table?.[path];
+  return typeof entry === 'object' && entry !== null ? (entry as Record<string, (req: Request, ...args: unknown[]) => Response | Promise<Response>>)[method] : undefined;
 }
 
 describe('Unlock A — native-routes multi-stage and unconstrained param eligibility + fallback safety', () => {
@@ -50,7 +56,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
     expect(
       isNativeRouteEligible(
         makeRoute({
-          params: [{ name: 'id', segmentIndex: 1, constraint: { source: '\\d+', regex: /^\d+$/ } }],
+          params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
         })
       )
     ).toBe(false);
@@ -123,7 +129,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       makeContext: (req) => new NativeTestContext(req),
       onError: async (_err, ctx) => new Response(`err:${ctx.path}`, { status: 500 }),
     });
-    const handler = table?.['/api/v1/items/:itemId']?.['GET'];
+    const handler = routeGet(table, '/api/v1/items/:itemId', 'GET');
     expect(handler).toBeDefined();
 
     const encodedRes = await handler!(new Request('http://localhost/api/v1/items/a%2Fb'));
@@ -151,7 +157,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       },
       onError: async (_err, ctx) => new Response(`err:${ctx.path}`, { status: 500 }),
     });
-    const captureHandler = tableWithCtxCapture?.['/api/v1/items/:itemId']?.['GET']!;
+    const captureHandler = routeGet(tableWithCtxCapture, '/api/v1/items/:itemId', 'GET')!;
 
     const syncRes = captureHandler(reqSync) as Response;
     expect(syncRes).toBeInstanceOf(Response);
@@ -252,7 +258,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       },
       timeout: 0,
     });
-    const handler = table?.['/bigint']?.['GET'];
+    const handler = routeGet(table, '/bigint', 'GET');
     expect(handler).toBeDefined();
     const res = await handler!(new Request('http://localhost/bigint'));
     expect(res.status).toBe(500);
@@ -290,7 +296,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       fallbackFetch: async () => new Response('fallback', { status: 200 }),
       timeout: 50,
     });
-    const handler = table?.['/slow/:id']?.['GET'];
+    const handler = routeGet(table, '/slow/:id', 'GET');
     expect(handler).toBeDefined();
     const req = Object.assign(new Request('http://localhost/slow/1'), { params: { id: '1' } });
     const started = Date.now();
@@ -341,7 +347,7 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
       fallbackFetch: async () => new Response('fallback', { status: 200 }),
       timeout: 50,
     });
-    const handler = table?.['/slow/:id']?.['GET'];
+    const handler = routeGet(table, '/slow/:id', 'GET');
     expect(handler).toBeDefined();
     const req = Object.assign(new Request('http://localhost/slow/1'), { params: { id: '1' } });
     const res = await handler!(req);

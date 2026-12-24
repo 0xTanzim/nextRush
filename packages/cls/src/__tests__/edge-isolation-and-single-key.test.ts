@@ -37,8 +37,8 @@ describe('@nextrush/cls M0.2 edge isolation & BIT-07 single-key fast path', () =
   it('edge entry reports isClsSupported() === false and throws ClsUnsupportedRuntimeError without storage', () => {
     expect(isClsSupported()).toBe(true);
     expect(edgeCls.isClsSupported()).toBe(false);
-    expect(() => edgeCls.createClsStore()).toThrowError(ClsUnsupportedRuntimeError);
-    expect(() => edgeCls.ClsModule.forRoot()).toThrowError(ClsUnsupportedRuntimeError);
+    expect(() => edgeCls.createClsStore()).toThrow(ClsUnsupportedRuntimeError);
+    expect(() => edgeCls.ClsModule.forRoot()).toThrow(ClsUnsupportedRuntimeError);
   });
 
   it('edge entry still works when an explicit custom AsyncStorageLike is provided', () => {

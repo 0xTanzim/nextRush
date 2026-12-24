@@ -105,7 +105,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     await handler(req, gcfRes(rec));
     expect(rec.statuses).toEqual([200]);
     expect(rec.body).not.toBeNull();
-    expect(Array.from(rec.body as Uint8Array)).toEqual(Array.from(INVALID_UTF8));
+    expect(Array.from(rec.body!)).toEqual(Array.from(INVALID_UTF8));
   });
 
   it('keeps every Set-Cookie value on Azure as a distinct structured cookie', async () => {
@@ -145,7 +145,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     let completed = false;
     const app = createApp();
     app.use((ctx) => {
-      ctx.waitUntil(
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(
         new Promise<void>((resolve) => {
           setTimeout(() => {
             completed = true;
@@ -183,7 +183,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     await handler({ method: 'GET', path: '/boom', headers: {} }, gcfRes(rec));
     expect(rec.statuses).toEqual([500]);
     expect(String(findHeader(rec, 'content-type'))).toMatch(/^application\/json/);
-    expect(JSON.parse(new TextDecoder().decode(rec.body as Uint8Array))).toMatchObject({
+    expect(JSON.parse(new TextDecoder().decode(rec.body!))).toMatchObject({
       status: 500,
     });
     consoleError.mockRestore();
@@ -222,7 +222,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     await handler({ method: 'GET', path: '/boot', headers: {} }, gcfRes(rec));
     expect(rec.statuses).toEqual([500]);
     expect(findHeader(rec, 'content-type')).toBe('application/json; charset=utf-8');
-    expect(new TextDecoder().decode(rec.body as Uint8Array)).toBe(
+    expect(new TextDecoder().decode(rec.body!)).toBe(
       '{"schema":"nextrush.error.v1","error":"HttpError","message":"Internal Server Error","code":"INTERNAL_SERVER_ERROR","status":500}'
     );
     consoleError.mockRestore();
@@ -272,7 +272,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
 
     expect(directRec.statuses).toEqual([struct.statusCode]);
     expect(String(findHeader(directRec, 'x-trace'))).toBe('abc');
-    expect(new TextDecoder().decode(directRec.body as Uint8Array)).toBe(struct.body);
+    expect(new TextDecoder().decode(directRec.body!)).toBe(struct.body);
   });
 
   it('does not write a second GCF response when headers were already sent', async () => {
@@ -288,11 +288,11 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
   it('drains waitUntil tasks scheduled while reading a streaming response body', async () => {
     let flushed = false;
     const app = createApp();
-    app.use((ctx) => {
+    app.use(async (ctx) => {
       const body = new ReadableStream<Uint8Array>({
         pull(controller) {
           controller.enqueue(new TextEncoder().encode('streamed'));
-          ctx.waitUntil(
+          (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(
             new Promise<void>((resolve) => {
               setTimeout(() => {
                 flushed = true;
@@ -304,7 +304,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
         },
       });
       ctx.set('content-type', 'text/plain');
-      ctx.sendStream(body);
+      await ctx.sendStream(body);
     });
 
     const out = await createAzureHandler(app)({
@@ -365,7 +365,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
       { method: 'GET', path: '/check', headers, query },
       gcfRes(rec)
     );
-    expect(JSON.parse(new TextDecoder().decode(rec.body as Uint8Array))).toEqual({
+    expect(JSON.parse(new TextDecoder().decode(rec.body!))).toEqual({
       auth: null,
       ownHeader: 'present',
       query: { safe: '1' },
@@ -407,7 +407,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     const rec = newRecorder();
     await createGoogleHandler(app)({ method: 'GET', path: '/users', headers: {} }, gcfRes(rec));
     expect(rec.statuses).toEqual([200]);
-    expect(JSON.parse(new TextDecoder().decode(rec.body as Uint8Array))).toEqual({ path: '/users' });
+    expect(JSON.parse(new TextDecoder().decode(rec.body!))).toEqual({ path: '/users' });
   });
 
   it('wraps invalid HTTP method strings as SERVERLESS_INVALID_EVENT on Azure', async () => {
@@ -505,12 +505,12 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
       gcfRes(rec)
     );
     expect(rec.statuses).toEqual([502]);
-    expect(new TextDecoder().decode(rec.body as Uint8Array)).toBe('custom-err');
+    expect(new TextDecoder().decode(rec.body!)).toBe('custom-err');
     expect(onError).toHaveBeenCalledTimes(2);
 
     const slowWaitApp = createApp();
     slowWaitApp.use((ctx) => {
-      ctx.waitUntil(new Promise(() => {}));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(new Promise(() => {}));
       ctx.json({ ok: true });
     });
     const t0 = performance.now();
@@ -524,7 +524,7 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     let finished = false;
     const finiteTaskApp = createApp();
     finiteTaskApp.use((ctx) => {
-      ctx.waitUntil(
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(
         new Promise<void>((resolve) => {
           setTimeout(() => {
             finished = true;

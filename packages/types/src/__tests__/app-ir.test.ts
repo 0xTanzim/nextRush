@@ -164,7 +164,7 @@ describe('CompiledRouteIR producer shape', () => {
   it('is in-memory only: JSON round-trip drops handler and stage functions exactly', () => {
     const revived = JSON.parse(JSON.stringify(producerRoute)) as Record<string, unknown>;
     expect(revived['handler']).toBeUndefined();
-    const stages = revived['stages'] as Array<Record<string, unknown>>;
+    const stages = revived['stages'] as Record<string, unknown>[];
     expect(stages).toHaveLength(2);
     expect(stages[0]?.['fn']).toBeUndefined();
     expect(stages[0]?.['kind']).toBe(StageKind.ONION);

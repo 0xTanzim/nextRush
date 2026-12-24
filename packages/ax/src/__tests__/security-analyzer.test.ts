@@ -974,7 +974,7 @@ describe('compliant security pipelines are silent', () => {
               stage('body', StageKind.BODY, StageEffects.READS_BODY),
               handlerStage,
             ],
-            metadata: { request: { body: { description: 'JSON object only' } } },
+            metadata: { request: { body: { description: 'JSON object only' } as never } },
           }),
           route({
             method: 'GET',

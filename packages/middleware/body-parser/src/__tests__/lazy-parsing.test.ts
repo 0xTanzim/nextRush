@@ -72,14 +72,6 @@ function createContext(
   return ctx;
 }
 
-function readBodyProperty(ctx: TestContext): { value?: unknown; error?: unknown } {
-  try {
-    return { value: ctx.body };
-  } catch (error) {
-    return { error };
-  }
-}
-
 const JSON_TYPE = 'application/json';
 
 describe('lazy mode — an unread request does no work', () => {

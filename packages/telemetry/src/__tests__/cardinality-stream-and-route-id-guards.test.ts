@@ -51,17 +51,17 @@ describe('M4 Adversarial: CardinalityGuard, TraceStreamHub Backpressure, RouteId
 
     const subCtx = { state: { [Symbol.for('nextrush.routePrefix')]: '/v1' }, headers: {}, params: {}, get: () => undefined } as never;
     const tSub = obs.onRequestStart(subCtx, 1_000_000);
-    obs.onRouteMatched(tSub, 2, '/users', 0);
+    obs.onRouteMatched?.(tSub, 2, '/users', 0);
     obs.onRequestEnd(tSub, 200, 0, 10, false);
 
     const dirCtx = { headers: {}, params: {}, get: () => undefined } as never;
     const tDir = obs.onRequestStart(dirCtx, 1_000_000);
-    obs.onRouteMatched(tDir, 128, '/direct-128', 0);
+    obs.onRouteMatched?.(tDir, 128, '/direct-128', 0);
     obs.onRequestEnd(tDir, 200, 0, 10, false);
 
     const ovCtx = { headers: {}, params: {}, get: () => undefined } as never;
     const tOv = obs.onRequestStart(ovCtx, 1_000_000);
-    obs.onRouteMatched(tOv, 999, '/overflow-should-not-stick', 0);
+    obs.onRouteMatched?.(tOv, 999, '/overflow-should-not-stick', 0);
     obs.onRequestEnd(tOv, 200, 0, 10, false);
 
     const snap = tel.snapshot();

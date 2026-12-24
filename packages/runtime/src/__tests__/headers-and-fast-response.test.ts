@@ -156,7 +156,7 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect('X-A' in rec).toBe(false);
     expect('constructor' in rec).toBe(false);
     expect(rec[Symbol.toStringTag as unknown as string]).toBeUndefined();
-    expect((rec as Record<symbol, unknown>)[Symbol('unused') as unknown as string]).toBeUndefined();
+    expect((rec as Record<string, unknown>)[Symbol('unused') as unknown as string]).toBeUndefined();
     expect(Symbol('unused') in rec).toBe(false);
 
     const spread = { ...rec };
@@ -166,9 +166,10 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect('x-a' in rec).toBe(true);
     expect(rec['x-a']).toBe('1, 2');
 
-    rec['x-added'] = 'ok';
+    const mutableRec = rec as Record<string, unknown>;
+    mutableRec['x-added'] = 'ok';
     expect(rec['x-added']).toBe('ok');
-    delete rec['x-added'];
+    delete mutableRec['x-added'];
     expect('x-added' in rec).toBe(false);
 
     const noCookieRaw = new Headers({ host: 'localhost' });

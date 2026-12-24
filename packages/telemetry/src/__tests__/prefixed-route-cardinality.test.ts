@@ -19,13 +19,13 @@ describe('telemetry prefixed route cardinality and prefix validation', () => {
         get: () => undefined,
       } as never;
       const tok = obs.onRequestStart(ctx, 1_000_000);
-      obs.onRouteMatched(tok, 2, '/items', 0);
+      obs.onRouteMatched?.(tok, 2, '/items', 0);
       obs.onRequestEnd(tok, 200, 0, 5, false);
     }
 
     const directCtx = { state: {}, headers: {}, params: {}, get: () => undefined } as never;
     const directTok = obs.onRequestStart(directCtx, 1_000_000);
-    obs.onRouteMatched(directTok, 3, '/health', 0);
+    obs.onRouteMatched?.(directTok, 3, '/health', 0);
     obs.onRequestEnd(directTok, 200, 0, 5, false);
 
     const snap = tel.snapshot();
@@ -61,7 +61,7 @@ describe('telemetry prefixed route cardinality and prefix validation', () => {
         get: () => undefined,
       } as never;
       const tok = obs.onRequestStart(ctx, 1_000_000);
-      obs.onRouteMatched(tok, 2, '/ok', 0);
+      obs.onRouteMatched?.(tok, 2, '/ok', 0);
       obs.onRequestEnd(tok, 200, 0, 5, false);
     }
 

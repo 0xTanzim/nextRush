@@ -154,8 +154,8 @@ describe('@nextrush/shared/route-path canonical normalization & HEAD parity', ()
     );
   });
 
-  it('normalizes idempotently across arbitrary route-like paths (fast-check)', () => {
-    fc.assert(
+  it('normalizes idempotently across arbitrary route-like paths (fast-check)', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom('a', 'A', 'users', ':id', ':id<int>', '', '/'), { maxLength: 10 }),
         fc.boolean(),

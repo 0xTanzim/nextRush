@@ -19,7 +19,8 @@ vi.mock('@clack/prompts', () => ({
       .reduce(
         (acc, key) =>
           acc.then(async () => {
-            out[key] = await fields[key]();
+            const fn = fields[key];
+            if (fn !== undefined) out[key] = await fn();
           }),
         Promise.resolve()
       )
@@ -181,6 +182,8 @@ describe('runPrompts interactive paths (progressive disclosure, task 3.2)', () =
   it('--preset and --example survive the interactive path', async () => {
     clackState.selectResult = 'customize';
     const options = await runPrompts(baseArgs({ preset: 'production', example: 'secure-api' }));
+    expect(typeof options).not.toBe('symbol');
+    if (typeof options === 'symbol') throw new Error('expected ProjectOptions');
     expect(options.preset).toBe('production');
     expect(options.example).toBe('secure-api');
   });

@@ -4,7 +4,7 @@ import { GroupRouter, type GroupRouterHost } from '../group-router';
 
 describe('GroupRouter.redirect', () => {
   it('computes fullPath once per redirect registration and registers all redirect methods', () => {
-    const registered: Array<{ method: HttpMethod; path: string }> = [];
+    const registered: { method: HttpMethod; path: string }[] = [];
     const host: GroupRouterHost = {
       _addGroupRoute(method, path) {
         registered.push({ method, path });
@@ -33,7 +33,7 @@ describe('GroupRouter.redirect', () => {
   });
 
   it('registers only GET and HEAD for 301 redirects with the prefixed path', () => {
-    const registered: Array<{ method: HttpMethod; path: string; entries: RouteEntry[] }> = [];
+    const registered: { method: HttpMethod; path: string; entries: RouteEntry[] }[] = [];
     const host: GroupRouterHost = {
       _addGroupRoute(method, path, entries) {
         registered.push({ method, path, entries });

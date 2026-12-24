@@ -102,8 +102,8 @@ describe('resolveClientIp — peer-list trust keeps its authenticated x-real-ip 
 });
 
 describe('resolveClientIp — hop-count trust never yields a client-authored header', () => {
-  it('returns directIp for any chain shorter than the hop count, whatever x-real-ip says', () => {
-    fc.assert(
+  it('returns directIp for any chain shorter than the hop count, whatever x-real-ip says', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5 }),
         fc.array(forwardedEntry, { minLength: 0, maxLength: 4 }),
@@ -121,8 +121,8 @@ describe('resolveClientIp — hop-count trust never yields a client-authored hea
     );
   });
 
-  it('returns directIp for any chain whose entries are unparseable, whatever x-real-ip says', () => {
-    fc.assert(
+  it('returns directIp for any chain whose entries are unparseable, whatever x-real-ip says', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5 }),
         fc.array(fc.stringMatching(/^[a-z]{3,8}$/), { minLength: 1, maxLength: 5 }),
@@ -140,8 +140,8 @@ describe('resolveClientIp — hop-count trust never yields a client-authored hea
     );
   });
 
-  it('resolves the exact hop when the chain reaches it, never a client header', () => {
-    fc.assert(
+  it('resolves the exact hop when the chain reaches it, never a client header', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 4 }),
         fc.array(forwardedEntry, { minLength: 3, maxLength: 3 }),

@@ -366,7 +366,7 @@ describe('StreamController lifecycle', () => {
   it('re-attaches the client abort listener after discard for a replacement stream', async () => {
     const ac = new AbortController();
     const sc = new StreamController(ac.signal);
-    sc.signal;
+    expect(sc.signal).toBeInstanceOf(AbortSignal);
     sc.discard();
     const sink = {
       writeBytes: vi.fn().mockResolvedValue(undefined),
@@ -642,7 +642,9 @@ describe('RFC-053: Edge DX & Stream v2 semantics', () => {
   it('calls sendStream immediately when flushHeaders is true', async () => {
     const sendStream = vi.fn(async (rs: ReadableStream<Uint8Array>) => {
       const reader = rs.getReader();
-      while (!(await reader.read()).done) {
+      let chunk = await reader.read();
+      while (!chunk.done) {
+        chunk = await reader.read();
       }
     });
     const ctx: StreamCapableContext = {

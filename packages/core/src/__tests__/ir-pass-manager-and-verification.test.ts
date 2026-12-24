@@ -132,7 +132,7 @@ describe('Compiled application IR schema, PassManager, and structural verificati
           fallbackStages: [],
         },
       })
-    ).toThrowError(NextRushError);
+    ).toThrow(NextRushError);
 
     try {
       runIrPasses(badIr, [], {

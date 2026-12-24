@@ -1,18 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { Repository, Service } from '@nextrush/di';
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import {
   ObserveModule,
   Tracer,
   createNoopTracer,
   observe,
   type SpanExportRecord,
-} from '../../../observe/src/index.js';
-import { Controller, Get, Module, Param, UseGuard, UseInterceptor } from '../decorators';
-import { registerModule, registerModuleAsync } from '../module-bootstrap';
-import { Metric, NoTrace, Span } from '../telemetry-decorators';
-import type { CanActivate, Interceptor } from '../types';
+} from '@nextrush/observe';
+import {
+  Controller,
+  Get,
+  Metric,
+  Module,
+  NoTrace,
+  Param,
+  Span,
+  UseGuard,
+  UseInterceptor,
+  registerModule,
+  registerModuleAsync,
+  type CanActivate,
+  type Interceptor,
+} from '@nextrush/class';
 
 describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, Tracer, Decorators)', () => {
   it('auto-traces @Service/@Repository via DI InstanceVisitor, preserves #privateFields & instanceof, and records Tier 1 @Metric', async () => {
@@ -41,10 +52,12 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     @Service({ scope: 'request' })
     class OrdersService {
       static readonly inject = [OrdersRepository, Tracer] as const;
-      constructor(
-        readonly repo: OrdersRepository,
-        readonly tracer: Tracer,
-      ) {}
+      readonly repo: OrdersRepository;
+      readonly tracer: Tracer;
+      constructor(repo: OrdersRepository, tracer: Tracer) {
+        this.repo = repo;
+        this.tracer = tracer;
+      }
 
       @Span('pricing.compute', { attributes: { 'pricing.engine': 'v2' } })
       @Metric('orders_compute_total', { kind: 'counter', labels: { channel: 'api' } })
@@ -69,7 +82,10 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     @Controller('/orders')
     class OrdersController {
       static readonly inject = [OrdersService] as const;
-      constructor(private readonly service: OrdersService) {}
+      private readonly service: OrdersService;
+      constructor(service: OrdersService) {
+        this.service = service;
+      }
 
       @Get('/:id')
       @UseGuard(NamedAuthGuard)
@@ -118,7 +134,10 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     @Service()
     class BillingService {
       static readonly inject = [Tracer] as const;
-      constructor(readonly tracer: Tracer) {}
+      readonly tracer: Tracer;
+      constructor(tracer: Tracer) {
+        this.tracer = tracer;
+      }
 
       @Metric('billing_runs_total', { kind: 'counter' })
       run(): string {
@@ -129,7 +148,10 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     @Controller('/billing')
     class BillingController {
       static readonly inject = [BillingService] as const;
-      constructor(private readonly svc: BillingService) {}
+      private readonly svc: BillingService;
+      constructor(svc: BillingService) {
+        this.svc = svc;
+      }
 
       @Get('/')
       handle(): { status: string } {
@@ -181,7 +203,10 @@ describe('RFC-056 v3.0 Class/DI Observability (InstanceVisitor, ObserveModule, T
     @Service()
     class ScopedTracerConsumer {
       static readonly inject = [Tracer] as const;
-      constructor(public readonly tracer: Tracer) {}
+      readonly tracer: Tracer;
+      constructor(tracer: Tracer) {
+        this.tracer = tracer;
+      }
     }
 
     @Module({ providers: [ScopedTracerConsumer], exports: [ScopedTracerConsumer] })

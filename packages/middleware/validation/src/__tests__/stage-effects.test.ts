@@ -9,7 +9,7 @@ const validatesInput = StageEffects.VALIDATES_INPUT;
 const passthroughSchemas = {
   query: {
     '~standard': {
-      version: 1,
+      version: 1 as const,
       vendor: 'stage-effects',
       validate: (value: unknown) => ({ value }),
     },

@@ -7,7 +7,6 @@ import {
   StageKind,
   type CompiledRouteIR,
   type Context,
-  type HttpMethod,
   type Middleware,
   type ParamDescriptorIR,
   type Router,

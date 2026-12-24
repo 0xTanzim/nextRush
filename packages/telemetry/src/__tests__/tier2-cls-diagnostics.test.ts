@@ -3,10 +3,6 @@ import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  createClsLogCorrelation,
-  createClsStore,
-} from '../cls/index';
-import {
   createTelemetryClsMiddleware,
   createTelemetryClsStore,
   getClsLogCorrelation,
@@ -14,18 +10,11 @@ import {
 } from '../cls/index';
 import { createDiagnosticsBridge } from '../diagnostics/index';
 import {
-  MAX_ATTRIBUTE_LENGTH,
-  REDACTED_ERROR_VALUE,
-  REDACTED_VALUE,
-  createRedactor,
-} from '../core/redactor';
-import {
   DEFAULT_DEV_SAMPLING_RATIO,
   DEFAULT_PROD_SAMPLING_RATIO,
   createSampler,
 } from '../core/sampler';
 import { createTelemetry } from '../core/telemetry';
-import { createTraceStreamHub } from '../core/trace-stream';
 import type { SpanExportRecord } from '../core/types';
 
 function makeMockCtx(overrides: Partial<Context> = {}): Context {
@@ -40,7 +29,7 @@ function makeMockCtx(overrides: Partial<Context> = {}): Context {
     query: {},
     get: (name: string) => headers.get(name.toLowerCase()),
     set: (name: string, val: string) => {
-      headers.set(name.toLowerCase(), String(val));
+      headers.set(name.toLowerCase(), val);
     },
     json: vi.fn(),
     send: vi.fn(),
@@ -58,7 +47,7 @@ describe('Phase 2: Sampler, Redactor, TraceStream, CLS & Diagnostics', () => {
     const devSampler = createSampler({ environment: 'development' });
     expect(devSampler.ratio).toBe(DEFAULT_DEV_SAMPLING_RATIO);
 
-    let now = 1000;
+    const now = 1000;
     const stormSampler = createSampler({
       environment: 'production',
       ratio: 0,

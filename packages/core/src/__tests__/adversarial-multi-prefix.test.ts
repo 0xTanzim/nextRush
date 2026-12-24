@@ -27,7 +27,7 @@ function createTestRouter(customMatcher?: (path: string, prefix: string) => stri
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
-        } else if (next) {
+        } else {
           await next();
         }
       };
@@ -147,13 +147,13 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     });
 
     it('rapidly alternates prefix calls on matchesMountPrefix without memo corruption', async () => {
-      let memoHits = 0;
+      let _memoHits = 0;
       let memoMisses = 0;
       let lastPrefix: string | undefined;
 
       const router = createTestRouter((path, prefix) => {
         if (prefix === lastPrefix) {
-          memoHits++;
+          _memoHits++;
         } else {
           memoMisses++;
           lastPrefix = prefix;
@@ -220,7 +220,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
         routes(): Middleware {
           return async (ctx, next) => {
             log.push(`sub-before:${ctx.path}`);
-            if (next) await next();
+            await next();
             log.push(`sub-after:${ctx.path}`);
           };
         },
@@ -282,7 +282,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const innerRouter = createTestRouter();
       innerRouter.addRoute('/deep', async (ctx, next) => {
         trace.push(`inner:${ctx.path}`);
-        if (next) await next();
+        await next();
       });
 
       const outerRouter: Routable = withCompileContract({
@@ -298,7 +298,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
               } finally {
                 (ctx as { path: string }).path = prev;
               }
-            } else if (next) {
+            } else {
               await next();
             }
             trace.push(`outer-after:${ctx.path}`);
@@ -413,7 +413,7 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
         routes(): Middleware {
           return async (ctx, next) => {
             try {
-              if (next) await next();
+              await next();
             } catch (err) {
               subRouterCaughtPath = ctx.path;
               throw err;

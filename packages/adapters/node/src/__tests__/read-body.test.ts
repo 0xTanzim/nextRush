@@ -64,7 +64,7 @@ describe('NodeContext.readBody — reader installed (lazy parsing)', () => {
   it('delegates to the installed reader and resolves its value', async () => {
     const ctx = makeContext();
     const read = vi.fn(async () => ({ parsed: 'lazily' }));
-    installReader(ctx, { read });
+    installReader(ctx, { read: read as unknown as <T = unknown>() => Promise<T> });
 
     await expect(ctx.readBody<{ parsed: string }>()).resolves.toEqual({ parsed: 'lazily' });
     expect(read).toHaveBeenCalledTimes(1);

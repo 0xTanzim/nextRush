@@ -11,8 +11,8 @@ function makeMultiCookieResponse(body: BodyInit | null, headersInit: [string, st
 describe('serverless mapper response serialization preserves exact shape and multi-cookie headers', () => {
   const cases = [
     { name: 'v2', statusKey: 'statusCode' as const, fromResponse: (r: Response) => v2FromResponse(r) },
-    { name: 'azure', statusKey: 'status' as const, fromResponse: (r: Response) => azure.fromResponse(r) },
-    { name: 'gcf', statusKey: 'statusCode' as const, fromResponse: (r: Response) => gcf.fromResponse(r) },
+    { name: 'azure', statusKey: 'status' as const, fromResponse: (r: Response) => azure.fromResponse(r, {} as never) },
+    { name: 'gcf', statusKey: 'statusCode' as const, fromResponse: (r: Response) => gcf.fromResponse(r, {} as never) },
   ];
 
   it.each(cases)('$name extracts multiple set-cookie headers separately into cookies and uses null-prototype headers', async ({ statusKey, fromResponse }) => {

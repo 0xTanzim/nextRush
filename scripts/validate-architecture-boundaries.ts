@@ -182,7 +182,12 @@ function hasTestTsconfig(repoRoot: string, dir: string): boolean {
 
 const TS_TEST_FILE_RE = /\.(?:test|spec)\.[cm]?tsx?$/;
 const TS_SOURCE_EXT_RE = /\.[cm]?tsx?$/;
-const TEST_EXCLUDE_PATTERN_RE = /(?:__tests__|\*?\/?(?:\*\.)?(?:test|spec)\.[cm]?[jt]sx?)/i;
+const TEST_EXCLUDE_PATTERN_RE = /(?:__tests__|\*?\/?(?:\*\.)?(?:test|spec)\.[cm]?[jt]sx?|\.test\.|\.spec\.|(?:^|\/)tests?(?:\/|$))/i;
+const TYPECHECK_PROJECT_FLAG_RE = /(?:-p|--project)(?:=|\s+)(?:'([^']*)'|"([^"]*)"|(\S+))/g;
+const TYPECHECK_RUNNER_RE = /\b(?:bun\s+check|tsc|tsgo)\b/;
+const LINT_IGNORE_PATTERN_RE = /--ignore-pattern(?:=|\s+)(?:'([^']*)'|"([^"]*)"|(\S+))/g;
+const LINT_IGNORE_PATH_RE = /(?:^|\s)--ignore-path(?:=|\s|$)/;
+const LINT_IGNORE_TEST_RE = /(?:__tests__|test\.[cm]?[jt]sx?|spec\.[cm]?[jt]sx?|\.test\.|\.spec\.|(?:^|\/)tests?(?:\/|$))/i;
 
 interface TsconfigPatternEntry {
   readonly baseDir: string;
@@ -415,15 +420,11 @@ function findPackageTsTestFiles(packageDir: string): string[] {
   return found;
 }
 
-function excludesTestsInTsconfig(repoRoot: string, dir: string, hasTsconfig: boolean): boolean {
-  if (!hasTsconfig) return false;
-  const packageDir = path.join(repoRoot, dir);
-  const tsconfigPath = path.join(packageDir, 'tsconfig.json');
+function tsconfigFileExcludesTests(tsconfigPath: string, testFiles: readonly string[]): boolean {
   const config = loadEffectiveTsconfig(tsconfigPath);
   if (config === null) return true;
 
   const excludePatterns = config.exclude ?? [];
-  const testFiles = findPackageTsTestFiles(packageDir);
   if (testFiles.length === 0) {
     return excludePatterns.some((entry) => TEST_EXCLUDE_PATTERN_RE.test(entry.pattern));
   }
@@ -443,6 +444,90 @@ function excludesTestsInTsconfig(repoRoot: string, dir: string, hasTsconfig: boo
       return true;
     }
   }
+  return false;
+}
+
+function excludesTestsInTsconfig(repoRoot: string, dir: string, hasTsconfig: boolean): boolean {
+  if (!hasTsconfig) return false;
+  const packageDir = path.join(repoRoot, dir);
+  const tsconfigPath = path.join(packageDir, 'tsconfig.json');
+  return tsconfigFileExcludesTests(tsconfigPath, findPackageTsTestFiles(packageDir));
+}
+
+function tokenizeShellArgs(command: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = '';
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current.length > 0) tokens.push(current);
+  return tokens;
+}
+
+const OXLINT_VALUE_FLAGS = new Set([
+  '-c',
+  '--config',
+  '--tsconfig',
+  '--ignore-pattern',
+  '--ignore-path',
+  '-f',
+  '--format',
+  '--max-warnings',
+  '--threads',
+  '-A',
+  '--allow',
+  '-W',
+  '--warn',
+  '-D',
+  '--deny',
+]);
+
+function extractOxlintTargets(lintScript: string): { readonly invokesOxlint: boolean; readonly targets: string[] } {
+  const tokens = tokenizeShellArgs(lintScript);
+  const oxlintIdx = tokens.findIndex((t) => t === 'oxlint' || t.endsWith('/oxlint'));
+  if (oxlintIdx === -1) return { invokesOxlint: false, targets: [] };
+
+  const targets: string[] = [];
+  for (let i = oxlintIdx + 1; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token === '&&' || token === '||' || token === ';') break;
+    if (token.startsWith('-')) {
+      if (!token.includes('=') && OXLINT_VALUE_FLAGS.has(token)) {
+        i += 1;
+      }
+      continue;
+    }
+    targets.push(token.replace(/^\.\//, '').replace(/\/+$/, ''));
+  }
+  return { invokesOxlint: true, targets };
+}
+
+function lintTargetCoversTestFile(target: string, relTestPath: string): boolean {
+  if (target === '' || target === '.') return true;
+  if (relTestPath === target) return true;
+  if (relTestPath.startsWith(`${target}/`)) return true;
+  if (target.includes('*')) return globToRegExp(target).test(relTestPath);
   return false;
 }
 
@@ -626,6 +711,165 @@ export function checkTestTypingLedger(repoRoot: string): ArchitectureViolation[]
       });
     }
   }
+  return violations;
+}
+
+export function checkUniversalTestTypingAndLint(repoRoot: string): ArchitectureViolation[] {
+  const violations: ArchitectureViolation[] = [];
+
+  const ledgerPath = path.join(repoRoot, 'scripts/package-test-typing-ledger.json');
+  if (existsSync(ledgerPath)) {
+    try {
+      const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8')) as {
+        readonly packages?: unknown;
+      };
+      if (Array.isArray(ledger.packages)) {
+        for (const rawEntry of ledger.packages) {
+          if (rawEntry === null || typeof rawEntry !== 'object') continue;
+          const entry = rawEntry as Partial<TestTypingLedgerEntry>;
+          if (entry.excludesTestsInTsconfig === true) {
+            violations.push({
+              rule: 'test-typing-ledger',
+              file: 'scripts/package-test-typing-ledger.json',
+              detail: `${entry.dir ?? entry.name ?? 'unknown'} must not claim excludesTestsInTsconfig: true`,
+            });
+          }
+          if (entry.status === 'excluded-in-tsconfig') {
+            violations.push({
+              rule: 'test-typing-ledger',
+              file: 'scripts/package-test-typing-ledger.json',
+              detail: `${entry.dir ?? entry.name ?? 'unknown'} must not use status "excluded-in-tsconfig"`,
+            });
+          }
+        }
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  let manifests: Array<{ readonly dir: string; readonly name: string }>;
+  try {
+    manifests = findTestTypingPackages(repoRoot);
+  } catch (err) {
+    violations.push({
+      rule: 'test-typing-ledger',
+      file: 'packages',
+      detail: `failed to enumerate workspace packages for universal test typing/linting check: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return violations;
+  }
+
+  for (const manifest of manifests) {
+    const packageDir = path.join(repoRoot, manifest.dir);
+    const tsconfigPath = path.join(packageDir, 'tsconfig.json');
+    const hasTsconfig = existsSync(tsconfigPath);
+    const testFiles = findPackageTsTestFiles(packageDir);
+    const pkgPath = path.join(packageDir, 'package.json');
+
+    if (existsSync(pkgPath) && (hasTsconfig || testFiles.length > 0)) {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
+        readonly scripts?: Readonly<Record<string, unknown>>;
+      };
+      const typecheckScript =
+        typeof pkg.scripts?.typecheck === 'string' ? pkg.scripts.typecheck.trim() : '';
+      if (hasTsconfig) {
+        if (typecheckScript.length === 0 || !TYPECHECK_RUNNER_RE.test(typecheckScript)) {
+          violations.push({
+            rule: 'test-typing-ledger',
+            file: `${manifest.dir}/package.json`,
+            detail: `${manifest.name} scripts.typecheck must run bun check, tsc, or tsgo (found "${typecheckScript}")`,
+          });
+        } else {
+          TYPECHECK_PROJECT_FLAG_RE.lastIndex = 0;
+          let projMatch: RegExpExecArray | null;
+          while ((projMatch = TYPECHECK_PROJECT_FLAG_RE.exec(typecheckScript)) !== null) {
+            const targetConfig = projMatch[1] ?? projMatch[2] ?? projMatch[3] ?? '';
+            const resolvedTarget = path.resolve(packageDir, targetConfig);
+            if (
+              path.basename(targetConfig) === 'tsconfig.build.json' ||
+              !existsSync(resolvedTarget) ||
+              tsconfigFileExcludesTests(resolvedTarget, testFiles)
+            ) {
+              violations.push({
+                rule: 'test-typing-ledger',
+                file: `${manifest.dir}/package.json`,
+                detail: `${manifest.name} scripts.typecheck targets "${targetConfig}" which excludes tests ("${typecheckScript}")`,
+              });
+            }
+          }
+        }
+      }
+
+      const lintScript = typeof pkg.scripts?.lint === 'string' ? pkg.scripts.lint.trim() : '';
+      const parsedLint = extractOxlintTargets(lintScript);
+      if (!parsedLint.invokesOxlint) {
+        violations.push({
+          rule: 'test-typing-ledger',
+          file: `${manifest.dir}/package.json`,
+          detail: `${manifest.name} scripts.lint must invoke oxlint (found "${lintScript}")`,
+        });
+      } else {
+        if (LINT_IGNORE_PATH_RE.test(lintScript)) {
+          violations.push({
+            rule: 'test-typing-ledger',
+            file: `${manifest.dir}/package.json`,
+            detail: `${manifest.name} scripts.lint must not use --ignore-path ("${lintScript}")`,
+          });
+        }
+
+        LINT_IGNORE_PATTERN_RE.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = LINT_IGNORE_PATTERN_RE.exec(lintScript)) !== null) {
+          const pattern = match[1] ?? match[2] ?? match[3] ?? '';
+          if (LINT_IGNORE_TEST_RE.test(pattern)) {
+            violations.push({
+              rule: 'test-typing-ledger',
+              file: `${manifest.dir}/package.json`,
+              detail: `${manifest.name} scripts.lint must not exclude tests via --ignore-pattern "${pattern}"`,
+            });
+          }
+        }
+
+        const lintTargets = parsedLint.targets.length > 0 ? parsedLint.targets : ['.'];
+        const uncoveredDirs = new Set<string>();
+        for (const absTestFile of testFiles) {
+          const relTestPath = path.relative(packageDir, absTestFile).replaceAll(path.sep, '/');
+          if (!lintTargets.some((target) => lintTargetCoversTestFile(target, relTestPath))) {
+            uncoveredDirs.add(path.posix.dirname(relTestPath));
+          }
+        }
+        if (uncoveredDirs.size > 0) {
+          violations.push({
+            rule: 'test-typing-ledger',
+            file: `${manifest.dir}/package.json`,
+            detail: `${manifest.name} scripts.lint ("${lintScript}") omits test directories: ${[...uncoveredDirs].sort().join(', ')}`,
+          });
+        }
+      }
+    }
+
+    if (hasTsconfig) {
+      const effective = loadEffectiveTsconfig(tsconfigPath);
+      const excludedPatterns = (effective?.exclude ?? []).filter((entry) =>
+        TEST_EXCLUDE_PATTERN_RE.test(entry.pattern),
+      );
+      if (excludedPatterns.length > 0) {
+        violations.push({
+          rule: 'test-typing-ledger',
+          file: `${manifest.dir}/tsconfig.json`,
+          detail: `${manifest.name} tsconfig.json must not exclude tests: ${excludedPatterns.map((e) => e.pattern).join(', ')}`,
+        });
+      } else if (tsconfigFileExcludesTests(tsconfigPath, testFiles)) {
+        violations.push({
+          rule: 'test-typing-ledger',
+          file: `${manifest.dir}/tsconfig.json`,
+          detail: `${manifest.name} tsconfig.json excludes one or more test files from typechecking`,
+        });
+      }
+    }
+  }
+
   return violations;
 }
 
@@ -1436,6 +1680,7 @@ export function validateArchitectureBoundaries(repoRoot: string): ArchitectureVi
     ...checkLayerDirection(repoRoot),
     ...checkWorkspaceCycles(repoRoot),
     ...checkTestTypingLedger(repoRoot),
+    ...checkUniversalTestTypingAndLint(repoRoot),
     ...checkAppsBoundaries(repoRoot),
   ];
 }

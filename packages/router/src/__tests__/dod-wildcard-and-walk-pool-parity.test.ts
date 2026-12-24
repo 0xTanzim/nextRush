@@ -11,7 +11,7 @@ import { createRouterState, resolveRouterOptions } from '../state';
 import { matchNodeIndexedPooled } from '../walk-pool';
 
 const makeHandler = (label: string): RouteHandler => {
-  const fn: RouteHandler = () => label;
+  const fn: RouteHandler = () => {};
   Object.defineProperty(fn, 'name', { value: label });
   return fn;
 };
@@ -91,7 +91,7 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
     expect(nonStrictMatcher.match('GET', '/assets/')).toBeNull();
   });
 
-  it('preserves exact match and param parity between compileMatcher and pure walk-pool across generated routes', () => {
+  it('preserves exact match and param parity between compileMatcher and pure walk-pool across generated routes', async () => {
     const methods = ['GET', 'POST'] as const;
     const routeArb = fc.array(
       fc.record({
@@ -113,7 +113,7 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
       strict: fc.boolean(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(routeArb, pathArb, (specs, req) => {
         const router = createRouter({
           caseSensitive: req.caseSensitive,

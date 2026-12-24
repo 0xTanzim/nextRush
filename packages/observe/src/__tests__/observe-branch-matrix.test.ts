@@ -3,7 +3,6 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {
   assertEndpointAuth,
-  createMetricsHandler,
   TelemetryConfigError,
   type CorrelatedLogRecord,
   type SpanExportRecord,
@@ -752,7 +751,7 @@ describe('telemetry endpoint mount matrix', () => {
     });
     await app.ready();
 
-    const post = (): Promise<Response> =>
+    const post = (): Promise<Response> | Response =>
       app.fetch(
         new Request('http://localhost/_nextrush/control', {
           method: 'POST',
@@ -830,9 +829,9 @@ describe('telemetry endpoint mount matrix', () => {
         getRoutes.push(path);
       },
     };
-    mount(fakeApp);
+    mount?.(fakeApp);
     const afterFirst = getRoutes.length;
-    mount(fakeApp);
+    mount?.(fakeApp);
     expect(afterFirst).toBe(7);
     expect(getRoutes.length).toBe(afterFirst);
     expect(getRoutes).toEqual([
@@ -919,7 +918,7 @@ describe('telemetry endpoint mount matrix', () => {
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
     await app.ready();
     const responses = await Promise.all(
-      Array.from({ length: 5 }, () => app.fetch(new Request('http://localhost/_nextrush/logs/stream'))),
+      Array.from({ length: 5 }, () => Promise.resolve(app.fetch(new Request('http://localhost/_nextrush/logs/stream')))),
     );
     expect(responses.slice(0, 4).map((response) => response.status)).toEqual([200, 200, 200, 200]);
     expect(responses[4]?.status).toBe(503);
@@ -976,7 +975,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await guarded(deniedCtx as never);
+    await guarded(deniedCtx as never, async () => {});
     expect(deniedCtx.status).toBe(403);
     expect(deniedCtx.json).toHaveBeenCalledTimes(1);
     expect(deniedCtx.json).toHaveBeenCalledWith(
@@ -999,7 +998,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(plain as never);
+    await createMetricsHandler(tel)(plain as never, async () => {});
     expect(plain.set).toHaveBeenCalledWith('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
 
     const open = {
@@ -1010,7 +1009,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(open as never);
+    await createMetricsHandler(tel)(open as never, async () => {});
     expect(open.set).toHaveBeenCalledWith(
       'Content-Type',
       'application/openmetrics-text; version=1.0.0; charset=utf-8',
@@ -1024,7 +1023,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(jsonAccept as never);
+    await createMetricsHandler(tel)(jsonAccept as never, async () => {});
     expect(jsonAccept.json).toHaveBeenCalledTimes(1);
     expect(jsonAccept.json.mock.calls[0]?.[1]).toBe(200);
 
@@ -1036,7 +1035,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(jsonParam as never);
+    await createMetricsHandler(tel)(jsonParam as never, async () => {});
     expect(jsonParam.json).toHaveBeenCalledTimes(1);
     expect(jsonParam.json.mock.calls[0]?.[1]).toBe(200);
     const snapshotArg = jsonParam.json.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -1112,7 +1111,7 @@ describe('concurrent observe under interleaved sync/async handlers', () => {
     });
     await app.ready();
     const results = await Promise.all(
-      Array.from({ length: 20 }, (_, i) => app.fetch(new Request(`http://localhost/work/${i}`))),
+      Array.from({ length: 20 }, (_, i) => Promise.resolve(app.fetch(new Request(`http://localhost/work/${i}`)))),
     );
     expect(results.map((r) => r.status)).toEqual(Array.from({ length: 20 }, (_, i) => (i === 7 ? 500 : 200)));
     for (const r of results) await r.text();

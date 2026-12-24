@@ -576,7 +576,7 @@ describe('Middleware', () => {
       const middleware = compression();
       expect(typeof middleware).toBe('function');
       const ctx = createMockContext();
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.wasNextCalled()).toBe(true);
     });
 
@@ -596,7 +596,7 @@ describe('Middleware', () => {
       const middleware = compression();
       const ctx = createMockContext();
       setup(ctx);
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
 
@@ -606,7 +606,7 @@ describe('Middleware', () => {
         const ctx = createMockContext({ headers: { 'accept-encoding': 'gzip' } });
         ctx._test.setBody('a'.repeat(size));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         const compressed = size >= 100;
         expect(ctx._test.getResponseHeaders().has('content-encoding'), `size=${size}`).toBe(compressed);
         if (compressed) {
@@ -626,7 +626,7 @@ describe('Middleware', () => {
       const ctx = createMockContext({ headers: { 'accept-encoding': 'gzip' } });
       ctx._test.setBody('small');
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getResponseHeaders().get('vary')).toBe('Accept-Encoding');
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
@@ -640,7 +640,7 @@ describe('Middleware', () => {
       ctx._test.setBody('a'.repeat(2000));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
@@ -656,7 +656,7 @@ describe('Middleware', () => {
         ctx._test.getResponseHeaders().set('cache-control', cc);
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(want);
       });
     });
@@ -671,17 +671,17 @@ describe('Middleware', () => {
         const ctx = createMockContext();
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(want);
       });
 
       it('skip predicate receives the context and can inspect response state', async () => {
-        const middleware = compression({ skip: (ctx) => ctx.state?.hasSecret === true });
+        const middleware = compression({ skip: (ctx) => ctx.state.hasSecret === true });
         const ctx = createMockContext();
         ctx.state.hasSecret = true;
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
       });
     });
@@ -692,7 +692,7 @@ describe('Middleware', () => {
         headers: {},
       });
 
-      await expect(middleware(ctx)).resolves.toBeUndefined();
+      await expect(middleware(ctx, () => ctx.next())).resolves.toBeUndefined();
     });
 
     it('should not double-compress already encoded responses', async () => {
@@ -702,7 +702,7 @@ describe('Middleware', () => {
       ctx._test.setBody('already compressed');
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     });
@@ -714,7 +714,7 @@ describe('Middleware', () => {
       const ctx = createMockContext({ headers: { 'accept-encoding': 'br, gzip' } });
       ctx._test.setBody('test data '.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     });
 
@@ -821,7 +821,7 @@ describe('Integration', () => {
     ctx._test.setBody(responseData);
     ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-    await middleware(ctx);
+    await middleware(ctx, () => ctx.next());
 
     expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     expect(ctx._test.getResponseHeaders().get('vary')).toBe(VARY_HEADER);
@@ -842,7 +842,7 @@ describe('Integration', () => {
     ctx._test.setBody(responseData);
     ctx._test.getResponseHeaders().set('content-type', 'application/json');
 
-    await middleware(ctx);
+    await middleware(ctx, () => ctx.next());
 
     expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('br');
     expect(ctx._test.getResponseHeaders().get('vary')).toBe('Accept-Encoding');
@@ -865,7 +865,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody(originalData);
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const compressed = ctx._test.getMockRes().body;
       expect(compressed).toBeInstanceOf(Uint8Array);
@@ -895,7 +895,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const xPad = ctx._test.getResponseHeaders().get('x-pad');
       expect(xPad).toMatch(/^x{1,256}$/);
@@ -907,9 +907,6 @@ describe('Production Readiness', () => {
 
   describe('MAX_IN_MEMORY_SIZE enforcement (P1-2)', () => {
     it('should skip compression for responses exceeding MAX_IN_MEMORY_SIZE', async () => {
-      const middleware = compression({ threshold: 0 });
-      const ctx = createMockContext();
-
       expect(MAX_IN_MEMORY_SIZE).toBe(10 * 1024 * 1024);
     });
   });
@@ -923,7 +920,7 @@ describe('Production Readiness', () => {
       const ctx = createMockContext();
       ctx._test.setBody(body);
       ctx._test.getResponseHeaders().set('content-type', type);
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getMockRes().body).toBeInstanceOf(Uint8Array);
     });
   });
@@ -964,7 +961,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await expect(middleware(ctx)).resolves.toBeUndefined();
+      await expect(middleware(ctx, () => ctx.next())).resolves.toBeUndefined();
     });
   });
 
@@ -977,7 +974,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody(data);
       ctx._test.getResponseHeaders().set('content-type', 'application/json');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const body = ctx._test.getMockRes().body;
       expect(body).toBeInstanceOf(Uint8Array);

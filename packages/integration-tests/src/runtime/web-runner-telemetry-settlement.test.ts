@@ -121,14 +121,14 @@ describe('web runner telemetry settlement', () => {
   });
 
   it('records 504 instead of 499 on timeout when onRequestStart reads ctx.signal', async () => {
-    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const ends: { status: number; aborted: boolean }[] = [];
     const app = createApp({
       router: createRouter(),
       fetch: { timeout: 20 },
     });
     app.setTelemetryObserver({
       onRequestStart: (ctx) => {
-        void (ctx as { signal?: AbortSignal }).signal;
+        expect((ctx as { signal?: AbortSignal }).signal).toBeDefined();
         return { traceCtx: { sampled: true } };
       },
       onRequestEnd: (_tok, status, _reqBytes, _resBytes, aborted) => {
@@ -166,7 +166,7 @@ describe('web runner telemetry settlement', () => {
       app.setTelemetryObserver({
         onRequestStart: (ctx, startNs) => {
           startNsSeen.push(startNs);
-          if (readSignal) void (ctx as { signal?: AbortSignal }).signal;
+          if (readSignal) expect((ctx as { signal?: AbortSignal }).signal).toBeDefined();
           return { traceCtx: { sampled: true } };
         },
         onRequestEnd: (_tok, status) => {

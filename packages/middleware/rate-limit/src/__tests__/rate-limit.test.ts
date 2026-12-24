@@ -1,4 +1,4 @@
-import type { Context } from '@nextrush/types';
+import type { Context, Next } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMemoryStore,
@@ -66,7 +66,7 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
     },
 
     ...overrides,
-  };
+  } as Context;
 
   Object.defineProperty(ctx, 'status', {
     get: () => statusCode,
@@ -100,8 +100,8 @@ function getTestHelpers(ctx: Context) {
   )._test;
 }
 
-async function times(mw: (ctx: Context) => unknown, ctx: Context, n: number) {
-  for (let i = 0; i < n; i++) await mw(ctx);
+async function times(mw: (ctx: Context, next: Next) => unknown, ctx: Context, n: number) {
+  for (let i = 0; i < n; i++) await mw(ctx, ctx.next);
   return getTestHelpers(ctx);
 }
 
@@ -184,7 +184,7 @@ describe('MemoryStore', () => {
 
 describe('rateLimit app.onClose wiring (N10, F-07)', () => {
   function createFakeApp(): { onClose: (hook: () => void | Promise<void>) => void; runClose: () => Promise<void> } {
-    const hooks: Array<() => void | Promise<void>> = [];
+    const hooks: (() => void | Promise<void>)[] = [];
     return {
       onClose(hook) {
         hooks.push(hook);
@@ -244,7 +244,7 @@ describe('rateLimit app.onClose wiring (N10, F-07)', () => {
     expect(onCloseSpy).toHaveBeenCalledTimes(1);
 
     const ctx = createMockContext();
-    await tiered(ctx);
+    await tiered(ctx, ctx.next);
     expect(await tiered.getInfo('client-1:free')).not.toBeNull();
     expect((await tiered.getInfo('client-1:free'))?.current).toBe(1);
 
@@ -406,10 +406,10 @@ describe('rate limit invalid IP isolation', () => {
       const invalid = createMockContext({ ip });
       const loopback = createMockContext({ ip: '127.0.0.1' });
 
-      await middleware(invalid);
-      await middleware(loopback);
-      await middleware(invalid);
-      await middleware(loopback);
+      await middleware(invalid, invalid.next);
+      await middleware(loopback, loopback.next);
+      await middleware(invalid, invalid.next);
+      await middleware(loopback, loopback.next);
 
       expect(invalid.status).toBe(200);
       expect(loopback.status).toBe(429);
@@ -428,10 +428,10 @@ describe('rate limit invalid IP isolation', () => {
       const invalid = createMockContext({ ip });
       const loopback = createMockContext({ ip: '127.0.0.1' });
 
-      await middleware(invalid);
-      await middleware(invalid);
-      await middleware(loopback);
-      await middleware(loopback);
+      await middleware(invalid, invalid.next);
+      await middleware(invalid, invalid.next);
+      await middleware(loopback, loopback.next);
+      await middleware(loopback, loopback.next);
 
       expect(invalid.status).toBe(429);
       expect(getTestHelpers(loopback).wasNextCalled()).toBe(true);
@@ -452,7 +452,7 @@ describe('rateLimit Middleware', () => {
     const ctx = createMockContext();
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
 
     expect(helpers.wasNextCalled()).toBe(true);
     expect(ctx.status).toBe(200);
@@ -467,11 +467,11 @@ describe('rateLimit Middleware', () => {
 
     for (let i = 0; i < 3; i++) {
       helpers.resetNextCalled();
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
     }
 
     helpers.resetNextCalled();
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
 
     expect(helpers.wasNextCalled()).toBe(false);
     expect(ctx.status).toBe(429);
@@ -484,7 +484,7 @@ describe('rateLimit Middleware', () => {
     const ctx = createMockContext();
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
 
     const headers = helpers.getResponseHeaders();
     expect(headers.get('X-RateLimit-Limit')).toBe('100');
@@ -507,26 +507,26 @@ describe('rateLimit Middleware', () => {
     const ctx1 = createMockContext({ headers: { 'x-api-key': 'key1' } });
     const ctx2 = createMockContext({ headers: { 'x-api-key': 'key2' } });
 
-    await middleware(ctx1);
-    await middleware(ctx1);
-    await middleware(ctx1);
+    await middleware(ctx1, ctx1.next);
+    await middleware(ctx1, ctx1.next);
+    await middleware(ctx1, ctx1.next);
 
     const helpers1 = getTestHelpers(ctx1);
     expect(ctx1.status).toBe(429);
     expect(helpers1.getResponseHeaders().get('X-RateLimit-Limit')).toBe('2');
     expect(helpers1.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('0');
 
-    await middleware(ctx2);
+    await middleware(ctx2, ctx2.next);
     const helpers2 = getTestHelpers(ctx2);
     expect(helpers2.wasNextCalled()).toBe(true);
     expect(ctx2.status).toBe(200);
     expect(helpers2.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('1');
 
-    await middleware(ctx2);
+    await middleware(ctx2, ctx2.next);
     expect(helpers2.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('0');
 
     helpers1.resetNextCalled();
-    await middleware(ctx1);
+    await middleware(ctx1, ctx1.next);
     expect(helpers1.wasNextCalled()).toBe(false);
     expect(ctx1.status).toBe(429);
 
@@ -599,8 +599,8 @@ describe('rateLimit Middleware', () => {
     });
 
     const ctx = createMockContext();
-    await middleware(ctx);
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
+    await middleware(ctx, ctx.next);
 
     expect(handlerCalled).toBe(true);
     expect(ctx.status).toBe(503);
@@ -620,8 +620,8 @@ describe('rateLimit Middleware', () => {
     });
 
     const ctx = createMockContext();
-    await middleware(ctx);
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
+    await middleware(ctx, ctx.next);
 
     expect(callbackInfo).not.toBeNull();
     expect((callbackInfo as { allowed: boolean }).allowed).toBe(false);
@@ -637,7 +637,7 @@ describe('rateLimit Middleware', () => {
       const ctx = createMockContext({ ip: `test-${algorithm}` });
       const helpers = getTestHelpers(ctx);
 
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
 
       expect(helpers.wasNextCalled()).toBe(true);
       await middleware.shutdown();
@@ -648,7 +648,7 @@ describe('rateLimit Middleware', () => {
     const middleware = rateLimit({ max: 2, window: '1m' });
     const ctx = createMockContext();
 
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
     await times(middleware, ctx, 2);
 
     expect(ctx.status).toBe(429);
@@ -657,7 +657,7 @@ describe('rateLimit Middleware', () => {
 
     const ctx2 = createMockContext();
     const helpers = getTestHelpers(ctx2);
-    await middleware(ctx2);
+    await middleware(ctx2, ctx2.next);
 
     expect(helpers.wasNextCalled()).toBe(true);
 
@@ -677,7 +677,7 @@ describe('rateLimit Middleware', () => {
         ip: '127.0.0.1',
         headers: { 'x-forwarded-for': `203.0.113.${requestCount}, 10.0.0.5` },
       });
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       return ctx.status;
     };
 
@@ -699,23 +699,23 @@ describe('tieredRateLimit Middleware', () => {
         free: { max: 2, window: '1m' },
         premium: { max: 100, window: '1m' },
       },
-      tierResolver: (ctx) => (ctx.state as { tier?: string }).tier || 'free',
+      tierResolver: (ctx) => (ctx.state as { tier?: string }).tier ?? 'free',
     });
 
     const freeCtx = createMockContext({ state: { tier: 'free' } });
 
-    await middleware(freeCtx);
-    await middleware(freeCtx);
-    await middleware(freeCtx);
+    await middleware(freeCtx, freeCtx.next);
+    await middleware(freeCtx, freeCtx.next);
+    await middleware(freeCtx, freeCtx.next);
 
     expect(freeCtx.status).toBe(429);
 
     const premiumCtx = createMockContext({ state: { tier: 'premium' } });
     const premiumHelpers = getTestHelpers(premiumCtx);
 
-    await middleware(premiumCtx);
-    await middleware(premiumCtx);
-    await middleware(premiumCtx);
+    await middleware(premiumCtx, premiumCtx.next);
+    await middleware(premiumCtx, premiumCtx.next);
+    await middleware(premiumCtx, premiumCtx.next);
 
     expect(premiumHelpers.wasNextCalled()).toBe(true);
 
@@ -749,8 +749,8 @@ describe('tieredRateLimit Middleware', () => {
     });
     const ctx = createMockContext();
 
-    await middleware(ctx);
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
+    await middleware(ctx, ctx.next);
 
     expect(ctx.status).toBe(429);
     await middleware.shutdown();
@@ -771,7 +771,7 @@ describe('Edge Cases', () => {
     const middleware = rateLimit({ max: 100, window: '1m' });
 
     const contexts = Array.from({ length: 50 }, () => createMockContext());
-    await Promise.all(contexts.map((ctx) => middleware(ctx)));
+    await Promise.all(contexts.map((ctx) => Promise.resolve(middleware(ctx, ctx.next))));
 
     const allPassed = contexts.every((ctx) => getTestHelpers(ctx).wasNextCalled());
     expect(allPassed).toBe(true);
@@ -784,14 +784,14 @@ describe('Edge Cases', () => {
     const ctx = createMockContext();
 
     for (let i = 0; i < 5; i++) {
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
     }
 
     await new Promise((r) => setTimeout(r, 60));
 
     const ctx2 = createMockContext();
     const helpers = getTestHelpers(ctx2);
-    await middleware(ctx2);
+    await middleware(ctx2, ctx2.next);
 
     expect(helpers.wasNextCalled()).toBe(true);
 
@@ -806,9 +806,9 @@ describe('Edge Cases', () => {
       const ctx = createMockContext();
       const helpers = getTestHelpers(ctx);
 
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       helpers.resetNextCalled();
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
 
       const headers = helpers.getResponseHeaders();
       expect(ctx.status).toBe(429);
@@ -839,7 +839,7 @@ describe('Edge Cases', () => {
       const ctx = createMockContext();
       const helpers = getTestHelpers(ctx);
 
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       let headers = helpers.getResponseHeaders();
       expect(ctx.status).toBe(200);
       expect(headers.get('X-RateLimit-Limit')).toBe('2');
@@ -851,7 +851,7 @@ describe('Edge Cases', () => {
       expect(headers.has('Retry-After')).toBe(false);
 
       helpers.resetNextCalled();
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       headers = helpers.getResponseHeaders();
       expect(ctx.status).toBe(200);
       expect(headers.get('X-RateLimit-Remaining')).toBe('0');
@@ -859,7 +859,7 @@ describe('Edge Cases', () => {
 
       vi.setSystemTime(1_700_000_040_000 + 59_999);
       helpers.resetNextCalled();
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       headers = helpers.getResponseHeaders();
       expect(helpers.wasNextCalled()).toBe(false);
       expect(ctx.status).toBe(429);
@@ -880,7 +880,7 @@ describe('Edge Cases', () => {
       vi.setSystemTime(1_700_000_040_000 + 60_000);
       const nextCtx = createMockContext();
       const nextHelpers = getTestHelpers(nextCtx);
-      await middleware(nextCtx);
+      await middleware(nextCtx, nextCtx.next);
       const nextHeaders = nextHelpers.getResponseHeaders();
       expect(nextHelpers.wasNextCalled()).toBe(true);
       expect(nextCtx.status).toBe(200);
@@ -925,7 +925,7 @@ describe('interleaved header sequence', () => {
       const attemptNo = (seen.get(key) ?? 0) + 1;
       seen.set(key, attemptNo);
       const ctx = createMockContext({ ip: key });
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
       const helpers = getTestHelpers(ctx);
       const headers = helpers.getResponseHeaders();
       const ok = attemptNo <= 3;
@@ -1063,8 +1063,8 @@ describe('Validation', () => {
     });
 
     it.each([
-      { tiers: {}, tierResolver: () => 'any' },
-      { tiers: { free: { max: 0, window: '1m' } }, tierResolver: () => 'free' },
+      { tiers: {}, tierResolver: (): string => 'any' },
+      { tiers: { free: { max: 0, window: '1m' } }, tierResolver: (): string => 'free' },
       { tiers: { free: { max: 10, window: '1m' } }, tierResolver: 'string' as never },
       { tiers: { free: { max: 10, window: '1m' } }, tierResolver: () => 'free', defaultTier: 'nonexistent' },
     ])('rejects invalid tiered options %j', (opts) => {
@@ -1178,7 +1178,7 @@ describe('RL-P1-03: InfoCache bounded', () => {
     const contexts = Array.from({ length: 20 }, (_, i) => createMockContext({ ip: `10.0.0.${i}` }));
 
     for (const ctx of contexts) {
-      await middleware(ctx);
+      await middleware(ctx, ctx.next);
     }
 
     for (const ctx of contexts) {
@@ -1201,18 +1201,18 @@ describe('RL-P1-04: Fixed-window reset', () => {
 
     const ctx = createMockContext();
 
-    await middleware(ctx);
-    await middleware(ctx);
+    await middleware(ctx, ctx.next);
+    await middleware(ctx, ctx.next);
 
     const ctx3 = createMockContext();
-    await middleware(ctx3);
+    await middleware(ctx3, ctx3.next);
     expect(ctx3.status).toBe(429);
 
     await middleware.reset('rl:192.168.1.1');
 
     const ctx4 = createMockContext();
     const helpers4 = getTestHelpers(ctx4);
-    await middleware(ctx4);
+    await middleware(ctx4, ctx4.next);
 
     expect(helpers4.wasNextCalled()).toBe(true);
     expect(ctx4.status).toBe(200);

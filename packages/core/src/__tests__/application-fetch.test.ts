@@ -23,9 +23,7 @@ describe('Application.prototype.fetch', () => {
 
   afterEach(async () => {
     vi.clearAllMocks();
-    if (app) {
-      await app.close();
-    }
+    await app.close();
   });
 
   describe('Instance-Bound Property & Destructuring Safety', () => {
@@ -206,7 +204,7 @@ describe('Application.prototype.fetch', () => {
       app.get('/concurrent', (ctx) => ctx.json({ bootCalls }));
 
       const concurrentRequests = Array.from({ length: 20 }, () =>
-        app.fetch(req('/concurrent'))
+        Promise.resolve(app.fetch(req('/concurrent')))
       );
 
       const responses = await Promise.all(concurrentRequests);

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { serve } from '../adapter';
 import type { ServerInstance } from '../adapter';
 
-let instance: ServerInstance;
+let instance: ServerInstance | undefined;
 let certPath: string;
 let keyPath: string;
 let tmpDir: string;
@@ -31,8 +31,9 @@ afterEach(async () => {
     try {
       await instance.close();
     } catch {
+      void 0;
     }
-    instance = undefined as unknown as ServerInstance;
+    instance = undefined;
   }
 });
 
@@ -86,7 +87,7 @@ describe('serve() with tls option', () => {
       const req = https.request(
         {
           hostname: 'localhost',
-          port: instance.port,
+          port: instance!.port,
           path: '/',
           method: 'GET',
           rejectUnauthorized: false,
@@ -124,7 +125,7 @@ describe('serve() with tls falls back to HTTP/1.1', () => {
       const req = https.request(
         {
           hostname: 'localhost',
-          port: instance.port,
+          port: instance!.port,
           path: '/',
           method: 'GET',
           rejectUnauthorized: false,
@@ -152,9 +153,9 @@ describe('HTTP/2 negotiated requests', () => {
       ctx.json({
         method: ctx.method,
         path: ctx.path,
-        hasBody: ctx.bodySource !== undefined,
-        hasQuery: ctx.query !== undefined,
-        hasHeaders: ctx.headers !== undefined,
+        hasBody: 'bodySource' in ctx,
+        hasQuery: 'query' in ctx,
+        hasHeaders: 'headers' in ctx,
       });
     });
 

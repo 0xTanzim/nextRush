@@ -12,7 +12,7 @@ describe('constantTimeEqual', () => {
     expect(constantTimeEqual(a, b)).toBe(expected);
   });
 
-  it('matches strict string equality for arbitrary UTF-16 strings', () => {
-    assert(property(string(), string(), (a, b) => constantTimeEqual(a, b) === (a === b)));
+  it('matches strict string equality for arbitrary UTF-16 strings', async () => {
+    await assert(property(string(), string(), (a, b) => constantTimeEqual(a, b) === (a === b)));
   });
 });

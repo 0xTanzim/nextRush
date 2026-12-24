@@ -98,7 +98,7 @@ describe('Application cold AX ledger and app.request()', () => {
     const r4 = await app.request('/echo', {
       method: 'POST',
       body: stream,
-      duplex: 'half',
+      ...({ duplex: 'half' } as Record<string, unknown>),
     });
     expect(r4.status).toBe(200);
     expect(await r4.text()).toBe('echo:streamed-chunk');

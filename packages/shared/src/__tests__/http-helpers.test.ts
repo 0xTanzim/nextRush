@@ -19,7 +19,7 @@ describe('methodToId', () => {
     expect(methodToId('CUSTOM')).toBe(-1);
   });
 
-  it('keeps method ids injective across the HttpMethod domain', () => {
+  it('keeps method ids injective across the HttpMethod domain', async () => {
     const methods = [
       'GET',
       'POST',
@@ -34,7 +34,7 @@ describe('methodToId', () => {
     ] as const;
     const ids = methods.map((m) => methodToId(m));
     expect(new Set(ids).size).toBe(methods.length);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...methods), (method) => {
         expect(methodToId(method)).toBeGreaterThanOrEqual(0);
         expect(methodToId(method)).toBeLessThanOrEqual(9);
@@ -45,8 +45,8 @@ describe('methodToId', () => {
 });
 
 describe('hdrBit', () => {
-  it('always returns exactly one deterministic set bit, folding first-char ASCII case', () => {
-    fc.assert(
+  it('always returns exactly one deterministic set bit, folding first-char ASCII case', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 64 }), (field) => {
         const bit = hdrBit(field);
         expect(Number.isInteger(bit)).toBe(true);
@@ -56,7 +56,7 @@ describe('hdrBit', () => {
       }),
       { numRuns: 300 }
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 32 }), (rest) => {
         expect(hdrBit(`A${rest}`)).toBe(hdrBit(`a${rest}`));
       }),

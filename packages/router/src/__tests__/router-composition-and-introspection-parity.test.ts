@@ -9,7 +9,7 @@ describe('Router composition, introspection, wildcard Unicode, and reset parity'
     const child = createRouter({ strict: true });
 
     child.get('/users/', (ctx) => ctx.json({ trailing: true }));
-    parent.mountRouter('/api', child);
+    parent.mount('/api', child);
 
     const hitTrailing = parent.match('GET', '/api/users/');
     const missNoTrailing = parent.match('GET', '/api/users');
@@ -34,7 +34,7 @@ describe('Router composition, introspection, wildcard Unicode, and reset parity'
 
     const matcher = router.compileMatcher();
     const ctx = { params: {} } as never;
-    const id = matcher.matchRouteId('GET', '/\u0130/a/b.txt', ctx);
+    const id = matcher.matchRouteId!('GET', '/\u0130/a/b.txt', ctx);
     expect(id).toBeGreaterThanOrEqual(2);
     expect((ctx as { params: Record<string, string> }).params['*']).toBe('a/b.txt');
   });

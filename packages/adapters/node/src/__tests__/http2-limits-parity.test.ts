@@ -41,14 +41,14 @@ function getHttp2Response(
   endRequest = true
 ): Promise<{ status: number; body: string; connection?: string; error?: Error; closed: boolean }> {
   const client = connect(`https://localhost:${port}`, { ca: cert, rejectUnauthorized: false });
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const request = client.request({ ':path': '/', ':method': 'POST', ...headers });
     let status = 0;
     let body = '';
     let connection: string | undefined;
     request.on('response', (responseHeaders) => {
-      status = Number(responseHeaders[':status'] ?? 0);
-      connection = responseHeaders.connection?.toString();
+      status = responseHeaders[':status'] ?? 0;
+      connection = responseHeaders.connection;
     });
     request.on('data', (chunk: Buffer) => {
       body += chunk.toString();
@@ -98,7 +98,7 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
           request.end('12345678');
         });
         request.on('response', (headers) => {
-          status = Number(headers[':status'] ?? 0);
+          status = headers[':status'] ?? 0;
         });
         request.setEncoding('utf8');
         request.on('data', (chunk: string) => {
@@ -132,7 +132,7 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
     instance = await serve(app, { port: 0, tls: { cert, key }, maxBodySize: 8 });
 
     const warnings: string[] = [];
-    const onWarning = (warning: Error): void => warnings.push(warning.message);
+    const onWarning = (warning: Error): void => { warnings.push(warning.message); };
     process.on('warning', onWarning);
     let response: Awaited<ReturnType<typeof getHttp2Response>>;
     try {
@@ -159,6 +159,7 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
     });
     instance = await serve(app, { port: 0, tls: { cert, key }, timeout: 25 });
     const configuredServer = instance.server as ServerInstance['server'] & {
+      timeout: number;
       requestTimeout: number;
       headersTimeout: number;
     };

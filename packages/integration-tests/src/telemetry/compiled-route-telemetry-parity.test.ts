@@ -227,7 +227,7 @@ describe('compiled route telemetry parity', () => {
     expect(wrapped(ctx, () => RESOLVED_PROMISE)).toBe(RESOLVED_PROMISE);
   });
 
-  it('does not elide route-local telemetry middleware while still eliding global-stack telemetry middleware', () => {
+  it('does not elide route-local telemetry middleware while still eliding global-stack telemetry middleware', async () => {
     const spans: SpanExportRecord[] = [];
     const tel = createTelemetry({
       serviceName: 'elision-scope',
@@ -282,9 +282,9 @@ describe('compiled route telemetry parity', () => {
       ...baseCtx,
       [TELEMETRY_CARRIER_KEY]: { observer: tel.observer, token },
     } as unknown as Context;
-    pass.ir.routes[0]!.stages[0]!.fn(ctx, () => RESOLVED_PROMISE);
+    await pass.ir.routes[0]!.stages[0]!.fn(ctx, () => RESOLVED_PROMISE);
     expect(spans.some((s) => s.name === 'middleware:routeSelf')).toBe(true);
-    pass.stackStages!.rootPreStages[0]!.fn(ctx, () => RESOLVED_PROMISE);
+    await pass.stackStages!.rootPreStages[0]!.fn(ctx, () => RESOLVED_PROMISE);
     expect(spans.some((s) => s.name === 'middleware:globalSelf')).toBe(false);
     tel.observer.onRequestEnd(token, 200, 0, 0, false);
   });
@@ -314,7 +314,6 @@ describe('compiled route telemetry parity', () => {
     const lateSpans = spans.slice(spansBeforeLate);
     expect(lateSpans.some((s) => s.name === 'middleware:slowStage')).toBe(false);
     tel.observer.onRequestEnd(tokenB, 200, 0, 0, false);
-    void tokenB;
   });
 
   it('keeps the next request trace isolated when a timed-out handler completes late through app.fetch', async () => {

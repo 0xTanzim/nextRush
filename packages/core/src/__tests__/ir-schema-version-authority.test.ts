@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_IR_SCHEMA_VERSION, type CompiledAppIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, type CompiledAppIR, type GlobalStackStages } from '@nextrush/types';
 import { runIrPasses } from '../compiler/pass-manager.js';
 import { verifyIR } from '../compiler/verify-ir.js';
 import { irSchemaVersionMismatch } from '../compiler/ir-schema.js';
@@ -14,7 +14,12 @@ function irWithVersion(irSchemaVersion: unknown): CompiledAppIR {
   } as unknown as CompiledAppIR;
 }
 
-const stackStages = { preStages: [], postStages: [], hasAfter: false };
+const stackStages: GlobalStackStages = {
+  guardPreStages: [],
+  rootPreStages: [],
+  postStages: [],
+  fallbackStages: [],
+};
 
 describe('IR schema version authority', () => {
   it('reports no mismatch only for the compiler current version', () => {
@@ -41,7 +46,7 @@ describe('IR schema version authority', () => {
 
     let passManagerMessage = '';
     try {
-      runIrPasses(stale, [], { app: {}, stackStages });
+      runIrPasses(stale, [], { app: {} as never, stackStages });
     } catch (err) {
       passManagerMessage = (err as Error).message;
     }

@@ -4,6 +4,7 @@ import { bodyParser, BodyParserError, json } from '../index';
 import type { BodyMethod, BodyParserBodySource, BodyParserContext } from '../types';
 
 interface TestContext extends BodyParserContext {
+  headers: Record<string, string | undefined>;
   readBody<T = unknown>(): Promise<T>;
 }
 
@@ -18,7 +19,7 @@ function createSource(raw: string, contentType = 'application/json'): BodyParser
     async buffer(limit?: number) {
       consumed = true;
       if (limit !== undefined && bytes.byteLength > limit) {
-        throw new BodyParserError(`Body exceeds limit ${limit}`, 413, 'BODY_TOO_LARGE');
+        throw new BodyParserError(`Body exceeds limit ${limit}`, 413, 'ENTITY_TOO_LARGE');
       }
       return bytes;
     },
@@ -135,7 +136,7 @@ describe('HTTP QUERY payload handling in @nextrush/body-parser', () => {
   });
 
   it('includes QUERY in BodyMethod and fails closed (415) on non-identity Content-Encoding for QUERY', async () => {
-    expectTypeOf<'QUERY'>().toMatchTypeOf<BodyMethod>();
+    expectTypeOf<'QUERY'>().toExtend<BodyMethod>();
 
     const gzipEager = createCtx('raw-gzip-bytes', { contentType: 'application/json' });
     gzipEager.headers['content-encoding'] = 'gzip';

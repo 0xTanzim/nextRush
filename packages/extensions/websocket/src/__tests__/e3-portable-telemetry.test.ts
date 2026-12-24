@@ -16,7 +16,7 @@ function makeMockSocket() {
 
 function makeEdgeWebSocketPair() {
   const listeners = new Map<string, Set<(ev: unknown) => void>>();
-  const sent: Array<string | ArrayBuffer | ArrayBufferView> = [];
+  const sent: (string | ArrayBuffer | ArrayBufferView)[] = [];
   let accepted = false;
   let closed = false;
   const ws = {
@@ -90,10 +90,10 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
 
     const asyncBoom = new Error('async message handler failed');
     wss.on('/chat', (conn) => {
-      conn.on('message', async () => {
+      conn.on('message', (async () => {
         await Promise.resolve();
         throw asyncBoom;
-      });
+      }) as () => void);
     });
 
     const edgeWs = makeEdgeWebSocketPair();
@@ -118,8 +118,8 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
   });
 
   it('extracts inbound W3C traceparent and emits upgrade + per-message spans per app.capabilities while ignoring globalThis', async () => {
-    const traceCallsA: Array<{ name: string; kind?: string; attrs?: Record<string, unknown> }> = [];
-    const traceCallsGlobal: Array<{ name: string }> = [];
+    const traceCallsA: { name: string; kind?: string; attrs?: Record<string, unknown> }[] = [];
+    const traceCallsGlobal: { name: string }[] = [];
     const g = globalThis as unknown as Record<symbol, unknown>;
     const prev = g[Symbol.for('nr.observeHandle')];
     g[Symbol.for('nr.observeHandle')] = {
@@ -140,11 +140,11 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
         return fn({ setAttribute: vi.fn(), setStatus: vi.fn() });
       },
     });
-    const appA = { capabilities: { get: <T>(k: symbol | string) => storeA.get(k) as T | undefined } };
+    const appA = { capabilities: { get: (k: symbol | string) => storeA.get(k) } };
     const appB = { capabilities: { get: () => undefined } };
 
     try {
-      const wssA = new WebSocketServer({ app: appA });
+      const wssA = new WebSocketServer({ app: appA as never });
       wssA.on('/ws', (conn) => {
         conn.on('message', (msg) => {
           conn.send(`echo:${String(msg)}`);
@@ -184,7 +184,7 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
       ).toBe(true);
       expect(traceCallsA.some((c) => c.name === 'ws.message')).toBe(true);
     } finally {
-      if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
+      if (prev === undefined) Reflect.deleteProperty(g, Symbol.for('nr.observeHandle'));
       else g[Symbol.for('nr.observeHandle')] = prev;
     }
   });
@@ -226,7 +226,7 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
         },
       });
       return {
-        capabilities: { get: <T>(k: symbol | string) => store.get(k) as T | undefined },
+        capabilities: { get: (k: symbol | string) => store.get(k) },
       };
     };
 
@@ -273,7 +273,7 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
     expect(traceCallsA).toEqual(['ws.connect', 'ws.message']);
     expect(traceCallsB).toEqual(['ws.connect', 'ws.message']);
 
-    await extA.destroy?.();
+    await extA.destroy?.({} as never);
     const wsAAfter = makeEdgeWebSocketPair();
     wssA.handleWebSocket(wsAAfter, new Request('https://example.com/ws'));
     expect(traceCallsA).toEqual(['ws.connect', 'ws.message']);

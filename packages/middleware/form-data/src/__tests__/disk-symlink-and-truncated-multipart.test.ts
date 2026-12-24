@@ -29,7 +29,7 @@ describe('DiskStorage symlink containment (NR-RT-003)', () => {
       dest,
       filename: () => 'linkdir/escape.txt',
     });
-    const info = { fieldname: 'file', originalname: 'a.txt', encoding: '7bit', mimetype: 'text/plain' };
+    const info = { fieldName: 'file', originalName: 'a.txt', sanitizedName: 'a.txt', encoding: '7bit', mimeType: 'text/plain' };
     await expect(storage.handle(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('evil')); c.close(); } }), info)).rejects.toThrow(/symlink|traversal/i);
   });
 
@@ -38,7 +38,7 @@ describe('DiskStorage symlink containment (NR-RT-003)', () => {
       dest,
       filename: () => 'linkfile.txt',
     });
-    const info = { fieldname: 'file', originalname: 'a.txt', encoding: '7bit', mimetype: 'text/plain' };
+    const info = { fieldName: 'file', originalName: 'a.txt', sanitizedName: 'a.txt', encoding: '7bit', mimeType: 'text/plain' };
     await expect(storage.handle(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('overwrite')); c.close(); } }), info)).rejects.toThrow(/symlink|traversal/i);
     expect(readFileSync(join(outside, 'target.txt'), 'utf8')).toBe('original');
   });

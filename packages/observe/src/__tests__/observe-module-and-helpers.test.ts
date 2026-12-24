@@ -106,7 +106,7 @@ describe('@nextrush/observe module and top-level helper fallbacks', () => {
     });
     try {
       const result = trace('outer', () => {
-        setContext({ tenant: 'acme' });
+        setContext({ tenantId: 'acme' });
         expect(logContext()).toBeUndefined();
         emitLog('WARN', 'disk-low', { pct: 90 });
         count('req.total', 1);

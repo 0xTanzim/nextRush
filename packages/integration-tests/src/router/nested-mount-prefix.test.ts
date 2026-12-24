@@ -47,7 +47,7 @@ const exitKinds = ['sync', 'async', 'throwSync', 'throwAsync'] as const;
 describe('nested baked mount prefix composition — property oracle', () => {
   it('composes 2-level and 3-level mount prefixes for dispatch stripping, compiled IR, and derived HEAD', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         word,
         word,
         word,
@@ -115,7 +115,7 @@ describe('nested baked mount prefix composition — property oracle', () => {
 
   it('handles root "/" outer or middle mounts without corrupting inner prefix composition', async () => {
     await fc.assert(
-      fc.asyncProperty(word, word, fc.boolean(), async (seg, leafSeg, rootOuter) => {
+      fc.property(word, word, fc.boolean(), async (seg, leafSeg, rootOuter) => {
         const leaf = createRouter();
         let seenPath = '';
         leaf.get(`/${leafSeg}`, (ctx) => {

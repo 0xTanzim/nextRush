@@ -93,10 +93,10 @@ function startWeb(app: TestApp): Harness {
   };
 }
 
-const ADAPTERS: ReadonlyArray<{
+const ADAPTERS: readonly {
   name: string;
   start: (app: TestApp) => Harness | Promise<Harness>;
-}> = [
+}[] = [
   { name: 'node adapter', start: startNode },
   { name: 'web adapter', start: startWeb },
 ];

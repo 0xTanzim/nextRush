@@ -278,7 +278,7 @@ describe('DeadlineScheduler', () => {
       return state;
     };
     const delays = [50, 300, 1000, 5000, 30000];
-    const records: Array<{ regAt: number; delay: number; firedAt: number | undefined }> = [];
+    const records: { regAt: number; delay: number; firedAt: number | undefined }[] = [];
     for (let i = 0; i < 60; i++) {
       const delay = delays[next() % delays.length]!;
       const record: { regAt: number; delay: number; firedAt: number | undefined } = {

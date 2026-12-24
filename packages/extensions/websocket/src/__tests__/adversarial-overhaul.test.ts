@@ -70,7 +70,9 @@ describe('Adversarial overhaul — WebSocket CSWSH, TOCTOU maxConnections & Edge
     server.on('/ws', () => {});
 
     let upgraded = 0;
-    (server as unknown as { wss: { handleUpgrade: (...args: unknown[]) => void } }).wss = {
+    (server as unknown as {
+      wss: { handleUpgrade: (_req: unknown, _sock: unknown, _head: unknown, cb: (ws: unknown) => void) => void };
+    }).wss = {
       handleUpgrade: (_req: unknown, _sock: unknown, _head: unknown, cb: (ws: unknown) => void) => {
         upgraded += 1;
         cb(createFakeWs());

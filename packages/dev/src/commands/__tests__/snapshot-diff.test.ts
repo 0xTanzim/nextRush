@@ -27,7 +27,7 @@ const SHA_E = 'e'.repeat(64);
 const SHA_F = 'f'.repeat(64);
 
 type Snapshot = Record<string, unknown>;
-type DiffData = {
+interface DiffData {
   changed: boolean;
   deltas: SemanticDeltaEntry[];
   summary: {

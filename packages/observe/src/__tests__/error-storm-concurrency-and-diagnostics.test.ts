@@ -41,7 +41,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     expect(logs.length).toBeLessThanOrEqual(4);
 
     await app.close();
-    await tel.shutdown(200);
+    await tel.shutdown();
   });
 
   it('prevents sibling Promise.all child spans from mis-parenting onto each other under skewed delays', async () => {
@@ -102,7 +102,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     );
     expect(out).toBe('done');
     expect(exported[0]?.attributes?.toString).toBe('custom-val');
-    await tel.shutdown(200);
+    await tel.shutdown();
   });
 
   it('preserves sampled=false in outbound traceparent from createTracedFetch instead of hardcoding -01', async () => {
@@ -130,7 +130,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     expect(outboundTraceparent.endsWith('-00')).toBe(true);
 
     await app.close();
-    await tel.shutdown(200);
+    await tel.shutdown();
   });
 
   it('preserves IR pass symbol and onMetricRecord when wrapping observer with createDiagnosticsBridge', async () => {
@@ -141,7 +141,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     expect(typeof wrapped.irPass).toBe('function');
     expect(typeof wrapped.onMetricRecord).toBe('function');
 
-    await tel.shutdown(200);
+    await tel.shutdown();
   });
 
   it('resets activeSampledTraceCount to zero when telemetry shuts down with abandoned requests', async () => {
@@ -150,7 +150,7 @@ describe('M2 Adversarial: Error Storm, Concurrency, Security & Diagnostics Parit
     const tok = tel.observer.onRequestStart(fakeCtx, 1000);
     const runInCtx = tel.observer.runInContext!;
     expect(runInCtx(tok, () => isSampledTraceActive())).toBe(true);
-    await tel.shutdown(200);
+    await tel.shutdown();
     expect(runInCtx(tok, () => isSampledTraceActive())).toBe(false);
   });
 });

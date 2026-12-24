@@ -200,8 +200,8 @@ describe('benign value pass-through controls', () => {
 });
 
 describe('opaque credential scrubbing properties', () => {
-  it('never emits an opaque hex credential (lower, upper, or mixed case) verbatim', () => {
-    fc.assert(
+  it('never emits an opaque hex credential (lower, upper, or mixed case) verbatim', async () => {
+    await fc.assert(
       fc.property(fc.stringMatching(/^[0-9a-fA-F]{16,64}$/), (credential) => {
         const out = scrubSecretString(credential);
         return out === REDACTED_VALUE;
@@ -210,9 +210,9 @@ describe('opaque credential scrubbing properties', () => {
     );
   });
 
-  it('never emits a base64url or base32 opaque token containing A, -, or _ verbatim', () => {
+  it('never emits a base64url or base32 opaque token containing A, -, or _ verbatim', async () => {
     const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[A-Za-z0-9_-]{16,40}$/)
@@ -231,10 +231,10 @@ describe('opaque credential scrubbing properties', () => {
     );
   });
 
-  it('never emits a credential-shaped path segment verbatim in redactUrl', () => {
+  it('never emits a credential-shaped path segment verbatim in redactUrl', async () => {
     const r = createRedactor();
     const simpleSlugRe = /^(?:[a-z]{2,}|[A-Z][a-z]+)[_-]?[0-9]{1,8}$/;
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .stringMatching(/^[A-Za-z0-9_-]{20,40}$/)
@@ -356,9 +356,9 @@ describe('opaque credential scrubbing properties', () => {
     expect(r.redactAttributeValue('custom.attr', 'release-2024-02-32')).toBe(REDACTED_VALUE);
   });
 
-  it('preserves benign prefix+number REST IDs in URL paths', () => {
+  it('preserves benign prefix+number REST IDs in URL paths', async () => {
     const r = createRedactor();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.tuple(
           fc.constantFrom('order', 'user', 'tenant', 'invoice', 'item'),

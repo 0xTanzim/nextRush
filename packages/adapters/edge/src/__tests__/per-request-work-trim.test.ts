@@ -30,7 +30,8 @@ afterEach(() => {
 
 describe('HP-1: Edge ctx.ip resolution', () => {
   it('2.6 [trim] proxy: false does NOT invoke getEdgeClientIp', () => {
-    void new EdgeContext(makeRequest(), undefined, false);
+    const ctx = new EdgeContext(makeRequest(), undefined, false);
+    expect(ctx).toBeInstanceOf(EdgeContext);
     expect(getEdgeClientIpMock).not.toHaveBeenCalled();
   });
 

@@ -79,7 +79,7 @@ function edgeHarness(): EdgeHarness {
 
 describe("Connection.off detaches node socket listeners", () => {
   it('does not send when the socket buffer is at the configured high-water mark', () => {
-    const socket = new NodeStyleSocket() as NodeStyleSocket & { bufferedAmount: number; send: ReturnType<typeof vi.fn> };
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & { bufferedAmount: number; send: ReturnType<typeof vi.fn> };
     socket.bufferedAmount = 5;
     socket.send = vi.fn();
     const conn = new Connection(socket as never, { url: '/ws', headers: {} } as never, new RoomManager(), undefined, undefined, 5);
@@ -110,7 +110,7 @@ describe("Connection.off detaches node socket listeners", () => {
 
   it('stops delivering close callbacks while still releasing rooms', () => {
     const { socket, rooms, conn } = nodeHarness();
-    const closes: Array<{ code: number; reason: string }> = [];
+    const closes: { code: number; reason: string }[] = [];
     const handler = (code: number, reason: string): void => {
       closes.push({ code, reason });
     };
@@ -119,7 +119,7 @@ describe("Connection.off detaches node socket listeners", () => {
     conn.on('close', handler);
 
     expect(socket.count('close')).toBe(2);
-    conn.off('close', handler);
+    conn.off('close', handler as (...args: unknown[]) => void);
     expect(socket.count('close')).toBe(1);
 
     socket.emit('close', 1001, Buffer.from('going away'));
@@ -142,7 +142,7 @@ describe("Connection.off detaches node socket listeners", () => {
 
     conn.on('error', detachedHandler);
     conn.on('error', keptHandler);
-    conn.off('error', detachedHandler);
+    conn.off('error', detachedHandler as (...args: unknown[]) => void);
 
     expect(socket.count('error')).toBe(1);
     socket.emit('error', new Error('boom'));
@@ -164,8 +164,8 @@ describe("Connection.off detaches node socket listeners", () => {
 
     conn.on('ping', pingHandler);
     conn.on('pong', pongHandler);
-    conn.off('ping', pingHandler);
-    conn.off('pong', pongHandler);
+    conn.off('ping', pingHandler as (...args: unknown[]) => void);
+    conn.off('pong', pongHandler as (...args: unknown[]) => void);
 
     expect(socket.count('ping')).toBe(0);
     expect(socket.count('pong')).toBe(0);
@@ -186,7 +186,7 @@ describe("Connection.off detaches node socket listeners", () => {
 
     conn.on('ping', handler);
     conn.on('pong', handler);
-    conn.off('ping', handler);
+    conn.off('ping', handler as (...args: unknown[]) => void);
 
     expect(socket.count('ping')).toBe(0);
     expect(socket.count('pong')).toBe(1);
@@ -200,8 +200,8 @@ describe("Connection.off detaches node socket listeners", () => {
   it('removes one registration per off call when the same handler is registered twice', () => {
     const { socket, conn } = nodeHarness();
     const payloads: string[] = [];
-    const handler = (data: string): void => {
-      payloads.push(data);
+    const handler = (data: unknown): void => {
+      payloads.push(String(data));
     };
 
     conn.on('message', handler);
@@ -221,8 +221,8 @@ describe("Connection.off detaches node socket listeners", () => {
   it('leaves registered handlers intact when detaching an unregistered handler', () => {
     const { socket, conn } = nodeHarness();
     const payloads: string[] = [];
-    const registered = (data: string): void => {
-      payloads.push(data);
+    const registered = (data: unknown): void => {
+      payloads.push(String(data));
     };
     const stranger = (): void => {};
 
@@ -248,8 +248,8 @@ describe("Connection.off detaches node socket listeners", () => {
     Object.defineProperty(socket, 'off', { value: undefined, configurable: true });
     const { conn } = nodeHarness(socket);
     const payloads: string[] = [];
-    const handler = (data: string): void => {
-      payloads.push(data);
+    const handler = (data: unknown): void => {
+      payloads.push(String(data));
     };
 
     conn.on('message', handler);
@@ -284,8 +284,8 @@ describe('Connection.off detaches edge socket listeners', () => {
   it('stops delivering message events after the handler is detached', () => {
     const { socket, conn } = edgeHarness();
     const payloads: string[] = [];
-    const handler = (data: string): void => {
-      payloads.push(data);
+    const handler = (data: unknown): void => {
+      payloads.push(String(data));
     };
 
     conn.on('message', handler);
@@ -353,7 +353,7 @@ describe('Connection.off detaches edge socket listeners', () => {
 
     conn.join('lobby');
     conn.on('close', handler);
-    conn.off('close', handler);
+    conn.off('close', handler as (...args: unknown[]) => void);
 
     expect(socket.count('close')).toBe(1);
     socket.dispatch('close', { code: 1001, reason: 'gone' });
@@ -443,12 +443,12 @@ describe('Connection.off over a real ws transport', () => {
     const detached: string[] = [];
     const live: string[] = [];
     const { port } = await start((conn) => {
-      const detachedHandler = (data: string): void => {
-        detached.push(data);
+      const detachedHandler = (data: unknown): void => {
+        detached.push(String(data));
       };
       conn.on('message', detachedHandler);
-      conn.on('message', (data: string) => {
-        live.push(data);
+      conn.on('message', (data: unknown) => {
+        live.push(String(data));
       });
       conn.off('message', detachedHandler);
     });
@@ -474,7 +474,7 @@ describe('Connection.off over a real ws transport', () => {
         closes.push(code);
       };
       conn.on('close', closeHandler);
-      conn.off('close', closeHandler);
+      conn.off('close', closeHandler as (...args: unknown[]) => void);
     });
 
     const client = await connect(port);
@@ -497,7 +497,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
   });
 
   it('sends at the exact configured boundary and drops at boundary + 1 with callback', () => {
-    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & {
       bufferedAmount: number;
       send: ReturnType<typeof vi.fn>;
     };
@@ -527,7 +527,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
   });
 
   it('enforces the 16 MiB default cap when maxBufferedAmount is omitted', () => {
-    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & {
       bufferedAmount: number;
       send: ReturnType<typeof vi.fn>;
     };
@@ -549,7 +549,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
 
   it('computes UTF-8 byte lengths across ASCII, 2-byte, 3-byte, 4-byte, and lone surrogates', () => {
     const encoder = new TextEncoder();
-    const cases: Array<[string, number]> = [
+    const cases: [string, number][] = [
       ['', 0],
       ['hello', 5],
       ['é', 2],
@@ -569,7 +569,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
   });
 
   it('measures multi-byte strings accurately against maxBufferedAmount', () => {
-    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & {
       bufferedAmount: number;
       send: ReturnType<typeof vi.fn>;
     };
@@ -598,7 +598,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
   });
 
   it('measures Buffer and Uint8Array payloads accurately against maxBufferedAmount', () => {
-    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & {
       bufferedAmount: number;
       send: ReturnType<typeof vi.fn>;
     };
@@ -645,7 +645,7 @@ describe('Connection backpressure and UTF-8 byte-length boundaries', () => {
       maxBufferedAmount: 10,
       onBackpressureDrop: onDrop,
     });
-    const socket = new NodeStyleSocket() as NodeStyleSocket & {
+    const socket = new NodeStyleSocket() as Omit<NodeStyleSocket, 'send'> & {
       bufferedAmount: number;
       send: ReturnType<typeof vi.fn>;
     };

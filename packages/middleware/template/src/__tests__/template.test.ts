@@ -205,7 +205,7 @@ describe('Template Compiler', () => {
     it('should use custom helpers', () => {
       const template = compile('{{value | double}}', {
         helpers: {
-          double: (v) => (Number(v) * 2).toString()
+          double: (v: unknown) => (Number(v) * 2).toString()
         }
       });
       expect(template.render({ value: 5 })).toBe('10');
@@ -445,33 +445,33 @@ describe('Built-in Helpers', () => {
 
 describe('Template Engine', () => {
   describe('createEngine()', () => {
-    it('should create engine with defaults', async () => {
+    it('should create engine with defaults', () => {
       const engine = createEngine();
       expect(engine.compile).toBeInstanceOf(Function);
       expect(engine.render).toBeInstanceOf(Function);
       expect(engine.renderString).toBeInstanceOf(Function);
       expect(engine.registerPartial).toBeInstanceOf(Function);
-      expect(await engine.renderString('{{name}}', { name: 'Test' })).toBe('Test');
+      expect(engine.renderString('{{name}}', { name: 'Test' })).toBe('Test');
     });
 
-    it('should register and render partial', async () => {
+    it('should register and render partial', () => {
       const engine = createEngine();
       engine.registerPartial('greeting', 'Hello {{name}}');
-      const result = await engine.renderString('{{> greeting}}', { name: 'World' });
+      const result = engine.renderString('{{> greeting}}', { name: 'World' });
       expect(result).toBe('Hello World');
     });
 
-    it('should register custom helper', async () => {
+    it('should register custom helper', () => {
       const engine = createEngine();
-      engine.registerHelper('shout', (v) => String(v).toUpperCase() + '!');
-      const result = await engine.renderString('{{name | shout}}', { name: 'hello' });
+      engine.registerHelper('shout', (v: unknown) => String(v).toUpperCase() + '!');
+      const result = engine.renderString('{{name | shout}}', { name: 'hello' });
       expect(result).toBe('HELLO!');
     });
   });
 });
 
 describe('Integration Tests', () => {
-  it('should render a page with partials', async () => {
+  it('should render a page with partials', () => {
     const engine = createEngine();
 
     engine.registerPartial('header', '<header>{{title}}</header>');
@@ -483,7 +483,7 @@ describe('Integration Tests', () => {
 {{> footer}}
     `.trim();
 
-    const result = await engine.renderString(template, {
+    const result = engine.renderString(template, {
       title: 'My App',
       year: 2024,
       content: 'Hello World'
@@ -648,7 +648,7 @@ describe('Async Rendering', () => {
   it('should handle async helpers', async () => {
     const template = compile('{{value | asyncDouble}}', {
       helpers: {
-        asyncDouble: async (v) => {
+        asyncDouble: async (v: unknown) => {
           await new Promise(resolve => setTimeout(resolve, 1));
           return (Number(v) * 2).toString();
         }
@@ -781,50 +781,50 @@ describe('Helper Combinations', () => {
 });
 
 describe('Engine Advanced', () => {
-  it('should handle multiple partials in same template', async () => {
+  it('should handle multiple partials in same template', () => {
     const engine = createEngine();
     engine.registerPartial('a', '[A]');
     engine.registerPartial('b', '[B]');
     engine.registerPartial('c', '[C]');
 
-    const result = await engine.renderString('{{>a}}{{>b}}{{>c}}', {});
+    const result = engine.renderString('{{>a}}{{>b}}{{>c}}', {});
     expect(result).toBe('[A][B][C]');
   });
 
-  it('should handle partial with data context', async () => {
+  it('should handle partial with data context', () => {
     const engine = createEngine();
     engine.registerPartial('user', '{{name}} ({{age}})');
 
-    const result = await engine.renderString('{{>user person}}', {
+    const result = engine.renderString('{{>user person}}', {
       person: { name: 'John', age: 30 }
     });
     expect(result).toBe('John (30)');
   });
 
-  it('should handle nested partials', async () => {
+  it('should handle nested partials', () => {
     const engine = createEngine();
     engine.registerPartial('inner', '{{value}}');
     engine.registerPartial('outer', '[{{>inner}}]');
 
-    const result = await engine.renderString('{{>outer}}', { value: 'test' });
+    const result = engine.renderString('{{>outer}}', { value: 'test' });
     expect(result).toBe('[test]');
   });
 
-  it('should cache compiled templates', async () => {
+  it('should cache compiled templates', () => {
     const engine = createEngine({ cache: true });
 
     const template = '{{name}}';
-    const result1 = await engine.renderString(template, { name: 'First' });
-    const result2 = await engine.renderString(template, { name: 'Second' });
+    const result1 = engine.renderString(template, { name: 'First' });
+    const result2 = engine.renderString(template, { name: 'Second' });
 
     expect(result1).toBe('First');
     expect(result2).toBe('Second');
   });
 
-  it('should work without cache', async () => {
+  it('should work without cache', () => {
     const engine = createEngine({ cache: false });
 
-    const result = await engine.renderString('{{name}}', { name: 'Test' });
+    const result = engine.renderString('{{name}}', { name: 'Test' });
     expect(result).toBe('Test');
   });
 });

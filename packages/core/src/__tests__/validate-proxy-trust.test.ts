@@ -27,10 +27,10 @@ describe('validateProxyTrust', () => {
       Number.NEGATIVE_INFINITY,
       Number.MAX_SAFE_INTEGER + 1,
     ]) {
-      expect(() => validateProxyTrust(invalid as never)).toThrowError(
+      expect(() => validateProxyTrust(invalid as never)).toThrow(
         expect.objectContaining({ code: 'INVALID_PROXY_TRUST' })
       );
-      expect(() => createApp({ proxy: invalid as never })).toThrowError(
+      expect(() => createApp({ proxy: invalid as never })).toThrow(
         expect.objectContaining({ code: 'INVALID_PROXY_TRUST' })
       );
     }
@@ -57,10 +57,10 @@ describe('validateProxyTrust', () => {
       [123],
       [null],
     ]) {
-      expect(() => validateProxyTrust(invalid as never)).toThrowError(
+      expect(() => validateProxyTrust(invalid as never)).toThrow(
         expect.objectContaining({ code: 'INVALID_PROXY_TRUST' })
       );
-      expect(() => createApp({ proxy: invalid as never })).toThrowError(
+      expect(() => createApp({ proxy: invalid as never })).toThrow(
         expect.objectContaining({ code: 'INVALID_PROXY_TRUST' })
       );
     }
@@ -68,7 +68,7 @@ describe('validateProxyTrust', () => {
 
   it('rejects non-boolean, non-number, non-array values with INVALID_PROXY_TRUST', () => {
     for (const invalid of ['10.0.0.1', null, {}, Symbol('proxy')]) {
-      expect(() => validateProxyTrust(invalid as never)).toThrowError(
+      expect(() => validateProxyTrust(invalid as never)).toThrow(
         expect.objectContaining({ code: 'INVALID_PROXY_TRUST' })
       );
     }

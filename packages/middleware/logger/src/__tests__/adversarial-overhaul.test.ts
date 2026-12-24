@@ -6,7 +6,7 @@ describe('Adversarial overhaul — Logger correlation ID header/log injection (A
   it('rejects incoming x-request-id containing CRLF, control chars, or oversized payloads', async () => {
     const mw = logger({
       environment: 'production',
-      level: 'silent',
+      minLevel: 'error',
       generateCorrelationId: true,
     });
 
@@ -37,7 +37,14 @@ describe('Adversarial overhaul — Logger correlation ID header/log injection (A
       const emitted = resHeaders.get('x-request-id');
       expect(emitted).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       expect(emitted).not.toBe(badId);
-      expect(/[\x00-\x1f\x7f]/.test(emitted!)).toBe(false);
+      const hasCtl = (s: string): boolean => {
+        for (let i = 0; i < s.length; i++) {
+          const c = s.charCodeAt(i);
+          if (c <= 0x1f || c === 0x7f) return true;
+        }
+        return false;
+      };
+      expect(hasCtl(emitted ?? '')).toBe(false);
       expect(emitted!.length).toBeLessThanOrEqual(128);
     }
   });

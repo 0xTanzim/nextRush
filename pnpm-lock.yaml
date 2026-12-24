@@ -990,6 +990,9 @@ importers:
         specifier: workspace:*
         version: link:../types
     devDependencies:
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../core
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
@@ -1205,9 +1208,21 @@ importers:
       '@nextrush/core':
         specifier: workspace:*
         version: link:../core
+      '@nextrush/cors':
+        specifier: workspace:*
+        version: link:../middleware/cors
+      '@nextrush/di':
+        specifier: workspace:*
+        version: link:../di
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@nextrush/express-bridge':
         specifier: workspace:*
         version: link:../interop/express-bridge
+      '@nextrush/observe':
+        specifier: workspace:*
+        version: link:../observe
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router
@@ -1282,6 +1297,12 @@ importers:
         specifier: workspace:^
         version: link:../../types
     devDependencies:
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@nextrush/router':
+        specifier: workspace:*
+        version: link:../../router
       fast-check:
         specifier: catalog:testing
         version: 5.0.1
@@ -1301,6 +1322,9 @@ importers:
         specifier: workspace:^
         version: link:../../types
     devDependencies:
+      '@nextrush/core':
+        specifier: workspace:*
+        version: link:../../core
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
@@ -1462,6 +1486,9 @@ importers:
         specifier: workspace:*
         version: link:../../types
     devDependencies:
+      '@nextrush/router':
+        specifier: workspace:*
+        version: link:../../router
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
@@ -1822,6 +1849,9 @@ importers:
       '@nextrush/core':
         specifier: workspace:*
         version: link:../core
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router

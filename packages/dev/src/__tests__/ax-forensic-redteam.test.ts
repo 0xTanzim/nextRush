@@ -202,27 +202,27 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
 
   it('AX-16: parseAxArgs rejects CRLF, leading/trailing control chars, and invalid RFC token header names', () => {
     const badVal = parseAxArgs(['/health', '--header', 'x-user: alice\r\nX-Injected: pwn']);
-    expect('schema' in badVal && badVal.schema === 'nextrush.error.v1').toBe(true);
+    expect(badVal).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const badName = parseAxArgs(['/health', '--header', 'x-user\nfoo: alice']);
-    expect('schema' in badName && badName.schema === 'nextrush.error.v1').toBe(true);
+    expect(badName).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const leadingCrlf = parseAxArgs(['/health', '--header', '\r\nx-user: alice\r\n']);
-    expect('schema' in leadingCrlf && leadingCrlf.schema === 'nextrush.error.v1').toBe(true);
+    expect(leadingCrlf).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const spaceInName = parseAxArgs(['/health', '--header', 'x user: alice']);
-    expect('schema' in spaceInName && spaceInName.schema === 'nextrush.error.v1').toBe(true);
+    expect(spaceInName).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('parseAxArgs rejects Unicode line separators and non-ByteString header values before Request construction', () => {
     const lineSep = parseAxArgs(['/health', '--header', 'x-user: a\u2028b']);
-    expect('schema' in lineSep && lineSep.schema === 'nextrush.error.v1').toBe(true);
+    expect(lineSep).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const paraSep = parseAxArgs(['/health', '--header', 'x-user: a\u2029b']);
-    expect('schema' in paraSep && paraSep.schema === 'nextrush.error.v1').toBe(true);
+    expect(paraSep).toMatchObject({ schema: 'nextrush.error.v1' });
 
     const nonByte = parseAxArgs(['/health', '--header', 'x-user: a\u0100b']);
-    expect('schema' in nonByte && nonByte.schema === 'nextrush.error.v1').toBe(true);
+    expect(nonByte).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('parseAxArgs accepts HTAB in header values and still rejects HTAB in header names', () => {
@@ -233,7 +233,7 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
     }
 
     const tabInName = parseAxArgs(['/health', '--header', 'x\tnote: alice']);
-    expect('schema' in tabInName && tabInName.schema === 'nextrush.error.v1').toBe(true);
+    expect(tabInName).toMatchObject({ schema: 'nextrush.error.v1' });
   });
 
   it('Real AI-Agent E2E Workflow on examples/ax-sandbox: accurate middleware names, 400 schema, 401 culprit, and complete doctor', async () => {

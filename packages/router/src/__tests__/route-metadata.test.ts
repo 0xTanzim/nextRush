@@ -1,4 +1,4 @@
-import type { Context, Middleware } from '@nextrush/types';
+import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { ROUTE_METADATA, type MetadataContribution } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, endpoint, Router } from '../router';
@@ -27,7 +27,7 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
 }
 
 function contributingMiddleware(contribution: MetadataContribution): Middleware {
-  const mw: Middleware = async (ctx, next) => {
+  const mw: Middleware = async (_ctx, next) => {
     await next();
   };
   Object.defineProperty(mw, ROUTE_METADATA, { value: contribution, enumerable: false });
@@ -52,9 +52,9 @@ describe('compileRoutes() metadata and projection', () => {
   });
 
   it('lists every registered route (static and param) with method and pattern', () => {
-    router.get('/health', vi.fn());
-    router.get('/users/:id', vi.fn());
-    router.post('/users', vi.fn());
+    router.get('/health', vi.fn<RouteHandler>());
+    router.get('/users/:id', vi.fn<RouteHandler>());
+    router.post('/users', vi.fn<RouteHandler>());
 
     const routes = router.compileRoutes().filter((r) => !r.autoHead);
     const keys = routes.map((r) => `${r.method} ${r.pattern}`).sort();
@@ -66,36 +66,36 @@ describe('compileRoutes() metadata and projection', () => {
   });
 
   it('yields a compiled route with no metadata for a bare route', () => {
-    router.get('/hello', vi.fn());
+    router.get('/hello', vi.fn<RouteHandler>());
     const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(`${route?.method} ${route?.pattern}`).toBe('GET /hello');
     expect(route?.metadata).toBeUndefined();
   });
 
   it('captures endpoint() metadata on the route', () => {
-    router.post('/users', endpoint({ summary: 'Create a user', tags: ['users'] }), vi.fn());
+    router.post('/users', endpoint({ summary: 'Create a user', tags: ['users'] }), vi.fn<RouteHandler>());
     const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.summary).toBe('Create a user');
     expect(route?.metadata?.tags).toEqual(['users']);
   });
 
   it('captures a contributing middleware (validate-style) request schema', () => {
-    const schema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
-    router.post('/users', contributingMiddleware({ request: { body: schema } }), vi.fn());
+    const schema = { '~standard': { version: 1 as const, vendor: 'test', validate: () => ({ value: {} }) } };
+    router.post('/users', contributingMiddleware({ request: { body: schema } }), vi.fn<RouteHandler>());
     const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.request?.body).toBe(schema);
   });
 
   it('returns a readonly snapshot', () => {
-    router.get('/x', vi.fn());
+    router.get('/x', vi.fn<RouteHandler>());
     const routes = router.compileRoutes().filter((r) => !r.autoHead);
     expect(Array.isArray(routes)).toBe(true);
     expect(routes).toHaveLength(1);
   });
 
   it('preserves route authPolicy in compiled metadata so security analysis can read declared intent', () => {
-    router.post('/hooks/stripe', endpoint({ authPolicy: 'webhook-hmac' }), vi.fn());
-    router.post('/orders', endpoint({ authPolicy: 'authorized' }), vi.fn());
+    router.post('/hooks/stripe', endpoint({ authPolicy: 'webhook-hmac' }), vi.fn<RouteHandler>());
+    router.post('/orders', endpoint({ authPolicy: 'authorized' }), vi.fn<RouteHandler>());
     const routes = router.compileRoutes().filter((r) => !r.autoHead);
     const byKey = new Map(routes.map((r) => [`${r.method} ${r.pattern}`, r]));
     expect(byKey.get('POST /hooks/stripe')?.metadata?.authPolicy).toBe('webhook-hmac');
@@ -110,12 +110,12 @@ describe('contribution merge semantics', () => {
   });
 
   it('merges across contributors: request from one, responses/summary from another', () => {
-    const bodySchema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
-    const resSchema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
+    const bodySchema = { '~standard': { version: 1 as const, vendor: 'test', validate: () => ({ value: {} }) } };
+    const resSchema = { '~standard': { version: 1 as const, vendor: 'test', validate: () => ({ value: {} }) } };
     router.post('/users',
       contributingMiddleware({ request: { body: bodySchema } }),
       endpoint({ summary: 'Create', responses: { 201: resSchema } }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.request?.body).toBe(bodySchema);
@@ -124,12 +124,12 @@ describe('contribution merge semantics', () => {
   });
 
   it('last-write-wins for scalars/arrays; per-key merge for responses map', () => {
-    const a = { '~standard': { version: 1, vendor: 't', validate: () => ({ value: {} }) } };
-    const b = { '~standard': { version: 1, vendor: 't', validate: () => ({ value: {} }) } };
+    const a = { '~standard': { version: 1 as const, vendor: 't', validate: () => ({ value: {} }) } };
+    const b = { '~standard': { version: 1 as const, vendor: 't', validate: () => ({ value: {} }) } };
     router.get('/x',
       endpoint({ summary: 'first', tags: ['a'], responses: { 200: a } }),
       endpoint({ summary: 'second', tags: ['b'], responses: { 404: b } }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     const [route] = router.compileRoutes().filter((r) => !r.autoHead);
     expect(route?.metadata?.summary).toBe('second');
@@ -172,8 +172,8 @@ describe('markers never enter the executed chain', () => {
 describe('mounted route metadata preservation', () => {
   let parent: Router;
   let sub: Router;
-  const bodySchema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
-  const resSchema = { '~standard': { version: 1, vendor: 'test', validate: () => ({ value: {} }) } };
+  const bodySchema = { '~standard': { version: 1 as const, vendor: 'test', validate: () => ({ value: {} }) } };
+  const resSchema = { '~standard': { version: 1 as const, vendor: 'test', validate: () => ({ value: {} }) } };
 
   beforeEach(() => {
     parent = createRouter();
@@ -181,7 +181,7 @@ describe('mounted route metadata preservation', () => {
   });
 
   it('keeps a contributing middleware (validate-style) request schema after mount (1.1)', () => {
-    sub.post('/register', contributingMiddleware({ request: { body: bodySchema } }), vi.fn());
+    sub.post('/register', contributingMiddleware({ request: { body: bodySchema } }), vi.fn<RouteHandler>());
     parent.mount('/auth', sub);
 
     const row = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'POST /auth/register');
@@ -193,7 +193,7 @@ describe('mounted route metadata preservation', () => {
     sub.post(
       '/register',
       endpoint({ summary: 'Register', tags: ['auth'], responses: { 201: resSchema } }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     parent.mount('/auth', sub);
 
@@ -208,7 +208,7 @@ describe('mounted route metadata preservation', () => {
       '/users/:id',
       contributingMiddleware({ request: { body: bodySchema } }),
       endpoint({ summary: 'Update user', tags: ['users'], responses: { 200: resSchema } }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     parent.mount('/api', sub);
 
@@ -227,7 +227,7 @@ describe('mounted route metadata preservation', () => {
       '/login',
       contributingMiddleware({ request: { body: bodySchema } }),
       endpoint({ summary: 'Login' }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     parent.mount('/auth', sub);
 
@@ -238,7 +238,7 @@ describe('mounted route metadata preservation', () => {
   });
 
   it('leaves metadata-free mounted routes undefined, like direct registration (1.4)', () => {
-    sub.get('/ping', vi.fn());
+    sub.get('/ping', vi.fn<RouteHandler>());
     parent.mount('/ops', sub);
 
     const row = parent.compileRoutes().find((r) => `${r.method} ${r.pattern}` === 'GET /ops/ping');
@@ -250,7 +250,7 @@ describe('mounted route metadata preservation', () => {
     sub.get(
       '/status',
       endpoint({ summary: 'Status' }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     parent.mount('/auth', sub);
 
@@ -264,7 +264,7 @@ describe('mounted route metadata preservation', () => {
     sub.all(
       '/y',
       endpoint({ summary: 'Any method', tags: ['wild'] }),
-      vi.fn()
+      vi.fn<RouteHandler>()
     );
     parent.mount('/auth', sub);
 

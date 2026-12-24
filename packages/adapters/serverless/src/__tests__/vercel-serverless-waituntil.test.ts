@@ -7,7 +7,7 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
   const vercelSymbol = Symbol.for('@vercel/request-context');
 
   afterEach(() => {
-    delete (globalThis as unknown as Record<symbol, unknown>)[vercelSymbol];
+    Reflect.deleteProperty(globalThis, vercelSymbol);
     vi.restoreAllMocks();
   });
 
@@ -18,6 +18,7 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
   } {
     const chunks: string[] = [];
     const headers: Record<string, string | string[]> = {};
+    let ended = false;
 
     const req: VercelIncomingMessageLike = {
       method: 'GET',
@@ -25,10 +26,12 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
       headers: { host: 'localhost' },
     };
 
-    const res: VercelServerResponseLike = {
+    const res: VercelServerResponseLike & { getHeader(name: string): string | string[] | undefined } = {
       statusCode: 200,
       headersSent: false,
-      writableEnded: false,
+      get writableEnded() {
+        return ended;
+      },
       setHeader(name: string, value: string | string[]) {
         headers[name.toLowerCase()] = value;
       },
@@ -40,7 +43,7 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
         return true;
       },
       end() {
-        this.writableEnded = true;
+        ended = true;
       },
     };
 
@@ -55,7 +58,7 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
 
     const app = createApp();
     app.use(async (ctx) => {
-      ctx.waitUntil(Promise.resolve('vercel-node-telemetry'));
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(Promise.resolve('vercel-node-telemetry'));
       ctx.json({ ok: true });
     });
 
@@ -78,7 +81,7 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
 
     const app = createApp();
     app.use(async (ctx) => {
-      ctx.waitUntil(backgroundTask);
+      (ctx as unknown as { waitUntil: (p: Promise<unknown>) => void }).waitUntil(backgroundTask);
       ctx.json({ ok: true });
     });
 

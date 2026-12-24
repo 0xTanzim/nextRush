@@ -7,8 +7,6 @@ import {
   DEFAULT_MAX_SERIES,
   OVERFLOW_SERIES_KEY,
   TelemetryConfigError,
-  UNMATCHED_ROUTE_ID,
-  UNMATCHED_ROUTE_PATTERN,
   createTelemetry,
   createTracedFetch,
   formatTraceparent,
@@ -201,7 +199,7 @@ describe('Adversarial W3C Trace Context & Fail-Closed Baggage', () => {
         environment: 'production',
         baggage: { acceptInbound: true },
       }),
-    ).toThrowError(TelemetryConfigError);
+    ).toThrow(TelemetryConfigError);
 
     try {
       createTelemetry({
@@ -220,7 +218,7 @@ describe('Adversarial W3C Trace Context & Fail-Closed Baggage', () => {
 describe('Telemetry Endpoints, Tracing, Formatters, and Lifecycle', () => {
   it('enforces mandatory authorize in production for metricsHandler', async () => {
     const tel = createTelemetry({ serviceName: 'prod-svc', environment: 'production' });
-    expect(() => tel.metricsHandler()).toThrowError(TelemetryConfigError);
+    expect(() => tel.metricsHandler()).toThrow(TelemetryConfigError);
 
     try {
       tel.metricsHandler();
@@ -364,7 +362,7 @@ describe('Telemetry Endpoints, Tracing, Formatters, and Lifecycle', () => {
   });
 
   it('supports telemetry() shorthand and nameMiddleware()', async () => {
-    const inner = nameMiddleware('authGuard', (_ctx, next) => (next ? next() : RESOLVED_PROMISE));
+    const inner = nameMiddleware('authGuard', (_ctx, next) => next());
     expect(typeof inner).toBe('function');
 
     const mw = telemetry({ serviceName: 'short-svc' });

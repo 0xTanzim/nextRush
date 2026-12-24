@@ -39,7 +39,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
 
     expect(router.compileRoutes().filter((r) => !r.autoHead)).toHaveLength(2);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/café'));
     await mw(makeCtx('/caf%C3%A9'));
     await mw(makeCtx('/caf%c3%a9'));
@@ -61,7 +61,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.match('GET', '/a%20b')).not.toBeNull();
     expect(router.match('GET', '/a b')).not.toBeNull();
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/a%20b'));
     await mw(makeCtx('/a b'));
     expect(hits).toBe(2);
@@ -78,7 +78,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.match('GET', '/a%20b%20c')).not.toBeNull();
     expect(router.match('GET', '/a b c')).not.toBeNull();
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/a%20b c'));
     await mw(makeCtx('/a%20b%20c'));
     await mw(makeCtx('/a b c'));
@@ -88,8 +88,8 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.matchesMountPrefix('/a b c/orders', '/a%20b c')).toBe('/orders');
   });
 
-  it('property: mixed space and percent-escape static keys always alias encode and decode forms', () => {
-    fc.assert(
+  it('property: mixed space and percent-escape static keys always alias encode and decode forms', async () => {
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z]{1,6}$/), (seg) => {
         const router = createRouter();
         const pattern = `/${seg}%20x y`;
@@ -116,7 +116,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.match('GET', '/a%20b%7Bx%7D')).not.toBeNull();
     expect(router.match('GET', '/caf%C3%A9%5Ey')).not.toBeNull();
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/a%20b%7Bx%7D'));
     await mw(makeCtx('/caf%C3%A9%5Ey'));
     expect(spaceHits).toBe(1);
@@ -125,9 +125,9 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
     expect(router.matchesMountPrefix('/a%20b%7Bx%7D/orders', '/a b{x}')).toBe('/orders');
   });
 
-  it('property: space-plus-encodeURI-punctuation static keys match fully encodeURI request forms', () => {
+  it('property: space-plus-encodeURI-punctuation static keys match fully encodeURI request forms', async () => {
     const punct = fc.constantFrom('{', '}', '`', '^', '"', '<', '>');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[a-z]{1,4}$/), punct, (seg, mark) => {
         const router = createRouter();
         const pattern = `/${seg} ${mark}z`;
@@ -146,7 +146,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
       matched += 1;
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/Caf%C3%89'));
     await mw(makeCtx('/Caf%c3%89'));
     const lowerCtx = makeCtx('/caf%C3%89');
@@ -163,7 +163,7 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
       seen = ctx.params.drink ?? '';
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/caf%C3%A9/espresso/na%C3%AFve'));
     expect(seen).toBe('espresso');
 
@@ -174,9 +174,9 @@ describe('Wave 1: GitHub Issue #82 — UTF-8 route & mount aliasing', () => {
 
   it('preserves RFC-029 security walls on encoded dot and slash escapes', async () => {
     const router = createRouter();
-    router.get('/café', vi.fn());
+    router.get('/café', vi.fn<RouteHandler>());
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     const dotCtx = makeCtx('/%2e%2e/caf%C3%A9');
     await mw(dotCtx);
     expect(dotCtx.status).toBe(400);
@@ -204,7 +204,7 @@ describe('Wave 1: Bit-5 punctuation safety & classifyAndSplit guards', () => {
       hitTilde += 1;
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/zone/@user/1'));
     const backtick = makeCtx('/zone/`user/1');
     await mw(backtick);
@@ -228,7 +228,7 @@ describe('Wave 1: Bit-5 punctuation safety & classifyAndSplit guards', () => {
       gotId = ctx.params.id ?? '';
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     const ctx = makeCtx(`/${prefix}/deep-42`);
     await mw(ctx);
     expect(gotId).toBe('deep-42');
@@ -248,7 +248,7 @@ describe('Wave 1: Prefix-partitioned DOD correctness, priority, cap fallback & r
       winner.push(`static:${ctx.params.section}`);
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/users/special/billing'));
     await mw(makeCtx('/users/42/settings'));
 
@@ -262,7 +262,7 @@ describe('Wave 1: Prefix-partitioned DOD correctness, priority, cap fallback & r
       hit = ctx.params.id ?? '';
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     const miss = makeCtx('/users/42');
     await mw(miss);
     expect(miss.status).toBe(404);
@@ -274,7 +274,7 @@ describe('Wave 1: Prefix-partitioned DOD correctness, priority, cap fallback & r
 
   it('materializes ctx.params before handler invocation (nested dispatch re-entrancy isolation)', async () => {
     const router = createRouter();
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     let outerBefore = '';
     let outerAfter = '';
     let innerSeen = '';
@@ -303,7 +303,7 @@ describe('Wave 1: Prefix-partitioned DOD correctness, priority, cap fallback & r
       }) as RouteHandler);
     }
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/api/acme/sub38/999'));
     expect(hit).toBe('38:acme:999');
   });
@@ -318,7 +318,7 @@ describe('Wave 1: Prefix-partitioned DOD correctness, priority, cap fallback & r
       winner = `wild:${ctx.params['*']}`;
     }) as RouteHandler);
 
-    const mw = router.routes();
+    const mw = router.routes() as (ctx: Context) => void | Promise<void>;
     await mw(makeCtx('/files/logo.png'));
     expect(winner).toBe('wild:logo.png');
   });

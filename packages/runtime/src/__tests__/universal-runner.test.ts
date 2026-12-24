@@ -537,7 +537,7 @@ describe('createUniversalFetchHandler', () => {
 
     expect(res).toBeInstanceOf(Response);
     expect(res instanceof Promise).toBe(false);
-    expect(res.status).toBe(500);
+    expect((res as Response).status).toBe(500);
   });
 
   it('catches non-Error thrown objects (primitives, null, undefined, plain objects)', async () => {
@@ -569,7 +569,10 @@ describe('createUniversalFetchHandler', () => {
   });
 
   it('catches circular error structures without JSON.stringify stack overflow or crash', async () => {
-    const circularError: Record<string, unknown> = new Error('Circular structure error');
+    const circularError: Error & Record<string, unknown> = Object.assign(
+      new Error('Circular structure error'),
+      {} as Record<string, unknown>
+    );
     circularError.self = circularError;
     circularError.nested = { parent: circularError };
 
@@ -590,7 +593,10 @@ describe('createUniversalFetchHandler', () => {
   });
 
   it('shields against custom onError hook throwing circular errors', async () => {
-    const circularHookError: Record<string, unknown> = new Error('Circular onError error');
+    const circularHookError: Error & Record<string, unknown> = Object.assign(
+      new Error('Circular onError error'),
+      {} as Record<string, unknown>
+    );
     circularHookError.self = circularHookError;
 
     const app = createMockApp(() => {
@@ -639,7 +645,7 @@ describe('createUniversalFetchHandler', () => {
     const res = fetch(new Request('http://localhost/fast-sync-waituntil'));
     expect(res).toBeInstanceOf(Response);
     expect(res instanceof Promise).toBe(false);
-    expect(res.status).toBe(200);
+    expect((res as Response).status).toBe(200);
 
     expect(capturedCtx).toBeDefined();
     expect(capturedCtx!.pendingWaitUntils).toHaveLength(1);

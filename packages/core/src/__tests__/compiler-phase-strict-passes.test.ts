@@ -784,7 +784,7 @@ describe('compiled app diagnostics projection', () => {
             }),
           ],
         }),
-        [{ name: 'noop', order: 1, phase: 'transform', apply: () => ({}) }],
+        [{ name: 'noop', order: 1, phase: 'transform', apply: (currentIr) => ({ ir: currentIr }) }],
         { app: testApp(), stackStages: EMPTY_STACK },
       ),
     ).toThrow(/boom/);
@@ -914,7 +914,7 @@ describe('compiled app diagnostics projection', () => {
       { app: testApp(), stackStages: EMPTY_STACK },
     );
     expect(mutationThrew).toBe(true);
-    sourceSchema['~standard'].validate = () => ({ value: 'poisoned' });
+    sourceSchema['~standard'].validate = () => ({ value: { ok: 'poisoned' } });
     expect(snapshotSchema?.['~standard'].validate('data')).toEqual({ value: { ok: 'data' } });
   });
 });

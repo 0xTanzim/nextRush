@@ -146,11 +146,11 @@ describe('tagStageEffects', () => {
     expect(isValidExecutionTier(0)).toBe(false);
   });
 
-  it('matches the integer range oracle across arbitrary numeric inputs (seeded fast-check)', () => {
+  it('matches the integer range oracle across arbitrary numeric inputs (seeded fast-check)', async () => {
     const oracle = (v: unknown, max: number): boolean =>
       typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.integer({ min: -1024, max: 2 ** 33 }),
@@ -197,7 +197,7 @@ describe('classifyStageEffects', () => {
 
   it('returns NONE for structurally different untagged middleware shapes', () => {
     const oneArg: Middleware = (ctx) => ctx.next();
-    const defaultArg: Middleware = (_ctx, next = () => Promise.resolve()) => next();
+    const defaultArg: Middleware = (_ctx, next) => next();
     const restArg: Middleware = (...args) => args[1]!();
     const bound = ((_ctx: unknown, next?: () => Promise<void>) => next?.()).bind(null) as Middleware;
 
@@ -272,13 +272,13 @@ describe('toStageIR effects', () => {
     });
   });
 
-  it('tags orthogonal security capabilities and enforces webhook-hmac exclusivity via verifyRouteSecurityPolicy', () => {
+  it('tags orthogonal security capabilities and enforces webhook-hmac exclusivity via verifyRouteSecurityPolicy', async () => {
     const fn = (() => undefined) as unknown as Middleware;
     tagSecurityCapabilities(fn, ['cors', 'csrf', 'cors']);
     expect(classifySecurityCapabilities(fn)).toEqual(['cors', 'csrf']);
     expect(() => tagSecurityCapabilities(fn, ['invalid' as never])).toThrow(RangeError);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.subarray(['cors', 'csrf', 'authn', 'authz', 'rate-limit', 'body-limit'] as const),
         (caps) => {

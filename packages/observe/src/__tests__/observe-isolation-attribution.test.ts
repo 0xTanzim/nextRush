@@ -317,7 +317,7 @@ describe('throwing consumer isolation at the real app boundary', () => {
           captured = stream;
         },
       };
-      await hub.handler({ environment: 'test' })(asCtx(ctx));
+      await hub.handler({ environment: 'test' })(asCtx(ctx), async () => {});
       const circular: Record<string, unknown> = {};
       circular['self'] = circular;
       hub.push(

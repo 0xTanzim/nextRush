@@ -7,9 +7,20 @@ import {
   type SecurityAuditCheck,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
-import { buildApplicationModel } from '../../../ax/src/model';
-import { withCompileContract } from './_shared/compilable-test-router';
+import { createApp } from '@nextrush/core';
+import { buildApplicationModel } from '@nextrush/ax';
+import type { CompiledMatcher, HttpMethod, Router } from '@nextrush/types';
+
+function withCompileContract<T extends object>(
+  routerLike: T
+): T & Pick<Router, 'compileRoutes' | 'compileMatcher'> {
+  const compileRoutes = () => [];
+  const compileMatcher = (): CompiledMatcher => ({
+    match: () => null,
+    findAllowed: () => ({ allowed: [] as HttpMethod[], allowHeader: '' }),
+  });
+  return Object.assign(routerLike, { compileRoutes, compileMatcher });
+}
 
 describe('Adversarial overhaul — AX model & lifecycle rollback (AO-07, AO-08)', () => {
   it('AO-07: preserves route-level middleware identities from Router INSPECT_PROVIDER', () => {

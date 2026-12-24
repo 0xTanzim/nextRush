@@ -16,7 +16,7 @@ describe('SEC-18/task 6.9: exact MAX_COOKIE_SIZE boundary', () => {
   it('rejects a serialized cookie one byte over MAX_COOKIE_SIZE', () => {
     const overhead = serializeCookie('name', '').length;
     const value = 'x'.repeat(MAX_COOKIE_SIZE - overhead + 1);
-    expect(() => serializeCookie('name', value)).toThrowError(
+    expect(() => serializeCookie('name', value)).toThrow(
       new RangeError(
         `Cookie "name" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(MAX_COOKIE_SIZE + 1)})`
       )
@@ -39,7 +39,7 @@ describe('SEC-18/task 6.9: __Host- and __Secure- prefix collision', () => {
 
   it('a name starting with __Secure- but containing __Host- later is only __Secure--checked', () => {
     expect(validateCookiePrefix('__Secure-__Host-token', { secure: true })).toBeUndefined();
-    expect(() => validateCookiePrefix('__Secure-__Host-token', { secure: false })).toThrowError(
+    expect(() => validateCookiePrefix('__Secure-__Host-token', { secure: false })).toThrow(
       expect.objectContaining({
         name: 'SecurityError',
         code: 'PREFIX_REQUIRES_SECURE',
@@ -51,7 +51,7 @@ describe('SEC-18/task 6.9: __Host- and __Secure- prefix collision', () => {
   it('rejects a name that satisfies neither prefix rule when both prefixes are present as substrings', () => {
     expect(() =>
       validateCookiePrefix('__Host-__Secure-token', { secure: false, path: '/' })
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         name: 'SecurityError',
         code: 'PREFIX_REQUIRES_SECURE',

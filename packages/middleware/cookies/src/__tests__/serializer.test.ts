@@ -69,7 +69,7 @@ describe('serializeCookie', () => {
   it('should throw on negative maxAge', () => {
     expect(() => {
       serializeCookie('name', 'value', { maxAge: -1 });
-    }).toThrowError(new RangeError('maxAge must be a non-negative number'));
+    }).toThrow(new RangeError('maxAge must be a non-negative number'));
   });
 
   it('should add HttpOnly attribute', () => {
@@ -153,7 +153,7 @@ describe('serializeCookie', () => {
     const largeValue = 'x'.repeat(5000);
     expect(() => {
       serializeCookie('name', largeValue);
-    }).toThrowError(
+    }).toThrow(
       new RangeError('Cookie "name" exceeds maximum size of 4096 bytes (got 5045)')
     );
   });

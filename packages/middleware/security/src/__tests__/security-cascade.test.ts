@@ -1,4 +1,4 @@
-import type { Context } from '@nextrush/types';
+import type { Context, HttpMethod } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { security } from '../security.js';
 
@@ -10,7 +10,7 @@ function createStubContext(overrides: { method?: string; headers?: Record<string
   const resHeaders = new Map<string, string | string[]>();
   const state: Record<string, unknown> = {};
   const ctx: Partial<Context> & { _resHeaders: Map<string, string | string[]> } = {
-    method: overrides.method ?? 'GET',
+    method: (overrides.method ?? 'GET') as HttpMethod,
     url: '/',
     path: '/',
     query: {},
@@ -31,20 +31,20 @@ function createStubContext(overrides: { method?: string; headers?: Record<string
       resHeaders.set(normalized, Array.isArray(value) ? value : String(value));
     },
     json(payload: unknown) {
-      ctx.responded = true;
+      (ctx as { responded: boolean }).responded = true;
       ctx.body = payload;
       resHeaders.set('content-type', 'application/json');
     },
     send(payload: unknown) {
-      ctx.responded = true;
+      (ctx as { responded: boolean }).responded = true;
       ctx.body = payload;
     },
     html(payload: string) {
-      ctx.responded = true;
+      (ctx as { responded: boolean }).responded = true;
       ctx.body = payload;
     },
     redirect(url: string, status = 302) {
-      ctx.responded = true;
+      (ctx as { responded: boolean }).responded = true;
       ctx.status = status;
       resHeaders.set('location', url);
     },

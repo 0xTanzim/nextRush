@@ -231,9 +231,11 @@ describe('Public API surface (type-only exports)', () => {
   it('excludes workers and sharedArrayBuffer from RuntimeCapabilities', () => {
     const caps = NodeProfile.capabilities;
     // @ts-expect-error workers was removed from RuntimeCapabilities
-    void caps.workers;
+    const _w = caps.workers;
     // @ts-expect-error sharedArrayBuffer was removed from RuntimeCapabilities
-    void caps.sharedArrayBuffer;
+    const _s = caps.sharedArrayBuffer;
+    expect(_w).toBeUndefined();
+    expect(_s).toBeUndefined();
     expect('workers' in caps).toBe(false);
     expect('sharedArrayBuffer' in caps).toBe(false);
   });

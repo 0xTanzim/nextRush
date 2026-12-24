@@ -138,7 +138,7 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
         let i = 0;
         const sendNext = (): void => {
           if (i >= raw.length) return;
-          socket.write(raw[i] as string);
+          socket.write(raw[i]!);
           i += 1;
           setImmediate(sendNext);
         };

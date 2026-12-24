@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { parseRange } from '../utils';
 
 describe('parseRange() — fuzz invariants (task 8.4)', () => {
-  it('never throws for arbitrary string input and any file size, and any non-null result lies within [0, size)', () => {
-    fc.assert(
+  it('never throws for arbitrary string input and any file size, and any non-null result lies within [0, size)', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 200 }),
         fc.integer({ min: 0, max: 10_000_000 }),
