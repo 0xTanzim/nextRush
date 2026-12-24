@@ -1,6 +1,6 @@
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 
-import { TelemetryConfigError, isProductionEnvironment } from './errors';
+import { TelemetryConfigError, TelemetryEndpointError, isProductionEnvironment } from './errors';
 import {
   MIDDLEWARE_NAME_KEY,
   TELEMETRY_CARRIER_KEY,
@@ -265,16 +265,7 @@ export function createMetricsHandler(
       const allowed = await options.authorize(ctx);
       if (!allowed) {
         ctx.status = 403;
-        ctx.json(
-          {
-            schema: 'nextrush.error.v1',
-            error: 'ForbiddenError',
-            code: 'FORBIDDEN',
-            message: 'Forbidden',
-            status: 403,
-          },
-          403,
-        );
+        ctx.json(new TelemetryEndpointError(403, 'FORBIDDEN', 'ForbiddenError', 'Forbidden').toJSON(), 403);
         return;
       }
     }

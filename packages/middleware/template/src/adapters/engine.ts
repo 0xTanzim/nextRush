@@ -45,7 +45,9 @@ export function createEngineLoader<M>(
     try {
       installing = install();
     } catch {
-      installing = Promise.reject(new Error('Template adapter installation failed.'));
+      installing = Promise.reject(
+        new TemplateError('TEMPLATE_ADAPTER_INSTALL_FAILED', 'Template adapter installation failed.')
+      );
     }
 
     const current = installing

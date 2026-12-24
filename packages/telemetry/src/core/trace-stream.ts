@@ -1,6 +1,7 @@
 import type { Context, RouteHandler } from '@nextrush/types';
 
 import { assertEndpointAuth } from './endpoints';
+import { TelemetryEndpointError } from './errors';
 import type { Redactor } from './redactor';
 import type { EndpointAuthOptions, SpanExportRecord, TraceTimelineFrame } from './types';
 
@@ -55,17 +56,7 @@ function sendAxError(
 ): void {
   ctx.status = status;
   ctx.json(
-    {
-      schema: 'nextrush.error.v1',
-      code,
-      error,
-      message,
-      status,
-      fix,
-      severity: 'error',
-      retryable,
-      ...extra,
-    },
+    new TelemetryEndpointError(status, code, error, message, { fix, retryable, extra }).toJSON(),
     status,
   );
 }

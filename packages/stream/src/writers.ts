@@ -6,7 +6,7 @@ import type {
   StreamSource,
   TextStreamWriter,
 } from '@nextrush/types';
-import { StreamAbortedError } from './errors';
+import { StreamAbortedError, StreamError } from './errors';
 import { formatSSE, formatSSEComment } from './sse-format';
 import type { StreamController } from './stream-controller';
 
@@ -54,7 +54,9 @@ abstract class BaseWriter<T> {
       try {
         returnPromise = Promise.resolve(iterator.return(undefined));
       } catch (err) {
-        returnPromise = Promise.reject(new Error('Stream iterator cleanup failed.', { cause: err }));
+        returnPromise = Promise.reject(
+          new StreamError('STREAM_CLEANUP_FAILED', 'Stream iterator cleanup failed.', { cause: err })
+        );
       }
       return returnPromise;
     };

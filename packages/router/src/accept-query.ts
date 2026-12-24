@@ -9,7 +9,7 @@ import {
   type NextRushErrorEnvelope,
 } from '@nextrush/types';
 import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
-import { createRouterTypeError } from './errors';
+import { buildRouterErrorEnvelope, createRouterTypeError } from './errors';
 
 export interface AcceptQueryOptions {
   readonly allowEmptyBody?: boolean;
@@ -43,16 +43,8 @@ export class UnsupportedQueryMediaTypeError extends Error implements NextRushDia
   toJSON(): NextRushErrorEnvelope & {
     readonly details: { readonly acceptedMediaTypes: readonly string[] };
   } {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.name,
-      message: this.message,
-      code: this.code,
-      status: this.status,
-      fix: this.fix,
-      severity: this.severity,
-      retryable: this.retryable,
-      details: this.details,
+    return buildRouterErrorEnvelope(this) as NextRushErrorEnvelope & {
+      readonly details: { readonly acceptedMediaTypes: readonly string[] };
     };
   }
 }

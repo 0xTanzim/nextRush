@@ -1,6 +1,8 @@
-import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 import { stampMiddlewareMeta } from '@nextrush/shared/executor';
 import { hdrBit, isHttpToken } from '@nextrush/shared/http';
+
+import { RequestIdConfigError } from './errors';
 
 import {
   CORRELATION_HEADER,
@@ -34,31 +36,6 @@ type TrustedHeadersFn = (
 function isTrustedHeaderName(name: string): boolean {
   const low = name.toLowerCase();
   return low !== 'content-type' && low !== 'content-length' && low !== 'set-cookie';
-}
-
-
-
-class RequestIdConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
-  constructor(code: string, message: string, status = 500) {
-    super(message);
-    this.name = 'RequestIdConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
-  }
 }
 
 function validateHeaderName(name: string): void {

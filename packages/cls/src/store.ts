@@ -1,4 +1,5 @@
 import type { Token } from '@nextrush/di';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/types/symbols';
 import { ClsContextNotActiveError, ClsError, ClsUnsupportedRuntimeError } from './errors.js';
 
 export interface AsyncStorageLike<TStore = never> {
@@ -73,7 +74,6 @@ delete (ClsNullRecord.prototype as { constructor?: unknown }).constructor;
 
 const PREFER_OBJECT_ASSIGN = typeof (globalThis as { Bun?: unknown }).Bun === 'undefined';
 const UNSET = Symbol('@nextrush/cls/UNSET');
-const CLASS_DECORATOR_FACTORY_SYM = Symbol.for('@nextrush/class/createParamDecorator');
 
 const internalOps = new WeakMap<object, InternalStoreOps>();
 
@@ -762,7 +762,7 @@ export function createClsDecorator<
   return (key?: keyof T): ParameterDecorator =>
     (target, propertyKey, parameterIndex) => {
       const factory = (globalThis as Record<PropertyKey, unknown>)[
-        CLASS_DECORATOR_FACTORY_SYM
+        CLASS_PARAM_DECORATOR_FACTORY_KEY
       ] as ClassCreateParamDecorator | undefined;
       if (typeof factory !== 'function') {
         throw new ClsError(

@@ -17,7 +17,7 @@ export interface RouterErrorOptions {
   readonly details?: Record<string, unknown>;
 }
 
-function buildRouterErrorEnvelope(
+export function buildRouterErrorEnvelope(
   err: Error & Partial<NextRushDiagnosticError>
 ): NextRushErrorEnvelope {
   return {

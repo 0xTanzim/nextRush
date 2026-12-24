@@ -23,10 +23,12 @@ describe('@nextrush/cls M0.2 edge isolation & BIT-07 single-key fast path', () =
     };
 
     expect(pkg.exports['.'].workerd).toEqual({
+      'nextrush-source': './src/edge.ts',
       types: './dist/edge.d.ts',
       import: './dist/edge.js',
     });
     expect(pkg.exports['.']['edge-light']).toEqual({
+      'nextrush-source': './src/edge.ts',
       types: './dist/edge.d.ts',
       import: './dist/edge.js',
     });

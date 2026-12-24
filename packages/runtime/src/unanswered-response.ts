@@ -1,4 +1,4 @@
-import { codeForStatus, getHttpStatusMessage } from '@nextrush/errors';
+import { HttpError, getHttpStatusMessage, toErrorEnvelope } from '@nextrush/errors';
 import type { NextRushErrorEnvelope } from '@nextrush/types';
 
 /**
@@ -19,12 +19,5 @@ export const LAST_RESORT_ERROR_STATUS = 400;
  * @returns A canonical `nextrush.error.v1` envelope for the status.
  */
 export function unansweredErrorBody(status: number): NextRushErrorEnvelope {
-  const message = getHttpStatusMessage(status);
-  return {
-    schema: 'nextrush.error.v1',
-    error: 'HttpError',
-    code: codeForStatus(status),
-    message,
-    status,
-  };
+  return toErrorEnvelope(new HttpError(status, getHttpStatusMessage(status), { expose: true }));
 }

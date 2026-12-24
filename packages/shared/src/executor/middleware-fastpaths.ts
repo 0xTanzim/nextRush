@@ -6,14 +6,14 @@ import {
   type Next,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE as RESOLVED } from '../settle.js';
-import { toError } from '../error.js';
+import { StructuredError, toError } from '../error.js';
 import type { ComposedMiddleware } from './middleware';
 
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 const SETTLED_BIT = 1 << 30;
 
 export function rejectMultipleNext(): Promise<void> {
-  return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+  return Promise.reject(new StructuredError('MIDDLEWARE_MULTIPLE_NEXT', MULTIPLE_NEXT_MESSAGE));
 }
 
 export function rejectSyncError(err: unknown): Promise<void> {

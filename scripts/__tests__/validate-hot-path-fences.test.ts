@@ -75,6 +75,115 @@ describe('validate-hot-path-fences', () => {
     expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => safe })).toEqual([]);
   });
 
+  it('escapes regex metacharacters when matching symbol names', () => {
+    const metacharFence = {
+      id: 'meta',
+      file: 'meta.ts',
+      symbols: ['a+b'],
+      invariant: 'literal symbol matching',
+    };
+    expect(
+      findFenceViolations({ fences: [metacharFence] }, '/tmp', {
+        read: () => 'export function aaaab() { return 1; }',
+      })
+    ).toHaveLength(1);
+
+    const dollarFence = {
+      id: 'dollar',
+      file: 'dollar.ts',
+      symbols: ['$match'],
+      invariant: 'dollar prefix matching',
+      forbidden: ['new Map('],
+    };
+    expect(
+      findFenceViolations({ fences: [dollarFence] }, '/tmp', {
+        read: () => 'export function $match() { return new Map(); }',
+      })
+    ).toEqual([`dollar: forbidden token "new Map(" inside $match (dollar.ts)`]);
+  });
+
+  it('recognizes arrow-function declarations with modifiers, type annotations, and flags forbidden tokens in their bodies', () => {
+    const fenced = {
+      id: 'arrow',
+      file: 'arrow.ts',
+      symbols: ['match'],
+      invariant: 'no Map or Reflect allocation inside arrow handlers',
+      forbidden: ['new Map(', 'Reflect.'],
+    };
+
+    const arrowForms = [
+      'export const match = (path: string): string => { return path; };',
+      'export const match = async (path: string): Promise<string> => { return path; };',
+      'const match: (path: string) => string = (path) => { return path; };',
+      'let match = path => { return path; };',
+      'var match = () => { return "/"; };',
+      'export const match = async <T>(x: T): Promise<T> => { return x; };',
+    ];
+    for (const source of arrowForms) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toEqual([]);
+    }
+
+    const badArrows = [
+      'export const match = (path: string) => { const m = new Map(); return m.get(path); };',
+      'export const match = async (path: string): Promise<unknown> => { return Reflect.get({}, path); };',
+      'const match: (p: string) => unknown = (p) => { return new Map([[p, 1]]); };',
+      'let match = p => { return Reflect.has({}, p); };',
+    ];
+    for (const source of badArrows) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toHaveLength(1);
+    }
+
+    const commentAndSibling = [
+      'export const other = () => { return new Map(); };',
+      'export const match = (p: string) => { /* new Map() Reflect. */ return p; };',
+    ].join('\n');
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => commentAndSibling })).toEqual([]);
+
+    const missingArrow = 'const other = (path: string) => { return path; };';
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => missingArrow })).toHaveLength(1);
+  });
+
+  it('recognizes arrow declarations with object/union return types, generic arrow constraints, expression bodies, compact async, and class fields', () => {
+    const fenced = {
+      id: 'arrow-edge',
+      file: 'arrow-edge.ts',
+      symbols: ['match'],
+      invariant: 'no Map or Reflect allocation inside arrow handlers',
+      forbidden: ['new Map(', 'Reflect.'],
+    };
+
+    const validForms = [
+      'export const match = (p: string): { ok: boolean } => { return { ok: p.length > 0 }; };',
+      'export const match = (p: string): string | { ok: boolean } => { return p; };',
+      'export const match = <T extends () => void>(x: T) => { return x; };',
+      'export const match = (p: string) => p.length;',
+      'export const match = async(p: string): Promise<string> => { return p; };',
+      'export const match = async<T>(x: T): Promise<T> => { return x; };',
+      'export class R { match = (p: string) => { return p; }; }',
+      'export class R { private readonly match = (p: string): { ok: boolean } => ({ ok: true }); }',
+    ];
+    for (const source of validForms) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toEqual([]);
+    }
+
+    const forbiddenForms = [
+      'export const match = (p: string): { ok: boolean } => { new Map([[p, 1]]); return { ok: true }; };',
+      'export const match = (p: string): string | { ok: boolean } => { return Reflect.get({}, p); };',
+      'export const match = <T extends () => void>(x: T) => { const m = new Map(); return [x, m]; };',
+      'export const match = (p: string) => new Map([[p, 1]]);',
+      'export const match = async(p: string): Promise<unknown> => { return new Map([[p, 1]]); };',
+      'export const match = async<T>(x: T): Promise<unknown> => { return Reflect.get({}, String(x)); };',
+      'export class R { match = (p: string) => { return new Map([[p, 1]]); }; }',
+      'export class R { public match = (p: string) => new Map([[p, 1]]); }',
+    ];
+    for (const source of forbiddenForms) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toHaveLength(1);
+    }
+
+    const nonClassAssignment = 'export function init() { let match: unknown; match = (p: string) => p; return match; }';
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => nonClassAssignment })).toHaveLength(1);
+  });
+
   it('passes V8 fast-properties shape gate and steady-state --expose-gc allocation fence on hot-path route matching', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     assertFreshDistArtifacts(repoRoot, [

@@ -54,7 +54,9 @@ describe('nextrush.error.v1 OpenAPI schema conformance', () => {
       expect(
         source.includes('nextrush.error.v1') ||
           source.includes('toErrorEnvelope(') ||
-          source.includes('jsonErrorResponse('),
+          source.includes('jsonErrorResponse(') ||
+          source.includes('HealthHttpError(') ||
+          source.includes('TelemetryEndpointError('),
         relativePath,
       ).toBe(true);
       expect(source, relativePath).not.toMatch(/ctx\.json\(\s*\{\s*error\s*:/);

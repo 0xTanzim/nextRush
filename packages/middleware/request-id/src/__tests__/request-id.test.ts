@@ -434,7 +434,7 @@ describe('@nextrush/request-id', () => {
       expect(error.status).toBe(500);
     });
 
-    it('source files are exactly the five portable modules with no node imports or process refs', async () => {
+    it('source files are exactly the six portable modules with no node imports or process refs', async () => {
       const fs = await import('node:fs');
       const path = await import('node:path');
       const srcDir = path.join(import.meta.dirname, '..');
@@ -445,6 +445,7 @@ describe('@nextrush/request-id', () => {
         .sort();
       expect(files.map((f) => path.basename(f))).toEqual([
         'constants.ts',
+        'errors.ts',
         'index.ts',
         'middleware.ts',
         'types.ts',

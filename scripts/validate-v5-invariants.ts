@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -9,7 +9,9 @@ export interface V5Violation {
     | 'no-deprecated-tag'
     | 'no-deprecated-disable'
     | 'symbol-for-owner'
+    | 'symbol-for-duplicate'
     | 'l1-node-import'
+    | 'l1-dist-node-import'
     | 'deadline-raw-register'
     | 'phase3-boundary'
     | 'workflow-test-name'
@@ -27,7 +29,6 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/adapters/node/src/context.ts',
   'packages/middleware/form-data/src/storage/memory.ts',
   'packages/create-nextrush/src/errors.ts',
-  'packages/cls/src/store.ts',
   'packages/runtime/src/wait-until.ts',
 ];
 
@@ -67,8 +68,31 @@ const NODE_IMPORT_EXCEPTIONS = new Set<string>([
   'packages/middleware/form-data/src/storage/disk.ts',
 ]);
 
+const PORTABLE_DIST_FILES: readonly string[] = [
+  'packages/otel/dist/edge.js',
+  'packages/profiler/dist/edge.js',
+  'packages/extensions/websocket/dist/index.js',
+];
+
+const DIST_NODE_IMPORT_EXCEPTIONS = new Set<string>([
+  'packages/cls/dist/index.js',
+  'packages/middleware/form-data/dist/index.js',
+]);
+
+const DIST_NODE_IMPORT_EXCEPTION_PREFIXES: readonly string[] = [
+  'packages/telemetry/dist/diagnostics/',
+];
+
+const ALLOWED_DUPLICATE_SYMBOL_FOR_KEYS = new Map<string, ReadonlySet<string>>([
+  [
+    'nextrush.error.v1',
+    new Set<string>(['packages/types/src/ax.ts', 'packages/create-nextrush/src/errors.ts']),
+  ],
+]);
+
 const NODE_BUILTINS =
   'assert|async_hooks|buffer|child_process|cluster|crypto|dgram|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib';
+const NODE_BUILTIN_SPEC_RE = new RegExp(`^(?:node:.+|(?:${NODE_BUILTINS})(?:/.*)?)$`);
 const NODE_IMPORT_RE = new RegExp(
   `(?:from\\s+['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]|import\\s*\\(\\s*['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]\\s*\\))`
 );
@@ -1826,12 +1850,176 @@ function collectSourceFiles(dir: string, out: string[]): void {
   }
 }
 
+function collectDistFiles(dir: string, out: string[]): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectDistFiles(full, out);
+    } else if (entry.isFile() && /\.(?:js|mjs)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+}
+
+function findNodeBuiltinImportInDist(source: string): string | null {
+  const tokens = tokenizeJsTs(source);
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i]!;
+    if (tk.kind !== 'ident') continue;
+    if (isMemberSep(tokens[i - 1])) continue;
+    if (tk.text === 'from') {
+      const spec = tokens[i + 1];
+      if (spec?.kind === 'str' && NODE_BUILTIN_SPEC_RE.test(spec.text)) {
+        return `from "${spec.text}"`;
+      }
+      continue;
+    }
+    if (tk.text === 'import') {
+      const next = tokens[i + 1];
+      if (next?.kind === 'str' && NODE_BUILTIN_SPEC_RE.test(next.text)) {
+        return `import "${next.text}"`;
+      }
+      const spec = tokens[i + 2];
+      if (
+        next?.kind === 'punct' &&
+        next.text === '(' &&
+        spec?.kind === 'str' &&
+        NODE_BUILTIN_SPEC_RE.test(spec.text)
+      ) {
+        return `import("${spec.text}")`;
+      }
+      continue;
+    }
+    if (tk.text === 'require') {
+      const next = tokens[i + 1];
+      const spec = tokens[i + 2];
+      if (
+        next?.kind === 'punct' &&
+        next.text === '(' &&
+        spec?.kind === 'str' &&
+        NODE_BUILTIN_SPEC_RE.test(spec.text)
+      ) {
+        return `require("${spec.text}")`;
+      }
+    }
+  }
+  return null;
+}
+
+export function scanDistForNodeImports(
+  repoRoot: string,
+  portableDirs: readonly string[] = PORTABLE_DIRS,
+  portableDistFiles: readonly string[] = PORTABLE_DIST_FILES
+): V5Violation[] {
+  const pkgRoots = new Set<string>();
+  for (const dir of portableDirs) {
+    pkgRoots.add(dir.replace(/\/src(?:\/.*)?$/, ''));
+  }
+
+  const candidateFiles = new Set<string>();
+  for (const pkgRoot of pkgRoots) {
+    const distDir = path.join(repoRoot, pkgRoot, 'dist');
+    if (!existsSync(distDir)) continue;
+    const files: string[] = [];
+    collectDistFiles(distDir, files);
+    for (const abs of files) {
+      candidateFiles.add(abs);
+    }
+  }
+  for (const relFile of portableDistFiles) {
+    const abs = path.join(repoRoot, relFile);
+    if (existsSync(abs)) {
+      candidateFiles.add(abs);
+    }
+  }
+
+  const violations: V5Violation[] = [];
+  for (const abs of [...candidateFiles].sort()) {
+    const rel = path.relative(repoRoot, abs).replaceAll('\\', '/');
+    if (
+      DIST_NODE_IMPORT_EXCEPTIONS.has(rel) ||
+      DIST_NODE_IMPORT_EXCEPTION_PREFIXES.some((prefix) => rel.startsWith(prefix))
+    ) {
+      continue;
+    }
+    const content = readFileSync(abs, 'utf8');
+    const nodeMatch = findNodeBuiltinImportInDist(content);
+    if (nodeMatch !== null) {
+      violations.push({
+        rule: 'l1-dist-node-import',
+        file: rel,
+        detail: `Portable built artifact must not import Node built-ins: ${nodeMatch}`,
+      });
+    }
+  }
+  return violations;
+}
+
+export function findDuplicateSymbolForKeys(
+  entries: readonly { readonly file: string; readonly source: string }[],
+  allowedDuplicates: ReadonlyMap<string, ReadonlySet<string>> = ALLOWED_DUPLICATE_SYMBOL_FOR_KEYS
+): V5Violation[] {
+  const keyOwners = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    const normalized = entry.file.replaceAll('\\', '/');
+    const tokens = tokenizeJsTs(entry.source);
+    for (let i = 0; i + 5 < tokens.length; i++) {
+      const sym = tokens[i]!;
+      if (sym.kind !== 'ident' || sym.text !== 'Symbol') continue;
+      if (isMemberSep(tokens[i - 1])) {
+        const owner = tokens[i - 2];
+        if (owner?.kind !== 'ident' || owner.text !== 'globalThis') continue;
+      }
+      if (!isMemberSep(tokens[i + 1])) continue;
+      const fn = tokens[i + 2]!;
+      const open = tokens[i + 3]!;
+      const arg = tokens[i + 4]!;
+      const close = tokens[i + 5]!;
+      if (
+        fn.kind !== 'ident' ||
+        fn.text !== 'for' ||
+        open.kind !== 'punct' ||
+        open.text !== '(' ||
+        arg.kind !== 'str' ||
+        arg.text.length === 0 ||
+        close.kind !== 'punct' ||
+        close.text !== ')'
+      ) {
+        continue;
+      }
+      let owners = keyOwners.get(arg.text);
+      if (owners === undefined) {
+        owners = new Set<string>();
+        keyOwners.set(arg.text, owners);
+      }
+      owners.add(normalized);
+    }
+  }
+
+  const violations: V5Violation[] = [];
+  for (const [key, owners] of keyOwners) {
+    if (owners.size <= 1) continue;
+    const allowed = allowedDuplicates.get(key);
+    const sorted = [...owners].sort();
+    if (allowed !== undefined && sorted.every((file) => allowed.has(file))) {
+      continue;
+    }
+    violations.push({
+      rule: 'symbol-for-duplicate',
+      file: sorted[0]!,
+      detail: `Duplicate Symbol.for("${key}") across multiple files: ${sorted.join(', ')}`,
+    });
+  }
+  return violations;
+}
+
 export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
   const packagesDir = path.join(repoRoot, 'packages');
   const files: string[] = [];
   collectSourceFiles(packagesDir, files);
 
   const violations: V5Violation[] = [];
+  const symbolScanEntries: { readonly file: string; readonly source: string }[] = [];
   for (const abs of files) {
     const rel = path.relative(repoRoot, abs).replaceAll('\\', '/');
     const isPortable = PORTABLE_DIRS.some((dir) => rel.startsWith(`${dir}/`));
@@ -1839,7 +2027,13 @@ export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
     violations.push(
       ...checkV5InvariantsInSource(rel, content, { checkPortableNodeImport: isPortable })
     );
+    const isTestPath = rel.includes('/__tests__/') || /\.(?:test|spec)\.[^/]+$/.test(rel);
+    if (!isTestPath && rel.endsWith('.ts') && !rel.endsWith('.d.ts') && content.includes('Symbol.for(')) {
+      symbolScanEntries.push({ file: rel, source: content });
+    }
   }
+  violations.push(...scanDistForNodeImports(repoRoot));
+  violations.push(...findDuplicateSymbolForKeys(symbolScanEntries));
   return violations;
 }
 
@@ -1853,7 +2047,7 @@ function main(): void {
     process.exit(1);
   }
   console.log(
-    'v5 invariants OK (0 @deprecated, 0 no-deprecated disables, 0 unauthorized Symbol.for, L1 portable purity, 0 hot-path dynamic deletes, 0 legacy hasOwnProperty).'
+    'v5 invariants OK (0 @deprecated, 0 no-deprecated disables, 0 unauthorized/duplicate Symbol.for, L1 source+dist portable purity, 0 hot-path dynamic deletes, 0 legacy hasOwnProperty).'
   );
 }
 

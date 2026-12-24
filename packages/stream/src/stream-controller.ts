@@ -8,7 +8,7 @@ function toStreamWriteError(err: unknown): Error {
 import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import { utf8ByteLength } from '@nextrush/shared/text';
-import { StreamAbortedError } from './errors';
+import { StreamAbortedError, StreamError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
@@ -232,7 +232,11 @@ export class StreamController {
     this._notifyWrite(false, 1, this._streamObs !== undefined ? chunk.byteLength : 0);
     if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
-    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    if (!controller) {
+      return Promise.reject(
+        new StreamError('STREAM_NOT_ATTACHED', 'StreamController is not attached to a stream.')
+      );
+    }
     const wasOpen = controller.desiredSize !== null;
     try {
       controller.enqueue(chunk);
@@ -259,7 +263,11 @@ export class StreamController {
       return this._sink.writeText(text);
     }
     const controller = this._rsController;
-    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    if (!controller) {
+      return Promise.reject(
+        new StreamError('STREAM_NOT_ATTACHED', 'StreamController is not attached to a stream.')
+      );
+    }
     const encoded = this._encodeText(text);
     this._notifyWrite(isHeartbeat, itemCount, this._streamObs !== undefined ? encoded.byteLength : 0);
     const wasOpen = controller.desiredSize !== null;

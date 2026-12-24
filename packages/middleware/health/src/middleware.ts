@@ -11,6 +11,7 @@ import {
   STATUS_ERROR,
   STATUS_OK,
 } from './constants';
+import { HealthHttpError } from './errors';
 import type { CheckFn, HealthInstance, HealthOptions } from './types';
 
 const HTTP_METHOD_NOT_ALLOWED = 405;
@@ -75,13 +76,14 @@ export function health(options: HealthOptions = {}): HealthInstance {
   function rejectMethodNotAllowed(ctx: Context): void {
     ctx.set('Allow', ALLOW_METHODS);
     ctx.status = HTTP_METHOD_NOT_ALLOWED;
-    ctx.json({
-      schema: 'nextrush.error.v1',
-      error: 'Method Not Allowed',
-      code: 'METHOD_NOT_ALLOWED',
-      message: 'Method Not Allowed',
-      status: HTTP_METHOD_NOT_ALLOWED,
-    });
+    ctx.json(
+      new HealthHttpError(
+        HTTP_METHOD_NOT_ALLOWED,
+        'METHOD_NOT_ALLOWED',
+        'Method Not Allowed',
+        'Method Not Allowed',
+      ).toJSON(),
+    );
   }
 
   function respondLive(ctx: Context): void {

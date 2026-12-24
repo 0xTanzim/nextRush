@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   checkV5InvariantsInSource,
+  findDuplicateSymbolForKeys,
+  scanDistForNodeImports,
   validateRepoV5Invariants,
 } from '../validate-v5-invariants';
 
@@ -429,6 +433,142 @@ describe('validate-v5-invariants', () => {
       'export const u = "http://example.test"; export function drop(o: any, k: string) { delete o[k]; }'
     );
     expect(violations.some((v) => v.rule === 'no-dynamic-delete-hotpath')).toBe(true);
+  });
+
+  it('scans built dist artifacts for Node built-in imports while respecting portable entry boundaries', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-v5-dist-'));
+    try {
+      const write = (rel: string, content: string): void => {
+        const full = path.join(root, rel);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, content);
+      };
+
+      write('packages/router/dist/index.js', 'export const ok = true;\n');
+      write('packages/cls/dist/index.js', 'import { AsyncLocalStorage } from "node:async_hooks";\n');
+      write('packages/middleware/form-data/dist/index.js', 'import fs from "node:fs";\n');
+      write(
+        'packages/telemetry/dist/diagnostics/index.js',
+        'import dc from "node:diagnostics_channel";\n'
+      );
+      write('packages/router/dist/leaked.mjs', 'import path from "node:path";\n');
+      write('packages/cls/dist/edge.js', 'import crypto from "crypto";\n');
+      write('packages/telemetry/dist/index.js', 'import os from "node:os";\n');
+
+      const violations = scanDistForNodeImports(root);
+      expect(violations.every((v) => v.rule === 'l1-dist-node-import')).toBe(true);
+      expect(violations.map((v) => v.file).sort()).toEqual([
+        'packages/cls/dist/edge.js',
+        'packages/router/dist/leaked.mjs',
+        'packages/telemetry/dist/index.js',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores commented dist imports and catches side-effect, minified, require, and portable edge entry imports', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-v5-dist-forms-'));
+    try {
+      const write = (rel: string, content: string): void => {
+        const full = path.join(root, rel);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, content);
+      };
+
+      write('packages/router/dist/commented.js', '// example: import x from "node:fs"\n/* require("node:path") */\nexport const doc = "import y from \\"node:os\\"";\n');
+      write('packages/router/dist/side-effect.js', 'import "node:fs";\n');
+      write('packages/router/dist/minified.js', 'import{readFile}from"node:fs";\n');
+      write('packages/router/dist/cjs.js', 'const fs = require("node:fs");\n');
+      write('packages/otel/dist/edge.js', 'import"node:zlib";\n');
+      write('packages/profiler/dist/edge.js', 'const f = require("fs/promises");\n');
+      write('packages/extensions/websocket/dist/index.js', 'import "crypto";\n');
+
+      const violations = scanDistForNodeImports(root);
+      expect(violations.map((v) => v.file).sort()).toEqual([
+        'packages/extensions/websocket/dist/index.js',
+        'packages/otel/dist/edge.js',
+        'packages/profiler/dist/edge.js',
+        'packages/router/dist/cjs.js',
+        'packages/router/dist/minified.js',
+        'packages/router/dist/side-effect.js',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('flags duplicate Symbol.for keys across files except the standalone create-nextrush error brand', () => {
+    const violations = findDuplicateSymbolForKeys([
+      {
+        file: 'packages/types/src/ax.ts',
+        source: "export const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');",
+      },
+      {
+        file: 'packages/create-nextrush/src/errors.ts',
+        source: "const BRAND = Symbol.for('nextrush.error.v1');",
+      },
+      {
+        file: 'packages/types/src/symbols.ts',
+        source:
+          "export const KEY = Symbol.for('@nextrush/shared/key');\nexport const SAME = Symbol.for('only.here');\nexport const SAME2 = Symbol.for('only.here');",
+      },
+      {
+        file: 'packages/core/src/dup.ts',
+        source: "const DUP = Symbol.for('@nextrush/shared/key');",
+      },
+      {
+        file: 'packages/core/src/comment.ts',
+        source: "// Symbol.for('only.here')\n/* Symbol.for('@nextrush/shared/key') */",
+      },
+    ]);
+
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.rule).toBe('symbol-for-duplicate');
+    expect(violations[0]?.detail).toContain('@nextrush/shared/key');
+
+    const extraErrorBrand = findDuplicateSymbolForKeys([
+      {
+        file: 'packages/types/src/ax.ts',
+        source: "export const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');",
+      },
+      {
+        file: 'packages/create-nextrush/src/errors.ts',
+        source: "const BRAND = Symbol.for('nextrush.error.v1');",
+      },
+      {
+        file: 'packages/other/src/bad.ts',
+        source: "const BAD = Symbol.for('nextrush.error.v1');",
+      },
+    ]);
+    expect(extraErrorBrand).toHaveLength(1);
+    expect(extraErrorBrand[0]?.rule).toBe('symbol-for-duplicate');
+    expect(extraErrorBrand[0]?.detail).toContain('nextrush.error.v1');
+  });
+
+  it('uses token-aware Symbol.for extraction to ignore strings, survive regex literals, and catch no-substitution templates', () => {
+    const violations = findDuplicateSymbolForKeys([
+      {
+        file: 'packages/types/src/doc.ts',
+        source: `export const DOC = "Uses Symbol.for('nr.k')";`,
+      },
+      {
+        file: 'packages/core/src/real.ts',
+        source: "export const K = Symbol.for('nr.k');",
+      },
+      {
+        file: 'packages/core/src/regex.ts',
+        source: "const r1 = /[/*]/;\nconst r2 = /'/;\nexport const T = Symbol.for(`nr.tpl`);",
+      },
+      {
+        file: 'packages/router/src/tpl-dup.ts',
+        source: 'export const T2 = Symbol.for(`nr.tpl`);',
+      },
+    ]);
+
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.rule).toBe('symbol-for-duplicate');
+    expect(violations[0]?.detail).toContain('nr.tpl');
   });
 
   it('passes cleanly across the live repository', () => {

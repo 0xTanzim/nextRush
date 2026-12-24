@@ -1,5 +1,9 @@
 import { StructuredError, type StructuredErrorOptions } from '@nextrush/shared/error';
-import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+import {
+  NEXTRUSH_ERROR_BRAND,
+  type NextRushDiagnosticError,
+  type NextRushErrorEnvelope,
+} from '@nextrush/types';
 
 export type TelemetryErrorCode =
   | 'TELEMETRY_ENDPOINT_UNPROTECTED'
@@ -81,6 +85,56 @@ export class TelemetryError extends StructuredError {
     this.name = 'TelemetryError';
   }
 }
+
+export interface TelemetryEndpointErrorOptions {
+  readonly fix?: string;
+  readonly retryable?: boolean;
+  readonly extra?: Readonly<Record<string, unknown>>;
+}
+
+export class TelemetryEndpointError extends Error implements NextRushDiagnosticError {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
+  readonly status: number;
+  readonly code: string;
+  readonly errorLabel: string;
+  readonly expose = true;
+  readonly severity = 'error' as const;
+  readonly fix?: string;
+  readonly retryable?: boolean;
+  readonly extra?: Readonly<Record<string, unknown>>;
+
+  constructor(
+    status: number,
+    code: string,
+    errorLabel: string,
+    message: string,
+    options?: TelemetryEndpointErrorOptions,
+  ) {
+    super(message);
+    this.name = 'TelemetryEndpointError';
+    this.status = status;
+    this.code = code;
+    this.errorLabel = errorLabel;
+    this.fix = options?.fix;
+    this.retryable = options?.retryable;
+    this.extra = options?.extra;
+  }
+
+  toJSON(): NextRushErrorEnvelope {
+    return {
+      schema: 'nextrush.error.v1',
+      code: this.code,
+      error: this.errorLabel,
+      message: this.message,
+      status: this.status,
+      ...(this.fix !== undefined ? { fix: this.fix, severity: this.severity } : {}),
+      ...(this.retryable !== undefined ? { retryable: this.retryable } : {}),
+      ...this.extra,
+    };
+  }
+}
+
+Object.defineProperty(TelemetryEndpointError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
 export function isProductionEnvironment(explicitEnvironment?: string): boolean {
   if (explicitEnvironment !== undefined) {
