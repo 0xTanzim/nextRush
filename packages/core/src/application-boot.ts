@@ -521,6 +521,19 @@ function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
+function safeLogShutdownError(
+  target: ApplicationBootTarget,
+  message: string,
+  err: unknown
+): void {
+  try {
+    target.logger.error(message, err);
+  } catch (logErr) {
+    // Logger failures must not abort shutdown cleanup.
+    if (logErr !== undefined) return;
+  }
+}
+
 function tryRestoreBootRouterSnapshot(target: ApplicationBootTarget): boolean {
   const router = target.router;
   const snapshot = target._bootRouterSnapshot;
@@ -570,11 +583,7 @@ function tryRestoreBootRouterSnapshot(target: ApplicationBootTarget): boolean {
     if (claimedAny) {
       applyRouterSeal(target, false);
     }
-    try {
-      target.logger.error('Failed to restore router snapshot during shutdown:', err);
-    } catch {
-      // Logger failures must not interrupt shutdown cleanup.
-    }
+    safeLogShutdownError(target, 'Failed to restore router snapshot during shutdown:', err);
     return false;
   }
 }
@@ -710,11 +719,10 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 ): Promise<TApp> {
   while (target._closePromise !== null) {
     const pending = target._closePromise;
-    try {
-      await pending;
-    } catch {
-      // Teardown errors belong to close() callers; wait until shutdown settles before capturing epoch.
-    }
+    await pending.then(
+      () => undefined,
+      () => undefined
+    );
     if (target._closePromise === pending) {
       target._closePromise = null;
       break;
@@ -879,11 +887,7 @@ export async function runApplicationShutdown(
   target._fetchRunner = undefined;
 
   const safeLogError = (message: string, err: unknown): void => {
-    try {
-      target.logger.error(message, err);
-    } catch {
-      // Logger failures must not abort shutdown cleanup.
-    }
+    safeLogShutdownError(target, message, err);
   };
 
   const disposeRunner = async (

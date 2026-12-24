@@ -567,11 +567,10 @@ export class Application {
   async ready(): Promise<this> {
     while (this._closePromise !== null) {
       const pending = this._closePromise;
-      try {
-        await pending;
-      } catch {
-        // Teardown errors belong to close() callers; proceed once shutdown settles.
-      }
+      await pending.then(
+        () => undefined,
+        () => undefined
+      );
       if (this._closePromise === pending) {
         this._closePromise = null;
         break;
