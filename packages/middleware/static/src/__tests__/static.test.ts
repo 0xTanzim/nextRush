@@ -464,7 +464,13 @@ describe('serveStatic Middleware', () => {
       await middleware(ctx, next);
 
       expect(ctx.status).toBe(404);
-      expect((ctx._test.body as { error: string }).error).toBe('Not Found');
+      expect(ctx._test.body).toMatchObject({
+        schema: 'nextrush.error.v1',
+        error: 'NotFoundError',
+        code: 'NOT_FOUND',
+        message: 'Not Found',
+        status: 404,
+      });
       expect(next).not.toHaveBeenCalled();
     });
 
@@ -554,7 +560,13 @@ describe('serveStatic Middleware', () => {
       await middleware(ctx, next);
 
       expect(ctx.status).toBe(403);
-      expect((ctx._test.body as { error: string }).error).toBe('Forbidden');
+      expect(ctx._test.body).toMatchObject({
+        schema: 'nextrush.error.v1',
+        error: 'ForbiddenError',
+        code: 'FORBIDDEN',
+        message: 'Forbidden',
+        status: 403,
+      });
     });
 
     it('should disable redirect when redirect=false', async () => {
@@ -624,7 +636,13 @@ describe('serveStatic Middleware', () => {
       await middleware(ctx, next);
 
       expect(ctx.status).toBe(403);
-      expect((ctx._test.body as { error: string }).error).toBe('Forbidden');
+      expect(ctx._test.body).toMatchObject({
+        schema: 'nextrush.error.v1',
+        error: 'ForbiddenError',
+        code: 'FORBIDDEN',
+        message: 'Forbidden',
+        status: 403,
+      });
     });
 
     it('should serve dotfiles when policy=allow', async () => {

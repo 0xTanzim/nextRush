@@ -75,12 +75,12 @@ describe('resolveClientIp — peer-list trust keeps its authenticated x-real-ip 
     expect(ip).toBe('192.0.2.9');
   });
 
-  it('consults x-real-ip when a trusted peer sends an unusable chain', () => {
+  it('fails closed to directIp when a trusted peer sends a non-empty unusable x-forwarded-for chain', () => {
     const ip = resolveClientIp(
       lookup({ 'x-forwarded-for': 'evil"header', 'x-real-ip': '192.0.2.9' }),
       { trust: ['10.0.0.0/8'], directIp: '10.0.0.1', peerIp: '10.0.0.1' }
     );
-    expect(ip).toBe('192.0.2.9');
+    expect(ip).toBe('10.0.0.1');
   });
 
   it('ignores x-real-ip from a peer outside the trusted list', () => {

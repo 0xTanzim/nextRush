@@ -55,6 +55,8 @@ This RFC proposes an **additive, opt-in streaming mode** (`streaming?: boolean`,
 - **Main cost / constraint:** Incremental state machine adds parser code size and requires strict cleanup of partial files on mid-stream abort or limit violation.
 - **Compatibility posture:** Preserve existing behaviour (`streaming: false` default).
 
+**V5 scope note:** Buffered multipart parsing remains the V5 default. Streaming multipart is a proposed post-V5 item and has not been approved for implementation.
+
 ---
 
 ## 1a. Terminology

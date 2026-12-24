@@ -80,6 +80,8 @@ benchmark-results.json
 packages/create-nextrush/docker/create-nextrush.tgz
 coverage/
 **/coverage/
+.vitest/
+**/.vitest/
 .nyc_output/
 *.lcov
 report/performance/raw/

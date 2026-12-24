@@ -92,6 +92,42 @@ function createCountingObserver(): TelemetryObserver & {
 }
 
 describe('core telemetry dispatch envelope', () => {
+  it('invokes runInContext callback at most once and awaits its promise', async () => {
+    const observer = createCountingObserver();
+    let invocationCount = 0;
+    let resolveInner!: () => void;
+    let settled = false;
+    const innerPromise = new Promise<void>((resolve) => {
+      resolveInner = resolve;
+    });
+    const envelope = createTelemetryEnvelope({
+      observer,
+      isProduction: true,
+      hooks: {
+        runInContext(_token, run) {
+          run();
+          run();
+          return RESOLVED_PROMISE;
+        },
+      },
+    });
+    const wrapped = envelope(() => {
+      invocationCount += 1;
+      return innerPromise;
+    });
+    const result = wrapped(createMockContext({ method: 'GET', path: '/', url: '/' }));
+    result.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+
+    expect(invocationCount).toBe(1);
+    expect(settled).toBe(false);
+    resolveInner();
+    await result;
+    expect(settled).toBe(true);
+  });
+
   it('invokes bare custom onRequestStart/onRequestEnd exactly once without an IR pass', async () => {
     const observer = createCountingObserver();
     const router = createCompiledRouterDouble([
@@ -1123,5 +1159,63 @@ describe('partial telemetry observer non-production warnings', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+describe('telemetry envelope runInContext async and rejection fidelity', () => {
+  it('awaits async runInContext before finalizing and propagates rejections from the hook', async () => {
+    const events: string[] = [];
+    const observer: TelemetryObserver = {
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: (_token, _status, _reqBytes, _resBytes, _aborted, err) => {
+        events.push(err ? `end:${(err as Error).message}` : 'end:ok');
+      },
+    };
+    const envelope = createTelemetryEnvelope({
+      observer,
+      hooks: {
+        isSampled: () => true,
+        runInContext: (_token, fn) =>
+          Promise.resolve()
+            .then(() => {
+              events.push('hook-before-inner');
+              return fn();
+            })
+            .then(() => {
+              events.push('hook-after-inner');
+            }),
+      },
+    });
+    const wrapped = envelope(async () => {
+      events.push('inner');
+    });
+    const ctx = {
+      method: 'GET',
+      path: '/async-hook',
+      status: 200,
+      headers: {},
+      state: {},
+    } as unknown as Context;
+    await wrapped(ctx);
+    expect(events).toEqual(['hook-before-inner', 'inner', 'hook-after-inner', 'end:ok']);
+
+    const rejectEvents: string[] = [];
+    const rejectEnvelope = createTelemetryEnvelope({
+      observer: {
+        onRequestStart: () => ({ traceCtx: { sampled: true } }),
+        onRequestEnd: (_token, _status, _reqBytes, _resBytes, _aborted, err) => {
+          rejectEvents.push(err ? `end:${(err as Error).message}` : 'end:ok');
+        },
+      },
+      hooks: {
+        isSampled: () => true,
+        runInContext: (_token, fn) =>
+          Promise.resolve(fn()).then(() => {
+            throw new Error('hook-boom');
+          }),
+      },
+    });
+    await expect(rejectEnvelope(async () => {})(ctx)).rejects.toThrow('hook-boom');
+    expect(rejectEvents).toEqual(['end:hook-boom']);
   });
 });

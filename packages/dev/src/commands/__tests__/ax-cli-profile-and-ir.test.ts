@@ -18,8 +18,12 @@ app.route('/', router);
 `;
 
 const WEBHOOK_APP = `import { createApp } from 'nextrush';
+import { tagStageEffects } from '@nextrush/core';
+import { StageEffects } from '@nextrush/types';
 export const app = createApp();
-app.post('/hooks/stripe', { authPolicy: 'webhook-hmac' }, (ctx) => ctx.json({ received: true }));
+const rawBody = tagStageEffects(async (_ctx, next) => next(), StageEffects.READS_BODY);
+const verifyHmac = tagStageEffects(async (_ctx, next) => next(), StageEffects.ENFORCES_REQUEST_SECURITY);
+app.post('/hooks/stripe', { authPolicy: 'webhook-hmac' }, rawBody, verifyHmac, (ctx) => ctx.json({ received: true }));
 app.post('/users', { authPolicy: 'public' }, (ctx) => ctx.json({ created: true }, 201));
 `;
 

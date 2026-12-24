@@ -89,7 +89,7 @@ describe('WebResponseBuilder - serialize before commit', () => {
     const res = builder.getResponse(500);
 
     expect(res.status).toBe(500);
-    expect(res.headers.get('content-length')).toBe('33');
+    expect(res.headers.get('content-length')).toBe('128');
     return expect(res.text()).resolves.toBe('');
   });
 

@@ -241,9 +241,9 @@ export function createCompiledMatcher(
       const staticEntry = hitStatic(method, staticKey, ctx);
       if (staticEntry !== undefined) return staticEntry;
     }
-    return state.hasParamRoutes
-      ? (matchDynamicEntry(state, method, lookupPath, valuePath, segCount, flags, ctx) ?? undefined)
-      : undefined;
+    ctx.params = EMPTY_PARAMS;
+    if (!state.hasParamRoutes) return undefined;
+    return matchDynamicEntry(state, method, lookupPath, valuePath, segCount, flags, ctx) ?? undefined;
   };
 
   const resolveEntry = (

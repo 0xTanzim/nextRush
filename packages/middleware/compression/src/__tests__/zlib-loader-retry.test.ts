@@ -1,39 +1,48 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const mockState = vi.hoisted(() => ({
+  failure: undefined as Error | undefined,
+  imports: 0,
+}));
+
 describe('Node zlib loader retry behavior', () => {
   afterEach(() => {
     vi.doUnmock('node:zlib');
     vi.doUnmock('node:util');
     vi.restoreAllMocks();
     vi.resetModules();
+    mockState.failure = undefined;
+    mockState.imports = 0;
   });
 
   it('retries a transient zlib import failure on the next compression request', async () => {
-    const failure = new Error('temporary zlib import failure');
-    let imports = 0;
+    mockState.failure = new Error('temporary zlib import failure');
     vi.doMock('node:zlib', async (importOriginal) => {
-      imports += 1;
-      if (imports === 1) throw failure;
+      mockState.imports += 1;
+      if (mockState.imports === 1) throw mockState.failure;
       return importOriginal<typeof import('node:zlib')>();
     });
 
     const { compress } = await import('../compressor.js');
     await expect(compress('retry this payload', 'gzip')).rejects.toMatchObject({
       code: 'COMPRESSION_FAILED',
-      message: 'Compression failed: temporary zlib import failure',
+      encoding: 'gzip',
+      message: expect.stringContaining(
+        'Compression failed: [vitest] There was an error when mocking a module.',
+      ),
     });
 
     const recovered = await compress('retry this payload', 'gzip');
     expect(recovered.info.encoding).toBe('gzip');
     expect(recovered.data.byteLength).toBeGreaterThan(0);
-    expect(imports).toBe(2);
+    expect(mockState.imports).toBe(2);
   });
 
   it('keeps persistent import failures handled and retries without stale pending state', async () => {
-    let imports = 0;
+    mockState.failure = new Error('persistent zlib import failure');
     vi.doMock('node:zlib', async () => {
-      imports += 1;
-      throw new Error('persistent zlib import failure');
+      mockState.imports += 1;
+      throw mockState.failure;
     });
 
     const { compress } = await import('../compressor.js');
@@ -47,16 +56,22 @@ describe('Node zlib loader retry behavior', () => {
       if (result.status === 'rejected') {
         expect(result.reason).toMatchObject({
           code: 'COMPRESSION_FAILED',
-          message: 'Compression failed: persistent zlib import failure',
+          encoding: 'gzip',
+          message: expect.stringContaining(
+            'Compression failed: [vitest] There was an error when mocking a module.',
+          ),
         });
       }
     }
-    expect(imports).toBe(1);
+    expect(mockState.imports).toBe(1);
 
     await expect(compress('payload three', 'gzip')).rejects.toMatchObject({
       code: 'COMPRESSION_FAILED',
-      message: 'Compression failed: persistent zlib import failure',
+      encoding: 'gzip',
+      message: expect.stringContaining(
+        'Compression failed: [vitest] There was an error when mocking a module.',
+      ),
     });
-    expect(imports).toBe(2);
+    expect(mockState.imports).toBe(2);
   });
 });

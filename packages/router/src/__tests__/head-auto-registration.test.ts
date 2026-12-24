@@ -78,11 +78,42 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(rows.find((r) => r.method === 'GET')?.autoHead).toBe(false);
     expect(rows.find((r) => r.method === 'HEAD')?.autoHead).toBe(true);
     const explicit = createRouter();
-    explicit.get('/x', noop);
-    explicit.head('/x', noop);
-    expect(explicit.compileRoutes().filter((r) => r.method === 'HEAD')).toHaveLength(1);
-    expect(explicit.compileRoutes().filter((r) => r.method === 'HEAD')[0]?.autoHead).toBe(false);
+    const getHandler = (): void => {};
+    const headHandler = (): void => {};
+    explicit.get('/x', getHandler);
+    const autoHeadId = explicit.match('HEAD', '/x')?.routeId;
+    explicit.head('/x', headHandler);
+    const headRows = explicit.compileRoutes().filter((r) => r.method === 'HEAD');
+    expect(headRows).toHaveLength(1);
+    expect(headRows[0]?.autoHead).toBe(false);
+    expect(headRows[0]?.handler).toBe(headHandler);
+    expect(explicit.match('HEAD', '/x')?.routeId).toBe(autoHeadId);
     expect(explicit.compileRoutes().filter((r) => r.method === 'GET')).toHaveLength(1);
+    expect(() => explicit.head('/x', noop)).toThrowError(
+      expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }),
+    );
+  });
+
+  it('replaces autoHead cleanly on parameterized and URI-aliased routes and enforces duplicate conflicts', () => {
+    const router = createRouter();
+    const getHandler = (): void => {};
+    const headHandler = (): void => {};
+
+    router.get('/users/:id', getHandler);
+    expect(router.compileRoutes().find((r) => r.method === 'HEAD' && r.pattern === '/users/:id')?.autoHead).toBe(true);
+    router.head('/users/:id', headHandler);
+    const paramHead = router.compileRoutes().find((r) => r.method === 'HEAD' && r.pattern === '/users/:id');
+    expect(paramHead?.autoHead).toBe(false);
+    expect(paramHead?.handler).toBe(headHandler);
+    expect(() => router.head('/users/:id', noop)).toThrowError(
+      expect.objectContaining({ code: 'NR_RTR_ROUTE_CONFLICT' }),
+    );
+
+    router.get('/café%20bar', getHandler);
+    router.head('/café%20bar', headHandler);
+    expect(router.match('HEAD', '/café bar')?.handler).toBe(headHandler);
+    expect(router.match('HEAD', '/café%20bar')?.handler).toBe(headHandler);
+    expect(router.match('GET', '/café bar')?.handler).toBe(getHandler);
   });
 
   it('leaves router.all() working (its own HEAD registration must not conflict)', () => {

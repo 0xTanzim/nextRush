@@ -186,10 +186,20 @@ export function defineRuntimeConformance(driver: ConformanceDriver): void {
     }, {
       proxy: driver.platformCountsAsProxyHop === true ? 2 : 1,
       directIp: '10.0.0.1',
+      platform: 'cloudflare-workers',
       headers: { 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.9' },
     });
     if (driver.honorsCloudflareIp) {
       expect(res.text()).toBe('198.51.100.7');
+
+      const unverified = await driver.dispatch((app) => {
+        app.use((ctx) => { ctx.send(ctx.ip); });
+      }, {
+        proxy: 1,
+        directIp: '10.0.0.1',
+        headers: { 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.9' },
+      });
+      expect(unverified.text()).toBe('203.0.113.9');
     } else {
       expect(res.text()).toBe('203.0.113.9');
     }

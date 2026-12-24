@@ -417,6 +417,8 @@ describe('FormDataError', () => {
     const json = error.toJSON();
 
     expect(json).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'FILE_TOO_LARGE',
       name: 'FormDataError',
       message: 'file too large',
       status: 413,

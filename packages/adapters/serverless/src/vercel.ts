@@ -1,4 +1,5 @@
 import type { Application } from '@nextrush/core';
+import { NextRushError } from '@nextrush/errors';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import { jsonErrorResponse, resolveGlobalWaitUntilContext } from '@nextrush/runtime';
 import { firstHeaderValue, validateServerlessUrl } from './mappers/_shared';
@@ -136,7 +137,10 @@ async function pumpVercelBody(
       }
       const canContinue = res.write(value) !== false;
       if (!canContinue && typeof res.once !== 'function') {
-        throw new Error('Vercel response cannot wait for stream backpressure without an event listener.');
+        throw new NextRushError('Vercel response cannot wait for stream backpressure without an event listener.', {
+          code: 'NR_VERCEL_BACKPRESSURE_UNSUPPORTED',
+          fix: 'Use a Vercel response implementation that supports drain event listeners.',
+        });
       }
       if (!canContinue) {
         await new Promise<void>((resolve) => {
@@ -276,7 +280,10 @@ export async function listenIfStandalone(
     void Promise.resolve(handler(req, res)).catch(() => {
       if (!res.headersSent) {
         res.statusCode = 500;
-        res.end('Internal Server Error');
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          '{"schema":"nextrush.error.v1","error":"HttpError","message":"Internal Server Error","code":"INTERNAL_SERVER_ERROR","status":500}'
+        );
       } else if (!res.writableEnded) {
         res.end();
       }

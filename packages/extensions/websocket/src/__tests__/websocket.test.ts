@@ -317,6 +317,7 @@ describe('WebSocketServer options', () => {
       clientTimeout: 60000,
       maxConnections: 1000,
       maxRoomsPerConnection: 100,
+      maxBufferedAmount: 16 * 1024 * 1024,
       allowedOrigins: [],
       perMessageDeflate: false,
     });
@@ -488,6 +489,7 @@ describe('Exports', () => {
       clientTimeout: 60000,
       maxConnections: 0,
       maxRoomsPerConnection: 100,
+      maxBufferedAmount: 16 * 1024 * 1024,
       allowedOrigins: [],
       perMessageDeflate: false,
     });

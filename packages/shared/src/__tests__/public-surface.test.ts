@@ -4,7 +4,9 @@ import * as sharedEncodingApi from '../encoding';
 import * as sharedErrorApi from '../error';
 import * as sharedExecutorApi from '../executor';
 import * as sharedHttpApi from '../http';
+import * as sharedMetadataApi from '../metadata';
 import * as sharedNetApi from '../net';
+import * as sharedRoutePathApi from '../route-path';
 import * as sharedSchemaApi from '../schema';
 import * as sharedSettleApi from '../settle';
 import * as sharedTextApi from '../text';
@@ -45,6 +47,7 @@ describe('Public API surface (runtime exports)', () => {
       'emitDoubleResponseWarning',
       'encodeLiteralUriSpecials',
       'escapeHtml',
+      'filterEffectiveStages',
       'flattenMiddleware',
       'formatBytes',
       'formatStandardIssuePath',
@@ -62,9 +65,11 @@ describe('Public API surface (runtime exports)', () => {
       'isHttpToken',
       'isIpInCidr',
       'isMiddleware',
+      'isMutatingMethod',
       'isNodeReadable',
       'readStreamBounded',
       'isPrivateOrMetadataHost',
+      'isStageEffectiveForMethod',
       'isStandardSchema',
       'isThenable',
       'isValidExecutionTier',
@@ -75,6 +80,7 @@ describe('Public API surface (runtime exports)', () => {
       'isValidStageKind',
       'isValidUuid',
       'isWildcardShadowing',
+      'markSkipOnBodyless',
       'matchExplainPattern',
       'matchesPatternCaseInsensitive',
       'matchesSegmentPrefix',
@@ -85,6 +91,8 @@ describe('Public API surface (runtime exports)', () => {
       'parseIpv4Int',
       'parseIpv6Groups',
       'parseSizeLimit',
+      'readStandardSchema',
+      'recordWrappedStageOrigins',
       'rejectMultipleNext',
       'rejectSyncError',
       'resetRouteMiss404',
@@ -95,6 +103,7 @@ describe('Public API surface (runtime exports)', () => {
       'safeReadString',
       'settleHandlerReturn',
       'stageToMiddleware',
+      'stageWrapsOrigin',
       'stampMiddlewareMeta',
       'tagStage',
       'tagStageEffects',
@@ -127,19 +136,24 @@ describe('Public API surface (runtime exports)', () => {
         'createThreeMiddlewareRunner',
         'createTwoMiddlewareRunner',
         'emitDoubleResponseWarning',
+        'filterEffectiveStages',
         'flattenMiddleware',
         'invokeEntryStep',
         'invokeTerminalStep',
         'invokeUnrolledStep',
         'isMiddleware',
+        'isStageEffectiveForMethod',
         'isValidExecutionTier',
         'isValidRouteCapsMask',
         'isValidStageEffectsMask',
         'isValidStageKind',
+        'markSkipOnBodyless',
+        'recordWrappedStageOrigins',
         'rejectMultipleNext',
         'rejectSyncError',
         'resetRouteMiss404',
         'stageToMiddleware',
+        'stageWrapsOrigin',
         'stampMiddlewareMeta',
         'tagStage',
         'tagStageEffects',
@@ -157,7 +171,7 @@ describe('Public API surface (runtime exports)', () => {
       ['StructuredError', 'describeThrown', 'safeReadNumber', 'safeReadString', 'toError'].sort(),
     );
     expect(Object.keys(sharedHttpApi).sort()).toEqual(
-      ['hdrBit', 'isBodylessMethod', 'isCookieOws', 'isHttpToken', 'methodToId'].sort(),
+      ['hdrBit', 'isBodylessMethod', 'isCookieOws', 'isHttpToken', 'isMutatingMethod', 'methodToId'].sort(),
     );
     expect(Object.keys(sharedTimeApi).sort()).toEqual(['monotonicNowMs']);
     expect(Object.keys(sharedEncodingApi).sort()).toEqual(
@@ -202,10 +216,25 @@ describe('Public API surface (runtime exports)', () => {
         'formatStandardIssuePath',
         'formatStandardIssues',
         'isStandardSchema',
+        'readStandardSchema',
         'runStandardSchemaSyncOrAsync',
       ].sort(),
     );
     expect(Object.keys(sharedThenableApi).sort()).toEqual(['createRetryableLazy', 'isThenable']);
+    expect(Object.keys(sharedMetadataApi).sort()).toEqual(
+      [
+        'DEFAULT_MAX_PROTO_DEPTH',
+        'isAuthPolicyPreserved',
+        'isPlainMetadataContainer',
+        'isRouteAuthPolicy',
+        'readCanonicalAuthPolicy',
+        'readDataProperty',
+        'readDescriptorChain',
+      ].sort(),
+    );
+    expect(Object.keys(sharedRoutePathApi).sort()).toEqual(
+      ['normalizeRouteParityKey', 'normalizeRoutePattern', 'routeIdentityKey'].sort(),
+    );
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Application } from '@nextrush/core';
-import type { ProxyTrust } from '@nextrush/types';
+import type { PlatformId, ProxyTrust } from '@nextrush/types';
 
 export interface DispatchInit {
   method?: string;
@@ -30,6 +30,7 @@ export interface DispatchInit {
    */
   beforeBoot?: boolean;
   timeout?: number;
+  platform?: PlatformId;
 }
 
 export interface DispatchResult {

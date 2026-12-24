@@ -516,7 +516,8 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   while (target._closePromise !== null) {
     try {
       await target._closePromise;
-    } catch {
+    } catch (closeErr) {
+      if (closeErr) continue;
       // Teardown errors belong to close() callers; wait until shutdown settles before capturing epoch.
     }
   }

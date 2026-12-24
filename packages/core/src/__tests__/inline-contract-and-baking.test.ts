@@ -215,7 +215,12 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
     await validateStage(badCtx, async () => {});
     expect(badCtx.status).toBe(400);
     expect(badCtx.responded).toBe(true);
-    expect((jsonOut as { target: string }).target).toBe('body');
+    const errorEnvelope = jsonOut as {
+      schema: string;
+      details: { target: string };
+    };
+    expect(errorEnvelope.schema).toBe('nextrush.error.v1');
+    expect(errorEnvelope.details.target).toBe('body');
 
     const goodCtx = {
       status: 200,

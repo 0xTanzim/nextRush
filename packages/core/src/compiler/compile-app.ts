@@ -2,7 +2,7 @@ import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { NextRushError } from '@nextrush/errors';
 import { methodToId } from '@nextrush/shared/http';
-import { PASS_REGISTRY, runIrPasses } from './pass-manager';
+import { PASS_REGISTRY, runIrPasses, snapshotStructuralIr } from './pass-manager';
 import { verifyIR } from './verify-ir';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
@@ -167,15 +167,7 @@ export function compileApp(
     caseSensitive: routerOpts?.caseSensitive === true,
   };
   const prePassStackModel = stackModel;
-  const prePassSnapshot: CompiledAppIR = {
-    ...rawIr,
-    routes: rawIr.routes.map((route) => ({
-      ...route,
-      metadata: route.metadata !== undefined ? { ...route.metadata } : undefined,
-      stages: route.stages.map((stage) => ({ ...stage })),
-    })),
-    fallbackStages: rawIr.fallbackStages.map((stage) => ({ ...stage })),
-  };
+  const prePassSnapshot = snapshotStructuralIr(rawIr);
   const stackStagesInput: GlobalStackStages = {
     guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
     rootPreStages: stackModel.rootPreStages,
@@ -214,9 +206,27 @@ export function compileApp(
 
   if (stackStagesChanged) {
     const syncedRoutes = ir.routes.map((route) => {
-      const originalPreLen = hasPreStages ? resolveRoutePreStages(route, prePassStackModel).length : 0;
+      const originalPreStages = hasPreStages ? resolveRoutePreStages(route, prePassStackModel) : EMPTY_STAGE_LIST;
+      const originalPreLen = originalPreStages.length;
       const resolvedPreStages = postHasPreStages ? resolveRoutePreStages(route, stackModel) : EMPTY_STAGE_LIST;
-      if (resolvedPreStages.length === originalPreLen) return route;
+      let preStagesMatch = resolvedPreStages.length === originalPreLen;
+      if (preStagesMatch) {
+        for (let i = 0; i < resolvedPreStages.length; i++) {
+          const cur = route.stages[i];
+          const next = resolvedPreStages[i]!;
+          if (
+            cur === undefined ||
+            cur.fn !== next.fn ||
+            cur.kind !== next.kind ||
+            (cur.effects ?? 0) !== (next.effects ?? 0) ||
+            Boolean(cur.skipOnBodyless) !== Boolean(next.skipOnBodyless)
+          ) {
+            preStagesMatch = false;
+            break;
+          }
+        }
+      }
+      if (preStagesMatch) return route;
       const localStages = originalPreLen === 0 ? route.stages : route.stages.slice(originalPreLen);
       const mergedStages =
         resolvedPreStages.length === 0 ? localStages : [...resolvedPreStages, ...localStages];

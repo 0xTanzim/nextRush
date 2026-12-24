@@ -15,7 +15,8 @@ export interface LoadShedder {
   readonly sheds: (rawUrl: string) => boolean;
 }
 
-export const SERVICE_UNAVAILABLE_JSON = '{"error":"Service Unavailable"}';
+export const SERVICE_UNAVAILABLE_JSON =
+  '{"schema":"nextrush.error.v1","error":"HttpError","code":"SERVICE_UNAVAILABLE","message":"Service Unavailable","status":503}';
 
 export function extractLoadShedPath(rawUrl: string): string {
   const schemeEnd = rawUrl.indexOf('://');

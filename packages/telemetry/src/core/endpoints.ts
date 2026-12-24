@@ -265,7 +265,16 @@ export function createMetricsHandler(
       const allowed = await options.authorize(ctx);
       if (!allowed) {
         ctx.status = 403;
-        ctx.json({ error: 'Forbidden' }, 403);
+        ctx.json(
+          {
+            schema: 'nextrush.error.v1',
+            error: 'ForbiddenError',
+            code: 'FORBIDDEN',
+            message: 'Forbidden',
+            status: 403,
+          },
+          403,
+        );
         return;
       }
     }

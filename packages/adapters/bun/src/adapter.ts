@@ -126,7 +126,7 @@ export function buildBunNativeRoutes(
   fallbackFetch?: BunFetchHandler,
   limitView?: BodyLimitView,
   scheduler?: DeadlineScheduler
-): Record<string, Record<string, BunFetchHandler>> | undefined {
+): ReturnType<typeof buildNativeRouteTable> {
   if (
     options.loadShedding ||
     options.timeout !== undefined ||

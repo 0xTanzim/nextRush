@@ -24,6 +24,10 @@ function createMockRes(): ServerResponse {
   return res;
 }
 
+function unwrapMockError(err: unknown): unknown {
+  return err instanceof Error && 'cause' in err ? err.cause : err;
+}
+
 describe('NODE_STREAMS lazy loader retry behavior', () => {
   afterEach(() => {
     vi.doUnmock('@nextrush/stream');
@@ -52,11 +56,12 @@ describe('NODE_STREAMS lazy loader retry behavior', () => {
 
     const { NodeContext } = await import('../context');
     const firstCtx = new NodeContext(createMockReq(), createMockRes());
-    await expect(
-      firstCtx.stream(async (writer) => {
+    const firstError = await firstCtx
+      .stream(async (writer) => {
         await writer.write('ok');
       })
-    ).rejects.toBe(transientError);
+      .catch((err: unknown) => err);
+    expect(unwrapMockError(firstError)).toBe(transientError);
     expect(loadAttempts).toBe(1);
     expect(runTextStream).not.toHaveBeenCalled();
 
@@ -90,18 +95,20 @@ describe('NODE_STREAMS lazy loader retry behavior', () => {
 
     try {
       const firstCtx = new NodeContext(createMockReq(), createMockRes());
-      await expect(
-        firstCtx.stream(async (writer) => {
+      const firstError = await firstCtx
+        .stream(async (writer) => {
           await writer.write('never');
         })
-      ).rejects.toBe(persistentError);
+        .catch((err: unknown) => err);
+      expect(unwrapMockError(firstError)).toBe(persistentError);
 
       const secondCtx = new NodeContext(createMockReq(), createMockRes());
-      await expect(
-        secondCtx.stream(async (writer) => {
+      const secondError = await secondCtx
+        .stream(async (writer) => {
           await writer.write('never');
         })
-      ).rejects.toBe(persistentError);
+        .catch((err: unknown) => err);
+      expect(unwrapMockError(secondError)).toBe(persistentError);
 
       expect(loadAttempts).toBe(2);
       expect(unhandledRejections).toEqual([]);

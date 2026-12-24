@@ -27,9 +27,10 @@ describe('EdgeContext', () => {
       request = createMockRequest('http://localhost/', {
         headers: { 'cf-connecting-ip': '192.168.1.100' },
       });
-      ctx = new EdgeContext(request, undefined, 1);
+      ctx = new EdgeContext(request, undefined, 1, undefined, true, 'cloudflare-workers');
 
       expect(ctx.ip).toBe('192.168.1.100');
+      expect(new EdgeContext(request, undefined, 1).ip).toBe('');
     });
 
     it('should extract IP from x-forwarded-for header', () => {

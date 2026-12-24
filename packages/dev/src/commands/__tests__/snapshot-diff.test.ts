@@ -215,6 +215,8 @@ describe('snapshot diff security weakening', () => {
     ['authorized', 'authenticated'],
     ['authenticated', 'public'],
     ['authenticated', 'webhook-hmac'],
+    ['webhook-hmac', 'authenticated'],
+    ['webhook-hmac', 'authorized'],
   ])('classifies %s -> %s policy change as security-weakened', (from, to) => {
     const data = dataOf(runDiff(snapshot([route({ authPolicy: from })]), snapshot([route({ authPolicy: to })])));
     expect(entriesFor(data, 'security-weakened', 'GET /health')).toHaveLength(1);

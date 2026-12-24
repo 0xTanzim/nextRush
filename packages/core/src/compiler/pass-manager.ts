@@ -11,8 +11,10 @@ import {
   type TelemetryEnvelopeHooks,
   type TelemetryObserver,
 } from '@nextrush/types';
+import { isStandardSchema } from '@nextrush/shared/schema';
+import { readDescriptorChain } from '@nextrush/shared/metadata';
 import { irSchemaVersionMismatch } from './ir-schema';
-import { isStandardSchemaObject, verifyIR } from './verify-ir';
+import { verifyIR } from './verify-ir';
 
 export interface RunIrPassesResult {
   readonly ir: CompiledAppIR;
@@ -103,22 +105,82 @@ function applyPass<T>(pass: IrPass, run: () => T): T {
   }
 }
 
-function cloneMetadataValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+const THROW_FROZEN = (): never => {
+  throw new TypeError('Cannot mutate frozen IR metadata');
+};
+
+const DATE_MUTATORS = [
+  'setTime',
+  'setMilliseconds',
+  'setUTCMilliseconds',
+  'setSeconds',
+  'setUTCSeconds',
+  'setMinutes',
+  'setUTCMinutes',
+  'setHours',
+  'setUTCHours',
+  'setDate',
+  'setUTCDate',
+  'setMonth',
+  'setUTCMonth',
+  'setFullYear',
+  'setUTCFullYear',
+  'setYear',
+] as const;
+
+function sealCollectionMutators(target: object, keys: readonly string[]): void {
+  for (const key of keys) {
+    Object.defineProperty(target, key, {
+      value: THROW_FROZEN,
+      writable: false,
+      enumerable: false,
+      configurable: false,
+    });
+  }
+}
+
+function failSnapshotInvariant(detail: string, cause?: unknown): never {
+  const suffix = cause !== undefined ? ` (${describeThrown(cause)})` : '';
+  throw new NextRushError(`IR-INV-11: ${detail}${suffix}`, {
+    status: 500,
+    code: 'NR_IR_INVARIANT_VIOLATION',
+    cause,
+    details: { invariant: 'IR-INV-11' },
+    fix: 'Use plain, acyclic, non-hostile values in IR metadata.',
+  });
+}
+
+function cloneMetadataValue(
+  value: unknown,
+  seen: WeakMap<object, unknown>,
+  isRoot?: boolean,
+): unknown {
   if (typeof value !== 'object' || value === null) return value;
-  if (isStandardSchemaObject(value)) return value;
+  if (!isRoot && isStandardSchema(value)) return value;
   if (seen.has(value)) return seen.get(value);
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    failSnapshotInvariant('TypedArray or ArrayBuffer is not allowed in IR metadata.');
+  }
+  if (value instanceof Date) {
+    const out = new Date(Date.prototype.getTime.call(value));
+    seen.set(value, out);
+    return out;
+  }
+  if (value instanceof RegExp) {
+    const out = new RegExp(value.source, value.flags);
+    seen.set(value, out);
+    return out;
+  }
   if (Array.isArray(value)) {
     const out: unknown[] = new Array(value.length);
     seen.set(value, out);
-    for (let i = 0; i < value.length; i++) {
-      out[i] = cloneMetadataValue(value[i], seen);
-    }
+    for (let i = 0; i < value.length; i++) out[i] = cloneMetadataValue(value[i], seen);
     return out;
   }
   if (value instanceof Map) {
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
-    for (const [k, v] of value) {
+    for (const [k, v] of Map.prototype.entries.call(value)) {
       out.set(cloneMetadataValue(k, seen), cloneMetadataValue(v, seen));
     }
     return out;
@@ -126,49 +188,77 @@ function cloneMetadataValue(value: unknown, seen: WeakMap<object, unknown>): unk
   if (value instanceof Set) {
     const out = new Set<unknown>();
     seen.set(value, out);
-    for (const item of value) {
+    for (const item of Set.prototype.values.call(value)) {
       out.add(cloneMetadataValue(item, seen));
     }
     return out;
   }
   const proto = Object.getPrototypeOf(value) as object | null;
-  const out = (proto === null ? Object.create(null) : {}) as Record<string, unknown>;
+  const out = (proto === null ? Object.create(null) : {}) as Record<PropertyKey, unknown>;
   seen.set(value, out);
-  for (const key of Object.keys(value)) {
+  for (const key of Reflect.ownKeys(value)) {
     const desc = Object.getOwnPropertyDescriptor(value, key);
-    if (desc === undefined) continue;
+    if (desc === undefined || (typeof key === 'string' && !desc.enumerable)) continue;
+    let clonedVal: unknown;
     if (desc.get !== undefined) {
-      if (key === 'authPolicy') {
-        out[key] = cloneMetadataValue((value as Record<string, unknown>)[key], seen);
-      }
-      continue;
+      if (key !== 'authPolicy') continue;
+      clonedVal = cloneMetadataValue((value as Record<string, unknown>)[key], seen);
+    } else {
+      clonedVal = cloneMetadataValue(desc.value, seen);
     }
-    out[key] = cloneMetadataValue(desc.value, seen);
+    Object.defineProperty(out, key, {
+      value: clonedVal,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
-  if (!Object.hasOwn(out, 'authPolicy') && 'authPolicy' in value) {
-    out.authPolicy = cloneMetadataValue((value as Record<string, unknown>).authPolicy, seen);
+  if (!Object.hasOwn(out, 'authPolicy')) {
+    const inherited = readDescriptorChain(value, 'authPolicy');
+    if (inherited.status === 'depth-exceeded' || inherited.status === 'error') {
+      failSnapshotInvariant('Hostile or overly deep authPolicy prototype chain in IR metadata.');
+    }
+    if (inherited.status === 'found') {
+      const policyVal: unknown =
+        inherited.descriptor.get !== undefined
+          ? inherited.descriptor.get.call(value)
+          : inherited.descriptor.value;
+      Object.defineProperty(out, 'authPolicy', {
+        value: cloneMetadataValue(policyVal, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
   }
   return out;
 }
 
-function freezeMetadataValue(value: unknown, seen: WeakSet<object>): void {
+function freezeMetadataValue(value: unknown, seen: WeakSet<object>, isRoot?: boolean): void {
   if (typeof value !== 'object' || value === null) return;
-  if (isStandardSchemaObject(value)) return;
+  if (!isRoot && isStandardSchema(value)) return;
   if (seen.has(value)) return;
   seen.add(value);
-  if (Array.isArray(value)) {
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    failSnapshotInvariant('TypedArray or ArrayBuffer cannot be frozen in IR metadata.');
+  }
+  if (value instanceof Date) {
+    sealCollectionMutators(value, DATE_MUTATORS);
+  } else if (Array.isArray(value)) {
     for (const item of value) freezeMetadataValue(item, seen);
   } else if (value instanceof Map) {
-    for (const [k, v] of value) {
+    for (const [k, v] of Map.prototype.entries.call(value)) {
       freezeMetadataValue(k, seen);
       freezeMetadataValue(v, seen);
     }
+    sealCollectionMutators(value, ['set', 'delete', 'clear']);
   } else if (value instanceof Set) {
-    for (const item of value) freezeMetadataValue(item, seen);
+    for (const item of Set.prototype.values.call(value)) freezeMetadataValue(item, seen);
+    sealCollectionMutators(value, ['add', 'delete', 'clear']);
   } else {
-    for (const key of Object.keys(value)) {
+    for (const key of Reflect.ownKeys(value)) {
       const desc = Object.getOwnPropertyDescriptor(value, key);
-      if (desc === undefined || desc.get !== undefined) continue;
+      if (desc === undefined || desc.get !== undefined || (typeof key === 'string' && !desc.enumerable)) continue;
       freezeMetadataValue(desc.value, seen);
     }
   }
@@ -187,7 +277,7 @@ function freezeParam(param: ParamDescriptorIR): void {
 
 function freezeStageList(stages: readonly StageIR[], seen = new WeakSet<object>()): void {
   for (const stage of stages) {
-    if (stage.metadata !== undefined) freezeMetadataValue(stage.metadata, seen);
+    if (stage.metadata !== undefined) freezeMetadataValue(stage.metadata, seen, true);
     Object.freeze(stage);
   }
   Object.freeze(stages);
@@ -196,18 +286,25 @@ function freezeStageList(stages: readonly StageIR[], seen = new WeakSet<object>(
 function freezeRoute(route: CompiledRouteIR, seen = new WeakSet<object>()): void {
   freezeStageList(route.stages, seen);
   for (const param of route.params) freezeParam(param);
-  if (route.metadata !== undefined) freezeMetadataValue(route.metadata, seen);
+  if (route.metadata !== undefined) freezeMetadataValue(route.metadata, seen, true);
+  if (route.acceptQuery !== undefined) Object.freeze(route.acceptQuery);
+  if (route.origin !== undefined) freezeMetadataValue(route.origin, seen, true);
   Object.freeze(route.params);
   Object.freeze(route.staticSegments);
   Object.freeze(route);
 }
 
 function freezeStructuralIr(ir: CompiledAppIR): void {
-  const seen = new WeakSet<object>();
-  for (const route of ir.routes) freezeRoute(route, seen);
-  Object.freeze(ir.routes);
-  freezeStageList(ir.fallbackStages, seen);
-  Object.freeze(ir);
+  try {
+    const seen = new WeakSet<object>();
+    for (const route of ir.routes) freezeRoute(route, seen);
+    Object.freeze(ir.routes);
+    freezeStageList(ir.fallbackStages, seen);
+    Object.freeze(ir);
+  } catch (err: unknown) {
+    if (err instanceof NextRushError && err.code === 'NR_IR_INVARIANT_VIOLATION') throw err;
+    failSnapshotInvariant('Failed to freeze structural IR snapshot.', err);
+  }
 }
 
 function safeList<T>(list: readonly T[] | undefined): readonly T[] {
@@ -227,42 +324,55 @@ function cloneStage(stage: StageIR, seen: WeakMap<object, unknown>): StageIR {
   if (stage.metadata === undefined) return { ...stage };
   return {
     ...stage,
-    metadata: cloneMetadataValue(stage.metadata, seen) as Readonly<Record<string, unknown>>,
+    metadata: cloneMetadataValue(stage.metadata, seen, true) as Readonly<Record<string, unknown>>,
   };
 }
 
-function snapshotStructuralIr(ir: CompiledAppIR): CompiledAppIR {
-  const seen = new WeakMap<object, unknown>();
-  const frozenMeta = new WeakSet<object>();
-  const routes = safeList(ir.routes).map((route) => {
-    const clonedMeta =
-      route.metadata === undefined
-        ? undefined
-        : (cloneMetadataValue(route.metadata, seen) as CompiledRouteIR['metadata']);
-    if (clonedMeta !== undefined) freezeMetadataValue(clonedMeta, frozenMeta);
-    const clonedStages = safeList(route.stages).map((stage) => {
+export function snapshotStructuralIr(ir: CompiledAppIR): CompiledAppIR {
+  try {
+    const seen = new WeakMap<object, unknown>();
+    const frozenMeta = new WeakSet<object>();
+    const routes = safeList(ir.routes).map((route) => {
+      const clonedMeta =
+        route.metadata === undefined
+          ? undefined
+          : (cloneMetadataValue(route.metadata, seen, true) as CompiledRouteIR['metadata']);
+      if (clonedMeta !== undefined) freezeMetadataValue(clonedMeta, frozenMeta, true);
+      const clonedStages = safeList(route.stages).map((stage) => {
+        const copy = cloneStage(stage, seen);
+        if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta, true);
+        return copy;
+      });
+      const clonedParams = safeList(route.params).map(cloneParam);
+      const clonedSegments = safeList(route.staticSegments).slice();
+      const clonedAcceptQuery =
+        route.acceptQuery === undefined ? undefined : route.acceptQuery.slice();
+      const clonedOrigin =
+        route.origin === undefined
+          ? undefined
+          : (cloneMetadataValue(route.origin, seen, true) as CompiledRouteIR['origin']);
+      return {
+        ...route,
+        ...(route.metadata !== undefined ? { metadata: clonedMeta } : {}),
+        ...(clonedAcceptQuery !== undefined ? { acceptQuery: clonedAcceptQuery } : {}),
+        ...(clonedOrigin !== undefined ? { origin: clonedOrigin } : {}),
+        stages: clonedStages,
+        params: clonedParams,
+        staticSegments: clonedSegments,
+      };
+    });
+    const fallbackStages = safeList(ir.fallbackStages).map((stage) => {
       const copy = cloneStage(stage, seen);
-      if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta);
+      if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta, true);
       return copy;
     });
-    const clonedParams = safeList(route.params).map(cloneParam);
-    const clonedSegments = safeList(route.staticSegments).slice();
-    return {
-      ...route,
-      ...(route.metadata !== undefined ? { metadata: clonedMeta } : {}),
-      stages: clonedStages,
-      params: clonedParams,
-      staticSegments: clonedSegments,
-    };
-  });
-  const fallbackStages = safeList(ir.fallbackStages).map((stage) => {
-    const copy = cloneStage(stage, seen);
-    if (copy.metadata !== undefined) freezeMetadataValue(copy.metadata, frozenMeta);
-    return copy;
-  });
-  const snapshot = { ...ir, routes, fallbackStages };
-  freezeStructuralIr(snapshot);
-  return snapshot;
+    const snapshot = { ...ir, routes, fallbackStages };
+    freezeStructuralIr(snapshot);
+    return snapshot;
+  } catch (err: unknown) {
+    if (err instanceof NextRushError && err.code === 'NR_IR_INVARIANT_VIOLATION') throw err;
+    failSnapshotInvariant('Failed to snapshot structural IR metadata.', err);
+  }
 }
 
 function collectDiagnostics(
@@ -280,7 +390,7 @@ export function runIrPasses(
 ): RunIrPassesResult {
   assertIrSchemaVersion(initialIr, '');
   assertUniquePassNames(passes);
-  if (passes.some((pass) => pass.phase !== 'analyze')) {
+  if (passes.length > 0) {
     verifyIR(initialIr, { stage: 'pre-pass' });
   }
 
@@ -330,9 +440,8 @@ export function runIrPasses(
   }
 
   if (orderedAnalyses.length > 0) {
-    freezeStructuralIr(ir);
+    const frozen = snapshotStructuralIr(ir);
     for (const pass of orderedAnalyses) {
-      const frozen = ir;
       const res = applyPass(pass, () => pass.apply(frozen, { app: context.app, stackStages }));
       collectDiagnostics(diagnostics, res.diagnostics);
     }

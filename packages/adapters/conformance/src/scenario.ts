@@ -70,8 +70,8 @@ function renderReport(records: readonly ScenarioRecord[]): string {
 export function computeConformanceManifestHash(names: readonly string[]): string {
   let hash = 0x811c9dc5;
   const input = new TextEncoder().encode(names.join('\n'));
-  for (let index = 0; index < input.length; index += 1) {
-    hash ^= input[index] ?? 0;
+  for (const byte of input) {
+    hash ^= byte;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return `fnv1a32:${hash.toString(16).padStart(8, '0')}`;

@@ -20,7 +20,7 @@
 ## Context
 
 The runtime-platform review (`report/adapters/runtime-platform-review.md`, commit `6ab26e9`;
-tracked in `docs/audits/08-runtime-compatibility-gap-analysis.md`) found the adapter layer mature
+tracked in docs/audits/08-runtime-compatibility-gap-analysis.md (removed)) found the adapter layer mature
 but the cross-runtime *guarantee* weaker than advertised. Three forces demand an architectural
 decision before the fixes land, because each is an adapter-surface or contract change that
 `013-adapter-contract.md` and repo governance (§20/§21) gate behind an ADR:

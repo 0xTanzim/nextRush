@@ -18,7 +18,7 @@
   3. **Merge semantics specified** (§5) — contributions merge in registration order; scalars/arrays last-write-wins; keyed maps merge per key.
   4. **`responses` is numeric-status-only in v1** (§4); OpenAPI `default`/range keys deferred.
   5. **Plugin ordering made explicit** (§8) — lazy snapshot on first request.
-- **v5 (2026-08-28) — Amendment: mount-time metadata preservation.** Route copies made by `Router.mount()`/`use(prefix, router)` are reconstruction-lossless: the merged metadata is additionally retained on the trie's dispatch entry (registration-time state, never read at dispatch) and re-emitted as a pure marker entry when the route is copied, so mounted routes keep the exact metadata they had on the sub-router for every contributor kind. See §16. Motivated by `docs/issue/mounted-subrouter-drops-route-metadata.md`; implemented in change `preserve-route-metadata-on-mount`.
+- **v5 (2026-08-28) — Amendment: mount-time metadata preservation.** Route copies made by `Router.mount()`/`use(prefix, router)` are reconstruction-lossless: the merged metadata is additionally retained on the trie's dispatch entry (registration-time state, never read at dispatch) and re-emitted as a pure marker entry when the route is copied, so mounted routes keep the exact metadata they had on the sub-router for every contributor kind. See §16. Motivated by docs/issue/mounted-subrouter-drops-route-metadata.md (removed); implemented in change `preserve-route-metadata-on-mount`.
 
 Names are settled: `RouteDefinition`, `RouteDefinition.key`, `getRoutes()`, `endpoint()`.
 

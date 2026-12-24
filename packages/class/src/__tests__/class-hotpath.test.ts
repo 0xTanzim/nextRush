@@ -314,7 +314,13 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     });
     await mock.dispatch('GET', '/secure/info', denied.ctx);
     assert.equal(denied.res.status, 403);
-    assert.deepEqual(denied.res.body, { error: 'Forbidden' });
+    assert.deepEqual(denied.res.body, {
+      schema: 'nextrush.error.v1',
+      error: 'ForbiddenError',
+      code: 'FORBIDDEN',
+      message: 'Forbidden',
+      status: 403,
+    });
   });
 
   it('executes interceptors in onion order (app -> class -> method) with flat dispatch', async () => {
@@ -1236,7 +1242,13 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const denied = createMockCtx({ headersMap: { 'x-role': 'guest' } });
     mock.dispatch('GET', '/products/health', denied.ctx);
     assert.equal(denied.res.status, 403);
-    assert.deepEqual(denied.res.body, { error: 'Forbidden' });
+    assert.deepEqual(denied.res.body, {
+      schema: 'nextrush.error.v1',
+      error: 'ForbiddenError',
+      code: 'FORBIDDEN',
+      message: 'Forbidden',
+      status: 403,
+    });
   });
 
   it('guarantees OnRequestEnd cleanup when settle() throws synchronously AND avoids double-settle on async filter', async () => {

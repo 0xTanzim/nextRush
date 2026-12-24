@@ -696,7 +696,7 @@ function decodeHistogramDataPointProto(
     if (budget.count > MAX_PROTO_FIELDS) {
       throw new OtelError(
         'OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED',
-        `Protobuf decode exceeded maximum field limit of ${MAX_PROTO_FIELDS}`,
+        `Protobuf decode exceeded maximum field limit of ${String(MAX_PROTO_FIELDS)}`,
       );
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -718,7 +718,7 @@ function decodeHistogramDataPointProto(
     if (budget.count > MAX_PROTO_FIELDS) {
       throw new OtelError(
         'OTEL_PROTOBUF_MAX_FIELDS_EXCEEDED',
-        `Protobuf decode exceeded maximum field limit of ${MAX_PROTO_FIELDS}`,
+        `Protobuf decode exceeded maximum field limit of ${String(MAX_PROTO_FIELDS)}`,
       );
     }
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

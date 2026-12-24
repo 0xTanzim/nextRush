@@ -9,10 +9,11 @@ import {
   type RouteAuthPolicy,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { NextRushError } from '@nextrush/errors';
 import type { GlobalStackModel, MountSegmentPlan } from '../compiler/dispatch-plan';
 import { assignMountOwnership } from '../compiler/mount-ownership';
-import { verifyIR } from '../compiler/verify-ir';
+import { isStandardSchemaObject, verifyIR } from '../compiler/verify-ir';
 
 function handler(): Promise<void> {
   return RESOLVED_PROMISE;
@@ -252,10 +253,14 @@ describe('IR-INV-07 mount ownership partition', () => {
 });
 
 describe('IR-INV-08 effect and auth-policy preservation', () => {
+  const authFn = tagStageEffects(
+    () => RESOLVED_PROMISE,
+    StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+  );
   const guardStage = {
     kind: StageKind.GUARD,
     name: 'auth',
-    fn: handler,
+    fn: authFn,
     effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
   } as const;
 
@@ -274,6 +279,35 @@ describe('IR-INV-08 effect and auth-policy preservation', () => {
   it('accepts identical IR', () => {
     const prev = ir({ routes: [twoStage({ metadata: { authPolicy: 'authorized' } })] });
     expect(() => verifyIR(prev, { prevIr: prev, stage: 'post-transform' })).not.toThrow();
+  });
+
+  it('rejects a security effect that the stage function does not carry', () => {
+    const untagged = () => RESOLVED_PROMISE;
+    const forged = ir({ routes: [twoStage({ stages: [
+      { kind: StageKind.GUARD, name: 'auth', fn: untagged, effects: StageEffects.ENFORCES_AUTHN },
+      { kind: StageKind.HANDLER, name: 'h', fn: handler },
+    ] })] });
+    expectViolation(() => verifyIR(forged), 'IR-INV-08');
+  });
+
+  it('rejects removal of an untagged GUARD stage during a transform', () => {
+    const guard = { kind: StageKind.GUARD, name: 'opaque-auth', fn: handler } as const;
+    const prev = ir({ routes: [twoStage({ stages: [guard, { kind: StageKind.HANDLER, name: 'h', fn: handler }] })] });
+    const next = ir({ routes: [twoStage({ stages: [{ kind: StageKind.HANDLER, name: 'h', fn: handler }] })] });
+    expectViolation(() => verifyIR(next, { prevIr: prev, stage: 'post-transform' }), 'IR-INV-08');
+  });
+
+  it('rejects a pass-introduced GET route with a protected policy but no enforcement', () => {
+    const prev = ir({ routes: [route()] });
+    const introduced = route({
+      id: 8,
+      method: 'GET',
+      pattern: '/private',
+      staticSegments: ['private'],
+      params: [],
+      metadata: { authPolicy: 'authenticated' },
+    });
+    expectViolation(() => verifyIR(ir({ routes: [route(), introduced] }), { prevIr: prev }), 'IR-INV-08');
   });
 
   it('rejects stripped stage effects on a matched route', () => {
@@ -320,8 +354,30 @@ describe('IR-INV-08 effect and auth-policy preservation', () => {
       ['authenticated', 'authorized'],
     ];
     for (const [before, after] of policies) {
-      const prev = ir({ routes: [twoStage({ metadata: { authPolicy: before } })] });
-      const next = ir({ routes: [twoStage({ metadata: { authPolicy: after } })] });
+      const extraStages =
+        after === 'webhook-hmac'
+          ? {
+              stages: [
+                {
+                  kind: StageKind.GUARD,
+                  name: 'hmac',
+                  fn: tagStageEffects(
+                    () => RESOLVED_PROMISE,
+                    StageEffects.ENFORCES_AUTHN |
+                      StageEffects.ENFORCES_AUTHZ |
+                      StageEffects.ENFORCES_REQUEST_SECURITY,
+                  ),
+                  effects:
+                    StageEffects.ENFORCES_AUTHN |
+                    StageEffects.ENFORCES_AUTHZ |
+                    StageEffects.ENFORCES_REQUEST_SECURITY,
+                },
+                { kind: StageKind.HANDLER, name: 'secret', fn: handler },
+              ],
+            }
+          : {};
+      const prev = ir({ routes: [twoStage({ ...extraStages, metadata: { authPolicy: before } })] });
+      const next = ir({ routes: [twoStage({ ...extraStages, metadata: { authPolicy: after } })] });
       expect(() => verifyIR(next, { prevIr: prev })).not.toThrow();
     }
   });
@@ -351,8 +407,16 @@ describe('IR-INV-08 effect and auth-policy preservation', () => {
   });
 
   it('ignores routes that exist only in the previous IR', () => {
+    const distinctHandler: Middleware = () => RESOLVED_PROMISE;
     const prev = ir({ routes: [twoStage({ id: 3, metadata: { authPolicy: 'authorized' } })] });
-    const next = ir({ routes: [route()] });
+    const next = ir({
+      routes: [
+        route({
+          stages: [{ kind: StageKind.HANDLER, name: 'getUser', fn: distinctHandler }],
+          handler: distinctHandler,
+        }),
+      ],
+    });
     expect(() => verifyIR(next, { prevIr: prev })).not.toThrow();
   });
 });
@@ -608,6 +672,14 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
     ).not.toThrow();
   });
 
+  it('does not let a partial ~standard lookalike bypass metadata cycle checks', () => {
+    const lookalike: Record<string, unknown> = {
+      '~standard': { validate: (value: unknown) => ({ value }) },
+    };
+    lookalike.self = lookalike;
+    expectViolation(() => verifyIR(ir({ routes: [route({ metadata: lookalike as never })] })), 'IR-INV-11');
+  });
+
   it('does not invoke throwing enumerable getters on metadata objects', () => {
     const metadata: Record<string, unknown> = { summary: 'ok' };
     Object.defineProperty(metadata, 'lazyExplode', {
@@ -661,13 +733,15 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
       'IR-INV-08'
     );
 
+    const authedHandler = tagStageEffects(() => RESOLVED_PROMISE, StageEffects.ENFORCES_AUTHN);
     expect(() =>
       verifyIR(
         ir({
           routes: [
             route({
+              handler: authedHandler,
               stages: [
-                { kind: StageKind.HANDLER, name: 'h', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+                { kind: StageKind.HANDLER, name: 'h', fn: authedHandler, effects: StageEffects.ENFORCES_AUTHN },
                 { kind: StageKind.AFTER, name: 'helmet', fn: handler, effects: StageEffects.HARDENS_HTTP },
               ],
             }),
@@ -738,5 +812,60 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
         })
       )
     ).not.toThrow();
+  });
+
+  it('recognizes prototype-defined Standard Schema methods and fails closed on hostile Proxy traps', () => {
+    class StandardImpl {
+      readonly version = 1;
+      readonly vendor = 'proto-schema';
+      validate(value: unknown) {
+        return { value };
+      }
+    }
+    const classSchema = { '~standard': new StandardImpl() };
+    expect(isStandardSchemaObject(classSchema)).toBe(true);
+
+    const hostileProxy = {
+      '~standard': new Proxy(
+        {},
+        {
+          getOwnPropertyDescriptor() {
+            throw new Error('trap boom');
+          },
+        }
+      ),
+    };
+    expect(isStandardSchemaObject(hostileProxy)).toBe(false);
+  });
+
+  it('reads ~standard once without TOCTOU double-read and accepts callable function schemas', () => {
+    let reads = 0;
+    const validStandard = { version: 1, vendor: 'single-read', validate: (v: unknown) => ({ value: v }) };
+    const flipping = Object.defineProperty({}, '~standard', {
+      get() {
+        reads++;
+        return reads === 1 ? validStandard : undefined;
+      },
+      enumerable: true,
+    });
+    expect(isStandardSchemaObject(flipping)).toBe(false);
+    expect(reads).toBe(0);
+
+    const callableSchema = Object.assign((v: unknown) => v, {
+      '~standard': { version: 1, vendor: 'arktype', validate: (v: unknown) => ({ value: v }) },
+    });
+    expect(isStandardSchemaObject(callableSchema)).toBe(true);
+  });
+
+  it('rejects removal of an untagged GUARD stage from fallbackStages during a transform', () => {
+    const guard = { kind: StageKind.GUARD, name: 'fb-guard', fn: handler } as const;
+    const prev = ir({ fallbackStages: [guard] });
+    const next = ir({ fallbackStages: [] });
+    expectViolation(() => verifyIR(next, { prevIr: prev, stage: 'post-transform' }), 'IR-INV-08');
+  });
+
+  it('handles malformed stages with missing stage.fn without throwing TypeError', () => {
+    const broken = { kind: StageKind.ONION, name: 'broken', fn: undefined as unknown as typeof handler };
+    expect(() => verifyIR(ir({ fallbackStages: [broken] }))).not.toThrow(TypeError);
   });
 });

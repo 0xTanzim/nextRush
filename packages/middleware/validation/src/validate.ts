@@ -1,6 +1,7 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
 import { BODY_READER, ROUTE_METADATA, StageEffects, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
 import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { isPlainMetadataContainer, readDataProperty } from '@nextrush/shared/metadata';
 import { isStandardSchema } from '@nextrush/shared/schema';
 import { isThenable } from '@nextrush/shared/thenable';
 import { runSchemaSyncOrAsync } from './run-schema.js';
@@ -194,7 +195,10 @@ export function validate(
 
   stampMiddlewareMeta(middleware, { name: 'validate', category: 'validation' }, { configurable: true });
 
-  return tagStageEffects(middleware, StageEffects.VALIDATES_INPUT);
+  return tagStageEffects(
+    middleware,
+    StageEffects.VALIDATES_INPUT | (bodySchema !== undefined ? StageEffects.READS_BODY : StageEffects.NONE)
+  );
 }
 
 function appendIssues(
@@ -378,7 +382,7 @@ const VALID_TARGETS: readonly string[] = ['body', 'query', 'params'];
 function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchemas {
   const candidate: unknown = arg;
   if (isStandardSchema(candidate)) return { body: candidate };
-  if (candidate === null || typeof candidate !== 'object') {
+  if (!isPlainMetadataContainer(candidate)) {
     // ax-allow: web-spec
     throw new TypeError(
       'validate(): expected a Standard Schema or a { body, query, params } schema map. ' +
@@ -386,7 +390,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
     );
   }
 
-  const record = candidate as Record<string, unknown>;
+  const record = candidate;
   const keys = Object.keys(record);
   const unknown = keys.filter((key) => !VALID_TARGETS.includes(key));
   if (unknown.length > 0) {
@@ -399,9 +403,18 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
     );
   }
 
+  const normalized: { body?: StandardSchemaV1; query?: StandardSchemaV1; params?: StandardSchemaV1 } = {};
   for (const key of keys) {
-    const schema = record[key];
-    if (schema === undefined) continue;
+    const schema = readDataProperty(record, key);
+    if (schema === undefined) {
+      if (Object.getOwnPropertyDescriptor(record, key)?.get !== undefined) {
+        // ax-allow: web-spec
+        throw new TypeError(
+          `validate(): the "${key}" target must be a plain data property containing a Standard Schema.`
+        );
+      }
+      continue;
+    }
     if (!isStandardSchema(schema)) {
       // ax-allow: web-spec
       throw new TypeError(
@@ -409,9 +422,10 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
           `(it must have a "~standard" property). Received: ${describe(schema)}.`
       );
     }
+    normalized[key as 'body' | 'query' | 'params'] = schema;
   }
 
-  return record;
+  return normalized;
 }
 
 function describe(value: unknown): string {

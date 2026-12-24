@@ -130,7 +130,9 @@ function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
       failFastRead(state, new BodyTooLargeError(state.limit, state.totalLength));
     }
     this.pause();
-    if (!res.writableEnded) {
+    if (this.httpVersionMajor >= 2) {
+      closeHttp2AfterResponseFinish(this, res);
+    } else if (!res.writableEnded) {
       res.once('finish', () => {
         if (!this.destroyed) this.destroy();
       });
@@ -167,6 +169,37 @@ function toBodyReadError(err: unknown): Error {
 
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
+interface Http2CompatStream {
+  readonly closed?: boolean;
+  readonly destroyed?: boolean;
+  readonly readableEnded?: boolean;
+  readonly writableFinished?: boolean;
+  once?(event: string, listener: () => void): void;
+  close?(code?: number): void;
+}
+
+/** @internal */
+export function closeHttp2AfterResponseFinish(req: IncomingMessage, res: ServerResponse): void {
+  if (req.httpVersionMajor < 2) return;
+  const stream = (res as unknown as { stream?: Http2CompatStream }).stream;
+  if (stream === undefined || stream.closed === true || stream.destroyed === true) return;
+  const closeStream = (): void => {
+    if (
+      stream.closed !== true &&
+      stream.destroyed !== true &&
+      stream.readableEnded !== true &&
+      typeof stream.close === 'function'
+    ) {
+      stream.close(0);
+    }
+  };
+  if (stream.writableFinished === true) {
+    closeStream();
+  } else if (typeof stream.once === 'function') {
+    stream.once('finish', closeStream);
+  }
+}
+
 export interface NodeContextOptions {
   proxy?: ProxyTrust;
   maxBodySize?: number;
@@ -186,7 +219,7 @@ function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): v
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const base = res.writeHead as (...args: unknown[]) => ServerResponse;
   const wrapped = function (this: ServerResponse, ...args: unknown[]): ServerResponse {
-    if (drainState.draining && !this.headersSent && !(this.req?.httpVersionMajor >= 2)) {
+    if (drainState.draining && !this.headersSent && this.req.httpVersionMajor < 2) {
       this.setHeader('Connection', 'close');
     }
     return base.apply(this, args);
@@ -223,7 +256,8 @@ const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const BINARY_CONTENT_TYPE = 'application/octet-stream';
 
-const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
+const INTERNAL_ERROR_JSON =
+  '{"schema":"nextrush.error.v1","error":"HttpError","code":"INTERNAL_SERVER_ERROR","message":"Internal Server Error","status":500}';
 
 function normalizeMethod(raw: string | undefined): HttpMethod {
   if (raw === 'GET') return 'GET';
@@ -903,6 +937,9 @@ export class NodeContext implements AdapterContext {
     else res.writeHead(status);
     if (body === null || (bodyless ?? isBodylessResponse(this._method, status))) res.end();
     else res.end(body);
+    if (status >= 400 && this._req.httpVersionMajor >= 2) {
+      closeHttp2AfterResponseFinish(this._req, res);
+    }
   }
 
   private flushBareJson(res: ServerResponse, flags: number): void {
@@ -1144,6 +1181,37 @@ export class NodeContext implements AdapterContext {
     const id = this._settleDeadlineId;
     this._settleDeadlineId = 0;
     return id;
+  }
+
+  /** @internal */
+  _isAwaitingClientBody(): boolean {
+    if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) return false;
+    const req = this._req;
+    if (req.complete || req.readableEnded) return false;
+    const stream = (req as unknown as { stream?: Http2CompatStream }).stream;
+    if (stream?.readableEnded === true) return false;
+    return (
+      this._cold?.bodySource !== undefined ||
+      (req as IncomingWithFastState)[FAST_BODY_STATE] !== undefined ||
+      req.listenerCount('data') > 0
+    );
+  }
+
+  /** @internal */
+  _markSlowBodyClose(): void {
+    const req = this._req;
+    if (req.httpVersionMajor >= 2) return;
+    const res = this._res;
+    if (!res.headersSent && !res.hasHeader('Connection')) {
+      res.setHeader('Connection', 'close');
+    }
+    if (!res.writableEnded) {
+      res.once('finish', () => {
+        if (!req.destroyed) req.destroy();
+      });
+    } else if (!req.destroyed) {
+      req.destroy();
+    }
   }
 
   /** @internal */

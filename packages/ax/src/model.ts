@@ -5,9 +5,9 @@ import {
   IR_COMPILER_VERSION,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
+  SECURITY_OBSERVED_EFFECTS_MASK,
   STAGE_EFFECTS,
   STAGE_EFFECTS_ALL_MASK,
-  StageEffects,
   StageKind,
   type ApplicationModel,
   type CompiledApp,
@@ -36,14 +36,7 @@ import {
 } from './model-hash';
 import { sha256Hex } from './sha256';
 
-const SECURITY_EFFECT_MASK =
-  StageEffects.PARSES_IDENTITY |
-  StageEffects.ENFORCES_AUTHN |
-  StageEffects.ENFORCES_AUTHZ |
-  StageEffects.VALIDATES_INPUT |
-  StageEffects.RATE_LIMITS |
-  StageEffects.HARDENS_HTTP |
-  StageEffects.ENFORCES_REQUEST_SECURITY;
+const SECURITY_EFFECT_MASK = SECURITY_OBSERVED_EFFECTS_MASK;
 
 export function tryCompileApplication(app: Application): CompiledApp | undefined {
   const internal = app as unknown as Partial<CompilableApplication> & {
@@ -245,7 +238,7 @@ export function extractRoutesFromRouter(
       for (const signal of mw.securitySignals) {
         securityEntries.push(`rsec:${method}:${fullPath}:${signal}`);
       }
-      const authPolicy = readRouteAuthPolicy(r.metadata);
+      const authPolicy = readRouteAuthPolicy(r);
       if (authPolicy !== undefined) {
         securityEntries.push(`rpol:${method}:${fullPath}:${authPolicy}`);
       }

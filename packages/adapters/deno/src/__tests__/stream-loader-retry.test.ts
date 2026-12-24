@@ -28,11 +28,15 @@ describe('DENO_STREAMS lazy loader retry behavior', () => {
 
     const { DenoContext } = await import('../context');
     const firstCtx = new DenoContext(new Request('http://localhost/stream'));
-    await expect(
-      firstCtx.stream(async (writer) => {
+    let firstErr: unknown;
+    try {
+      await firstCtx.stream(async (writer) => {
         await writer.write('ok');
-      })
-    ).rejects.toBe(transientError);
+      });
+    } catch (err) {
+      firstErr = err instanceof Error && 'cause' in err ? err.cause : err;
+    }
+    expect(firstErr).toBe(transientError);
     expect(loadAttempts).toBe(1);
     expect(runTextStream).not.toHaveBeenCalled();
 
@@ -66,18 +70,26 @@ describe('DENO_STREAMS lazy loader retry behavior', () => {
 
     try {
       const firstCtx = new DenoContext(new Request('http://localhost/stream'));
-      await expect(
-        firstCtx.stream(async (writer) => {
+      let firstErr: unknown;
+      try {
+        await firstCtx.stream(async (writer) => {
           await writer.write('never');
-        })
-      ).rejects.toBe(persistentError);
+        });
+      } catch (err) {
+        firstErr = err instanceof Error && 'cause' in err ? err.cause : err;
+      }
+      expect(firstErr).toBe(persistentError);
 
       const secondCtx = new DenoContext(new Request('http://localhost/stream'));
-      await expect(
-        secondCtx.stream(async (writer) => {
+      let secondErr: unknown;
+      try {
+        await secondCtx.stream(async (writer) => {
           await writer.write('never');
-        })
-      ).rejects.toBe(persistentError);
+        });
+      } catch (err) {
+        secondErr = err instanceof Error && 'cause' in err ? err.cause : err;
+      }
+      expect(secondErr).toBe(persistentError);
 
       expect(loadAttempts).toBe(2);
       expect(unhandledRejections).toEqual([]);

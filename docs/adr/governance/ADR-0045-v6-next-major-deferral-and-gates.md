@@ -70,7 +70,7 @@
 - **Production baseline (`FC-DEC-01`):** V5 runs on the compiled execution spine with IR v2 and `Application.addIrPass()`. Exact external consumer counts remain `UNKNOWN`; internal static search (`C3-CON-01`) found **12 unique production `.ir` files** (not 16, and not a count of consumer units—typed/source-traced `CompiledApp.ir` readers are a narrower set).
 - **Pass extension and AOT (`FC-DEC-03`, `ADR-0029`):** Built-in passes are non-overridable, custom checks are additive, and semantic projection is internal-only. `ADR-0029` already recorded AOT as deferred because RFC-040's four re-open criteria were unmet (`cold.n1000.vs_hono` = 0.48 vs bar 1.5; registration ≈2.5 µs/route vs bar 25 µs; schema compile cost 0 ms; no app reports >10,000 routes).
 - **Router matcher (`FC-DEC-04`, `ADR-0015`):** NextRush ships the compiled slot matcher. `ADR-0015` already deferred `@nextrush/router-radix` as evidence-negative on T017 (~4% total matcher CPU; ~1.44% CPU in `matchNodeIndexed`'s `Map.get` walk vs a −7.4% RPS gap dominated by `writev` ~33% and JSON ~4.8%).
-- **Package topology (`FC-DEC-10`):** The workspace holds 45 first-party manifests (44 publishable packages plus the private benchmark harness; fixtures and generated output excluded). Moving a shared helper to the wrong leaf previously added +38 kB to leaf bundles.
+- **Package topology (`FC-DEC-10`):** The workspace holds 45 first-party manifests (44 publishable packages plus the private `@nextrush/adapter-conformance` manifest; fixtures and generated output excluded). Moving a shared helper to the wrong leaf previously added +38 kB to leaf bundles.
 
 ### 2.2 Trigger and problem
 
@@ -413,7 +413,7 @@ Not applicable — documentation-only deferral record. Operational readiness cri
 | `REQ-V6-02` | 5-part `CF-010` gate checklist | Zero AOT/codegen/`eval`/public manifest in 4.x/5.0 | §8.3 | ⬜ Awaiting sign-off |
 | `REQ-V6-03` | Differential parity + fuzzing + paired benchmark | `@nextrush/router-radix` stays deferred absent new-workload win | `ADR-0015`, §8.3 | ⬜ Awaiting sign-off |
 | `REQ-V6-04` | `validate:architecture-boundaries` + `validate:bundle-size` | 45 manifests preserved, acyclic incl. `devDependencies`, `apps/` scanned | §8.3 | ⬜ Awaiting sign-off |
-| `REQ-V6-05` | Index & link check + maintainer sign-off | Registered as `Proposed (Deferred — V5 Remains Canonical)` in `docs/adr/INDEX.md` | `docs/adr/INDEX.md` | ⬜ Not started |
+| `REQ-V6-05` | Index & link check + maintainer sign-off | Registered as `Proposed (Deferred — V5 Remains Canonical)`; maintainer sign-off remains pending | `docs/adr/INDEX.md` | 🟡 In progress |
 
 ### 17.2 Required regression and compatibility guards
 

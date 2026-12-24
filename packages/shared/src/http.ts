@@ -29,6 +29,11 @@ export function isBodylessMethod(method: string): boolean {
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
 }
 
+export function isMutatingMethod(method: string): boolean {
+  const m = method.toUpperCase();
+  return m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE';
+}
+
 export function hdrBit(field: string): number {
   return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
 }

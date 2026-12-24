@@ -1,16 +1,20 @@
+import { classifyStageEffects, filterEffectiveStages } from '@nextrush/shared/executor';
+import { isMutatingMethod } from '@nextrush/shared/http';
+import { readCanonicalAuthPolicy, readDataProperty } from '@nextrush/shared/metadata';
+import { normalizeRouteParityKey } from '@nextrush/shared/route-path';
 import { isStandardSchema } from '@nextrush/shared/schema';
 import {
+  SECURITY_PARITY_EFFECTS_MASK,
   StageEffects,
   StageKind,
   type CompiledApp,
   type CompiledRouteIR,
   type DoctorCheck,
   type IrDiagnostic,
+  type RouteAuthPolicy,
   type SecurityProfile,
   type StageIR,
 } from '@nextrush/types';
-
-import { readRouteAuthPolicy } from './semantic-projection';
 
 export interface SecurityAnalysisOptions {
   readonly profile?: SecurityProfile;
@@ -19,21 +23,60 @@ export interface SecurityAnalysisOptions {
   readonly existingChecks?: readonly DoctorCheck[];
 }
 
-const GATE_EFFECTS = StageEffects.ENFORCES_AUTHN | StageEffects.RATE_LIMITS;
+const GATE_EFFECTS = StageEffects.ENFORCES_AUTHN;
+const WEBHOOK_VERIFICATION_EFFECTS =
+  StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_REQUEST_SECURITY;
 
 function effectsOf(stage: StageIR): number {
-  return stage.effects ?? 0;
+  const claimed = stage.effects ?? 0;
+  if (typeof stage.fn !== 'function') return claimed;
+  const fnEffects = classifyStageEffects(stage.fn);
+  if (fnEffects === 0) return claimed;
+  if (claimed === 0) return fnEffects;
+  return claimed & fnEffects;
 }
 
-function hasInlineBodySchema(route: CompiledRouteIR): boolean {
-  const body: unknown = route.metadata?.request?.body;
-  if (isStandardSchema(body)) return true;
-  if (body === null || typeof body !== 'object') return false;
-  return Object.keys(body).length > 0;
+function preHandlerSecurityEffects(route: CompiledRouteIR): number {
+  const effectiveStages = filterEffectiveStages(route.stages, route.method);
+  let combined = 0;
+  for (const stage of effectiveStages) {
+    combined |= effectsOf(stage);
+    if (stage.kind === StageKind.HANDLER) break;
+  }
+  return combined;
 }
 
-function isMutationMethod(method: CompiledRouteIR['method']): boolean {
-  return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+function formatMissingSecurityEffects(mask: number): string {
+  const names: string[] = [];
+  if ((mask & StageEffects.ENFORCES_AUTHN) !== 0) names.push('ENFORCES_AUTHN');
+  if ((mask & StageEffects.ENFORCES_AUTHZ) !== 0) names.push('ENFORCES_AUTHZ');
+  if ((mask & StageEffects.RATE_LIMITS) !== 0) names.push('RATE_LIMITS');
+  if ((mask & StageEffects.VALIDATES_INPUT) !== 0) names.push('VALIDATES_INPUT');
+  if ((mask & StageEffects.ENFORCES_REQUEST_SECURITY) !== 0) names.push('ENFORCES_REQUEST_SECURITY');
+  return names.join(', ');
+}
+
+function readRequestSchemas(route: CompiledRouteIR): {
+  readonly hasBodySchema: boolean;
+  readonly hasNonBodySchemaOnly: boolean;
+} {
+  const metadata = readDataProperty(route, 'metadata');
+  if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return { hasBodySchema: false, hasNonBodySchemaOnly: false };
+  }
+  const request = readDataProperty(metadata, 'request');
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    return { hasBodySchema: false, hasNonBodySchemaOnly: false };
+  }
+  const body = readDataProperty(request, 'body');
+  if (isStandardSchema(body)) {
+    return { hasBodySchema: true, hasNonBodySchemaOnly: false };
+  }
+  const hasOther =
+    isStandardSchema(readDataProperty(request, 'query')) ||
+    isStandardSchema(readDataProperty(request, 'params')) ||
+    isStandardSchema(readDataProperty(request, 'headers'));
+  return { hasBodySchema: false, hasNonBodySchemaOnly: hasOther };
 }
 
 function diagnosticSuffix(diag: IrDiagnostic, index: number): string {
@@ -89,73 +132,156 @@ export function analyzeSecurityPolicy(
     });
   });
 
+  const getSecurityEffectsByPattern = new Map<string, number>();
   for (const route of compiled.ir.routes) {
-    if (route.autoHead) continue;
+    if (route.autoHead || route.method !== 'GET') continue;
+    const key = normalizeRouteParityKey(route.pattern, compiled.ir);
+    const prev = getSecurityEffectsByPattern.get(key) ?? 0;
+    getSecurityEffectsByPattern.set(
+      key,
+      prev | (preHandlerSecurityEffects(route) & SECURITY_PARITY_EFFECTS_MASK),
+    );
+  }
+
+  for (const route of compiled.ir.routes) {
+    if (route.method === 'HEAD') {
+      const pairedGetEffects = getSecurityEffectsByPattern.get(
+        normalizeRouteParityKey(route.pattern, compiled.ir),
+      );
+      if (pairedGetEffects !== undefined) {
+        const missing = pairedGetEffects & ~preHandlerSecurityEffects(route);
+        if (missing !== 0) {
+          const target = `${route.method} ${route.pattern}`;
+          const missingNames = formatMissingSecurityEffects(missing);
+          push({
+            id: `sec-head-parity-${route.method}-${route.pattern}`,
+            code: 'NR_SEC_HEAD_PARITY_MISMATCH',
+            severity: policySeverity,
+            confidence: 'high',
+            target,
+            message: `Route "${target}" is missing security effect(s) enforced by paired GET ${route.pattern}: ${missingNames}.`,
+            fix: `Apply matching ${missingNames} middleware to "${target}" so HEAD cannot weaken GET security policy.`,
+            retryable: false,
+            state: 'observed',
+          });
+        }
+        if (route.autoHead) continue;
+      }
+    }
 
     const target = `${route.method} ${route.pattern}`;
-    const authPolicy = readRouteAuthPolicy(route);
-    const stages = route.stages;
+    const rawMeta = readDataProperty(route, 'metadata');
+    const policyResult = readCanonicalAuthPolicy(rawMeta);
+    let authPolicy: RouteAuthPolicy | undefined;
+    if (policyResult.status === 'valid') {
+      authPolicy = policyResult.value;
+    } else if (policyResult.status !== 'absent') {
+      push({
+        id: `sec-invalid-auth-policy-${route.method}-${route.pattern}`,
+        code: 'NR_SEC_INVALID_AUTH_POLICY',
+        severity: policySeverity,
+        confidence: 'high',
+        target,
+        message: `Route "${target}" declares an invalid or non-data authPolicy (${policyResult.status}).`,
+        fix: "Set metadata.authPolicy as a plain data property to one of: 'public', 'authenticated', 'authorized', 'webhook-hmac'.",
+        retryable: false,
+        state: 'observed',
+      });
+    }
+
+    const stages = filterEffectiveStages(route.stages, route.method);
     let combinedEffects = 0;
-    let handlerIndex = -1;
     let readBodyIdx = -1;
     let firstGateIdx = -1;
     let lastGateIdx = -1;
+    let lastRateLimitIdx = -1;
     const untaggedGuards: StageIR[] = [];
     const untaggedCustom: StageIR[] = [];
+    const schemaInfo = readRequestSchemas(route);
+    let hasBodyValidationStage = schemaInfo.hasBodySchema;
+
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]!;
       const eff = effectsOf(stage);
       if (stage.kind === StageKind.HANDLER) {
-        if (handlerIndex === -1) {
-          handlerIndex = i;
-          combinedEffects |= eff;
+        combinedEffects |= eff;
+        if (
+          (eff & StageEffects.VALIDATES_INPUT) !== 0 &&
+          (!schemaInfo.hasNonBodySchemaOnly || (eff & StageEffects.READS_BODY) !== 0)
+        ) {
+          hasBodyValidationStage = true;
         }
-      } else {
-        if (handlerIndex === -1) combinedEffects |= eff;
-        if (eff === 0) {
-          if (stage.kind === StageKind.GUARD) {
-            untaggedGuards.push(stage);
-          } else if (stage.kind === StageKind.ONION || stage.kind === StageKind.BEFORE) {
-            untaggedCustom.push(stage);
-          }
+        if ((eff & GATE_EFFECTS) !== 0) {
+          if (firstGateIdx === -1) firstGateIdx = i;
+          lastGateIdx = i;
+        }
+        break;
+      }
+      combinedEffects |= eff;
+      if (eff === 0) {
+        if (stage.kind === StageKind.GUARD) {
+          untaggedGuards.push(stage);
+        } else if (
+          stage.kind === StageKind.ONION ||
+          stage.kind === StageKind.BEFORE ||
+          stage.kind === StageKind.BODY
+        ) {
+          untaggedCustom.push(stage);
         }
       }
-      if (readBodyIdx === -1 && (eff & StageEffects.READS_BODY) !== 0) readBodyIdx = i;
+      if (
+        (eff & StageEffects.VALIDATES_INPUT) !== 0 &&
+        (!schemaInfo.hasNonBodySchemaOnly || (eff & StageEffects.READS_BODY) !== 0)
+      ) {
+        hasBodyValidationStage = true;
+      }
+      if (
+        readBodyIdx === -1 &&
+        ((eff & StageEffects.READS_BODY) !== 0 || stage.kind === StageKind.BODY)
+      ) {
+        readBodyIdx = i;
+      }
       if ((eff & GATE_EFFECTS) !== 0) {
         if (firstGateIdx === -1) firstGateIdx = i;
         lastGateIdx = i;
       }
-    }
-    if (handlerIndex === -1) {
-      combinedEffects = 0;
-      for (const stage of stages) {
-        combinedEffects |= effectsOf(stage);
+      if ((eff & StageEffects.RATE_LIMITS) !== 0) {
+        lastRateLimitIdx = i;
       }
     }
 
     const hasAuthN = (combinedEffects & StageEffects.ENFORCES_AUTHN) !== 0;
     const hasAuthZ = (combinedEffects & StageEffects.ENFORCES_AUTHZ) !== 0;
+    const hasWebhookVerifier = (combinedEffects & WEBHOOK_VERIFICATION_EFFECTS) !== 0;
     const hasParsesIdentityOnly =
       (combinedEffects & StageEffects.PARSES_IDENTITY) !== 0 && !hasAuthN;
-    const hasValidatesInput =
-      (combinedEffects & StageEffects.VALIDATES_INPUT) !== 0 || hasInlineBodySchema(route);
-    const isMutation = isMutationMethod(route.method);
+    const isMutation = isMutatingMethod(route.method);
     const isPublic = authPolicy === 'public';
     const isWebhookHmac = authPolicy === 'webhook-hmac';
+    const explicitRequiresAuth = authPolicy === 'authenticated' || authPolicy === 'authorized';
 
-    if (isMutation && !hasAuthN && !isPublic && !isWebhookHmac) {
-      const message = hasParsesIdentityOnly
-        ? `Route "${target}" is a mutating endpoint with only PARSES_IDENTITY middleware; PARSES_IDENTITY only parses identity and does not enforce 401 authentication (ENFORCES_AUTHN).`
-        : `Route "${target}" is a mutating endpoint without ENFORCES_AUTHN authentication enforcement.`;
-      const fix =
-        profile === 'public-webhook'
+    if (
+      (isMutation && !hasAuthN && !isPublic && !isWebhookHmac) ||
+      (explicitRequiresAuth && !hasAuthN) ||
+      (isWebhookHmac && !hasWebhookVerifier)
+    ) {
+      const message = isWebhookHmac
+        ? `Route "${target}" declares authPolicy "webhook-hmac" without ENFORCES_REQUEST_SECURITY or ENFORCES_AUTHN verification.`
+        : hasParsesIdentityOnly
+          ? `Route "${target}" has only PARSES_IDENTITY middleware; PARSES_IDENTITY only parses identity and does not enforce 401 authentication (ENFORCES_AUTHN).`
+          : explicitRequiresAuth && !isMutation
+            ? `Route "${target}" declares authPolicy "${String(authPolicy)}" without ENFORCES_AUTHN authentication enforcement.`
+            : `Route "${target}" is a mutating endpoint without ENFORCES_AUTHN authentication enforcement.`;
+      const fix = isWebhookHmac
+        ? `Attach HMAC verification middleware via tagStageEffects(verifyHmac, StageEffects.ENFORCES_REQUEST_SECURITY) (or StageEffects.ENFORCES_AUTHN) before the handler.`
+        : profile === 'public-webhook'
           ? `Declare the route with { authPolicy: 'webhook-hmac' } if it is an HMAC-verified webhook, otherwise attach tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN). Mark intentionally unauthenticated mutations with { authPolicy: 'public' }.`
           : `Attach tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) before the handler, or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when the route intentionally opts out.`;
       push({
         id: `sec-unauthenticated-mutation-${route.method}-${route.pattern}`,
         code: 'NR_SEC_UNAUTHENTICATED_MUTATION',
         severity: policySeverity,
-        confidence: 'medium',
+        confidence: explicitRequiresAuth || isWebhookHmac ? 'high' : 'medium',
         target,
         message,
         fix,
@@ -190,11 +316,11 @@ export function analyzeSecurityPolicy(
 
     if (!isWebhookHmac && readBodyIdx !== -1) {
       const gateBeforeOrAt = firstGateIdx !== -1 && firstGateIdx <= readBodyIdx;
-      const gateAfter = lastGateIdx > readBodyIdx;
-      if (!gateBeforeOrAt && (gateAfter || !isPublic)) {
+      const gateAfter = lastGateIdx > readBodyIdx || lastRateLimitIdx > readBodyIdx;
+      if (gateAfter || (!gateBeforeOrAt && !isPublic)) {
         const message = gateAfter
           ? `Route "${target}" reads the request body (READS_BODY) before ENFORCES_AUTHN or RATE_LIMITS middleware runs.`
-          : `Route "${target}" reads the request body (READS_BODY) without a preceding ENFORCES_AUTHN or RATE_LIMITS gate.`;
+          : `Route "${target}" reads the request body (READS_BODY) without a preceding ENFORCES_AUTHN gate.`;
         push({
           id: `sec-body-before-auth-${route.method}-${route.pattern}`,
           code: 'NR_SEC_BODY_BEFORE_AUTH',
@@ -202,14 +328,16 @@ export function analyzeSecurityPolicy(
           confidence: 'high',
           target,
           message,
-          fix: "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) or tagStageEffects(rateLimiter, StageEffects.RATE_LIMITS) before the body-reading middleware, or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks.",
+          fix: gateAfter
+            ? "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) and any RATE_LIMITS middleware before the body-reading middleware, or declare { authPolicy: 'webhook-hmac' } only for HMAC-verified webhooks."
+            : "Move tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) before the body-reading middleware, or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when intentionally unauthenticated.",
           retryable: false,
           state: 'observed',
         });
       }
     }
 
-    if ((combinedEffects & StageEffects.READS_BODY) !== 0 && !hasValidatesInput) {
+    if (readBodyIdx !== -1 && !hasBodyValidationStage) {
       push({
         id: `sec-unvalidated-body-${route.method}-${route.pattern}`,
         code: 'NR_SEC_UNVALIDATED_BODY',
@@ -224,9 +352,7 @@ export function analyzeSecurityPolicy(
     }
 
     const routeRequiresAuth =
-      authPolicy === 'authenticated' ||
-      authPolicy === 'authorized' ||
-      (isMutation && !isPublic && !isWebhookHmac);
+      explicitRequiresAuth || (isMutation && !isPublic && !isWebhookHmac);
     const includeCustom = routeRequiresAuth && !hasAuthN && untaggedCustom.length > 0;
     if (untaggedGuards.length > 0 || includeCustom) {
       const seenNames = new Set<string>();

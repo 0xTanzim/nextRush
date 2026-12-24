@@ -54,7 +54,7 @@ abstract class BaseWriter<T> {
       try {
         returnPromise = Promise.resolve(iterator.return(undefined));
       } catch (err) {
-        returnPromise = Promise.reject(err);
+        returnPromise = Promise.reject(new Error('Stream iterator cleanup failed.', { cause: err }));
       }
       return returnPromise;
     };
@@ -107,8 +107,14 @@ abstract class BaseWriter<T> {
       const closing = closeIterator();
       if (closing !== undefined) {
         if (this.aborted) {
-          // Do not block consume() on an iterator whose return() queues behind a stalled next().
           closing.catch((): undefined => undefined);
+        } else if (hasBodyError) {
+          try {
+            await Promise.race([closing, RESOLVED_VOID]);
+          } catch (err) {
+            cleanupError = err;
+            hasCleanupError = true;
+          }
         } else {
           try {
             await closing;

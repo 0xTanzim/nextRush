@@ -80,6 +80,11 @@ duplicate headers, query parsing, body limit, streaming, error shapes, QUERY);
 everything else is proven for the edge engine by the simulated edge driver and the
 real Bun/Deno socket runners.
 
+The current ledger exercises **15 of 93** shared scenarios. The remaining **78**
+are reported as `WORKERD_SCENARIO_NOT_EXERCISED`; they remain in the denominator
+and are capability exclusions rather than passes. This runner is pinned to
+manifest hash `fnv1a32:994e6f11`.
+
 ```bash
 pnpm --filter "@nextrush/adapter-edge..." build
 cd packages/adapters/conformance/workerd-runner

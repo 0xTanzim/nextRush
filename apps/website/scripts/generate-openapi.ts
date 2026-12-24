@@ -1,8 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { HttpMethod, RouteMetadata, StandardSchemaV1 } from '@nextrush/types';
-import { createRouter, endpoint } from '../../../packages/router/src/index';
+import type { CompiledRouteIR, HttpMethod, ParamDescriptorIR, RouteMetadata, StandardSchemaV1 } from '@nextrush/types';
 import { generateDocument } from '@nextrush/openapi';
 import { z } from 'zod';
 
@@ -22,7 +21,7 @@ const ErrorResponse = z.object({ error: z.string(), status: z.number() });
 
 const s = (schema: z.ZodType) => schema as unknown as StandardSchemaV1;
 
-const router = createRouter();
+const routes: CompiledRouteIR[] = [];
 const noop = () => undefined;
 
 function route(
@@ -30,7 +29,33 @@ function route(
   routePath: string,
   metadata: RouteMetadata
 ): void {
-  router.route(method, routePath, endpoint(metadata), noop);
+  const rawSegments = routePath.split('/').filter(Boolean);
+  const staticSegments: (string | null)[] = [];
+  const params: ParamDescriptorIR[] = [];
+  for (let i = 0; i < rawSegments.length; i++) {
+    const seg = rawSegments[i]!;
+    if (seg.startsWith(':')) {
+      staticSegments.push(null);
+      params.push({ name: seg.slice(1), segmentIndex: i });
+    } else {
+      staticSegments.push(seg);
+    }
+  }
+  routes.push({
+    id: routes.length,
+    method,
+    pattern: routePath,
+    staticSegments,
+    params,
+    isWildcard: false,
+    allowHeader: method,
+    caps: 0,
+    executionTier: 'tier1-onion',
+    stages: [],
+    handler: noop,
+    metadata,
+    autoHead: false,
+  });
 }
 
 route('GET', '/health', {
@@ -75,7 +100,7 @@ route('GET', '/health', {
   });
 
 async function main() {
-  const doc = await generateDocument(router.compileRoutes(), {
+  const doc = await generateDocument(routes, {
     info: {
       title: 'NextRush Example API',
       version: '1.0.0',

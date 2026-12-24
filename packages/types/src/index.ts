@@ -90,6 +90,10 @@ export {
   ROUTE_CAPS_ALL_MASK,
   RouteCaps,
   ROUTE_PATH_RESTORE_KEY,
+  SECURITY_CORE_EFFECTS_MASK,
+  SECURITY_OBSERVED_EFFECTS_MASK,
+  SECURITY_PARITY_EFFECTS_MASK,
+  SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK,
   STAGE_EFFECTS,
   STAGE_EFFECTS_ALL_MASK,
   STAGE_KIND,
@@ -160,7 +164,12 @@ export {
 } from './stream';
 
 export {
+  type InferInput,
   type InferOutput,
+  type StandardJSONSchemaConverter,
+  type StandardJSONSchemaOptions,
+  type StandardJSONSchemaProps,
+  type StandardJSONSchemaV1,
   type StandardSchemaIssue,
   type StandardSchemaPathSegment,
   type StandardSchemaProps,
@@ -169,6 +178,7 @@ export {
 } from './standard-schema';
 
 export {
+  ROUTE_AUTH_POLICIES,
   ROUTE_METADATA,
   type MetadataContribution,
   type RouteAuthPolicy,

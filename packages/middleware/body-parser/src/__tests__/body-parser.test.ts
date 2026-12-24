@@ -1162,6 +1162,8 @@ describe('BodyParserError class', () => {
     const serialized = err.toJSON();
 
     expect(serialized).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'INVALID_JSON',
       name: 'BodyParserError',
       message: 'test error',
       status: 400,

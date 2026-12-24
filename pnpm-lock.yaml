@@ -931,6 +931,9 @@ importers:
       '@nextrush/class':
         specifier: workspace:^
         version: link:../../class
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)

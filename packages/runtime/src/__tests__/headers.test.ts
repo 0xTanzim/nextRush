@@ -42,13 +42,13 @@ describe('resolveClientIp', () => {
     ).toBe('198.51.100.9');
   });
 
-  it('skips a malformed x-forwarded-for and falls through to x-real-ip', () => {
+  it('fails closed to directIp when a trusted peer sends a malformed x-forwarded-for instead of falling through to x-real-ip', () => {
     expect(
       resolveClientIp(
         lookup({ 'x-forwarded-for': 'evil"header', 'x-real-ip': '198.51.100.9' }),
         { trust: ['10.0.0.0/8'], directIp: '10.0.0.1', peerIp: '10.0.0.1' }
       )
-    ).toBe('198.51.100.9');
+    ).toBe('10.0.0.1');
   });
 
   it('consults cf-connecting-ip first only when cloudflare option is set', () => {
@@ -63,12 +63,18 @@ describe('resolveClientIp', () => {
 });
 
 describe('getClientIp (web)', () => {
-  it('validates x-forwarded-for and falls back to x-real-ip', () => {
-    const req = new Request('http://x/', {
+  it('fails closed on malformed x-forwarded-for and uses x-real-ip only when x-forwarded-for is absent', () => {
+    const poisonedReq = new Request('http://x/', {
       headers: { 'x-forwarded-for': 'bogus header', 'x-real-ip': '198.51.100.1' },
     });
-    expect(getClientIp(req, '10.0.0.1', ['10.0.0.0/8'])).toBe('198.51.100.1');
-    expect(getClientIp(req, '10.0.0.1', false)).toBe('10.0.0.1');
+    expect(getClientIp(poisonedReq, '10.0.0.1', ['10.0.0.0/8'])).toBe('10.0.0.1');
+    expect(getClientIp(poisonedReq, '10.0.0.1', false)).toBe('10.0.0.1');
+
+    const realIpOnlyReq = new Request('http://x/', {
+      headers: { 'x-real-ip': '198.51.100.1' },
+    });
+    expect(getClientIp(realIpOnlyReq, '10.0.0.1', ['10.0.0.0/8'])).toBe('198.51.100.1');
+    expect(getClientIp(realIpOnlyReq, '10.0.0.1', false)).toBe('10.0.0.1');
   });
 });
 

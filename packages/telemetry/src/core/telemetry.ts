@@ -153,6 +153,19 @@ const TOK_SAMPLED_TRACKED = 1 << 2;
 const TOK_HAS_MIDDLEWARE = 1 << 3;
 const TOK_HAS_STAGE_TIMINGS = 1 << 4;
 const TOK_N_PLUS_ONE = 1 << 5;
+const MAX_ROUTE_PREFIX_LENGTH = 256;
+
+function isValidRoutePrefix(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_ROUTE_PREFIX_LENGTH) {
+    return false;
+  }
+  if (value.charCodeAt(0) !== 0x2f) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
 
 interface StageToken {
   readonly stage: PipelineStage;
@@ -233,6 +246,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const prefixedRouteIds = new Map<string, number>();
   const prefixedAllocatedIds = new Set<number>();
   const directRemapIds = new Map<number, number>();
+  const maxPrefixedRoutes = Math.max(0, Math.floor((maxRoutes - 2) / 2));
   let nextSubRouteId = maxRoutes - 1;
   routePatterns.set(UNMATCHED_ROUTE_ID, UNMATCHED_ROUTE_PATTERN);
   routePatterns.set(DYNAMIC_OVERFLOW_ROUTE_ID, 'DYNAMIC_OVERFLOW');
@@ -807,8 +821,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         rawState = undefined;
       }
       const prefix = rawState !== undefined ? rawState[ROUTE_PREFIX_KEY] : undefined;
-      const hasPrefix =
-        typeof prefix === 'string' && prefix.length > 0 && rawPattern !== UNMATCHED_ROUTE_PATTERN;
+      const hasPrefix = isValidRoutePrefix(prefix) && rawPattern !== UNMATCHED_ROUTE_PATTERN;
       const routePattern = hasPrefix
         ? rawPattern === '/'
           ? prefix
@@ -820,13 +833,17 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         const cacheKey = `${String(methodId)}:${routePattern}`;
         let mapped = prefixedRouteIds.get(cacheKey);
         if (mapped === undefined) {
-          while (nextSubRouteId >= 2 && routePatterns.has(nextSubRouteId)) {
-            nextSubRouteId--;
-          }
-          if (nextSubRouteId >= 2) {
-            mapped = nextSubRouteId--;
-            prefixedAllocatedIds.add(mapped);
-            prefixedRouteIds.set(cacheKey, mapped);
+          if (prefixedRouteIds.size < maxPrefixedRoutes) {
+            while (nextSubRouteId >= 2 && routePatterns.has(nextSubRouteId)) {
+              nextSubRouteId--;
+            }
+            if (nextSubRouteId >= 2) {
+              mapped = nextSubRouteId--;
+              prefixedAllocatedIds.add(mapped);
+              prefixedRouteIds.set(cacheKey, mapped);
+            } else {
+              mapped = DYNAMIC_OVERFLOW_ROUTE_ID;
+            }
           } else {
             mapped = DYNAMIC_OVERFLOW_ROUTE_ID;
           }

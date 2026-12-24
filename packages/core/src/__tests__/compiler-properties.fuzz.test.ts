@@ -1,4 +1,5 @@
 import { errorHandler } from '@nextrush/errors';
+import { classifyStageEffects } from '@nextrush/shared/executor';
 import {
   CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
@@ -612,7 +613,12 @@ describe('inline contract expansion — property oracle', () => {
           const firstBad = order.find(([, ok]) => !ok)?.[0];
           if (firstBad !== undefined) {
             expect(ctx.status).toBe(400);
-            expect((ctx.jsonOut as { target: string }).target).toBe(firstBad);
+            const envelope = ctx.jsonOut as {
+              schema: string;
+              details: { target: string };
+            };
+            expect(envelope.schema).toBe('nextrush.error.v1');
+            expect(envelope.details.target).toBe(firstBad);
           } else {
             expect(ctx.status).toBe(200);
             expect(ctx.params).toEqual({ id: 'ab', upper: 'AB' });
@@ -703,11 +709,15 @@ describe('inline contract on the real fetch path — real-world cases', () => {
     const buildRoutes = (): CompiledRouteIR[] =>
       list.map((r, idx) => {
         const fns = r.entries.filter((e) => typeof e === 'function');
-        const stages = fns.map((fn, si) => ({
-          kind: si === fns.length - 1 ? StageKind.HANDLER : StageKind.ONION,
-          name: fn.name || 'stage',
-          fn,
-        }));
+        const stages = fns.map((fn, si) => {
+          const effects = classifyStageEffects(fn);
+          return {
+            kind: si === fns.length - 1 ? StageKind.HANDLER : StageKind.ONION,
+            name: fn.name || 'stage',
+            fn,
+            ...(effects !== 0 ? { effects } : {}),
+          };
+        });
         const segments = r.path.split('/').filter((s) => s.length > 0);
         return {
           id: idx + 2,

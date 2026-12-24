@@ -23,6 +23,8 @@ import { tagStageEffects } from '@nextrush/shared/executor';
 import {
   canonicalJson,
   classifyStageEpistemicState,
+  projectMetadataValue,
+  readRouteAuthPolicy,
   effectBitNames,
   projectRoute,
   projectStage,
@@ -166,7 +168,7 @@ function objectFromEntries(entries: readonly (readonly [string, unknown])[]): Re
 function sampleStandardSchema(onValidate?: () => void): StandardSchemaV1 {
   return makeStandardSchema({
     vendor: 'acme',
-    version: 2,
+    version: 1,
     jsonSchema: {
       type: 'object',
       properties: { name: { type: 'string' } },
@@ -301,7 +303,7 @@ describe('StandardSchemaV1 projection', () => {
     let validateCalls = 0;
     const schema = makeStandardSchema({
       vendor: 'acme',
-      version: 3,
+      version: 1,
       jsonSchema: { type: 'object', properties: { z: { type: 'string' }, a: { type: 'number' } } },
       internal: { validate: () => false, nested: { validate: () => false } },
       onValidate: () => {
@@ -313,7 +315,7 @@ describe('StandardSchemaV1 projection', () => {
     expect(projectStandardSchema(schema)).toEqual({
       $standardSchema: true,
       vendor: 'acme',
-      version: 3,
+      version: 1,
       jsonSchema: { type: 'object', properties: { z: { type: 'string' }, a: { type: 'number' } } },
     });
     expect(validateCalls).toBe(0);
@@ -322,25 +324,20 @@ describe('StandardSchemaV1 projection', () => {
     expect(validateCalls).toBe(0);
   });
 
-  it('omits jsonSchema with functions and falls back to safe vendor and version defaults', () => {
+  it('omits jsonSchema with functions and rejects non-V1 or vendorless Standard Schemas', () => {
     const withFunctionSchema = makeStandardSchema({
       vendor: 'vendor-x',
-      version: 7,
+      version: 1,
       jsonSchema: { type: 'object', nested: { handler: () => undefined } },
     });
     expect(projectStandardSchema(withFunctionSchema)).toEqual({
       $standardSchema: true,
       vendor: 'vendor-x',
-      version: 7,
-    });
-
-    const defaulted = makeStandardSchema({});
-    expect(projectStandardSchema(defaulted)).toEqual({
-      $standardSchema: true,
-      vendor: 'unknown',
       version: 1,
     });
-    expect('jsonSchema' in (projectStandardSchema(defaulted) ?? {})).toBe(false);
+
+    expect(projectStandardSchema(makeStandardSchema({ vendor: 'vendor-x', version: 2 }))).toBeUndefined();
+    expect(projectStandardSchema(makeStandardSchema({}))).toBeUndefined();
   });
 
   it('never invokes validate, survives circular internals, and hashes deterministically', () => {
@@ -505,7 +502,7 @@ describe('semantic projection helpers', () => {
         body: {
           $standardSchema: true,
           vendor: 'acme',
-          version: 2,
+          version: 1,
           jsonSchema: {
             properties: { name: { type: 'string' } },
             type: 'object',
@@ -514,6 +511,15 @@ describe('semantic projection helpers', () => {
       },
       summary: 'List users',
     });
+  });
+
+  it('uses route.metadata.authPolicy as the canonical policy field', () => {
+    const projected = projectRoute({
+      ...makeRoute({ pattern: '/policy' }),
+      authPolicy: 'public',
+      metadata: { authPolicy: 'authenticated' },
+    } as CompiledRouteIR & { authPolicy: string });
+    expect(projected.authPolicy).toBe('authenticated');
   });
 
   it('partitions static routes sorted by pattern and method while preserving dynamic and fallback order', () => {
@@ -857,5 +863,53 @@ describe('semantic, plan, model, and route hashes', () => {
       ])
     );
     expect(csrfHash).not.toBe(helmetHash);
+  });
+
+  it('projects non-memoizing prototype-getter Standard Schemas (Zod v4 shape) and callable function schemas cleanly', () => {
+    class ProtoGetterSchema {
+      get ['~standard']() {
+        return { version: 1 as const, vendor: 'zod', validate: (v: unknown) => ({ value: v }) };
+      }
+    }
+    const callableSchema = Object.assign((v: unknown) => v, {
+      '~standard': { version: 1 as const, vendor: 'arktype', validate: (v: unknown) => ({ value: v }) },
+    });
+
+    const protoProjected = projectMetadataValue({ body: new ProtoGetterSchema(), query: callableSchema }) as Record<
+      string,
+      unknown
+    >;
+    expect(protoProjected.body).toEqual({ $standardSchema: true, vendor: 'zod', version: 1 });
+    expect(protoProjected.query).toEqual({ $standardSchema: true, vendor: 'arktype', version: 1 });
+    expect(canonicalJson(callableSchema)).toContain('"$standardSchema":true');
+    expect(canonicalJson({ body: callableSchema })).toContain('"vendor":"arktype"');
+  });
+
+  it('uses canonical descriptor-based authPolicy reading matching verifyIR (no Proxy get/accessor split)', () => {
+    let getterCalls = 0;
+    const accessorMeta = Object.defineProperty({}, 'authPolicy', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return 'public';
+      },
+    });
+    expect(readRouteAuthPolicy(makeRoute({ metadata: accessorMeta }))).toBeUndefined();
+    expect(getterCalls).toBe(0);
+
+    const proxyMeta = new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor: () => ({
+          value: 'authorized',
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        }),
+        get: () => 'public',
+      }
+    );
+    expect(readRouteAuthPolicy(makeRoute({ metadata: proxyMeta }))).toBe('authorized');
+    expect(readRouteAuthPolicy(makeRoute({ metadata: Object.assign([], { authPolicy: 'public' }) }))).toBeUndefined();
   });
 });

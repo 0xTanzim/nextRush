@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { BODY_READER } from '../types.js';
+import { compileValidator, normalizeValidationSpec, ValidationError } from '../validation.js';
 import {
   CONTAINER,
   Service,
@@ -1222,6 +1224,75 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       expect(ids).toContain('NR_CHECK_FULL_PLAN_FALLBACK');
       expect(ids).toContain('NR_CHECK_UNWIRED_LIFECYCLE');
       expect(formatInspectionText(inspection)).toContain('NR_CHECK_SCOPE_BUBBLED');
+    });
+
+    it('preserves this === ~standard across single and multi-target validators, handles malformed results, single-reads proto getters, and supports BODY_READER fallback', async () => {
+      const seenThis: boolean[] = [];
+      let getterHits = 0;
+      const makeThisBoundSchema = (vendor: string) => {
+        const std = {
+          version: 1 as const,
+          vendor,
+          validate(this: unknown, input: unknown) {
+            seenThis.push(this === std);
+            return { value: input };
+          },
+        };
+        class ProtoSchema {
+          get ['~standard']() {
+            getterHits += 1;
+            return std;
+          }
+        }
+        return new ProtoSchema() as unknown as StandardSchemaV1;
+      };
+
+      const spec = normalizeValidationSpec({
+        body: makeThisBoundSchema('zod'),
+        query: makeThisBoundSchema('valibot'),
+        params: makeThisBoundSchema('arktype'),
+        headers: makeThisBoundSchema('effect'),
+      });
+      const validator = compileValidator(spec);
+      expect(getterHits).toBe(4);
+
+      const ctx = {
+        body: undefined,
+        query: { q: '1' },
+        params: { id: '2' },
+        headers: { 'x-a': '3' },
+        state: {},
+        [BODY_READER]: { read: async () => ({ name: 'lazy' }) },
+      } as unknown as RouteContext;
+
+      await validator(ctx);
+      expect(seenThis).toEqual([true, true, true, true]);
+      expect(ctx.body).toEqual({ name: 'lazy' });
+
+      const queryOnly = compileValidator(normalizeValidationSpec({ query: makeThisBoundSchema('valibot') }));
+      const qCtx = { query: { a: '1' }, state: {} } as unknown as RouteContext;
+      queryOnly(qCtx);
+      expect(seenThis[seenThis.length - 1]).toBe(true);
+
+      const malformedSchema: StandardSchemaV1 = {
+        '~standard': {
+          version: 1,
+          vendor: 'malformed',
+          validate: () => null as never,
+        },
+      };
+      const badValidator = compileValidator(normalizeValidationSpec({ query: malformedSchema }));
+      expect(() => badValidator({ query: {}, state: {} } as unknown as RouteContext)).toThrow(ValidationError);
+
+      const arrayResultSchema: StandardSchemaV1 = {
+        '~standard': {
+          version: 1,
+          vendor: 'malformed-array',
+          validate: () => [] as never,
+        },
+      };
+      const badArrayValidator = compileValidator(normalizeValidationSpec({ params: arrayResultSchema }));
+      expect(() => badArrayValidator({ params: {}, state: {} } as unknown as RouteContext)).toThrow(ValidationError);
     });
   });
 });

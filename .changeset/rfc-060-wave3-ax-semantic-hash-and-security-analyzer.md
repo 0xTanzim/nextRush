@@ -1,7 +1,6 @@
 ---
 '@nextrush/types': minor
 '@nextrush/core': minor
-'@nextrush/ax': minor
 'nextrush': minor
 '@nextrush/dev': minor
 ---

@@ -283,7 +283,20 @@ export function defineResponseConformance(
 
     expect(res.status).toBe(503);
     expect(res.header('content-type')).toBe('application/json');
-    expect(json<{ error: string }>(res).error).toBe('Service Unavailable');
+    const body = json<{
+      schema: string;
+      error: string;
+      code: string;
+      message: string;
+      status: number;
+    }>(res);
+    expect(body).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service Unavailable',
+      status: 503,
+    });
   });
 
   registerScenario(driver, '#12 a success status that nothing wrote stays the documented empty response', {}, async () => {
@@ -329,7 +342,20 @@ export function defineResponseConformance(
       );
 
       expect(res.status).toBe(404);
-      expect(json<{ error: string }>(res).error).toBe('Not Found');
+      const body = json<{
+        schema: string;
+        error: string;
+        code: string;
+        message: string;
+        status: number;
+      }>(res);
+      expect(body).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'NOT_FOUND',
+        message: 'Not Found',
+        status: 404,
+      });
     }
   );
 
@@ -344,7 +370,20 @@ export function defineResponseConformance(
 
     expect(res.status).toBe(404);
     expect(res.header('content-type')).toBe('application/json');
-    expect(JSON.parse(res.text())).toEqual({ error: 'Not Found' });
+    const body = JSON.parse(res.text()) as {
+      schema: string;
+      error: string;
+      code: string;
+      message: string;
+      status: number;
+    };
+    expect(body).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'NOT_FOUND',
+      message: 'Not Found',
+      status: 404,
+    });
   });
 
   registerScenario(

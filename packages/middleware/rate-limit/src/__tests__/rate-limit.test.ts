@@ -707,6 +707,21 @@ describe('tieredRateLimit Middleware', () => {
     await middleware.shutdown();
   });
 
+  it.each(['constructor', 'toString', '__proto__'])('falls back for inherited tier name %s', async (tier) => {
+    const middleware = tieredRateLimit({
+      tiers: { anonymous: { max: 1, window: '1m' } },
+      tierResolver: () => tier,
+      defaultTier: 'anonymous',
+    });
+    const ctx = createMockContext();
+
+    await middleware(ctx);
+    await middleware(ctx);
+
+    expect(ctx.status).toBe(429);
+    await middleware.shutdown();
+  });
+
   it('should throw if no tiers defined', () => {
     expect(() =>
       tieredRateLimit({
@@ -766,7 +781,15 @@ describe('Edge Cases', () => {
       expect(headers.get('Retry-After')).toBe('60');
       expect(headers.get('RateLimit-Reset')).toBe('60');
       expect(headers.get('X-RateLimit-Reset')).toBe('1700000100');
-      expect(helpers.getResponseBody()).toEqual({ error: DEFAULT_MESSAGE, retryAfter: 60 });
+      expect(helpers.getResponseBody()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'TooManyRequestsError',
+        code: 'RATE_LIMITED',
+        message: DEFAULT_MESSAGE,
+        status: 429,
+        retryable: true,
+        retryAfter: 60,
+      });
 
       await middleware.shutdown();
     } finally {
@@ -810,7 +833,15 @@ describe('Edge Cases', () => {
       expect(headers.get('X-RateLimit-Reset')).toBe('1700000100');
       expect(headers.get('RateLimit-Reset')).toBe('1');
       expect(headers.get('Retry-After')).toBe('1');
-      expect(helpers.getResponseBody()).toEqual({ error: DEFAULT_MESSAGE, retryAfter: 1 });
+      expect(helpers.getResponseBody()).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'TooManyRequestsError',
+        code: 'RATE_LIMITED',
+        message: DEFAULT_MESSAGE,
+        status: 429,
+        retryable: true,
+        retryAfter: 1,
+      });
 
       vi.setSystemTime(1_700_000_040_000 + 60_000);
       const nextCtx = createMockContext();
@@ -853,7 +884,7 @@ describe('interleaved header sequence', () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 2 ** 32;
     };
-    const keys = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
+    const keys = ['198.51.100.1', '198.51.100.2', '198.51.100.3', '198.51.100.4', '198.51.100.5'];
     const plan = Array.from({ length: 50 }, () => keys[Math.floor(rnd() * 5)]!);
     const seen = new Map<string, number>();
     for (const key of plan) {

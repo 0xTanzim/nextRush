@@ -94,7 +94,7 @@ function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): 
   if (isCanonicalEnvelope(raw)) {
     json = { ...raw };
   } else {
-    json = baseNextRushEnvelope(error) as unknown as Record<string, unknown>;
+    json = baseNextRushEnvelope(error);
     if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
       const record = raw as Record<string, unknown>;
       for (const key of Object.keys(record)) {

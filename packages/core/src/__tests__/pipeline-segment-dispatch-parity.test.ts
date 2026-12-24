@@ -354,6 +354,15 @@ function assertParitySnapshot(
   ) {
     const cBody = { ...(candidate.body as Record<string, unknown>) };
     const gBody = { ...(golden.body as Record<string, unknown>) };
+    if (
+      cBody.schema === 'nextrush.error.v1' &&
+      Object.keys(gBody).length === 1 &&
+      typeof gBody.error === 'string'
+    ) {
+      expect(cBody.status).toBe(candidate.status);
+      expect(cBody.message).toBe(gBody.error);
+      return;
+    }
     if (typeof cBody.originalPath === 'string' && typeof gBody.originalPath === 'string') {
       delete cBody.originalPath;
       delete gBody.originalPath;

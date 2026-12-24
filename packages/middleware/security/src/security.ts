@@ -6,8 +6,17 @@ import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
 import { composeSecurityAudits } from './audit.js';
-import { SECURITY_AUDIT, type Context, type Middleware, type Next } from '@nextrush/types';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
+import {
+  SECURITY_AUDIT,
+  type Context,
+  type Middleware,
+  type Next,
+} from '@nextrush/types';
+import {
+  classifyStageEffects,
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export interface SecurityPresetOptions {
@@ -55,6 +64,14 @@ export function security(options: SecurityPresetOptions): Middleware {
       value: aggregatedAudit,
       enumerable: false,
     });
+  }
+
+  const composedEffects = (classifyStageEffects(helmetMiddleware) |
+    classifyStageEffects(cookiesMiddleware) |
+    classifyStageEffects(rateLimitMiddleware) |
+    classifyStageEffects(csrfMiddleware));
+  if (composedEffects !== 0) {
+    tagStageEffects(securityMiddleware, composedEffects);
   }
 
   return stampMiddlewareMeta(securityMiddleware, { name: 'security', category: 'security' });

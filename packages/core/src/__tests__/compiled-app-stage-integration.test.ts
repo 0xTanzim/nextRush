@@ -106,6 +106,9 @@ describe('compiled application artifacts', () => {
       { [SKIP_ON_BODYLESS]: true }
     ) as Middleware;
 
+    const headHandler: Middleware = () => {
+      trace.push('head');
+    };
     const headRoute: CompiledRouteIR = {
       id: 2,
       method: 'HEAD',
@@ -120,16 +123,18 @@ describe('compiled application artifacts', () => {
         {
           kind: StageKind.HANDLER,
           name: 'head',
-          fn: () => {
-            trace.push('head');
-          },
+          fn: headHandler,
         },
       ],
-      handler: () => {},
+      handler: headHandler,
       autoHead: true,
     };
 
     const failBoom = new Error('unhandled async fail');
+    const failHandler: Middleware = async () => {
+      await Promise.resolve();
+      throw failBoom;
+    };
     const postFailRoute: CompiledRouteIR = {
       id: 3,
       method: 'POST',
@@ -144,13 +149,10 @@ describe('compiled application artifacts', () => {
         {
           kind: StageKind.HANDLER,
           name: 'fail',
-          fn: async () => {
-            await Promise.resolve();
-            throw failBoom;
-          },
+          fn: failHandler,
         },
       ],
-      handler: async () => {},
+      handler: failHandler,
       autoHead: false,
     };
 

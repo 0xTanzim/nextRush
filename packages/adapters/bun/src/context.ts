@@ -226,7 +226,9 @@ export class BunContext extends WebContextBase {
         res = ctrl.write(bytes);
       } catch (err) {
         failStream(err);
-        return Promise.reject(err);
+        return Promise.reject(
+          err instanceof Error ? err : new Error('Stream controller write failed.', { cause: err })
+        );
       }
       return res instanceof Promise
         ? res.then(

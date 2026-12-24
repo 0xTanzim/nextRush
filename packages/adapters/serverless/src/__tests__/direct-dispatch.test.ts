@@ -372,13 +372,24 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     });
   });
 
-  it('normalizes relative paths without a leading slash on Azure and GCF', async () => {
+  it('rejects relative paths without a leading slash on Azure and GCF while accepting rooted paths', async () => {
     const app = createApp();
     app.use((ctx) => ctx.json({ path: ctx.path }));
 
+    await expect(
+      createAzureHandler(app)({
+        method: 'GET',
+        url: 'users',
+        headers: new Headers(),
+        async arrayBuffer() {
+          return new ArrayBuffer(0);
+        },
+      })
+    ).rejects.toMatchObject({ code: 'SERVERLESS_INVALID_EVENT', status: 400 });
+
     const azureOut = await createAzureHandler(app)({
       method: 'GET',
-      url: 'users',
+      url: '/users',
       headers: new Headers(),
       async arrayBuffer() {
         return new ArrayBuffer(0);
@@ -387,8 +398,14 @@ describe('Tier-1 serverless handlers execute the request directly', () => {
     expect(azureOut.status).toBe(200);
     expect(JSON.parse(String(azureOut.body))).toEqual({ path: '/users' });
 
+    const rejectedRec = newRecorder();
+    await expect(
+      createGoogleHandler(app)({ method: 'GET', path: 'users', headers: {} }, gcfRes(rejectedRec))
+    ).rejects.toMatchObject({ code: 'SERVERLESS_INVALID_EVENT', status: 400 });
+    expect(rejectedRec.statuses).toEqual([]);
+
     const rec = newRecorder();
-    await createGoogleHandler(app)({ method: 'GET', path: 'users', headers: {} }, gcfRes(rec));
+    await createGoogleHandler(app)({ method: 'GET', path: '/users', headers: {} }, gcfRes(rec));
     expect(rec.statuses).toEqual([200]);
     expect(JSON.parse(new TextDecoder().decode(rec.body as Uint8Array))).toEqual({ path: '/users' });
   });

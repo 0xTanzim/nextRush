@@ -92,6 +92,9 @@ async function readIncomingBody(req: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+const LOOPBACK_INTERNAL_ERROR_JSON =
+  '{"schema":"nextrush.error.v1","error":"HttpError","code":"INTERNAL_SERVER_ERROR","message":"Internal Server Error","status":500,"retryable":false}';
+
 async function startLoopbackServer(
   app: { request: (path: string, init?: RequestInit) => Promise<Response> },
 ): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
@@ -143,11 +146,13 @@ async function startLoopbackServer(
           }
         }
         res.end();
-      } catch (err) {
+      } catch {
         if (!res.headersSent) {
           res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(LOOPBACK_INTERNAL_ERROR_JSON);
+        } else {
+          res.end();
         }
-        res.end(JSON.stringify({ error: toErrorEnvelope(err).message }));
       }
     })();
   });

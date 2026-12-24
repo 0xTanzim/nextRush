@@ -189,6 +189,8 @@ function makeSignalBatches(sample: { readonly id: number; readonly label: string
         {
           name: sample.label,
           type: 'sum',
+          aggregationTemporality: 'CUMULATIVE',
+          isMonotonic: false,
           numberPoints: [
             {
               attributes: [{ key: 'sample.id', value: sample.id }],
@@ -221,6 +223,7 @@ function makeSignalBatches(sample: { readonly id: number; readonly label: string
       payload: Uint8Array.of(sample.id & 0xff, Math.abs(sample.value) & 0xff),
       startTimeUnixNano: timestamp,
       endTimeUnixNano: timestamp + 1n,
+      durationUnixNano: 1n,
     },
   };
 }
@@ -373,7 +376,7 @@ describe('bounded OTLP protobuf decoding', () => {
       spanFields[index * 2 + 1] = 0;
     }
     const span = encodeBytesField(2, spanFields);
-    const resourceSpans = concatBytes(encodeBytesField(2, span), encodeBytesField(2, span));
+    const resourceSpans = encodeBytesField(2, concatBytes(span, span));
     const request = encodeBytesField(1, resourceSpans);
 
     expect(() => otlpProtobufCodec.decodeTraces(request)).toThrow(/field.*(limit|count|maximum)/i);
@@ -384,7 +387,7 @@ describe('bounded OTLP protobuf decoding', () => {
     const histogram = encodeBytesField(1, point);
     const metric = encodeBytesField(9, histogram);
     const scopeMetrics = encodeBytesField(2, metric);
-    const resourceMetrics = encodeBytesField(1, scopeMetrics);
+    const resourceMetrics = encodeBytesField(2, scopeMetrics);
     const request = encodeBytesField(1, resourceMetrics);
 
     expect(() => otlpProtobufCodec.decodeMetrics(request)).toThrow(/whole 64-bit values/i);

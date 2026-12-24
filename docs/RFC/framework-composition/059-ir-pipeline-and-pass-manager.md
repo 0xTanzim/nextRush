@@ -98,7 +98,7 @@ This RFC consolidates Phase 4 (`4A -> 4D`) under one coherent architectural desi
 - `packages/core/src/compiler/compile-app.ts` scans `middlewareStack` via `buildGlobalStackModel()` (`guards.includes(mw)`), retains `isDirectRouterMiddleware()` / `compileUnbakedFallback()`, and imports `structural-matcher.ts` (`405 L`).
 - `packages/types/src/dispatch-marker.ts` exports `ROUTER_DIRECT_DISPATCH` solely for legacy root middleware tagging in `router/dispatch.ts`, `application-boot.ts`, and `compile-app.ts`.
 - `packages/core/src/application.ts` computes `Application.syncDispatchSafe` via `middlewareStack.length === 1 && middlewareStack[0] === _rootRoutesMiddleware`, which `packages/runtime/src/web-runner.ts` reads directly instead of reading compiled plan state.
-- `packages/core/src/route-mount.ts` stamps `_rm = 1`, read by a fallback branch in `packages/core/src/ax/model.ts` and `packages/core/src/ax/runtime.ts`.
+- `packages/core/src/route-mount.ts` stamps `_rm = 1`, read by a fallback branch in `packages/ax/src/model.ts` and `packages/ax/src/runtime.ts`.
 
 ### 3.2 Problems
 
@@ -462,7 +462,7 @@ Release freeze across `4A -> 4D`; cut single coordinated `v5.0.0` major release 
 
 ### 15.7 Agent handoff and execution record
 
-Track granular checkboxes in `openspec/changes/ir-single-engine-phase4a-native-pipeline/tasks.md` and engineering milestones in `docs/engineering/journey/`.
+Track granular checkboxes in `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/tasks.md` and engineering milestones in `docs/engineering/journey/`.
 
 ---
 
@@ -515,8 +515,8 @@ Audit revision v0.2 leaves these owner decisions open before `/opsx-propose` for
 
 ### Related engineering records
 - `docs/RFC/framework-composition/058-unified-dispatch-compiled-route-tables.md`
-- `openspec/changes/ir-single-engine-phase4a-native-pipeline/proposal.md`
-- `openspec/changes/ir-single-engine-phase4a-native-pipeline/design.md`
+- `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/proposal.md`
+- `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/design.md`
 
 ### External specifications and prior art
 - URL & HTTP request-target normalization specifications (RFC 9110 / WHATWG URL)

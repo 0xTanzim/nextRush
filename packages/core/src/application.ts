@@ -529,39 +529,33 @@ export class Application {
    * registration order, awaiting async setups. Idempotent — safe to call twice.
    */
   async ready(): Promise<this> {
-    if (this._closePromise === null) {
-      if ((this._flags & FLAG_READY) !== 0) return this;
-      if (this._bootResiduePoisoned) throw bootResidueError();
-      if (this._readyPromise !== null) return this._readyPromise;
+    while (this._closePromise !== null) {
+      try {
+        await this._closePromise;
+      } catch (closeErr) {
+        if (closeErr) continue;
+        // Teardown errors belong to close() callers; proceed once shutdown settles.
+      }
     }
-    const p = (async (): Promise<this> => {
-      while (this._closePromise !== null) {
-        try {
-          await this._closePromise;
-        } catch {
-          // Teardown errors belong to close() callers; proceed once shutdown settles.
-        }
-      }
-      if ((this._flags & FLAG_READY) !== 0) return this;
-      if (this._bootResiduePoisoned) throw bootResidueError();
-      if (this._readyPromise !== null && this._readyPromise !== p) {
-        return this._readyPromise;
-      }
-      if (this._readyPromise === null) {
-        this._readyPromise = p;
-      }
-      return (await runApplicationBoot(
-        this as unknown as ApplicationBootTarget
-      )) as unknown as this;
-    })().catch((err: unknown) => {
-      if (this._readyPromise === p) {
-        this._readyPromise = null;
-      }
-      throw err;
+    if ((this._flags & FLAG_READY) !== 0) return this;
+    if (this._bootResiduePoisoned) throw bootResidueError();
+    if (this._readyPromise !== null) return this._readyPromise;
+    let resolveReady!: (value: this) => void;
+    let rejectReady!: (reason: unknown) => void;
+    const p = new Promise<this>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
     });
-    if (this._closePromise === null) {
-      this._readyPromise = p;
-    }
+    this._readyPromise = p;
+    (runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>).then(
+      resolveReady,
+      (err: unknown) => {
+        if (this._readyPromise === p) {
+          this._readyPromise = null;
+        }
+        rejectReady(err);
+      }
+    );
     return p;
   }
 

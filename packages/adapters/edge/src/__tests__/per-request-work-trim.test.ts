@@ -35,7 +35,14 @@ describe('HP-1: Edge ctx.ip resolution', () => {
   });
 
   it('2.6 [trim] proxy: 1 (hop count) resolves via getEdgeClientIp on the first ctx.ip read, once', () => {
-    const ctx = new EdgeContext(makeRequest({ 'cf-connecting-ip': '198.51.100.5' }), undefined, 1);
+    const ctx = new EdgeContext(
+      makeRequest({ 'cf-connecting-ip': '198.51.100.5' }),
+      undefined,
+      1,
+      undefined,
+      true,
+      'cloudflare-workers'
+    );
     expect(getEdgeClientIpMock).not.toHaveBeenCalled();
 
     expect(ctx.ip).toBe('198.51.100.5');

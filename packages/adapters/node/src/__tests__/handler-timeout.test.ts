@@ -9,6 +9,7 @@ import { NodeContext } from '../context';
 let instance: ServerInstance | undefined;
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await instance?.close();
   instance = undefined;
 });
@@ -43,7 +44,7 @@ describe('F-04: Node handler-level timeout races the handler and returns 504', (
     const res = await get(instance.port);
     expect(res.status).toBe(504);
     expect(res.contentType).toBe('application/json');
-    expect(JSON.parse(res.body)).toEqual({ error: 'Gateway Timeout' });
+    expect(JSON.parse(res.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Gateway Timeout', status: 504 });
   });
 
   it('cancels the still-running handler via ctx.signal', async () => {
@@ -143,7 +144,7 @@ describe('F-04: createHandler finalize paths (implicit 404 / handler error) stay
     const res = await get(instance.port);
     expect(res.status).toBe(404);
     expect(res.contentType).toBe('application/json');
-    expect(JSON.parse(res.body)).toEqual({ error: 'Not Found' });
+    expect(JSON.parse(res.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Not Found', status: 404 });
   });
 
   it('an implicit non-404 empty response finalizes with the set status and no body', async () => {
@@ -323,7 +324,7 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
 
       expect(status).toBe(500);
       expect(ended).toBe(1);
-      expect(JSON.parse(payload).error).toBe('Internal Server Error');
+      expect(JSON.parse(payload)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Internal Server Error', status: 500 });
       expect(rawReads).toBe(0);
       expect(unhandled).toHaveLength(0);
       expect(cancelSpy).toHaveBeenCalledTimes(1);
@@ -387,6 +388,8 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
         expect(regSpy).not.toHaveBeenCalled();
       } finally {
         regSpy.mockRestore();
+        listenerZero.dispose();
+        listenerTimed.dispose();
       }
     } finally {
       spy.mockRestore();

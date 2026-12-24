@@ -16,13 +16,13 @@ import {
 } from '@nextrush/di';
 import {
   RouteCaps,
-  STAGE_EFFECTS,
   StageKind,
   type IrPass,
   type Middleware as CoreMiddleware,
   type RouteHandler as CoreRouteHandler,
   type TelemetryObserver,
 } from '@nextrush/types';
+import { recordWrappedStageOrigins } from '@nextrush/shared/executor';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
@@ -885,14 +885,19 @@ function finalizeRegistration<TApp extends AppLike>(
             const preStart = Math.max(0, hIdx - entry.preStageCount);
             const prefix = stages.slice(0, preStart);
             const suffix = stages.slice(hIdx + 1);
+            const subsumedFns: CoreMiddleware[] = [];
             let fusedEffects = 0;
             for (let i = preStart; i <= hIdx; i++) {
-              const e = stages[i]!.effects;
+              const s = stages[i]!;
+              subsumedFns.push(s.fn);
+              const e = s.effects;
               if (e !== undefined) fusedEffects |= e;
             }
-            if (fusedEffects !== 0) {
-              (observed as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = fusedEffects;
-            }
+            recordWrappedStageOrigins(
+              observed as unknown as CoreMiddleware,
+              subsumedFns,
+              fusedEffects,
+            );
             const nextStages = [
               ...prefix,
               {

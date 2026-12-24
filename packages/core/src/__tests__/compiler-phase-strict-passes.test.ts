@@ -11,6 +11,7 @@ import {
   type StandardSchemaV1,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { tagStageEffects } from '@nextrush/shared/executor';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -28,6 +29,8 @@ const EMPTY_STACK = {
 function handler(): Promise<void> {
   return RESOLVED_PROMISE;
 }
+
+const authHandler = tagStageEffects(() => RESOLVED_PROMISE, StageEffects.ENFORCES_AUTHN);
 
 function route(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
   return {
@@ -209,12 +212,15 @@ describe('IR pass manager phase separation', () => {
       },
     };
     const metadata = { authPolicy: 'authorized' as const };
+    const validateFn = tagStageEffects(() => RESOLVED_PROMISE, StageEffects.VALIDATES_INPUT);
     const routeIr = route({
       mountPrefix: '/api',
-      pattern: '/users/:id',
+      pattern: '/api/users/:id',
+      staticSegments: ['api', 'users', null],
+      params: [{ name: 'id', segmentIndex: 2 }],
       metadata,
       stages: [
-        { kind: StageKind.VALIDATE, name: 'validate', fn: handler, effects: StageEffects.VALIDATES_INPUT },
+        { kind: StageKind.VALIDATE, name: 'validate', fn: validateFn, effects: StageEffects.VALIDATES_INPUT },
         { kind: StageKind.HANDLER, name: 'getUser', fn: handler },
       ],
     });
@@ -294,7 +300,7 @@ describe('IR pass manager development-time post-transform verification', () => {
   const effectStage = {
     kind: StageKind.GUARD,
     name: 'auth',
-    fn: handler,
+    fn: authHandler,
     effects: StageEffects.ENFORCES_AUTHN,
   } as const;
 
@@ -403,7 +409,7 @@ describe('IR pass manager development-time post-transform verification', () => {
       routes: [
         route({
           stages: [
-            { kind: StageKind.GUARD, name: 'auth', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+            { kind: StageKind.GUARD, name: 'auth', fn: authHandler, effects: StageEffects.ENFORCES_AUTHN },
             { kind: StageKind.HANDLER, name: 'h', fn: handler },
           ],
         }),
@@ -530,7 +536,7 @@ describe('compiled app diagnostics projection', () => {
           caps: RouteCaps.NONE,
           metadata: { authPolicy: 'authorized' },
           stages: [
-            { kind: StageKind.GUARD, name: 'auth', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+            { kind: StageKind.GUARD, name: 'auth', fn: authHandler, effects: StageEffects.ENFORCES_AUTHN },
             { kind: StageKind.HANDLER, name: 'h', fn: handler },
           ],
         }),
@@ -579,7 +585,7 @@ describe('compiled app diagnostics projection', () => {
           caps: RouteCaps.NONE,
           metadata: { authPolicy: 'authorized' },
           stages: [
-            { kind: StageKind.GUARD, name: 'auth', fn: handler, effects: StageEffects.ENFORCES_AUTHN },
+            { kind: StageKind.GUARD, name: 'auth', fn: authHandler, effects: StageEffects.ENFORCES_AUTHN },
             { kind: StageKind.HANDLER, name: 'h', fn: handler },
           ],
         }),

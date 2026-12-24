@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { apigwV1, apigwV2, azure, gcf, lambdaFunctionUrl } from '../index';
 import { toVercelWebRequest } from '../vercel';
 

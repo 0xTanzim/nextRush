@@ -1,3 +1,4 @@
+import { hasControlChar } from '@nextrush/shared/text';
 import {
   type HttpMethod,
   type Middleware,
@@ -127,6 +128,24 @@ export function addRoute(
   mountOrdinal?: number,
   extra?: RouteExtraMeta
 ): boolean {
+  if (hasControlChar(normalized)) {
+    let escaped = '';
+    for (let index = 0; index < normalized.length; index += 1) {
+      const code = normalized.charCodeAt(index);
+      escaped += code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+        ? `\\x${code.toString(16).padStart(2, '0')}`
+        : normalized.charAt(index);
+    }
+    throw new RouterError(
+      `Route pattern "${escaped}" contains control characters.`,
+      {
+        code: 'NR_RTR_INVALID_PATH',
+        fix: 'Remove ASCII/C1 control characters (0x00-0x1f, 0x7f-0x9f) from the route pattern.',
+        details: { method, path: escaped },
+      }
+    );
+  }
+
   let node = state.root;
   if (node.depthMask === -1) node.depthMask = 0;
   const ancestors: TrieNode[] = [node];

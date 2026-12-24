@@ -52,7 +52,8 @@ describe('EdgeContext ctx.ip dev-mode warning (P2-3)', () => {
       undefined,
       1,
       undefined,
-      false
+      false,
+      'cloudflare-workers'
     );
 
     expect(ctx.ip).toBe('1.2.3.4');

@@ -3,6 +3,7 @@ import type {
   CompiledRouteIR,
   Context,
   INSPECT_PROVIDER,
+  RouteAuthPolicy,
   RouteEntry,
   Router,
   StandardSchemaV1,
@@ -134,6 +135,8 @@ export type OpenApiOptions = OpenApiMiddlewareOptions &
 export type OpenApiMountOptions = OpenApiMiddlewareOptions & {
   router?: Pick<Router, 'compileRoutes'>;
   app?: OpenApiAppSource;
+  /** Explicit authPolicy metadata attached to mounted spec/docs routes. Default `'public'`. */
+  authPolicy?: RouteAuthPolicy;
 };
 
 export type OpenApiRouteList = readonly CompiledRouteIR[];

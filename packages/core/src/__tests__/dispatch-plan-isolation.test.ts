@@ -1366,6 +1366,12 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     let matchOnlySpyCount = 0;
     let observedStripPath = '';
     let observedOriginalPath = '';
+    const matchOnlyUsersHandler: Middleware = (ctx: Context) => {
+      observedStripPath = ctx.path;
+      observedOriginalPath = ctx.originalPath ?? '';
+      ctx.status = 200;
+      ctx.body = 'users-ok';
+    };
     const matchOnlyRouter = {
       mount: () => matchOnlyRouter,
       compileRoutes: (): CompiledRouteIR[] => [
@@ -1384,20 +1390,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
             {
               kind: StageKind.HANDLER,
               name: 'users',
-              fn: ((ctx: Context) => {
-                observedStripPath = ctx.path;
-                observedOriginalPath = ctx.originalPath ?? '';
-                ctx.status = 200;
-                ctx.body = 'users-ok';
-              }) as Middleware,
+              fn: matchOnlyUsersHandler,
             },
           ],
-          handler: (ctx: Context) => {
-            observedStripPath = ctx.path;
-            observedOriginalPath = ctx.originalPath ?? '';
-            ctx.status = 200;
-            ctx.body = 'users-ok';
-          },
+          handler: matchOnlyUsersHandler,
           autoHead: false,
         },
       ],
@@ -1609,6 +1605,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
   it('resolveMatchOnly queries original collapsed path before lowercase fallback so case-sensitive matchers and param casing stay intact', async () => {
     const calls: string[] = [];
+    const caseUserHandler: Middleware = (ctx: Context) => {
+      ctx.status = 200;
+      ctx.body = { id: ctx.params['id'], path: ctx.path };
+    };
     const caseSensitiveRoute: CompiledRouteIR = {
       id: 2,
       method: 'GET',
@@ -1623,16 +1623,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'user',
-          fn: ((ctx: Context) => {
-            ctx.status = 200;
-            ctx.body = { id: ctx.params['id'], path: ctx.path };
-          }) as Middleware,
+          fn: caseUserHandler,
         },
       ],
-      handler: (ctx: Context) => {
-        ctx.status = 200;
-        ctx.body = { id: ctx.params['id'], path: ctx.path };
-      },
+      handler: caseUserHandler,
       autoHead: false,
     };
 
@@ -1663,6 +1657,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
   });
 
   it('resolveMatchOnly does not fall back to lowercase when router is caseSensitive: true (SEC-001)', async () => {
+    const adminHandler: Middleware = (ctx: Context) => {
+      ctx.status = 200;
+      ctx.body = 'secret-admin';
+    };
     const adminRoute: CompiledRouteIR = {
       id: 2,
       method: 'GET',
@@ -1677,16 +1675,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'admin',
-          fn: ((ctx: Context) => {
-            ctx.status = 200;
-            ctx.body = 'secret-admin';
-          }) as Middleware,
+          fn: adminHandler,
         },
       ],
-      handler: (ctx: Context) => {
-        ctx.status = 200;
-        ctx.body = 'secret-admin';
-      },
+      handler: adminHandler,
       autoHead: false,
     };
 
@@ -2010,6 +2002,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       makeStaticIr(8, 'GET', '/sub/ping', { mountPrefix: '/sub' }),
     ];
 
+    const dynFallbackHandler: Middleware = (ctx) => {
+      ctx.status = 200;
+      ctx.body = { wrap: ctx.params['slug'] };
+    };
     const dynFallbackRoute: CompiledRouteIR = {
       id: 9,
       method: 'GET',
@@ -2024,16 +2020,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'handler',
-          fn: (ctx) => {
-            ctx.status = 200;
-            ctx.body = { wrap: ctx.params['slug'] };
-          },
+          fn: dynFallbackHandler,
         },
       ],
-      handler: (ctx) => {
-        ctx.status = 200;
-        ctx.body = { wrap: ctx.params['slug'] };
-      },
+      handler: dynFallbackHandler,
       autoHead: false,
     };
     routes.push(dynFallbackRoute);

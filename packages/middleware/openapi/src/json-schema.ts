@@ -1,4 +1,6 @@
 import type { StandardSchemaV1 } from '@nextrush/types';
+import { readDataProperty } from '@nextrush/shared/metadata';
+import { readStandardSchema } from '@nextrush/shared/schema';
 import type { SchemaConverter } from './types.js';
 
 const FREE_FN_CONVERTERS: Readonly<Record<string, { specifier: string; fn: string }>> = {
@@ -20,18 +22,11 @@ function loadVendorModule(specifier: string): Promise<unknown> {
 }
 
 function extractFn(mod: unknown, name: string): ((arg: unknown) => unknown) | undefined {
-  if (mod && typeof mod === 'object' && name in mod) {
-    const candidate = (mod as Record<string, unknown>)[name];
-    if (typeof candidate === 'function') return candidate as (arg: unknown) => unknown;
+  if (mod === null || (typeof mod !== 'object' && typeof mod !== 'function')) {
+    return undefined;
   }
-  return undefined;
-}
-
-interface StandardJsonSchemaProps {
-  readonly jsonSchema?: {
-    readonly input?: (opts: { target: string }) => unknown;
-    readonly output?: (opts: { target: string }) => unknown;
-  };
+  const candidate = readDataProperty(mod, name);
+  return typeof candidate === 'function' ? (candidate as (arg: unknown) => unknown) : undefined;
 }
 
 const DENIED_SCHEMA_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -60,27 +55,34 @@ export function stripNestedDollarSchema(
 }
 
 export async function defaultConvert(schema: StandardSchemaV1): Promise<unknown> {
-  const std = schema['~standard'] as StandardSchemaV1['~standard'] & StandardJsonSchemaProps;
+  const snap = readStandardSchema(schema);
+  if (snap === undefined) return {};
 
-  if (std.jsonSchema) {
-    if (typeof std.jsonSchema.output === 'function') {
-      return std.jsonSchema.output({ target: 'draft-2020-12' });
+  if (snap.jsonSchema !== null && typeof snap.jsonSchema === 'object') {
+    const output = readDataProperty(snap.jsonSchema, 'output');
+    if (typeof output === 'function') {
+      return (output as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
+        target: 'draft-2020-12',
+      });
     }
-    if (typeof std.jsonSchema.input === 'function') {
-      return std.jsonSchema.input({ target: 'draft-2020-12' });
+    const input = readDataProperty(snap.jsonSchema, 'input');
+    if (typeof input === 'function') {
+      return (input as (opts: { target: string }) => unknown).call(snap.jsonSchema, {
+        target: 'draft-2020-12',
+      });
     }
   }
 
-  const vendor = std.vendor;
+  const vendor = snap.vendor;
 
   if (vendor === 'arktype') {
     const method = extractFn(schema, 'toJsonSchema');
-    if (method) return (schema as unknown as { toJsonSchema(): unknown }).toJsonSchema();
+    if (method) return (method as () => unknown).call(schema);
     return {};
   }
 
-  const entry = FREE_FN_CONVERTERS[vendor];
-  if (entry) {
+  if (Object.hasOwn(FREE_FN_CONVERTERS, vendor)) {
+    const entry = FREE_FN_CONVERTERS[vendor]!;
     try {
       const mod = await loadVendorModule(entry.specifier);
       const convert = extractFn(mod, entry.fn);

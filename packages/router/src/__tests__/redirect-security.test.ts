@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Context } from '@nextrush/types';
 import { createRedirectHandler } from '../redirect';
 
@@ -15,7 +15,7 @@ function createMockContext(params: Record<string, string> = {}): Context {
 }
 
 describe('createRedirectHandler redirect target security', () => {
-  it('rejects generated unsafe static targets and accepts generated relative paths', () => {
+  it('rejects generated unsafe static targets and accepts generated relative paths', async () => {
     const host = fc.stringMatching(/^[a-z0-9-]{1,24}\.example$/);
     const unsafeTarget = fc.oneof(
       fc.constantFrom('javascript:', 'data:', 'vbscript:', 'file:', 'ftp:').chain((scheme) =>
@@ -39,8 +39,8 @@ describe('createRedirectHandler redirect target security', () => {
       }),
       { seed: 20261224, numRuns: 100 }
     );
-    fc.assert(
-      fc.property(relativePath, async (target) => {
+    await fc.assert(
+      fc.asyncProperty(relativePath, async (target) => {
         const handler = createRedirectHandler(target, 302);
         const ctx = createMockContext();
         await handler(ctx, async () => undefined);

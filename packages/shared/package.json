@@ -50,6 +50,14 @@
     "./thenable": {
       "types": "./dist/thenable.d.ts",
       "import": "./dist/thenable.js"
+    },
+    "./metadata": {
+      "types": "./dist/metadata.d.ts",
+      "import": "./dist/metadata.js"
+    },
+    "./route-path": {
+      "types": "./dist/route-path.d.ts",
+      "import": "./dist/route-path.js"
     }
   },
   "files": [

@@ -60,6 +60,8 @@ function route(spec: RouteSpec = {}): CompiledRouteIR {
 interface CompiledSpec {
   readonly routes?: readonly CompiledRouteIR[];
   readonly isProduction?: boolean;
+  readonly strict?: boolean;
+  readonly caseSensitive?: boolean;
   readonly diagnostics?: readonly IrDiagnostic[];
 }
 
@@ -71,8 +73,8 @@ function compiledApp(spec: CompiledSpec = {}): CompiledApp {
       fallbackStages: [],
       hasTelemetry: false,
       isProduction: spec.isProduction === true,
-      strict: false,
-      caseSensitive: true,
+      strict: spec.strict ?? false,
+      caseSensitive: spec.caseSensitive ?? true,
     },
     matcher: null,
     syncDispatchSafe: false,
@@ -597,6 +599,18 @@ describe('structural checks and strict severity promotion', () => {
 });
 
 describe('compliant security pipelines are silent', () => {
+  it('does not treat rate limiting as authentication before body reads', () => {
+    const checks = analyzeSecurityPolicy(compiledApp({
+      routes: [route({
+        method: 'POST',
+        pattern: '/limited',
+        stages: [stage('rateLimit', StageKind.ONION, StageEffects.RATE_LIMITS),
+          stage('body', StageKind.BODY, StageEffects.READS_BODY), handlerStage],
+      })],
+    }));
+    expect(findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+  });
+
   it('produces zero checks when rate limit, authn, authz, body read, and validation are ordered correctly', () => {
     const checks = analyzeSecurityPolicy(
       compiledApp({
@@ -621,21 +635,144 @@ describe('compliant security pipelines are silent', () => {
     expect(checks).toEqual([]);
   });
 
-  it('skips auto-generated HEAD mirror routes', () => {
+  it('skips auto-generated HEAD mirror routes only when paired with a GET route having matching security effects', () => {
     const checks = analyzeSecurityPolicy(
       compiledApp({
         routes: [
           route({
+            id: 1,
             method: 'GET',
             pattern: '/items',
+            stages: [stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN), handlerStage],
+          }),
+          route({
+            id: 2,
+            method: 'HEAD',
+            pattern: '/items',
             autoHead: true,
-            stages: [stage('body', StageKind.BODY, StageEffects.READS_BODY), handlerStage],
+            stages: [stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN), handlerStage],
           }),
         ],
       }),
     );
 
     expect(checks).toEqual([]);
+  });
+
+  it('flags autoHead HEAD routes whose security effects are weaker than their paired GET route', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 1,
+            method: 'GET',
+            pattern: '/admin',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+              stage('authz', StageKind.GUARD, StageEffects.ENFORCES_AUTHZ),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 2,
+            method: 'HEAD',
+            pattern: '/admin',
+            autoHead: true,
+            stages: [handlerStage],
+          }),
+        ],
+      }),
+    );
+
+    const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
+    expect(check).toBeDefined();
+    expect(check?.target).toBe('HEAD /admin');
+    expect(check?.severity).toBe('warning');
+    expect(check?.message).toContain('ENFORCES_AUTHN');
+    expect(check?.message).toContain('ENFORCES_AUTHZ');
+  });
+
+  it('flags explicit HEAD routes that weaken security effects relative to their paired GET route', () => {
+    const routes: readonly CompiledRouteIR[] = [
+      route({
+        id: 1,
+        method: 'GET',
+        pattern: '/secret',
+        stages: [
+          stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS),
+          stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+          handlerStage,
+        ],
+      }),
+      route({
+        id: 2,
+        method: 'HEAD',
+        pattern: '/secret',
+        autoHead: false,
+        stages: [handlerStage],
+      }),
+    ];
+
+    const checks = analyzeSecurityPolicy(compiledApp({ routes }));
+    const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
+    expect(check).toBeDefined();
+    expect(check?.target).toBe('HEAD /secret');
+    expect(check?.severity).toBe('warning');
+    expect(check?.message).toContain('ENFORCES_AUTHN');
+    expect(check?.message).toContain('RATE_LIMITS');
+
+    const strictChecks = analyzeSecurityPolicy(compiledApp({ routes }), { strict: true });
+    expect(findByCode(strictChecks, 'NR_SEC_HEAD_PARITY_MISMATCH')?.severity).toBe('error');
+  });
+
+  it('allows explicit HEAD routes that preserve all security effects of their paired GET route', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 1,
+            method: 'GET',
+            pattern: '/secret',
+            stages: [
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS),
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 2,
+            method: 'HEAD',
+            pattern: '/secret',
+            autoHead: false,
+            stages: [
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS),
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH')).toBeUndefined();
+  });
+
+  it('does not blindly skip unpaired or non-HEAD routes marked autoHead: true', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 1,
+            method: 'POST',
+            pattern: '/forged',
+            autoHead: true,
+            stages: [handlerStage],
+          }),
+        ],
+      }),
+    );
+
+    expect(findByCode(checks, 'NR_SEC_UNAUTHENTICATED_MUTATION')).toBeDefined();
   });
 
   it('recognizes fused ENFORCES_AUTHN on StageKind.HANDLER while still flagging post-handler ENFORCES_AUTHN', () => {
@@ -663,5 +800,242 @@ describe('compliant security pipelines are silent', () => {
     expect(
       checks.filter((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION').map((c) => c.target)
     ).toEqual(['POST /unsafe']);
+  });
+
+  it('flags public routes that read body before RATE_LIMITS while still rejecting RATE_LIMITS alone on non-public routes', () => {
+    const publicLateLimit = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'POST',
+            pattern: '/public-submit',
+            metadata: { authPolicy: 'public' },
+            stages: [
+              stage('body', StageKind.BODY, StageEffects.READS_BODY),
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(findByCode(publicLateLimit, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+
+    const nonPublicLimitOnly = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'POST',
+            pattern: '/private-submit',
+            stages: [
+              stage('limit', StageKind.ONION, StageEffects.RATE_LIMITS),
+              stage('body', StageKind.BODY, StageEffects.READS_BODY),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(findByCode(nonPublicLimitOnly, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
+  });
+
+  it('flags explicit HEAD routes missing ENFORCES_REQUEST_SECURITY enforced on paired GET', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 1,
+            method: 'GET',
+            pattern: '/cors-protected',
+            stages: [
+              stage('cors', StageKind.ONION, StageEffects.ENFORCES_REQUEST_SECURITY),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 2,
+            method: 'HEAD',
+            pattern: '/cors-protected',
+            autoHead: false,
+            stages: [handlerStage],
+          }),
+        ],
+      }),
+    );
+
+    const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
+    expect(check).toBeDefined();
+    expect(check?.message).toContain('ENFORCES_REQUEST_SECURITY');
+  });
+
+  it('pairs GET and explicit HEAD routes using caseSensitive and strict router normalization', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        caseSensitive: false,
+        strict: false,
+        routes: [
+          route({
+            id: 1,
+            method: 'GET',
+            pattern: '/Users/',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 2,
+            method: 'HEAD',
+            pattern: '/users',
+            autoHead: false,
+            stages: [handlerStage],
+          }),
+        ],
+      }),
+    );
+
+    const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
+    expect(check).toBeDefined();
+    expect(check?.message).toContain('ENFORCES_AUTHN');
+  });
+
+  it('matches NR_SEC_BODY_BEFORE_AUTH message and fix to ENFORCES_AUTHN (not claiming RATE_LIMITS alone suffices on non-public routes)', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'POST',
+            pattern: '/missing-authn',
+            stages: [
+              stage('body', StageKind.BODY, StageEffects.READS_BODY),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    const check = findByCode(checks, 'NR_SEC_BODY_BEFORE_AUTH');
+    expect(check).toBeDefined();
+    expect(check?.message).toContain('without a preceding ENFORCES_AUTHN gate');
+    expect(check?.message).not.toContain('RATE_LIMITS');
+  });
+
+  it('flags missing auth on non-mutating authenticated GET, unverified webhook-hmac, renamed HEAD params, non-schema body docs, and invalid authPolicy', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'GET',
+            pattern: '/admin/secrets',
+            stages: [handlerStage],
+            metadata: { authPolicy: 'authenticated' },
+          }),
+          route({
+            method: 'POST',
+            pattern: '/webhooks/unverified',
+            stages: [stage('body', StageKind.BODY, StageEffects.READS_BODY), handlerStage],
+            metadata: { authPolicy: 'webhook-hmac' },
+          }),
+          route({
+            method: 'GET',
+            pattern: '/users/:id',
+            stages: [stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN), handlerStage],
+          }),
+          route({
+            method: 'HEAD',
+            pattern: '/users/:userId',
+            stages: [handlerStage],
+            autoHead: false,
+          }),
+          route({
+            method: 'POST',
+            pattern: '/docs-only-body',
+            stages: [
+              stage('auth', StageKind.GUARD, StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ),
+              stage('body', StageKind.BODY, StageEffects.READS_BODY),
+              handlerStage,
+            ],
+            metadata: { request: { body: { description: 'JSON object only' } } },
+          }),
+          route({
+            method: 'GET',
+            pattern: '/typo-policy',
+            stages: [handlerStage],
+            metadata: { authPolicy: 'authenicated' as unknown as 'authenticated' },
+          }),
+          route({
+            method: 'GET',
+            pattern: '/health',
+            stages: [
+              { ...stage('body', StageKind.BODY, StageEffects.READS_BODY), skipOnBodyless: true },
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'GET /admin/secrets')).toBe(
+      true,
+    );
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /webhooks/unverified'),
+    ).toBe(true);
+    expect(checks.some((c) => c.code === 'NR_SEC_HEAD_PARITY_MISMATCH' && c.target === 'HEAD /users/:userId')).toBe(
+      true,
+    );
+    expect(checks.some((c) => c.code === 'NR_SEC_UNVALIDATED_BODY' && c.target === 'POST /docs-only-body')).toBe(true);
+    expect(checks.some((c) => c.code === 'NR_SEC_INVALID_AUTH_POLICY' && c.target === 'GET /typo-policy')).toBe(true);
+    expect(checks.some((c) => c.target === 'GET /health')).toBe(false);
+  });
+
+  it('emits NR_SEC_INVALID_AUTH_POLICY on throwing-getPrototypeOf Proxy metadata and rejects forged stage.effects exceeding STAGE_EFFECTS', () => {
+    const hostileProxyMeta = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error('prototype trap');
+        },
+      },
+    );
+    const taggedBodyFn = async (_ctx: unknown, next: () => Promise<void>) => next();
+    (taggedBodyFn as unknown as Record<symbol, unknown>)[Symbol.for('nextrush.stageEffects')] = StageEffects.READS_BODY;
+
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'GET',
+            pattern: '/hostile-proxy-meta',
+            stages: [handlerStage],
+            metadata: hostileProxyMeta as unknown as CompiledRouteIR['metadata'],
+          }),
+          route({
+            method: 'POST',
+            pattern: '/forged-effects',
+            stages: [
+              {
+                kind: StageKind.BODY,
+                name: 'forgedBody',
+                fn: taggedBodyFn as unknown as StageIR['fn'],
+                effects: StageEffects.READS_BODY | StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+              },
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_INVALID_AUTH_POLICY' && c.target === 'GET /hostile-proxy-meta'),
+    ).toBe(true);
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /forged-effects'),
+    ).toBe(true);
   });
 });

@@ -31,7 +31,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 5 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
 | [`documentation/`](documentation/) | Documentation-site information architecture and content experience | 2 |
-| [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 1 |
+| [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 2 |
 | [`repo-tooling/`](repo-tooling/) | Monorepo engineering tools, linting, formatting, type-checking and CI gates | 1 |
 | [`release-process/`](release-process/) | Versioning, publishing and release strategy | 1 |
 
@@ -103,6 +103,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 034 | [`@nextrush/cookies` — first-class `ctx.cookies` context capability](request-data/034-cookies-first-class-context-capability.md) | Accepted |
 | 036 | [`@nextrush/logger` — public surface policy & `@nextrush/log` v0.3 migration](request-data/036-logger-log-v03-surface.md) | Approved (breaking) |
 | 047 | [`@nextrush/body-parser` — opt-in lazy body parsing](request-data/047-lazy-body-parsing.md) | Implemented |
+| 048 | [Response helper status argument](request-data/048-response-helper-status-argument.md) | Implemented |
 | 053 | [`@nextrush/stream` v2 — edge-native delivery, pre-first-byte error semantics & streaming DX](request-data/053-stream-v2-edge-dx-and-semantics.md) | Draft |
 | 061 | [`@nextrush/form-data` — Opt-in Streaming Multipart Parser](request-data/061-opt-in-streaming-multipart.md) | Draft |
 
@@ -198,6 +199,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | # | RFC | Status |
 | --- | --- | --- |
 | 035 | [Ecosystem interoperability — `@nextrush/express-bridge`](ecosystem-interop/035-express-bridge.md) | Shipped |
+| 035 companion | [Compatibility surface report](ecosystem-interop/035-compatibility-surface-report.md) | P0 complete |
 
 ### Repository tooling
 

@@ -1,4 +1,14 @@
-import { ROUTE_PATH_RESTORE_KEY, type CompiledApp, type CompiledRouteIR, type Context, type HttpMethod, type RouteParams } from '@nextrush/types';
+import {
+  ROUTE_PATH_RESTORE_KEY,
+  StageKind,
+  type CompiledApp,
+  type CompiledRouteIR,
+  type CompiledSlot,
+  type Context,
+  type HttpMethod,
+  type RouteParams,
+} from '@nextrush/types';
+import { HttpError, toErrorEnvelope } from '@nextrush/errors';
 import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
 import { resolveMountPathEquivalence } from '@nextrush/shared/text';
 import { DEFAULT_TIMEOUT_MS } from './constants';
@@ -27,11 +37,13 @@ export interface NativeRouteTableOptions {
   scheduler?: DeadlineScheduler;
 }
 
-export interface NativeRouteTable extends Record<string, Record<string, NativeRouteHandlerFn>> {
+export interface NativeRouteTable extends Record<
+  string,
+  Record<string, NativeRouteHandlerFn> | (() => void) | undefined
+> {
   readonly dispose?: () => void;
 }
 
-const defaultNativeDeadlines = new DeadlineScheduler();
 interface NativeSettleState {
   done: boolean;
   errorSettling: boolean;
@@ -134,7 +146,7 @@ function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): vo
     (state.ctx as { path: string }).path = state.outerPath;
   }
   try {
-    state.options.onError(err, state.ctx).then(
+    Promise.resolve(state.options.onError(err, state.ctx)).then(
       (res) => {
         if (state.done) return;
         state.done = true;
@@ -243,7 +255,7 @@ function finalizeNativeResponse(ctx: NativeContext): Response {
     if (ctx._commitStaticNotFound !== undefined) {
       ctx._commitStaticNotFound();
     } else {
-      ctx.json({ error: 'Not Found' });
+      ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
     }
   }
   return ctx.getResponse();
@@ -313,14 +325,50 @@ function settleNativeAsync(
   return promise;
 }
 
+function freezeCompiledSlotTable(compiled: CompiledApp | undefined): void {
+  const slotsById = compiled?.slotsById;
+  if (slotsById === undefined) return;
+  for (const entry of slotsById) {
+    if (entry !== undefined && !Object.isFrozen(entry)) {
+      Object.freeze(entry);
+    }
+  }
+  if (!Object.isFrozen(slotsById)) {
+    Object.freeze(slotsById);
+  }
+}
+
+function isSafeDirectHandlerBypass(
+  route: CompiledRouteIR,
+  slot: CompiledSlot,
+  compiled: CompiledApp | undefined
+): boolean {
+  if (slot.directHandlerOnly !== true) return false;
+  if (slot.route !== route) return false;
+  if (compiled?.hasTelemetry === true) return false;
+  if (route.mountPrefix !== undefined && route.mountPrefix !== '/') return false;
+  if (route.stages.length !== 1) return false;
+  const onlyStage = route.stages[0]!;
+  if (onlyStage.kind !== StageKind.HANDLER) return false;
+  if (onlyStage.skipOnBodyless === true) return false;
+  return onlyStage.fn === route.handler;
+}
+
 export function createNativeRouteHandler(
   route: CompiledRouteIR,
   options: NativeRouteTableOptions,
   compiled?: CompiledApp,
-  scheduler: DeadlineScheduler = defaultNativeDeadlines
+  scheduler: DeadlineScheduler = new DeadlineScheduler()
 ): NativeRouteHandlerFn {
-  const slot = compiled?.slotsById?.[route.id];
-  const slotExec = slot?.directHandlerOnly === true ? undefined : slot?.exec;
+  freezeCompiledSlotTable(compiled);
+  const rawSlot = route.id >= 2 ? compiled?.slotsById?.[route.id] : undefined;
+  const slot = rawSlot?.route === route ? rawSlot : undefined;
+  const slotExec =
+    slot !== undefined && !isSafeDirectHandlerBypass(route, slot, compiled) ? slot.exec : undefined;
+  const directHandler =
+    route.stages.length === 1 && route.stages[0]!.kind === StageKind.HANDLER
+      ? route.stages[0]!.fn
+      : route.handler;
   const hasParams = route.params.length > 0;
   const paramNames = hasParams ? route.params.map((p) => p.name) : undefined;
   const mountPrefix = route.mountPrefix;
@@ -348,6 +396,7 @@ export function createNativeRouteHandler(
       const safeParams = Object.create(null) as Record<string, string>;
       if (paramNames !== undefined) {
         for (const name of paramNames) {
+          if (!Object.hasOwn(rawParams, name)) continue;
           const value = rawParams[name];
           if (value !== undefined) safeParams[name] = value;
         }
@@ -379,7 +428,7 @@ export function createNativeRouteHandler(
           ? slotExec(ctx)
           : usesExecuteRoute
             ? compiled!.executeRoute(route, ctx)
-            : (route.handler(ctx, NOOP_NEXT_PROMISE) as unknown);
+            : (directHandler(ctx, NOOP_NEXT_PROMISE) as unknown);
 
       if (res === undefined || res === RESOLVED_PROMISE) {
         if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
@@ -404,11 +453,7 @@ export function createNativeRouteHandler(
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return finalizeNativeResponse(ctx);
     } catch (err) {
-      if (timeoutMs > 0) {
-        return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs, scheduler);
-      }
-      if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
-      return options.onError(err, ctx);
+      return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs, scheduler);
     }
   };
 }
@@ -417,6 +462,7 @@ export function buildNativeRouteTable(
   compiled: CompiledApp,
   options: NativeRouteTableOptions
 ): NativeRouteTable | undefined {
+  freezeCompiledSlotTable(compiled);
   const explicitHeadPatterns = new Set<string>();
   for (const route of compiled.ir.routes) {
     if (route.method === 'HEAD' && !route.autoHead) explicitHeadPatterns.add(route.pattern);
@@ -441,19 +487,30 @@ export function buildNativeRouteTable(
     if (route.params.length > 0 && options.fallbackFetch === undefined) continue;
     if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
     serverDeadlines ??= new DeadlineScheduler();
-    (routesTable[route.pattern] ??= Object.create(null) as Record<string, NativeRouteHandlerFn>)[
-      route.method
-    ] = createNativeRouteHandler(route, options, compiled, serverDeadlines);
+    let methodTable = routesTable[route.pattern];
+    if (methodTable === undefined || typeof methodTable === 'function') {
+      methodTable = Object.create(null) as Record<string, NativeRouteHandlerFn>;
+      routesTable[route.pattern] = methodTable;
+    }
+    methodTable[route.method] = createNativeRouteHandler(route, options, compiled, serverDeadlines);
     loweredCount++;
   }
   if (loweredCount === 0) return undefined;
+  for (const pattern in routesTable) {
+    const methodTable = routesTable[pattern];
+    if (methodTable !== undefined && typeof methodTable !== 'function') {
+      Object.freeze(methodTable);
+    }
+  }
   if (ownsScheduler && serverDeadlines !== undefined) {
     Object.defineProperty(routesTable, 'dispose', {
       configurable: false,
       enumerable: false,
-      value: (): void => serverDeadlines?.dispose(),
+      value: () => {
+        serverDeadlines.dispose();
+      },
       writable: false,
     });
   }
-  return routesTable;
+  return Object.freeze(routesTable);
 }

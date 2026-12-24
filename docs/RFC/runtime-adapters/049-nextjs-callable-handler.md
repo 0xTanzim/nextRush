@@ -41,7 +41,7 @@
 - **v4 (`2026-10-28`)** — P2 closed: the fixtures are pinned to real Next releases
   (`14.2.35`, `15.5.28`, `16.4.2`; Next 14 also pins React 18.3.1) and all three pass
   `next build` in both export styles. Root `docs:validate` repaired to delegate to the live
-  website harness (`pnpm --filter website docs:verify`); the dead `scripts/docs/build-docs.ts`
+  website harness (`pnpm --filter website docs:verify`); the dead scripts/docs/build-docs.ts (retired)
   reference is gone.
 - **v5 (`2026-10-28`)** — Review corrections: coverage re-measured at 97.18% lines / 96%
   functions after the cache regression tests, and the docs validator result recorded precisely
@@ -427,7 +427,7 @@ Direct assignment stays a build/runtime error and the seven-engine defect stays 
 - **Cross-runtime:** the conformance suite runs the `nextjs` driver in-process under Node/vitest;
   the bun/deno/workerd runners prove the underlying execution engines on their real runtimes.
 - **Docs validation:** `pnpm docs:validate` delegates to `pnpm --filter website docs:verify`
-  (the retired `scripts/docs/build-docs.ts` is not reintroduced). Both `docs:validate` and
+  (the retired scripts/docs/build-docs.ts is not reintroduced). Both `docs:validate` and
   `docs:validate:strict` use that one harness because it has no warning-only mode: every finding
   — including the `⚠` lint class — makes it exit 1, so the strict alias does not weaken the gate.
   The harness currently exits 1 with 102 pre-existing website findings — 9 broken links, 80 MDX

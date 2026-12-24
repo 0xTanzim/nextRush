@@ -236,10 +236,40 @@ export function createTelemetryEnvelope(
 
       let res: unknown;
       try {
-        res =
-          sampled && typeof hooks?.runInContext === 'function'
-            ? hooks.runInContext(token, () => inner(ctx))
-            : inner(ctx);
+        if (sampled && typeof hooks?.runInContext === 'function') {
+          const state: { invoked: boolean; result: Promise<void> | undefined } = {
+            invoked: false,
+            result: undefined,
+          };
+          const hookRes: unknown = hooks.runInContext(token, () => {
+            if (!state.invoked) {
+              state.invoked = true;
+              state.result = inner(ctx);
+            }
+            return state.result;
+          });
+          const hookThenable =
+            hookRes !== null &&
+            hookRes !== undefined &&
+            typeof (hookRes as PromiseLike<unknown>).then === 'function';
+          if (hookThenable) {
+            const innerRes = state.result;
+            if (
+              state.invoked &&
+              innerRes !== undefined &&
+              hookRes !== innerRes &&
+              typeof (innerRes as PromiseLike<unknown>).then === 'function'
+            ) {
+              res = Promise.all([innerRes, hookRes as PromiseLike<unknown>]);
+            } else {
+              res = hookRes;
+            }
+          } else {
+            res = state.invoked ? state.result : hookRes;
+          }
+        } else {
+          res = inner(ctx);
+        }
       } catch (err: unknown) {
         if (runnerManagedErrors) {
           carrier.dispatchSettled = true;

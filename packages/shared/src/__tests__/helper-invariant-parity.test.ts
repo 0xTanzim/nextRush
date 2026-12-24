@@ -74,11 +74,18 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     expect((withStatus as Error & { status?: number; code?: string }).code).toBe('TEAPOT');
   });
 
-  it('hasCtlChar detects CTL bytes including NUL/LF/DEL and optional HTAB', () => {
+  it('hasCtlChar detects C0, DEL, and C1 CTL bytes and optional HTAB', () => {
     expect(hasCtlChar('ok')).toBe(false);
     expect(hasCtlChar('a\x00b')).toBe(true);
     expect(hasCtlChar('a\nb')).toBe(true);
     expect(hasCtlChar('a\x7fb')).toBe(true);
+    expect(hasCtlChar('a\x80b')).toBe(true);
+    expect(hasCtlChar('a\x85b')).toBe(true);
+    expect(hasCtlChar('a\x9bb')).toBe(true);
+    expect(hasCtlChar('a\x9fb')).toBe(true);
+    expect(hasCtlChar('a\x9fb', true)).toBe(true);
+    expect(hasCtlChar('a\xa0b')).toBe(false);
+    expect(hasCtlChar('/café')).toBe(false);
     expect(hasCtlChar('a\tb')).toBe(true);
     expect(hasCtlChar('a\tb', true)).toBe(false);
 
@@ -87,7 +94,7 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
         let expected = false;
         for (let i = 0; i < value.length; i++) {
           const c = value.charCodeAt(i);
-          if (c < 0x20 || c === 0x7f) {
+          if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
             expected = true;
             break;
           }
@@ -98,7 +105,7 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
     );
   });
 
-  it('documents HTAB divergence between shared.hasCtlChar and cors/helmet allowHtab copies', () => {
+  it('documents HTAB and C1 divergence between shared.hasCtlChar and cors/helmet allowHtab copies', () => {
     expect(hasCtlChar('\t')).toBe(true);
     expect(corsHelmetHasCtlChar('\t')).toBe(false);
 
@@ -106,6 +113,18 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
       fc.property(fc.string({ unit: 'binary', minLength: 0, maxLength: 24 }), (value) => {
         const typesResult = hasCtlChar(value);
         const localResult = corsHelmetHasCtlChar(value);
+        let hasC1 = false;
+        for (let i = 0; i < value.length; i++) {
+          const c = value.charCodeAt(i);
+          if (c >= 0x80 && c <= 0x9f) {
+            hasC1 = true;
+            break;
+          }
+        }
+        if (hasC1) {
+          expect(typesResult).toBe(true);
+          return;
+        }
         if (!value.includes('\t')) {
           expect(typesResult).toBe(localResult);
           return;

@@ -1,5 +1,5 @@
-import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, STAGE_EFFECTS, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type StageEffectsMask, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
-import { classifyStageEffects } from '@nextrush/shared/executor';
+import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type StageEffectsMask, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
+import { classifyStageEffects, recordWrappedStageOrigins } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 
 export type { TelemetryIRPassResult };
@@ -19,15 +19,10 @@ function stageEffectsOf(stage: StageIR): StageEffectsMask | undefined {
   return tagged !== 0 ? tagged : undefined;
 }
 
-function carryStageEffects(fn: Middleware, effects: StageEffectsMask | undefined): void {
-  if (effects === undefined || effects === 0) return;
-  (fn as unknown as Record<symbol, unknown>)[STAGE_EFFECTS] = effects;
-}
-
 function withWrappedFn(stage: StageIR, fn: Middleware): StageIR {
   const effects = stageEffectsOf(stage);
+  recordWrappedStageOrigins(fn, [stage.fn], effects);
   if (effects === undefined) return { ...stage, fn };
-  carryStageEffects(fn, effects);
   return { ...stage, fn, effects };
 }
 
@@ -40,9 +35,9 @@ function wrapStageFn(
 ): StageIR {
   const effects = stageEffectsOf(stage);
   const rewritten = wrapStageCore(stage, observer, mode, isHandler, handlerTraceLabel);
-  if (effects === undefined) return rewritten;
   if (rewritten === stage) return stage;
-  carryStageEffects(rewritten.fn, effects);
+  recordWrappedStageOrigins(rewritten.fn, [stage.fn], effects);
+  if (effects === undefined) return rewritten;
   return { ...rewritten, effects };
 }
 

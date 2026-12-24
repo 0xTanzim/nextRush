@@ -101,7 +101,7 @@ function fakeProfiler(captureImpl?: (opts?: unknown) => Promise<ProfileCaptureRe
 }
 
 describe('profile handler body parsing and validation', () => {
-  it('rejects an unparsable body with the parser message', async () => {
+  it('rejects an unparsable body with a stable parser message', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
 
     const withError = fakeCtx({
@@ -111,7 +111,7 @@ describe('profile handler body parsing and validation', () => {
     });
     await handler(withError.ctx);
     expect(withError.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'INVALID_JSON_BODY', message: 'Invalid JSON body: bad token' }),
+      expect.objectContaining({ code: 'INVALID_JSON_BODY', message: 'Invalid JSON body' }),
       400,
     );
   });

@@ -120,11 +120,12 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
       segmentIndex: 1,
       constraint: { kind: 'int', raw: 'int' },
     };
+    const itemHandler = ((ctx: Context) => ctx.json({ ok: true })) as never;
     const compiledRoute: CompiledRouteIR = {
       id: 2,
       method: 'GET',
       pattern: '/items/:id<int>',
-      handler: ((ctx: Context) => ctx.json({ ok: true })) as never,
+      handler: itemHandler,
       staticSegments: ['items', null],
       params: [param],
       isWildcard: false,
@@ -135,7 +136,7 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
       metadata: { authPolicy: 'authenticated' },
       stages: [
         { kind: StageKind.BEFORE, name: 'verifyJwt', fn: authMw, effects: StageEffects.ENFORCES_AUTHN },
-        { kind: StageKind.HANDLER, name: 'handler', fn: ((ctx: Context) => ctx.json({ ok: true })) as never },
+        { kind: StageKind.HANDLER, name: 'handler', fn: itemHandler },
       ],
     };
     const router = withCompileContract(
@@ -239,6 +240,7 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
   });
 
   it('wires the security analyzer into doctor() with profile and strict options', async () => {
+    const orderHandler = ((ctx: Context) => ctx.json({ ok: true })) as never;
     const postRouter = withCompileContract(
       {
         routes: (): Middleware => async (_ctx, next) => next(),
@@ -251,7 +253,7 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
           id: 2,
           method: 'POST',
           pattern: '/orders',
-          handler: ((ctx: Context) => ctx.json({ ok: true })) as never,
+          handler: orderHandler,
           staticSegments: ['orders'],
           params: [],
           isWildcard: false,
@@ -259,7 +261,7 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
           caps: 0 as CompiledRouteIR['caps'],
           executionTier: 'tier1-direct',
           allowHeader: 'POST',
-          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: ((ctx: Context) => ctx.json({ ok: true })) as never }],
+          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: orderHandler }],
         },
       ],
     ) as unknown as Router;

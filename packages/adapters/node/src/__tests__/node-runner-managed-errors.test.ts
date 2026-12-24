@@ -139,7 +139,7 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
 
       const res504 = await httpGet(instance.port, '/fail-and-hang');
       expect(res504.status).toBe(504);
-      expect(JSON.parse(res504.body)).toEqual({ error: 'Gateway Timeout' });
+      expect(JSON.parse(res504.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Gateway Timeout', status: 504 });
       expect(lateWriteAttempted).toBe(false);
 
       await new Promise((resolve) => setTimeout(resolve, 210));
@@ -197,7 +197,7 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
 
     const rejectRes = await httpGet(instance.port, '/reject-formatter');
     expect(rejectRes.status).toBe(500);
-    expect(JSON.parse(rejectRes.body)).toEqual({ error: 'Internal Server Error' });
+    expect(JSON.parse(rejectRes.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Internal Server Error', status: 500 });
     const loggedMessages = errorCalls.map((call) => String(call[1] ?? call[0]));
     expect(loggedMessages.some((m) => m.includes('original dispatch root'))).toBe(true);
     expect(loggedMessages.some((m) => m.includes('formatter crash'))).toBe(true);

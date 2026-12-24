@@ -1,5 +1,5 @@
 import type { Application, Logger } from '@nextrush/core';
-import { toError } from '@nextrush/errors';
+import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
 import { monotonicNowMs } from '@nextrush/shared/time';
 import {
   assertValidMaxBodySize,
@@ -31,7 +31,7 @@ import {
 } from 'node:http';
 import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
-import { createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
+import { closeHttp2AfterResponseFinish, createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
 import {
   createNodeServer,
@@ -132,7 +132,7 @@ function answerNodeFallback(
   if (res.headersSent || res.writableEnded || res.destroyed) return;
   if (!ctx.responded) {
     ctx.status = status;
-    ctx.json({ error });
+    ctx.json(toErrorEnvelope(new HttpError(status, error, { expose: true })));
   }
   ctx.flushResponse();
 }
@@ -257,21 +257,24 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
   const onNodeTimeout = (ctx: NodeContext): void => {
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
-    ctx.triggerTimeout();
     if (res.headersSent) {
-      if (!res.writableEnded && !res.destroyed) {
-        res.destroy();
-      }
-      if (claimSettle(ctx)) finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
+      ctx._settleDeadlineId = 0;
       return;
     }
+    ctx.triggerTimeout();
     if (res.writableEnded || res.destroyed) {
       if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
       return;
     }
     if (!claimSettle(ctx)) return;
-    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
-    answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
+    const isSlowBody = !ctx.responded && ctx._isAwaitingClientBody();
+    const status = isSlowBody ? 408 : 504;
+    const message = isSlowBody ? 'Request Timeout' : 'Gateway Timeout';
+    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || status) : status);
+    if (isSlowBody) {
+      ctx._markSlowBodyClose();
+    }
+    answerNodeFallback(ctx, res, status, message);
   };
 
   return (
@@ -469,8 +472,12 @@ function createNodeHandler(
     }
     dispatchReady(handler, req, res);
   }) as DisposableNodeHandler;
-  listener.dispose = (): void => deadlines.dispose();
-  listener.retire = (): boolean => deadlines.retire();
+  listener.dispose = (): void => {
+    deadlines.dispose();
+  };
+  listener.retire = (): boolean => {
+    return deadlines.retire();
+  };
 
   return listener;
 }
@@ -492,7 +499,8 @@ function endJson(
   extra?: Record<string, string>
 ): void {
   if (!res.headersSent) {
-    res.writeHead(status, { 'Content-Type': 'application/json', ...extra }).end(`{"error":"${error}"}`);
+    const body = JSON.stringify(toErrorEnvelope(new HttpError(status, error, { expose: true })));
+    res.writeHead(status, { 'Content-Type': 'application/json', ...extra }).end(body);
   }
 }
 
@@ -578,12 +586,8 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     req.setTimeout(sockTimeout, () => {
       if (!res.headersSent && !res.writableEnded && !res.destroyed) {
         endJson(res, 408, 'Request Timeout');
-        if (!res.writableFinished) {
-          res.once('finish', () => {
-            if (!req.destroyed) req.destroy();
-          });
-          return;
-        }
+        closeHttp2AfterResponseFinish(req, res);
+        return;
       }
       if (!req.destroyed) req.destroy();
     });
@@ -603,13 +607,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     if (Number(req.headers['content-length']) > maxBodySize) {
       endJson(res, 413, 'Payload Too Large', req.httpVersionMajor === 2 ? undefined : { Connection: 'close' });
       if (req.httpVersionMajor === 2) {
-        if (!res.writableFinished) {
-          res.once('finish', () => {
-            if (!req.destroyed) req.destroy();
-          });
-        } else if (!req.destroyed) {
-          req.destroy();
-        }
+        closeHttp2AfterResponseFinish(req, res);
       }
       return;
     }

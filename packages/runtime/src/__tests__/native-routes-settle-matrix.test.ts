@@ -11,10 +11,12 @@ class MatrixTestContext extends WebContextBase {
 }
 
 function makeMatrixRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
-  const handler = (ctx: Context) => {
-    ctx.json({ direct: true });
-    return RESOLVED_PROMISE;
-  };
+  const handler =
+    overrides.handler ??
+    ((ctx: Context) => {
+      ctx.json({ direct: true });
+      return RESOLVED_PROMISE;
+    });
   return {
     id: 2,
     method: 'GET',
@@ -641,5 +643,123 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
       observedPath: '/api/v1/orders/99',
       err: 'boom:/orders/99',
     });
+  });
+
+  it('catches synchronous throws and rejections from onError formatter when timeout is 0 and invokes onFormatterError', async () => {
+    const route = makeMatrixRoute({
+      id: 9,
+      pattern: '/sync-boom',
+      staticSegments: ['sync-boom'],
+      handler: (() => {
+        throw new Error('handler-crash');
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+      },
+      matcher: {
+        matchRouteId: () => 9,
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      },
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { route, exec: () => { throw new Error('handler-crash'); } }],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const syncFormatterErr = vi.fn();
+    const syncTable = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 0,
+      onError: () => {
+        throw new Error('formatter-sync-crash');
+      },
+      onFormatterError: syncFormatterErr,
+    });
+    const syncRes = await syncTable!['/sync-boom']!['GET']!(new Request('http://localhost/sync-boom'));
+    expect(syncRes.status).toBe(500);
+    expect(await syncRes.json()).toMatchObject({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'INTERNAL_SERVER_ERROR',
+      status: 500,
+    });
+    expect(syncFormatterErr).toHaveBeenCalledTimes(1);
+
+    const asyncFormatterErr = vi.fn();
+    const asyncTable = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 0,
+      onError: async () => {
+        throw new Error('formatter-async-crash');
+      },
+      onFormatterError: asyncFormatterErr,
+    });
+    const asyncRes = await asyncTable!['/sync-boom']!['GET']!(new Request('http://localhost/sync-boom'));
+    expect(asyncRes.status).toBe(500);
+    expect(asyncFormatterErr).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies only own param properties from req.params without reading Object.prototype keys', async () => {
+    let observedParams: Record<string, string> | undefined;
+    const route = makeMatrixRoute({
+      id: 10,
+      pattern: '/proto/:toString',
+      staticSegments: ['proto', null],
+      params: [{ name: 'toString', segmentIndex: 1 }],
+      handler: ((ctx: Context) => {
+        observedParams = ctx.params;
+        ctx.json({ hasToString: 'toString' in ctx.params });
+        return RESOLVED_PROMISE;
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+      },
+      matcher: {
+        matchRouteId: () => 10,
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      },
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { route, exec: (ctx) => { observedParams = ctx.params; ctx.json({ hasToString: 'toString' in ctx.params }); return RESOLVED_PROMISE; } }],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      fallbackFetch: () => new Response('fallback', { status: 404 }),
+      onError: async () => new Response('err', { status: 500 }),
+    });
+    const req = new Request('http://localhost/proto/x') as Request & { params?: Record<string, string> };
+    req.params = {};
+    const res = await table!['/proto/:toString']!['GET']!(req);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ hasToString: false });
+    expect(observedParams?.['toString']).toBeUndefined();
   });
 });

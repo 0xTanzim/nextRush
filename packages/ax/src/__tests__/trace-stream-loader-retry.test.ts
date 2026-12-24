@@ -41,7 +41,9 @@ describe('loadTraceStreams lazy loader retry behavior', () => {
     try {
       const firstReport = await trace(app, '/stream');
       expect(firstReport.status).toBe(500);
-      expect(caughtErrors).toEqual([transientError]);
+      expect(caughtErrors.map((err) => (err instanceof Error && 'cause' in err ? err.cause : err))).toEqual([
+        transientError,
+      ]);
       expect(loadAttempts).toBe(1);
 
       const secondReport = await trace(app, '/stream');
@@ -91,7 +93,10 @@ describe('loadTraceStreams lazy loader retry behavior', () => {
 
       expect(firstReport.status).toBe(500);
       expect(secondReport.status).toBe(500);
-      expect(caughtErrors).toEqual([persistentError, persistentError]);
+      expect(caughtErrors.map((err) => (err instanceof Error && 'cause' in err ? err.cause : err))).toEqual([
+        persistentError,
+        persistentError,
+      ]);
       expect(loadAttempts).toBe(2);
       expect(unhandledRejections).toEqual([]);
     } finally {

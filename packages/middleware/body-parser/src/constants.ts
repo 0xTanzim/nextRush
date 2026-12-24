@@ -1,7 +1,8 @@
-import { SKIP_ON_BODYLESS, type Middleware } from '@nextrush/types';
+import { SKIP_ON_BODYLESS } from '@nextrush/types';
+import { markSkipOnBodyless } from '@nextrush/shared/executor';
 import { isBodylessMethod } from '@nextrush/shared/http';
 
-export { isBodylessMethod, SKIP_ON_BODYLESS };
+export { isBodylessMethod, markSkipOnBodyless, SKIP_ON_BODYLESS };
 
 export const DEFAULT_LIMITS = {
   JSON: 1024 * 1024,
@@ -55,11 +56,6 @@ export const PATTERNS = {
   ARRAY_NOTATION: /\[\]$/,
   NESTED_NOTATION: /\[|\]/,
 } as const;
-
-export function markSkipOnBodyless(mw: Middleware): Middleware {
-  (mw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
-  return mw;
-}
 
 const BASE_KEYS = 'limit,type,rawBody,verify,lazy';
 

@@ -231,7 +231,7 @@ export async function readStreamBounded(
 export function hasCtlChar(value: string, allowHtab = false): boolean {
   for (let i = 0; i < value.length; i++) {
     const c = value.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) {
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
       if (allowHtab && c === 0x09) continue;
       return true;
     }

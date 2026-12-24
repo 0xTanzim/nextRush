@@ -23,7 +23,7 @@ export const nextjsDriver: ConformanceDriver = {
   handlerTimeout504: true,
   teardownOnShutdown: false,
   transportAbortFiresSignal: true,
-  honorsCloudflareIp: true,
+  honorsCloudflareIp: false,
   honorsPostHandlerHeaderWrite: true,
   supportsQuery: false,
   // `toRequest` builds through `URL`, which resolves a dot segment before the

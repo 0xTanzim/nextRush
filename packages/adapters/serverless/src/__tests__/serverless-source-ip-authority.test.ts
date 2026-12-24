@@ -168,13 +168,13 @@ describe('serverless sourceIp authority over client-supplied X-Forwarded-For', (
       expect(ip).toBe('192.0.2.50');
     });
 
-    it('does not duplicate a platform hop the gateway already appended', async () => {
+    it('appends the validated platform peer even when client XFF ends with the same IP', async () => {
       const ip = await resolveIp(
         apigwV1,
         2,
         v1Event({ 'x-forwarded-for': `203.0.113.7, ${PLATFORM}` }, PLATFORM)
       );
-      expect(ip).toBe('203.0.113.7');
+      expect(ip).toBe(PLATFORM);
       expect(
         await resolveIp(apigwV1, 1, v1Event({ 'x-forwarded-for': `203.0.113.7, ${PLATFORM}` }, PLATFORM))
       ).toBe(PLATFORM);

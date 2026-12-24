@@ -38,6 +38,20 @@ function makeCtx(path: string, method: HttpMethod): Context {
   } as unknown as Context;
 }
 describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', () => {
+  it('clears stale params before a later dynamic lookup misses', () => {
+    const router = createRouter();
+    router.get('/users/:id', noop);
+    router.get('/files/*', noop);
+    router.seal();
+    const matcher = router.compileMatcher();
+    const ctx = makeCtx('/users/42', 'GET');
+
+    expect(matcher.matchRouteId!('GET', '/users/42', ctx)).toBeGreaterThanOrEqual(2);
+    expect(ctx.params).toEqual({ id: '42' });
+    expect(matcher.matchRouteId!('GET', '/missing', ctx)).toBe(-1);
+    expect(ctx.params).toEqual(EMPTY_PARAMS);
+  });
+
   it('never reassigns ctx.path on cls === 1 and binds original client casing on cls === 2', () => {
     const router = createRouter({ caseSensitive: false });
     router.get('/users/:id/posts/:postId', noop);
@@ -209,8 +223,11 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       expect(matcher.matchRouteId!('GET', '/files/a/b', makeCtx('/files/a/b', 'GET'))).toBe(-3);
 
       const ctxSkipped = makeCtx('/users/42', 'GET');
-      ctxSkipped.params = EMPTY_PARAMS;
+      ctxSkipped.params = { stale: 'value' };
       expect(matcher.matchRouteId!('GET', '/users/42', ctxSkipped)).toBe(-3);
+      expect(ctxSkipped.params).toEqual({ id: '42' });
+      expect(matcher.matchRouteId!('GET', '/missing', ctxSkipped)).toBe(-1);
+      expect(ctxSkipped.params).toEqual(EMPTY_PARAMS);
     }
 
     for (const sentinel of [DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID]) {
@@ -412,5 +429,16 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
       }),
       { seed: 20261215, numRuns: 50 }
     );
+  });
+
+  it('clears stale ctx.params on a miss even when the router has only static routes', () => {
+    const router = createRouter();
+    router.get('/health', noop);
+    router.seal();
+    const matcher = router.compileMatcher();
+    const ctx = makeCtx('/missing', 'GET');
+    ctx.params = { leaked: 'value' };
+    expect(matcher.matchRouteId!('GET', '/missing', ctx)).toBe(-1);
+    expect(ctx.params).toEqual({});
   });
 });

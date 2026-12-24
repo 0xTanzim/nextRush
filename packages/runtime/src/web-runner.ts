@@ -1,4 +1,4 @@
-import { toError } from '@nextrush/errors';
+import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
 import type { FetchContext, Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type DispatchMarkerCarrier } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -140,7 +140,7 @@ function finalizeWebResponse(ctx: WebRunnerContext): Response {
     if (commitNotFound !== undefined) {
       commitNotFound.call(ctx);
     } else {
-      ctx.json({ error: 'Not Found' });
+      ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
     }
   }
   return ctx.getResponse();
@@ -303,6 +303,7 @@ type WebRunnerHandler<TExtra> = (
   (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response>
 ) & {
   dispose(): void;
+  retire(): boolean;
 };
 
 /**

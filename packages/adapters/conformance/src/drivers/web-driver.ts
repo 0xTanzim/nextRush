@@ -5,6 +5,7 @@ import { createHandler as createDenoHandler } from '@nextrush/adapter-deno';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { type Application, createApp } from '@nextrush/core';
 import { capabilitiesFor } from '@nextrush/runtime';
+import type { PlatformId } from '@nextrush/types';
 import { buildConformanceApp } from './app-shape';
 import { toHeaders, toResult } from './_shared';
 import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from './types';
@@ -14,7 +15,7 @@ import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from 
 type WebInvoke = (
   app: Application,
   request: Request,
-  options: { timeout?: number },
+  options: { timeout?: number; platform?: PlatformId },
   directIp: string
 ) => Response | Promise<Response>;
 
@@ -57,10 +58,13 @@ function createWebDriver(
       // extension-registered middleware is included; skipped for a `beforeBoot`
       // dispatch, where the handler being built is the thing under test.
       if (init?.beforeBoot !== true) await app.ready();
+      const invokeOptions: { timeout?: number; platform?: PlatformId } = {};
+      if (init?.timeout !== undefined) invokeOptions.timeout = init.timeout;
+      if (init?.platform !== undefined) invokeOptions.platform = init.platform;
       const response = await invoke(
         app,
         buildRequest(init),
-        init?.timeout !== undefined ? { timeout: init.timeout } : {},
+        invokeOptions,
         init?.directIp ?? ''
       );
       return toResult(response, await response.text());
@@ -137,7 +141,7 @@ function createWebDriver(
 }
 
 export const bunDriver: ConformanceDriver = createWebDriver('bun', (app, request, options, ip) => {
-  const handler = createBunHandler(app, options);
+  const handler = createBunHandler(app, options.timeout !== undefined ? { timeout: options.timeout } : {});
   // Bun's fetch handler receives the full `Bun.Server` as its 2nd argument, but
   // the runner only calls `server.requestIP(request)`; a minimal stub is enough,
   // and the Bun-specific server type is erased at this seam.
@@ -146,7 +150,7 @@ export const bunDriver: ConformanceDriver = createWebDriver('bun', (app, request
 }, false, 'bun');
 
 export const denoDriver: ConformanceDriver = createWebDriver('deno', (app, request, options, ip) => {
-  const handler = createDenoHandler(app, options);
+  const handler = createDenoHandler(app, options.timeout !== undefined ? { timeout: options.timeout } : {});
   return handler(request, { remoteAddr: { hostname: ip, port: 0 } });
 }, false, 'deno');
 

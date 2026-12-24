@@ -19,7 +19,7 @@
 | **Implementation status** | `In progress (M-01..M-05 complete; M-06 in progress)` |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
-| **Related** | `RFC-002`, `RFC-009`, `RFC-010`, `RFC-011`, `RFC-013`, `RFC-022`, `RFC-034`, `RFC-036`, `RFC-039`, `RFC-040`, `RFC-053`, `RFC-054`, `RFC-056` (`docs/RFC/runtime-adapters/056-observability-dx-redesign.md`), Gap Checklist `T025–T028`, W3C Trace Context Level 2, W3C Baggage, OpenTelemetry Spec |
+| **Related** | `RFC-002`, `RFC-009`, `RFC-010`, `RFC-011`, `RFC-013`, `RFC-022`, `RFC-034`, `RFC-036`, `RFC-039`, `RFC-040`, `RFC-053`, `RFC-054`, `RFC-056` (`docs/RFC/runtime-adapters/056-unified-observe-dx-di-visitor-and-wide-events.md`), Gap Checklist `T025–T028`, W3C Trace Context Level 2, W3C Baggage, OpenTelemetry Spec |
 
 **Profile rationale:** Introduces three new public packages, cross-cutting core/router/class lifecycle seams, multi-threaded worker export via `SharedArrayBuffer`, multi-runtime profiling capability negotiation across V8, JavaScriptCore, Deno, and ephemeral edge isolates, and strict security/cardinality guardrails targeting 10M–100M user multi-tenant SaaS and ERP workloads.
 
@@ -114,7 +114,7 @@ No package code, workspace registration, or dependency changes are authorized un
 
 *All repository facts below are `Observed` against branch `feat/http-query-method` (commit `7b183c4f`, 2026-12-06).*
 
-- **Fragmented point utilities:** NextRush ships `@nextrush/timer` (`timer`, `responseTime`, `serverTiming`, `detailedTimer` in `packages/middleware/timer/src/index.ts`), `@nextrush/logger` (`ctx.log` in `packages/middleware/logger/src/index.ts`), `@nextrush/request-id` (`requestId`, `correlationId`, `traceId` in `packages/middleware/request-id/src/index.ts`), and `@nextrush/health` (`health`, `/livez`, `/readyz` in `packages/middleware/health/src/index.ts`). None provides route-level histograms, Prometheus exposition, OTLP export, distributed span propagation, or CPU/heap profiling.
+- **Fragmented point utilities:** NextRush ships `@nextrush/timer` (`timer`, `responseTime`, `serverTiming`, `detailedTimer` in packages/middleware/timer/src/index.ts, removed), `@nextrush/logger` (`ctx.log` in `packages/middleware/logger/src/index.ts`), `@nextrush/request-id` (`requestId`, `correlationId`, `traceId` in `packages/middleware/request-id/src/index.ts`), and `@nextrush/health` (`health`, `/livez`, `/readyz` in `packages/middleware/health/src/index.ts`). None provides route-level histograms, Prometheus exposition, OTLP export, distributed span propagation, or CPU/heap profiling.
 - **Enterprise audit gap:** `docs/audits/03-gap-checklist.md` (lines 479–513) tracks four unstarted observability items: `T025` (`@nextrush/otel`), `T026` (context-propagation seam), `T027` (`@nextrush/metrics`), and `T028` (request-pipeline observability hooks).
 - **Existing CLS primitive has a runtime caveat:** `@nextrush/cls` (`packages/cls/src/store.ts:1`) has already shipped slotted ambient context storage (`createClsStore`, `clsMiddleware.slotted`, `SlottedView`), effectively addressing the core mechanism requested by `T026`. However, line 1 performs a static `import { AsyncLocalStorage } from 'node:async_hooks'`. It works on Node.js, Bun, Deno, and Cloudflare Workers with `nodejs_compat`, and supports injecting a custom `storage?: AsyncStorageLike | null`, **but** a bare Web-only edge isolate without `nodejs_compat` cannot statically import `@nextrush/cls`.
 - **Missing route template seam on `Context`:** `packages/types/src/context.ts` exposes `ctx.state`, `ctx.runtime`, `ctx.platform`, `ctx.bodySource`, `ctx.cookies`, `ctx.raw`, and `@internal ctx.signal: AbortSignal` (lines 168–272). It does **not** expose the matched normalized route template (`routePattern`) or dense integer route ID (`routeId`) from `@nextrush/router`. Any user-written metrics middleware today can only read raw `ctx.path`.
@@ -147,7 +147,7 @@ Without framework-owned telemetry seams, teams operating NextRush on high-throug
 
 | ID | Claim / fact | Status | Source / verification |
 |---|---|---|---|
-| `EV-01` | `@nextrush/timer`, `@nextrush/logger`, `@nextrush/request-id`, `@nextrush/health` exist without Prometheus/OTLP/histogram/profiling support | `Observed` | `packages/middleware/timer/src/index.ts`, `packages/middleware/logger/src/index.ts`, `packages/middleware/request-id/src/index.ts`, `packages/middleware/health/src/index.ts` |
+| `EV-01` | `@nextrush/timer`, `@nextrush/logger`, `@nextrush/request-id`, `@nextrush/health` exist without Prometheus/OTLP/histogram/profiling support | `Observed` | packages/middleware/timer/src/index.ts (removed), `packages/middleware/logger/src/index.ts`, `packages/middleware/request-id/src/index.ts`, `packages/middleware/health/src/index.ts` |
 | `EV-02` | `T025` (`@nextrush/otel`), `T026` (ALS seam), `T027` (`@nextrush/metrics`), `T028` (pipeline hooks) are open in gap checklist | `Observed` | `docs/audits/03-gap-checklist.md` lines 479–513 |
 | `EV-03` | `@nextrush/cls` ships slotted storage (`clsMiddleware.slotted`) and imports `AsyncLocalStorage` from `node:async_hooks` | `Observed` | `packages/cls/src/store.ts` lines 1, 33–55; `packages/cls/src/index.ts` |
 | `EV-04` | `Context` lacks `routePattern` / `routeId`; `signal: AbortSignal` is `@internal`; `waitUntil` is on `FetchContext` | `Observed` | `packages/types/src/context.ts` lines 168–272; `packages/types/src/adapter-context.ts` line 10; `packages/runtime/src/wait-until.ts` |
@@ -1341,7 +1341,7 @@ All bug/edge-case tests follow strict Red-Green-Refactor TDD with exact invarian
 - `packages/cls/src/store.ts` & `packages/cls/src/index.ts` (`createClsStore`, `clsMiddleware.slotted`, `node:async_hooks` import)
 - `packages/adapters/node/src/adapter.ts` (`ServeOptions.reusePort`, `ServeOptions.loadShedding`, `createLoadShedder`)
 - `packages/adapters/conformance/src/certification.ts` (behavioral conformance certification rules)
-- `packages/middleware/timer/src/index.ts` (`timer`, `responseTime`, `serverTiming`, `detailedTimer`)
+- packages/middleware/timer/src/index.ts (removed; `timer`, `responseTime`, `serverTiming`, `detailedTimer`)
 - `packages/middleware/logger/src/index.ts` (`ctx.log`)
 - `packages/middleware/request-id/src/index.ts` (`requestId`, `correlationId`, `traceId`)
 - `packages/middleware/health/src/index.ts` (`health`, `CheckFn`, `DEFAULT_LIVEZ_PATH`, `DEFAULT_READYZ_PATH`)

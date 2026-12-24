@@ -1,8 +1,14 @@
-import type { Context, Middleware, Next } from '@nextrush/types';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
+import {
+  StageEffects,
+  type Context,
+  type Middleware,
+  type Next,
+} from '@nextrush/types';
+import { markSkipOnBodyless, stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { isBodylessMethod } from '@nextrush/shared/http';
 import { isNodeReadable } from '@nextrush/shared/text';
 
-import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
+import { FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';
 import { parseMultipart, precompileFormDataOptions } from './parser.js';
 import type { FormDataOptions, FormDataState } from './types.js';
@@ -12,13 +18,13 @@ export function formData(options: FormDataOptions = {}): Middleware {
   const maxBodySize = precompiled.limits.maxBodySize;
 
   const mw: Middleware = async (ctx: Context, next: Next): Promise<void> => {
-    if (BODYLESS_METHODS.has(ctx.method)) {
+    if (isBodylessMethod(ctx.method)) {
       await next();
       return;
     }
 
     const rawContentType = getRawContentType(ctx.headers);
-    if (!rawContentType?.toLowerCase().startsWith(FORM_DATA_CONTENT_TYPE)) {
+    if (!isMultipartFormData(rawContentType)) {
       await next();
       return;
     }
@@ -47,7 +53,18 @@ export function formData(options: FormDataOptions = {}): Middleware {
     await next();
   };
 
+  markSkipOnBodyless(mw);
+  tagStageEffects(mw, StageEffects.READS_BODY);
   return stampMiddlewareMeta(mw, { name: 'formData', category: 'parsing' }, { configurable: true });
+}
+
+function isMultipartFormData(rawContentType: string | undefined): rawContentType is string {
+  if (typeof rawContentType !== 'string') return false;
+  const semiIdx = rawContentType.indexOf(';');
+  const mediaType = (semiIdx === -1 ? rawContentType : rawContentType.slice(0, semiIdx))
+    .trim()
+    .toLowerCase();
+  return mediaType === FORM_DATA_CONTENT_TYPE;
 }
 
 function getRawContentType(
@@ -98,21 +115,6 @@ async function getRequestBody(
     }
 
     return undefined;
-  }
-
-  if (ctx.raw.req) {
-    const req = ctx.raw.req as unknown;
-
-    if (typeof req === 'object' && req !== null && 'body' in (req)) {
-      const body = (req as Record<string, unknown>).body;
-      if (isWebReadableStream(body)) {
-        return body as ReadableStream<Uint8Array>;
-      }
-    }
-
-    if (isNodeReadable(req)) {
-      return readableToWebStream(req);
-    }
   }
 
   return undefined;

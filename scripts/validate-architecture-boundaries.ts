@@ -58,6 +58,11 @@ const TYPES_TOKEN_ALLOWLIST = new Set<string>([
   'StageEffects',
   'STAGE_EFFECTS_ALL_MASK',
   'EFFECTS_FORBIDDEN_AFTER_HANDLER',
+  'SECURITY_CORE_EFFECTS_MASK',
+  'SECURITY_PARITY_EFFECTS_MASK',
+  'SECURITY_OBSERVED_EFFECTS_MASK',
+  'SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK',
+  'ROUTE_AUTH_POLICIES',
   'RouteCaps',
   'ROUTE_CAPS_ALL_MASK',
   'EXECUTION_TIERS',
@@ -95,6 +100,19 @@ const DUPLICATE_HELPER_NAMES = [
   'isWildcardShadowing',
   'normalizeExplainPath',
   'serializeCookie',
+  'readDataProperty',
+  'readOwnOrProtoDataProperty',
+  'readCanonicalAuthPolicy',
+  'readRouteAuthPolicy',
+  'readVerifiedAuthPolicy',
+  'isStandardSchemaObject',
+  'normalizeRoutePattern',
+  'normalizeParityPattern',
+  'routeIdentityKey',
+  'normalizeRouteParityKey',
+  'isMutatingMethod',
+  'isMutationMethod',
+  'markSkipOnBodyless',
 ] as const;
 
 const DUPLICATE_HELPER_ALLOWLIST = new Set<string>([
@@ -164,6 +182,7 @@ function findWorkspacePackages(repoRoot: string): Array<{ dir: string; name: str
   const packagesRoot = path.join(repoRoot, 'packages');
   const dirs: string[] = [];
   walkPackageDirs(packagesRoot, 'packages', dirs);
+  dirs.sort();
   const out: Array<{ dir: string; name: string; pkg: Record<string, unknown> }> = [];
   for (const dir of dirs) {
     const pkgPath = path.join(repoRoot, dir, 'package.json');
@@ -495,11 +514,12 @@ function findTestTypingPackages(
       const packageJson = JSON.parse(
         readFileSync(path.join(absoluteDir, entry.name), 'utf8'),
       ) as Record<string, unknown>;
-      const name = typeof packageJson.name === 'string' ? packageJson.name : dir;
-      found.push({ dir, name });
+      const name = typeof packageJson.name === 'string' ? packageJson.name : relativeDir;
+      found.push({ dir: relativeDir, name });
     }
   };
   walk(packagesRoot, 'packages');
+  found.sort((a, b) => a.dir.localeCompare(b.dir));
   return found;
 }
 
@@ -678,10 +698,8 @@ const REGEX_PREFIX_KEYWORDS = new Set([
 
 const REGEX_PREFIX_PUNCT = new Set([
   '(',
-  ')',
   '[',
   '{',
-  '}',
   ',',
   ';',
   ':',

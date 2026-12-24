@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { StageEffects } from '@nextrush/types';
+import { isAuthPolicyPreserved, isRouteAuthPolicy } from '@nextrush/shared/metadata';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isRecord } from '../utils/guards.js';
@@ -420,8 +421,9 @@ function authPolicyEntries(route: string, prev: string | undefined, next: string
       },
     ];
   }
-  if (prev === 'authenticated' && next === 'authorized') return [];
-  if (prev === 'webhook-hmac' && (next === 'authenticated' || next === 'authorized')) return [];
+  if (isRouteAuthPolicy(prev) && isRouteAuthPolicy(next) && isAuthPolicyPreserved(prev, next)) {
+    return [];
+  }
   return [
     {
       category: 'security-weakened',

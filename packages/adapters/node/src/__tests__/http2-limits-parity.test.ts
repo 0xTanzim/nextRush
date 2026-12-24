@@ -37,7 +37,7 @@ afterAll(async () => {
 function getHttp2Response(
   port: number,
   headers: Record<string, string>,
-  writeBody = false,
+  bodyPayload?: string,
   endRequest = true
 ): Promise<{ status: number; body: string; connection?: string; error?: Error; closed: boolean }> {
   const client = connect(`https://localhost:${port}`, { ca: cert, rejectUnauthorized: false });
@@ -61,7 +61,7 @@ function getHttp2Response(
       client.close();
       resolve({ status, body, connection, error: streamError, closed: request.closed });
     });
-    if (writeBody) request.write('x');
+    if (bodyPayload !== undefined) request.write(bodyPayload);
     if (endRequest) request.end();
   });
 }
@@ -139,7 +139,7 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
       response = await getHttp2Response(instance.port, {
         expect: '100-continue',
         'content-length': '100',
-      }, false, false);
+      }, undefined, false);
     } finally {
       process.off('warning', onWarning);
     }
@@ -171,7 +171,7 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
     expect(response.status).toBe(504);
     expect(response.error).toBeUndefined();
     expect(response.closed).toBe(true);
-    expect(JSON.parse(response.body)).toEqual({ error: 'Gateway Timeout' });
+    expect(JSON.parse(response.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Gateway Timeout', status: 504 });
   });
 
   it('rejects a non-Expect oversized HTTP/2 body with 413 and no Connection header', async () => {
@@ -182,10 +182,11 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
     });
     instance = await serve(app, { port: 0, tls: { cert, key }, maxBodySize: 8 });
 
-    const response = await getHttp2Response(instance.port, {}, true, false);
+    const response = await getHttp2Response(instance.port, {}, 'x'.repeat(16), false);
 
     expect(response.status).toBe(413);
     expect(response.connection).toBeUndefined();
+    expect(response.error).toBeUndefined();
     expect(response.closed).toBe(true);
   });
 
@@ -197,12 +198,12 @@ describe('Node HTTP/2 request limits and timeout parity', () => {
     });
     instance = await serve(app, { port: 0, tls: { cert, key }, timeout: 25 });
 
-    const response = await getHttp2Response(instance.port, {}, false, false);
+    const response = await getHttp2Response(instance.port, {}, undefined, false);
 
     expect(response.status).toBe(408);
     expect(response.connection).toBeUndefined();
     expect(response.closed).toBe(true);
-    expect(JSON.parse(response.body)).toEqual({ error: 'Request Timeout' });
+    expect(JSON.parse(response.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Request Timeout', status: 408 });
   });
 
   it('keeps HTTP/1.1 Expect: 100-continue size rejection behavior', async () => {

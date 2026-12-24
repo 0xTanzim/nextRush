@@ -13,6 +13,8 @@ export default defineConfig({
     'src/text.ts',
     'src/schema.ts',
     'src/thenable.ts',
+    'src/metadata.ts',
+    'src/route-path.ts',
   ],
   format: ['esm'],
   dts: true,

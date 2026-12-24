@@ -979,7 +979,16 @@ describe('endpoint auth and metrics handler contract', () => {
     await guarded(deniedCtx as never);
     expect(deniedCtx.status).toBe(403);
     expect(deniedCtx.json).toHaveBeenCalledTimes(1);
-    expect(deniedCtx.json).toHaveBeenCalledWith({ error: 'Forbidden' }, 403);
+    expect(deniedCtx.json).toHaveBeenCalledWith(
+      {
+        schema: 'nextrush.error.v1',
+        error: 'ForbiddenError',
+        code: 'FORBIDDEN',
+        message: 'Forbidden',
+        status: 403,
+      },
+      403,
+    );
     expect(deniedCtx.send).not.toHaveBeenCalled();
 
     const plain = {

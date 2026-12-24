@@ -1,4 +1,4 @@
-import { ForbiddenError } from '@nextrush/errors';
+import { ForbiddenError, toErrorEnvelope } from '@nextrush/errors';
 import { isThenable } from '@nextrush/shared/thenable';
 import type {
   CompiledContainer,
@@ -32,7 +32,9 @@ import {
   type ValidationOutcome,
 } from './validation.js';
 
-export const DEFAULT_FORBIDDEN_BODY = Object.freeze({ error: 'Forbidden' });
+export const DEFAULT_FORBIDDEN_BODY = Object.freeze(
+  toErrorEnvelope(new ForbiddenError('Forbidden')),
+);
 
 export class GuardForbiddenError extends ForbiddenError {
   constructor(message = 'Forbidden') {
@@ -498,16 +500,11 @@ export function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unkno
   if (error instanceof GuardForbiddenError) {
     return error.message === 'Forbidden'
       ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)
-      : ctx.json({ error: error.message }, 403);
+      : ctx.json(toErrorEnvelope(new GuardForbiddenError(error.message)), 403);
   }
   if (error instanceof ValidationError) {
     return ctx.json(
-      {
-        error: error.message,
-        code: error.code,
-        target: error.target,
-        issues: error.issues,
-      },
+      toErrorEnvelope(error),
       error.status,
     );
   }

@@ -119,7 +119,13 @@ async function failOrNext(
     return next();
   }
   ctx.status = status;
-  ctx.json({ error: message });
+  ctx.json({
+    schema: 'nextrush.error.v1',
+    error: status === 403 ? 'ForbiddenError' : 'NotFoundError',
+    code: status === 403 ? 'FORBIDDEN' : 'NOT_FOUND',
+    message,
+    status,
+  });
 }
 
 function hasDotDotSegment(value: string): boolean {

@@ -1,7 +1,7 @@
 import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, StageEffects } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { classifyStageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
 import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
 import {
   CSRF_FIELD,
@@ -388,7 +388,13 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   const defaultOnError = (ctx: Context, reason: string): void => {
     ctx.status = 403;
-    ctx.json({ error: 'CSRF validation failed', message: reason });
+    ctx.json({
+      schema: 'nextrush.error.v1',
+      error: 'CSRF_VALIDATION_FAILED',
+      code: 'CSRF_VALIDATION_FAILED',
+      message: reason,
+      status: 403,
+    });
   };
 
   return {
@@ -581,7 +587,17 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
   });
   stampMiddlewareMeta(protect, { name: 'csrf', category: 'security' });
 
-  tagStageEffects(protect, StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP);
+  const readsBody =
+    options.getTokenFromRequest === undefined ||
+    (classifyStageEffects(options.getTokenFromRequest as unknown as Middleware) &
+      StageEffects.READS_BODY) !==
+      0;
+  tagStageEffects(
+    protect,
+    StageEffects.ENFORCES_REQUEST_SECURITY |
+      StageEffects.HARDENS_HTTP |
+      (readsBody ? StageEffects.READS_BODY : 0)
+  );
   tagStageEffects(tokenProvider, StageEffects.HARDENS_HTTP);
 
   return protect as CsrfMiddleware;

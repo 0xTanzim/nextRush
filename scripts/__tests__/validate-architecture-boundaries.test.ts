@@ -10,6 +10,7 @@ import {
   checkTypesPurity,
   checkUnusedWorkspaceDeps,
   checkWorkspaceCycles,
+  collectRealImportSpecifiers,
 } from '../validate-architecture-boundaries.ts';
 
 function withTempRepo(fn: (root: string) => void): void {
@@ -28,6 +29,24 @@ function write(root: string, rel: string, body: string): void {
 }
 
 describe('validate-architecture-boundaries', () => {
+  it('keeps import scanning synchronized after division and regex literals', () => {
+    expect(
+      collectRealImportSpecifiers(`const ratio = ({ value: 1 }) / 2; const re = /import\\('fake'\\)/; import('./real.js');`)
+    ).toEqual(new Set(['./real.js']));
+  });
+
+  it('does not treat division after a closing parenthesis as a regex literal', () => {
+    expect(collectRealImportSpecifiers('const ratio = (6) / 2; import("./real.js");')).toEqual(
+      new Set(['./real.js'])
+    );
+  });
+
+  it('recognizes static template literals in dynamic import calls', () => {
+    expect(collectRealImportSpecifiers('void import(`./static-module.js`);')).toEqual(
+      new Set(['./static-module.js'])
+    );
+  });
+
   it('flags runtime function exports under packages/types/src', () => {
     withTempRepo((root) => {
       write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));

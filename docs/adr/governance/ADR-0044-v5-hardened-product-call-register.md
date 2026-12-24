@@ -33,7 +33,7 @@
 | Call 1 (`Application` post-close reuse) signed off by maintainer | Project maintainer | `—` | ⬜ Not started |
 | Call 2 (Canonical multi-tenancy unit) signed off by maintainer | Project maintainer | `—` | ⬜ Not started |
 | Call 3 (Release trains / `nextrush/node`) signed off by maintainer | Project maintainer | `—` | ⬜ Not started |
-| Call 4 (`workerd` conformance coverage) signed off by maintainer | Project maintainer | `—` | ⬜ Not started |
+| Call 4 (`workerd` conformance coverage) signed off by maintainer | Project maintainer | `15 / 93` scenarios exercised; `78` capability exclusions | ⬜ Not started |
 | Call 5 (`@nextrush/testing` body auto-parse parity) signed off by maintainer | Project maintainer | `—` | ⬜ Not started |
 | Call 6 (Benchmark duration floor — `30s/15s/2s` uncommitted vs prior `10s/15s`) signed off by maintainer | Project maintainer | `apps/benchmark/catalog/profiles.js` | ⬜ Not started |
 | Security-default confirmation 1 (`@nextrush/helmet` deferred `reportingEndpoints` error vs synchronous fail-fast) signed off | Project maintainer | `packages/middleware/helmet/src/middleware.ts` | ⬜ Not started |
@@ -114,9 +114,9 @@
 | Call 1: Application post-close reuse | Restartable V5 (generation bugs targeted for fix) | Pending sign-off (A: keep restartable; B: terminal close) | `@nextrush/core` | `06_FINAL_EXECUTION_MANIFEST.md` (line 109) |
 | Call 2: Canonical multi-tenancy unit | Application-level | Pending sign-off (A: app-level; B: explicit tenant scope) | `@nextrush/core` / governance | `06_FINAL_EXECUTION_MANIFEST.md` (line 110) |
 | Call 3: Release trains / `nextrush/node` | Fixed-core + independent trains | Pending sign-off (A: keep active trains; B: lockstep expansion) | Release governance | `06_FINAL_EXECUTION_MANIFEST.md` (line 111) |
-| Call 4: `workerd` conformance coverage | 93-scenario denominator | Pending sign-off (A: attempt all 93; B: versioned capability subset) | `@nextrush/adapters-conformance` | `06_FINAL_EXECUTION_MANIFEST.md` (line 112) |
+| Call 4: `workerd` conformance coverage | 15 of 93 scenarios exercised; 78 report `WORKERD_SCENARIO_NOT_EXERCISED` | Proposed — pending maintainer sign-off (A: attempt all 93; B: versioned capability subset) | `@nextrush/adapters-conformance` | `packages/adapters/conformance/README.md` |
 | Call 5: `@nextrush/testing` body auto-parse parity | Explicit parser setup | Pending sign-off (A: preserve explicit setup; B: bare-app alignment) | `@nextrush/testing` | `06_FINAL_EXECUTION_MANIFEST.md` (line 113) |
-| Call 6: Benchmark duration floor | Uncommitted `30s/15s/2s` in `profiles.js` vs prior `10s/15s` | Pending sign-off (cost vs rigor) | `apps/benchmark` | `apps/benchmark/catalog/profiles.js` |
+| Call 6: Benchmark duration floor | Uncommitted `30s/15s/2s` in `profiles.js` vs prior `10s/15s` | Proposed — pending maintainer sign-off (cost vs rigor) | `apps/benchmark` | `apps/benchmark/catalog/profiles.js` |
 | Security-default 1: `helmet` `reportingEndpoints` error timing | Deferred per-request rejection (`deferredConfigError`) | Pending confirmation (confirm deferred vs synchronous fail-fast) | `@nextrush/helmet` | `packages/middleware/helmet/src/middleware.ts` |
 | Security-default 2: `cookies` `secure: 'auto'` non-loopback default | Returns `true` for non-loopback plain HTTP | Pending confirmation (confirm secure-by-default vs alternate policy) | `@nextrush/cookies` | `packages/middleware/cookies/src/secure-resolution.ts` |
 
@@ -420,7 +420,7 @@ Not applicable — documentation-only proposed decision register. Operational re
 | `REQ-01` | Document review against manifest | All 6 calls present with Option A and Option B | `docs/adr/governance/ADR-0044-v5-hardened-product-call-register.md` | ⬜ Awaiting sign-off |
 | `REQ-02` | `git diff apps/benchmark/catalog/profiles.js` | `30s/15s/2s` uncommitted change explicitly flagged vs prior `10s/15s` | §2.1, §6.1 | ⬜ Awaiting sign-off |
 | `REQ-03` | Source check | Both Goldfish Red Team security defaults cite exact files/lines | §2.1, §6.2, §14 | ⬜ Awaiting sign-off |
-| `REQ-04` | Index/link validation | `ADR-0044` registered as `Proposed` in `docs/adr/INDEX.md` | `docs/adr/INDEX.md` | ⬜ Not started |
+| `REQ-04` | Index/link validation | `ADR-0044` is registered as `Proposed` in `docs/adr/INDEX.md`; maintainer approval remains pending | `docs/adr/INDEX.md` | ✅ Complete |
 
 ### 17.2 Required regression and compatibility guards
 

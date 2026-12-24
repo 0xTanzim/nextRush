@@ -13,7 +13,12 @@ import {
   type SourceOrigin,
   type StageIR,
 } from '@nextrush/types';
-import { isStandardSchema } from '@nextrush/shared/schema';
+import { classifyStageEffects } from '@nextrush/shared/executor';
+import {
+  readCanonicalAuthPolicy,
+  readDataProperty,
+} from '@nextrush/shared/metadata';
+import { readStandardSchema } from '@nextrush/shared/schema';
 
 export interface SemanticStageProjection {
   readonly kind: number;
@@ -64,12 +69,6 @@ const MAX_CANONICAL_DEPTH = 16;
 const CIRCULAR_MARKER = '["$circular"]';
 const MAX_DEPTH_MARKER = '"[MAX_DEPTH]"';
 const UNSERIALIZABLE_MARKER = '"[UNSERIALIZABLE]"';
-const ROUTE_AUTH_POLICIES: ReadonlySet<string> = new Set([
-  'public',
-  'authenticated',
-  'authorized',
-  'webhook-hmac',
-]);
 
 const EFFECT_ENTRIES = Object.entries(StageEffects)
   .filter(([name, bit]) => name !== 'NONE' && bit !== 0)
@@ -151,43 +150,13 @@ function isFunctionFreePlainObject(
   }
 }
 
-function readStandardSchemaParts(
-  schema: unknown
-): { readonly std: Record<string, unknown>; readonly vendor: string; readonly version: number } | undefined {
-  if (!isStandardSchema(schema)) return undefined;
-  const stdValue = readDataProperty(schema, '~standard');
-  if (stdValue === null || typeof stdValue !== 'object') return undefined;
-  const std = stdValue as Record<string, unknown>;
-  let vendor = 'unknown';
-  let version = 1;
-  const rawVendor = readDataProperty(std, 'vendor');
-  if (typeof rawVendor === 'string') vendor = rawVendor;
-  const rawVersion = readDataProperty(std, 'version');
-  if (typeof rawVersion === 'number') version = rawVersion;
-  return { std, vendor, version };
-}
-
-function readDataProperty(target: object, key: string): unknown {
-  let current: object | null = target;
-  for (let depth = 0; current !== null && depth < 16; depth += 1) {
-    try {
-      const descriptor = Object.getOwnPropertyDescriptor(current, key);
-      if (descriptor !== undefined) return 'value' in descriptor ? descriptor.value : undefined;
-      current = Object.getPrototypeOf(current) as object | null;
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
 export function projectStandardSchema(schema: unknown): ProjectedStandardSchema | undefined {
-  const parts = readStandardSchemaParts(schema);
-  if (parts === undefined) return undefined;
+  const snapshot = readStandardSchema(schema);
+  if (snapshot === undefined) return undefined;
   let jsonSchema: unknown;
   let includeJsonSchema = false;
   try {
-    const candidate = readDataProperty(parts.std, 'jsonSchema');
+    const candidate = snapshot.jsonSchema;
     if (
       candidate !== null &&
       typeof candidate === 'object' &&
@@ -202,8 +171,8 @@ export function projectStandardSchema(schema: unknown): ProjectedStandardSchema 
   }
   return {
     $standardSchema: true,
-    vendor: parts.vendor,
-    version: parts.version,
+    vendor: snapshot.vendor,
+    version: snapshot.version,
     ...(includeJsonSchema ? { jsonSchema } : {}),
   };
 }
@@ -213,6 +182,10 @@ export function projectMetadataValue(
   seen: WeakSet<object> = new WeakSet<object>(),
   depth = 0
 ): unknown {
+  if (typeof value === 'function') {
+    const standard = projectStandardSchema(value);
+    return standard ?? value;
+  }
   if (value === null || typeof value !== 'object') return value;
   if (depth > MAX_CANONICAL_DEPTH) return '[MAX_DEPTH]';
   if (seen.has(value)) return ['$circular'];
@@ -267,7 +240,12 @@ export function projectMetadataValue(
         out[key] = '[UNSERIALIZABLE]';
         continue;
       }
-      if (item === undefined || typeof item === 'function' || typeof item === 'symbol') continue;
+      if (item === undefined || typeof item === 'symbol') continue;
+      if (typeof item === 'function') {
+        const projectedFn = projectStandardSchema(item);
+        if (projectedFn !== undefined) out[key] = projectedFn;
+        continue;
+      }
       out[key] = projectMetadataValue(item, seen, depth + 1);
     }
     return out;
@@ -281,7 +259,11 @@ export function canonicalJson(
   seen: WeakSet<object> = new WeakSet<object>(),
   depth = 0
 ): string {
-  if (value === undefined || typeof value === 'function' || typeof value === 'symbol') {
+  if (typeof value === 'function') {
+    const standard = projectStandardSchema(value);
+    return standard !== undefined ? canonicalJson(standard, seen, depth) : 'null';
+  }
+  if (value === undefined || typeof value === 'symbol') {
     return 'null';
   }
   if (value === null) return 'null';
@@ -371,7 +353,14 @@ export function canonicalJson(
         parts.push(`${JSON.stringify(key)}:"[UNSERIALIZABLE]"`);
         continue;
       }
-      if (item === undefined || typeof item === 'function' || typeof item === 'symbol') continue;
+      if (item === undefined || typeof item === 'symbol') continue;
+      if (typeof item === 'function') {
+        const projectedFn = projectStandardSchema(item);
+        if (projectedFn !== undefined) {
+          parts.push(`${JSON.stringify(key)}:${canonicalJson(projectedFn, seen, depth + 1)}`);
+        }
+        continue;
+      }
       parts.push(`${JSON.stringify(key)}:${canonicalJson(item, seen, depth + 1)}`);
     }
     return `{${parts.join(',')}}`;
@@ -396,14 +385,21 @@ export function stageKindName(kind: number): string {
 export function classifyStageEpistemicState(stage: StageIR): EpistemicState {
   const effects = stage.effects ?? 0;
   if (effects === 0) return 'opaque';
-  if (stage.kind === StageKind.VALIDATE) return 'enforced';
   if (typeof stage.fn === 'function') {
+    const fnEffects = classifyStageEffects(stage.fn);
+    if (stage.kind === StageKind.VALIDATE) {
+      return fnEffects === 0 || (effects & ~fnEffects) === 0 ? 'enforced' : 'declared';
+    }
     try {
       const meta = (stage.fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
-      if (meta !== null && typeof meta === 'object') return 'enforced';
+      if (meta !== null && typeof meta === 'object') {
+        return fnEffects === 0 || (effects & ~fnEffects) === 0 ? 'enforced' : 'declared';
+      }
     } catch {
       return 'declared';
     }
+  } else if (stage.kind === StageKind.VALIDATE) {
+    return 'enforced';
   }
   return 'declared';
 }
@@ -422,26 +418,11 @@ function readOrigin(value: unknown): SourceOrigin | undefined {
   };
 }
 
-function isRouteAuthPolicy(value: unknown): value is RouteAuthPolicy {
-  return typeof value === 'string' && ROUTE_AUTH_POLICIES.has(value);
-}
-
 export function readRouteAuthPolicy(value: unknown): RouteAuthPolicy | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const direct = readPropertyValue(value, 'authPolicy');
-  if (isRouteAuthPolicy(direct)) return direct;
-  const meta = readPropertyValue(value, 'metadata');
-  if (meta !== null && typeof meta === 'object' && !Array.isArray(meta)) {
-    const fromMeta = readPropertyValue(meta, 'authPolicy');
-    if (isRouteAuthPolicy(fromMeta)) return fromMeta;
-  }
-  return undefined;
-}
-
-function resolveAuthPolicy(route: unknown, projectedMetadata: unknown): RouteAuthPolicy | undefined {
-  const direct = readPropertyValue(route, 'authPolicy');
-  if (isRouteAuthPolicy(direct)) return direct;
-  return readRouteAuthPolicy(projectedMetadata);
+  const meta = readDataProperty(value, 'metadata');
+  const result = readCanonicalAuthPolicy(meta);
+  return result.status === 'valid' ? result.value : undefined;
 }
 
 export function projectStage(stage: StageIR): SemanticStageProjection {
@@ -468,9 +449,9 @@ export function projectRoute(route: CompiledRouteIR): SemanticRouteProjection {
   const stages = Array.isArray(rawStages)
     ? (rawStages as readonly StageIR[]).map(projectStage)
     : [];
-  const rawMetadata = readPropertyValue(route, 'metadata');
+  const rawMetadata = readDataProperty(route, 'metadata');
   const metadata = rawMetadata !== undefined ? projectMetadataValue(rawMetadata) : undefined;
-  const authPolicy = resolveAuthPolicy(route, metadata);
+  const authPolicy = readRouteAuthPolicy(route);
   const origin = readOrigin(route);
   const mountPrefix = readPropertyValue(route, 'mountPrefix');
   const allowHeader = readPropertyValue(route, 'allowHeader');

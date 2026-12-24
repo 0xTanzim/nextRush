@@ -97,8 +97,7 @@ function matchIpv6Prefix(ipG: readonly number[], cidrG: readonly number[], p: nu
 
 function mappedIpv4(groups: readonly number[] | undefined): number | undefined {
   if (
-    groups !== undefined &&
-    groups[0] === 0 &&
+    groups?.[0] === 0 &&
     groups[1] === 0 &&
     groups[2] === 0 &&
     groups[3] === 0 &&

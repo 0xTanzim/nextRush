@@ -67,7 +67,12 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: false,
     });
 
-    const r2 = await fetch(
+    const cfFetch = createUniversalFetchHandler(app, {
+      proxy: 1,
+      platform: 'cloudflare-workers',
+    });
+
+    const r2 = await cfFetch(
       new Request('http://localhost/api/cf', {
         headers: { 'cf-connecting-ip': '203.0.113.88' },
       }),
@@ -79,6 +84,22 @@ describe('createUniversalFetchHandler', () => {
       ok: true,
       path: '/api/cf',
       ip: '203.0.113.88',
+      hasEnv: true,
+      hasExecutionCtx: true,
+    });
+
+    const r2UntrustedCfHeader = await fetch(
+      new Request('http://localhost/api/cf', {
+        headers: { 'cf-connecting-ip': '203.0.113.88' },
+      }),
+      { KV: {} },
+      { waitUntil() {} }
+    );
+    expect(r2UntrustedCfHeader.status).toBe(200);
+    expect(await r2UntrustedCfHeader.json()).toEqual({
+      ok: true,
+      path: '/api/cf',
+      ip: '',
       hasEnv: true,
       hasExecutionCtx: true,
     });

@@ -18,6 +18,8 @@ import {
   type StageIR,
   type StageKindValue,
 } from '@nextrush/types';
+import { WRAPPED_STAGE_ORIGINS_KEY } from '@nextrush/types/symbols';
+import { isBodylessMethod } from '../http.js';
 import { isThenable } from '../thenable.js';
 import { settleHandlerReturn, RESOLVED_PROMISE } from '../settle.js';
 import { resolveMountPathEquivalence } from '../text.js';
@@ -94,6 +96,65 @@ export function toStageIR(fn: Middleware, index = 0): StageIR {
   return skipOnBodyless
     ? { ...stage, skipOnBodyless: true, effects }
     : { ...stage, effects };
+}
+
+export function isStageEffectiveForMethod(
+  stage: Pick<StageIR, 'skipOnBodyless'>,
+  method: string,
+): boolean {
+  return !(stage.skipOnBodyless === true && isBodylessMethod(method.toUpperCase()));
+}
+
+export function filterEffectiveStages(
+  stages: readonly StageIR[],
+  method: string,
+): readonly StageIR[] {
+  if (!isBodylessMethod(method.toUpperCase())) return stages;
+  let hasSkipped = false;
+  for (const stage of stages) {
+    if (stage.skipOnBodyless === true) {
+      hasSkipped = true;
+      break;
+    }
+  }
+  if (!hasSkipped) return stages;
+  return stages.filter((s) => s.skipOnBodyless !== true);
+}
+
+export function markSkipOnBodyless<T extends Middleware>(fn: T): T {
+  (fn as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
+  return fn;
+}
+
+export function recordWrappedStageOrigins<T extends Middleware>(
+  wrapped: T,
+  origins: readonly Middleware[],
+  effects?: StageEffectsMask,
+): T {
+  const slot = wrapped as unknown as Record<symbol, unknown>;
+  const existing = slot[WRAPPED_STAGE_ORIGINS_KEY];
+  const merged: unknown[] = Array.isArray(existing) ? [...(existing as unknown[]), ...origins] : [...origins];
+  slot[WRAPPED_STAGE_ORIGINS_KEY] = merged;
+  if (effects !== undefined && effects !== StageEffects.NONE) {
+    tagStageEffects(wrapped, effects);
+  }
+  return wrapped;
+}
+
+export function stageWrapsOrigin(
+  stageFn: unknown,
+  target: unknown,
+  visited = new Set<unknown>(),
+): boolean {
+  if (stageFn === target) return true;
+  if (typeof stageFn !== 'function' || visited.has(stageFn)) return false;
+  visited.add(stageFn);
+  const origins = (stageFn as unknown as Record<symbol, unknown>)[WRAPPED_STAGE_ORIGINS_KEY];
+  if (!Array.isArray(origins)) return false;
+  for (const origin of origins) {
+    if (stageWrapsOrigin(origin, target, visited)) return true;
+  }
+  return false;
 }
 
 function middlewareName(fn: Middleware, index: number): string {

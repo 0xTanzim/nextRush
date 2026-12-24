@@ -232,9 +232,15 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     ((ctx: Context) => defaultKeyGenerator(ctx));
 
   const defaultHandler = async (ctx: Context, info: RateLimitInfo): Promise<void> => {
-    ctx.status = config.statusCode;
+    const status = config.statusCode;
+    ctx.status = status;
     ctx.json({
-      error: config.message,
+      schema: 'nextrush.error.v1',
+      error: 'TooManyRequestsError',
+      code: 'RATE_LIMITED',
+      message: config.message,
+      status,
+      retryable: true,
       retryAfter: info.resetIn,
     });
   };
@@ -460,9 +466,15 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const keyGenerator = baseOptions.keyGenerator ?? ((ctx: Context) => defaultKeyGenerator(ctx));
 
   const defaultHandler = async (ctx: Context, info: RateLimitInfo): Promise<void> => {
-    ctx.status = baseOptions.statusCode ?? DEFAULT_STATUS_CODE;
+    const status = baseOptions.statusCode ?? DEFAULT_STATUS_CODE;
+    ctx.status = status;
     ctx.json({
-      error: baseOptions.message ?? DEFAULT_MESSAGE,
+      schema: 'nextrush.error.v1',
+      error: 'TooManyRequestsError',
+      code: 'RATE_LIMITED',
+      message: baseOptions.message ?? DEFAULT_MESSAGE,
+      status,
+      retryable: true,
       retryAfter: info.resetIn,
     });
   };
@@ -482,7 +494,7 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
     }
 
     let tierName: string = await tierResolver(ctx);
-    if (!tiers[tierName]) {
+    if (!Object.hasOwn(tiers, tierName)) {
       tierName = fallbackTier;
     }
 

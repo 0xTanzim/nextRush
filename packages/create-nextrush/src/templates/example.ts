@@ -22,7 +22,14 @@ function requireToken(ctx: { headers: Headers; status: number; json: (body: unkn
   const auth = ctx.headers.get('authorization') ?? '';
   if (auth.startsWith('Bearer ')) return true;
   ctx.status = 401;
-  ctx.json({ error: 'unauthorized', remediation: 'Send an Authorization: Bearer <token> header.' });
+  ctx.json({
+    schema: 'nextrush.error.v1',
+    error: 'UnauthorizedError',
+    code: 'UNAUTHORIZED',
+    message: 'Unauthorized',
+    status: 401,
+    fix: 'Send an Authorization: Bearer <token> header.',
+  });
   return false;
 }
 

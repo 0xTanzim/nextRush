@@ -372,7 +372,13 @@ test('never unanswered: an error status that nothing wrote is answered on real w
   const res = await (await getMf()).dispatchFetch('http://localhost/nothing-written');
   assert.equal(res.status, 503);
   assert.equal(res.headers.get('content-type'), 'application/json');
-  assert.deepEqual(await res.json(), { error: 'Service Unavailable' });
+  assert.deepEqual(await res.json(), {
+    schema: 'nextrush.error.v1',
+    error: 'HttpError',
+    code: 'SERVICE_UNAVAILABLE',
+    message: 'Service Unavailable',
+    status: 503,
+  });
   executedScenarioIds.add(
     '#12 an error status that nothing wrote is answered with the framework body'
   );

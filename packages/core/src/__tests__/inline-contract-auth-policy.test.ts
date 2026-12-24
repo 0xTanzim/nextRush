@@ -111,10 +111,10 @@ describe('inline contract validation stages declare their runtime effects', () =
     expect(classifyStageEffects(stage!)).toBe(StageEffects.VALIDATES_INPUT | StageEffects.READS_BODY);
   });
 
-  it('tags statusCode-only stages as input validation', () => {
+  it('does not tag statusCode-only stages as input validation', () => {
     const stage = validationStage(expandInlineContractEntries([{ statusCode: 201 }]));
     expect(stage).toBeDefined();
-    expect(classifyStageEffects(stage!)).toBe(StageEffects.VALIDATES_INPUT);
+    expect(classifyStageEffects(stage!)).toBe(StageEffects.NONE);
   });
 
   it('accumulates effects onto a stage that already carried input validation', () => {

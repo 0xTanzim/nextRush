@@ -1,45 +1,82 @@
-import type { StandardSchemaIssue, StandardSchemaV1 } from '@nextrush/types';
+import type {
+  StandardSchemaIssue,
+  StandardSchemaResult,
+  StandardSchemaV1,
+} from '@nextrush/types';
+import { readDataProperty, readDescriptorChain } from './metadata.js';
 import { isThenable } from './thenable.js';
 
-function readOwnOrProtoDataProperty(target: object, key: string): unknown {
-  let cur: object | null = target;
-  for (let depth = 0; cur !== null && depth < 16; depth++) {
-    let desc: PropertyDescriptor | undefined;
-    try {
-      desc = Object.getOwnPropertyDescriptor(cur, key);
-    } catch {
-      return undefined;
-    }
-    if (desc !== undefined) {
-      if ('get' in desc && desc.get !== undefined) return undefined;
-      return desc.value;
-    }
-    try {
-      cur = Object.getPrototypeOf(cur) as object | null;
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
+export interface ReadStandardSchemaOptions {
+  readonly allowPrototypeGetter?: boolean;
+  readonly maxDepth?: number;
 }
 
-export function isStandardSchema(value: unknown): value is StandardSchemaV1<unknown, unknown> {
+export interface StandardSchemaSnapshot<Output = unknown> {
+  readonly schema: StandardSchemaV1<unknown, Output>;
+  readonly std: object;
+  readonly version: 1;
+  readonly vendor: string;
+  readonly validate: (
+    value: unknown,
+  ) => StandardSchemaResult<Output> | PromiseLike<StandardSchemaResult<Output>>;
+  readonly jsonSchema: unknown;
+}
+
+export function readStandardSchema<Output = unknown>(
+  value: unknown,
+  options?: ReadStandardSchemaOptions,
+): StandardSchemaSnapshot<Output> | undefined {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
-    return false;
+    return undefined;
   }
-  // Zod v4 defines '~standard' as a lazy prototype getter that materializes the
-  // descriptor on first read; invoke inside try/catch (including `in` for Proxy has traps)
-  // while keeping 'validate' strictly descriptor-inspected so hostile validate getters never execute.
+  const chain = readDescriptorChain(value, '~standard', options?.maxDepth);
+  if (chain.status !== 'found') return undefined;
+
   let std: unknown;
-  try {
-    if (!('~standard' in value)) return false;
-    std = (value as { '~standard'?: unknown })['~standard'];
-  } catch {
-    return false;
+  if (chain.isOwn) {
+    if (!('value' in chain.descriptor)) return undefined;
+    std = chain.descriptor.value;
+  } else if ('value' in chain.descriptor) {
+    std = chain.descriptor.value;
+  } else if (
+    options?.allowPrototypeGetter !== false &&
+    typeof chain.descriptor.get === 'function'
+  ) {
+    // Allow non-own prototype getters so lazy class-prototype Standard Schema
+    // implementations work while blocking hostile own getters.
+    try {
+      std = chain.descriptor.get.call(value);
+    } catch {
+      return undefined;
+    }
+  } else {
+    return undefined;
   }
-  if (std === null || typeof std !== 'object') return false;
-  const validate = readOwnOrProtoDataProperty(std, 'validate');
-  return typeof validate === 'function';
+
+  if (std === null || typeof std !== 'object' || Array.isArray(std)) return undefined;
+  const version = readDataProperty(std, 'version', options?.maxDepth);
+  if (version !== 1) return undefined;
+  const vendor = readDataProperty(std, 'vendor', options?.maxDepth);
+  if (typeof vendor !== 'string' || vendor.trim().length === 0) return undefined;
+  const validate = readDataProperty(std, 'validate', options?.maxDepth);
+  if (typeof validate !== 'function') return undefined;
+  const jsonSchema = readDataProperty(std, 'jsonSchema', options?.maxDepth);
+
+  return {
+    schema: value as StandardSchemaV1<unknown, Output>,
+    std,
+    version: 1,
+    vendor,
+    validate: validate as StandardSchemaSnapshot<Output>['validate'],
+    jsonSchema,
+  };
+}
+
+export function isStandardSchema(
+  value: unknown,
+  options?: ReadStandardSchemaOptions,
+): value is StandardSchemaV1<unknown, unknown> {
+  return readStandardSchema(value, options) !== undefined;
 }
 
 export interface FormattedStandardIssue {
@@ -49,7 +86,7 @@ export interface FormattedStandardIssue {
 
 export function formatStandardIssuePath(
   path: StandardSchemaIssue['path'],
-  prefix?: string
+  prefix?: string,
 ): string {
   if (!path || path.length === 0) return prefix ?? '';
   let out = prefix ?? '';
@@ -69,7 +106,7 @@ export function formatStandardIssuePath(
 
 export function formatStandardIssues(
   issues: readonly StandardSchemaIssue[],
-  prefix?: string
+  prefix?: string,
 ): FormattedStandardIssue[] {
   const mapped = new Array<FormattedStandardIssue>(issues.length);
   for (let i = 0; i < issues.length; i++) {
@@ -82,19 +119,40 @@ export function formatStandardIssues(
   return mapped;
 }
 
+const MALFORMED_RESULT_ISSUES: readonly StandardSchemaIssue[] = [
+  { message: 'Schema validator returned a malformed result' },
+];
+
+function settleSchemaResult(
+  result: unknown,
+  onSuccess: (val: never) => unknown,
+  onIssues: (issues: readonly StandardSchemaIssue[]) => unknown,
+): unknown {
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+    return onIssues(MALFORMED_RESULT_ISSUES);
+  }
+  const issues = (result as { issues?: unknown }).issues;
+  if (issues !== undefined) {
+    return onIssues(Array.isArray(issues) ? (issues as readonly StandardSchemaIssue[]) : MALFORMED_RESULT_ISSUES);
+  }
+  return onSuccess((result as { value: never }).value);
+}
+
 export function runStandardSchemaSyncOrAsync<T>(
   schema: StandardSchemaV1<unknown, T>,
   value: unknown,
   onSuccess: (val: T) => unknown,
-  onIssues: (issues: readonly StandardSchemaIssue[]) => unknown
+  onIssues: (issues: readonly StandardSchemaIssue[]) => unknown,
 ): unknown {
-  const result = schema['~standard'].validate(value);
+  const snap = readStandardSchema<T>(schema);
+  if (snap === undefined) {
+    return onIssues(MALFORMED_RESULT_ISSUES);
+  }
+  const result = snap.validate.call(snap.std, value);
   if (isThenable(result)) {
     return Promise.resolve(result).then((resolved) =>
-      resolved.issues ? onIssues(resolved.issues) : onSuccess(resolved.value)
+      settleSchemaResult(resolved, onSuccess, onIssues),
     );
   }
-  return result.issues ? onIssues(result.issues) : onSuccess(result.value);
+  return settleSchemaResult(result, onSuccess, onIssues);
 }
-
-

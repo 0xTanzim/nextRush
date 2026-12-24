@@ -44,7 +44,7 @@ GROUPING AND ID POLICY — READ BEFORE CREATING
   5. Start with the repository's established RFC/ADR domains where they fit:
      class-runtime, request-data, runtime-adapters, framework-composition,
      package-governance, scaffolding, dev-tooling, ecosystem-interop,
-     repo-tooling, release-process, design-system, documentation, and
+     repo-tooling, release-process, design-system, documentation, governance, and
      cross-cutting. The index is the group registry. Do not invent a group per package, feature or RFC. Propose a new
      group only when a durable domain does not fit an existing one; add it to
      the index registry in the same change.

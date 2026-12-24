@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RouteCaps, StageKind, type CompiledRouteIR, type Context } from '@nextrush/types';
 import { createNativeRouteHandler } from '../native-routes';
 import { UniversalWebContext } from '../universal-context';
+import { DeadlineScheduler } from '../deadline-scheduler';
+import { unansweredErrorBody } from '../unanswered-response';
 
 function makeRoute(pattern: string, handler: (ctx: Context) => unknown): CompiledRouteIR {
   const paramNames = pattern
@@ -24,6 +26,46 @@ function makeRoute(pattern: string, handler: (ctx: Context) => unknown): Compile
 }
 
 describe('native-routes indexed paramNames extraction', () => {
+  it('builds the canonical envelope used for unanswered error responses', () => {
+    expect(unansweredErrorBody(503)).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service Unavailable',
+      status: 503,
+    });
+  });
+
+  it('keeps default deadline schedulers scoped to each native handler instance', async () => {
+    const schedulers = new Set<DeadlineScheduler>();
+    const register = vi.spyOn(DeadlineScheduler.prototype, 'tryRegisterArg').mockImplementation(function (
+      this: DeadlineScheduler,
+    ) {
+      schedulers.add(this);
+      return -1;
+    });
+
+    try {
+      const route = makeRoute('/slow', () => new Promise<void>(() => undefined));
+      const options = {
+        makeContext: (req: Request) => new UniversalWebContext(req),
+        onError: () => Promise.resolve(new Response('err', { status: 500 })),
+        timeout: 100,
+      };
+      const first = createNativeRouteHandler(route, options);
+      const second = createNativeRouteHandler(route, options);
+
+      await Promise.all([
+        first(new Request('http://localhost/slow')),
+        second(new Request('http://localhost/slow')),
+      ]);
+
+      expect(schedulers.size).toBe(2);
+    } finally {
+      register.mockRestore();
+    }
+  });
+
   it('copies defined params into a null-prototype object and omits missing paramNames', async () => {
     let seenParams: Record<string, string> | undefined;
     const route = makeRoute('/orgs/:orgId/users/:userId', (ctx) => {

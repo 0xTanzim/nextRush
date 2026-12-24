@@ -217,7 +217,16 @@ describe('trace-stream coverage', () => {
     });
     const deniedMock = createMockContext();
     await deniedHandler(deniedMock.ctx);
-    expect(deniedMock.jsonCalls[0]).toEqual({ body: { error: 'Forbidden' }, status: 403 });
+    expect(deniedMock.jsonCalls[0]).toMatchObject({
+      body: {
+        schema: 'nextrush.error.v1',
+        error: 'Forbidden',
+        code: 'FORBIDDEN',
+        message: 'Authorization denied for this trace endpoint.',
+        status: 403,
+      },
+      status: 403,
+    });
 
     const handler = hub.handler({
       environment: 'production',
@@ -240,10 +249,13 @@ describe('trace-stream coverage', () => {
 
     const fifth = createMockContext();
     await handler(fifth.ctx);
-    expect(fifth.jsonCalls[0]).toEqual({
+    expect(fifth.jsonCalls[0]).toMatchObject({
       body: {
+        schema: 'nextrush.error.v1',
         error: 'Too Many Trace Stream Clients',
         code: 'TELEMETRY_TRACE_STREAM_LIMIT',
+        message: 'Trace stream client limit (4) reached.',
+        status: 429,
         maxClients: 4,
       },
       status: 429,

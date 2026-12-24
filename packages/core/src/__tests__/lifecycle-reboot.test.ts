@@ -532,4 +532,86 @@ describe('mounted child router sealing from pipeline segments', () => {
     await expect(failingApp.ready()).rejects.toThrow('rollback-child');
     expect(() => childRolledBack.get('/after-rollback', (ctx) => ctx.json({ ok: true }))).not.toThrow();
   });
+
+  it('does not double-boot when an extension synchronously calls app.ready() inside setup()', async () => {
+    const app = createApp();
+    let setupCalls = 0;
+    let reentrantPromise: Promise<unknown> | undefined;
+    app.extend({
+      name: 'reentrant-ready',
+      setup: async () => {
+        setupCalls += 1;
+        reentrantPromise = app.ready();
+        await Promise.resolve();
+      },
+    });
+
+    await app.ready();
+    await reentrantPromise;
+    expect(setupCalls).toBe(1);
+    await app.close();
+  });
+
+  it('rejects extension registration while close() is draining before ready() so retirement never silently drops registrations', async () => {
+    const app = createApp();
+    let releaseClose!: () => void;
+    const closeGate = new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    app.onClose(async () => {
+      await closeGate;
+    });
+
+    const closing = app.close();
+    expect(app.isDraining).toBe(true);
+    expect(() =>
+      app.extend({
+        name: 'during-retire',
+        setup: () => undefined,
+      })
+    ).toThrow(expect.objectContaining({ code: 'APP_FROZEN' }));
+
+    releaseClose();
+    await closing;
+    expect(app.isDraining).toBe(false);
+
+    // Post-close reboot still accepts new extensions cleanly.
+    let bootedAfterClose = false;
+    app.extend({
+      name: 'after-retire',
+      setup: () => {
+        bootedAfterClose = true;
+      },
+    });
+    await app.ready();
+    expect(bootedAfterClose).toBe(true);
+    await app.close();
+  });
+
+  it('settles an in-flight request while close() drains concurrently and permits clean reboot afterward', async () => {
+    const app = createApp({ router: fakeRouter() });
+    let releaseHandler!: () => void;
+    const handlerGate = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
+    app.get('/slow', async (ctx) => {
+      await handlerGate;
+      ctx.json({ settled: true });
+    });
+    await app.ready();
+
+    const inFlight = app.fetch(new Request('http://localhost/slow'));
+    const closing = app.close();
+    releaseHandler();
+
+    const [res, closeErrors] = await Promise.all([inFlight, closing]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ settled: true });
+    expect(closeErrors).toEqual([]);
+
+    await app.ready();
+    const afterReboot = await app.fetch(new Request('http://localhost/slow'));
+    expect(afterReboot.status).toBe(200);
+    await app.close();
+  });
 });

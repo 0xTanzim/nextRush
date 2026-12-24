@@ -7,6 +7,10 @@ describe('loadCoreStreams lazy loader retry behavior', () => {
     vi.resetModules();
   });
 
+  function unwrapMockFactoryError(err: unknown): unknown {
+    return err instanceof Error && err.cause !== undefined ? err.cause : err;
+  }
+
   it('retries and succeeds after a transient @nextrush/stream load rejection', async () => {
     const transientError = new Error('transient @nextrush/stream load failure');
     let failRemaining = 1;
@@ -40,7 +44,7 @@ describe('loadCoreStreams lazy loader retry behavior', () => {
     try {
       const firstRes = await app.fetch(new Request('http://localhost/stream'));
       expect(firstRes.status).toBe(500);
-      expect(caughtErrors).toEqual([transientError]);
+      expect(caughtErrors.map(unwrapMockFactoryError)).toEqual([transientError]);
       expect(loadAttempts).toBe(1);
 
       const secondRes = await app.fetch(new Request('http://localhost/stream'));
@@ -89,7 +93,7 @@ describe('loadCoreStreams lazy loader retry behavior', () => {
 
       expect(firstRes.status).toBe(500);
       expect(secondRes.status).toBe(500);
-      expect(caughtErrors).toEqual([persistentError, persistentError]);
+      expect(caughtErrors.map(unwrapMockFactoryError)).toEqual([persistentError, persistentError]);
       expect(loadAttempts).toBe(2);
       expect(unhandledRejections).toEqual([]);
     } finally {

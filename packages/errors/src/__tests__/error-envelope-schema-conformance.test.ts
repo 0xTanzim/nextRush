@@ -22,6 +22,46 @@ function conformsToErrorEnvelopeSchema(value: unknown): boolean {
 }
 
 describe('nextrush.error.v1 OpenAPI schema conformance', () => {
+  it('routes all framework-owned HTTP response emitters through the canonical envelope contract', () => {
+    const emitters = [
+      '../../../errors/src/middleware.ts',
+      '../../../core/src/error-handler.ts',
+      '../../../core/src/compiler/inline-contract.ts',
+      '../../../runtime/src/response-builder.ts',
+      '../../../runtime/src/unanswered-response.ts',
+      '../../../runtime/src/load-shedder.ts',
+      '../../../runtime/src/web-runner.ts',
+      '../../../runtime/src/native-routes.ts',
+      '../../../adapters/node/src/adapter.ts',
+      '../../../adapters/node/src/context.ts',
+      '../../../adapters/bun/src/adapter.ts',
+      '../../../adapters/serverless/src/vercel.ts',
+      '../../../adapters/serverless/src/google.ts',
+      '../../../class/src/pipeline-stages.ts',
+      '../../../middleware/rate-limit/src/index.ts',
+      '../../../middleware/csrf/src/middleware.ts',
+      '../../../middleware/static/src/index.ts',
+      '../../../middleware/health/src/middleware.ts',
+      '../../../telemetry/src/core/endpoints.ts',
+      '../../../telemetry/src/core/trace-stream.ts',
+      '../../../observe/src/observe-endpoints.ts',
+      '../../../profiler/src/handler.ts',
+      '../../../create-nextrush/src/templates/example.ts',
+      '../../../dev/src/app-entry/ax-worker.ts',
+    ];
+
+    for (const relativePath of emitters) {
+      const source = readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), 'utf8');
+      expect(
+        source.includes('nextrush.error.v1') ||
+          source.includes('toErrorEnvelope(') ||
+          source.includes('jsonErrorResponse('),
+        relativePath,
+      ).toBe(true);
+      expect(source, relativePath).not.toMatch(/ctx\.json\(\s*\{\s*error\s*:/);
+    }
+  });
+
   it('matches the required fields and property types in the OpenAPI schema', () => {
     const source = readFileSync(OPENAPI_SCHEMA_SOURCE, 'utf8');
 

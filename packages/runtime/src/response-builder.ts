@@ -201,9 +201,7 @@ export function writeRedirectResponse(record: OutgoingResponse, url: string, sta
 function commitFallbackRecord(record: OutgoingResponse, fallbackStatus: number): void {
   record.status = fallbackStatus;
   if (fallbackStatus >= LAST_RESORT_ERROR_STATUS) {
-    const fallback = unansweredErrorBody(fallbackStatus);
-    const error = new HttpError(fallbackStatus, fallback.error, { expose: true });
-    record.setBody(JSON.stringify(toErrorEnvelope(error)), JSON_CONTENT_TYPE);
+    record.setBody(JSON.stringify(unansweredErrorBody(fallbackStatus)), JSON_CONTENT_TYPE);
   }
 }
 
