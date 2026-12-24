@@ -138,6 +138,14 @@
       "status": "excluded-in-tsconfig"
     },
     {
+      "name": "@nextrush/integration-tests",
+      "dir": "packages/integration-tests",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/express-bridge",
       "dir": "packages/interop/express-bridge",
       "hasTsconfig": true,

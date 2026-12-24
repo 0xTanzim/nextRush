@@ -412,7 +412,7 @@ Rejected: rebuilding the middleware chain on every request allocates closures on
 ## Testing strategy
 
 - **Unit:** segment parsing, registration, path normalization, param decoding, redirects, allowed-methods.
-- **Invariant / differential:** `oracle-differential-matrix.test.ts` asserts legacy match, the compiled matcher, and the core structural matcher agree with an independent reference oracle (`__tests__/reference-oracle.ts`) across the option matrix (caseSensitive/strict/decode, strict trailing slash, dot-segment and `%5c` rejection, param-name validation, HEAD/ALL, mounts); `find-node-differential.test.ts` pins deep-path and findAllowed fidelity.
+- **Invariant / differential:** `oracle-differential-matrix.test.ts` (under `@nextrush/integration-tests`) asserts legacy match, the compiled matcher, and the core structural matcher agree with an independent reference oracle (`packages/integration-tests/src/router/reference-oracle.ts`) across the option matrix (caseSensitive/strict/decode, strict trailing slash, dot-segment and `%5c` rejection, param-name validation, HEAD/ALL, mounts); `find-node-differential.test.ts` pins deep-path and findAllowed fidelity.
 - **Safety & allocation:** `match-safety.test.ts` (ReDoS / prototype-pollution / decode edge cases) and `match-single-alloc.test.ts` (hot-path allocation regressions guarding the invariants above).
 - **Public surface:** `public-surface.test.ts` locks the sealed export set (ADR-0005).
 - **Cross-adapter parity:** N/A directly — the router uses no runtime API; adapter parity is proven in `packages/adapters/conformance`.

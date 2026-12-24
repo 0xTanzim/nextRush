@@ -4,8 +4,7 @@ import { createRouter } from '@nextrush/router';
 import { CURRENT_IR_SCHEMA_VERSION, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type Context, type Middleware, type StageIR } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { describe, expect, it, vi } from 'vitest';
-import { applyTelemetryIRPass } from '../core/ir-pass';
-import { createTelemetry, nameMiddleware, type SpanExportRecord } from '../index';
+import { applyTelemetryIRPass, createTelemetry, nameMiddleware, type SpanExportRecord } from '@nextrush/telemetry';
 
 describe('compiled route telemetry parity', () => {
   it('reports exact 504 onRequestEnd for an armed fetch timeout under createTelemetry', async () => {
@@ -306,12 +305,12 @@ describe('compiled route telemetry parity', () => {
         path: '/pooled',
       }) as unknown as Context;
     const tokenA = tel.observer.onRequestStart(makeCtx(), Date.now() * 1_000_000);
-    const stageToken = tel.observer.onStageStart(tokenA, 'middleware', 'slowStage');
+    const stageToken = tel.observer.onStageStart!(tokenA, 'middleware', 'slowStage');
     expect(stageToken).toBeDefined();
     tel.observer.onRequestEnd(tokenA, 504, 0, 0, false);
     const tokenB = tel.observer.onRequestStart(makeCtx(), Date.now() * 1_000_000);
     const spansBeforeLate = spans.length;
-    tel.observer.onStageEnd(tokenA, stageToken);
+    tel.observer.onStageEnd!(tokenA, stageToken);
     const lateSpans = spans.slice(spansBeforeLate);
     expect(lateSpans.some((s) => s.name === 'middleware:slowStage')).toBe(false);
     tel.observer.onRequestEnd(tokenB, 200, 0, 0, false);

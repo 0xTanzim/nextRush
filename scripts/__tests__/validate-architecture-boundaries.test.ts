@@ -502,4 +502,311 @@ describe('validate-architecture-boundaries', () => {
     });
   });
 
+  it('rejects upward workspace devDependencies across canonical package layers', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          devDependencies: { '@nextrush/core': 'workspace:*', '@nextrush/ax': 'workspace:*' },
+        })
+      );
+      write(root, 'packages/core/package.json', JSON.stringify({ name: '@nextrush/core' }));
+      write(root, 'packages/ax/package.json', JSON.stringify({ name: '@nextrush/ax' }));
+      write(
+        root,
+        'packages/middleware/compression/package.json',
+        JSON.stringify({
+          name: '@nextrush/compression',
+          devDependencies: { '@nextrush/adapter-node': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/adapters/node/package.json',
+        JSON.stringify({ name: '@nextrush/adapter-node' })
+      );
+      write(
+        root,
+        'packages/telemetry/package.json',
+        JSON.stringify({
+          name: '@nextrush/telemetry',
+          devDependencies: { '@nextrush/ax': 'workspace:*' },
+        })
+      );
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('@nextrush/core') &&
+            v.detail.includes('devDependencies')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('@nextrush/ax') &&
+            v.detail.includes('devDependencies')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/middleware/compression/package.json' &&
+            v.detail.includes('@nextrush/adapter-node') &&
+            v.detail.includes('devDependencies')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/telemetry/package.json' &&
+            v.detail.includes('@nextrush/ax') &&
+            v.detail.includes('devDependencies')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects upward workspace dependencies across peerDependencies and optionalDependencies', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/cls/package.json',
+        JSON.stringify({
+          name: '@nextrush/cls',
+          peerDependencies: { '@nextrush/core': 'workspace:*' },
+          optionalDependencies: { '@nextrush/class': 'workspace:*' },
+        })
+      );
+      write(root, 'packages/core/package.json', JSON.stringify({ name: '@nextrush/core' }));
+      write(root, 'packages/class/package.json', JSON.stringify({ name: '@nextrush/class' }));
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/cls/package.json' &&
+            v.detail.includes('@nextrush/core') &&
+            v.detail.includes('peerDependencies')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/cls/package.json' &&
+            v.detail.includes('@nextrush/class') &&
+            v.detail.includes('optionalDependencies')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('allows same-layer, downward, and private integration workspace dependencies', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          dependencies: { '@nextrush/types': 'workspace:*' },
+          devDependencies: { '@nextrush/di': 'workspace:*' },
+        })
+      );
+      write(root, 'packages/di/package.json', JSON.stringify({ name: '@nextrush/di' }));
+      write(
+        root,
+        'packages/middleware/security/package.json',
+        JSON.stringify({
+          name: '@nextrush/security',
+          dependencies: { '@nextrush/helmet': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/middleware/helmet/package.json',
+        JSON.stringify({ name: '@nextrush/helmet' })
+      );
+      write(
+        root,
+        'packages/nextrush/package.json',
+        JSON.stringify({
+          name: 'nextrush',
+          devDependencies: { '@nextrush/adapter-nextjs': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/adapters/nextjs/package.json',
+        JSON.stringify({ name: '@nextrush/adapter-nextjs' })
+      );
+      write(
+        root,
+        'packages/integration-tests/package.json',
+        JSON.stringify({
+          name: '@nextrush/integration-tests',
+          private: true,
+          devDependencies: {
+            '@nextrush/router': 'workspace:*',
+            '@nextrush/core': 'workspace:*',
+            '@nextrush/adapter-node': 'workspace:*',
+          },
+        })
+      );
+      write(root, 'packages/core/package.json', JSON.stringify({ name: '@nextrush/core' }));
+      write(
+        root,
+        'packages/adapters/node/package.json',
+        JSON.stringify({ name: '@nextrush/adapter-node' })
+      );
+
+      expect(checkLayerDirection(root)).toEqual([]);
+    });
+  });
+
+  it('fails closed when a non-private package under packages/ is missing from the layer map', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/mystery/package.json',
+        JSON.stringify({ name: '@nextrush/mystery' })
+      );
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/mystery/package.json' &&
+            v.detail.includes('missing from the canonical layer map')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects non-private packages depending on private workspace packages across all dep fields', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/integration-tests/package.json',
+        JSON.stringify({ name: '@nextrush/integration-tests', private: true })
+      );
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          devDependencies: { '@nextrush/integration-tests': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/core/package.json',
+        JSON.stringify({
+          name: '@nextrush/core',
+          dependencies: { '@nextrush/integration-tests': 'workspace:*' },
+        })
+      );
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/router/package.json' &&
+            v.detail.includes('@nextrush/integration-tests') &&
+            v.detail.includes('devDependencies')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/core/package.json' &&
+            v.detail.includes('@nextrush/integration-tests') &&
+            v.detail.includes('dependencies')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('enforces @nextrush/types and @nextrush/shared workspace rules across all four dep fields', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/types/package.json',
+        JSON.stringify({
+          name: '@nextrush/types',
+          devDependencies: { '@nextrush/shared': 'workspace:*' },
+        })
+      );
+      write(
+        root,
+        'packages/shared/package.json',
+        JSON.stringify({
+          name: '@nextrush/shared',
+          optionalDependencies: { '@nextrush/router': 'workspace:*' },
+        })
+      );
+      write(root, 'packages/router/package.json', JSON.stringify({ name: '@nextrush/router' }));
+
+      const violations = checkLayerDirection(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/types/package.json' &&
+            v.detail.includes('0 workspace deps') &&
+            v.detail.includes('@nextrush/shared')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'layer-direction' &&
+            v.file === 'packages/shared/package.json' &&
+            v.detail.includes('may only depend on @nextrush/types') &&
+            v.detail.includes('@nextrush/router')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('emits exactly one layer-direction violation for a core to adapter edge', () => {
+    withTempRepo((root) => {
+      write(
+        root,
+        'packages/core/package.json',
+        JSON.stringify({
+          name: '@nextrush/core',
+          dependencies: { '@nextrush/adapter-node': 'workspace:^' },
+        })
+      );
+      write(
+        root,
+        'packages/adapters/node/package.json',
+        JSON.stringify({ name: '@nextrush/adapter-node' })
+      );
+
+      const coreViolations = checkLayerDirection(root).filter(
+        (v) =>
+          v.rule === 'layer-direction' &&
+          v.file === 'packages/core/package.json' &&
+          v.detail.includes('@nextrush/adapter-node')
+      );
+      expect(coreViolations).toHaveLength(1);
+    });
+  });
+
 });

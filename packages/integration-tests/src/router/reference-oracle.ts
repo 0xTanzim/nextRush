@@ -195,7 +195,7 @@ export class ReferenceRouterOracle {
     }
   }
 
-  routesSnapshot(): Array<{ method: HttpMethod; pattern: string }> {
+  routesSnapshot(): { method: HttpMethod; pattern: string }[] {
     return this.routes.map((r) => ({ method: r.method, pattern: r.pattern }));
   }
 
@@ -213,7 +213,7 @@ export class ReferenceRouterOracle {
     const rawWildcardSegs =
       canonical.valuePath === '/' ? [] : canonical.valuePath.slice(1).split('/');
 
-    const candidates: Array<{ route: OracleRoute; params: Record<string, string> }> = [];
+    const candidates: { route: OracleRoute; params: Record<string, string> }[] = [];
     for (const route of this.routes) {
       if (route.method !== method) continue;
       const params = this.tryMatchRoute(route, lookupSegs, valueSegs, rawWildcardSegs);

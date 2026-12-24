@@ -122,34 +122,6 @@ const DUPLICATE_HELPER_ALLOWLIST = new Set<string>([
   'packages/middleware/template/src/compiler.ts::escapeHtml',
 ]);
 
-const LAYER_ADAPTER_DIRS = [
-  'packages/adapters/bun/',
-  'packages/adapters/deno/',
-  'packages/adapters/edge/',
-  'packages/adapters/node/',
-  'packages/adapters/serverless/',
-  'packages/adapters/nextjs/',
-];
-
-const LAYER_COREISH = [
-  'packages/shared/',
-  'packages/testing/',
-  'packages/core/',
-  'packages/router/',
-  'packages/runtime/',
-  'packages/stream/',
-  'packages/di/',
-  'packages/class/',
-  'packages/cls/',
-  'packages/errors/',
-  'packages/ax/',
-  'packages/middleware/',
-  'packages/telemetry/',
-  'packages/otel/',
-  'packages/profiler/',
-  'packages/observe/',
-];
-
 function isTestPath(relPath: string): boolean {
   return (
     relPath.includes('/__tests__/') ||
@@ -1246,13 +1218,60 @@ export function checkDuplicateHelpers(repoRoot: string): ArchitectureViolation[]
 }
 
 function readWorkspaceDepNames(pkg: Record<string, unknown>): string[] {
-  const deps = {
-    ...(pkg.dependencies as Record<string, string> | undefined),
-    ...(pkg.peerDependencies as Record<string, string> | undefined),
-  };
-  return Object.entries(deps)
-    .filter(([, range]) => String(range).includes('workspace:'))
-    .map(([name]) => name);
+  const names: string[] = [];
+  for (const field of WORKSPACE_DEP_FIELDS) {
+    const block = pkg[field] as Record<string, unknown> | undefined;
+    if (!block || typeof block !== 'object') continue;
+    for (const [name, range] of Object.entries(block)) {
+      if (String(range).includes('workspace:')) names.push(name);
+    }
+  }
+  return names;
+}
+
+const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
+  '@nextrush/types': 0,
+  '@nextrush/shared': 0,
+  '@nextrush/errors': 1,
+  '@nextrush/di': 1,
+  '@nextrush/router': 1,
+  '@nextrush/runtime': 1,
+  '@nextrush/stream': 1,
+  '@nextrush/cls': 1,
+  '@nextrush/core': 2,
+  '@nextrush/telemetry': 2,
+  '@nextrush/observe': 2,
+  '@nextrush/otel': 2,
+  '@nextrush/profiler': 2,
+  '@nextrush/class': 3,
+  '@nextrush/ax': 3,
+  '@nextrush/testing': 3,
+  nextrush: 5,
+  '@nextrush/dev': 5,
+  'create-nextrush': 5,
+};
+
+const WORKSPACE_DEP_FIELDS = [
+  'dependencies',
+  'peerDependencies',
+  'optionalDependencies',
+  'devDependencies',
+] as const;
+
+function resolveCanonicalLayer(name: string, dir: string): number | null {
+  const explicit = CANONICAL_PACKAGE_LAYERS[name];
+  if (explicit !== undefined) return explicit;
+  if (
+    dir.startsWith('packages/middleware/') ||
+    dir.startsWith('packages/extensions/') ||
+    dir.startsWith('packages/interop/')
+  ) {
+    return 3;
+  }
+  if (dir.startsWith('packages/adapters/')) {
+    return 4;
+  }
+  return null;
 }
 
 export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
@@ -1286,34 +1305,49 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
   }
 
   for (const pkg of packages) {
-    const isCoreish = LAYER_COREISH.some(
-      (prefix) => pkg.dir === prefix.slice(0, -1) || pkg.dir.startsWith(prefix)
-    );
-    if (!isCoreish) continue;
-    const ws = readWorkspaceDepNames(pkg.pkg);
-    for (const dep of ws) {
-      const target = byName.get(dep);
-      if (!target) continue;
-      if (
-        LAYER_ADAPTER_DIRS.some(
-          (prefix) => target.dir === prefix.slice(0, -1) || target.dir.startsWith(prefix)
-        )
-      ) {
-        violations.push({
-          rule: 'layer-direction',
-          file: `${pkg.dir}/package.json`,
-          detail: `${pkg.name} (core/middleware layer) must not depend on adapter package ${dep}`,
-        });
+    const isPrivate = pkg.pkg.private === true;
+    const pkgLayer = isPrivate ? null : resolveCanonicalLayer(pkg.name, pkg.dir);
+
+    if (!isPrivate && pkgLayer === null) {
+      violations.push({
+        rule: 'layer-direction',
+        file: `${pkg.dir}/package.json`,
+        detail: `Non-private package ${pkg.name} is missing from the canonical layer map`,
+      });
+    }
+
+    if (!isPrivate) {
+      for (const field of WORKSPACE_DEP_FIELDS) {
+        const block = pkg.pkg[field] as Record<string, string> | undefined;
+        if (!block || typeof block !== 'object') continue;
+        for (const depName of Object.keys(block)) {
+          const target = byName.get(depName);
+          if (!target) continue;
+          if (target.pkg.private === true) {
+            violations.push({
+              rule: 'layer-direction',
+              file: `${pkg.dir}/package.json`,
+              detail: `Non-private package ${pkg.name} must not declare ${field} edge to private package ${depName}`,
+            });
+            continue;
+          }
+          if (pkgLayer !== null) {
+            const targetLayer = resolveCanonicalLayer(target.name, target.dir);
+            if (targetLayer !== null && targetLayer > pkgLayer) {
+              violations.push({
+                rule: 'layer-direction',
+                file: `${pkg.dir}/package.json`,
+                detail: `${pkg.name} (L${pkgLayer}) must not declare upward ${field} edge to ${depName} (L${targetLayer})`,
+              });
+            }
+          }
+        }
       }
     }
+
     if (pkg.dir.startsWith('packages/middleware/')) {
       const allDeps = new Set<string>();
-      for (const field of [
-        'dependencies',
-        'devDependencies',
-        'optionalDependencies',
-        'peerDependencies',
-      ] as const) {
+      for (const field of WORKSPACE_DEP_FIELDS) {
         const block = pkg.pkg[field] as Record<string, string> | undefined;
         if (!block) continue;
         for (const depName of Object.keys(block)) {

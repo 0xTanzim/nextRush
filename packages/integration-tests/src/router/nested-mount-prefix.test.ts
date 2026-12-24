@@ -3,7 +3,7 @@ import { trace } from '@nextrush/ax';
 import type { Context, RouteHandler } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { createRouter } from '../router';
+import { createRouter } from '@nextrush/router';
 
 function flipCase(value: string, seed: number): string {
   let out = '';
@@ -162,7 +162,7 @@ describe('nested baked mount prefix composition — property oracle', () => {
     app.route('/api', v1);
     app.use((ctx) => {
       ctx.status = 418;
-      ctx.text('shadowed');
+      ctx.send('shadowed');
     });
 
     await app.ready();

@@ -3,11 +3,10 @@ import {
   HTTP_METHODS,
   ROUTE_METADATA,
   type Context,
-  type HttpMethod,
   type RouteEntry,
 } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { acceptQuery, createRouter, endpoint } from '../index';
+import { acceptQuery, createRouter, endpoint } from '@nextrush/router';
 
 function createDispatchContext(overrides: Partial<Context> = {}): Context {
   const headersSent = new Map<string, string>();
@@ -183,7 +182,9 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
     const optsCtx = createDispatchContext({ method: 'OPTIONS', path: '/sub/items' }) as Context & {
       _headersSent: Map<string, string>;
     };
-    await allowMw(optsCtx, () => routesMw(optsCtx));
+    await allowMw(optsCtx, async () => {
+      await routesMw(optsCtx, async () => {});
+    });
     expect(optsCtx.status).toBe(200);
     expect(optsCtx._headersSent.get('allow')).toContain('QUERY');
     expect(optsCtx._headersSent.get('accept-query')).toBe('application/json');
@@ -226,7 +227,9 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
     const optCtx = createDispatchContext({ method: 'OPTIONS', path: '/search' }) as Context & {
       _headersSent: Map<string, string>;
     };
-    await allowMw(optCtx, () => routesMw(optCtx));
+    await allowMw(optCtx, async () => {
+      await routesMw(optCtx, async () => {});
+    });
     expect(optCtx.status).toBe(200);
     expect(optCtx._headersSent.get('allow')).toBe('QUERY');
     expect(optCtx._headersSent.get('accept-query')).toBe(
@@ -236,7 +239,9 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
     const postCtx = createDispatchContext({ method: 'POST', path: '/search' }) as Context & {
       _headersSent: Map<string, string>;
     };
-    await allowMw(postCtx, () => routesMw(postCtx));
+    await allowMw(postCtx, async () => {
+      await routesMw(postCtx, async () => {});
+    });
     expect(postCtx.status).toBe(405);
     expect(postCtx._headersSent.get('allow')).toBe('QUERY');
     expect(postCtx._headersSent.get('accept-query')).toBe(
@@ -541,7 +546,9 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
       method: 'OPTIONS',
       path: '/sub/tenants/acme/items',
     }) as Context & { _headersSent: Map<string, string> };
-    await allowMw(optCtx, () => routesMw(optCtx));
+    await allowMw(optCtx, async () => {
+      await routesMw(optCtx, async () => {});
+    });
     expect(optCtx.status).toBe(200);
     expect(optCtx._headersSent.get('allow')).toContain('QUERY');
     expect(optCtx._headersSent.get('accept-query')).toBe('application/json');
@@ -550,7 +557,9 @@ describe('HTTP QUERY method (RFC 10008) in @nextrush/router', () => {
       method: 'DELETE',
       path: '/sub/tenants/acme/items',
     }) as Context & { _headersSent: Map<string, string> };
-    await allowMw(delCtx, () => routesMw(delCtx));
+    await allowMw(delCtx, async () => {
+      await routesMw(delCtx, async () => {});
+    });
     expect(delCtx.status).toBe(405);
     expect(delCtx._headersSent.get('allow')).toContain('QUERY');
     expect(delCtx._headersSent.get('accept-query')).toBe('application/json');

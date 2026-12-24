@@ -2,7 +2,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { listen } from '@nextrush/adapter-node';
 import { afterEach, describe, expect, it } from 'vitest';
-import { security } from '../index';
+import { security } from '@nextrush/security';
 
 async function withApp(mw: ReturnType<typeof security>) {
   const app = createApp();

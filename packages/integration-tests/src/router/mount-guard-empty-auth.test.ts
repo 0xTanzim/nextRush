@@ -1,7 +1,7 @@
 import { createApp } from '@nextrush/core';
 import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createRouter } from '../router';
+import { createRouter } from '@nextrush/router';
 
 describe('empty mount guard must not dispatch later mounted routes', () => {
   it('an empty first mount cannot bypass auth middleware protecting a later nested mount', async () => {

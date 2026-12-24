@@ -50,7 +50,6 @@
     }
   },
   "devDependencies": {
-    "@nextrush/ax": "workspace:*",
     "@nextrush/cls": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/router": "workspace:*",

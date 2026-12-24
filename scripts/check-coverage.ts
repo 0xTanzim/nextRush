@@ -84,7 +84,7 @@ async function discoverPackages(rootDir: string): Promise<PackageInfo[]> {
           scripts?: Record<string, string>;
           private?: boolean;
         };
-        if (pkg.name && pkg.scripts?.test) {
+        if (pkg.name && pkg.scripts?.test && pkg.private !== true) {
           results.push({ name: pkg.name, dir, hasTestScript: true });
         }
       } else {

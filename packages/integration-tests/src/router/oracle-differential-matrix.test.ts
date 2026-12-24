@@ -2,7 +2,7 @@ import { createApp } from '@nextrush/core';
 import { HTTP_METHODS, type Context, type RouteHandler } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createRouter, type Router } from '../router';
+import { createRouter, type Router } from '@nextrush/router';
 import { ReferenceRouterOracle } from './reference-oracle';
 
 const noop: RouteHandler = () => {};

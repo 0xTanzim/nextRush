@@ -6,11 +6,11 @@ import morgan from 'morgan';
 import responseTime from 'response-time';
 import passport from 'passport';
 import onHeaders from 'on-headers';
-import { compat } from '../../compat';
+import http from 'node:http';
+import { compat } from '@nextrush/express-bridge';
 
 function request(handler: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
-    const http = require('node:http') as typeof import('node:http');
     const server = http.createServer(handler);
     server.listen(0, () => {
       const address = server.address();
@@ -38,7 +38,7 @@ describe('real package: morgan', () => {
   it('runs morgan("tiny") as compat middleware and still reaches the handler', async () => {
     const logs: string[] = [];
     const app = createApp();
-    app.use(compat(morgan('tiny', { stream: { write: (m: string) => logs.push(m) } })));
+    app.use(compat(morgan('tiny', { stream: { write: (m: string) => logs.push(m) } }) as never));
     app.use((ctx: Context) => {
       ctx.json({ ok: true });
     });
@@ -87,9 +87,9 @@ describe('real package: on-headers (surface fixture)', () => {
 describe('real package: passport (session-less)', () => {
   it('passport.initialize() exposes req.user as ctx.state.user downstream', async () => {
     const app = createApp();
-    app.use(compat(passport.initialize()));
+    app.use(compat(passport.initialize() as never));
     app.use(
-      compat((req: { user?: unknown }, _res: unknown, next: () => void) => {
+      compat((req, _res, next) => {
         (req as { user: unknown }).user = { id: 'u1' };
         next();
       })

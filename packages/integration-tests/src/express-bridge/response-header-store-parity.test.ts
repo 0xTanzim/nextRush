@@ -3,7 +3,7 @@ import { createApp } from '@nextrush/core';
 import type { Context } from '@nextrush/types';
 import http from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { compat } from '../compat';
+import { compat } from '@nextrush/express-bridge';
 
 function sendNodeGet(
   handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
@@ -37,10 +37,15 @@ describe('express-bridge response header store parity (NR-RT-015)', () => {
 
     app.use(
       compat((_req, res, next) => {
-        res.setHeader('X-Secret', 'leaked');
-        readAfterSet = res.getHeader('x-secret');
-        res.removeHeader('X-Secret');
-        readAfterRemove = res.getHeader('x-secret');
+        const nodeRes = res as {
+          setHeader(name: string, value: string): void;
+          getHeader(name: string): unknown;
+          removeHeader(name: string): void;
+        };
+        nodeRes.setHeader('X-Secret', 'leaked');
+        readAfterSet = nodeRes.getHeader('x-secret');
+        nodeRes.removeHeader('X-Secret');
+        readAfterRemove = nodeRes.getHeader('x-secret');
         next();
       })
     );
@@ -64,11 +69,16 @@ describe('express-bridge response header store parity (NR-RT-015)', () => {
 
     app.use(
       compat((_req, res, next) => {
-        res.setHeader('X-Keep', 'yes');
-        res.setHeader('X-Secret', 'leaked');
-        res.removeHeader('X-Secret');
-        readKeep = res.getHeader('x-keep');
-        readRemoved = res.getHeader('x-secret');
+        const nodeRes = res as {
+          setHeader(name: string, value: string): void;
+          getHeader(name: string): unknown;
+          removeHeader(name: string): void;
+        };
+        nodeRes.setHeader('X-Keep', 'yes');
+        nodeRes.setHeader('X-Secret', 'leaked');
+        nodeRes.removeHeader('X-Secret');
+        readKeep = nodeRes.getHeader('x-keep');
+        readRemoved = nodeRes.getHeader('x-secret');
         next();
       })
     );

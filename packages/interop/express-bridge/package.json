@@ -57,15 +57,6 @@
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
-    "@nextrush/adapter-node": "workspace:^",
-    "@nextrush/core": "workspace:^",
-    "@types/morgan": "1.9.10",
-    "@types/on-headers": "1.0.4",
-    "@types/passport": "1.0.17",
-    "morgan": "1.12.1",
-    "on-headers": "catalog:",
-    "passport": "0.7.0",
-    "response-time": "catalog:",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

@@ -3,7 +3,7 @@ import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { compose } from '@nextrush/core';
 import { describe, expect, it, vi } from 'vitest';
 import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
-import { createRouter, type Router } from '../router';
+import { createRouter, type Router } from '@nextrush/router';
 
 function createCtx(overrides: Partial<Context> = {}): Context {
   let stored: () => Promise<void> = () => Promise.resolve();
@@ -32,8 +32,9 @@ function createCtx(overrides: Partial<Context> = {}): Context {
   } as unknown as Context;
 }
 
-const run = (router: Router, ctx: Context): Promise<void> =>
-  router.routes()(ctx, async () => {});
+const run = async (router: Router, ctx: Context): Promise<void> => {
+  await router.routes()(ctx, async () => {});
+};
 
 const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) => e);
 
@@ -44,7 +45,7 @@ describe('dispatch forwards without an extra async frame', () => {
       ctx.json({ ok: true });
     }) as RouteHandler);
 
-    const returned = router.routes()(createCtx());
+    const returned = router.routes()(createCtx(), async () => {});
 
     expect(returned).toBe(RESOLVED_PROMISE);
   });
@@ -157,7 +158,9 @@ describe('a miss sets 404 and forwards next()', () => {
     router.get('/users', ((ctx: Context) => ctx.json([])) as RouteHandler);
 
     const ctx = createCtx({ method: 'POST', path: '/users' });
-    await router.routes()(ctx, () => router.allowedMethods()(ctx, async () => {}));
+    await router.routes()(ctx, async () => {
+      await router.allowedMethods()(ctx, async () => {});
+    });
 
     expect(ctx.status).toBe(405);
     expect(ctx.set).toHaveBeenCalledWith('Allow', expect.stringContaining('GET'));
@@ -168,7 +171,7 @@ describe('a miss sets 404 and forwards next()', () => {
     router.get('/users', (() => {}) as RouteHandler);
 
     const ctx = createCtx({ method: 'GET', path: '/nope' });
-    await expect(router.routes()(ctx)).resolves.toBeUndefined();
+    await expect((router.routes() as (ctx: Context) => Promise<void>)(ctx)).resolves.toBeUndefined();
     expect(ctx.status).toBe(404);
   });
 });

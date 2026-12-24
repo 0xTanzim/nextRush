@@ -6,8 +6,6 @@ import { createRouter } from '@nextrush/router';
 import { request as httpRequest } from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { compression } from '../middleware.js';
-import { resetNoOutgoingBodyWarning } from '../warnings.js';
 
 const BIG_ROUTE = '/big';
 const SMALL_ROUTE = '/small';
@@ -32,7 +30,8 @@ interface AppOptions {
   threshold?: number;
 }
 
-function buildApp({ threshold = 0 }: AppOptions = {}): TestApp {
+async function buildApp({ threshold = 0 }: AppOptions = {}): Promise<TestApp> {
+  const { compression } = await import('@nextrush/compression');
   const app = createApp();
   const router = createRouter();
 
@@ -113,7 +112,7 @@ for (const adapter of ADAPTERS) {
     let close: (() => Promise<void>) | undefined;
 
     beforeEach(() => {
-      resetNoOutgoingBodyWarning();
+      vi.resetModules();
       warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     });
 
@@ -130,7 +129,7 @@ for (const adapter of ADAPTERS) {
     }
 
     async function start(options: AppOptions = {}): Promise<Harness> {
-      const harness = await adapter.start(buildApp(options));
+      const harness = await adapter.start(await buildApp(options));
       close = harness.close;
       return harness;
     }

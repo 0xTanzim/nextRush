@@ -1,7 +1,7 @@
 import { createApp } from '@nextrush/core';
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { createRouter } from '../index';
+import { createRouter } from '@nextrush/router';
 
 const MULTIPLE_NEXT = 'next() called multiple times';
 

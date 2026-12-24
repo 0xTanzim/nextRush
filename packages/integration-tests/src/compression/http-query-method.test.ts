@@ -3,7 +3,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { compression } from '../middleware.js';
+import { compression } from '@nextrush/compression';
 
 describe('HTTP QUERY response compression & 304 handling in @nextrush/compression', () => {
   it('compresses large QUERY responses and leaves 304 Not Modified bodyless', async () => {

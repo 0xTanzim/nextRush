@@ -38,8 +38,6 @@
     "@nextrush/shared": "workspace:*"
   },
   "devDependencies": {
-    "@nextrush/ax": "workspace:*",
-    "@nextrush/core": "workspace:*",
     "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling"
   },

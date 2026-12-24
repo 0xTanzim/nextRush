@@ -313,7 +313,7 @@ request back.
 A streamed response (`ctx.stream()`, SSE, NDJSON) has no recorded body to rewrite and is left
 untouched. A `Content-Length` that the middleware sets is honoured by both families, and the Node
 adapter derives the same value from the rewritten bytes, so a rewrite can never flush a length that
-disagrees with the body. The real-adapter tests in `src/__tests__/real-adapter.test.ts` pin this
+disagrees with the body. The real-adapter tests in `packages/integration-tests/src/compression/real-adapter.test.ts` pin this
 behaviour, including the decompressed body, so it cannot drift from the documentation.
 
 A response-*header* write made after the response has been flushed is discarded and reported once per
