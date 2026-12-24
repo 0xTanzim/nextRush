@@ -1,7 +1,14 @@
 import type { Application } from '@nextrush/core';
 import { NextRushError } from '@nextrush/errors';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
-import { jsonErrorResponse, resolveGlobalWaitUntilContext } from '@nextrush/runtime';
+import {
+  jsonErrorResponse,
+  memoizeAppSource,
+  resolveAppSourceSync,
+  resolveGlobalWaitUntilContext,
+} from '@nextrush/runtime';
+import type { ProxyTrust } from '@nextrush/types';
+import { drainTrackedWaitUntils, ServerlessWaitTracker } from './adapter';
 import { firstHeaderValue, validateServerlessUrl } from './mappers/_shared';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from './platform-shapes';
 import type {
@@ -28,15 +35,41 @@ function sanitizeHost(raw: string | undefined): string | undefined {
   return VALID_AUTHORITY_RE.test(trimmed) ? trimmed : undefined;
 }
 
-export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
+export function toVercelWebRequest(
+  req: VercelIncomingMessageLike,
+  proxy: ProxyTrust = false
+): Request {
+  const trustProxy =
+    (typeof proxy === 'number' && proxy > 0) ||
+    (Array.isArray(proxy) && proxy.length > 0);
   const method = (req.method ?? 'GET').toUpperCase();
   const headers = new Headers();
+
+  let rawHostHeader: string | undefined;
+  let rawForwardedProto: string | undefined;
+  let rawForwardedHost: string | undefined;
 
   const rawHeaders = req.headers;
   for (const key in rawHeaders) {
     if (!Object.hasOwn(rawHeaders, key)) continue;
+    const lower = key.toLowerCase();
     const value = rawHeaders[key];
     if (value === undefined) continue;
+    if (lower === 'host' && rawHostHeader === undefined) {
+      rawHostHeader = firstHeaderValue(value);
+    } else if (lower === 'x-forwarded-proto' && rawForwardedProto === undefined) {
+      rawForwardedProto = firstHeaderValue(value);
+    } else if (lower === 'x-forwarded-host' && rawForwardedHost === undefined) {
+      rawForwardedHost = firstHeaderValue(value);
+    }
+    if (
+      !trustProxy &&
+      (lower === 'x-forwarded-proto' ||
+        lower === 'x-forwarded-host' ||
+        lower === 'forwarded')
+    ) {
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const v of value) headers.append(key, v);
     } else {
@@ -44,10 +77,10 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
     }
   }
 
-  const proto = sanitizeProto(firstHeaderValue(rawHeaders['x-forwarded-proto']));
+  const proto = trustProxy ? sanitizeProto(rawForwardedProto) : 'https';
   const host =
-    sanitizeHost(firstHeaderValue(rawHeaders['x-forwarded-host'])) ??
-    sanitizeHost(firstHeaderValue(rawHeaders.host)) ??
+    (trustProxy ? sanitizeHost(rawForwardedHost) : undefined) ??
+    sanitizeHost(rawHostHeader) ??
     'localhost';
   const rawUrl = validateServerlessUrl('vercel', req.url ?? '/');
   const href = `${proto}://${host}${rawUrl}`;
@@ -313,7 +346,13 @@ export function createVercelHandler(
   appSource: AppSource<Application>,
   options: VercelHandlerOptions = {}
 ): VercelHandler {
-  const engine = createEdgeFetchHandler(appSource, {
+  const memoizedSource =
+    typeof appSource === 'function' ? memoizeAppSource(appSource) : appSource;
+  const syncApp = resolveAppSourceSync(memoizedSource);
+  let resolvedProxy: ProxyTrust | undefined =
+    options.proxy ?? (syncApp !== undefined ? (syncApp.options.proxy ?? false) : undefined);
+
+  const engine = createEdgeFetchHandler(memoizedSource, {
     platform: options.platform ?? 'vercel',
     cloudflare: false,
     requirePlatformPeerIp: true,
@@ -326,9 +365,24 @@ export function createVercelHandler(
     arg2?: unknown
   ): Promise<Response | undefined> => {
     if (isNodeInvocation(arg1, arg2)) {
+      if (resolvedProxy === undefined && typeof memoizedSource === 'function') {
+        try {
+          const app = await memoizedSource();
+          resolvedProxy = options.proxy ?? app.options.proxy ?? false;
+        } catch {
+          const errorResponse = jsonErrorResponse(500, 'Internal Server Error');
+          arg2.statusCode = errorResponse.status;
+          arg2.setHeader('content-type', 'application/json');
+          arg2.end(await errorResponse.text());
+          return undefined;
+        }
+      }
       let webReq: Request;
       try {
-        webReq = toVercelWebRequest(arg1 as VercelIncomingMessageLike);
+        webReq = toVercelWebRequest(
+          arg1 as VercelIncomingMessageLike,
+          resolvedProxy ?? false
+        );
       } catch {
         const errorResponse = jsonErrorResponse(400, 'Bad Request');
         arg2.statusCode = errorResponse.status;
@@ -336,16 +390,12 @@ export function createVercelHandler(
         arg2.end(await errorResponse.text());
         return undefined;
       }
-      let trackedTasks: Promise<unknown>[] | undefined;
-      const executionContext: EdgeExecutionContext = {
-        waitUntil(promise: Promise<unknown>): void {
-          (trackedTasks ??= []).push(promise);
-        },
-      };
+      const waitTracker = new ServerlessWaitTracker();
 
-      const webRes = await engine(webReq, executionContext);
+      const webRes = await engine(webReq, waitTracker);
       await writeVercelWebResponse(arg2, webRes);
 
+      const trackedTasks = waitTracker.tracked;
       if (trackedTasks !== undefined && trackedTasks.length > 0) {
         const globalContext = resolveGlobalWaitUntilContext();
 
@@ -354,13 +404,12 @@ export function createVercelHandler(
             globalContext.waitUntil(task);
           }
         } else {
-          let timerId: ReturnType<typeof setTimeout> | undefined;
-          const timeoutPromise = new Promise((resolve) => {
-            timerId = setTimeout(resolve, options.waitUntilTimeout ?? 5000);
-          });
-          await Promise.race([Promise.allSettled(trackedTasks), timeoutPromise]).finally(() => {
-            if (timerId !== undefined) clearTimeout(timerId);
-          });
+          await drainTrackedWaitUntils(
+            undefined,
+            trackedTasks,
+            undefined,
+            options.waitUntilTimeout
+          );
         }
       }
       return undefined;

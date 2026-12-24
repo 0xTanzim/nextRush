@@ -159,11 +159,17 @@ describe('response proxy (four buckets)', () => {
     expect(rawSetHeader).not.toHaveBeenCalled();
   });
 
-  it('passes through Node response members (on, write)', () => {
+  it('passes through Node response event members and delegates write() to rawRes', () => {
     const r = rawRes();
-    const res = createResponseProxy({ ctx: ctx(), rawRes: r, onTerminal: vi.fn() }) as Record<string, unknown>;
+    const rawWrite = vi.fn(() => true);
+    r.write = rawWrite;
+    const res = createResponseProxy({ ctx: ctx(), rawRes: r, onTerminal: vi.fn() }) as Record<string, unknown> & {
+      write: (chunk: string) => boolean;
+    };
     expect(res.on).toBe(r.on);
-    expect(res.write).toBe(r.write);
+    expect(res.write('chunk')).toBe(true);
+    expect(rawWrite).toHaveBeenCalledWith('chunk');
+    expect(rawWrite.mock.instances[0]).toBe(r);
   });
 
   it('traps a known-unsupported Express response API', () => {

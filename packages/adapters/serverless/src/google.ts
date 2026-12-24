@@ -185,6 +185,7 @@ export function createGoogleEventHandler(
     provider: 'gcf',
     platform: 'gcf',
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.waitUntilTimeout !== undefined ? { waitUntilTimeout: options.waitUntilTimeout } : {}),
   }).createHandler(app);
 }
 

@@ -1,6 +1,10 @@
 import type { FetchHandler } from '@nextrush/adapter-edge';
 import { drainTrackedWaitUntils, ServerlessWaitTracker } from './adapter';
-import { collectResponseHeaders, isTextualContentType } from './mappers/_shared';
+import {
+  collectResponseHeaders,
+  isCompressedContentEncoding,
+  isTextualContentType,
+} from './mappers/_shared';
 
 export interface PlatformResponse {
   readonly status: number;
@@ -38,7 +42,8 @@ async function toPlatformResponse(response: Response): Promise<PlatformResponse>
 async function readPlatformBody(response: Response): Promise<string | Uint8Array> {
   if (response.body === null) return '';
   const contentType = response.headers.get('content-type') ?? '';
-  if (isTextualContentType(contentType)) {
+  const contentEncoding = response.headers.get('content-encoding');
+  if (isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding)) {
     return response.text();
   }
   const bytes = new Uint8Array(await response.arrayBuffer());

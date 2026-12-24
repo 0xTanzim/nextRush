@@ -40,8 +40,10 @@ describe('Adversarial overhaul — WebSocket CSWSH, TOCTOU maxConnections & Edge
     });
     server.on('/ws', () => {});
 
-    const verifyOrigin = (server as unknown as { verifyOrigin: (req: IncomingMessage) => boolean })
-      .verifyOrigin.bind(server);
+    const upgradeGate = (
+      server as unknown as { upgradeGate: { verifyOrigin: (req: IncomingMessage) => boolean } }
+    ).upgradeGate;
+    const verifyOrigin = upgradeGate.verifyOrigin.bind(upgradeGate);
 
     expect(verifyOrigin({ headers: { origin: 'https://app.example.com' } } as IncomingMessage)).toBe(true);
     expect(verifyOrigin({ headers: { origin: 'https://a.b.example.com' } } as IncomingMessage)).toBe(true);

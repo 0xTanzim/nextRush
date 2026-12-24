@@ -87,20 +87,21 @@ function finishServerlessResult<Event, Result, Ctx>(
   mapper: EventMapper<Event, Result, Ctx>,
   event: Event,
   tracker: ServerlessWaitTracker,
-  platformCtx: Ctx | undefined
+  platformCtx: Ctx | undefined,
+  waitUntilTimeout?: number
 ): Result | Promise<Result> {
   const out = mapper.fromResponse(response, event);
   const tasks = tracker.tracked;
   if (tasks === undefined || tasks.length === 0) return out;
   return out instanceof Promise
-    ? out.then((resolved) => drainTrackedWaitUntils(resolved, tasks, platformCtx))
-    : drainTrackedWaitUntils(out, tasks, platformCtx);
+    ? out.then((resolved) => drainTrackedWaitUntils(resolved, tasks, platformCtx, waitUntilTimeout))
+    : drainTrackedWaitUntils(out, tasks, platformCtx, waitUntilTimeout);
 }
 
 export function createServerlessAdapter<Event, Result, Ctx = unknown>(
   options: ServerlessAdapterOptions<Event, Result, Ctx>
 ): { createHandler(appSource: AppSource<Application>): ServerlessHandler<Event, Result, Ctx> } {
-  const { mappers, provider, timeout, platform } = options;
+  const { mappers, provider, timeout, waitUntilTimeout, platform } = options;
   return {
     createHandler(appSource: AppSource<Application>): ServerlessHandler<Event, Result, Ctx> {
       const engine = createEdgeFetchHandler(appSource, {
@@ -132,10 +133,17 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
         const res = engine(request, tracker, platformPeerIp);
         if (res instanceof Promise) {
           return res.then((response) =>
-            finishServerlessResult(response, mapper, event, tracker, platformCtx)
+            finishServerlessResult(response, mapper, event, tracker, platformCtx, waitUntilTimeout)
           );
         }
-        const out = finishServerlessResult(res, mapper, event, tracker, platformCtx);
+        const out = finishServerlessResult(
+          res,
+          mapper,
+          event,
+          tracker,
+          platformCtx,
+          waitUntilTimeout
+        );
         return out instanceof Promise ? out : Promise.resolve(out);
       };
     },

@@ -1518,6 +1518,9 @@ importers:
 
   packages/middleware/static:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../../errors
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types

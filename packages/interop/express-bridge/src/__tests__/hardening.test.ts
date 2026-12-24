@@ -1,0 +1,288 @@
+import http from 'node:http';
+import { HeaderValidationError } from '@nextrush/errors';
+import type { Context } from '@nextrush/types';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { describe, expect, it, vi } from 'vitest';
+import { compat } from '../compat';
+import { createRequestProxy } from '../request-proxy';
+import { createResponseProxy } from '../response-proxy';
+
+function makeCtx(host?: string): Context {
+  const reqHeaders: Record<string, string | string[]> = {};
+  if (host !== undefined) reqHeaders.host = host;
+  const resHeaders = new Map<string, string | number | string[]>();
+  const ctx = {
+    method: 'GET',
+    url: '/',
+    path: '/',
+    query: {},
+    headers: reqHeaders,
+    ip: '127.0.0.1',
+    body: undefined,
+    params: {},
+    status: 200,
+    state: {},
+    cookies: {} as never,
+    raw: { req: {}, res: {} },
+    runtime: 'node',
+    platform: undefined,
+    json: vi.fn(),
+    send: vi.fn(),
+    html: vi.fn(),
+    redirect: vi.fn(),
+    throw: vi.fn(),
+    assert: vi.fn(),
+    set: vi.fn((field: string, value: string | number | string[]) => {
+      resHeaders.set(field.toLowerCase(), value);
+    }),
+    get: vi.fn((field: string) => reqHeaders[field.toLowerCase()] as string | undefined),
+    [GET_RESPONSE_HEADER_KEY]: (field: string) => resHeaders.get(field.toLowerCase()),
+    [REMOVE_RESPONSE_HEADER_KEY]: (field: string) => {
+      resHeaders.delete(field.toLowerCase());
+    },
+    next: vi.fn(),
+    responded: false,
+    bodySource: {} as never,
+    signal: new AbortController().signal,
+    sendStream: vi.fn(),
+    stream: vi.fn(),
+    sse: vi.fn(),
+    ndjson: vi.fn(),
+  };
+  return ctx as unknown as Context;
+}
+
+describe('express-bridge IPv6 host parsing & proxy trust gating', () => {
+  it('preserves bare IPv6 hosts and strips ports on bracketed IPv6 and IPv4/domain hosts', () => {
+    const cases: [string, string][] = [
+      ['::1', '::1'],
+      ['2001:db8::1', '2001:db8::1'],
+      ['[::1]:3000', '[::1]'],
+      ['[::1]', '[::1]'],
+      ['example.com:8080', 'example.com'],
+      ['example.com', 'example.com'],
+      ['127.0.0.1:4000', '127.0.0.1'],
+    ];
+    for (const [host, expected] of cases) {
+      const req = createRequestProxy(makeCtx(host), {
+        socket: { encrypted: false },
+      }) as { hostname: string };
+      expect(req.hostname, `host=${host}`).toBe(expected);
+    }
+  });
+
+  it('never truncates bare IPv6 addresses containing multiple colons', () => {
+    for (const ipv6 of ['::1', 'fe80::1', '2001:db8::8a2e:370:7334', '::ffff:192.0.2.1']) {
+      const req = createRequestProxy(makeCtx(ipv6), {}) as { hostname: string };
+      expect(req.hostname).toBe(ipv6);
+    }
+  });
+
+  it('does not trust spoofed X-Forwarded-Proto or X-Forwarded-Host without proxy trust', () => {
+    const c = makeCtx('real.example.com');
+    c.headers['x-forwarded-proto'] = 'https';
+    c.headers['x-forwarded-host'] = 'evil.example.com';
+    const req = createRequestProxy(c, {
+      socket: { encrypted: false },
+    }) as { protocol: string; secure: boolean; hostname: string };
+
+    expect(req.protocol).toBe('http');
+    expect(req.secure).toBe(false);
+    expect(req.hostname).toBe('real.example.com');
+  });
+});
+
+describe('express-bridge res.writeHead / res.end propagation', () => {
+  it('propagates res.status() and staged res.setHeader() onto rawRes on res.end()', () => {
+    const c = makeCtx();
+    const rawHeaders = new Map<string, unknown>();
+    const rawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name: string, value: unknown) {
+        rawHeaders.set(name.toLowerCase(), value);
+      },
+      getHeader(name: string) {
+        return rawHeaders.get(name.toLowerCase());
+      },
+      removeHeader(name: string) {
+        rawHeaders.delete(name.toLowerCase());
+      },
+      end() {
+        rawRes.headersSent = true;
+      },
+      writeHead() {},
+    };
+
+    const res = createResponseProxy({ ctx: c, rawRes, onTerminal: vi.fn() }) as {
+      status: (n: number) => typeof res;
+      setHeader: (n: string, v: unknown) => typeof res;
+      removeHeader: (n: string) => typeof res;
+      end: (chunk?: unknown) => unknown;
+    };
+
+    res.status(201).setHeader('X-Bridge', 'yes').setHeader('X-Drop', 'no').removeHeader('X-Drop').end('created');
+
+    expect(rawRes.statusCode).toBe(201);
+    expect(rawHeaders.get('x-bridge')).toBe('yes');
+    expect(rawHeaders.has('x-drop')).toBe(false);
+  });
+
+  it('syncs res.writeHead status and headers back to ctx and rejects CRLF in flat raw header arrays', () => {
+    const c = makeCtx();
+    const rawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader() {},
+      getHeader() {
+        return undefined;
+      },
+      removeHeader() {},
+      end() {},
+      writeHead: vi.fn(),
+    };
+    const res = createResponseProxy({ ctx: c, rawRes, onTerminal: vi.fn() }) as {
+      writeHead: (...args: unknown[]) => unknown;
+      getHeader: (n: string) => unknown;
+    };
+
+    res.writeHead(404, { 'X-Found': 'no' });
+    expect(c.status).toBe(404);
+    expect(res.getHeader('x-found')).toBe('no');
+
+    expect(() => res.writeHead(200, ['X-Bad', 'a\r\nSet-Cookie: evil=1'])).toThrow(
+      HeaderValidationError,
+    );
+  });
+
+  it('delivers staged and overridden headers on a real Node http.ServerResponse via writeHead', async () => {
+    const server = http.createServer((req, res) => {
+      const c = makeCtx();
+      const mw = compat((_req, proxyRes) => {
+        const r = proxyRes as {
+          setHeader: (n: string, v: string) => void;
+          writeHead: (status: number, headers: Record<string, string>) => unknown;
+          end: (body: string) => void;
+        };
+        r.setHeader('X-Keep', 'kept');
+        r.setHeader('X-Test', 'first');
+        const ret = r.writeHead(202, { 'X-Test': 'override' });
+        expect(ret).toBe(proxyRes);
+        r.end('ok');
+      });
+      void mw(Object.assign(c, { raw: { req, res } }), async () => {});
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const addr = server.address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${addr.port}/`);
+      expect(response.status).toBe(202);
+      expect(response.headers.get('x-keep')).toBe('kept');
+      expect(response.headers.get('x-test')).toBe('override');
+      expect(await response.text()).toBe('ok');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('flushes status and staged headers on res.write() and preserves multiple res.cookie() values', () => {
+    const c = makeCtx();
+    const rawHeaders = new Map<string, unknown>();
+    const chunks: unknown[] = [];
+    const rawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name: string, value: unknown) {
+        rawHeaders.set(name.toLowerCase(), value);
+      },
+      getHeader(name: string) {
+        return rawHeaders.get(name.toLowerCase());
+      },
+      removeHeader(name: string) {
+        rawHeaders.delete(name.toLowerCase());
+      },
+      write(chunk: unknown) {
+        chunks.push(chunk);
+        rawRes.headersSent = true;
+        return true;
+      },
+      end(chunk?: unknown) {
+        if (chunk !== undefined) chunks.push(chunk);
+        rawRes.headersSent = true;
+      },
+      writeHead() {},
+    };
+
+    const res = createResponseProxy({ ctx: c, rawRes, onTerminal: vi.fn() }) as {
+      status: (n: number) => typeof res;
+      setHeader: (n: string, v: unknown) => typeof res;
+      write: (chunk: unknown) => boolean;
+      end: (chunk?: unknown) => unknown;
+    };
+
+    res.status(201).setHeader('X-Chunked', 'yes');
+    res.write('a');
+    res.end('b');
+    expect(rawRes.statusCode).toBe(201);
+    expect(rawHeaders.get('x-chunked')).toBe('yes');
+    expect(chunks).toEqual(['a', 'b']);
+
+    const cookieHeaders = new Map<string, unknown>();
+    const cookieRawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader(name: string, value: unknown) {
+        cookieHeaders.set(name.toLowerCase(), value);
+      },
+      getHeader(name: string) {
+        return cookieHeaders.get(name.toLowerCase());
+      },
+      removeHeader(name: string) {
+        cookieHeaders.delete(name.toLowerCase());
+      },
+      write() {
+        return true;
+      },
+      end() {
+        cookieRawRes.headersSent = true;
+      },
+      writeHead() {},
+    };
+    const cookieRes = createResponseProxy({
+      ctx: makeCtx(),
+      rawRes: cookieRawRes,
+      onTerminal: vi.fn(),
+    }) as {
+      cookie: (name: string, value: string) => typeof cookieRes;
+      end: (chunk?: unknown) => unknown;
+    };
+
+    cookieRes.cookie('a', '1').cookie('b', '2').end('ok');
+    const setCookie = cookieHeaders.get('set-cookie');
+    expect(Array.isArray(setCookie)).toBe(true);
+    expect(setCookie).toHaveLength(2);
+    expect((setCookie as string[])[0]).toContain('a=1');
+    expect((setCookie as string[])[1]).toContain('b=2');
+  });
+
+  it('coerces non-primitive toString header values before CRLF validation in writeHead', () => {
+    const c = makeCtx();
+    const rawRes = {
+      statusCode: 200,
+      headersSent: false,
+      setHeader() {},
+      getHeader: () => undefined,
+      removeHeader() {},
+      end() {},
+      writeHead: vi.fn(),
+    };
+    const res = createResponseProxy({ ctx: c, rawRes, onTerminal: vi.fn() }) as {
+      writeHead: (...args: unknown[]) => unknown;
+    };
+
+    const evilScalar = { toString: () => 'ok\r\nSet-Cookie: evil=1' };
+    expect(() => res.writeHead(200, { 'X-Evil': evilScalar })).toThrow(HeaderValidationError);
+    expect(() => res.writeHead(200, ['X-Evil', evilScalar])).toThrow(HeaderValidationError);
+  });
+});

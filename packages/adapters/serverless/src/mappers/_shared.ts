@@ -175,6 +175,18 @@ export function isTextualContentType(contentType: string): boolean {
   );
 }
 
+export function isCompressedContentEncoding(encoding: string | null): boolean {
+  if (!encoding) return false;
+  const parts = encoding.split(',');
+  for (const raw of parts) {
+    const token = raw.trim().toLowerCase();
+    if (token !== '' && token !== 'identity') {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function readResponsePayload(
   response: Response
 ): Promise<{ body: string; isBase64Encoded: boolean }> {
@@ -182,7 +194,8 @@ export async function readResponsePayload(
     return { body: '', isBase64Encoded: false };
   }
   const contentType = response.headers.get('content-type') ?? '';
-  if (isTextualContentType(contentType)) {
+  const contentEncoding = response.headers.get('content-encoding');
+  if (isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding)) {
     return { body: await response.text(), isBase64Encoded: false };
   }
   const bytes = new Uint8Array(await response.arrayBuffer());

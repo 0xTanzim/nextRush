@@ -12,10 +12,24 @@ interface NodeReq {
   [key: string]: unknown;
 }
 
+function parseHostname(host: string): string {
+  const trimmed = host.trim();
+  if (trimmed.length === 0) return '';
+  if (trimmed.startsWith('[')) {
+    const closeIdx = trimmed.indexOf(']');
+    return closeIdx === -1 ? trimmed : trimmed.slice(0, closeIdx + 1);
+  }
+  const firstColon = trimmed.indexOf(':');
+  if (firstColon === -1) return trimmed;
+  if (firstColon !== trimmed.lastIndexOf(':')) return trimmed;
+  const port = trimmed.slice(firstColon + 1);
+  return /^\d+$/.test(port) ? trimmed.slice(0, firstColon) : trimmed;
+}
+
 function hostname(ctx: Context): string | undefined {
   const host = ctx.get('Host');
   if (host === undefined) return undefined;
-  return host.replace(/:\d+$/, '');
+  return parseHostname(host);
 }
 
 function protocol(req: NodeReq): 'http' | 'https' {

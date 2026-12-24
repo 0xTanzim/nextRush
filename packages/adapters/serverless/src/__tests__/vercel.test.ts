@@ -146,7 +146,7 @@ describe('toVercelWebRequest', () => {
       },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     expect(webReq.url).toBe('https://my-vercel-app.vercel.app/api/items?limit=10');
     expect(webReq.method).toBe('GET');
   });
@@ -159,7 +159,7 @@ describe('toVercelWebRequest', () => {
       },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     expect(webReq.headers.get('accept')).toContain('application/json');
     expect(webReq.headers.get('accept')).toContain('text/plain');
     expect(webReq.headers.get('x-custom')).toBe('val1');
@@ -182,7 +182,7 @@ describe('toVercelWebRequest', () => {
       headers: { 'content-type': 'application/json' },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual({ message: 'hello from vercel' });
   });
@@ -196,7 +196,7 @@ describe('toVercelWebRequest', () => {
       body: parsedPayload,
     };
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual(parsedPayload);
   });
@@ -210,7 +210,7 @@ describe('toVercelWebRequest', () => {
       body: rawBuffer,
     };
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual({ fromBuffer: true });
   });

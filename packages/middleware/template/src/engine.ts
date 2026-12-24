@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { compile } from './compiler';
 import { TemplateError } from './errors';
@@ -172,9 +172,10 @@ export class TemplateEngine {
     if (!this.options.partialsDir) return;
 
     const root = resolve(this.options.root);
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
     const partialsPath = resolve(root, normalize(this.options.partialsDir));
 
-    if (partialsPath !== root && !partialsPath.startsWith(root + sep)) {
+    if (partialsPath !== root && !partialsPath.startsWith(rootPrefix)) {
       throw new TemplateError(
         'TEMPLATE_PATH_TRAVERSAL',
         `Partials directory traversal detected: ${this.options.partialsDir}`,
@@ -182,22 +183,74 @@ export class TemplateEngine {
       );
     }
 
+    let realRoot: string;
+    let realPartialsPath: string;
     try {
-      const { readdir } = await import('node:fs/promises');
-      const files = await readdir(partialsPath);
+      [realRoot, realPartialsPath] = await Promise.all([realpath(root), realpath(partialsPath)]);
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+
+    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+    if (realPartialsPath !== realRoot && !realPartialsPath.startsWith(realRootPrefix)) {
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Partials directory traversal detected: ${this.options.partialsDir}`,
+        400
+      );
+    }
+
+    const loaded = new Map<string, string>();
+    try {
+      const files = await readdir(realPartialsPath);
 
       for (const file of files) {
-        if (file.endsWith(this.options.ext)) {
-          const name = file.slice(0, -this.options.ext.length);
-          const source = await readFile(join(partialsPath, file), 'utf-8');
-          this.options.partials.set(name, source);
+        if (!file.endsWith(this.options.ext)) continue;
+
+        const candidate = join(realPartialsPath, file);
+        const name = file.slice(0, -this.options.ext.length);
+        let source: string;
+        try {
+          const entryInfo = await lstat(candidate);
+          const realCandidate = await realpath(candidate);
+
+          if (realCandidate !== realRoot && !realCandidate.startsWith(realRootPrefix)) {
+            throw new TemplateError(
+              'TEMPLATE_PATH_TRAVERSAL',
+              `Partial path traversal detected: ${file}`,
+              400
+            );
+          }
+
+          if (entryInfo.isSymbolicLink()) {
+            const targetInfo = await stat(realCandidate);
+            if (!targetInfo.isFile()) continue;
+          } else if (!entryInfo.isFile()) {
+            continue;
+          }
+
+          source = await readFile(realCandidate, 'utf-8');
+        } catch (err) {
+          if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+            continue;
+          }
+          throw err;
         }
+
+        loaded.set(name, source);
       }
     } catch (err) {
       if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
         return;
       }
       throw err;
+    }
+
+    for (const [name, source] of loaded) {
+      this.options.partials.set(name, source);
     }
   }
 

@@ -14,15 +14,21 @@ export function stripPrefix(pathname: string, prefix: string): string {
 }
 
 export function safeJoin(root: string, urlPath: string): string | null {
-  const cleaned = normalize(urlPath).replace(/^\/+/, '');
+  if (urlPath.includes('\0')) {
+    return null;
+  }
+
+  const cleaned = normalize(urlPath).replace(/^[\\/]+/, '');
 
   if (cleaned.startsWith('..') || cleaned.includes(`..${sep}`)) {
     return null;
   }
 
-  const abs = resolve(root, cleaned);
+  const resolvedRoot = resolve(root);
+  const abs = resolve(resolvedRoot, cleaned);
+  const rootPrefix = resolvedRoot.endsWith(sep) ? resolvedRoot : `${resolvedRoot}${sep}`;
 
-  if (abs !== root && !abs.startsWith(root + sep)) {
+  if (abs !== resolvedRoot && !abs.startsWith(rootPrefix)) {
     return null;
   }
 
@@ -44,7 +50,8 @@ export async function statSafe(
       } catch {
         return null;
       }
-      if (realPath !== realRoot && !realPath.startsWith(realRoot + sep)) {
+      const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+      if (realPath !== realRoot && !realPath.startsWith(realRootPrefix)) {
         return null;
       }
     }

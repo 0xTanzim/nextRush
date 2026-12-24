@@ -112,9 +112,12 @@ export interface WebSocketOptions {
   maxBufferedAmount?: number;
 
   /**
-   * Allowed origins for CORS (empty array allows all)
-   * When origins are configured, requests without Origin header are denied
-   * Supports wildcards: 'https://*.example.com'
+   * Allowed origins for WebSocket upgrades.
+   * When empty (default), cross-site requests with an Origin header are denied
+   * unless the Origin matches the request Host (same-origin); requests without
+   * an Origin header are allowed for non-browser clients. Pass ['*'] to opt in
+   * to allowing all origins. When origins are configured, requests without an
+   * Origin header are denied. Supports wildcards: 'https://*.example.com'.
    * @default []
    */
   allowedOrigins?: string[];

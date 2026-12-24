@@ -344,20 +344,25 @@ describe('WebSocketServer options', () => {
     expect(roomManager.getMaxRoomsPerConnection()).toBe(50);
     expect(wss.getRooms()).toEqual([]);
     const internals = wss as unknown as {
-      allowAllOrigins: boolean;
-      exactOrigins: Set<string>;
-      singleWildcardOrigins: readonly [string, string][];
       resolvedOptions: { allowedOrigins: string[] };
-      verifyOrigin: (req: unknown) => boolean;
+      upgradeGate: {
+        originPolicy: {
+          allowAllOrigins: boolean;
+          exactOrigins: ReadonlySet<string>;
+          singleWildcardOrigins: readonly [string, string][];
+        };
+        verifyOrigin: (req: unknown) => boolean;
+      };
     };
+    const { originPolicy } = internals.upgradeGate;
     expect(internals.resolvedOptions.allowedOrigins).toEqual(['https://example.com', 'https://*.example.com']);
-    expect([...internals.exactOrigins]).toEqual(['https://example.com']);
-    expect(internals.singleWildcardOrigins).toEqual([['https://', '.example.com']]);
+    expect([...originPolicy.exactOrigins]).toEqual(['https://example.com']);
+    expect(originPolicy.singleWildcardOrigins).toEqual([['https://', '.example.com']]);
     expect([
-      internals.verifyOrigin({ headers: { origin: 'https://app.example.com' } }),
-      internals.verifyOrigin({ headers: { origin: 'https://evil.example.com.attacker.test' } }),
+      internals.upgradeGate.verifyOrigin({ headers: { origin: 'https://app.example.com' } }),
+      internals.upgradeGate.verifyOrigin({ headers: { origin: 'https://evil.example.com.attacker.test' } }),
     ]).toEqual([true, false]);
-    expect(internals.allowAllOrigins).toBe(false);
+    expect(originPolicy.allowAllOrigins).toBe(false);
   });
 });
 
@@ -821,7 +826,9 @@ describe('WebSocketServer adversarial exact behaviour', () => {
       allowedOrigins: ['https://*.example.com'],
     });
     const verify = (origin: string | undefined) =>
-      (server as unknown as { verifyOrigin: (req: unknown) => boolean }).verifyOrigin({
+      (
+        server as unknown as { upgradeGate: { verifyOrigin: (req: unknown) => boolean } }
+      ).upgradeGate.verifyOrigin({
         headers: origin === undefined ? {} : { origin },
       });
 

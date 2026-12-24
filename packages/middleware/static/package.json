@@ -55,6 +55,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:^",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {

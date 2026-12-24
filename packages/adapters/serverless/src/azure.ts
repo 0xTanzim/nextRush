@@ -196,5 +196,6 @@ export function createAzureEventHandler(
     provider: 'azure',
     platform: 'azure',
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.waitUntilTimeout !== undefined ? { waitUntilTimeout: options.waitUntilTimeout } : {}),
   }).createHandler(app);
 }

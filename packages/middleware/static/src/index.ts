@@ -1,5 +1,12 @@
+import {
+  BadRequestError,
+  ForbiddenError,
+  NextRushError,
+  NotFoundError,
+  toErrorEnvelope,
+} from '@nextrush/errors';
 import type { Middleware, Next } from '@nextrush/types';
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
@@ -59,26 +66,13 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
 
 
 
-class StaticConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
+class StaticConfigError extends NextRushError {
   constructor(code: string, message: string, status = 500) {
-    super(message);
-    this.name = 'StaticConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
+    super(message, {
+      code,
+      status,
+      expose: status < 500,
+    });
   }
 }
 
@@ -119,13 +113,13 @@ async function failOrNext(
     return next();
   }
   ctx.status = status;
-  ctx.json({
-    schema: 'nextrush.error.v1',
-    error: status === 403 ? 'ForbiddenError' : 'NotFoundError',
-    code: status === 403 ? 'FORBIDDEN' : 'NOT_FOUND',
-    message,
-    status,
-  });
+  const error =
+    status === 400
+      ? new BadRequestError(message)
+      : status === 403
+        ? new ForbiddenError(message)
+        : new NotFoundError(message);
+  ctx.json({ ...toErrorEnvelope(error) });
 }
 
 function hasDotDotSegment(value: string): boolean {
