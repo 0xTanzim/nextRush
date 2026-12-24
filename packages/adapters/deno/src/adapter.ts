@@ -23,6 +23,7 @@ import {
 } from '@nextrush/types';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';
+import type {} from './deno';
 
 export interface ServeOptions {
   port?: number;

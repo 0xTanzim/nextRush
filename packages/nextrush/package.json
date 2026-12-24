@@ -8,22 +8,27 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./class": {
+      "nextrush-source": "./src/class.ts",
       "types": "./dist/class.d.ts",
       "import": "./dist/class.js"
     },
     "./cls": {
+      "nextrush-source": "./src/cls.ts",
       "types": "./dist/cls.d.ts",
       "import": "./dist/cls.js"
     },
     "./nextjs": {
+      "nextrush-source": "./src/nextjs.ts",
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
     },
     "./ax": {
+      "nextrush-source": "./src/ax.ts",
       "types": "./dist/ax.d.ts",
       "import": "./dist/ax.js"
     }

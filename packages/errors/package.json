@@ -8,14 +8,17 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./catalog": {
+      "nextrush-source": "./src/catalog.ts",
       "types": "./dist/catalog.d.ts",
       "import": "./dist/catalog.js"
     },
     "./capabilities": {
+      "nextrush-source": "./src/capabilities.ts",
       "types": "./dist/capabilities.d.ts",
       "import": "./dist/capabilities.js"
     }

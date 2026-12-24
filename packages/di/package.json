@@ -8,10 +8,12 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./ax": {
+      "nextrush-source": "./src/ax.ts",
       "types": "./dist/ax.d.ts",
       "import": "./dist/ax.js"
     }

@@ -8,14 +8,17 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./cls": {
+      "nextrush-source": "./src/cls/index.ts",
       "types": "./dist/cls/index.d.ts",
       "import": "./dist/cls/index.js"
     },
     "./diagnostics": {
+      "nextrush-source": "./src/diagnostics/index.ts",
       "types": "./dist/diagnostics/index.d.ts",
       "import": "./dist/diagnostics/index.js"
     }

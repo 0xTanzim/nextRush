@@ -37,7 +37,7 @@ function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | 
   if (materialized !== undefined) return materialized;
   const h = target[PROXY_HEADERS_SYM];
   if (h === undefined) return target as unknown as Record<string, string | string[]>;
-  const record = h.toJSON();
+  const record: Record<string, string | string[]> = h.toJSON();
   const setCookie = record['set-cookie'];
   if (Array.isArray(setCookie) && setCookie.length === 1) {
     const firstCookie = setCookie[0];

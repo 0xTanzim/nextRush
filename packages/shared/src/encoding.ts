@@ -1,4 +1,4 @@
-interface Base64Uint8Array extends Uint8Array {
+interface WithOptionalBase64 {
   toBase64?: (options?: { alphabet?: 'base64' | 'base64url'; omitPadding?: boolean }) => string;
 }
 
@@ -7,7 +7,7 @@ interface Base64Uint8ArrayCtor {
 }
 
 const HAS_NATIVE_BASE64 =
-  typeof (Uint8Array.prototype as Base64Uint8Array).toBase64 === 'function' &&
+  typeof (Uint8Array.prototype as unknown as WithOptionalBase64).toBase64 === 'function' &&
   typeof (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64 === 'function';
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -25,7 +25,7 @@ export function constantTimeEqual(a: string, b: string): boolean {
 
 export function toBase64(bytes: Uint8Array): string {
   if (HAS_NATIVE_BASE64) {
-    return (bytes as Base64Uint8Array).toBase64!();
+    return (bytes as unknown as WithOptionalBase64).toBase64!();
   }
   if (typeof globalThis.btoa === 'function') {
     const chunk = 8192;
@@ -50,7 +50,7 @@ export function toBase64(bytes: Uint8Array): string {
 
 export function toBase64Url(bytes: Uint8Array): string {
   if (HAS_NATIVE_BASE64) {
-    return (bytes as Base64Uint8Array).toBase64!({ alphabet: 'base64url', omitPadding: true });
+    return (bytes as unknown as WithOptionalBase64).toBase64!({ alphabet: 'base64url', omitPadding: true });
   }
   return toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

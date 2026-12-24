@@ -1,13 +1,14 @@
 {
   "name": "@nextrush/stream",
   "version": "1.2.0",
-  "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush \u2014 built for AI/agentic apps",
+  "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }

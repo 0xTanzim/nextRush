@@ -10,10 +10,12 @@
   },
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./prepare": {
+      "nextrush-source": "./src/packaging.ts",
       "types": "./dist/packaging.d.ts",
       "import": "./dist/packaging.js"
     }
