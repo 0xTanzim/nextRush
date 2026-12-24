@@ -731,7 +731,7 @@ export class NodeContext implements AdapterContext {
     return resolveClientIp(
       (name) => {
         const value = req.headers[name];
-        return Array.isArray(value) ? value[0] : value;
+        return Array.isArray(value) ? value.join(', ') : value;
       },
       { trust: proxy, directIp, peerIp: directIp }
     );

@@ -238,6 +238,54 @@ export interface CompiledTeardownGraph {
   readonly preds: readonly (readonly number[])[];
   readonly initialInDegree: Int32Array;
   readonly cycleNodes?: readonly string[];
+  readonly cyclicNodeIndices?: ReadonlySet<number>;
+}
+
+function findCyclicNodeIndices(
+  n: number,
+  targets: readonly (readonly number[])[]
+): Set<number> {
+  let nextIndex = 0;
+  const index = new Int32Array(n).fill(-1);
+  const lowlink = new Int32Array(n);
+  const onStack = new Uint8Array(n);
+  const stack: number[] = [];
+  const cyclic = new Set<number>();
+
+  const strongConnect = (v: number): void => {
+    index[v] = nextIndex;
+    lowlink[v] = nextIndex;
+    nextIndex++;
+    stack.push(v);
+    onStack[v] = 1;
+
+    for (const w of targets[v]!) {
+      if (index[w] === -1) {
+        strongConnect(w);
+        lowlink[v] = Math.min(lowlink[v] ?? 0, lowlink[w] ?? 0);
+      } else if (onStack[w] === 1) {
+        lowlink[v] = Math.min(lowlink[v] ?? 0, index[w] ?? 0);
+      }
+    }
+
+    if (lowlink[v] === index[v]) {
+      const scc: number[] = [];
+      let w = -1;
+      do {
+        w = stack.pop()!;
+        onStack[w] = 0;
+        scc.push(w);
+      } while (w !== v);
+      if (scc.length > 1 || targets[v]!.includes(v)) {
+        for (const id of scc) cyclic.add(id);
+      }
+    }
+  };
+
+  for (let i = 0; i < n; i++) {
+    if (index[i] === -1) strongConnect(i);
+  }
+  return cyclic;
 }
 
 function findExtensionCycle(
@@ -311,17 +359,7 @@ export function compileTeardownGraph(
     }
   }
 
-  const cycleNodes = findExtensionCycle(extEntries);
-  if (cycleNodes !== undefined) {
-    return {
-      nodes,
-      targets: [],
-      preds: [],
-      initialInDegree: new Int32Array(0),
-      cycleNodes,
-    };
-  }
-
+  const extCycleNodes = findExtensionCycle(extEntries);
   const n = nodes.length;
   const targets: number[][] = Array.from({ length: n }, () => []);
   const preds: number[][] = Array.from({ length: n }, () => []);
@@ -389,33 +427,36 @@ export function compileTeardownGraph(
     }
   }
 
-  const checkInDegree = inDegree.slice();
-  const checkQueue = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-  for (let i = 0; i < n; i++) {
-    if (checkInDegree[i] === 0) checkQueue[tail++] = i;
-  }
-  let visitedCount = 0;
-  while (head < tail) {
-    const u = checkQueue[head++]!;
-    visitedCount++;
-    for (const v of targets[u]!) {
-      checkInDegree[v] = (checkInDegree[v] ?? 0) - 1;
-      if (checkInDegree[v] === 0) checkQueue[tail++] = v;
+  const cyclicNodeIndices = findCyclicNodeIndices(n, targets);
+  const cycleNames = new Set<string>(extCycleNodes);
+  if (extCycleNodes !== undefined) {
+    for (let i = 0; i < n; i++) {
+      const node = nodes[i]!;
+      if (node.kind === 'extension' && cycleNames.has(node.name)) {
+        cyclicNodeIndices.add(i);
+      }
     }
   }
-  if (visitedCount < n) {
-    const stuck: string[] = [];
-    for (let i = 0; i < n; i++) {
-      if ((checkInDegree[i] ?? 0) > 0) stuck.push(nodes[i]!.name);
+  for (const idx of cyclicNodeIndices) {
+    cycleNames.add(nodes[idx]!.name);
+  }
+  if (cycleNames.size > 0) {
+    const isolatedInDegree = new Int32Array(n);
+    for (let u = 0; u < n; u++) {
+      if (cyclicNodeIndices.has(u)) continue;
+      for (const v of targets[u]!) {
+        if (!cyclicNodeIndices.has(v)) {
+          isolatedInDegree[v] = (isolatedInDegree[v] ?? 0) + 1;
+        }
+      }
     }
     return {
       nodes,
       targets,
       preds,
-      initialInDegree: inDegree,
-      cycleNodes: stuck,
+      initialInDegree: isolatedInDegree,
+      cycleNodes: Array.from(cycleNames),
+      cyclicNodeIndices,
     };
   }
 
@@ -433,6 +474,7 @@ const STATE_DONE = 2;
 const STATE_REJECTED = 3;
 const STATE_TIMED_OUT = 4;
 const STATE_BLOCKED = 5;
+const STATE_CYCLIC = 6;
 
 export async function runTeardownGraph(
   registrations: readonly TeardownRegistration[],
@@ -440,11 +482,13 @@ export async function runTeardownGraph(
 ): Promise<Error[]> {
   if (registrations.length === 0) return [];
   const graph = compileTeardownGraph(registrations);
+  const errors: Error[] = [];
   if (graph.cycleNodes !== undefined) {
-    return [new TeardownCycleError(graph.cycleNodes)];
+    errors.push(new TeardownCycleError(graph.cycleNodes));
   }
   const n = graph.nodes.length;
-  if (n === 0) return [];
+  if (n === 0) return errors;
+  const cyclic = graph.cyclicNodeIndices;
 
   const timeoutMs = options?.timeout;
   const hasTimeout = timeoutMs !== undefined && timeoutMs !== Infinity;
@@ -475,13 +519,17 @@ export async function runTeardownGraph(
   let active = 0;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const errors: Error[] = [];
 
   for (let i = n - 1; i >= 0; i--) {
+    if (cyclic?.has(i)) {
+      state[i] = STATE_CYCLIC;
+      continue;
+    }
     if (inDegree[i] === 0) {
       queue[qTail++] = i;
     }
   }
+  if (qTail === 0) return errors;
 
   return await new Promise<Error[]>((resolve) => {
     const finish = (): void => {

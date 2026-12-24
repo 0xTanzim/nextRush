@@ -2,6 +2,7 @@ export { Application, createApp } from './application';
 export type {
   ApplicationMountRecord,
   ApplicationOptions,
+  CapabilityRegistry,
   ErrorHandler,
   ListenCallback,
   Routable,

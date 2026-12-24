@@ -71,6 +71,7 @@ import {
 const lifecycleExtCounts = new WeakMap<AppLike, number>();
 const observePassCounts = new WeakMap<AppLike, number>();
 const appMountedRoutes = new WeakMap<AppLike, Map<string, string>>();
+const appMountedRoutesCleanup = new WeakSet<AppLike>();
 
 export class DuplicateRouteError extends ClassError {
   readonly routeKey: string;
@@ -959,10 +960,20 @@ function finalizeRegistration<TApp extends AppLike>(
       });
     } else if (typeof app.onClose === 'function') {
       lifecycleWiredToApp = true;
+      appMountedRoutesCleanup.add(app);
       app.onClose(async () => {
+        appMountedRoutes.delete(app);
+        appMountedRoutesCleanup.delete(app);
         await compiled.shutdown();
       });
     }
+  }
+  if (!appMountedRoutesCleanup.has(app) && typeof app.onClose === 'function') {
+    appMountedRoutesCleanup.add(app);
+    app.onClose(() => {
+      appMountedRoutes.delete(app);
+      appMountedRoutesCleanup.delete(app);
+    });
   }
 
   const graph: ApplicationGraph = Object.freeze({

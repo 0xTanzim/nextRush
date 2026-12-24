@@ -78,6 +78,37 @@ export {
   type TelemetryAttachment,
 };
 
+export interface CapabilityRegistry {
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  get<T>(key: symbol | string): T | undefined;
+  set(key: symbol | string, value: unknown): void;
+  has(key: symbol | string): boolean;
+  delete(key: symbol | string): boolean;
+  clear(): void;
+}
+
+function createCapabilityRegistry(): CapabilityRegistry {
+  const store = new Map<symbol | string, unknown>();
+  return Object.freeze({
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+    get<T>(key: symbol | string): T | undefined {
+      return store.get(key) as T | undefined;
+    },
+    set(key: symbol | string, value: unknown): void {
+      store.set(key, value);
+    },
+    has(key: symbol | string): boolean {
+      return store.has(key);
+    },
+    delete(key: symbol | string): boolean {
+      return store.delete(key);
+    },
+    clear(): void {
+      store.clear();
+    },
+  });
+}
+
 export interface ApplicationMountRecord {
   readonly prefix: string;
   readonly router: Routable;
@@ -117,6 +148,7 @@ export class Application {
 
   readonly logger: Logger;
   readonly options: ApplicationOptions;
+  readonly capabilities: CapabilityRegistry = createCapabilityRegistry();
 
   /** @internal */
   _flags = 0;
@@ -178,6 +210,10 @@ export class Application {
 
   get isReady(): boolean {
     return (this._flags & FLAG_READY) !== 0;
+  }
+
+  get lifecycleEpoch(): number {
+    return this._lifecycleEpoch;
   }
 
   get middlewareCount(): number {
@@ -530,11 +566,15 @@ export class Application {
    */
   async ready(): Promise<this> {
     while (this._closePromise !== null) {
+      const pending = this._closePromise;
       try {
-        await this._closePromise;
-      } catch (closeErr) {
-        if (closeErr) continue;
+        await pending;
+      } catch {
         // Teardown errors belong to close() callers; proceed once shutdown settles.
+      }
+      if (this._closePromise === pending) {
+        this._closePromise = null;
+        break;
       }
     }
     if ((this._flags & FLAG_READY) !== 0) return this;
@@ -744,11 +784,19 @@ export class Application {
    * shared monotonic deadline, isolating each unit's failures.
    */
   async close(options?: CloseOptions): Promise<Error[]> {
-    this._closePromise ??= runApplicationShutdown(
+    if (this._closePromise !== null) return this._closePromise;
+    const pending = runApplicationShutdown(
       this as unknown as ApplicationBootTarget,
       options
     );
-    return this._closePromise;
+    this._closePromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this._closePromise === pending) {
+        this._closePromise = null;
+      }
+    }
   }
 }
 

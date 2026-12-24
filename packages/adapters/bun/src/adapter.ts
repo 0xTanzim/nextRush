@@ -129,7 +129,6 @@ export function buildBunNativeRoutes(
 ): ReturnType<typeof buildNativeRouteTable> {
   if (
     options.loadShedding ||
-    options.timeout !== undefined ||
     compiled.hasTelemetry ||
     compiled.hasGlobalFallback ||
     app.options.fetch?.onError !== undefined
@@ -178,6 +177,7 @@ export function buildBunNativeRoutes(
     onFormatterError: (formatterErr, originalErr) => {
       logger.error('Request error formatter failed:', formatterErr, 'Original error:', originalErr);
     },
+    timeout: options.timeout,
     scheduler,
   });
 }

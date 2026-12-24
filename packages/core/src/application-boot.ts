@@ -1,6 +1,7 @@
-import { NextRushError } from '@nextrush/errors';
+import { NextRushError, toError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import {
+  INSPECT_PROVIDER,
   SECURITY_AUDIT,
   ROUTES_OWNER_KEY,
   ROUTES_OWNERS_KEY,
@@ -9,7 +10,9 @@ import {
   type Extension,
   type ExtensionContext,
   type ExtensionHost,
+  type HttpMethod,
   type Logger,
+  type Middleware,
   type Router,
   type SecurityAuditCheck,
   type TeardownContext,
@@ -20,6 +23,7 @@ import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
 import {
+  claimRoutedRouter,
   diffRouterRoutes,
   mountAsApp,
   releaseRoutedRouterClaim,
@@ -38,6 +42,16 @@ import {
   type TeardownRegistration,
 } from './lifecycle';
 
+interface BootRouterSnapshot {
+  readonly routes: readonly CompiledRouteIR[];
+  readonly routerMiddleware: readonly Middleware[];
+  readonly bakedMounts: readonly {
+    readonly index: number;
+    readonly seg: Extract<PipelineSegment, { readonly kind: 'baked-mount' }>;
+  }[];
+  readonly canReplay: boolean;
+}
+
 export interface ApplicationBootTarget extends ExtensionHost {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -54,6 +68,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _flags: number;
   _bootBaselines?: number[];
   _bootRouteBaseline?: ReadonlySet<string>;
+  _bootRouterSnapshot?: BootRouterSnapshot;
   _bootResiduePoisoned?: boolean;
   _bootInProgress?: boolean;
   _activeBootExtensionName: string | null;
@@ -61,7 +76,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _lifecycleEpoch: number;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
-  _fetchRunner?: UniversalFetchHandler;
+  _fetchRunner?: UniversalFetchHandler & { dispose?: () => void | Promise<void> };
   _compiledApp?: unknown;
   callback(): (ctx: never) => Promise<void>;
 }
@@ -249,7 +264,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   }
 }
 
-function finalizeApplicationBoot(target: ApplicationBootTarget): void {
+function finalizeApplicationBoot(target: ApplicationBootTarget): number {
   if (target._bootResiduePoisoned === true) throw bootResidueError();
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[
     CLASS_REBIND_KEY
@@ -268,7 +283,12 @@ function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   }
   applyRouterSeal(target, true);
   target._compiledApp = undefined;
+  const wasReady = (target._flags & FLAG_READY) !== 0;
   target._flags |= FLAG_READY;
+  if (!wasReady) {
+    target._lifecycleEpoch += 1;
+  }
+  return target._lifecycleEpoch;
 }
 
 type SealMode = boolean;
@@ -378,9 +398,85 @@ function visitRouterTree(
   }
 }
 
+function captureBootRouterSnapshot(target: ApplicationBootTarget): BootRouterSnapshot | undefined {
+  const router = target.router;
+  if (router === undefined) return undefined;
+  const resettable = router as unknown as {
+    reset?: unknown;
+    route?: unknown;
+    use?: unknown;
+    [INSPECT_PROVIDER]?: () => {
+      data?: { prefix?: unknown; routerMiddleware?: unknown; mounts?: unknown };
+    };
+  };
+  if (
+    typeof resettable.reset !== 'function' ||
+    typeof resettable.route !== 'function' ||
+    typeof resettable.use !== 'function' ||
+    typeof resettable[INSPECT_PROVIDER] !== 'function'
+  ) {
+    return undefined;
+  }
+  const inspectData = resettable[INSPECT_PROVIDER]().data;
+  const rawMw = inspectData?.routerMiddleware;
+  const rawMounts = inspectData?.mounts;
+  if (!Array.isArray(rawMw) || !Array.isArray(rawMounts)) return undefined;
+
+  const routerMiddleware = rawMw.slice() as Middleware[];
+  const bakedMounts: {
+    readonly index: number;
+    readonly seg: Extract<PipelineSegment, { readonly kind: 'baked-mount' }>;
+  }[] = [];
+  const bakedOrdinals = new Set<number>();
+  for (let i = 0; i < target._segments.length; i++) {
+    const seg = target._segments[i]!;
+    if (seg.kind !== 'baked-mount') continue;
+    bakedMounts.push({ index: i, seg });
+    if (seg.ordinals !== undefined) {
+      for (const ord of seg.ordinals) bakedOrdinals.add(ord);
+    }
+  }
+  if (typeof inspectData?.prefix === 'string' && inspectData.prefix.length > 0) {
+    return { routes: [], routerMiddleware, bakedMounts, canReplay: false };
+  }
+  if (bakedMounts.length === 0 && rawMounts.length > 0) {
+    return { routes: [], routerMiddleware, bakedMounts, canReplay: false };
+  }
+
+  const routes = assertCompiledRoutes(router.compileRoutes(), 'app.ready()');
+  let canReplay = true;
+  for (const r of routes) {
+    if (r.mountOrdinal !== undefined) {
+      if (!bakedOrdinals.has(r.mountOrdinal)) {
+        canReplay = false;
+        break;
+      }
+      continue;
+    }
+    if (r.mountPrefix !== undefined) {
+      canReplay = false;
+      break;
+    }
+    if (r.autoHead) continue;
+    if (
+      r.isAnyMethod === true ||
+      r.acceptQuery !== undefined ||
+      r.metadata !== undefined ||
+      r.groupPrefix !== undefined ||
+      r.params.some((p) => p.constraint !== undefined) ||
+      r.stages.length <= routerMiddleware.length
+    ) {
+      canReplay = false;
+      break;
+    }
+  }
+  return { routes, routerMiddleware, bakedMounts, canReplay };
+}
+
 function saveBootBaselines(target: ApplicationBootTarget): void {
   target._bootBaselines = bootStacks(target).map((s) => s.length);
   target._bootRouteBaseline = currentRouteKeys(target);
+  target._bootRouterSnapshot = captureBootRouterSnapshot(target);
 }
 
 function currentRouteKeys(target: ApplicationBootTarget): ReadonlySet<string> | undefined {
@@ -392,6 +488,97 @@ function currentRouteKeys(target: ApplicationBootTarget): ReadonlySet<string> | 
   );
 }
 
+function hasBootRouterDelta(target: ApplicationBootTarget): 'none' | 'delta' | 'corrupt' {
+  const baselineSegmentCount = target._bootBaselines?.[0] ?? target._segments.length;
+  const baseline = target._bootRouteBaseline;
+  if (baseline !== undefined) {
+    try {
+      const current = currentRouteKeys(target);
+      if (current !== undefined) {
+        for (const key of current) {
+          if (!baseline.has(key)) return 'delta';
+        }
+      }
+    } catch {
+      return 'corrupt';
+    }
+  }
+  if (
+    target._segments
+      .slice(baselineSegmentCount)
+      .some((seg) => seg.kind === 'baked-mount' && seg.applied === true)
+  ) {
+    return 'delta';
+  }
+  return 'none';
+}
+
+function setsEqual(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const key of a) {
+    if (!b.has(key)) return false;
+  }
+  return true;
+}
+
+function tryRestoreBootRouterSnapshot(target: ApplicationBootTarget): boolean {
+  const router = target.router;
+  const snapshot = target._bootRouterSnapshot;
+  const baseline = target._bootRouteBaseline;
+  if (router === undefined || snapshot === undefined || baseline === undefined || !snapshot.canReplay) {
+    return false;
+  }
+  const replayable = router as unknown as {
+    reset: () => void;
+    use: (mw: Middleware) => unknown;
+    route: (method: HttpMethod, path: string, ...entries: Middleware[]) => unknown;
+  };
+  let claimedAny = false;
+  try {
+    replayable.reset();
+    for (const mw of snapshot.routerMiddleware) {
+      replayable.use(mw);
+    }
+    for (const r of snapshot.routes) {
+      if (r.autoHead || r.mountOrdinal !== undefined) continue;
+      const ownEntries = r.stages.slice(snapshot.routerMiddleware.length).map((s) => s.fn);
+      replayable.route(r.method, r.pattern, ...ownEntries);
+    }
+    for (const item of snapshot.bakedMounts) {
+      const seg = item.seg;
+      if (seg.applied !== true) continue;
+      const before = snapshotRouterRoutes(router, 'app.close()');
+      for (const prefix of seg.prefixes) {
+        claimRoutedRouter(prefix, seg.router, 'app.close()', target);
+        claimedAny = true;
+      }
+      mountAsApp(router, seg.mountPath, seg.router, target);
+      const delta = diffRouterRoutes(router, before, 'app.close()');
+      target._segments[item.index] = {
+        ...seg,
+        patterns: delta.patterns,
+        ...(delta.ordinals !== undefined ? { ordinals: delta.ordinals } : {}),
+      };
+    }
+    const restored = currentRouteKeys(target);
+    const matched = restored !== undefined && setsEqual(restored, baseline);
+    if (!matched && claimedAny) {
+      applyRouterSeal(target, false);
+    }
+    return matched;
+  } catch (err) {
+    if (claimedAny) {
+      applyRouterSeal(target, false);
+    }
+    try {
+      target.logger.error('Failed to restore router snapshot during shutdown:', err);
+    } catch {
+      // Logger failures must not interrupt shutdown cleanup.
+    }
+    return false;
+  }
+}
+
 function poisonIfRouterResidue(
   target: ApplicationBootTarget,
   baseline: ReadonlySet<string> | undefined = target._bootRouteBaseline
@@ -400,6 +587,10 @@ function poisonIfRouterResidue(
   try {
     const current = currentRouteKeys(target);
     if (current === undefined) return;
+    if (current.size !== baseline.size) {
+      target._bootResiduePoisoned = true;
+      return;
+    }
     for (const key of current) {
       if (!baseline.has(key)) {
         target._bootResiduePoisoned = true;
@@ -411,14 +602,17 @@ function poisonIfRouterResidue(
   }
 }
 
-function resetBootStacks(target: ApplicationBootTarget): void {
+function resetBootStacks(target: ApplicationBootTarget, restoredRouter = false): void {
   const b = target._bootBaselines;
   const tail = b ? target._segments.splice(b[0] ?? target._segments.length) : target._segments;
   const retained: PipelineSegment[] = [];
   for (let i = tail.length - 1; i >= 0; i--) {
     const seg = tail[i];
     if (seg?.kind !== 'baked-mount') continue;
-    if (b && seg.applied === true) {
+    if (restoredRouter) {
+      for (const prefix of seg.prefixes) releaseRoutedRouterClaim(seg.router, target, prefix);
+      if (!b) tail.splice(i, 1);
+    } else if (b && seg.applied === true) {
       retained.push(seg);
     } else if (seg.claimedDuringBoot === true && seg.applied !== true) {
       for (const prefix of seg.prefixes) releaseRoutedRouterClaim(seg.router, target, prefix);
@@ -441,6 +635,7 @@ function resetBootStacks(target: ApplicationBootTarget): void {
   target._segments.push(...retained);
   target._bootBaselines = undefined;
   target._bootRouteBaseline = undefined;
+  target._bootRouterSnapshot = undefined;
 }
 
 function markBootRouterResidueIfNeeded(target: ApplicationBootTarget): void {
@@ -514,11 +709,15 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
   while (target._closePromise !== null) {
+    const pending = target._closePromise;
     try {
-      await target._closePromise;
-    } catch (closeErr) {
-      if (closeErr) continue;
+      await pending;
+    } catch {
       // Teardown errors belong to close() callers; wait until shutdown settles before capturing epoch.
+    }
+    if (target._closePromise === pending) {
+      target._closePromise = null;
+      break;
     }
   }
   const addedDecorations: string[] = [];
@@ -526,6 +725,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   const bootOwnedHooks = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
   let failedSetupHooks: (() => void | Promise<void>)[] | undefined;
   const epoch = target._lifecycleEpoch;
+  let activeEpoch = epoch;
   saveBootBaselines(target);
   const bootRouteBaseline = target._bootRouteBaseline;
   target._bootInProgress = true;
@@ -600,10 +800,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       setupDone.add(extension.name);
     }
 
-    finalizeApplicationBoot(target);
-    if (target._lifecycleEpoch === epoch) {
-      target._bootInProgress = false;
-    }
+    activeEpoch = finalizeApplicationBoot(target);
     return target;
   } catch (err: unknown) {
     const resetState = target._lifecycleEpoch === epoch;
@@ -617,10 +814,11 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     ) {
       poisonIfRouterResidue(target, bootRouteBaseline);
     }
-    if (target._lifecycleEpoch === epoch) {
+    throw err;
+  } finally {
+    if (target._lifecycleEpoch === activeEpoch) {
       target._bootInProgress = false;
     }
-    throw err;
   }
 }
 
@@ -664,43 +862,103 @@ export function getOrCreateFetchRunner(target: ApplicationBootTarget): Universal
   ));
 }
 
+function readFetchRunner(
+  target: ApplicationBootTarget
+): (UniversalFetchHandler & { dispose?: () => void | Promise<void> }) | undefined {
+  return target._fetchRunner;
+}
+
 export async function runApplicationShutdown(
   target: ApplicationBootTarget,
   options?: CloseOptions
 ): Promise<Error[]> {
-  target._lifecycleEpoch += 1;
+  const shutdownEpoch = ++target._lifecycleEpoch;
   target._flags = (target._flags & ~FLAG_RUNNING) | FLAG_DRAINING;
-  target.logger.info('Application draining: shutdown starting');
-
-  if ((target._flags & FLAG_READY) === 0 && target.extensions.length > 0) {
-    target.logger.warn('close() called before ready(): destroying unbooted extensions');
-  }
-
-  const errors = await runTeardownGraph(target.teardownRegistrations, options);
-
-  for (const error of errors) {
-    target.logger.error('Teardown unit failed during shutdown:', error);
-  }
-
-  for (const name of target.decorations) {
-    Reflect.deleteProperty(target, name);
-  }
-  target.decorations.clear();
-  target.extensions.length = 0;
-  target.extensionNames.clear();
-  target.teardownRegistrations.length = 0;
-  target._telemetryShutdownRegistered = false;
-  target._activeBootExtensionName = null;
-  target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
-  target._readyPromise = null;
-  target._closePromise = null;
+  let errors: Error[] = [];
+  const initialFetchRunner = target._fetchRunner;
   target._fetchRunner = undefined;
-  target._compiledApp = undefined;
 
-  applyRouterSeal(target, false);
+  const safeLogError = (message: string, err: unknown): void => {
+    try {
+      target.logger.error(message, err);
+    } catch {
+      // Logger failures must not abort shutdown cleanup.
+    }
+  };
 
-  markBootRouterResidueIfNeeded(target);
-  resetBootStacks(target);
+  const disposeRunner = async (
+    runner: UniversalFetchHandler & { dispose?: () => void | Promise<void> }
+  ): Promise<void> => {
+    try {
+      await runner.dispose?.();
+    } catch (err) {
+      const disposedErr = toError(err);
+      errors.push(disposedErr);
+      safeLogError('Fetch runner disposal failed during shutdown:', disposedErr);
+    }
+  };
+
+  try {
+    target.logger.info('Application draining: shutdown starting');
+
+    if ((target._flags & FLAG_READY) === 0 && target.extensions.length > 0) {
+      target.logger.warn('close() called before ready(): destroying unbooted extensions');
+    }
+
+    errors = await runTeardownGraph(target.teardownRegistrations, options);
+
+    for (const error of errors) {
+      safeLogError('Teardown unit failed during shutdown:', error);
+    }
+  } finally {
+    const lateFetchRunner = readFetchRunner(target);
+    target._fetchRunner = undefined;
+    if (typeof initialFetchRunner?.dispose === 'function') {
+      await disposeRunner(initialFetchRunner);
+    }
+    if (
+      lateFetchRunner !== undefined &&
+      lateFetchRunner !== initialFetchRunner &&
+      typeof lateFetchRunner.dispose === 'function'
+    ) {
+      await disposeRunner(lateFetchRunner);
+    }
+    target._fetchRunner = undefined;
+
+    for (const name of target.decorations) {
+      Reflect.deleteProperty(target, name);
+    }
+    target.decorations.clear();
+    target.extensions.length = 0;
+    target.extensionNames.clear();
+    target.teardownRegistrations.length = 0;
+    target._telemetryShutdownRegistered = false;
+    target._activeBootExtensionName = null;
+    target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
+    target._readyPromise = null;
+    target._compiledApp = undefined;
+    if (target._lifecycleEpoch === shutdownEpoch) {
+      target._bootInProgress = false;
+    }
+
+    applyRouterSeal(target, false);
+
+    let restoredRouter = false;
+    const routerDelta = hasBootRouterDelta(target);
+    if (routerDelta === 'delta') {
+      restoredRouter = tryRestoreBootRouterSnapshot(target);
+      if (!restoredRouter) {
+        target._bootResiduePoisoned = true;
+        markBootRouterResidueIfNeeded(target);
+      }
+    } else if (routerDelta === 'corrupt') {
+      target._bootResiduePoisoned = true;
+      markBootRouterResidueIfNeeded(target);
+    }
+    resetBootStacks(target, restoredRouter);
+
+    target._closePromise = null;
+  }
 
   return errors;
 }

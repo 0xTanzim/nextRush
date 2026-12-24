@@ -364,6 +364,7 @@ function createNodeHandler(
   );
 
   let handler = boot.handler;
+  let bootedEpoch: number | undefined = handler !== undefined ? app.lifecycleEpoch : undefined;
   let compiled = handler !== undefined ? app.compile() : undefined;
   let syncDispatchSafe = compiled?.syncDispatchSafe ?? false;
   let hasTelemetry = app.telemetryObserver !== undefined;
@@ -449,24 +450,36 @@ function createNodeHandler(
   };
 
   const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
-    boot.ensure().then(
-      (booted) => {
+    boot
+      .ensure()
+      .then((booted) => {
+        if (boot.handler !== booted || !app.isReady) {
+          bootAndDispatch(req, res);
+          return;
+        }
+        const nextEpoch = app.lifecycleEpoch;
+        const nextCompiled = app.compile();
+        const nextHasTelemetry = app.telemetryObserver !== undefined;
         handler = booted;
-        compiled = app.compile();
-        syncDispatchSafe = compiled.syncDispatchSafe;
-        hasTelemetry = app.telemetryObserver !== undefined;
-        directStaticGet = hasTelemetry ? undefined : compiled.directStaticGet;
+        bootedEpoch = nextEpoch;
+        compiled = nextCompiled;
+        syncDispatchSafe = nextCompiled.syncDispatchSafe;
+        hasTelemetry = nextHasTelemetry;
+        directStaticGet = nextHasTelemetry ? undefined : nextCompiled.directStaticGet;
         dispatchReady(booted, req, res);
-      },
-      (error: unknown) => {
+      })
+      .catch((error: unknown) => {
         logger.error('Request error:', error);
         endJson(res, 500, 'Internal Server Error');
-      }
-    );
+      });
   };
 
   const listener = ((req: IncomingMessage, res: ServerResponse): void => {
-    if (handler === undefined) {
+    if (handler === undefined || app.lifecycleEpoch !== bootedEpoch) {
+      handler = undefined;
+      bootedEpoch = undefined;
+      compiled = undefined;
+      directStaticGet = undefined;
       bootAndDispatch(req, res);
       return;
     }

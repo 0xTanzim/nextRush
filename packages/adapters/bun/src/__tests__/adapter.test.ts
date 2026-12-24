@@ -146,18 +146,73 @@ describe('bun adapter — lowered native routes settlement (real-world cases)', 
     expect(await res.text()).toBe('hi');
   });
 
-  it('explicit timeout disables lowering so the runner deadline applies', async () => {
+  it('preserves native lowering when explicit timeout is configured and enforces the deadline', async () => {
     const { createRouter } = await import('@nextrush/router');
     const app = createApp({ router: createRouter() });
     app.get('/slow', async () => {
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 80));
       return { ok: true };
     });
 
     const { buildBunNativeRoutes } = await import('../adapter');
     await app.ready();
-    expect(buildBunNativeRoutes(app, app.compile(), { timeout: 10 }, app.logger)).toBeUndefined();
-    expect(await loweredTable(app)).not.toBeUndefined();
+    const table = buildBunNativeRoutes(app, app.compile(), { timeout: 15 }, app.logger);
+    try {
+      expect(table?.['/slow']?.['GET']).toBeTypeOf('function');
+      const res = await table!['/slow']!['GET']!(new Request('http://localhost/slow'), fakeBunServer());
+      expect(res.status).toBe(504);
+      expect(await loweredTable(app)).not.toBeUndefined();
+    } finally {
+      table?.dispose?.();
+    }
+  });
+
+  it('preserves native routes across server.reload() when timeout is updated', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/fast', (ctx) => ctx.json({ ok: true }));
+    app.get('/slow', async () => {
+      await new Promise((r) => setTimeout(r, 80));
+      return { ok: true };
+    });
+
+    let initialOpts: Record<string, unknown> | undefined;
+    let reloadedOpts: Record<string, unknown> | undefined;
+    const prevBun = (globalThis as Record<string, unknown>).Bun;
+    (globalThis as Record<string, unknown>).Bun = {
+      serve(opts: Record<string, unknown>) {
+        initialOpts = opts;
+        return {
+          port: 4321,
+          hostname: '127.0.0.1',
+          stop: () => Promise.resolve(),
+          reload(next: Record<string, unknown>) {
+            reloadedOpts = next;
+          },
+        };
+      },
+    };
+    try {
+      const instance = await serve(app, { port: 0, timeout: 200 });
+      expect((initialOpts?.routes as Record<string, unknown> | undefined)?.['/fast']).toBeDefined();
+
+      instance.reload({ timeout: 15 });
+      const reloadedRoutes = reloadedOpts?.routes as
+        | Record<string, Record<string, (req: Request, srv?: unknown) => Promise<Response>>>
+        | undefined;
+      expect(reloadedRoutes?.['/fast']?.GET).toBeTypeOf('function');
+      expect(reloadedRoutes?.['/slow']?.GET).toBeTypeOf('function');
+      const res = await reloadedRoutes!['/slow']!.GET!(new Request('http://localhost/slow'), fakeBunServer());
+      expect(res.status).toBe(504);
+
+      await instance.close();
+    } finally {
+      if (prevBun === undefined) {
+        delete (globalThis as Record<string, unknown>).Bun;
+      } else {
+        (globalThis as Record<string, unknown>).Bun = prevBun;
+      }
+    }
   });
 });
 

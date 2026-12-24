@@ -24,10 +24,17 @@ describe('Bun server and direct stream lifecycle', () => {
       const instance = await serve(app, { port: 8080 });
 
       instance.reload({ timeout: 10 });
-      expect(dispose).toHaveBeenCalledTimes(3);
+      expect(server.reload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          routes: expect.objectContaining({
+            '/x': expect.objectContaining({ GET: expect.any(Function) }),
+          }),
+        })
+      );
+      expect(dispose).toHaveBeenCalledTimes(2);
 
       await instance.close();
-      expect(dispose).toHaveBeenCalledTimes(5);
+      expect(dispose).toHaveBeenCalledTimes(4);
     } finally {
       dispose.mockRestore();
       if (originalBun === undefined) delete (globalThis as Record<string, unknown>).Bun;
