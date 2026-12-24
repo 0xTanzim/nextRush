@@ -1,11 +1,17 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerAxCaptureProvider, type AxCaptureFn } from '@nextrush/runtime';
 import { captureStdoutLines } from '../output/stdout-capture.js';
 
-const AX_CAPTURE = Symbol.for('nextrush.ax.capture');
-const TS_HOOKS_INSTALLED = Symbol.for('nextrush.dev.tsEntryHooksInstalled');
 const TS_ENTRY_EXT = /\.(?:ts|tsx|mts|cts)$/i;
+
+export type { AxCaptureFn };
+
+export interface LoadAppEntryOptions {
+  readonly capture?: AxCaptureFn;
+}
 
 export interface LoadedAppEntry {
   readonly exports: Readonly<Record<string, unknown>>;
@@ -13,9 +19,15 @@ export interface LoadedAppEntry {
   readonly logs: readonly string[];
 }
 
-type CaptureSlots = Record<symbol, unknown>;
-
 type RegisterHooksFn = (hooks: { resolve: unknown; load: unknown }) => void;
+
+const axCaptureStorage = new AsyncLocalStorage<AxCaptureFn>();
+registerAxCaptureProvider(() => axCaptureStorage.getStore());
+let tsHooksPromise: Promise<void> | undefined;
+
+export function getActiveAxCapture(): AxCaptureFn | undefined {
+  return axCaptureStorage.getStore();
+}
 
 function resolveSwcHooksPath(): string | undefined {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -30,11 +42,7 @@ function resolveSwcHooksPath(): string | undefined {
   return undefined;
 }
 
-async function ensureTsEntryHooks(absPath: string): Promise<void> {
-  if (!TS_ENTRY_EXT.test(absPath)) return;
-  if ('Deno' in globalThis || 'Bun' in globalThis) return;
-  const slots = globalThis as unknown as CaptureSlots;
-  if (slots[TS_HOOKS_INSTALLED] === true) return;
+async function installTsEntryHooks(): Promise<void> {
   const nodeModule = (await import('node:module')) as { registerHooks?: RegisterHooksFn };
   if (typeof nodeModule.registerHooks !== 'function') return;
   const hooksPath = resolveSwcHooksPath();
@@ -45,44 +53,50 @@ async function ensureTsEntryHooks(absPath: string): Promise<void> {
   };
   if (typeof hooks.resolveSync === 'function' && typeof hooks.loadSync === 'function') {
     nodeModule.registerHooks({ resolve: hooks.resolveSync, load: hooks.loadSync });
-    slots[TS_HOOKS_INSTALLED] = true;
   }
+}
+
+async function ensureTsEntryHooks(absPath: string): Promise<void> {
+  if (!TS_ENTRY_EXT.test(absPath)) return;
+  if ('Deno' in globalThis || 'Bun' in globalThis) return;
+  // Single-flight promise assigned synchronously before awaiting; cleared on rejection so transient errors can retry.
+  tsHooksPromise ??= installTsEntryHooks().catch((err: unknown) => {
+    tsHooksPromise = undefined;
+    throw err;
+  });
+  await tsHooksPromise;
 }
 
 function serverStub(): { close: () => Promise<void> } {
   return { close: () => Promise.resolve() };
 }
 
-export async function loadAppEntry(absPath: string): Promise<LoadedAppEntry> {
+export async function loadAppEntry(
+  absPath: string,
+  options?: LoadAppEntryOptions,
+): Promise<LoadedAppEntry> {
   await ensureTsEntryHooks(absPath);
 
-  const slots = globalThis as unknown as CaptureSlots;
-  const hadPrevious = Object.hasOwn(slots, AX_CAPTURE);
-  const previous = slots[AX_CAPTURE];
-
   const capture: { target: unknown; hit: boolean } = { target: undefined, hit: false };
-  slots[AX_CAPTURE] = (target: unknown) => {
+  const captureFn: AxCaptureFn = (target: unknown) => {
     if (!capture.hit) {
       capture.target = target;
       capture.hit = true;
     }
+    if (options?.capture !== undefined) {
+      return options.capture(target) ?? serverStub();
+    }
     return serverStub();
   };
 
-  try {
-    const run = await captureStdoutLines(
+  const run = await axCaptureStorage.run(captureFn, () =>
+    captureStdoutLines(
       (): Promise<Readonly<Record<string, unknown>>> => import(pathToFileURL(absPath).href),
-    );
-    return {
-      exports: run.value,
-      captured: capture.hit ? capture.target : undefined,
-      logs: run.lines,
-    };
-  } finally {
-    if (hadPrevious) {
-      slots[AX_CAPTURE] = previous;
-    } else {
-      Reflect.deleteProperty(slots, AX_CAPTURE);
-    }
-  }
+    ),
+  );
+  return {
+    exports: run.value,
+    captured: capture.hit ? capture.target : undefined,
+    logs: run.lines,
+  };
 }

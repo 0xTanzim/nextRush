@@ -7,6 +7,7 @@ import {
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   drainAndCloseServer,
+  getActiveAxCapture,
   normalizeStartupError,
   ServerStartError,
   wireGracefulShutdown,
@@ -15,7 +16,6 @@ import {
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import {
-  AX_CAPTURE,
   type AdapterContextFactory,
   type HandlerOptions,
   type ProxyTrust,
@@ -75,7 +75,7 @@ export async function serve(
   app: Application,
   options: ServeOptions = {}
 ): Promise<ServerInstance> {
-  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+  const axCapture = getActiveAxCapture() as
     | ((target: Application) => ServerInstance | Promise<ServerInstance>)
     | undefined;
   if (typeof axCapture === 'function') {

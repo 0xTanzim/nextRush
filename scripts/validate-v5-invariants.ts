@@ -26,7 +26,6 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/class/src/types.ts',
   'packages/adapters/node/src/context.ts',
   'packages/middleware/form-data/src/storage/memory.ts',
-  'packages/dev/src/app-entry/load-app-entry.ts',
   'packages/create-nextrush/src/errors.ts',
   'packages/cls/src/store.ts',
   'packages/runtime/src/wait-until.ts',

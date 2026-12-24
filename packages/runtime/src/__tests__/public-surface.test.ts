@@ -20,6 +20,8 @@ import {
   createUniversalFetchHandler,
 } from '../index';
 import type {
+  AxCaptureFn,
+  AxCaptureProvider,
   BodySource,
   BodySourceOptions,
   BootableApp,
@@ -151,7 +153,9 @@ describe('Public API surface (runtime exports)', () => {
       'wrapWithLoadShedder',
       'decodeTextBytes',
       'drainTrackedPromises',
+      'getActiveAxCapture',
       'parseTargetInto',
+      'registerAxCaptureProvider',
       'resolveGlobalWaitUntilContext',
       'trackBackgroundPromise',
       'drainAndCloseServer',
@@ -235,6 +239,8 @@ describe('Public API surface (type-only exports)', () => {
   });
   it('the type-only surface stays importable from the barrel', () => {
     type Surface = [
+      AxCaptureFn,
+      AxCaptureProvider,
       BodySource,
       BodySourceOptions,
       Runtime,

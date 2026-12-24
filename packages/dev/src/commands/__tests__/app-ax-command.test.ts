@@ -2,14 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getActiveAxCapture } from '../../app-entry/load-app-entry.js';
 import { runAppAxCommand } from '../app-ax.js';
 
+const TEST_SERVE = Symbol.for('nextrush.test.serve');
+
 const SERVE_PRELUDE = `
-const capture = globalThis[Symbol.for('nextrush.ax.capture')];
-async function serve(app, options) {
-  if (typeof capture === 'function') return capture(app);
-  throw new Error('REAL_LISTEN_REACHED on port ' + options.port);
-}
+const serve = globalThis[Symbol.for('nextrush.test.serve')];
 `;
 
 const FUNCTIONAL_APP = `import { createApp } from '@nextrush/core';
@@ -32,9 +31,18 @@ describe('app-level AX projections', () => {
     symlinkSync(resolve(process.cwd(), '../core'), join(dir, 'node_modules', '@nextrush', 'core'));
     symlinkSync(resolve(process.cwd(), '../router'), join(dir, 'node_modules', '@nextrush', 'router'));
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'fixture', type: 'module' }));
+    (globalThis as Record<symbol, unknown>)[TEST_SERVE] = async (
+      app: unknown,
+      options: { port: number },
+    ) => {
+      const capture = getActiveAxCapture();
+      if (typeof capture === 'function') return capture(app);
+      throw new Error(`REAL_LISTEN_REACHED on port ${String(options.port)}`);
+    };
   });
 
   afterEach(() => {
+    Reflect.deleteProperty(globalThis, TEST_SERVE);
     rmSync(dir, { recursive: true, force: true });
   });
 

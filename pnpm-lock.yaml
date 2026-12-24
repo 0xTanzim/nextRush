@@ -1076,6 +1076,9 @@ importers:
 
   packages/dev:
     dependencies:
+      '@nextrush/runtime':
+        specifier: workspace:*
+        version: link:../runtime
       '@nextrush/shared':
         specifier: workspace:*
         version: link:../shared

@@ -3,7 +3,6 @@ import * as typesApi from '../index';
 import * as symbolsApi from '../symbols';
 
 import {
-  AX_CAPTURE,
   BODY_READER,
   CAUGHT_ERROR_KEY,
   DISPATCH_SETTLED_SYNC,
@@ -226,7 +225,6 @@ describe('Public API surface (runtime exports)', () => {
     const actualExports = Object.keys(typesApi).sort();
 
     const expectedRuntime = [
-      'AX_CAPTURE',
       'CURRENT_IR_SCHEMA_VERSION',
       'IR_COMPILER_VERSION',
       'ContentType',
@@ -321,7 +319,6 @@ describe('Public API surface (runtime exports)', () => {
     expect(MIDDLEWARE_META).toBe(Symbol.for('nextrush.middleware.meta'));
     expect(INSPECT_PROVIDER).toBe(Symbol.for('nextrush.inspect.provider'));
     expect(DOCTOR_PROVIDER).toBe(Symbol.for('nextrush.doctor.provider'));
-    expect(AX_CAPTURE).toBe(Symbol.for('nextrush.ax.capture'));
   });
 });
 

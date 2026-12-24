@@ -59,6 +59,7 @@
   },
   "dependencies": {
     "@swc/core": "^1.16.31",
+    "@nextrush/runtime": "workspace:*",
     "@nextrush/shared": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

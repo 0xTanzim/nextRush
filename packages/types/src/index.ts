@@ -237,7 +237,6 @@ export {
 } from './telemetry';
 
 export {
-  AX_CAPTURE,
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,

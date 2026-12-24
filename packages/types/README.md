@@ -254,7 +254,6 @@ Only 26 exports carry a runtime value (exactly guarded by `public-surface.test.t
 | `MIDDLEWARE_META` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.middleware.meta')` — cold-path middleware identity and category tag. |
 | `INSPECT_PROVIDER` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.inspect.provider')` — package-native structural inspection provider hook. |
 | `DOCTOR_PROVIDER` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.doctor.provider')` — package-native diagnostic check provider hook. |
-| `AX_CAPTURE` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.ax.capture')` — CLI/AX fallback capture slot preventing `serve()` port binding. |
 
 ### Type exports by domain
 

@@ -12,6 +12,7 @@ import {
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   deferMicrotasks,
+  getActiveAxCapture,
   normalizeStartupError,
   parseTargetInto,
   SETTLE_TURNS,
@@ -20,7 +21,7 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import { AX_CAPTURE, INGRESS_TIME_KEY, type AdapterContextFactory, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
+import { INGRESS_TIME_KEY, type AdapterContextFactory, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
 import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
@@ -545,7 +546,7 @@ async function drainAndClose(
 }
 
 export async function serve(app: Application, options: ServeOptions = {}): Promise<ServerInstance> {
-  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+  const axCapture = getActiveAxCapture() as
     | ((target: Application) => ServerInstance | Promise<ServerInstance>)
     | undefined;
   if (typeof axCapture === 'function') {

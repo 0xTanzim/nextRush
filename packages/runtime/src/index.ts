@@ -161,5 +161,11 @@ export {
 } from './wait-until';
 export { decodeTextBytes } from './text-decoder';
 export { parseTargetInto, TARGET_SLOT } from './request-target';
+export {
+  getActiveAxCapture,
+  registerAxCaptureProvider,
+  type AxCaptureFn,
+  type AxCaptureProvider,
+} from './ax-capture';
 export type { ClientAddress } from './web-context-base';
 

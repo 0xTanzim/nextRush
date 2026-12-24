@@ -26,11 +26,6 @@ export type FetchHandler = (
 ) => Response | Promise<Response>;
 
 const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
-const REUSABLE_EDGE_EXTRAS: EdgeExtras = {
-  executionContext: undefined,
-  env: undefined,
-  platformPeerIp: undefined,
-};
 
 type EdgeRun = ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) & {
   dispose: () => void;
@@ -76,14 +71,7 @@ export function createFetchHandler(
       if (executionContext === undefined && platformPeerIp === undefined) {
         return cachedRun(request, EMPTY_EDGE_EXTRAS);
       }
-      REUSABLE_EDGE_EXTRAS.executionContext = executionContext;
-      REUSABLE_EDGE_EXTRAS.platformPeerIp = platformPeerIp;
-      try {
-        return cachedRun(request, REUSABLE_EDGE_EXTRAS);
-      } finally {
-        REUSABLE_EDGE_EXTRAS.executionContext = undefined;
-        REUSABLE_EDGE_EXTRAS.platformPeerIp = undefined;
-      }
+      return cachedRun(request, { executionContext, platformPeerIp });
     }
     const extras: EdgeExtras =
       executionContext === undefined && platformPeerIp === undefined
@@ -94,9 +82,9 @@ export function createFetchHandler(
 }
 
 interface EdgeExtras {
-  executionContext?: EdgeExecutionContext;
-  env?: unknown;
-  platformPeerIp?: string;
+  readonly executionContext?: EdgeExecutionContext;
+  readonly env?: unknown;
+  readonly platformPeerIp?: string;
 }
 
 
@@ -208,17 +196,9 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
     fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
       const cachedRun = resolver.syncRun();
       if (cachedRun !== undefined) {
-        REUSABLE_EDGE_EXTRAS.executionContext = ctx;
-        REUSABLE_EDGE_EXTRAS.env = env;
-        try {
-          return cachedRun(request, REUSABLE_EDGE_EXTRAS);
-        } finally {
-          REUSABLE_EDGE_EXTRAS.executionContext = undefined;
-          REUSABLE_EDGE_EXTRAS.env = undefined;
-        }
+        return cachedRun(request, { executionContext: ctx, env });
       }
-      const extras: EdgeExtras = { executionContext: ctx, env };
-      return resolver.runAsync(request, extras);
+      return resolver.runAsync(request, { executionContext: ctx, env });
     },
   };
 }
