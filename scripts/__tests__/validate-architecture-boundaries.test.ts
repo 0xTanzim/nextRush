@@ -8,6 +8,7 @@ import {
   checkLayerDirection,
   checkTestTypingLedger,
   checkTypesPurity,
+  checkUniversalTestTypingAndLint,
   checkUnusedWorkspaceDeps,
   checkWorkspaceCycles,
   collectRealImportSpecifiers,
@@ -1181,6 +1182,38 @@ describe('validate-architecture-boundaries', () => {
             v.rule === 'test-typing-ledger' &&
             v.file === 'packages/router/package.json' &&
             v.detail.includes('**/tests/**')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('collects require calls that follow import.meta without a semicolon', () => {
+    const source = `import.meta.url\nconst x = require('../../../packages/router/dist/index.js')\nimport { y } from './other.js';\nexport { x, y };`;
+    expect(collectRealImportSpecifiers(source)).toEqual(
+      new Set(['../../../packages/router/dist/index.js', './other.js'])
+    );
+  });
+
+  it('fails closed in checkUniversalTestTypingAndLint when ledger JSON is malformed', () => {
+    withTempRepo((root) => {
+      write(root, 'scripts/package-test-typing-ledger.json', '{ invalid json');
+      write(
+        root,
+        'packages/router/package.json',
+        JSON.stringify({
+          name: '@nextrush/router',
+          scripts: { typecheck: 'bun check --no-script', lint: 'oxlint src' },
+        })
+      );
+      write(root, 'packages/router/tsconfig.json', JSON.stringify({ include: ['src/**/*.ts'] }));
+      write(root, 'packages/router/src/index.ts', 'export const ok = true;\n');
+
+      const violations = checkUniversalTestTypingAndLint(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'test-typing-ledger' &&
+            v.file === 'scripts/package-test-typing-ledger.json'
         )
       ).toBe(true);
     });

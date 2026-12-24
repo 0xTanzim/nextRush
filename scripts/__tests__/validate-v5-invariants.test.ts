@@ -571,6 +571,99 @@ describe('validate-v5-invariants', () => {
     expect(violations[0]?.detail).toContain('nr.tpl');
   });
 
+  it('recursively scans relative chunks imported from portable dist entry files', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-v5-dist-chunks-'));
+    try {
+      const write = (rel: string, content: string): void => {
+        const full = path.join(root, rel);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, content);
+      };
+
+      write('packages/edge-only/dist/edge.js', 'import { boot } from "./src-chunk.js"; export { boot };\n');
+      write('packages/edge-only/dist/src-chunk.js', 'import { watch } from "./nested/watchdog-123.mjs"; export const boot = () => watch();\n');
+      write('packages/edge-only/dist/nested/watchdog-123.mjs', 'import fs from "node:fs"; export const watch = () => fs;\n');
+      write('packages/edge-only/dist/cycle-a.js', 'import "./cycle-b.js"; export const a = 1;\n');
+      write('packages/edge-only/dist/cycle-b.js', 'import "./cycle-a.js"; import "node:os"; export const b = 2;\n');
+
+      const violations = scanDistForNodeImports(
+        root,
+        [],
+        ['packages/edge-only/dist/edge.js', 'packages/edge-only/dist/cycle-a.js']
+      );
+      expect(violations.map((v) => v.file).sort()).toEqual([
+        'packages/edge-only/dist/cycle-b.js',
+        'packages/edge-only/dist/nested/watchdog-123.mjs',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('catches side-effect imports, require, comment-spoofed process guards, template interpolations, and Symbol.for variants', () => {
+    const sideEffectImport = checkV5InvariantsInSource(
+      'packages/router/src/side-effect.ts',
+      "import 'node:fs';",
+      { checkPortableNodeImport: true }
+    );
+    expect(sideEffectImport.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const requireNode = checkV5InvariantsInSource(
+      'packages/router/src/require-node.ts',
+      "const fs = require('node:fs');",
+      { checkPortableNodeImport: true }
+    );
+    expect(requireNode.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const spoofedLineComment = checkV5InvariantsInSource(
+      'packages/router/src/spoofed-guard.ts',
+      "// typeof process !== 'undefined'\nexport const secret = process.env.SECRET;",
+      { checkPortableNodeImport: true }
+    );
+    expect(spoofedLineComment.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const spoofedBlockComment = checkV5InvariantsInSource(
+      'packages/router/src/spoofed-block-guard.ts',
+      "export function f() {\n  /* if (typeof process !== 'undefined') */\n  return process.env.SECRET;\n}",
+      { checkPortableNodeImport: true }
+    );
+    expect(spoofedBlockComment.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const templateProcess = checkV5InvariantsInSource(
+      'packages/router/src/template-process.ts',
+      'export const val = `${process.env.SECRET}`;',
+      { checkPortableNodeImport: true }
+    );
+    expect(templateProcess.some((v) => v.rule === 'l1-node-import')).toBe(true);
+
+    const symbolVariants = [
+      'export const A = Symbol.for(`nr.custom`);',
+      "export const B = Symbol.for ('nr.custom');",
+      "export const C = Symbol?.for('nr.custom');",
+    ];
+    for (const source of symbolVariants) {
+      const violations = checkV5InvariantsInSource('packages/middleware/cors/src/sym.ts', source);
+      expect(violations.some((v) => v.rule === 'symbol-for-owner')).toBe(true);
+    }
+
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-v5-sym-variants-'));
+    try {
+      const write = (rel: string, content: string): void => {
+        const full = path.join(root, rel);
+        mkdirSync(path.dirname(full), { recursive: true });
+        writeFileSync(full, content);
+      };
+      write('packages/core/src/a.ts', 'export const A = Symbol.for(`nr.dup`);\n');
+      write('packages/router/src/b.ts', "export const B = Symbol?.for ('nr.dup');\n");
+      const repoViolations = validateRepoV5Invariants(root);
+      expect(
+        repoViolations.some((v) => v.rule === 'symbol-for-duplicate' && v.detail.includes('nr.dup'))
+      ).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

@@ -19,11 +19,11 @@ export interface AxErrorViolation {
 }
 
 const BARE_THROW_RE =
-  /\bthrow\s+new\s+(?:Error|TypeError|RangeError|SyntaxError|URIError|ReferenceError|EvalError)\s*\(/;
+  /\bthrow\s+(?:new\s+)?(?:Error|TypeError|RangeError|SyntaxError|URIError|ReferenceError|EvalError)\s*\(/g;
 const BARE_REJECT_RE =
-  /\breject\s*\(\s*new\s+(?:Error|TypeError|RangeError|SyntaxError|URIError|ReferenceError|EvalError)\s*\(/g;
+  /\breject\s*\(\s*(?:new\s+)?(?:Error|TypeError|RangeError|SyntaxError|URIError|ReferenceError|EvalError)\s*\(/g;
 const EMPTY_CATCH_RE = /\bcatch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*\}/g;
-const UNSAFE_STRING_ERR_RE = /\bString\(\s*(?:err|error|e|cause|reason|thrown|ex)\s*\)/;
+const UNSAFE_STRING_ERR_RE = /\bString\(\s*(?:err|error|e|cause|reason|thrown|ex)\s*\)/g;
 const ALLOW_WEB_SPEC_RE = /\/\/\s*ax-allow:\s*web-spec\b/;
 const PRIMITIVE_GUARD_RE = /\btypeof\s+(?:err|error|e|cause|reason|thrown|ex)\s*[!=]==/;
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', '__tests__', 'coverage', '.turbo', 'conformance']);
@@ -295,6 +295,10 @@ function lineOfOffset(lineStarts: readonly number[], offset: number): number {
   return lo + 1;
 }
 
+const TYPE_LINE_CONT_PREV = new Set(['=', '|', '&', ':', ',', '(', '[', '{', '<', '?', '=>']);
+const TYPE_LINE_CONT_CUR = new Set(['|', '&', '?', ':', ')', ']', '}', '>', ',']);
+const TYPE_LINE_CONT_KEYWORDS = new Set(['extends', 'implements', 'is', 'as', 'satisfies', 'infer', 'keyof', 'readonly']);
+
 function isTypeContextAtBrace(tokens: readonly AxToken[], openBraceIdx: number): boolean {
   if (openBraceIdx < 0) return false;
   let parenDepth = 0;
@@ -356,12 +360,28 @@ function isTypeContextAtBrace(tokens: readonly AxToken[], openBraceIdx: number):
       }
       if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0) {
         if (tk.text === ';') return false;
+        const nextTk = tokens[k + 1];
+        if (nextTk !== undefined && nextTk.line > tk.line) {
+          const prevContinues = TYPE_LINE_CONT_PREV.has(tk.text);
+          const curContinues =
+            (nextTk.kind === 'punct' && TYPE_LINE_CONT_CUR.has(nextTk.text)) ||
+            (nextTk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(nextTk.text));
+          if (!prevContinues && !curContinues) return false;
+        }
         if (tk.text === '=') sawEq = true;
       }
       continue;
     }
 
     if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0 && tk.kind === 'ident') {
+      const nextTk = tokens[k + 1];
+      if (nextTk !== undefined && nextTk.line > tk.line) {
+        const prevContinues = TYPE_LINE_CONT_KEYWORDS.has(tk.text);
+        const curContinues =
+          (nextTk.kind === 'punct' && TYPE_LINE_CONT_CUR.has(nextTk.text)) ||
+          (nextTk.kind === 'ident' && TYPE_LINE_CONT_KEYWORDS.has(nextTk.text));
+        if (!prevContinues && !curContinues) return false;
+      }
       if (tk.text === 'interface') return true;
       if (tk.text === 'type' && sawEq) return true;
       if (VALUE_DECL_KEYWORDS.has(tk.text)) return false;
@@ -383,26 +403,30 @@ export function scanSourceForAxErrors(source: string, file: string): AxErrorViol
   const { masked, tokens } = scanAxSource(source);
   const lineStarts = buildLineStarts(source);
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? '';
-    const trimmed = line.trim();
-    if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
-
-    if (BARE_THROW_RE.test(line) && !hasWebSpecAllowance(lines, i)) {
+  for (const match of masked.matchAll(BARE_THROW_RE)) {
+    const lineNo = lineOfOffset(lineStarts, match.index);
+    const lineIndex = lineNo - 1;
+    if (!hasWebSpecAllowance(lines, lineIndex)) {
       violations.push({
         file,
-        line: i + 1,
+        line: lineNo,
         kind: 'BARE_THROW',
-        snippet: trimmed.slice(0, 120),
+        snippet: (lines[lineIndex] ?? '').trim().slice(0, 120),
       });
     }
+  }
 
-    if (UNSAFE_STRING_ERR_RE.test(line) && !PRIMITIVE_GUARD_RE.test(line)) {
+  for (const match of masked.matchAll(UNSAFE_STRING_ERR_RE)) {
+    const lineNo = lineOfOffset(lineStarts, match.index);
+    const lineIndex = lineNo - 1;
+    const lineStart = lineStarts[lineIndex] ?? 0;
+    const lineEnd = lineIndex + 1 < lineStarts.length ? lineStarts[lineIndex + 1]! : masked.length;
+    if (!PRIMITIVE_GUARD_RE.test(masked.slice(lineStart, lineEnd))) {
       violations.push({
         file,
-        line: i + 1,
+        line: lineNo,
         kind: 'UNSAFE_STRING_ERR',
-        snippet: trimmed.slice(0, 120),
+        snippet: (lines[lineIndex] ?? '').trim().slice(0, 120),
       });
     }
   }
@@ -435,12 +459,19 @@ export function scanSourceForAxErrors(source: string, file: string): AxErrorViol
         }
       }
       if ((tk.kind !== 'ident' && tk.kind !== 'str') || tk.text !== 'schema') continue;
-      const prev = tokens[i - 1];
+      const isComputedKey =
+        tk.kind === 'str' &&
+        tokens[i - 1]?.kind === 'punct' &&
+        tokens[i - 1]!.text === '[' &&
+        tokens[i + 1]?.kind === 'punct' &&
+        tokens[i + 1]!.text === ']';
+      const prev = isComputedKey ? tokens[i - 2] : tokens[i - 1];
       if (prev === undefined || prev.kind !== 'punct' || (prev.text !== '{' && prev.text !== ',')) {
         continue;
       }
-      const colon = tokens[i + 1];
-      const value = tokens[i + 2];
+      const colonIdx = isComputedKey ? i + 2 : i + 1;
+      const colon = tokens[colonIdx];
+      const value = tokens[colonIdx + 1];
       if (
         colon?.kind !== 'punct' ||
         colon.text !== ':' ||
@@ -449,7 +480,7 @@ export function scanSourceForAxErrors(source: string, file: string): AxErrorViol
       ) {
         continue;
       }
-      const after = tokens[i + 3];
+      const after = tokens[colonIdx + 2];
       if (after?.kind === 'punct' && after.text === ';') continue;
       const openBraceIdx = braceStack[braceStack.length - 1] ?? -1;
       if (isTypeContextAtBrace(tokens, openBraceIdx)) continue;

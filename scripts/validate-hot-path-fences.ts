@@ -40,8 +40,32 @@ function canStartRegex(out: readonly string[]): boolean {
 
 function stripNonCode(source: string): string {
   const out: string[] = [];
+  const templateBraceDepths: number[] = [];
   let i = 0;
   const len = source.length;
+
+  const skipTemplateSegment = (): void => {
+    out.push(' ');
+    while (i < len) {
+      const tc = source[i]!;
+      if (tc === '\\') {
+        i += 2;
+        continue;
+      }
+      if (tc === '`') {
+        i++;
+        return;
+      }
+      if (tc === '$' && source[i + 1] === '{') {
+        out.push('(');
+        i += 2;
+        templateBraceDepths.push(0);
+        return;
+      }
+      i++;
+    }
+  };
+
   while (i < len) {
     const ch = source[i]!;
     const next = source[i + 1];
@@ -77,7 +101,7 @@ function stripNonCode(source: string): string {
       }
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === '`') {
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       out.push(' ');
       i++;
@@ -85,6 +109,35 @@ function stripNonCode(source: string): string {
         if (source[i] === '\\') i += 2;
         else i++;
       }
+      i++;
+      continue;
+    }
+    if (ch === '`') {
+      i++;
+      skipTemplateSegment();
+      continue;
+    }
+    if (ch === '{') {
+      if (templateBraceDepths.length > 0) {
+        templateBraceDepths[templateBraceDepths.length - 1]!++;
+      }
+      out.push(ch);
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      if (templateBraceDepths.length > 0) {
+        const depth = templateBraceDepths[templateBraceDepths.length - 1]!;
+        if (depth === 0) {
+          templateBraceDepths.pop();
+          out.push(')');
+          i++;
+          skipTemplateSegment();
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1] = depth - 1;
+      }
+      out.push(ch);
       i++;
       continue;
     }
@@ -159,9 +212,14 @@ function sliceArrowExpressionSpan(code: string, start: number): string {
   let parenDepth = 0;
   let bracketDepth = 0;
   let braceDepth = 0;
+  let angleDepth = 0;
   let i = start;
   while (i < code.length) {
     const ch = code[i]!;
+    if (ch === '=' && code[i + 1] === '>') {
+      i += 2;
+      continue;
+    }
     if (ch === '(') parenDepth++;
     else if (ch === ')') {
       if (parenDepth === 0) break;
@@ -174,7 +232,9 @@ function sliceArrowExpressionSpan(code: string, start: number): string {
     else if (ch === '}') {
       if (braceDepth === 0) break;
       braceDepth--;
-    } else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+    } else if (ch === '<') angleDepth++;
+    else if (ch === '>' && angleDepth > 0) angleDepth--;
+    else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0) {
       if (ch === ';' || ch === ',') break;
       if (ch === '\n' || ch === '\r') {
         const nextIdx = skipWhitespace(code, i);
@@ -313,24 +373,127 @@ function findArrowBodySpans(code: string, escaped: string): string[] {
   return spans;
 }
 
+function prevTokenAllowsTypeLiteral(code: string, braceIdx: number): boolean {
+  let j = braceIdx - 1;
+  while (j >= 0 && (code[j] === ' ' || code[j] === '\t' || code[j] === '\n' || code[j] === '\r')) j--;
+  if (j < 0) return false;
+  const ch = code[j]!;
+  if (':|&?([<,'.includes(ch)) return true;
+  if (ch === '>' && code[j - 1] === '=') return true;
+  if (/[A-Za-z0-9_$]/.test(ch)) {
+    const end = j + 1;
+    while (j >= 0 && /[A-Za-z0-9_$]/.test(code[j]!)) j--;
+    const word = code.slice(j + 1, end);
+    return (
+      word === 'is' ||
+      word === 'extends' ||
+      word === 'infer' ||
+      word === 'keyof' ||
+      word === 'readonly' ||
+      word === 'asserts'
+    );
+  }
+  return false;
+}
+
+function skipReturnTypeToBodyBrace(code: string, start: number): number {
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let angleDepth = 0;
+  for (let i = start; i < code.length; i++) {
+    const ch = code[i]!;
+    const next = code[i + 1];
+    if (ch === '=' && next === '>') {
+      i++;
+      continue;
+    }
+    if (ch === '(') parenDepth++;
+    else if (ch === ')' && parenDepth > 0) parenDepth--;
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']' && bracketDepth > 0) bracketDepth--;
+    else if (ch === '<') angleDepth++;
+    else if (ch === '>' && angleDepth > 0) angleDepth--;
+    else if (ch === '{') {
+      if (parenDepth > 0 || bracketDepth > 0 || angleDepth > 0 || prevTokenAllowsTypeLiteral(code, i)) {
+        const end = skipBalancedGroup(code, i, '{', '}');
+        if (end === -1) return -1;
+        i = end - 1;
+        continue;
+      }
+      return i;
+    } else if (parenDepth === 0 && bracketDepth === 0 && angleDepth === 0) {
+      if (ch === ';' || (ch === '=' && next !== '=')) return -1;
+    }
+  }
+  return -1;
+}
+
+function skipFunctionSignatureToBody(code: string, start: number): number {
+  let i = skipWhitespace(code, start);
+  if (code[i] === '<') {
+    i = skipBalancedAngleGroup(code, i);
+    if (i === -1) return -1;
+    i = skipWhitespace(code, i);
+  }
+  if (code[i] !== '(') return -1;
+  i = skipBalancedGroup(code, i, '(', ')');
+  if (i === -1) return -1;
+  i = skipWhitespace(code, i);
+  if (code[i] === ':') {
+    return skipReturnTypeToBodyBrace(code, i + 1);
+  }
+  return code[i] === '{' ? i : -1;
+}
+
 function findSymbolDeclarations(code: string, symbol: string): { found: boolean; spans: string[] } {
   const escaped = escapeRegExp(symbol);
-  const declRe = new RegExp(
-    `(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s+${escaped}(?![A-Za-z0-9_$])[^{]*\\{|(?:^|[;{}\\n])\\s*(?:public\\s+|private\\s+|protected\\s+|static\\s+|async\\s+)*${escaped}\\s*\\([^)]*\\)\\s*(?::[^{}]+)?\\{`,
+  const fnHeaderRe = new RegExp(
+    `(?:export\\s+(?:default\\s+)?)?(?:async\\s+)?function\\s+${escaped}(?![A-Za-z0-9_$])`,
+    'g',
+  );
+  const methodHeaderRe = new RegExp(
+    `(?:^|[;{}\\n])\\s*(?:(?:public|private|protected|static|async|override|get|set)\\s+)*${escaped}(?![A-Za-z0-9_$])`,
     'g',
   );
   const spans: string[] = [];
+  const seenBodyStarts = new Set<number>();
   let found = false;
-  for (const match of code.matchAll(declRe)) {
-    found = true;
-    const span = sliceBalancedBraceSpan(code, match.index + match[0].length - 1);
-    if (span !== undefined) spans.push(span);
+  for (const headerRe of [fnHeaderRe, methodHeaderRe]) {
+    for (const match of code.matchAll(headerRe)) {
+      const bodyStart = skipFunctionSignatureToBody(code, match.index + match[0].length);
+      if (bodyStart === -1) continue;
+      found = true;
+      if (seenBodyStarts.has(bodyStart)) continue;
+      seenBodyStarts.add(bodyStart);
+      const span = sliceBalancedBraceSpan(code, bodyStart);
+      if (span !== undefined) spans.push(span);
+    }
   }
   for (const span of findArrowBodySpans(code, escaped)) {
     found = true;
     spans.push(span);
   }
   return { found, spans };
+}
+
+function bodyContainsForbiddenToken(body: string, token: string): boolean {
+  if (body.includes(token)) return true;
+  if (token.startsWith('new ') && token.endsWith('(')) {
+    const ctor = token.slice(4, -1).trim();
+    if (ctor.length > 0) {
+      const re = new RegExp(`\\bnew\\s+${escapeRegExp(ctor)}\\s*(?=<|\\()`, 'g');
+      for (const match of body.matchAll(re)) {
+        let i = match.index + match[0].length;
+        if (body[i] === '<') {
+          i = skipBalancedAngleGroup(body, i);
+          if (i === -1) continue;
+          i = skipWhitespace(body, i);
+        }
+        if (body[i] === '(') return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function findFenceViolations(
@@ -356,7 +519,7 @@ export function findFenceViolations(
       }
       if (fence.forbidden !== undefined && fence.forbidden.length > 0) {
         for (const token of fence.forbidden) {
-          if (spans.some((body) => body.includes(token))) {
+          if (spans.some((body) => bodyContainsForbiddenToken(body, token))) {
             violations.push(
               `${fence.id}: forbidden token "${token}" inside ${symbol} (${fence.file})`,
             );

@@ -93,14 +93,9 @@ const ALLOWED_DUPLICATE_SYMBOL_FOR_KEYS = new Map<string, ReadonlySet<string>>([
 const NODE_BUILTINS =
   'assert|async_hooks|buffer|child_process|cluster|crypto|dgram|dns|events|fs|http|http2|https|module|net|os|path|perf_hooks|process|querystring|readline|stream|string_decoder|timers|tls|tty|url|util|v8|vm|worker_threads|zlib';
 const NODE_BUILTIN_SPEC_RE = new RegExp(`^(?:node:.+|(?:${NODE_BUILTINS})(?:/.*)?)$`);
-const NODE_IMPORT_RE = new RegExp(
-  `(?:from\\s+['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]|import\\s*\\(\\s*['"](?:node:[^'"]+|(?:${NODE_BUILTINS})(?:/[^'"]+)?)['"]\\s*\\))`
-);
 const UNGUARDED_PROCESS_RE = /(?<![.\w$])process\.(?:env|versions|argv|cwd|exit|nextTick|platform|arch|pid|stdout|stderr)\b/;
-const COMMENT_OR_STRING_RE = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
 const DEPRECATED_TAG_RE = /@deprecated\b/;
 const DEPRECATED_DISABLE_RE = /(?:eslint|oxlint)-disable[^\n]*no-deprecated/;
-const SYMBOL_FOR_RE = /Symbol\.for\(\s*['"][^'"]+['"]\s*\)/g;
 const PROCESS_GUARD_RE = /typeof\s+process\s*[!=]==?\s*['"]undefined['"]/;
 const EARLY_RETURN_PROCESS_GUARD_RE =
   /if\s*\(\s*typeof\s+process\s*===?\s*['"]undefined['"]\s*\)\s*(?:return|throw)\b/;
@@ -120,26 +115,259 @@ const PHASE3_BOUNDARY_RE = /\b(?:detectAnomal\w*|anomal(?:y|ies)|timeSeriesWindo
 const WORKFLOW_TEST_NAME_RE =
   /(?:^|[-_.])(?:wave\d+|stage\d+|m\d+(?:-\d+)?|s\d+|phase\d+|step\d+|issue\d+)(?:[-_.]|$)/i;
 
-function hasUnguardedProcessAccess(source: string): boolean {
-  const stripped = source.replace(COMMENT_OR_STRING_RE, (m) => ' '.repeat(m.length));
-  const matches = stripped.matchAll(new RegExp(UNGUARDED_PROCESS_RE.source, 'g'));
+const MASK_REGEX_PREV_KEYWORDS = new Set<string>([
+  'return',
+  'throw',
+  'case',
+  'in',
+  'of',
+  'typeof',
+  'void',
+  'delete',
+  'new',
+  'yield',
+  'await',
+  'else',
+  'do',
+]);
+
+function maskSourcePreservingOffsets(
+  source: string,
+  includeCommentsStripped: boolean
+): {
+  readonly codeOnly: string;
+  readonly commentsStripped: string;
+} {
+  const n = source.length;
+  const codeParts: string[] = [];
+  const noCommentParts: string[] | null = includeCommentsStripped ? [] : null;
+  let lastCode = 0;
+  let lastNoComment = 0;
+  const templateBraceDepths: number[] = [];
+  let lastSigChar = '';
+  let lastSigWord = '';
+  let noCloseBracketBefore = -1;
+  let noSlashBefore = -1;
+  let i = 0;
+
+  const blankRange = (parts: string[], from: number, to: number): void => {
+    let segStart = from;
+    for (let k = from; k < to; k++) {
+      const c = source[k]!;
+      if (c === '\n' || c === '\r') {
+        if (k > segStart) parts.push(' '.repeat(k - segStart));
+        parts.push(c);
+        segStart = k + 1;
+      }
+    }
+    if (to > segStart) parts.push(' '.repeat(to - segStart));
+  };
+
+  const blankCode = (from: number, to: number): void => {
+    if (from > lastCode) codeParts.push(source.slice(lastCode, from));
+    blankRange(codeParts, from, to);
+    lastCode = to;
+  };
+
+  const blankComment = (from: number, to: number): void => {
+    blankCode(from, to);
+    if (noCommentParts !== null) {
+      if (from > lastNoComment) noCommentParts.push(source.slice(lastNoComment, from));
+      blankRange(noCommentParts, from, to);
+      lastNoComment = to;
+    }
+  };
+
+  const canStartMaskRegex = (): boolean => {
+    if (lastSigChar === '') return true;
+    if (lastSigWord.length > 0) return MASK_REGEX_PREV_KEYWORDS.has(lastSigWord);
+    return '([{},;:!=&|?~^+-*%<>'.includes(lastSigChar);
+  };
+
+  const scanTemplateChunk = (): void => {
+    const start = i;
+    while (i < n) {
+      const c = source[i]!;
+      if (c === '\\') {
+        i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
+      } else if (c === '`') {
+        i++;
+        blankCode(start, i);
+        lastSigChar = '`';
+        lastSigWord = '';
+        return;
+      } else if (c === '$' && source[i + 1] === '{') {
+        blankCode(start, i + 2);
+        i += 2;
+        templateBraceDepths.push(0);
+        lastSigChar = '(';
+        lastSigWord = '';
+        return;
+      } else {
+        i++;
+      }
+    }
+    blankCode(start, i);
+  };
+
+  while (i < n) {
+    const ch = source[i]!;
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f' || ch === '\v') {
+      i++;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '/') {
+      const start = i;
+      i += 2;
+      while (i < n && source[i] !== '\n') i++;
+      blankComment(start, i);
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i++;
+      if (i < n) i += 2;
+      blankComment(start, i);
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      const start = i++;
+      while (i < n) {
+        const c = source[i]!;
+        if (c === '\\') {
+          i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
+        } else if (c === quote) {
+          i++;
+          break;
+        } else {
+          i++;
+        }
+      }
+      blankCode(start, i);
+      lastSigChar = quote;
+      lastSigWord = '';
+      continue;
+    }
+    if (ch === '`') {
+      const start = i++;
+      blankCode(start, i);
+      scanTemplateChunk();
+      continue;
+    }
+    if (ch === '/' && i >= noSlashBefore && canStartMaskRegex()) {
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < n) {
+        const c = source[j]!;
+        if (c === '\n' || c === '\r') break;
+        if (c === '\\') {
+          j += 2;
+        } else if (c === '[') {
+          if (j < noCloseBracketBefore) break;
+          inClass = true;
+          j++;
+        } else if (c === ']') {
+          inClass = false;
+          j++;
+        } else if (c === '/' && !inClass) {
+          closed = true;
+          j++;
+          while (j < n && /[a-z]/i.test(source[j]!)) j++;
+          break;
+        } else {
+          j++;
+        }
+      }
+      if (closed) {
+        blankCode(i, j);
+        i = j;
+        lastSigChar = '"';
+        lastSigWord = '';
+        continue;
+      }
+      if (inClass) {
+        noCloseBracketBefore = Math.max(noCloseBracketBefore, j);
+      } else {
+        noSlashBefore = Math.max(noSlashBefore, j);
+      }
+    }
+    if (ch === '{') {
+      if (templateBraceDepths.length > 0) {
+        templateBraceDepths[templateBraceDepths.length - 1]!++;
+      }
+      lastSigChar = '{';
+      lastSigWord = '';
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      if (templateBraceDepths.length > 0) {
+        const depth = templateBraceDepths[templateBraceDepths.length - 1]!;
+        if (depth === 0) {
+          templateBraceDepths.pop();
+          blankCode(i, i + 1);
+          i++;
+          scanTemplateChunk();
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1] = depth - 1;
+      }
+      lastSigChar = '}';
+      lastSigWord = '';
+      i++;
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const start = i++;
+      while (i < n && /[\w$]/.test(source[i]!)) i++;
+      lastSigWord = source.slice(start, i);
+      lastSigChar = source[i - 1]!;
+      continue;
+    }
+    lastSigChar = ch;
+    lastSigWord = '';
+    i++;
+  }
+
+  let codeOnly: string;
+  if (codeParts.length === 0) {
+    codeOnly = source;
+  } else {
+    if (lastCode < n) codeParts.push(source.slice(lastCode));
+    codeOnly = codeParts.join('');
+  }
+
+  let commentsStripped = source;
+  if (noCommentParts !== null && noCommentParts.length > 0) {
+    if (lastNoComment < n) noCommentParts.push(source.slice(lastNoComment));
+    commentsStripped = noCommentParts.join('');
+  }
+
+  return { codeOnly, commentsStripped };
+}
+
+function hasUnguardedProcessAccess(codeOnly: string, commentsStripped: string): boolean {
+  const matches = codeOnly.matchAll(new RegExp(UNGUARDED_PROCESS_RE.source, 'g'));
   for (const match of matches) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
     const windowStart = Math.max(0, start - 160);
-    const strippedBefore = stripped.slice(windowStart, start);
+    const strippedBefore = codeOnly.slice(windowStart, start);
     const stmtBoundary = Math.max(
       strippedBefore.lastIndexOf(';'),
       strippedBefore.lastIndexOf('}'),
       strippedBefore.lastIndexOf('{')
     );
     const stmtStart = stmtBoundary === -1 ? windowStart : windowStart + stmtBoundary + 1;
-    if (PROCESS_GUARD_RE.test(source.slice(stmtStart, end + 40))) continue;
+    if (PROCESS_GUARD_RE.test(commentsStripped.slice(stmtStart, end + 40))) continue;
 
     let guarded = false;
     let depth = 0;
     for (let i = start - 1; i >= 0; i--) {
-      const ch = stripped[i];
+      const ch = codeOnly[i];
       if (ch === '}') {
         depth++;
       } else if (ch === '{') {
@@ -147,18 +375,18 @@ function hasUnguardedProcessAccess(source: string): boolean {
           depth--;
         } else {
           const headerStart = Math.max(0, i - 160);
-          const headerStripped = stripped.slice(headerStart, i);
+          const headerStripped = codeOnly.slice(headerStart, i);
           const prevSep = Math.max(
             headerStripped.lastIndexOf(';'),
             headerStripped.lastIndexOf('{'),
             headerStripped.lastIndexOf('}')
           );
           const condStart = prevSep === -1 ? headerStart : headerStart + prevSep + 1;
-          if (PROCESS_GUARD_RE.test(source.slice(condStart, i))) {
+          if (PROCESS_GUARD_RE.test(commentsStripped.slice(condStart, i))) {
             guarded = true;
             break;
           }
-          if (EARLY_RETURN_PROCESS_GUARD_RE.test(source.slice(i + 1, start))) {
+          if (EARLY_RETURN_PROCESS_GUARD_RE.test(commentsStripped.slice(i + 1, start))) {
             guarded = true;
             break;
           }
@@ -1748,31 +1976,40 @@ export function checkV5InvariantsInSource(
     !normalized.includes('/__tests__/') &&
     !SYMBOL_FOR_OWNER_ALLOWLIST.some((prefix) => normalized.startsWith(prefix))
   ) {
-    const matches = source.match(SYMBOL_FOR_RE);
-    if (matches !== null) {
+    const keys = extractSymbolForKeys(source);
+    if (keys.length > 0) {
       violations.push({
         rule: 'symbol-for-owner',
         file: normalized,
-        detail: `Inline ${matches[0]} outside canonical Symbol.for owner allowlist`,
+        detail: `Inline Symbol.for('${keys[0]}') outside canonical Symbol.for owner allowlist`,
       });
     }
   }
 
-  if (
+  const checkPortable =
     options.checkPortableNodeImport === true &&
     !normalized.includes('/__tests__/') &&
-    !NODE_IMPORT_EXCEPTIONS.has(normalized)
-  ) {
-    const nodeMatch = NODE_IMPORT_RE.exec(source);
+    !NODE_IMPORT_EXCEPTIONS.has(normalized);
+  const isNonTest = !normalized.includes('/__tests__/');
+  const needsMasked =
+    checkPortable ||
+    source.includes('registerArg') ||
+    source.includes('registerId') ||
+    PHASE3_BOUNDARY_RE.test(source);
+  const masked =
+    isNonTest && needsMasked
+      ? maskSourcePreservingOffsets(source, checkPortable)
+      : undefined;
+
+  if (checkPortable && masked !== undefined) {
+    const nodeMatch = findNodeBuiltinImportInDist(source);
     if (nodeMatch !== null) {
       violations.push({
         rule: 'l1-node-import',
         file: normalized,
-        detail: `Portable package must not import Node built-ins: ${nodeMatch[0]}`,
+        detail: `Portable package must not import Node built-ins: ${nodeMatch}`,
       });
-    } else if (
-      hasUnguardedProcessAccess(source)
-    ) {
+    } else if (hasUnguardedProcessAccess(masked.codeOnly, masked.commentsStripped)) {
       violations.push({
         rule: 'l1-node-import',
         file: normalized,
@@ -1781,8 +2018,8 @@ export function checkV5InvariantsInSource(
     }
   }
 
-  if (!normalized.includes('/__tests__/')) {
-    const stripped = source.replace(COMMENT_OR_STRING_RE, (m) => ' '.repeat(m.length));
+  if (masked !== undefined) {
+    const stripped = masked.codeOnly;
     if (!DEADLINE_RAW_ALLOW.has(normalized) && DEADLINE_RAW_REGISTER_RE.test(stripped)) {
       violations.push({
         rule: 'deadline-raw-register',
@@ -1799,31 +2036,32 @@ export function checkV5InvariantsInSource(
         detail: `Phase 3 analytics/anomaly symbol "${phase3Match[0]}" is out of scope.`,
       });
     }
-    if (!isTestPath) {
-      const checkDynamicDelete = HOT_PATH_NO_DYNAMIC_DELETE_PREFIXES.some((prefix) =>
-        normalized.startsWith(prefix)
-      );
-      const tokenCheck = scanTokenInvariants(
-        source,
-        checkDynamicDelete,
-        REFLECT_DELETE_ALLOW.has(normalized)
-      );
-      if (tokenCheck.dynamicDelete) {
-        violations.push({
-          rule: 'no-dynamic-delete-hotpath',
-          file: normalized,
-          detail:
-            'Dynamic property delete (delete obj[key] / Reflect.deleteProperty) triggers V8 dictionary-mode transitions in hot-path packages; use Map or explicit reset.',
-        });
-      }
-      if (tokenCheck.legacyHasOwn) {
-        violations.push({
-          rule: 'no-hasown-legacy',
-          file: normalized,
-          detail:
-            'Use ES2022 Object.hasOwn(obj, key) instead of legacy hasOwnProperty.call/apply(...).',
-        });
-      }
+  }
+
+  if (isNonTest && !isTestPath) {
+    const checkDynamicDelete = HOT_PATH_NO_DYNAMIC_DELETE_PREFIXES.some((prefix) =>
+      normalized.startsWith(prefix)
+    );
+    const tokenCheck = scanTokenInvariants(
+      source,
+      checkDynamicDelete,
+      REFLECT_DELETE_ALLOW.has(normalized)
+    );
+    if (tokenCheck.dynamicDelete) {
+      violations.push({
+        rule: 'no-dynamic-delete-hotpath',
+        file: normalized,
+        detail:
+          'Dynamic property delete (delete obj[key] / Reflect.deleteProperty) triggers V8 dictionary-mode transitions in hot-path packages; use Map or explicit reset.',
+      });
+    }
+    if (tokenCheck.legacyHasOwn) {
+      violations.push({
+        rule: 'no-hasown-legacy',
+        file: normalized,
+        detail:
+          'Use ES2022 Object.hasOwn(obj, key) instead of legacy hasOwnProperty.call/apply(...).',
+      });
     }
   }
 
@@ -1906,6 +2144,64 @@ function findNodeBuiltinImportInDist(source: string): string | null {
   return null;
 }
 
+function extractRelativeDistImports(source: string): string[] {
+  const tokens = tokenizeJsTs(source);
+  const specifiers: string[] = [];
+  const pushIfRelative = (spec: string): void => {
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      specifiers.push(spec);
+    }
+  };
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i]!;
+    if (tk.kind !== 'ident') continue;
+    if (isMemberSep(tokens[i - 1])) continue;
+    if (tk.text === 'from') {
+      const spec = tokens[i + 1];
+      if (spec?.kind === 'str') pushIfRelative(spec.text);
+      continue;
+    }
+    if (tk.text === 'import') {
+      const next = tokens[i + 1];
+      if (next?.kind === 'str') {
+        pushIfRelative(next.text);
+        continue;
+      }
+      const spec = tokens[i + 2];
+      if (next?.kind === 'punct' && next.text === '(' && spec?.kind === 'str') {
+        pushIfRelative(spec.text);
+      }
+      continue;
+    }
+    if (tk.text === 'require') {
+      const next = tokens[i + 1];
+      const spec = tokens[i + 2];
+      if (next?.kind === 'punct' && next.text === '(' && spec?.kind === 'str') {
+        pushIfRelative(spec.text);
+      }
+    }
+  }
+  return specifiers;
+}
+
+function getOwningDistDir(absFile: string): string | null {
+  const parts = absFile.split(path.sep);
+  const idx = parts.lastIndexOf('dist');
+  if (idx === -1) return null;
+  return parts.slice(0, idx + 1).join(path.sep);
+}
+
+function resolveRelativeDistChunk(fromFile: string, specifier: string, owningDistDir: string): string | null {
+  const base = path.resolve(path.dirname(fromFile), specifier);
+  const candidates = /\.(?:js|mjs)$/.test(base) ? [base] : [`${base}.js`, `${base}.mjs`];
+  for (const candidate of candidates) {
+    if (candidate.startsWith(owningDistDir + path.sep) && existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function scanDistForNodeImports(
   repoRoot: string,
   portableDirs: readonly string[] = PORTABLE_DIRS,
@@ -1917,6 +2213,7 @@ export function scanDistForNodeImports(
   }
 
   const candidateFiles = new Set<string>();
+  const contentCache = new Map<string, string>();
   for (const pkgRoot of pkgRoots) {
     const distDir = path.join(repoRoot, pkgRoot, 'dist');
     if (!existsSync(distDir)) continue;
@@ -1926,10 +2223,29 @@ export function scanDistForNodeImports(
       candidateFiles.add(abs);
     }
   }
+
+  const entryWorklist: string[] = [];
   for (const relFile of portableDistFiles) {
-    const abs = path.join(repoRoot, relFile);
+    const abs = path.resolve(repoRoot, relFile);
     if (existsSync(abs)) {
-      candidateFiles.add(abs);
+      entryWorklist.push(abs);
+    }
+  }
+  const visitedChunks = new Set<string>();
+  while (entryWorklist.length > 0) {
+    const current = entryWorklist.pop()!;
+    if (visitedChunks.has(current)) continue;
+    visitedChunks.add(current);
+    candidateFiles.add(current);
+    const owningDistDir = getOwningDistDir(current);
+    if (owningDistDir === null) continue;
+    const content = contentCache.get(current) ?? readFileSync(current, 'utf8');
+    contentCache.set(current, content);
+    for (const spec of extractRelativeDistImports(content)) {
+      const target = resolveRelativeDistChunk(current, spec, owningDistDir);
+      if (target !== null && !visitedChunks.has(target)) {
+        entryWorklist.push(target);
+      }
     }
   }
 
@@ -1942,7 +2258,7 @@ export function scanDistForNodeImports(
     ) {
       continue;
     }
-    const content = readFileSync(abs, 'utf8');
+    const content = contentCache.get(abs) ?? readFileSync(abs, 'utf8');
     const nodeMatch = findNodeBuiltinImportInDist(content);
     if (nodeMatch !== null) {
       violations.push({
@@ -1955,6 +2271,39 @@ export function scanDistForNodeImports(
   return violations;
 }
 
+function extractSymbolForKeys(source: string): string[] {
+  if (!source.includes('Symbol') || !source.includes('for')) return [];
+  const tokens = tokenizeJsTs(source);
+  const keys: string[] = [];
+  for (let i = 0; i + 5 < tokens.length; i++) {
+    const sym = tokens[i]!;
+    if (sym.kind !== 'ident' || sym.text !== 'Symbol') continue;
+    if (isMemberSep(tokens[i - 1])) {
+      const owner = tokens[i - 2];
+      if (owner?.kind !== 'ident' || owner.text !== 'globalThis') continue;
+    }
+    if (!isMemberSep(tokens[i + 1])) continue;
+    const fn = tokens[i + 2]!;
+    const open = tokens[i + 3]!;
+    const arg = tokens[i + 4]!;
+    const close = tokens[i + 5]!;
+    if (
+      fn.kind !== 'ident' ||
+      fn.text !== 'for' ||
+      open.kind !== 'punct' ||
+      open.text !== '(' ||
+      arg.kind !== 'str' ||
+      arg.text.length === 0 ||
+      close.kind !== 'punct' ||
+      close.text !== ')'
+    ) {
+      continue;
+    }
+    keys.push(arg.text);
+  }
+  return keys;
+}
+
 export function findDuplicateSymbolForKeys(
   entries: readonly { readonly file: string; readonly source: string }[],
   allowedDuplicates: ReadonlyMap<string, ReadonlySet<string>> = ALLOWED_DUPLICATE_SYMBOL_FOR_KEYS
@@ -1962,35 +2311,11 @@ export function findDuplicateSymbolForKeys(
   const keyOwners = new Map<string, Set<string>>();
   for (const entry of entries) {
     const normalized = entry.file.replaceAll('\\', '/');
-    const tokens = tokenizeJsTs(entry.source);
-    for (let i = 0; i + 5 < tokens.length; i++) {
-      const sym = tokens[i]!;
-      if (sym.kind !== 'ident' || sym.text !== 'Symbol') continue;
-      if (isMemberSep(tokens[i - 1])) {
-        const owner = tokens[i - 2];
-        if (owner?.kind !== 'ident' || owner.text !== 'globalThis') continue;
-      }
-      if (!isMemberSep(tokens[i + 1])) continue;
-      const fn = tokens[i + 2]!;
-      const open = tokens[i + 3]!;
-      const arg = tokens[i + 4]!;
-      const close = tokens[i + 5]!;
-      if (
-        fn.kind !== 'ident' ||
-        fn.text !== 'for' ||
-        open.kind !== 'punct' ||
-        open.text !== '(' ||
-        arg.kind !== 'str' ||
-        arg.text.length === 0 ||
-        close.kind !== 'punct' ||
-        close.text !== ')'
-      ) {
-        continue;
-      }
-      let owners = keyOwners.get(arg.text);
+    for (const key of extractSymbolForKeys(entry.source)) {
+      let owners = keyOwners.get(key);
       if (owners === undefined) {
         owners = new Set<string>();
-        keyOwners.set(arg.text, owners);
+        keyOwners.set(key, owners);
       }
       owners.add(normalized);
     }
@@ -2028,7 +2353,13 @@ export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
       ...checkV5InvariantsInSource(rel, content, { checkPortableNodeImport: isPortable })
     );
     const isTestPath = rel.includes('/__tests__/') || /\.(?:test|spec)\.[^/]+$/.test(rel);
-    if (!isTestPath && rel.endsWith('.ts') && !rel.endsWith('.d.ts') && content.includes('Symbol.for(')) {
+    if (
+      !isTestPath &&
+      rel.endsWith('.ts') &&
+      !rel.endsWith('.d.ts') &&
+      content.includes('Symbol') &&
+      content.includes('for')
+    ) {
       symbolScanEntries.push({ file: rel, source: content });
     }
   }

@@ -184,6 +184,50 @@ describe('validate-hot-path-fences', () => {
     expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => nonClassAssignment })).toHaveLength(1);
   });
 
+  it('flags generic constructor calls, template interpolations, and inline object parameter/return types in fenced functions', () => {
+    const fenced = {
+      id: 'hot-hardening',
+      file: 'hot-hardening.ts',
+      symbols: ['match'],
+      invariant: 'no allocations in hot match path',
+      forbidden: ['new Map(', 'new Set(', 'JSON.stringify(', 'new Date('],
+    };
+
+    const genericCases = [
+      'export function match() { return new Map<string, number>(); }',
+      'export function match() { return new Map<string, Map<number, string>>(); }',
+      'export function match() { return new Set<string>(); }',
+      'export const match = () => new Map<string, { ok: boolean }>();',
+    ];
+    for (const source of genericCases) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toHaveLength(1);
+    }
+
+    const templateCases = [
+      'export function match(x: unknown) { return `${JSON.stringify(x)}`; }',
+      'export function match() { return `at:${new Date()}`; }',
+      'export function match(x: unknown) { return `outer ${`inner ${JSON.stringify(x)}`}`; }',
+      'export function match() { return `${new Map<string, number>()}`; }',
+    ];
+    for (const source of templateCases) {
+      expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => source })).toHaveLength(1);
+    }
+
+    const safeTemplate = 'export function match() { return `new Map() JSON.stringify() new Date()`; }';
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => safeTemplate })).toEqual([]);
+
+    const inlineTypeCases = [
+      'export function match(opts: { a: number }): { b: string } { new Map(); return { b: String(opts.a) }; }',
+      'export function match(opts: { a: number }): { b: string } | { c: number } { new Set<string>(); return { b: "" }; }',
+      'export function match<T extends { a: number }>(opts: { a: T }): { b: T } { return { b: opts.a }; }',
+      'export class Router { match(opts: { a: number }): { b: string } { new Map(); return { b: String(opts.a) }; } }',
+    ];
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => inlineTypeCases[0]! })).toHaveLength(1);
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => inlineTypeCases[1]! })).toHaveLength(1);
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => inlineTypeCases[2]! })).toEqual([]);
+    expect(findFenceViolations({ fences: [fenced] }, '/tmp', { read: () => inlineTypeCases[3]! })).toHaveLength(1);
+  });
+
   it('passes V8 fast-properties shape gate and steady-state --expose-gc allocation fence on hot-path route matching', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     assertFreshDistArtifacts(repoRoot, [

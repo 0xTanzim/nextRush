@@ -214,7 +214,7 @@ export default defineConfig({
     },
 
     {
-      files: ['**/__tests__/**/*.ts', '**/*.test.ts', '**/*.spec.ts'],
+      files: ['**/__tests__/**/*.ts', '**/*.test.ts', '**/*.spec.ts', 'packages/integration-tests/src/**/*.ts'],
       rules: {
         'no-empty-function': 'off',
         'typescript/dot-notation': 'off',

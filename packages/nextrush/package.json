@@ -133,6 +133,7 @@
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
+    "@nextrush/openapi": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

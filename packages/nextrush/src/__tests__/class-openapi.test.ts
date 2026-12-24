@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openapi } from '../../../middleware/openapi/dist/index.js';
+import { openapi } from '@nextrush/openapi';
 import { createApp } from '../index.js';
 import {
   AcceptQuery,

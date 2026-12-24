@@ -232,6 +232,61 @@ export type Target = Exclude<unknown, { schema: 'nextrush.error.v1' }>;
     expect(scanSourceForAxErrors(nonObjectLiterals, 'packages/demo/src/safe-envelope.ts')).toEqual([]);
   });
 
+  it('catches multiline and new-less bare throws, multiline unsafe String(err), ASI-separated envelopes, and computed schema keys', () => {
+    const multilineAndBareThrow = `
+export function fail(): never {
+  throw
+    new Error('split');
+}
+export function failNoNew(): never {
+  throw Error('no-new');
+}
+export function failRejectNoNew(reject: (err: unknown) => void): void {
+  reject(Error('no-new-reject'));
+}
+`;
+    const throwViolations = scanSourceForAxErrors(multilineAndBareThrow, 'packages/demo/src/throws.ts');
+    expect(throwViolations.map((v) => v.kind)).toEqual(['BARE_THROW', 'BARE_THROW', 'BARE_REJECT']);
+
+    const allowedMultilineThrow = `
+export function specThrow(): never {
+  // ax-allow: web-spec
+  throw
+    new TypeError('spec');
+}
+`;
+    expect(scanSourceForAxErrors(allowedMultilineThrow, 'packages/demo/src/throws-ok.ts')).toEqual([]);
+
+    const multilineStringErr = `
+export function show(err: unknown): string {
+  return String(
+    err
+  );
+}
+`;
+    const stringViolations = scanSourceForAxErrors(multilineStringErr, 'packages/demo/src/str.ts');
+    expect(stringViolations).toHaveLength(1);
+    expect(stringViolations[0]?.kind).toBe('UNSAFE_STRING_ERR');
+
+    const asiEnvelope = `
+type Foo = number
+res = { schema: "nextrush.error.v1", code: "BAD" }
+export { res };
+`;
+    const asiViolations = scanSourceForAxErrors(asiEnvelope, 'packages/demo/src/asi.ts');
+    expect(asiViolations).toHaveLength(1);
+    expect(asiViolations[0]?.kind).toBe('HAND_ROLLED_ENVELOPE');
+
+    const computedKeyEnvelope = `
+export function send(): unknown {
+  return { ['schema']: 'nextrush.error.v1', code: 'BAD' };
+}
+`;
+    const computedViolations = scanSourceForAxErrors(computedKeyEnvelope, 'packages/demo/src/computed.ts');
+    expect(computedViolations).toHaveLength(1);
+    expect(computedViolations[0]?.kind).toBe('HAND_ROLLED_ENVELOPE');
+  });
+
   it('scans a fixture workspace packages/*/src and ignores __tests__', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'nr-ax-errors-'));
     try {

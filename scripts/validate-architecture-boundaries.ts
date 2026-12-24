@@ -743,8 +743,12 @@ export function checkUniversalTestTypingAndLint(repoRoot: string): ArchitectureV
           }
         }
       }
-    } catch {
-      void 0;
+    } catch (err) {
+      violations.push({
+        rule: 'test-typing-ledger',
+        file: 'scripts/package-test-typing-ledger.json',
+        detail: `Failed to parse package test-typing ledger JSON: ${err instanceof Error ? err.message : String(err)}`,
+      });
     }
   }
 
@@ -1137,6 +1141,7 @@ export function collectRealImportSpecifiers(source: string): Set<string> {
     if (tok.value === 'import' && !isMemberAccess(i)) {
       const next = tokens[i + 1];
       if (!next) continue;
+      if (next.kind === 'punct' && next.value === '.') continue;
       if (next.kind === 'string' && next.value) {
         specs.add(next.value);
         continue;
