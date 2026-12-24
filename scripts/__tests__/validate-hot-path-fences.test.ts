@@ -294,7 +294,7 @@ describe('validate-hot-path-fences', () => {
       ],
     };
     const newlineHeavy = `${'\n'.repeat(20_000)}export function hotFn() { return 1; }\n`;
-    const unclosedGenerics = `export function hotFn() { ${'new Map<'.repeat(5_000)} return 1; }\n`;
+    const unclosedGenerics = `export function hotFn() { ${'new Map<'.repeat(5_000)} return x > 1; }\n`;
 
     const t0 = performance.now();
     expect(findFenceViolations(manifest, '/repo', { read: () => newlineHeavy })).toEqual([]);

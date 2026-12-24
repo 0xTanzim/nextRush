@@ -301,8 +301,19 @@ export function send(): unknown {
     }
 
     const templateStaticPrefix =
-      "export const msg = `Never throw new Error('x')\\nin ${pkg}`;\nexport function ok() { return msg; }\n";
+      "export const msg = `Never throw new Error('x')\nin ${pkg}`;\nexport function ok() { return msg; }\n";
     expect(scanSourceForAxErrors(templateStaticPrefix, 'packages/demo/src/tpl.ts')).toEqual([]);
+
+    const afterMultilineTemplate = [
+      'export const a = `line1',
+      'line2',
+      'line3 ${x}`;',
+      "export const err = { schema: 'nextrush.error.v1', code: 'BAD' };",
+    ].join('\n');
+    const afterTplViolations = scanSourceForAxErrors(afterMultilineTemplate, 'packages/demo/src/after-tpl.ts');
+    expect(afterTplViolations).toHaveLength(1);
+    expect(afterTplViolations[0]?.line).toBe(4);
+    expect(afterTplViolations[0]?.snippet).toContain('nextrush.error.v1');
   });
 
   it('scans a fixture workspace packages/*/src and ignores __tests__', () => {

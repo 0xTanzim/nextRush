@@ -112,13 +112,7 @@ function scanAxSource(source: string): { readonly masked: string; readonly token
       const c = source[i]!;
       if (c === '\\') {
         hasEscape = true;
-        if (source[i + 1] === '\r' && source[i + 2] === '\n') {
-          line++;
-          i += 3;
-        } else {
-          if (source[i + 1] === '\n') line++;
-          i += 2;
-        }
+        i += source[i + 1] === '\r' && source[i + 2] === '\n' ? 3 : 2;
       } else if (c === '`') {
         const raw = source.slice(start, i);
         i++;
@@ -132,7 +126,6 @@ function scanAxSource(source: string): { readonly masked: string; readonly token
         tokens.push({ kind: 'punct', text: '${', line });
         return;
       } else {
-        if (c === '\n') line++;
         i++;
       }
     }

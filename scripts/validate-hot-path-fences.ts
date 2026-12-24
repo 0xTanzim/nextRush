@@ -476,20 +476,38 @@ function findSymbolDeclarations(code: string, symbol: string): { found: boolean;
   return { found, spans };
 }
 
+function buildAngleCloseMap(code: string): Map<number, number> {
+  const closeByOpen = new Map<number, number>();
+  const stack: number[] = [];
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === '<') {
+      stack.push(i);
+    } else if (ch === '>') {
+      if (code[i - 1] === '=') continue;
+      const open = stack.pop();
+      if (open !== undefined) {
+        closeByOpen.set(open, i + 1);
+      }
+    }
+  }
+  return closeByOpen;
+}
+
 function bodyContainsForbiddenToken(body: string, token: string): boolean {
   if (body.includes(token)) return true;
   if (token.startsWith('new ') && token.endsWith('(')) {
     const ctor = token.slice(4, -1).trim();
     if (ctor.length > 0) {
       const re = new RegExp(`\\bnew\\s+${escapeRegExp(ctor)}\\s*(?=<|\\()`, 'g');
-      const lastCloseAngle = body.lastIndexOf('>');
+      let closeByOpen: Map<number, number> | undefined;
       for (const match of body.matchAll(re)) {
         let i = match.index + match[0].length;
         if (body[i] === '<') {
-          if (i > lastCloseAngle) break;
-          i = skipBalancedAngleGroup(body, i);
-          if (i === -1) continue;
-          i = skipWhitespace(body, i);
+          closeByOpen ??= buildAngleCloseMap(body);
+          const end = closeByOpen.get(i);
+          if (end === undefined) continue;
+          i = skipWhitespace(body, end);
         }
         if (body[i] === '(') return true;
       }
