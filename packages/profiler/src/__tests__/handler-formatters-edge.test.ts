@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import {
   createProfileHandler,
+  formatProfileMarkdown,
   summarizeCpuProfile,
   type CpuProfile,
 } from '../index';
@@ -236,5 +237,48 @@ describe('summarizeCpuProfile sample-based path', () => {
     });
     expect(hitSummary.totalSamples).toBe(4);
     expect(hitSummary.topSelfFrames[0]?.functionName).toBe('hot');
+  });
+
+  it('sorts tied frames deterministically and renders markdown with metadata and empty tables', () => {
+    const tiedProfile: CpuProfile = {
+      nodes: [
+        { id: 1, callFrame: { functionName: 'root', url: 'root.ts', lineNumber: 0, columnNumber: 0 }, children: [2, 3, 4, 2] },
+        { id: 2, callFrame: { functionName: 'beta|fn', url: 'b.ts', lineNumber: 1, columnNumber: 0 }, children: [3] },
+        { id: 3, callFrame: { functionName: 'alpha', url: 'a.ts', lineNumber: 2, columnNumber: 0 }, children: [] },
+        { id: 4, callFrame: { functionName: 'alpha', url: 'a2.ts', lineNumber: 3, columnNumber: 0 }, children: [] },
+      ],
+      startTime: 0,
+      endTime: 1000,
+      samples: [2, 3, 4],
+    };
+
+    const summary = summarizeCpuProfile(tiedProfile, {
+      driver: 'node-v8',
+      runtime: 'node',
+      durationMs: 250,
+      heap: { heapUsed: 10 * 1024 * 1024, heapTotal: 20 * 1024 * 1024, rss: 30 * 1024 * 1024, external: 0, arrayBuffers: 0 },
+      eventLoopDelayMs: { minMs: 0.2, meanMs: 1.8, p50Ms: 1.5, p99Ms: 4.25, maxMs: 9.5 },
+      traceId: 'trace-123',
+      spanId: 'span-456',
+    });
+
+    expect(summary.traceId).toBe('trace-123');
+    expect(summary.spanId).toBe('span-456');
+    expect(summary.topSelfFrames.map((f) => f.functionName)).toEqual(['alpha', 'alpha', 'beta|fn']);
+    expect(summary.topTotalFrames[0]?.functionName).toBe('root');
+
+    const md = formatProfileMarkdown(summary);
+    expect(md).toContain('`beta\\|fn`');
+    expect(md).toContain('Heap:');
+    expect(md).toContain('Event Loop Delay:');
+
+    const emptySummary = summarizeCpuProfile(
+      { nodes: [], startTime: 0, endTime: 0 },
+      { driver: 'none', runtime: 'edge', durationMs: 0 },
+    );
+    const emptyMd = formatProfileMarkdown(emptySummary);
+    expect(emptyMd).toContain('| (none) | - | 0.00% | 0 | 0.00% | 0 |');
+    expect(emptyMd).not.toContain('Heap:');
+    expect(emptyMd).not.toContain('Event Loop Delay:');
   });
 });

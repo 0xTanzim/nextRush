@@ -38,19 +38,6 @@ export function parseSmapsRollup(raw: string): SmapsRollup | undefined {
   };
 }
 
-async function defaultReadSmapsRollup(): Promise<SmapsRollup | undefined> {
-  try {
-    const modName = 'node:fs/promises';
-    const fs = (await import(/* @vite-ignore */ modName)) as {
-      readFile(path: string, enc: string): Promise<string>;
-    };
-    const raw = await fs.readFile('/proc/self/smaps_rollup', 'utf8');
-    return parseSmapsRollup(raw);
-  } catch {
-    return undefined;
-  }
-}
-
 async function defaultSampleMemory(
   readSmaps: () => Promise<SmapsRollup | undefined> | SmapsRollup | undefined,
 ): Promise<MemorySample | undefined> {
@@ -154,7 +141,7 @@ export function createWatchdog(options: WatchdogOptions = {}): WatchdogInstance 
   const requiredConsecutive = Math.max(2, options.consecutiveSlopeThreshold ?? 5);
   const minSlopeBytes = options.minSlopeBytesPerSample ?? 65_536;
   const maxSamples = Math.max(requiredConsecutive + 2, options.maxSamples ?? 64);
-  const readSmaps = options.readSmapsRollup ?? defaultReadSmapsRollup;
+  const readSmaps = options.readSmapsRollup ?? (() => undefined);
   const sampleFn = options.sampleFn ?? (() => defaultSampleMemory(readSmaps));
 
   const samples: MemorySample[] = [];

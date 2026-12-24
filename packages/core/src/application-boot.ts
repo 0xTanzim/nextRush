@@ -544,11 +544,11 @@ function isBootInProgress(target: ApplicationBootTarget): boolean {
 
 function tryRestoreBootRouterSnapshot(
   target: ApplicationBootTarget,
-  snapshot: BootRouterSnapshot | undefined = target._bootRouterSnapshot,
-  baseline: ReadonlySet<string> | undefined = target._bootRouteBaseline,
   unsealAfterRestore = false
 ): boolean {
   const router = target.router;
+  const snapshot = target._bootRouterSnapshot;
+  const baseline = target._bootRouteBaseline;
   if (router === undefined || snapshot === undefined || baseline === undefined || !snapshot.canReplay) {
     return false;
   }
@@ -774,7 +774,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         env: target.options.env!,
         name: extension.name,
         decorate: (name: string, value: unknown): void => {
-          if (target._lifecycleEpoch !== epoch && !isBootInProgress(target)) {
+          if (target._lifecycleEpoch !== epoch) {
             throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {
               code: 'APP_CLOSED_DURING_BOOT',
             });
@@ -937,6 +937,17 @@ export async function runApplicationShutdown(
     }
     target._fetchRunner = undefined;
 
+    target._activeBootExtensionName = null;
+    target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
+    target._readyPromise = null;
+    target._compiledApp = undefined;
+    if (target._lifecycleEpoch === shutdownEpoch && isBootInProgress(target)) {
+      await Promise.resolve();
+    }
+    if (target._lifecycleEpoch === shutdownEpoch) {
+      target._bootInProgress = false;
+    }
+
     for (const name of target.decorations) {
       Reflect.deleteProperty(target, name);
     }
@@ -949,23 +960,13 @@ export async function runApplicationShutdown(
     target._detachObserveCapabilities?.();
     target._detachObserveCapabilities = undefined;
     target.capabilities.delete(OBSERVE_HANDLE_KEY);
-    target._activeBootExtensionName = null;
-    target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
-    target._readyPromise = null;
-    target._compiledApp = undefined;
-    if (target._lifecycleEpoch === shutdownEpoch && isBootInProgress(target)) {
-      await Promise.resolve();
-    }
-    if (target._lifecycleEpoch === shutdownEpoch) {
-      target._bootInProgress = false;
-    }
 
     applyRouterSeal(target, false);
 
     let restoredRouter = false;
     const routerDelta = hasBootRouterDelta(target);
     if (routerDelta === 'delta') {
-      restoredRouter = tryRestoreBootRouterSnapshot(target, undefined, undefined, true);
+      restoredRouter = tryRestoreBootRouterSnapshot(target, true);
       if (!restoredRouter) {
         target._bootResiduePoisoned = true;
         markBootRouterResidueIfNeeded(target);

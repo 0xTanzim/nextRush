@@ -661,6 +661,57 @@ describe('secure sealing preserves legitimate lifecycle', () => {
     expect(child.isSealed).toBe(false);
     expect(() => child.reset()).not.toThrow();
   });
+
+  it('does not leak decorations, extensions, or onClose hooks when a cancelled extension resumes during close()', async () => {
+    let resumeExtension!: () => void;
+    let extensionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      extensionStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      resumeExtension = resolve;
+    });
+
+    let leakedCloseRan = false;
+    let decorateThrewCode: string | undefined;
+
+    const app = createApp({ router: createRouter() });
+    app.extend({
+      name: 'cancelled-mutator',
+      async setup(ctx) {
+        extensionStarted();
+        await gate;
+        try {
+          ctx.decorate('leakedService', { bad: true });
+        } catch (err) {
+          decorateThrewCode = (err as { code?: string }).code;
+        }
+        app.onClose(() => {
+          leakedCloseRan = true;
+        });
+        app.extend({
+          name: 'leaked-extension',
+          setup: () => undefined,
+        });
+      },
+    });
+
+    const bootPromise = app.ready();
+    await started;
+    const closePromise = app.close();
+    resumeExtension();
+
+    await expect(bootPromise).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+    await closePromise;
+
+    expect(decorateThrewCode).toBe('APP_CLOSED_DURING_BOOT');
+    expect('leakedService' in app).toBe(false);
+    expect(app.extensionCount).toBe(0);
+
+    await app.ready();
+    await app.close();
+    expect(leakedCloseRan).toBe(false);
+  });
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {
