@@ -14,7 +14,7 @@ function appendQueryParam(result: QueryParams, key: string, value: string): bool
   if (Array.isArray(existing)) {
     existing.push(value);
   } else {
-    result[key] = existing === undefined ? value : [existing, value];
+    Reflect.set(result, key, existing === undefined ? value : [existing, value]);
   }
   return true;
 }
