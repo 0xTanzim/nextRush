@@ -7,9 +7,11 @@ import {
   type DoctorCheck,
   type HttpMethod,
   type IrDiagnostic,
+  type SecurityCapability,
   type StageIR,
   type StageKindValue,
 } from '@nextrush/types';
+import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { describe, expect, it } from 'vitest';
 import { analyzeSecurityPolicy } from '../security-analyzer';
 
@@ -21,11 +23,24 @@ const handlerStage: StageIR = {
   fn: okHandler,
 };
 
-function stage(name: string, kind: StageKindValue, effects: number): StageIR {
+function stage(
+  name: string,
+  kind: StageKindValue,
+  effects: number,
+  caps?: readonly SecurityCapability[],
+): StageIR {
   const fn: StageIR['fn'] = async (_ctx, next) => {
     await next();
   };
-  return { kind, name, fn, effects };
+  if (effects !== 0) tagStageEffects(fn, effects);
+  if (caps !== undefined && caps.length > 0) tagSecurityCapabilities(fn, caps);
+  return {
+    kind,
+    name,
+    fn,
+    effects,
+    ...(caps !== undefined && caps.length > 0 ? { securityCapabilities: caps } : {}),
+  };
 }
 
 interface RouteSpec {
@@ -95,7 +110,7 @@ function findByCode(checks: readonly DoctorCheck[], code: string): DoctorCheck |
 describe('webhook HMAC routes read the raw body before signature verification', () => {
   const webhookStages: readonly StageIR[] = [
     stage('rawBody', StageKind.ONION, StageEffects.READS_BODY),
-    stage('verifyHmac', StageKind.GUARD, StageEffects.ENFORCES_AUTHN),
+    stage('verifyHmac', StageKind.GUARD, StageEffects.ENFORCES_AUTHN, ['webhook-hmac']),
     handlerStage,
   ];
 
@@ -841,7 +856,7 @@ describe('compliant security pipelines are silent', () => {
     expect(findByCode(nonPublicLimitOnly, 'NR_SEC_BODY_BEFORE_AUTH')).toBeDefined();
   });
 
-  it('flags explicit HEAD routes missing ENFORCES_REQUEST_SECURITY enforced on paired GET', () => {
+  it('flags explicit HEAD routes missing cors capability enforced on paired GET', () => {
     const checks = analyzeSecurityPolicy(
       compiledApp({
         routes: [
@@ -850,7 +865,7 @@ describe('compliant security pipelines are silent', () => {
             method: 'GET',
             pattern: '/cors-protected',
             stages: [
-              stage('cors', StageKind.ONION, StageEffects.ENFORCES_REQUEST_SECURITY),
+              stage('cors', StageKind.ONION, StageEffects.HARDENS_HTTP, ['cors']),
               handlerStage,
             ],
           }),
@@ -867,7 +882,7 @@ describe('compliant security pipelines are silent', () => {
 
     const check = findByCode(checks, 'NR_SEC_HEAD_PARITY_MISMATCH');
     expect(check).toBeDefined();
-    expect(check?.message).toContain('ENFORCES_REQUEST_SECURITY');
+    expect(check?.message).toContain('cors');
   });
 
   it('pairs GET and explicit HEAD routes using caseSensitive and strict router normalization', () => {
@@ -1036,6 +1051,123 @@ describe('compliant security pipelines are silent', () => {
     ).toBe(true);
     expect(
       checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /forged-effects'),
+    ).toBe(true);
+  });
+
+  it('never trusts claimed stage effects when runtime fn carries zero effects', () => {
+    const untaggedFn: StageIR['fn'] = async (_ctx, next) => {
+      await next();
+    };
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            method: 'POST',
+            pattern: '/forged-from-zero',
+            stages: [
+              {
+                kind: StageKind.GUARD,
+                name: 'fakeAuth',
+                fn: untaggedFn,
+                effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+              },
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(
+      checks.some(
+        (c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /forged-from-zero',
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects cors and csrf capabilities for webhook-hmac policy and accepts webhook-hmac exclusively', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 2,
+            method: 'POST',
+            pattern: '/hook-cors',
+            metadata: { authPolicy: 'webhook-hmac' },
+            stages: [
+              stage('cors', StageKind.ONION, StageEffects.HARDENS_HTTP, ['cors']),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 3,
+            method: 'POST',
+            pattern: '/hook-csrf',
+            metadata: { authPolicy: 'webhook-hmac' },
+            stages: [
+              stage('csrf', StageKind.ONION, StageEffects.HARDENS_HTTP, ['csrf']),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 4,
+            method: 'POST',
+            pattern: '/hook-valid',
+            metadata: { authPolicy: 'webhook-hmac' },
+            stages: [
+              stage('verifyHmac', StageKind.GUARD, StageEffects.NONE, ['webhook-hmac']),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /hook-cors'),
+    ).toBe(true);
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /hook-csrf'),
+    ).toBe(true);
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_UNAUTHENTICATED_MUTATION' && c.target === 'POST /hook-valid'),
+    ).toBe(false);
+  });
+
+  it('orders gate checks using security capabilities even without StageEffects bits', () => {
+    const checks = analyzeSecurityPolicy(
+      compiledApp({
+        routes: [
+          route({
+            id: 2,
+            method: 'POST',
+            pattern: '/cap-auth-before-body',
+            stages: [
+              stage('capAuth', StageKind.GUARD, StageEffects.NONE, ['authn']),
+              stage('rawBody', StageKind.BODY, StageEffects.READS_BODY),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+          route({
+            id: 3,
+            method: 'POST',
+            pattern: '/cap-ratelimit-after-body',
+            stages: [
+              stage('capAuth', StageKind.GUARD, StageEffects.NONE, ['authn']),
+              stage('rawBody', StageKind.BODY, StageEffects.READS_BODY),
+              stage('capLimit', StageKind.ONION, StageEffects.NONE, ['rate-limit']),
+              stage('validate', StageKind.VALIDATE, StageEffects.VALIDATES_INPUT),
+              handlerStage,
+            ],
+          }),
+        ],
+      }),
+    );
+
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH' && c.target === 'POST /cap-auth-before-body'),
+    ).toBe(false);
+    expect(
+      checks.some((c) => c.code === 'NR_SEC_BODY_BEFORE_AUTH' && c.target === 'POST /cap-ratelimit-after-body'),
     ).toBe(true);
   });
 });

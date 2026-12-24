@@ -1,4 +1,4 @@
-import { errorHandler } from '@nextrush/errors';
+import { errorHandler, ValidationError } from '@nextrush/errors';
 import { classifyStageEffects } from '@nextrush/shared/executor';
 import {
   CURRENT_IR_SCHEMA_VERSION,
@@ -602,7 +602,12 @@ describe('inline contract expansion — property oracle', () => {
             body: unknown;
           };
 
-          await validate(ctx, async () => {});
+          let caught: unknown;
+          try {
+            await validate(ctx, async () => {});
+          } catch (err) {
+            caught = err;
+          }
 
           const order = [
             ['params', paramsOk],
@@ -612,14 +617,13 @@ describe('inline contract expansion — property oracle', () => {
           ] as const;
           const firstBad = order.find(([, ok]) => !ok)?.[0];
           if (firstBad !== undefined) {
-            expect(ctx.status).toBe(400);
-            const envelope = ctx.jsonOut as {
-              schema: string;
-              details: { target: string };
-            };
-            expect(envelope.schema).toBe('nextrush.error.v1');
-            expect(envelope.details.target).toBe(firstBad);
+            expect(caught).toBeInstanceOf(ValidationError);
+            const validationErr = caught as ValidationError;
+            expect(validationErr.status).toBe(400);
+            expect(validationErr.code).toBe('VALIDATION_ERROR');
+            expect(validationErr.details).toMatchObject({ target: firstBad });
           } else {
+            expect(caught).toBeUndefined();
             expect(ctx.status).toBe(200);
             expect(ctx.params).toEqual({ id: 'ab', upper: 'AB' });
             expect(ctx.body).toEqual({ id: 'zz', upper: 'ZZ' });

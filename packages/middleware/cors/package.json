@@ -28,6 +28,7 @@
     "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
     "@nextrush/types": "workspace:^",
     "@nextrush/shared": "workspace:*"
   },

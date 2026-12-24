@@ -128,7 +128,11 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
           method: 'POST',
           path: '/submit',
           middleware: ['csrf', 'helmet'],
-          effects: (1 << 7) | (1 << 5),
+          effects: 1 << 5,
+          stages: [
+            { name: 'csrf', securityCapabilities: ['csrf'] },
+            { name: 'helmet' },
+          ],
         },
       ],
       mounts: [],
@@ -142,6 +146,7 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
           path: '/submit',
           middleware: ['helmet'],
           effects: 1 << 5,
+          stages: [{ name: 'helmet' }],
         },
       ],
       mounts: [],
@@ -165,7 +170,7 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
         (e) =>
           e.category === 'security-weakened' &&
           e.route === 'POST /submit' &&
-          e.reason.includes('ENFORCES_REQUEST_SECURITY')
+          e.reason.includes('csrf')
       )
     ).toBe(true);
 

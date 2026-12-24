@@ -19,7 +19,7 @@ import {
   type StageKindValue,
   type StandardSchemaV1,
 } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import {
   canonicalJson,
   classifyStageEpistemicState,
@@ -827,11 +827,39 @@ describe('semantic, plan, model, and route hashes', () => {
     );
   });
 
-  it('includes ENFORCES_REQUEST_SECURITY in effectBitNames and changes semanticHash vs HARDENS_HTTP alone', () => {
-    expect(effectBitNames(StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP)).toEqual([
-      'ENFORCES_REQUEST_SECURITY',
-      'HARDENS_HTTP',
-    ]);
+  it('does not trust forged stage.securityCapabilities and marks capability-only stages as non-opaque', () => {
+    const forged = projectStage(
+      makeStage({
+        kind: StageKind.ONION,
+        name: 'forged',
+        fn: makeMiddleware('forged'),
+        securityCapabilities: ['webhook-hmac'],
+      }),
+    );
+    expect(forged.securityCapabilities).toBeUndefined();
+    expect(forged.epistemicState).toBe('opaque');
+
+    const capFn = makeMiddleware('cap');
+    tagSecurityCapabilities(capFn, ['cors']);
+    const verified = projectStage(
+      makeStage({
+        kind: StageKind.ONION,
+        name: 'cap',
+        fn: capFn,
+        securityCapabilities: ['cors', 'webhook-hmac'],
+      }),
+    );
+    expect(verified.securityCapabilities).toEqual(['cors']);
+    expect(verified.epistemicState).not.toBe('opaque');
+  });
+
+  it('projects orthogonal securityCapabilities and changes semanticHash vs HARDENS_HTTP alone', () => {
+    const corsFn = makeMiddleware('cors');
+    tagStageEffects(corsFn, StageEffects.HARDENS_HTTP);
+    tagSecurityCapabilities(corsFn, ['cors']);
+    const csrfFn = makeMiddleware('csrf');
+    tagStageEffects(csrfFn, StageEffects.HARDENS_HTTP);
+    tagSecurityCapabilities(csrfFn, ['csrf']);
     const helmetHash = computeSemanticHash(
       makeIr([
         makeRoute({
@@ -840,6 +868,25 @@ describe('semantic, plan, model, and route hashes', () => {
           pattern: '/submit',
           stages: [
             makeStage({ kind: StageKind.ONION, name: 'helmet', effects: StageEffects.HARDENS_HTTP }),
+            makeStage({ kind: StageKind.HANDLER, name: 'handler' }),
+          ],
+        }),
+      ])
+    );
+    const corsHash = computeSemanticHash(
+      makeIr([
+        makeRoute({
+          id: 1,
+          method: 'POST',
+          pattern: '/submit',
+          stages: [
+            makeStage({
+              kind: StageKind.ONION,
+              name: 'cors',
+              fn: corsFn,
+              effects: StageEffects.HARDENS_HTTP,
+              securityCapabilities: ['cors'],
+            }),
             makeStage({ kind: StageKind.HANDLER, name: 'handler' }),
           ],
         }),
@@ -855,14 +902,18 @@ describe('semantic, plan, model, and route hashes', () => {
             makeStage({
               kind: StageKind.ONION,
               name: 'csrf',
-              effects: StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP,
+              fn: csrfFn,
+              effects: StageEffects.HARDENS_HTTP,
+              securityCapabilities: ['csrf'],
             }),
             makeStage({ kind: StageKind.HANDLER, name: 'handler' }),
           ],
         }),
       ])
     );
+    expect(corsHash).not.toBe(helmetHash);
     expect(csrfHash).not.toBe(helmetHash);
+    expect(csrfHash).not.toBe(corsHash);
   });
 
   it('projects non-memoizing prototype-getter Standard Schemas (Zod v4 shape) and callable function schemas cleanly', () => {

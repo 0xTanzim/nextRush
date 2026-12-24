@@ -1298,6 +1298,9 @@ importers:
 
   packages/middleware/cors:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../../errors
       '@nextrush/shared':
         specifier: workspace:*
         version: link:../../shared
@@ -1314,6 +1317,9 @@ importers:
 
   packages/middleware/csrf:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../../errors
       '@nextrush/shared':
         specifier: workspace:*
         version: link:../../shared
@@ -1434,6 +1440,9 @@ importers:
 
   packages/middleware/rate-limit:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../../errors
       '@nextrush/shared':
         specifier: workspace:*
         version: link:../../shared
@@ -1677,6 +1686,9 @@ importers:
 
   packages/profiler:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@nextrush/runtime':
         specifier: workspace:^
         version: link:../runtime

@@ -13,6 +13,7 @@ import {
   type Router,
 } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
+import { tagSecurityCapabilities } from '@nextrush/shared/executor';
 import { CAPABILITIES, buildApplicationModel, computeRouteSemanticHash, doctor, snapshot } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
@@ -176,7 +177,7 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
     await app.close();
   });
 
-  it('derives security entries from StageEffects and security metadata rather than function names', () => {
+  it('derives security entries from StageEffects and security metadata rather than function names', async () => {
     const makeApp = (
       name: string,
       options: { effects?: number; category?: string; authPolicy?: 'authenticated' } = {},
@@ -214,6 +215,74 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
     expect(disguisedSecurityName.hashes.securityHash).toBe(plain.hashes.securityHash);
     expect(enforced.hashes.securityHash).not.toBe(plain.hashes.securityHash);
     expect(policy.hashes.securityHash).not.toBe(plain.hashes.securityHash);
+
+    const capOnlyFn: Middleware = async (_ctx, next) => next();
+    const probeHandler = () => {};
+    tagSecurityCapabilities(capOnlyFn, ['webhook-hmac']);
+    const capOnlyApp = createApp({
+      router: withCompileContract(
+        {
+          routes: (): Middleware => async (_ctx, next) => next(),
+          [INSPECT_PROVIDER]: () => ({
+            routes: [{ method: 'POST', path: '/probe', state: 'declared' as const, middleware: [] }],
+          }),
+        },
+        (): readonly CompiledRouteIR[] => [
+          {
+            id: 2,
+            method: 'POST',
+            pattern: '/probe',
+            staticSegments: ['probe'],
+            params: [],
+            isWildcard: false,
+            allowHeader: 'POST',
+            caps: 0,
+            executionTier: 'tier1-onion',
+            stages: [
+              { kind: StageKind.GUARD, name: 'hmac', fn: capOnlyFn, securityCapabilities: ['webhook-hmac'] },
+              { kind: StageKind.HANDLER, name: 'h', fn: probeHandler },
+            ],
+            handler: probeHandler,
+            autoHead: false,
+          },
+        ],
+      ) as unknown as Router,
+    });
+    const plainPostApp = createApp({
+      router: withCompileContract(
+        {
+          routes: (): Middleware => async (_ctx, next) => next(),
+          [INSPECT_PROVIDER]: () => ({
+            routes: [{ method: 'POST', path: '/probe', state: 'declared' as const, middleware: [] }],
+          }),
+        },
+        (): readonly CompiledRouteIR[] => [
+          {
+            id: 2,
+            method: 'POST',
+            pattern: '/probe',
+            staticSegments: ['probe'],
+            params: [],
+            isWildcard: false,
+            allowHeader: 'POST',
+            caps: 0,
+            executionTier: 'tier1-onion',
+            stages: [{ kind: StageKind.HANDLER, name: 'h', fn: probeHandler }],
+            handler: probeHandler,
+            autoHead: false,
+          },
+        ],
+      ) as unknown as Router,
+    });
+    await capOnlyApp.ready();
+    await plainPostApp.ready();
+    const capModel = buildApplicationModel(capOnlyApp);
+    const plainModel = buildApplicationModel(plainPostApp);
+    expect(capModel.routes[0]?.routeSemanticHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(plainModel.routes[0]?.routeSemanticHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(capModel.hashes.securityHash).not.toBe(plainModel.hashes.securityHash);
+    await capOnlyApp.close();
+    await plainPostApp.close();
   });
 
   it('promotes structural doctor checks to error severity with high confidence', () => {

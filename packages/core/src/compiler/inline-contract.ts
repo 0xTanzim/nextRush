@@ -13,17 +13,25 @@ import {
   type StandardSchemaV1,
 } from '@nextrush/types';
 import { tagStage, tagStageEffects } from '@nextrush/shared/executor';
-import { isStandardSchema, runStandardSchemaSyncOrAsync } from '@nextrush/shared/schema';
+import {
+  formatStandardIssues,
+  isStandardSchema,
+  runStandardSchemaSyncOrAsync,
+} from '@nextrush/shared/schema';
 import { isThenable } from '@nextrush/shared/thenable';
-import { BadRequestError, toErrorEnvelope } from '@nextrush/errors';
+import { ValidationError } from '@nextrush/errors';
 
-function validationErrorEnvelope(
+function throwValidationFailure(
   target: string,
   issues: readonly StandardSchemaIssue[],
-) {
-  return toErrorEnvelope(
-    new BadRequestError('Validation failed', { details: { target, issues } }),
-  );
+): never {
+  const formatted = formatStandardIssues(issues, target);
+  const err = new ValidationError(formatted, 'Validation failed', 400);
+  (err as { details?: Record<string, unknown> }).details = {
+    target,
+    issues: formatted,
+  };
+  throw err;
 }
 
 export function isInlineRouteContract(value: unknown): value is InlineRouteContract {
@@ -69,11 +77,6 @@ function runContractSchema(
   ) as SchemaOutcome | Promise<SchemaOutcome>;
 }
 
-function sendValidationFailure(ctx: Context, target: string, issues: readonly StandardSchemaIssue[]): void {
-  ctx.status = 400;
-  ctx.json(validationErrorEnvelope(target, issues));
-}
-
 function createContractValidationStage(contract: InlineRouteContract): Middleware {
   const { params: paramsSchema, query: querySchema, headers: headersSchema, body: bodySchema, statusCode } =
     contract;
@@ -88,8 +91,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
       const r = runContractSchema(paramsSchema, ctx.params);
       const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        sendValidationFailure(ctx, 'params', res.issues);
-        return;
+        throwValidationFailure('params', res.issues);
       }
       ctx.params = res.value as Record<string, string>;
     }
@@ -98,8 +100,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
       const r = runContractSchema(querySchema, ctx.query);
       const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        sendValidationFailure(ctx, 'query', res.issues);
-        return;
+        throwValidationFailure('query', res.issues);
       }
       (ctx as { query: unknown }).query = res.value;
     }
@@ -108,8 +109,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
       const r = runContractSchema(headersSchema, ctx.headers);
       const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        sendValidationFailure(ctx, 'headers', res.issues);
-        return;
+        throwValidationFailure('headers', res.issues);
       }
       (ctx as { headers: unknown }).headers = res.value;
     }
@@ -128,8 +128,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
       const r = runContractSchema(bodySchema, rawBody);
       const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        sendValidationFailure(ctx, 'body', res.issues);
-        return;
+        throwValidationFailure('body', res.issues);
       }
       ctx.body = res.value;
     }

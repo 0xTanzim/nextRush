@@ -2,18 +2,23 @@ import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
   ROUTE_CAPS_ALL_MASK,
+  SECURITY_CAPABILITIES,
   SKIP_ON_BODYLESS,
   STAGE_EFFECTS,
   STAGE_EFFECTS_ALL_MASK,
   STAGE_KIND,
+  STAGE_SECURITY_CAPABILITIES,
   StageEffects,
   StageKind,
   type Context,
   type DispatchMarkerCarrier,
   type ExecutionTier,
   type Middleware,
+  type RouteAuthPolicy,
   type RouteCapsMask,
   type RouteHandler,
+  type SecurityCapability,
+  type SecurityProfile,
   type StageEffectsMask,
   type StageIR,
   type StageKindValue,
@@ -78,6 +83,125 @@ export function classifyStageEffects(fn: Middleware): StageEffectsMask {
   return tagged;
 }
 
+const VALID_SECURITY_CAPABILITIES: ReadonlySet<string> = new Set<string>(SECURITY_CAPABILITIES);
+
+export function isSecurityCapability(value: unknown): value is SecurityCapability {
+  return typeof value === 'string' && VALID_SECURITY_CAPABILITIES.has(value);
+}
+
+function addEffectDerivedCapabilities(effects: StageEffectsMask, target: Set<SecurityCapability>): void {
+  if ((effects & StageEffects.ENFORCES_AUTHN) !== 0) target.add('authn');
+  if ((effects & StageEffects.ENFORCES_AUTHZ) !== 0) target.add('authz');
+  if ((effects & StageEffects.RATE_LIMITS) !== 0) target.add('rate-limit');
+}
+
+function readStoredSecurityCapabilities(fn: Middleware): readonly SecurityCapability[] {
+  const stored = (fn as unknown as Record<symbol, unknown>)[STAGE_SECURITY_CAPABILITIES];
+  if (!Array.isArray(stored)) return [];
+  const valid: SecurityCapability[] = [];
+  for (const item of stored) {
+    if (isSecurityCapability(item)) valid.push(item);
+  }
+  return valid;
+}
+
+export function tagSecurityCapabilities<T extends Middleware>(
+  fn: T,
+  capabilities: readonly SecurityCapability[],
+): T {
+  const merged = new Set<SecurityCapability>(readStoredSecurityCapabilities(fn));
+  for (const cap of capabilities) {
+    if (!isSecurityCapability(cap)) {
+      // ax-allow: web-spec
+      throw new RangeError(
+        `Invalid SecurityCapability "${String(cap)}"; expected one of: ${SECURITY_CAPABILITIES.join(', ')}.`,
+      );
+    }
+    merged.add(cap);
+  }
+  if (merged.size > 0) {
+    (fn as unknown as Record<symbol, readonly SecurityCapability[]>)[STAGE_SECURITY_CAPABILITIES] =
+      Object.freeze(Array.from(merged).sort());
+  }
+  return fn;
+}
+
+export function classifySecurityCapabilities(fn: Middleware): readonly SecurityCapability[] {
+  const merged = new Set<SecurityCapability>(readStoredSecurityCapabilities(fn));
+  addEffectDerivedCapabilities(classifyStageEffects(fn), merged);
+  if (merged.size === 0) return [];
+  return Array.from(merged).sort();
+}
+
+export interface RouteSecurityPolicyInput {
+  readonly policy: RouteAuthPolicy | undefined;
+  readonly capabilities: ReadonlySet<SecurityCapability>;
+  readonly isMutation: boolean;
+  readonly profile?: SecurityProfile;
+}
+
+export type RouteSecurityPolicyViolation =
+  | 'missing-authn'
+  | 'missing-authz'
+  | 'missing-webhook-hmac';
+
+export interface RouteSecurityPolicyVerdict {
+  readonly ok: boolean;
+  readonly violations: readonly RouteSecurityPolicyViolation[];
+}
+
+export function verifyRouteSecurityPolicy(
+  input: RouteSecurityPolicyInput,
+): RouteSecurityPolicyVerdict {
+  const { policy, capabilities, isMutation, profile } = input;
+  const hasAuthN = capabilities.has('authn');
+  const hasAuthZ = capabilities.has('authz');
+  const violations: RouteSecurityPolicyViolation[] = [];
+
+  if (policy === 'webhook-hmac') {
+    if (!capabilities.has('webhook-hmac')) {
+      violations.push('missing-webhook-hmac');
+    }
+    return { ok: violations.length === 0, violations };
+  }
+
+  if (policy === 'authenticated') {
+    if (!hasAuthN) {
+      violations.push('missing-authn');
+    } else if (
+      isMutation &&
+      !hasAuthZ &&
+      (profile === 'strict-api' || profile === 'internal-service')
+    ) {
+      violations.push('missing-authz');
+    }
+    return { ok: violations.length === 0, violations };
+  }
+
+  if (policy === 'authorized') {
+    if (!hasAuthN) violations.push('missing-authn');
+    if (!hasAuthZ) violations.push('missing-authz');
+    return { ok: violations.length === 0, violations };
+  }
+
+  if (policy === 'public') {
+    return { ok: true, violations };
+  }
+
+  if (isMutation) {
+    if (!hasAuthN) {
+      violations.push('missing-authn');
+    } else if (
+      !hasAuthZ &&
+      (profile === 'strict-api' || profile === 'internal-service')
+    ) {
+      violations.push('missing-authz');
+    }
+  }
+
+  return { ok: violations.length === 0, violations };
+}
+
 export function classifyStageKind(fn: Middleware): StageKindValue {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
   if (isValidStageKind(tagged)) {
@@ -90,12 +214,16 @@ export function toStageIR(fn: Middleware, index = 0): StageIR {
   const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
   const skipOnBodyless = (fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true;
   const effects = classifyStageEffects(fn);
-  if (effects === StageEffects.NONE) {
-    return skipOnBodyless ? { ...stage, skipOnBodyless: true } : stage;
-  }
-  return skipOnBodyless
-    ? { ...stage, skipOnBodyless: true, effects }
-    : { ...stage, effects };
+  const securityCapabilities = classifySecurityCapabilities(fn);
+  const hasEffects = effects !== StageEffects.NONE;
+  const hasCaps = securityCapabilities.length > 0;
+  if (!skipOnBodyless && !hasEffects && !hasCaps) return stage;
+  return {
+    ...stage,
+    ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
+    ...(hasEffects ? { effects } : {}),
+    ...(hasCaps ? { securityCapabilities } : {}),
+  };
 }
 
 export function isStageEffectiveForMethod(
@@ -130,6 +258,7 @@ export function recordWrappedStageOrigins<T extends Middleware>(
   wrapped: T,
   origins: readonly Middleware[],
   effects?: StageEffectsMask,
+  capabilities?: readonly SecurityCapability[],
 ): T {
   const slot = wrapped as unknown as Record<symbol, unknown>;
   const existing = slot[WRAPPED_STAGE_ORIGINS_KEY];
@@ -137,6 +266,17 @@ export function recordWrappedStageOrigins<T extends Middleware>(
   slot[WRAPPED_STAGE_ORIGINS_KEY] = merged;
   if (effects !== undefined && effects !== StageEffects.NONE) {
     tagStageEffects(wrapped, effects);
+  }
+  const inheritedCaps = new Set<SecurityCapability>();
+  if (capabilities !== undefined) {
+    for (const cap of capabilities) inheritedCaps.add(cap);
+  }
+  for (const origin of origins) {
+    if (typeof origin !== 'function') continue;
+    for (const cap of classifySecurityCapabilities(origin)) inheritedCaps.add(cap);
+  }
+  if (inheritedCaps.size > 0) {
+    tagSecurityCapabilities(wrapped, Array.from(inheritedCaps));
   }
   return wrapped;
 }

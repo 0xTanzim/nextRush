@@ -57,15 +57,13 @@ export const StageEffects = {
   RATE_LIMITS: 1 << 4,
   HARDENS_HTTP: 1 << 5,
   READS_BODY: 1 << 6,
-  ENFORCES_REQUEST_SECURITY: 1 << 7,
 } as const;
 
-export const STAGE_EFFECTS_ALL_MASK = 0xff as const;
-export const EFFECTS_FORBIDDEN_AFTER_HANDLER = 0xdf as const;
+export const STAGE_EFFECTS_ALL_MASK = 0x7f as const;
+export const EFFECTS_FORBIDDEN_AFTER_HANDLER = 0x5f as const;
 export const SECURITY_CORE_EFFECTS_MASK: StageEffectsMask =
   StageEffects.ENFORCES_AUTHN |
-  StageEffects.ENFORCES_AUTHZ |
-  StageEffects.ENFORCES_REQUEST_SECURITY;
+  StageEffects.ENFORCES_AUTHZ;
 export const SECURITY_PARITY_EFFECTS_MASK: StageEffectsMask =
   SECURITY_CORE_EFFECTS_MASK |
   StageEffects.RATE_LIMITS |
@@ -83,6 +81,22 @@ export type StageEffectsMask = number;
 
 export const STAGE_EFFECTS: unique symbol = Symbol.for('nextrush.stageEffects');
 
+export const SECURITY_CAPABILITIES = [
+  'cors',
+  'csrf',
+  'authn',
+  'authz',
+  'webhook-hmac',
+  'rate-limit',
+  'body-limit',
+] as const;
+
+export type SecurityCapability = (typeof SECURITY_CAPABILITIES)[number];
+
+export const STAGE_SECURITY_CAPABILITIES: unique symbol = Symbol.for(
+  'nextrush.stageSecurityCapabilities'
+);
+
 export interface StageIR {
   readonly kind: StageKindValue;
   readonly name: string;
@@ -90,6 +104,7 @@ export interface StageIR {
   readonly category?: string;
   readonly skipOnBodyless?: boolean;
   readonly effects?: StageEffectsMask;
+  readonly securityCapabilities?: readonly SecurityCapability[];
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 

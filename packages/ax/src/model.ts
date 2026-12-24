@@ -1,4 +1,5 @@
 import { describeThrown } from '@nextrush/errors';
+import { classifySecurityCapabilities } from '@nextrush/shared/executor';
 import {
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
@@ -129,6 +130,10 @@ function readSecuritySignals(item: unknown): readonly string[] {
       if (mask !== 0) {
         signals.push(...effectBitNames(mask));
       }
+    }
+    const caps = classifySecurityCapabilities(item as Parameters<typeof classifySecurityCapabilities>[0]);
+    for (const cap of caps) {
+      signals.push(`capability:${cap}`);
     }
     const meta = tagged[MIDDLEWARE_META];
     if (meta !== null && typeof meta === 'object' && (meta as { category?: unknown }).category === 'security') {
@@ -720,6 +725,15 @@ export function buildApplicationModelInternal(app: Application): ApplicationMode
       for (const name of effectBitNames(secMask)) {
         routeSecurityEntries.push(`rsec:${route.method}:${route.path}:${name}`);
       }
+    }
+    const routeCapSet = new Set<string>();
+    for (const stage of projected.stages) {
+      if (stage.securityCapabilities !== undefined) {
+        for (const cap of stage.securityCapabilities) routeCapSet.add(cap);
+      }
+    }
+    for (const cap of [...routeCapSet].sort()) {
+      routeSecurityEntries.push(`rsec:${route.method}:${route.path}:capability:${cap}`);
     }
     const compiledAuthPolicy = projected.authPolicy ?? route.authPolicy;
     if (compiledAuthPolicy !== undefined) {

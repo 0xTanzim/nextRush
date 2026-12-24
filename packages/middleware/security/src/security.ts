@@ -13,8 +13,10 @@ import {
   type Next,
 } from '@nextrush/types';
 import {
+  classifySecurityCapabilities,
   classifyStageEffects,
   stampMiddlewareMeta,
+  tagSecurityCapabilities,
   tagStageEffects,
 } from '@nextrush/shared/executor';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -72,6 +74,15 @@ export function security(options: SecurityPresetOptions): Middleware {
     classifyStageEffects(csrfMiddleware));
   if (composedEffects !== 0) {
     tagStageEffects(securityMiddleware, composedEffects);
+  }
+  const composedCaps = [
+    ...classifySecurityCapabilities(helmetMiddleware),
+    ...classifySecurityCapabilities(cookiesMiddleware),
+    ...classifySecurityCapabilities(rateLimitMiddleware),
+    ...classifySecurityCapabilities(csrfMiddleware),
+  ];
+  if (composedCaps.length > 0) {
+    tagSecurityCapabilities(securityMiddleware, composedCaps);
   }
 
   return stampMiddlewareMeta(securityMiddleware, { name: 'security', category: 'security' });

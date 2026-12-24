@@ -13,6 +13,7 @@ import {
   type StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
+import { ValidationError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { classifyStageKind } from '@nextrush/shared/executor';
 
@@ -212,15 +213,18 @@ describe('M-01c — Registration-time mount baking, router sealing, and inline c
       },
     } as unknown as Context;
 
-    await validateStage(badCtx, async () => {});
-    expect(badCtx.status).toBe(400);
-    expect(badCtx.responded).toBe(true);
-    const errorEnvelope = jsonOut as {
-      schema: string;
-      details: { target: string };
-    };
-    expect(errorEnvelope.schema).toBe('nextrush.error.v1');
-    expect(errorEnvelope.details.target).toBe('body');
+    let caught: unknown;
+    try {
+      await validateStage(badCtx, async () => {});
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ValidationError);
+    const validationErr = caught as ValidationError;
+    expect(validationErr.status).toBe(400);
+    expect(validationErr.code).toBe('VALIDATION_ERROR');
+    expect(validationErr.details).toMatchObject({ target: 'body' });
+    expect(badCtx.responded).toBe(false);
 
     const goodCtx = {
       status: 200,

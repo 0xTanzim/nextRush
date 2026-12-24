@@ -1,6 +1,6 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, StageEffects, type SecurityAuditVerdict } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { stampMiddlewareMeta, tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { hdrBit } from '@nextrush/shared/http';
 import { hasCtlChar } from '@nextrush/shared/text';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
@@ -112,7 +112,19 @@ export function cors(options: CorsOptions = {}): Middleware {
       'CORS_INVALID_CONFIG',
       '[@nextrush/cors] Security Error: Cannot use credentials=true with origin="*". ' +
         'This would allow any site to make credentialed requests. ' +
-        'Use an explicit origin or array of origins instead.'
+        'Use an explicit origin or array of origins instead.',
+      500,
+      'Set origin to an explicit origin string, allowlist array, or callback, or set credentials: false.'
+    );
+  }
+
+  if (credentials && allowedOrigin === true) {
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
+      '[@nextrush/cors] Security Error: Cannot use credentials=true with origin=true. ' +
+        'Reflecting arbitrary origins with credentials allows any site to read authenticated responses.',
+      500,
+      'Set origin to an explicit origin string, allowlist array, or validating callback, or set credentials: false.'
     );
   }
 
@@ -167,24 +179,7 @@ export function cors(options: CorsOptions = {}): Middleware {
     });
   }
 
-  /**
-   * Boot-time verdict for the reflected-origin-plus-credentials
-   * misconfiguration (task 8.1/8.2): `securityWarning()` already logs this in
-   * development, but that warning is a no-op in production — where a
-   * silent, always-credentialed CORS reflection is exploitable. The boot
-   * audit is the one mechanism that enforces this in production; this
-   * function is that mechanism's sole input for `cors()`, not a second one.
-   */
   function auditVerdict(): SecurityAuditVerdict {
-    if (credentials && allowedOrigin === true) {
-      return {
-        level: 'throw',
-        message:
-          'cors({ origin: true, credentials: true }) reflects any origin while allowing ' +
-          'credentialed requests — any site can read authenticated responses. Use an ' +
-          'explicit origin allowlist, or drop credentials: true.',
-      };
-    }
     return { level: 'ok' };
   }
 
@@ -351,10 +346,8 @@ export function cors(options: CorsOptions = {}): Middleware {
   });
   stampMiddlewareMeta(middleware, { name: 'cors', category: 'security' });
 
-  return tagStageEffects(
-    middleware,
-    StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP
-  );
+  tagStageEffects(middleware, StageEffects.HARDENS_HTTP);
+  return tagSecurityCapabilities(middleware, ['cors']);
 }
 
 /**

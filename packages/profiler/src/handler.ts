@@ -1,3 +1,4 @@
+import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import type { Context, RouteHandler } from '@nextrush/types';
 
 import {
@@ -75,21 +76,17 @@ function sendAxError(
   code: string,
   message: string,
   fix?: string,
-  extra?: Record<string, unknown>,
+  extra?: { readonly retryable?: boolean; readonly details?: Record<string, unknown> },
 ): void {
-  ctx.json(
-    {
-      schema: 'nextrush.error.v1',
-      error: code,
-      code,
-      message,
-      ...(fix !== undefined ? { fix } : {}),
-      retryable: false,
-      status,
-      ...extra,
-    },
+  const err = new NextRushError(message, {
     status,
-  );
+    code,
+    fix,
+    retryable: extra?.retryable ?? false,
+    details: extra?.details,
+    expose: true,
+  });
+  ctx.json(toErrorEnvelope(err), status);
 }
 
 export function createProfileHandler(
@@ -178,7 +175,7 @@ export function createProfileHandler(
           'PROFILER_COOLDOWN',
           'Profiler cooldown active',
           `Wait ${String(retryAfterSeconds)}s before triggering another profile capture.`,
-          { retryable: true, retryAfterSeconds },
+          { retryable: true, details: { retryAfterSeconds } },
         );
         return;
       }

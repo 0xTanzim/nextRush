@@ -79,6 +79,61 @@ export function isStandardSchema(
   return readStandardSchema(value, options) !== undefined;
 }
 
+function freezeJsonSchemaValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  if (value === null || typeof value !== 'object') {
+    return typeof value === 'function' ? undefined : value;
+  }
+  const existing = seen.get(value);
+  if (existing !== undefined) return existing;
+  if (Array.isArray(value)) {
+    const out: unknown[] = new Array(value.length);
+    seen.set(value, out);
+    for (let i = 0; i < value.length; i++) {
+      out[i] = freezeJsonSchemaValue(value[i], seen);
+    }
+    return Object.freeze(out);
+  }
+  const out: Record<string, unknown> = {};
+  seen.set(value, out);
+  for (const key of Object.keys(value)) {
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (desc === undefined || desc.get !== undefined) continue;
+    if ((key === 'input' || key === 'output') && typeof desc.value === 'function') {
+      const boundConverter = Object.freeze(
+        (desc.value as (...args: unknown[]) => unknown).bind(value),
+      );
+      out[key] = boundConverter;
+      continue;
+    }
+    const cloned = freezeJsonSchemaValue(desc.value, seen);
+    if (cloned !== undefined) out[key] = cloned;
+  }
+  return Object.freeze(out);
+}
+
+export function freezeStandardSchemaWrapper<Output = unknown>(
+  value: unknown,
+  options?: ReadStandardSchemaOptions,
+): StandardSchemaV1<unknown, Output> | undefined {
+  const snap = readStandardSchema<Output>(value, options);
+  if (snap === undefined) return undefined;
+  // Bind and freeze validate so mutating either the source schema or the snapshot
+  // wrapper cannot swap or attach properties to the validator reference.
+  const boundValidate = Object.freeze(snap.validate.bind(snap.std));
+  const frozenStd: Record<string, unknown> = {
+    version: snap.version,
+    vendor: snap.vendor,
+    validate: boundValidate,
+  };
+  if (snap.jsonSchema !== undefined) {
+    const clonedJson = freezeJsonSchemaValue(snap.jsonSchema, new WeakMap<object, unknown>());
+    if (clonedJson !== undefined) frozenStd.jsonSchema = clonedJson;
+  }
+  Object.freeze(frozenStd);
+  const wrapper: Record<string, unknown> = { '~standard': frozenStd };
+  return Object.freeze(wrapper) as unknown as StandardSchemaV1<unknown, Output>;
+}
+
 export interface FormattedStandardIssue {
   readonly path: string;
   readonly message: string;

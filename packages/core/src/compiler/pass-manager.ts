@@ -11,7 +11,7 @@ import {
   type TelemetryEnvelopeHooks,
   type TelemetryObserver,
 } from '@nextrush/types';
-import { isStandardSchema } from '@nextrush/shared/schema';
+import { freezeStandardSchemaWrapper, isStandardSchema } from '@nextrush/shared/schema';
 import { readDescriptorChain } from '@nextrush/shared/metadata';
 import { irSchemaVersionMismatch } from './ir-schema';
 import { verifyIR } from './verify-ir';
@@ -106,7 +106,11 @@ function applyPass<T>(pass: IrPass, run: () => T): T {
 }
 
 const THROW_FROZEN = (): never => {
-  throw new TypeError('Cannot mutate frozen IR metadata');
+  throw new NextRushError('Cannot mutate frozen IR metadata.', {
+    status: 500,
+    code: 'NR_IR_FROZEN_MUTATION',
+    fix: 'Clone IR metadata before mutating it inside a pass; never mutate a frozen IR snapshot.',
+  });
 };
 
 const DATE_MUTATORS = [
@@ -156,8 +160,14 @@ function cloneMetadataValue(
   isRoot?: boolean,
 ): unknown {
   if (typeof value !== 'object' || value === null) return value;
-  if (!isRoot && isStandardSchema(value)) return value;
   if (seen.has(value)) return seen.get(value);
+  if (!isRoot) {
+    const frozen = freezeStandardSchemaWrapper(value);
+    if (frozen !== undefined) {
+      seen.set(value, frozen);
+      return frozen;
+    }
+  }
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
     failSnapshotInvariant('TypedArray or ArrayBuffer is not allowed in IR metadata.');
   }
@@ -278,6 +288,7 @@ function freezeParam(param: ParamDescriptorIR): void {
 function freezeStageList(stages: readonly StageIR[], seen = new WeakSet<object>()): void {
   for (const stage of stages) {
     if (stage.metadata !== undefined) freezeMetadataValue(stage.metadata, seen, true);
+    if (stage.securityCapabilities !== undefined) Object.freeze(stage.securityCapabilities);
     Object.freeze(stage);
   }
   Object.freeze(stages);
@@ -321,9 +332,14 @@ function cloneParam(param: ParamDescriptorIR): ParamDescriptorIR {
 }
 
 function cloneStage(stage: StageIR, seen: WeakMap<object, unknown>): StageIR {
-  if (stage.metadata === undefined) return { ...stage };
+  const securityCapabilities =
+    stage.securityCapabilities === undefined ? undefined : stage.securityCapabilities.slice();
+  if (stage.metadata === undefined) {
+    return securityCapabilities === undefined ? { ...stage } : { ...stage, securityCapabilities };
+  }
   return {
     ...stage,
+    ...(securityCapabilities !== undefined ? { securityCapabilities } : {}),
     metadata: cloneMetadataValue(stage.metadata, seen, true) as Readonly<Record<string, unknown>>,
   };
 }

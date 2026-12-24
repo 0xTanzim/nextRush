@@ -1,4 +1,9 @@
-import { classifyStageEffects, filterEffectiveStages } from '@nextrush/shared/executor';
+import {
+  classifySecurityCapabilities,
+  classifyStageEffects,
+  filterEffectiveStages,
+  verifyRouteSecurityPolicy,
+} from '@nextrush/shared/executor';
 import { isMutatingMethod } from '@nextrush/shared/http';
 import { readCanonicalAuthPolicy, readDataProperty } from '@nextrush/shared/metadata';
 import { normalizeRouteParityKey } from '@nextrush/shared/route-path';
@@ -12,6 +17,7 @@ import {
   type DoctorCheck,
   type IrDiagnostic,
   type RouteAuthPolicy,
+  type SecurityCapability,
   type SecurityProfile,
   type StageIR,
 } from '@nextrush/types';
@@ -24,35 +30,65 @@ export interface SecurityAnalysisOptions {
 }
 
 const GATE_EFFECTS = StageEffects.ENFORCES_AUTHN;
-const WEBHOOK_VERIFICATION_EFFECTS =
-  StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_REQUEST_SECURITY;
+const PARITY_CAPABILITIES: readonly SecurityCapability[] = [
+  'authn',
+  'authz',
+  'cors',
+  'csrf',
+  'webhook-hmac',
+  'rate-limit',
+];
 
 function effectsOf(stage: StageIR): number {
-  const claimed = stage.effects ?? 0;
-  if (typeof stage.fn !== 'function') return claimed;
+  if (typeof stage.fn !== 'function') return 0;
   const fnEffects = classifyStageEffects(stage.fn);
-  if (fnEffects === 0) return claimed;
+  if (fnEffects === 0) return 0;
+  const claimed = stage.effects ?? 0;
   if (claimed === 0) return fnEffects;
   return claimed & fnEffects;
 }
 
-function preHandlerSecurityEffects(route: CompiledRouteIR): number {
-  const effectiveStages = filterEffectiveStages(route.stages, route.method);
-  let combined = 0;
-  for (const stage of effectiveStages) {
-    combined |= effectsOf(stage);
-    if (stage.kind === StageKind.HANDLER) break;
-  }
-  return combined;
+function capabilitiesOf(stage: StageIR): readonly SecurityCapability[] {
+  if (typeof stage.fn !== 'function') return [];
+  const fnCaps = classifySecurityCapabilities(stage.fn);
+  if (fnCaps.length === 0) return [];
+  const claimed = stage.securityCapabilities;
+  if (claimed === undefined || claimed.length === 0) return fnCaps;
+  const fnSet = new Set<SecurityCapability>(fnCaps);
+  return claimed.filter((cap) => fnSet.has(cap));
 }
 
-function formatMissingSecurityEffects(mask: number): string {
+function preHandlerSecurityFacts(route: CompiledRouteIR): {
+  readonly effects: number;
+  readonly capabilities: ReadonlySet<SecurityCapability>;
+} {
+  const effectiveStages = filterEffectiveStages(route.stages, route.method);
+  let effects = 0;
+  const capabilities = new Set<SecurityCapability>();
+  for (const stage of effectiveStages) {
+    effects |= effectsOf(stage);
+    for (const cap of capabilitiesOf(stage)) capabilities.add(cap);
+    if (stage.kind === StageKind.HANDLER) break;
+  }
+  return { effects, capabilities };
+}
+
+function formatMissingSecurityEffects(mask: number, missingCaps: readonly SecurityCapability[] = []): string {
   const names: string[] = [];
   if ((mask & StageEffects.ENFORCES_AUTHN) !== 0) names.push('ENFORCES_AUTHN');
   if ((mask & StageEffects.ENFORCES_AUTHZ) !== 0) names.push('ENFORCES_AUTHZ');
   if ((mask & StageEffects.RATE_LIMITS) !== 0) names.push('RATE_LIMITS');
   if ((mask & StageEffects.VALIDATES_INPUT) !== 0) names.push('VALIDATES_INPUT');
-  if ((mask & StageEffects.ENFORCES_REQUEST_SECURITY) !== 0) names.push('ENFORCES_REQUEST_SECURITY');
+  for (const cap of missingCaps) {
+    if (
+      (cap === 'authn' && (mask & StageEffects.ENFORCES_AUTHN) !== 0) ||
+      (cap === 'authz' && (mask & StageEffects.ENFORCES_AUTHZ) !== 0) ||
+      (cap === 'rate-limit' && (mask & StageEffects.RATE_LIMITS) !== 0)
+    ) {
+      continue;
+    }
+    names.push(cap);
+  }
   return names.join(', ');
 }
 
@@ -133,26 +169,40 @@ export function analyzeSecurityPolicy(
   });
 
   const getSecurityEffectsByPattern = new Map<string, number>();
+  const getSecurityCapsByPattern = new Map<string, Set<SecurityCapability>>();
   for (const route of compiled.ir.routes) {
     if (route.autoHead || route.method !== 'GET') continue;
     const key = normalizeRouteParityKey(route.pattern, compiled.ir);
+    const facts = preHandlerSecurityFacts(route);
     const prev = getSecurityEffectsByPattern.get(key) ?? 0;
-    getSecurityEffectsByPattern.set(
-      key,
-      prev | (preHandlerSecurityEffects(route) & SECURITY_PARITY_EFFECTS_MASK),
-    );
+    getSecurityEffectsByPattern.set(key, prev | (facts.effects & SECURITY_PARITY_EFFECTS_MASK));
+    let capSet = getSecurityCapsByPattern.get(key);
+    if (capSet === undefined) {
+      capSet = new Set<SecurityCapability>();
+      getSecurityCapsByPattern.set(key, capSet);
+    }
+    for (const cap of PARITY_CAPABILITIES) {
+      if (facts.capabilities.has(cap)) capSet.add(cap);
+    }
   }
 
   for (const route of compiled.ir.routes) {
     if (route.method === 'HEAD') {
-      const pairedGetEffects = getSecurityEffectsByPattern.get(
-        normalizeRouteParityKey(route.pattern, compiled.ir),
-      );
-      if (pairedGetEffects !== undefined) {
-        const missing = pairedGetEffects & ~preHandlerSecurityEffects(route);
-        if (missing !== 0) {
+      const key = normalizeRouteParityKey(route.pattern, compiled.ir);
+      const pairedGetEffects = getSecurityEffectsByPattern.get(key);
+      const pairedGetCaps = getSecurityCapsByPattern.get(key);
+      if (pairedGetEffects !== undefined || (pairedGetCaps !== undefined && pairedGetCaps.size > 0)) {
+        const headFacts = preHandlerSecurityFacts(route);
+        const missing = (pairedGetEffects ?? 0) & ~headFacts.effects;
+        const missingCaps: SecurityCapability[] = [];
+        if (pairedGetCaps !== undefined) {
+          for (const cap of pairedGetCaps) {
+            if (!headFacts.capabilities.has(cap)) missingCaps.push(cap);
+          }
+        }
+        if (missing !== 0 || missingCaps.length > 0) {
           const target = `${route.method} ${route.pattern}`;
-          const missingNames = formatMissingSecurityEffects(missing);
+          const missingNames = formatMissingSecurityEffects(missing, missingCaps);
           push({
             id: `sec-head-parity-${route.method}-${route.pattern}`,
             code: 'NR_SEC_HEAD_PARITY_MISMATCH',
@@ -191,6 +241,7 @@ export function analyzeSecurityPolicy(
 
     const stages = filterEffectiveStages(route.stages, route.method);
     let combinedEffects = 0;
+    const combinedCaps = new Set<SecurityCapability>();
     let readBodyIdx = -1;
     let firstGateIdx = -1;
     let lastGateIdx = -1;
@@ -203,22 +254,25 @@ export function analyzeSecurityPolicy(
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]!;
       const eff = effectsOf(stage);
+      const caps = capabilitiesOf(stage);
       if (stage.kind === StageKind.HANDLER) {
         combinedEffects |= eff;
+        for (const cap of caps) combinedCaps.add(cap);
         if (
           (eff & StageEffects.VALIDATES_INPUT) !== 0 &&
           (!schemaInfo.hasNonBodySchemaOnly || (eff & StageEffects.READS_BODY) !== 0)
         ) {
           hasBodyValidationStage = true;
         }
-        if ((eff & GATE_EFFECTS) !== 0) {
+        if ((eff & GATE_EFFECTS) !== 0 || caps.includes('authn')) {
           if (firstGateIdx === -1) firstGateIdx = i;
           lastGateIdx = i;
         }
         break;
       }
       combinedEffects |= eff;
-      if (eff === 0) {
+      for (const cap of caps) combinedCaps.add(cap);
+      if (eff === 0 && caps.length === 0) {
         if (stage.kind === StageKind.GUARD) {
           untaggedGuards.push(stage);
         } else if (
@@ -241,39 +295,42 @@ export function analyzeSecurityPolicy(
       ) {
         readBodyIdx = i;
       }
-      if ((eff & GATE_EFFECTS) !== 0) {
+      if ((eff & GATE_EFFECTS) !== 0 || caps.includes('authn')) {
         if (firstGateIdx === -1) firstGateIdx = i;
         lastGateIdx = i;
       }
-      if ((eff & StageEffects.RATE_LIMITS) !== 0) {
+      if ((eff & StageEffects.RATE_LIMITS) !== 0 || caps.includes('rate-limit')) {
         lastRateLimitIdx = i;
       }
     }
 
-    const hasAuthN = (combinedEffects & StageEffects.ENFORCES_AUTHN) !== 0;
-    const hasAuthZ = (combinedEffects & StageEffects.ENFORCES_AUTHZ) !== 0;
-    const hasWebhookVerifier = (combinedEffects & WEBHOOK_VERIFICATION_EFFECTS) !== 0;
+    const hasAuthN = combinedCaps.has('authn');
     const hasParsesIdentityOnly =
       (combinedEffects & StageEffects.PARSES_IDENTITY) !== 0 && !hasAuthN;
     const isMutation = isMutatingMethod(route.method);
     const isPublic = authPolicy === 'public';
     const isWebhookHmac = authPolicy === 'webhook-hmac';
     const explicitRequiresAuth = authPolicy === 'authenticated' || authPolicy === 'authorized';
+    const policyVerdict = verifyRouteSecurityPolicy({
+      policy: authPolicy,
+      capabilities: combinedCaps,
+      isMutation,
+      profile,
+    });
+    const missingAuthn = policyVerdict.violations.includes('missing-authn');
+    const missingWebhookHmac = policyVerdict.violations.includes('missing-webhook-hmac');
+    const missingAuthz = policyVerdict.violations.includes('missing-authz');
 
-    if (
-      (isMutation && !hasAuthN && !isPublic && !isWebhookHmac) ||
-      (explicitRequiresAuth && !hasAuthN) ||
-      (isWebhookHmac && !hasWebhookVerifier)
-    ) {
+    if (missingAuthn || missingWebhookHmac) {
       const message = isWebhookHmac
-        ? `Route "${target}" declares authPolicy "webhook-hmac" without ENFORCES_REQUEST_SECURITY or ENFORCES_AUTHN verification.`
+        ? `Route "${target}" declares authPolicy "webhook-hmac" without the "webhook-hmac" security capability.`
         : hasParsesIdentityOnly
           ? `Route "${target}" has only PARSES_IDENTITY middleware; PARSES_IDENTITY only parses identity and does not enforce 401 authentication (ENFORCES_AUTHN).`
           : explicitRequiresAuth && !isMutation
             ? `Route "${target}" declares authPolicy "${String(authPolicy)}" without ENFORCES_AUTHN authentication enforcement.`
             : `Route "${target}" is a mutating endpoint without ENFORCES_AUTHN authentication enforcement.`;
       const fix = isWebhookHmac
-        ? `Attach HMAC verification middleware via tagStageEffects(verifyHmac, StageEffects.ENFORCES_REQUEST_SECURITY) (or StageEffects.ENFORCES_AUTHN) before the handler.`
+        ? `Attach HMAC verification middleware via tagSecurityCapabilities(verifyHmac, ['webhook-hmac']) before the handler.`
         : profile === 'public-webhook'
           ? `Declare the route with { authPolicy: 'webhook-hmac' } if it is an HMAC-verified webhook, otherwise attach tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN). Mark intentionally unauthenticated mutations with { authPolicy: 'public' }.`
           : `Attach tagStageEffects(authMiddleware, StageEffects.ENFORCES_AUTHN) before the handler, or declare { authPolicy: 'public' } / { authPolicy: 'webhook-hmac' } when the route intentionally opts out.`;
@@ -291,13 +348,7 @@ export function analyzeSecurityPolicy(
     }
 
     const explicitAuthorized = authPolicy === 'authorized';
-    const inferredMissingAuthz =
-      isMutation &&
-      !isPublic &&
-      !isWebhookHmac &&
-      (profile === 'strict-api' || profile === 'internal-service') &&
-      hasAuthN;
-    if (!hasAuthZ && (explicitAuthorized || inferredMissingAuthz)) {
+    if (missingAuthz) {
       const message = explicitAuthorized
         ? `Route "${target}" declares authPolicy "authorized" but no stage enforces ENFORCES_AUTHZ.`
         : `Mutating route "${target}" enforces authentication (ENFORCES_AUTHN) under the "${profile}" profile without ENFORCES_AUTHZ.`;

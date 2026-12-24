@@ -254,6 +254,10 @@ describe('cors middleware', () => {
     it('should throw error when credentials=true with origin="*"', () => {
       expect(() => cors({ origin: '*', credentials: true })).toThrow(/Security Error/);
     });
+
+    it('should throw NextRushError at factory creation time when credentials=true with origin=true', () => {
+      expect(() => cors({ origin: true, credentials: true })).toThrow(/credentials/);
+    });
   });
 
   describe('exposedHeaders option', () => {

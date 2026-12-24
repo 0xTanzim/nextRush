@@ -271,14 +271,14 @@ describe('CSRF Middleware', () => {
         expect(ctx.status).toBe(403);
         expect(ctx.json).toHaveBeenCalledWith({
           schema: 'nextrush.error.v1',
-          error: 'CSRF_VALIDATION_FAILED',
+          error: 'ForbiddenError',
           code: 'CSRF_VALIDATION_FAILED',
           message: ERRORS.MISSING_COOKIE,
           status: 403,
         });
         expect(ctx.body).toEqual({
           schema: 'nextrush.error.v1',
-          error: 'CSRF_VALIDATION_FAILED',
+          error: 'ForbiddenError',
           code: 'CSRF_VALIDATION_FAILED',
           message: ERRORS.MISSING_COOKIE,
           status: 403,
@@ -297,7 +297,7 @@ describe('CSRF Middleware', () => {
         expect(ctx.status).toBe(403);
         expect(ctx.body).toEqual({
           schema: 'nextrush.error.v1',
-          error: 'CSRF_VALIDATION_FAILED',
+          error: 'ForbiddenError',
           code: 'CSRF_VALIDATION_FAILED',
           message: ERRORS.MISSING_TOKEN,
           status: 403,
@@ -552,7 +552,7 @@ describe('CSRF Middleware', () => {
       expect(ctx.status).toBe(ok ? 200 : 403);
       if (!ok && headers['sec-fetch-site'] === 'cross-site') {
         expect(ctx.body).toEqual({
-          schema: 'nextrush.error.v1', error: 'CSRF_VALIDATION_FAILED', code: 'CSRF_VALIDATION_FAILED',
+          schema: 'nextrush.error.v1', error: 'ForbiddenError', code: 'CSRF_VALIDATION_FAILED',
           message: ERRORS.ORIGIN_MISMATCH, status: 403,
         });
       }

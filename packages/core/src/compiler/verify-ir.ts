@@ -12,15 +12,19 @@ import {
   type CompiledAppIR,
   type CompiledRouteIR,
   type RouteAuthPolicy,
+  type SecurityCapability,
   type StageIR,
 } from '@nextrush/types';
 import {
+  classifySecurityCapabilities,
   classifyStageEffects,
+  isSecurityCapability,
   isValidExecutionTier,
   isValidRouteCapsMask,
   isValidStageEffectsMask,
   isValidStageKind,
   stageWrapsOrigin,
+  verifyRouteSecurityPolicy,
 } from '@nextrush/shared/executor';
 import { isMutatingMethod } from '@nextrush/shared/http';
 import { isAuthPolicyPreserved, readCanonicalAuthPolicy } from '@nextrush/shared/metadata';
@@ -107,12 +111,14 @@ function verifyStageList(
     seenStages.add(stage);
     let stageKind: StageIR['kind'];
     let stageEffects: StageIR['effects'];
+    let stageCaps: StageIR['securityCapabilities'];
     let stageName: string;
     let rawFn: unknown;
     let skipOnBodyless: unknown;
     try {
       stageKind = stage.kind;
       stageEffects = stage.effects;
+      stageCaps = stage.securityCapabilities;
       stageName = stage.name;
       rawFn = stage.fn;
       skipOnBodyless = stage.skipOnBodyless;
@@ -125,16 +131,35 @@ function verifyStageList(
     if (stageEffects !== undefined && !isValidStageEffectsMask(stageEffects)) {
       failInvariant('IR-INV-08', `${label} invalid StageEffects ${String(stageEffects)}.`, FIX_PRESERVE_SEC, passName);
     }
+    if (stageCaps !== undefined && !Array.isArray(stageCaps)) {
+      failInvariant('IR-INV-08', `${label} invalid securityCapabilities.`, FIX_PRESERVE_SEC, passName);
+    }
     const claimedEffects = stageEffects ?? 0;
     const claimedParityEffects = claimedEffects & SECURITY_PARITY_EFFECTS_MASK;
     if (typeof rawFn !== 'function') {
       failInvariant('IR-INV-01', `${label} stage "${stageName}" has non-function fn.`, FIX_PRESERVE_SEC, passName);
     }
     let classifiedEffects = 0;
+    let classifiedCaps: readonly SecurityCapability[] = [];
     try {
       classifiedEffects = classifyStageEffects(rawFn as StageIR['fn']);
+      classifiedCaps = classifySecurityCapabilities(rawFn as StageIR['fn']);
     } catch {
       failInvariant('IR-INV-08', `${label} stage "${stageName}" threw.`, FIX_PRESERVE_SEC, passName);
+    }
+    const classifiedCapSet = new Set<SecurityCapability>(classifiedCaps);
+    if (stageCaps !== undefined) {
+      for (const cap of stageCaps) {
+        if (!isSecurityCapability(cap) || !classifiedCapSet.has(cap)) {
+          failInvariant('IR-INV-08', `${label} mismatched security capability "${String(cap)}" on "${stageName}".`, FIX_PRESERVE_SEC, passName);
+        }
+      }
+      const claimedCapSet = new Set<SecurityCapability>(stageCaps);
+      for (const cap of classifiedCaps) {
+        if (!claimedCapSet.has(cap)) {
+          failInvariant('IR-INV-08', `${label} stripped security capability "${cap}" on "${stageName}".`, FIX_PRESERVE_SEC, passName);
+        }
+      }
     }
     if (
       (claimedParityEffects !== 0 &&
@@ -147,7 +172,8 @@ function verifyStageList(
       skipOnBodyless === true &&
       (stageKind === StageKind.GUARD ||
         stageKind === StageKind.HANDLER ||
-        ((claimedEffects | classifiedEffects) & SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK) !== 0)
+        ((claimedEffects | classifiedEffects) & SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK) !== 0 ||
+        classifiedCaps.some((cap) => cap !== 'body-limit'))
     ) {
       failInvariant('IR-INV-08', `${label} forbids skipOnBodyless on "${stageName}".`, FIX_PRESERVE_SEC, passName);
     }
@@ -157,7 +183,11 @@ function verifyStageList(
       }
       continue;
     }
-    if (seenHandler && ((claimedEffects | classifiedEffects) & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0) {
+    if (
+      seenHandler &&
+      (((claimedEffects | classifiedEffects) & EFFECTS_FORBIDDEN_AFTER_HANDLER) !== 0 ||
+        classifiedCaps.length > 0)
+    ) {
       failInvariant('IR-INV-08', `${label} security/input stage after HANDLER.`, FIX_PRESERVE_SEC, passName);
     }
     if (stageKind === StageKind.HANDLER) {
@@ -266,8 +296,41 @@ function routeHandlerStageFn(route: CompiledRouteIR): unknown {
   return route.handler;
 }
 
+function capabilitiesOfStage(stage: StageIR): readonly SecurityCapability[] {
+  const fnCaps = typeof stage.fn === 'function' ? classifySecurityCapabilities(stage.fn) : [];
+  if (fnCaps.length === 0) return [];
+  const claimed = stage.securityCapabilities;
+  if (claimed === undefined) return fnCaps;
+  const fnSet = new Set<SecurityCapability>(fnCaps);
+  return claimed.filter((cap) => fnSet.has(cap));
+}
+
+function capabilitiesOf(route: CompiledRouteIR): Set<SecurityCapability> {
+  const union = new Set<SecurityCapability>();
+  for (const stage of route.stages) {
+    for (const cap of capabilitiesOfStage(stage)) union.add(cap);
+  }
+  return union;
+}
+
+const PROTECTION_CAPABILITIES: ReadonlySet<SecurityCapability> = new Set<SecurityCapability>([
+  'authn',
+  'authz',
+  'webhook-hmac',
+  'csrf',
+  'cors',
+]);
+
+function hasStageProtectionCapability(stage: StageIR): boolean {
+  for (const cap of capabilitiesOfStage(stage)) {
+    if (PROTECTION_CAPABILITIES.has(cap)) return true;
+  }
+  return false;
+}
+
 function hasRouteProtection(route: CompiledRouteIR, passName?: string): boolean {
   if ((effectsOf(route) & SECURITY_CORE_EFFECTS_MASK) !== 0) return true;
+  if (route.stages.some((stage) => hasStageProtectionCapability(stage))) return true;
   if (route.stages.some((stage) => stage.kind === StageKind.GUARD)) return true;
   const policy = readVerifiedAuthPolicy(route.metadata, `Route ${route.method} ${route.pattern}`, passName);
   return policy !== undefined && policy !== 'public';
@@ -292,10 +355,16 @@ function verifyPreservedStages(
   let nextFirstAuthn = -1;
   let nextFirstAuthz = -1;
   for (let i = 0; i < nextStages.length; i++) {
-    const eff = nextStages[i]!.effects ?? 0;
+    const stage = nextStages[i]!;
+    const eff = stage.effects ?? 0;
+    const caps = capabilitiesOfStage(stage);
     if (nextFirstBodyIdx === -1 && (eff & StageEffects.READS_BODY) !== 0) nextFirstBodyIdx = i;
-    if (nextFirstAuthn === -1 && (eff & StageEffects.ENFORCES_AUTHN) !== 0) nextFirstAuthn = i;
-    if (nextFirstAuthz === -1 && (eff & StageEffects.ENFORCES_AUTHZ) !== 0) nextFirstAuthz = i;
+    if (nextFirstAuthn === -1 && ((eff & StageEffects.ENFORCES_AUTHN) !== 0 || caps.includes('authn'))) {
+      nextFirstAuthn = i;
+    }
+    if (nextFirstAuthz === -1 && ((eff & StageEffects.ENFORCES_AUTHZ) !== 0 || caps.includes('authz'))) {
+      nextFirstAuthz = i;
+    }
   }
   if (nextFirstAuthn !== -1 && nextFirstAuthz !== -1 && nextFirstAuthz < nextFirstAuthn) {
     failInvariant('IR-INV-08', `${label} placed ENFORCES_AUTHZ before ENFORCES_AUTHN.`, FIX_PRESERVE_SEC, passName);
@@ -304,7 +373,8 @@ function verifyPreservedStages(
   for (let pi = 0; pi < prevStages.length; pi++) {
     const prior = prevStages[pi]!;
     const priorSecBits = (prior.effects ?? 0) & SECURITY_CORE_EFFECTS_MASK;
-    const isSec = priorSecBits !== 0;
+    const priorSecCaps = capabilitiesOfStage(prior).filter((cap) => PROTECTION_CAPABILITIES.has(cap));
+    const isSec = priorSecBits !== 0 || priorSecCaps.length > 0;
     const isGuard = prior.kind === StageKind.GUARD;
     if (!isSec && !isGuard) continue;
 
@@ -312,15 +382,20 @@ function verifyPreservedStages(
     for (let ni = 0; ni < nextStages.length; ni++) {
       const stage = nextStages[ni]!;
       if (prior.skipOnBodyless !== true && stage.skipOnBodyless === true) continue;
+      const nextCaps = priorSecCaps.length > 0 ? new Set(capabilitiesOfStage(stage)) : undefined;
+      const hasCaps =
+        nextCaps === undefined || priorSecCaps.every((cap) => nextCaps.has(cap));
       const directMatch =
-        (isSec ? ((stage.effects ?? 0) & priorSecBits) === priorSecBits : stage.kind === StageKind.GUARD) &&
+        (isSec
+          ? ((stage.effects ?? 0) & priorSecBits) === priorSecBits && hasCaps
+          : stage.kind === StageKind.GUARD) &&
         stageWrapsOrigin(stage.fn, prior.fn);
       const fusedMatch =
         allowClassObserved &&
         stage.kind === StageKind.HANDLER &&
         isClassObservedFn(stage.fn) &&
         stageWrapsOrigin(stage.fn, prior.fn) &&
-        (!isSec || ((stage.effects ?? 0) & priorSecBits) === priorSecBits);
+        (!isSec || (((stage.effects ?? 0) & priorSecBits) === priorSecBits && hasCaps));
       if (directMatch || fusedMatch) {
         matchIdx = ni;
         break;
@@ -345,18 +420,25 @@ function verifyPreservedStages(
 
 function assertPolicyEnforcement(
   policy: RouteAuthPolicy | undefined,
-  effects: number,
+  capabilities: ReadonlySet<SecurityCapability>,
   label: string,
   passName?: string,
+  isMutation = false,
 ): void {
-  if (
-    (policy === 'authenticated' && (effects & StageEffects.ENFORCES_AUTHN) === 0) ||
-    (policy === 'authorized' &&
-      (effects & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) !==
-        (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) ||
-    (policy === 'webhook-hmac' && (effects & StageEffects.ENFORCES_REQUEST_SECURITY) === 0)
-  ) {
-    failInvariant('IR-INV-08', `${label} authPolicy "${policy}" lacks enforcement effects.`, FIX_PRESERVE_SEC, passName);
+  if (policy === 'public') return;
+  if (policy === undefined && !isMutation) return;
+  const verdict = verifyRouteSecurityPolicy({
+    policy,
+    capabilities,
+    isMutation,
+  });
+  if (!verdict.ok) {
+    failInvariant(
+      'IR-INV-08',
+      `${label} authPolicy "${String(policy)}" lacks enforcement capabilities (${verdict.violations.join(', ')}).`,
+      FIX_PRESERVE_SEC,
+      passName,
+    );
   }
 }
 
@@ -407,15 +489,18 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
 
     const nextPolicy = readVerifiedAuthPolicy(after.metadata, label, passName, true);
     const nextEffects = effectsOf(after);
+    const nextCapabilities = capabilitiesOf(after);
     if (priors.size === 0) {
-      assertPolicyEnforcement(nextPolicy, nextEffects, label, passName);
-      if (
-        isMutatingMethod(after.method) &&
-        (nextEffects & (StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ)) === 0 &&
-        nextPolicy === undefined
-      ) {
-        failInvariant('IR-INV-08', `${label} introduced without security effects or authPolicy.`, FIX_PRESERVE_SEC, passName);
+      const isMutation = isMutatingMethod(after.method);
+      if (isMutation && nextPolicy === 'public') {
+        failInvariant(
+          'IR-INV-08',
+          `${label} transform pass cannot inject authPolicy "public" on a newly added mutating route.`,
+          FIX_PRESERVE_SEC,
+          passName,
+        );
       }
+      assertPolicyEnforcement(nextPolicy, nextCapabilities, label, passName, isMutation);
       continue;
     }
 
@@ -423,6 +508,12 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
       const prevEffects = effectsOf(before);
       if (prevEffects !== 0 && (prevEffects & nextEffects) !== prevEffects) {
         failInvariant('IR-INV-08', `${label} lost stage effects (${String(prevEffects)} -> ${String(nextEffects)}).`, FIX_PRESERVE_SEC, passName);
+      }
+      const prevCapabilities = capabilitiesOf(before);
+      for (const cap of prevCapabilities) {
+        if (!nextCapabilities.has(cap)) {
+          failInvariant('IR-INV-08', `${label} lost security capability "${cap}".`, FIX_PRESERVE_SEC, passName);
+        }
       }
       verifyPreservedStages(before.stages, after.stages, label, true, passName);
 
@@ -435,17 +526,30 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
         failInvariant('IR-INV-08', `${label} authPolicy ${prevPolicy} -> ${String(nextPolicy)}.`, FIX_AUTH_POLICY, passName);
       }
       if (nextPolicy !== prevPolicy) {
-        assertPolicyEnforcement(nextPolicy, nextEffects, label, passName);
+        assertPolicyEnforcement(nextPolicy, nextCapabilities, label, passName);
       }
     }
   }
 
   let prevFallbackEffects = 0;
-  for (const stage of prevIr.fallbackStages) prevFallbackEffects |= stage.effects ?? 0;
+  const prevFallbackCaps = new Set<SecurityCapability>();
+  for (const stage of prevIr.fallbackStages) {
+    prevFallbackEffects |= stage.effects ?? 0;
+    for (const cap of capabilitiesOfStage(stage)) prevFallbackCaps.add(cap);
+  }
   let nextFallbackEffects = 0;
-  for (const stage of ir.fallbackStages) nextFallbackEffects |= stage.effects ?? 0;
+  const nextFallbackCaps = new Set<SecurityCapability>();
+  for (const stage of ir.fallbackStages) {
+    nextFallbackEffects |= stage.effects ?? 0;
+    for (const cap of capabilitiesOfStage(stage)) nextFallbackCaps.add(cap);
+  }
   if (prevFallbackEffects !== 0 && (prevFallbackEffects & nextFallbackEffects) !== prevFallbackEffects) {
     failInvariant('IR-INV-08', `fallbackStages lost stage effects (${String(prevFallbackEffects)} -> ${String(nextFallbackEffects)}).`, FIX_PRESERVE_SEC, passName);
+  }
+  for (const cap of prevFallbackCaps) {
+    if (!nextFallbackCaps.has(cap)) {
+      failInvariant('IR-INV-08', `fallbackStages lost security capability "${cap}".`, FIX_PRESERVE_SEC, passName);
+    }
   }
   verifyPreservedStages(prevIr.fallbackStages, ir.fallbackStages, 'fallbackStages', false, passName);
 }

@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import type { Context, RouteHandler, RuntimeCapabilities } from '@nextrush/types';
 
 export type ProfilerDriverId = 'node-v8' | 'bun-jsc' | 'deno-v8' | 'none';
@@ -9,46 +10,25 @@ export type ProfilerErrorCode =
   | 'DISABLED_IN_PRODUCTION'
   | 'PROFILER_INVALID_CONFIG';
 
-export class ProfilerConfigError extends Error {
+export class ProfilerConfigError extends NextRushError {
   readonly schema = 'nextrush.error.v1' as const;
-  readonly status = 500;
-  readonly code: ProfilerErrorCode;
-  readonly fix: string;
-  readonly severity = 'fatal' as const;
-  readonly retryable = false as const;
-  readonly docs = 'https://nextrush.dev/docs/packages/profiler#errors';
+  declare readonly code: ProfilerErrorCode;
+  declare readonly fix: string;
+  declare readonly severity: 'fatal';
+  declare readonly retryable: false;
+  declare readonly docs: string;
 
   constructor(code: ProfilerErrorCode, message: string, fix: string) {
-    super(`${code}: ${message}\nFix: ${fix}`);
+    super(`${code}: ${message}\nFix: ${fix}`, {
+      status: 500,
+      code,
+      fix,
+      severity: 'fatal',
+      retryable: false,
+      docs: 'https://nextrush.dev/docs/packages/profiler#errors',
+      expose: true,
+    });
     this.name = 'ProfilerConfigError';
-    this.code = code;
-    this.fix = fix;
-  }
-
-  toJSON(): {
-    schema: 'nextrush.error.v1';
-    error: ProfilerErrorCode;
-    name: string;
-    code: ProfilerErrorCode;
-    message: string;
-    status: number;
-    fix: string;
-    severity: 'fatal';
-    retryable: false;
-    docs: string;
-  } {
-    return {
-      schema: this.schema,
-      error: this.code,
-      name: this.name,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-      fix: this.fix,
-      severity: this.severity,
-      retryable: this.retryable,
-      docs: this.docs,
-    };
   }
 }
 

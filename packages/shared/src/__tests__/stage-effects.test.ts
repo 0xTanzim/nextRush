@@ -7,15 +7,19 @@ import {
 } from '@nextrush/types';
 import { SKIP_ON_BODYLESS } from '@nextrush/types';
 import {
+  classifySecurityCapabilities,
   classifyStageEffects,
   classifyStageKind,
   isValidExecutionTier,
   isValidRouteCapsMask,
   isValidStageEffectsMask,
   isValidStageKind,
+  recordWrappedStageOrigins,
+  tagSecurityCapabilities,
   tagStage,
   tagStageEffects,
   toStageIR,
+  verifyRouteSecurityPolicy,
 } from '../executor';
 
 const middleware = (() => undefined) as unknown as Middleware;
@@ -71,7 +75,7 @@ describe('tagStageEffects', () => {
   it('throws RangeError on invalid incoming masks without mutating the stored mask', () => {
     const fn = (() => undefined) as unknown as Middleware;
     tagStageEffects(fn, StageEffects.PARSES_IDENTITY);
-    for (const invalid of [Number.NaN, -2, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1.5, 2 ** 32, 0x100]) {
+    for (const invalid of [Number.NaN, -2, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1.5, 2 ** 32, 0x80]) {
       expect(() => tagStageEffects(fn, invalid)).toThrow(RangeError);
     }
     expect(classifyStageEffects(fn)).toBe(StageEffects.PARSES_IDENTITY);
@@ -106,14 +110,14 @@ describe('tagStageEffects', () => {
     expect(classifyStageEffects(overflowEffects)).toBe(StageEffects.NONE);
 
     const extraBit = (() => undefined) as unknown as Middleware;
-    tag(extraBit, 0x100);
+    tag(extraBit, 0x80);
     expect(classifyStageEffects(extraBit)).toBe(StageEffects.NONE);
   });
 
   it('validates numeric bitmasks and string execution tiers strictly', () => {
     expect(isValidStageEffectsMask(0)).toBe(true);
-    expect(isValidStageEffectsMask(0xff)).toBe(true);
-    expect(isValidStageEffectsMask(0x100)).toBe(false);
+    expect(isValidStageEffectsMask(0x7f)).toBe(true);
+    expect(isValidStageEffectsMask(0x80)).toBe(false);
     expect(isValidStageEffectsMask(2 ** 32)).toBe(false);
     expect(isValidStageEffectsMask(1.5)).toBe(false);
     expect(isValidStageEffectsMask(-1)).toBe(false);
@@ -156,7 +160,7 @@ describe('tagStageEffects', () => {
           fc.constant(null)
         ),
         (v) => {
-          expect(isValidStageEffectsMask(v)).toBe(oracle(v, 0xff));
+          expect(isValidStageEffectsMask(v)).toBe(oracle(v, 0x7f));
           expect(isValidRouteCapsMask(v)).toBe(oracle(v, 0x07));
           expect(isValidStageKind(v)).toBe(oracle(v, 0x07));
         }
@@ -264,7 +268,49 @@ describe('toStageIR effects', () => {
       name: 'guardStage',
       fn,
       effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+      securityCapabilities: ['authn', 'authz'],
     });
+  });
+
+  it('tags orthogonal security capabilities and enforces webhook-hmac exclusivity via verifyRouteSecurityPolicy', () => {
+    const fn = (() => undefined) as unknown as Middleware;
+    tagSecurityCapabilities(fn, ['cors', 'csrf', 'cors']);
+    expect(classifySecurityCapabilities(fn)).toEqual(['cors', 'csrf']);
+    expect(() => tagSecurityCapabilities(fn, ['invalid' as never])).toThrow(RangeError);
+
+    fc.assert(
+      fc.property(
+        fc.subarray(['cors', 'csrf', 'authn', 'authz', 'rate-limit', 'body-limit'] as const),
+        (caps) => {
+          const verdict = verifyRouteSecurityPolicy({
+            policy: 'webhook-hmac',
+            capabilities: new Set(caps),
+            isMutation: true,
+          });
+          expect(verdict.ok).toBe(false);
+          expect(verdict.violations).toEqual(['missing-webhook-hmac']);
+        },
+      ),
+      { seed: 20261224, numRuns: 100 },
+    );
+
+    expect(
+      verifyRouteSecurityPolicy({
+        policy: 'webhook-hmac',
+        capabilities: new Set(['webhook-hmac']),
+        isMutation: true,
+      }),
+    ).toEqual({ ok: true, violations: [] });
+  });
+
+  it('recordWrappedStageOrigins inherits STAGE_SECURITY_CAPABILITIES from origins', () => {
+    const origin = tagSecurityCapabilities(
+      tagStageEffects((() => undefined) as unknown as Middleware, StageEffects.HARDENS_HTTP),
+      ['cors'],
+    );
+    const wrapped = (() => undefined) as unknown as Middleware;
+    recordWrappedStageOrigins(wrapped, [origin], StageEffects.HARDENS_HTTP);
+    expect(classifySecurityCapabilities(wrapped)).toEqual(['cors']);
   });
 
   it('carries skipOnBodyless and effects together', () => {

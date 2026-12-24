@@ -18,11 +18,11 @@ app.route('/', router);
 `;
 
 const WEBHOOK_APP = `import { createApp } from 'nextrush';
-import { tagStageEffects } from '@nextrush/core';
+import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { StageEffects } from '@nextrush/types';
 export const app = createApp();
 const rawBody = tagStageEffects(async (_ctx, next) => next(), StageEffects.READS_BODY);
-const verifyHmac = tagStageEffects(async (_ctx, next) => next(), StageEffects.ENFORCES_REQUEST_SECURITY);
+const verifyHmac = tagSecurityCapabilities(async (_ctx, next) => next(), ['webhook-hmac']);
 app.post('/hooks/stripe', { authPolicy: 'webhook-hmac' }, rawBody, verifyHmac, (ctx) => ctx.json({ received: true }));
 app.post('/users', { authPolicy: 'public' }, (ctx) => ctx.json({ created: true }, 201));
 `;
@@ -48,6 +48,8 @@ function makeFixtureApp(entrySource: string = LEAN_APP): string {
   symlinkSync(join(repoRoot, 'packages', 'nextrush'), join(dir, 'node_modules', 'nextrush'), 'dir');
   symlinkSync(join(repoRoot, 'packages', 'core'), join(dir, 'node_modules', '@nextrush', 'core'), 'dir');
   symlinkSync(join(repoRoot, 'packages', 'router'), join(dir, 'node_modules', '@nextrush', 'router'), 'dir');
+  symlinkSync(join(repoRoot, 'packages', 'shared'), join(dir, 'node_modules', '@nextrush', 'shared'), 'dir');
+  symlinkSync(join(repoRoot, 'packages', 'types'), join(dir, 'node_modules', '@nextrush', 'types'), 'dir');
   writeFileSync(join(dir, 'src', 'index.ts'), entrySource);
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
   execFileSync('git', ['config', 'user.email', 'test@nextrush.dev'], { cwd: dir });

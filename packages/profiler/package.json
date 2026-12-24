@@ -35,6 +35,7 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

@@ -10,10 +10,15 @@ import {
   type HttpMethod,
   type ParamDescriptorIR,
   type RouteAuthPolicy,
+  type SecurityCapability,
   type SourceOrigin,
   type StageIR,
 } from '@nextrush/types';
-import { classifyStageEffects } from '@nextrush/shared/executor';
+import {
+  classifySecurityCapabilities,
+  classifyStageEffects,
+  isSecurityCapability,
+} from '@nextrush/shared/executor';
 import {
   readCanonicalAuthPolicy,
   readDataProperty,
@@ -26,6 +31,7 @@ export interface SemanticStageProjection {
   readonly name: string;
   readonly effects: number;
   readonly effectNames: readonly string[];
+  readonly securityCapabilities?: readonly SecurityCapability[];
   readonly epistemicState: EpistemicState;
   readonly skipOnBodyless: boolean;
   readonly origin?: SourceOrigin;
@@ -382,18 +388,33 @@ export function stageKindName(kind: number): string {
   return STAGE_KIND_NAMES.get(kind) ?? 'UNKNOWN';
 }
 
+function verifiedCapabilitiesOfStage(stage: StageIR): readonly SecurityCapability[] {
+  if (typeof stage.fn !== 'function') return [];
+  const fnCaps = classifySecurityCapabilities(stage.fn);
+  if (fnCaps.length === 0) return [];
+  if (!Array.isArray(stage.securityCapabilities)) return fnCaps;
+  const fnSet = new Set<SecurityCapability>(fnCaps);
+  const intersected = new Set<SecurityCapability>();
+  for (const cap of stage.securityCapabilities) {
+    if (isSecurityCapability(cap) && fnSet.has(cap)) intersected.add(cap);
+  }
+  return Array.from(intersected).sort();
+}
+
 export function classifyStageEpistemicState(stage: StageIR): EpistemicState {
   const effects = stage.effects ?? 0;
-  if (effects === 0) return 'opaque';
+  const verifiedCaps = verifiedCapabilitiesOfStage(stage);
+  if (effects === 0 && verifiedCaps.length === 0) return 'opaque';
   if (typeof stage.fn === 'function') {
     const fnEffects = classifyStageEffects(stage.fn);
+    const effectsMatch = effects === 0 || fnEffects === 0 || (effects & ~fnEffects) === 0;
     if (stage.kind === StageKind.VALIDATE) {
-      return fnEffects === 0 || (effects & ~fnEffects) === 0 ? 'enforced' : 'declared';
+      return effectsMatch ? 'enforced' : 'declared';
     }
     try {
       const meta = (stage.fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
       if (meta !== null && typeof meta === 'object') {
-        return fnEffects === 0 || (effects & ~fnEffects) === 0 ? 'enforced' : 'declared';
+        return effectsMatch ? 'enforced' : 'declared';
       }
     } catch {
       return 'declared';
@@ -428,12 +449,15 @@ export function readRouteAuthPolicy(value: unknown): RouteAuthPolicy | undefined
 export function projectStage(stage: StageIR): SemanticStageProjection {
   const effects = stage.effects ?? 0;
   const origin = readOrigin(stage);
+  const verifiedCaps = verifiedCapabilitiesOfStage(stage);
+  const securityCapabilities = verifiedCaps.length > 0 ? verifiedCaps : undefined;
   return {
     kind: stage.kind,
     kindName: stageKindName(stage.kind),
     name: stage.name,
     effects,
     effectNames: effectBitNames(effects),
+    ...(securityCapabilities !== undefined ? { securityCapabilities } : {}),
     epistemicState: classifyStageEpistemicState(stage),
     skipOnBodyless: stage.skipOnBodyless === true,
     ...(origin !== undefined ? { origin } : {}),

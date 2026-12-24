@@ -222,6 +222,40 @@ describe('rateLimit app.onClose wiring (N10, F-07)', () => {
 
     await middleware.shutdown();
   });
+
+  it('registers tieredRateLimit default MemoryStore disposal via app.onClose and supports MemoryStore.dispose()', async () => {
+    const app = createFakeApp();
+    const onCloseSpy = vi.spyOn(app, 'onClose');
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+
+    const store = createMemoryStore({ cleanupInterval: 50 });
+    await store.increment('k', 1000);
+    expect(store.size).toBe(1);
+    await store.dispose();
+    expect(store.size).toBe(0);
+
+    const tiered = tieredRateLimit({
+      tiers: { free: { max: 2, window: '1m' } },
+      tierResolver: () => 'free',
+      keyGenerator: () => 'client-1',
+      cleanupInterval: 50,
+      app,
+    });
+    expect(onCloseSpy).toHaveBeenCalledTimes(1);
+
+    const ctx = createMockContext();
+    await tiered(ctx);
+    expect(await tiered.getInfo('client-1:free')).not.toBeNull();
+    expect((await tiered.getInfo('client-1:free'))?.current).toBe(1);
+
+    clearIntervalSpy.mockClear();
+    await app.runClose();
+    expect(clearIntervalSpy).toHaveBeenCalled();
+    expect((await tiered.getInfo('client-1:free'))?.current).toBe(0);
+
+    clearIntervalSpy.mockRestore();
+    await tiered.shutdown();
+  });
 });
 
 describe('Algorithms', () => {
@@ -788,7 +822,7 @@ describe('Edge Cases', () => {
         message: DEFAULT_MESSAGE,
         status: 429,
         retryable: true,
-        retryAfter: 60,
+        details: { retryAfter: 60 },
       });
 
       await middleware.shutdown();
@@ -840,7 +874,7 @@ describe('Edge Cases', () => {
         message: DEFAULT_MESSAGE,
         status: 429,
         retryable: true,
-        retryAfter: 1,
+        details: { retryAfter: 1 },
       });
 
       vi.setSystemTime(1_700_000_040_000 + 60_000);

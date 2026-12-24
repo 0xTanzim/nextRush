@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SECURITY_AUDIT, type Middleware } from '@nextrush/types';
 import { createRouter } from '../../../router/src/index.js';
 import { compose } from '../../../shared/src/executor/middleware.js';
 import { cors } from '../../../middleware/cors/src/index.js';
@@ -500,22 +501,31 @@ describe('secure sealing preserves legitimate lifecycle', () => {
 });
 
 describe('compose() must not launder security middleware past the boot audit', () => {
-  it('blocks an unsafe cors mounted directly', async () => {
+  function unsafeAuditedMiddleware(): Middleware {
+    const mw: Middleware = async (_ctx, next) => next();
+    Object.defineProperty(mw, SECURITY_AUDIT, {
+      value: () => ({ level: 'throw', message: 'unsafe middleware configuration' }),
+      enumerable: false,
+    });
+    return mw;
+  }
+
+  it('blocks an unsafe audited middleware mounted directly', async () => {
     const app = createApp({ env: 'production', router: createRouter() });
-    app.use(cors({ origin: true, credentials: true }));
+    app.use(unsafeAuditedMiddleware());
     app.get('/x', (ctx) => ctx.json({ ok: true }));
 
     await expect(app.ready()).rejects.toThrow(/security-boundaries/i);
   });
 
-  it('blocks the same unsafe cors when wrapped in compose()', async () => {
+  it('blocks the same unsafe audited middleware when wrapped in compose()', async () => {
     const app = createApp({ env: 'production', router: createRouter() });
-    app.use(compose([cors({ origin: true, credentials: true })]));
+    app.use(compose([unsafeAuditedMiddleware()]));
     app.get('/x', (ctx) => ctx.json({ ok: true }));
 
     await expect(
       app.ready(),
-      'compose() dropped SECURITY_AUDIT, so an unsafe cors laundered through compose() booted clean'
+      'compose() dropped SECURITY_AUDIT, so an unsafe middleware laundered through compose() booted clean'
     ).rejects.toThrow(/security-boundaries/i);
   });
 

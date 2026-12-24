@@ -18,8 +18,10 @@ import {
   ROUTE_METADATA,
   ROUTE_PATH_RESTORE_KEY,
   SECURITY_AUDIT,
+  SECURITY_CAPABILITIES,
   SET_TRUSTED_HEADERS,
   STAGE_KIND,
+  STAGE_SECURITY_CAPABILITIES,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
@@ -206,6 +208,7 @@ import type {
   ProxyTrust,
   RouteCapsMask,
   RouteAuthPolicy,
+  SecurityCapability,
   SSEConsumeOptions,
   SSEStreamOptions,
   SameSiteValue,
@@ -259,6 +262,7 @@ describe('Public API surface (runtime exports)', () => {
       'ROUTE_AUTH_POLICIES',
       'ROUTE_CAPS_ALL_MASK',
       'RouteCaps',
+      'SECURITY_CAPABILITIES',
       'SECURITY_CORE_EFFECTS_MASK',
       'SECURITY_OBSERVED_EFFECTS_MASK',
       'SECURITY_PARITY_EFFECTS_MASK',
@@ -266,6 +270,7 @@ describe('Public API surface (runtime exports)', () => {
       'STAGE_EFFECTS',
       'STAGE_EFFECTS_ALL_MASK',
       'STAGE_KIND',
+      'STAGE_SECURITY_CAPABILITIES',
       'StageEffects',
       'StageKind',
       'CAUGHT_ERROR_KEY',
@@ -292,6 +297,8 @@ describe('Public API surface (runtime exports)', () => {
     expect(BODY_READER).toBe(Symbol.for('@nextrush/body-reader'));
     expect(SET_TRUSTED_HEADERS).toBe(Symbol.for('nr.th'));
     expect(STAGE_KIND).toBe(Symbol.for('nextrush.stageKind'));
+    expect(STAGE_SECURITY_CAPABILITIES).toBe(Symbol.for('nextrush.stageSecurityCapabilities'));
+    expect(SECURITY_CAPABILITIES).toHaveLength(7);
     expect(ROUTE_PATH_RESTORE_KEY).toBe(Symbol.for('nr.routePathRestore'));
     expect(SKIP_ON_BODYLESS).toBe(Symbol.for('nextrush.skipOnBodyless'));
     expect(UNMATCHED_ROUTE_ID).toBe(0);
@@ -493,6 +500,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ProxyTrust,
       RouteCapsMask,
       RouteAuthPolicy,
+      SecurityCapability,
       SSEConsumeOptions,
       SSEStreamOptions,
       SameSiteValue,

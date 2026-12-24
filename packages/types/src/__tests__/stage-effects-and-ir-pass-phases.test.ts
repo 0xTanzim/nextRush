@@ -3,8 +3,10 @@ import {
   CURRENT_IR_SCHEMA_VERSION,
   EFFECTS_FORBIDDEN_AFTER_HANDLER,
   IR_COMPILER_VERSION,
+  SECURITY_CAPABILITIES,
   STAGE_EFFECTS,
   STAGE_EFFECTS_ALL_MASK,
+  STAGE_SECURITY_CAPABILITIES,
   StageEffects,
   type AnalyzeIrPass,
   type CompiledApp,
@@ -17,6 +19,7 @@ import {
   type IrPassResult,
   type RouteAuthPolicy,
   type RouteMetadata,
+  type SecurityCapability,
   type StageEffectsMask,
   type TransformIrPass,
 } from '../index';
@@ -34,7 +37,7 @@ const emptyIr: CompiledAppIR = {
 const context = { app: {}, stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] } } satisfies IrPassContext;
 
 describe('StageEffects bit table', () => {
-  it('is exactly the eight consumer-backed Smi-safe bits with NONE at zero', () => {
+  it('is exactly the seven orthogonal Smi-safe bits with NONE at zero and no conflated ENFORCES_REQUEST_SECURITY', () => {
     expect(StageEffects).toEqual({
       NONE: 0,
       PARSES_IDENTITY: 1,
@@ -44,23 +47,39 @@ describe('StageEffects bit table', () => {
       RATE_LIMITS: 16,
       HARDENS_HTTP: 32,
       READS_BODY: 64,
-      ENFORCES_REQUEST_SECURITY: 128,
     });
-    expect(STAGE_EFFECTS_ALL_MASK).toBe(0xff);
-    expect(EFFECTS_FORBIDDEN_AFTER_HANDLER).toBe(0xdf);
+    expect(STAGE_EFFECTS_ALL_MASK).toBe(0x7f);
+    expect(EFFECTS_FORBIDDEN_AFTER_HANDLER).toBe(0x5f);
+    expect('ENFORCES_REQUEST_SECURITY' in StageEffects).toBe(false);
     expect('UNKNOWN' in StageEffects).toBe(false);
     expect('SYNC_ONLY' in StageEffects).toBe(false);
     expect('AUTHENTICATES' in StageEffects).toBe(false);
 
     const bits = Object.entries(StageEffects).filter(([key]) => key !== 'NONE');
-    expect(bits).toHaveLength(8);
-    expect(new Set(bits.map(([, value]) => value)).size).toBe(8);
+    expect(bits).toHaveLength(7);
+    expect(new Set(bits.map(([, value]) => value)).size).toBe(7);
     for (const [, bit] of bits) {
       expect(bit & (bit - 1)).toBe(0);
       expect(bit).toBeGreaterThan(0);
       expect(bit).toBeLessThan(2 ** 30);
     }
     expectTypeOf<StageEffectsMask>().toEqualTypeOf<number>();
+  });
+
+  it('publishes orthogonal SecurityCapability tokens and symbol key', () => {
+    expect(SECURITY_CAPABILITIES).toEqual([
+      'cors',
+      'csrf',
+      'authn',
+      'authz',
+      'webhook-hmac',
+      'rate-limit',
+      'body-limit',
+    ]);
+    expect(STAGE_SECURITY_CAPABILITIES).toBe(Symbol.for('nextrush.stageSecurityCapabilities'));
+    expectTypeOf<SecurityCapability>().toEqualTypeOf<
+      'cors' | 'csrf' | 'authn' | 'authz' | 'webhook-hmac' | 'rate-limit' | 'body-limit'
+    >();
   });
 
   it('publishes the stage-effects symbol under one global registry key', () => {

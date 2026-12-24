@@ -11,6 +11,7 @@ interface RouteStageLike {
   readonly kindName?: string;
   readonly kind?: number;
   readonly effects?: number;
+  readonly securityCapabilities?: readonly string[];
 }
 
 interface RouteLike {
@@ -26,6 +27,7 @@ interface RouteLike {
   readonly executionTier?: string;
   readonly authPolicy?: string;
   readonly effects?: number;
+  readonly securityCapabilities?: readonly string[];
   readonly params?: readonly unknown[];
   readonly routeSemanticHash?: string;
   readonly stages?: readonly RouteStageLike[];
@@ -102,7 +104,6 @@ const SECURITY_WEAKENED_EFFECTS = [
   { bit: StageEffects.ENFORCES_AUTHZ, name: 'ENFORCES_AUTHZ' },
   { bit: StageEffects.VALIDATES_INPUT, name: 'VALIDATES_INPUT' },
   { bit: StageEffects.RATE_LIMITS, name: 'RATE_LIMITS' },
-  { bit: StageEffects.ENFORCES_REQUEST_SECURITY, name: 'ENFORCES_REQUEST_SECURITY' },
 ] as const;
 
 const AUTH_BREAKING_EFFECTS = [
@@ -434,6 +435,22 @@ function authPolicyEntries(route: string, prev: string | undefined, next: string
   ];
 }
 
+function collectRouteCapabilities(route: RouteLike): Set<string> {
+  const caps = new Set<string>();
+  if (Array.isArray(route.securityCapabilities)) {
+    for (const cap of route.securityCapabilities) {
+      if (typeof cap === 'string' && cap.length > 0) caps.add(cap);
+    }
+  }
+  for (const stage of route.stages ?? []) {
+    if (!Array.isArray(stage.securityCapabilities)) continue;
+    for (const cap of stage.securityCapabilities) {
+      if (typeof cap === 'string' && cap.length > 0) caps.add(cap);
+    }
+  }
+  return caps;
+}
+
 function effectEntries(route: string, prev: RouteLike, next: RouteLike): SemanticDeltaEntry[] {
   const entries: SemanticDeltaEntry[] = [];
   const prevEffects = typeof prev.effects === 'number' ? prev.effects : 0;
@@ -445,6 +462,18 @@ function effectEntries(route: string, prev: RouteLike, next: RouteLike): Semanti
         route,
         reason: `removed ${effect.name} effect`,
         detail: { effect: effect.name, bit: effect.bit },
+      });
+    }
+  }
+  const prevCaps = collectRouteCapabilities(prev);
+  const nextCaps = collectRouteCapabilities(next);
+  for (const capability of prevCaps) {
+    if (!nextCaps.has(capability)) {
+      entries.push({
+        category: 'security-weakened',
+        route,
+        reason: `removed ${capability} security capability`,
+        detail: { capability },
       });
     }
   }

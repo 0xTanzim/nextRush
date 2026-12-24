@@ -820,4 +820,101 @@ describe('compiled app diagnostics projection', () => {
     );
     expect(isFakeFrozen).toBe(true);
   });
+
+  it('throws NextRushError NR_IR_FROZEN_MUTATION when mutating a frozen Date or Map in IR metadata', () => {
+    const current = ir({
+      routes: [
+        route({
+          id: 2,
+          pattern: '/frozen-date',
+          metadata: { createdAt: new Date(0), tags: new Map([['a', 1]]) } as unknown as CompiledRouteIR['metadata'],
+        }),
+      ],
+    });
+    let dateErr: unknown;
+    let mapErr: unknown;
+    runIrPasses(
+      current,
+      [
+        {
+          name: 'mutate-collections',
+          order: 1,
+          phase: 'analyze',
+          apply(seen) {
+            const meta = seen.routes[0]!.metadata as unknown as {
+              createdAt: Date;
+              tags: Map<string, number>;
+            };
+            try {
+              meta.createdAt.setFullYear(2099);
+            } catch (err) {
+              dateErr = err;
+            }
+            try {
+              meta.tags.set('b', 2);
+            } catch (err) {
+              mapErr = err;
+            }
+            return {};
+          },
+        },
+      ],
+      { app: testApp(), stackStages: EMPTY_STACK },
+    );
+    expect(dateErr).toBeInstanceOf(NextRushError);
+    expect((dateErr as NextRushError).code).toBe('NR_IR_FROZEN_MUTATION');
+    expect(mapErr).toBeInstanceOf(NextRushError);
+    expect((mapErr as NextRushError).code).toBe('NR_IR_FROZEN_MUTATION');
+  });
+
+  it('freezes Standard Schema wrappers in IR snapshots so passes and source mutations cannot swap validate', () => {
+    const originalValidate = (value: unknown) => ({ value: { ok: value } });
+    const sourceSchema = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test',
+        validate: originalValidate,
+      },
+    };
+    const current = ir({
+      routes: [
+        route({
+          id: 2,
+          pattern: '/std-freeze',
+          metadata: { request: { body: sourceSchema } } as unknown as CompiledRouteIR['metadata'],
+        }),
+      ],
+    });
+    let snapshotSchema: { '~standard': { validate: (v: unknown) => unknown } } | undefined;
+    let mutationThrew = false;
+    runIrPasses(
+      current,
+      [
+        {
+          name: 'std-mutate-probe',
+          order: 1,
+          phase: 'analyze',
+          apply(seen) {
+            snapshotSchema = (
+              seen.routes[0]!.metadata as unknown as {
+                request: { body: { '~standard': { validate: (v: unknown) => unknown } } };
+              }
+            ).request.body;
+            expect(Object.isFrozen(snapshotSchema)).toBe(true);
+            expect(Object.isFrozen(snapshotSchema['~standard'])).toBe(true);
+            try {
+              snapshotSchema['~standard'].validate = () => ({ value: 'evil' });
+            } catch {
+              mutationThrew = true;
+            }
+            return {};
+          },
+        },
+      ],
+      { app: testApp(), stackStages: EMPTY_STACK },
+    );
+    expect(mutationThrew).toBe(true);
+    sourceSchema['~standard'].validate = () => ({ value: 'poisoned' });
+    expect(snapshotSchema?.['~standard'].validate('data')).toEqual({ value: { ok: 'data' } });
+  });
 });

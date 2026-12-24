@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  freezeStandardSchemaWrapper,
   isStandardSchema,
   readStandardSchema,
   runStandardSchemaSyncOrAsync,
@@ -160,5 +161,100 @@ describe('Standard Schema V1 canonical detection and execution', () => {
       (issues) => issues,
     );
     expect(Array.isArray(malformedResult)).toBe(true);
+  });
+
+  it('freezeStandardSchemaWrapper returns a deeply frozen snapshot isolated from source mutations', () => {
+    const source = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test',
+        prefix: 'v1',
+        validate(this: { prefix: string }, value: unknown) {
+          return { value: `${this.prefix}:${String(value)}` };
+        },
+        jsonSchema: { type: 'object', nested: { ok: true } },
+      },
+    };
+    const frozen = freezeStandardSchemaWrapper(source);
+    expect(frozen).toBeDefined();
+    expect(Object.isFrozen(frozen)).toBe(true);
+    expect(Object.isFrozen(frozen!['~standard'])).toBe(true);
+    expect(() => {
+      (frozen!['~standard'] as { validate: unknown }).validate = () => ({ value: 'evil' });
+    }).toThrow(TypeError);
+
+    source['~standard'].validate = () => ({ value: 'poisoned' });
+    expect(frozen!['~standard'].validate('ok')).toEqual({ value: 'v1:ok' });
+    expect(Object.isFrozen(source)).toBe(false);
+  });
+
+  it('freezes shared-ref and cyclic jsonSchema without leaking live refs, preserves StandardJSONSchemaV1 converters, and freezes validate', () => {
+    const sharedDef = { type: 'string', meta: { note: 'v1' } };
+    const cyclic: Record<string, unknown> = { type: 'object' };
+    cyclic.self = cyclic;
+    const converter = {
+      tag: 'json-v1',
+      input(this: { tag: string }, opts: { target: string }) {
+        return { kind: 'input', tag: this.tag, target: opts.target };
+      },
+      output(this: { tag: string }, opts: { target: string }) {
+        return { kind: 'output', tag: this.tag, target: opts.target };
+      },
+    };
+    const source = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test-json',
+        validate: (v: unknown) => ({ value: v }),
+        jsonSchema: {
+          a: sharedDef,
+          b: sharedDef,
+          cyclic,
+          ...converter,
+        },
+      },
+    };
+    const frozen = freezeStandardSchemaWrapper(source)!;
+    const std = frozen['~standard'] as unknown as {
+      validate: ((v: unknown) => unknown) & { extra?: string };
+      jsonSchema: {
+        a: { meta: { note: string } };
+        b: { meta: { note: string } };
+        cyclic: Record<string, unknown>;
+        input: (opts: { target: string }) => unknown;
+        output: (opts: { target: string }) => unknown;
+      };
+    };
+
+    expect(Object.isFrozen(std.validate)).toBe(true);
+    expect(() => {
+      std.validate.extra = 'x';
+    }).toThrow(TypeError);
+
+    expect(std.jsonSchema.a).toBe(std.jsonSchema.b);
+    expect(Object.isFrozen(std.jsonSchema.a)).toBe(true);
+    expect(Object.isFrozen(std.jsonSchema.a.meta)).toBe(true);
+    sharedDef.meta.note = 'mutated';
+    expect(std.jsonSchema.a.meta.note).toBe('v1');
+
+    expect(std.jsonSchema.cyclic.self).toBe(std.jsonSchema.cyclic);
+    expect(Object.isFrozen(std.jsonSchema.cyclic)).toBe(true);
+    cyclic.extra = 'mutated';
+    expect('extra' in std.jsonSchema.cyclic).toBe(false);
+
+    expect(typeof std.jsonSchema.input).toBe('function');
+    expect(typeof std.jsonSchema.output).toBe('function');
+    expect(Object.isFrozen(std.jsonSchema.input)).toBe(true);
+    expect(Object.isFrozen(std.jsonSchema.output)).toBe(true);
+    expect(std.jsonSchema.input({ target: 'draft-2020-12' })).toEqual({
+      kind: 'input',
+      tag: 'json-v1',
+      target: 'draft-2020-12',
+    });
+    expect(std.jsonSchema.output({ target: 'openapi-3.0' })).toEqual({
+      kind: 'output',
+      tag: 'json-v1',
+      target: 'openapi-3.0',
+    });
   });
 });

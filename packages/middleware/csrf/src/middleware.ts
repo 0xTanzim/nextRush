@@ -1,7 +1,13 @@
-import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND, StageEffects } from '@nextrush/types';
+import { StageEffects } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
-import { classifyStageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { ForbiddenError, NextRushError, toErrorEnvelope } from '@nextrush/errors';
+import {
+  classifyStageEffects,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/shared/executor';
 import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
 import {
   CSRF_FIELD,
@@ -272,26 +278,10 @@ interface ResolvedOptions {
 
 
 
-class CsrfConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
+class CsrfConfigError extends NextRushError {
   constructor(code: string, message: string, status = 500) {
-    super(message);
+    super(message, { status, code, expose: true });
     this.name = 'CsrfConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
   }
 }
 
@@ -388,13 +378,9 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   const defaultOnError = (ctx: Context, reason: string): void => {
     ctx.status = 403;
-    ctx.json({
-      schema: 'nextrush.error.v1',
-      error: 'CSRF_VALIDATION_FAILED',
-      code: 'CSRF_VALIDATION_FAILED',
-      message: reason,
-      status: 403,
-    });
+    ctx.json(
+      toErrorEnvelope(new ForbiddenError(reason, { code: 'CSRF_VALIDATION_FAILED' })),
+    );
   };
 
   return {
@@ -594,10 +580,9 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
       0;
   tagStageEffects(
     protect,
-    StageEffects.ENFORCES_REQUEST_SECURITY |
-      StageEffects.HARDENS_HTTP |
-      (readsBody ? StageEffects.READS_BODY : 0)
+    StageEffects.HARDENS_HTTP | (readsBody ? StageEffects.READS_BODY : 0)
   );
+  tagSecurityCapabilities(protect, ['csrf']);
   tagStageEffects(tokenProvider, StageEffects.HARDENS_HTTP);
 
   return protect as CsrfMiddleware;

@@ -1,5 +1,6 @@
 import { StageEffects, type Context, type Middleware, type Next } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
+import { NextRushError, TooManyRequestsError, toErrorEnvelope } from '@nextrush/errors';
+import { stampMiddlewareMeta, tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { getAlgorithm } from './algorithms';
 import {
   CIDR_MAX_IPV4,
@@ -234,15 +235,22 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
   const defaultHandler = async (ctx: Context, info: RateLimitInfo): Promise<void> => {
     const status = config.statusCode;
     ctx.status = status;
-    ctx.json({
-      schema: 'nextrush.error.v1',
-      error: 'TooManyRequestsError',
-      code: 'RATE_LIMITED',
-      message: config.message,
-      status,
-      retryable: true,
-      retryAfter: info.resetIn,
-    });
+    const err =
+      status === 429
+        ? new TooManyRequestsError(config.message, {
+            code: 'RATE_LIMITED',
+            retryable: true,
+            retryAfter: info.resetIn,
+            details: { retryAfter: info.resetIn },
+          })
+        : new NextRushError(config.message, {
+            status,
+            code: 'RATE_LIMITED',
+            retryable: true,
+            expose: true,
+            details: { retryAfter: info.resetIn },
+          });
+    ctx.json(toErrorEnvelope(err));
   };
 
   const handler = config.handler ?? defaultHandler;
@@ -414,7 +422,8 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
   stampMiddlewareMeta(rateLimitMiddleware, { name: 'rateLimit', category: 'security' });
 
-  return tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
+  tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
+  return tagSecurityCapabilities(rateLimitMiddleware, ['rate-limit']);
 }
 
 /**
@@ -467,16 +476,24 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
 
   const defaultHandler = async (ctx: Context, info: RateLimitInfo): Promise<void> => {
     const status = baseOptions.statusCode ?? DEFAULT_STATUS_CODE;
+    const message = baseOptions.message ?? DEFAULT_MESSAGE;
     ctx.status = status;
-    ctx.json({
-      schema: 'nextrush.error.v1',
-      error: 'TooManyRequestsError',
-      code: 'RATE_LIMITED',
-      message: baseOptions.message ?? DEFAULT_MESSAGE,
-      status,
-      retryable: true,
-      retryAfter: info.resetIn,
-    });
+    const err =
+      status === 429
+        ? new TooManyRequestsError(message, {
+            code: 'RATE_LIMITED',
+            retryable: true,
+            retryAfter: info.resetIn,
+            details: { retryAfter: info.resetIn },
+          })
+        : new NextRushError(message, {
+            status,
+            code: 'RATE_LIMITED',
+            retryable: true,
+            expose: true,
+            details: { retryAfter: info.resetIn },
+          });
+    ctx.json(toErrorEnvelope(err));
   };
 
   const handler = baseOptions.handler ?? defaultHandler;
@@ -600,9 +617,14 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
     await Promise.all(shutdownPromises);
   };
 
+  if (baseOptions.app && baseOptions.store === undefined) {
+    baseOptions.app.onClose(() => rateLimitMiddleware.shutdown());
+  }
+
   stampMiddlewareMeta(rateLimitMiddleware, { name: 'tieredRateLimit', category: 'security' });
 
-  return tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
+  tagStageEffects(rateLimitMiddleware, StageEffects.RATE_LIMITS);
+  return tagSecurityCapabilities(rateLimitMiddleware, ['rate-limit']);
 }
 
 export default rateLimit;

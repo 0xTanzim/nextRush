@@ -9,7 +9,7 @@ import {
   type RouteAuthPolicy,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { NextRushError } from '@nextrush/errors';
 import type { GlobalStackModel, MountSegmentPlan } from '../compiler/dispatch-plan';
 import { assignMountOwnership } from '../compiler/mount-ownership';
@@ -361,16 +361,15 @@ describe('IR-INV-08 effect and auth-policy preservation', () => {
                 {
                   kind: StageKind.GUARD,
                   name: 'hmac',
-                  fn: tagStageEffects(
-                    () => RESOLVED_PROMISE,
-                    StageEffects.ENFORCES_AUTHN |
-                      StageEffects.ENFORCES_AUTHZ |
-                      StageEffects.ENFORCES_REQUEST_SECURITY,
+                  fn: tagSecurityCapabilities(
+                    tagStageEffects(
+                      () => RESOLVED_PROMISE,
+                      StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+                    ),
+                    ['webhook-hmac'],
                   ),
-                  effects:
-                    StageEffects.ENFORCES_AUTHN |
-                    StageEffects.ENFORCES_AUTHZ |
-                    StageEffects.ENFORCES_REQUEST_SECURITY,
+                  effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+                  securityCapabilities: ['authn', 'authz', 'webhook-hmac'] as const,
                 },
                 { kind: StageKind.HANDLER, name: 'secret', fn: handler },
               ],
@@ -715,7 +714,8 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
     expect(metadataReads).toBeLessThanOrEqual(count * 3);
   });
 
-  it('rejects post-handler ENFORCES_REQUEST_SECURITY while allowing post-handler HARDENS_HTTP', () => {
+  it('rejects post-handler csrf/cors/webhook-hmac capabilities while allowing post-handler HARDENS_HTTP', () => {
+    const csrfFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['csrf']);
     expectViolation(
       () =>
         verifyIR(
@@ -724,7 +724,12 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
               route({
                 stages: [
                   { kind: StageKind.HANDLER, name: 'h', fn: handler },
-                  { kind: StageKind.AFTER, name: 'csrf', fn: handler, effects: StageEffects.ENFORCES_REQUEST_SECURITY },
+                  {
+                    kind: StageKind.AFTER,
+                    name: 'csrf',
+                    fn: csrfFn,
+                    securityCapabilities: ['csrf'],
+                  },
                 ],
               }),
             ],
@@ -867,5 +872,144 @@ describe('IR-INV-11 IR metadata acyclicity', () => {
   it('handles malformed stages with missing stage.fn without throwing TypeError', () => {
     const broken = { kind: StageKind.ONION, name: 'broken', fn: undefined as unknown as typeof handler };
     expect(() => verifyIR(ir({ fallbackStages: [broken] }))).not.toThrow(TypeError);
+  });
+
+  it('rejects transform passes that inject authPolicy public on newly added mutating routes', () => {
+    const prev = ir({ routes: [route({ id: 2, method: 'GET', pattern: '/existing' })] });
+    const next = ir({
+      routes: [
+        route({ id: 2, method: 'GET', pattern: '/existing' }),
+        route({
+          id: 3,
+          method: 'POST',
+          pattern: '/injected-public',
+          metadata: { authPolicy: 'public' },
+        }),
+      ],
+    });
+    expectViolation(() => verifyIR(next, { prevIr: prev, stage: 'post-transform' }), 'IR-INV-08');
+  });
+
+  it('rejects cors or csrf capabilities for authPolicy webhook-hmac and accepts webhook-hmac exclusively', () => {
+    const prev = ir({ routes: [route({ id: 2, method: 'GET', pattern: '/existing' })] });
+    for (const wrongCap of ['cors', 'csrf'] as const) {
+      const wrongFn = tagSecurityCapabilities(
+        tagStageEffects(() => RESOLVED_PROMISE, StageEffects.HARDENS_HTTP),
+        [wrongCap],
+      );
+      const nextWrong = ir({
+        routes: [
+          route({ id: 2, method: 'GET', pattern: '/existing' }),
+          route({
+            id: 3,
+            method: 'POST',
+            pattern: '/webhook',
+            executionTier: 'tier1-onion',
+            metadata: { authPolicy: 'webhook-hmac' },
+            stages: [
+              {
+                kind: StageKind.ONION,
+                name: wrongCap,
+                fn: wrongFn,
+                effects: StageEffects.HARDENS_HTTP,
+                securityCapabilities: [wrongCap],
+              },
+              { kind: StageKind.HANDLER, name: 'h', fn: handler },
+            ],
+          }),
+        ],
+      });
+      expectViolation(() => verifyIR(nextWrong, { prevIr: prev, stage: 'post-transform' }), 'IR-INV-08');
+    }
+
+    const hmacFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['webhook-hmac']);
+    const nextOk = ir({
+      routes: [
+        route({ id: 2, method: 'GET', pattern: '/existing' }),
+        route({
+          id: 3,
+          method: 'POST',
+          pattern: '/webhook',
+          metadata: { authPolicy: 'webhook-hmac' },
+          stages: [
+            {
+              kind: StageKind.GUARD,
+              name: 'hmac',
+              fn: hmacFn,
+              securityCapabilities: ['webhook-hmac'],
+            },
+            { kind: StageKind.HANDLER, name: 'h', fn: handler },
+          ],
+        }),
+      ],
+    });
+    expect(() => verifyIR(nextOk, { prevIr: prev, stage: 'post-transform' })).not.toThrow();
+  });
+
+  it('rejects authz before authn via capabilities, new mutating route with authz/webhook-hmac only and no authPolicy, and fallback capability loss', () => {
+    const authnFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['authn']);
+    const authzFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['authz']);
+    const hmacFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['webhook-hmac']);
+    const limitFn = tagSecurityCapabilities(() => RESOLVED_PROMISE, ['body-limit']);
+
+    const prevOrdered = ir({
+      routes: [
+        route({
+          id: 2,
+          method: 'POST',
+          pattern: '/ordered',
+          stages: [
+            { kind: StageKind.GUARD, name: 'authn', fn: authnFn, securityCapabilities: ['authn'] },
+            { kind: StageKind.GUARD, name: 'authz', fn: authzFn, securityCapabilities: ['authz'] },
+            { kind: StageKind.HANDLER, name: 'h', fn: handler },
+          ],
+        }),
+      ],
+    });
+    const nextSwapped = ir({
+      routes: [
+        route({
+          id: 2,
+          method: 'POST',
+          pattern: '/ordered',
+          stages: [
+            { kind: StageKind.GUARD, name: 'authz', fn: authzFn, securityCapabilities: ['authz'] },
+            { kind: StageKind.GUARD, name: 'authn', fn: authnFn, securityCapabilities: ['authn'] },
+            { kind: StageKind.HANDLER, name: 'h', fn: handler },
+          ],
+        }),
+      ],
+    });
+    expectViolation(() => verifyIR(nextSwapped, { prevIr: prevOrdered, stage: 'post-transform' }), 'IR-INV-08');
+
+    const prevEmpty = ir({ routes: [route({ id: 2, method: 'GET', pattern: '/existing' })] });
+    for (const [name, fn, cap] of [
+      ['authz', authzFn, 'authz'],
+      ['hmac', hmacFn, 'webhook-hmac'],
+    ] as const) {
+      const injected = ir({
+        routes: [
+          route({ id: 2, method: 'GET', pattern: '/existing' }),
+          route({
+            id: 3,
+            method: 'POST',
+            pattern: '/backdoor',
+            stages: [
+              { kind: StageKind.GUARD, name, fn, securityCapabilities: [cap] },
+              { kind: StageKind.HANDLER, name: 'h', fn: handler },
+            ],
+          }),
+        ],
+      });
+      expectViolation(() => verifyIR(injected, { prevIr: prevEmpty, stage: 'post-transform' }), 'IR-INV-08');
+    }
+
+    const prevFallback = ir({
+      fallbackStages: [
+        { kind: StageKind.BEFORE, name: 'bodyLimit', fn: limitFn, securityCapabilities: ['body-limit'] },
+      ],
+    });
+    const nextFallback = ir({ fallbackStages: [] });
+    expectViolation(() => verifyIR(nextFallback, { prevIr: prevFallback, stage: 'post-transform' }), 'IR-INV-08');
   });
 });

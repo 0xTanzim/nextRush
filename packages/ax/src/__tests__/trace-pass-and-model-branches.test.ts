@@ -252,4 +252,32 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const filteredCtx = context(appMeta, { method: 'GET', prefix: '/items', maxRoutes: 1, maxTokens: 500 } as never);
     expect(filteredCtx).toBeDefined();
   });
+
+  it('preserves security capabilities when createAxTracePass wraps a cors-capability middleware during compile', async () => {
+    const { StageEffects } = await import('@nextrush/types');
+    const { tagSecurityCapabilities, tagStageEffects } = await import('@nextrush/shared/executor');
+    const corsMw = tagSecurityCapabilities(
+      tagStageEffects(async (ctx, next) => {
+        ctx.set('access-control-allow-origin', 'https://app.example');
+        await next();
+      }, StageEffects.HARDENS_HTTP),
+      ['cors'],
+    );
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(corsMw);
+    app.get('/hello', (ctx) => ctx.json({ ok: true }));
+    const hops: TraceHop[] = [];
+    app.addIrPass(createAxTracePass({ onStageEnd: (h) => hops.push(h) }));
+
+    await app.ready();
+    const compiled = app.compile();
+    const res = await app.fetch(
+      new Request('http://localhost/hello', { headers: { origin: 'https://app.example' } }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://app.example');
+    const corsStage = compiled.ir.routes[0]?.stages.find((s) => s.securityCapabilities?.includes('cors'));
+    expect(corsStage).toBeDefined();
+    expect(hops.length).toBeGreaterThan(0);
+  });
 });
