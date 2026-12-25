@@ -2101,6 +2101,9 @@ importers:
 
   packages/testing:
     dependencies:
+      '@nextrush/body-parser':
+        specifier: workspace:*
+        version: link:../middleware/body-parser
       '@nextrush/class':
         specifier: workspace:*
         version: link:../class
@@ -2110,9 +2113,6 @@ importers:
       '@nextrush/di':
         specifier: workspace:*
         version: link:../di
-      '@nextrush/http-codec':
-        specifier: workspace:*
-        version: link:../http-codec
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router

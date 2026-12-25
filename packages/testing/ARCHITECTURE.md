@@ -69,10 +69,10 @@ block-beta
 ```
 
 > [!IMPORTANT]
-> `@nextrush/testing` imports downward only, from `core`, `router`, `di`, `class`, and `types`. Nothing in the framework imports `@nextrush/testing` back — it is a leaf, consumed exclusively by application test files.
+> `@nextrush/testing` imports downward only, from `body-parser`, `core`, `router`, `di`, `class`, and `types`. Nothing in the framework imports `@nextrush/testing` back — it is a leaf, consumed exclusively by application test files.
 
 **Dependency rules:**
-- **Allowed:** `@nextrush/testing → @nextrush/core`, `→ @nextrush/router`, `→ @nextrush/di`, `→ @nextrush/class`, `→ @nextrush/types`
+- **Allowed:** `@nextrush/testing → @nextrush/body-parser`, `→ @nextrush/core`, `→ @nextrush/router`, `→ @nextrush/di`, `→ @nextrush/class`, `→ @nextrush/types`
 - **Forbidden:** any framework package importing `@nextrush/testing`
 
 ---

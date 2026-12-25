@@ -162,7 +162,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 019 | [`@nextrush/dev` — the dev-tooling capability & verification-first hardening](dev-tooling/019-dev-tooling-capability.md) | Approved — see ADR-0008 |
 | 023 | [`@nextrush/dev` — `nextrush doctor` project health diagnostics](dev-tooling/023-nextrush-doctor.md) | Draft — design-only, not built |
 | 038 | [`@nextrush/dev` — dev runtime loader owned in-repo on `@swc/core`](dev-tooling/038-in-repo-dev-loader.md) | Shipped |
-| 062 | [`@nextrush/testing` v2.0.0 — explicit `@nextrush/body-parser` opt-in](dev-tooling/062-testing-explicit-body-parser.md) | Proposed — ADR-0044 Call 5 |
+| 062 | [`@nextrush/testing` v2.0.0 — explicit `@nextrush/body-parser` opt-in](dev-tooling/062-testing-explicit-body-parser.md) | Implemented — ADR-0044 Call 5 |
 
 ### Framework composition
 

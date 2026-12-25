@@ -1,3 +1,4 @@
+import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { createContainer } from '@nextrush/di';
@@ -11,8 +12,7 @@ import type {
   ModuleProviderInput,
   RegisteredApplication,
 } from '@nextrush/class';
-import { BODY_READER } from '@nextrush/http-codec/symbols';
-import type { BodyReaderCarrier, Container as CoreContainer } from '@nextrush/types';
+import type { Container as CoreContainer } from '@nextrush/types';
 
 type FactoryFn = (...args: unknown[]) => unknown;
 
@@ -39,6 +39,7 @@ export interface TestModuleConfig {
   interceptors?: InterceptorInput[];
   middlewares?: MiddlewareFn[];
   filters?: FilterInput[];
+  bodyParser?: boolean | BodyParserOptions;
 }
 
 export interface TestRequestOptions {
@@ -190,49 +191,11 @@ export class TestModuleBuilder {
     const router = new Router();
     const app = new Application({ router, container: container as unknown as CoreContainer });
 
-    app.use(async (ctx, next) => {
-      if (
-        ctx.body === undefined &&
-        (ctx as BodyReaderCarrier)[BODY_READER] === undefined &&
-        ctx.method !== 'GET' &&
-        ctx.method !== 'HEAD'
-      ) {
-        const ct = ctx.get('content-type') ?? '';
-        if (ct.includes('application/json') || ct.includes('+json')) {
-          ctx.body = await ctx.bodySource.json();
-        } else if (ct.startsWith('application/x-www-form-urlencoded')) {
-          const params = new URLSearchParams(await ctx.bodySource.text());
-          const body = Object.create(null) as Record<string, string | string[]>;
-          for (const [key, value] of params) {
-            const current = body[key];
-            if (current === undefined) body[key] = value;
-            else if (Array.isArray(current)) current.push(value);
-            else body[key] = [current, value];
-          }
-          ctx.body = body;
-        } else if (ct.startsWith('multipart/form-data')) {
-          const u8 = await ctx.bodySource.buffer();
-          const exactBytes = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
-          const formRequest = new Request('http://localhost', {
-            method: 'POST',
-            headers: { 'content-type': ct },
-            body: exactBytes,
-          });
-          const form = await formRequest.formData();
-          const body = Object.create(null) as Record<string, FormDataEntryValue | FormDataEntryValue[]>;
-          for (const [key, value] of form) {
-            const current = body[key];
-            if (current === undefined) body[key] = value;
-            else if (Array.isArray(current)) current.push(value);
-            else body[key] = [current, value];
-          }
-          ctx.body = body;
-        } else if (ct.startsWith('text/')) {
-          ctx.body = await ctx.bodySource.text();
-        }
-      }
-      await next();
-    });
+    if (this.config.bodyParser === true) {
+      app.use(bodyParser());
+    } else if (typeof this.config.bodyParser === 'object') {
+      app.use(bodyParser(this.config.bodyParser));
+    }
 
     const registered = registerControllers(
       app as unknown as Parameters<typeof registerControllers>[0],

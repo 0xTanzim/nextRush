@@ -347,22 +347,41 @@ describe('TestModule', () => {
     });
   });
 
-  describe('(g) production-parity app.fetch(), singleton identity (C-3), and POST/query/validation (C-2)', () => {
-    it('parses urlencoded @Body values and keeps repeated fields as arrays', async () => {
+  describe('(g) production-parity app.fetch(), singleton identity (C-3), and explicit bodyParser opt-in (RFC-062)', () => {
+    it('does not auto-parse request bodies when bodyParser is omitted (matches production createApp)', async () => {
+      @Controller('/raw')
+      class RawController {
+        @Post('/echo')
+        submit(@Body() body: unknown) {
+          return { hasBody: body !== undefined };
+        }
+      }
+      const ref = await createTestModule({ controllers: [RawController] }).compile();
+      const response = await ref.request('POST', '/raw/echo', { name: 'alice' });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ hasBody: false });
+      await ref.close();
+    });
+
+    it('parses urlencoded @Body values and keeps repeated fields as arrays when bodyParser: true', async () => {
       @Controller('/form')
       class FormController {
         @Post('/urlencoded')
         submit(@Body() body: unknown) { return body; }
       }
-      const ref = await createTestModule({ controllers: [FormController] }).compile();
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
       const response = await ref.request('POST', '/form/urlencoded', 'name=alice&tag=a&tag=b', {
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
       });
+      expect(response.status).toBe(200);
       expect(response.body).toEqual({ name: 'alice', tag: ['a', 'b'] });
       await ref.close();
     });
 
-    it('parses multipart @Body values', async () => {
+    it('rejects multipart/form-data with 415 under bodyParser: true, matching production @nextrush/body-parser', async () => {
       @Controller('/form')
       class FormController {
         @Post('/multipart')
@@ -370,11 +389,27 @@ describe('TestModule', () => {
       }
       const form = new FormData();
       form.append('name', 'alice');
-      form.append('tag', 'a');
-      form.append('tag', 'b');
-      const ref = await createTestModule({ controllers: [FormController] }).compile();
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
       const response = await ref.request('POST', '/form/multipart', form);
-      expect(response.body).toEqual({ name: 'alice', tag: ['a', 'b'] });
+      expect(response.status).toBe(415);
+      await ref.close();
+    });
+
+    it('forwards custom BodyParserOptions when bodyParser is an options object', async () => {
+      @Controller('/limited')
+      class LimitedController {
+        @Post('/items')
+        submit(@Body() body: unknown) { return body; }
+      }
+      const ref = await createTestModule({
+        controllers: [LimitedController],
+        bodyParser: { limit: 16 },
+      }).compile();
+      const tooLarge = await ref.request('POST', '/limited/items', { data: '0123456789abcdef0123456789' });
+      expect(tooLarge.status).toBe(413);
       await ref.close();
     });
 
@@ -414,6 +449,7 @@ describe('TestModule', () => {
       const ref = await createTestModule({
         providers: [CounterSvc],
         controllers: [ParityController],
+        bodyParser: true,
       }).compile();
 
       const singleton = ref.get(CounterSvc);
@@ -463,28 +499,26 @@ describe('TestModule', () => {
       await ref.close();
     });
 
-    it('parses urlencoded __proto__ and constructor keys without prototype pollution', async () => {
+    it('rejects urlencoded __proto__ and constructor keys with 400 under bodyParser: true, matching production', async () => {
       @Controller('/form')
       class FormController {
         @Post('/submit')
         submit(@Body() body: Record<string, unknown>) {
-          return {
-            hasNullProto: Object.getPrototypeOf(body) === null,
-            ctor: body['constructor'],
-            ok: body['ok'],
-          };
+          return body;
         }
       }
 
-      const ref = await createTestModule({ controllers: [FormController] }).compile();
-      const res = await ref.request<{ hasNullProto: boolean; ctor: unknown; ok: unknown }>(
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
+      const res = await ref.request(
         'POST',
         '/form/submit',
         '__proto__=a&constructor=val&ok=1',
         { headers: { 'content-type': 'application/x-www-form-urlencoded' } }
       );
-      expect(res.status).toBe(200);
-      expect(res.body).toEqual({ hasNullProto: true, ctor: 'val', ok: '1' });
+      expect(res.status).toBe(400);
       await ref.close();
     });
   });

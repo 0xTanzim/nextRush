@@ -28,10 +28,10 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
-    "@nextrush/http-codec": "workspace:*",
     "@nextrush/router": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

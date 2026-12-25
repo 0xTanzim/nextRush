@@ -4,7 +4,7 @@
 | --- | --- |
 | **RFC ID** | `RFC-062` |
 | **Primary group** | `dev-tooling` |
-| **Status** | `Proposed` (direction approved by `ADR-0044` Call 5) |
+| **Status** | `Implemented` (ADR-0044 Call 5) |
 | **Date** | `2026-12-25` |
 | **Affected packages** | `@nextrush/testing` (v2.0.0 major), `@nextrush/body-parser` |
 | **Related decisions** | `ADR-0044` (Call 5) |
