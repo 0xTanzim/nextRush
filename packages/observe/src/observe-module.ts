@@ -11,7 +11,7 @@ import {
 import {
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_MODULE_HANDLE_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
 import {
   getDefaultObserveHandle,
   NOOP_SPAN,

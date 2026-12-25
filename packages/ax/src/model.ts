@@ -1,6 +1,8 @@
 import { describeThrown } from '@nextrush/errors';
-import { classifySecurityCapabilities } from '@nextrush/shared/executor';
 import {
+  CLASS_CONTAINER_KEY,
+  CLASS_INSPECTION_KEY,
+  classifySecurityCapabilities,
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   IR_COMPILER_VERSION,
@@ -10,17 +12,18 @@ import {
   STAGE_EFFECTS,
   STAGE_EFFECTS_ALL_MASK,
   StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type DoctorCheck,
-  type HttpMethod,
-  type KnowledgeState,
-  type MiddlewareIdentity,
-  type SecurityCapability,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  DoctorCheck,
+  HttpMethod,
+  KnowledgeState,
+  MiddlewareIdentity,
+  SecurityCapability,
+  SourceOrigin,
 } from '@nextrush/types';
 import type { ApplicationModel, ModelHashes } from './types';
-import { CLASS_CONTAINER_KEY, CLASS_INSPECTION_KEY } from '@nextrush/types/symbols';
 import { compileApp, type Application, type ApplicationMountRecord, type CompilableApplication } from '@nextrush/core';
 import {
   canonicalJson,

@@ -7,7 +7,7 @@ import {
   type TelemetrySink,
   type TelemetrySnapshot,
 } from '@nextrush/telemetry';
-import { OTEL_SINK_FACTORY_KEY } from '@nextrush/types/symbols';
+import { OTEL_SINK_FACTORY_KEY } from './symbols';
 import { otlpJsonCodec } from './codec/otlp-json';
 import { otlpProtobufCodec } from './codec/otlp-protobuf';
 import { OtelError } from './errors';

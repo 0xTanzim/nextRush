@@ -18,8 +18,7 @@ app.route('/', router);
 `;
 
 const WEBHOOK_APP = `import { createApp } from 'nextrush';
-import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
-import { StageEffects } from '@nextrush/types';
+import { StageEffects, tagSecurityCapabilities, tagStageEffects } from '@nextrush/stage-meta';
 export const app = createApp();
 const rawBody = tagStageEffects(async (_ctx, next) => next(), StageEffects.READS_BODY);
 const verifyHmac = tagSecurityCapabilities(async (_ctx, next) => next(), ['webhook-hmac']);

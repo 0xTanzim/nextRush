@@ -2,7 +2,7 @@ import { createApp } from '@nextrush/core';
 import { errorHandler, readActiveTraceId } from '@nextrush/errors';
 import { createRouter } from '@nextrush/router';
 import { createTelemetry } from '@nextrush/telemetry';
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 
 const UNTRACEABLE = '00000000000000000000000000000000';

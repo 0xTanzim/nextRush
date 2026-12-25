@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { buildApplicationModel, computeModelHash, doctor, trace } from '../index';

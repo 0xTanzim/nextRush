@@ -1,13 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, expect, it } from 'vitest';
-import {
-  SKIP_ON_BODYLESS,
-  StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
-import { classifyStageKind, compileStageExecutor } from '@nextrush/shared/executor';
+import { SKIP_ON_BODYLESS, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, Middleware } from '@nextrush/types';
+import { classifyStageKind } from '@nextrush/stage-meta';
+import { compileStageExecutor } from '@nextrush/stage/exec';
 import { createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { errorHandler } from '@nextrush/errors';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, type Context, type Next } from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Context, Next } from '@nextrush/types';
 import type { Routable } from '@nextrush/core';
 import { createApp } from '@nextrush/core';
 import { batch, doctor, explain, inspect, trace } from '../index';

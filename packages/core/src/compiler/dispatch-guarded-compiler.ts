@@ -1,14 +1,14 @@
-import {
-  StageKind,
-  type CompiledMatcher,
-  type CompiledSlot,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type StageIR,
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledSlot,
+  Context,
+  HttpMethod,
+  Middleware,
+  StageIR,
 } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { appendStagesWithAfter, composePipeline } from '@nextrush/shared/executor';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { appendStagesWithAfter, composePipeline } from '@nextrush/stage/exec';
 import type { MountSegmentPlan } from './dispatch-plan';
 import {
   clearGuardMatchCache as deleteGuardMatchCache,

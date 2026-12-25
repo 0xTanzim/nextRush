@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_IR_SCHEMA_VERSION, StageKind, type CompiledAppIR, type IrPass } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
+import type { CompiledAppIR, IrPass } from '@nextrush/types';
 import { runIrPasses } from '../compiler/pass-manager.js';
 import { verifyIR } from '../compiler/verify-ir.js';
 

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { RouteCaps, type Context } from '@nextrush/types';
+import { RouteCaps } from '@nextrush/stage-meta';
+import type { Context } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {

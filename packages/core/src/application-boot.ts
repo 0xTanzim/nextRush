@@ -1,25 +1,22 @@
 import { NextRushError, toError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
-import {
-  INSPECT_PROVIDER,
-  SECURITY_AUDIT,
-  ROUTES_OWNER_KEY,
-  ROUTES_OWNERS_KEY,
-  type CompiledRouteIR,
-  type Container,
-  type Extension,
-  type ExtensionContext,
-  type ExtensionHost,
-  type HttpMethod,
-  type Logger,
-  type Middleware,
-  type Router,
-  type SecurityAuditCheck,
-  type TeardownContext,
-  type TelemetryObserver,
-  type UniversalFetchHandler,
+import { INSPECT_PROVIDER, SECURITY_AUDIT, ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY } from '@nextrush/stage-meta';
+import type {
+  CompiledRouteIR,
+  Container,
+  Extension,
+  ExtensionContext,
+  ExtensionHost,
+  HttpMethod,
+  Logger,
+  Middleware,
+  Router,
+  SecurityAuditCheck,
+  TeardownContext,
+  TelemetryObserver,
+  UniversalFetchHandler,
 } from '@nextrush/types';
-import { OBSERVE_HANDLE_KEY, ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_HANDLE_KEY, ROUTER_SEAL_CONTROL_KEY } from '@nextrush/stage-meta';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
@@ -161,7 +158,7 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
   }
 }
 
-import { CLASS_REBIND_KEY } from '@nextrush/types/symbols';
+import { CLASS_REBIND_KEY } from '@nextrush/stage-meta';
 
 interface ExtensionLifecycleState {
   readonly pending: Set<Extension<unknown>>;

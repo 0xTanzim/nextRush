@@ -1,4 +1,4 @@
-import { monotonicNowMs } from '@nextrush/shared/time';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
 import type { CardinalityGuard } from './cardinality-guard';
 import type { HdrHistogram } from './hdr-histogram';
 import { DEFAULT_HISTOGRAM_BOUNDS_MS, type HistogramBank } from './histogram-bank';

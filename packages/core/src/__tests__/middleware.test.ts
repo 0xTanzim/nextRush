@@ -1,6 +1,6 @@
 import type { Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { compose, flattenMiddleware, isMiddleware } from '@nextrush/shared/executor';
+import { compose, flattenMiddleware, isMiddleware } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 
 describe('compose', () => {

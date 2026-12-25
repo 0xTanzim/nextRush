@@ -9,17 +9,17 @@ import type {
   ShutdownOptions,
   Token,
 } from '@nextrush/di';
-import {
-  BODY_READER,
-  ROUTE_METADATA,
-  type Container as CoreContainer,
-  type HttpMethod as CoreHttpMethod,
-  type RouteMetadata as CoreRouteMetadata,
-  type StandardSchemaIssue,
-  type TeardownContext,
-  type TelemetryObserver,
-  type StandardSchemaResult,
-  type StandardSchemaV1,
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type {
+  Container as CoreContainer,
+  HttpMethod as CoreHttpMethod,
+  RouteMetadata as CoreRouteMetadata,
+  StandardSchemaIssue,
+  TeardownContext,
+  TelemetryObserver,
+  StandardSchemaResult,
+  StandardSchemaV1,
 } from '@nextrush/types';
 
 export type HttpMethod = CoreHttpMethod | 'ALL';

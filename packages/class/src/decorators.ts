@@ -1,6 +1,6 @@
 import type { Constructor } from '@nextrush/di';
 import { acceptQuery } from '@nextrush/router';
-import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/types/symbols';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
 import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
 import {

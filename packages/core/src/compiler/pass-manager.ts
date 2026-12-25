@@ -1,18 +1,18 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
-import {
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type GlobalStackStages,
-  type IrDiagnostic,
-  type IrPass,
-  type IrPassContext,
-  type ParamDescriptorIR,
-  type StageIR,
-  type TelemetryEnvelopeHooks,
-  type TelemetryObserver,
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  GlobalStackStages,
+  IrDiagnostic,
+  IrPass,
+  IrPassContext,
+  ParamDescriptorIR,
+  StageIR,
+  TelemetryEnvelopeHooks,
+  TelemetryObserver,
 } from '@nextrush/types';
-import { freezeStandardSchemaWrapper, isStandardSchema } from '@nextrush/shared/schema';
-import { readDescriptorChain } from '@nextrush/shared/metadata';
+import { freezeStandardSchemaWrapper, isStandardSchema } from '@nextrush/schema';
+import { readDescriptorChain } from '@nextrush/http-codec/metadata';
 import { irSchemaVersionMismatch } from './ir-schema';
 import { verifyIR } from './verify-ir';
 

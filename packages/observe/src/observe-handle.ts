@@ -3,7 +3,8 @@ import type {
   RouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { OTEL_SINK_FACTORY_KEY } from '@nextrush/otel';
 import {
   OBSERVE_ATTACH_CAPABILITIES_KEY,
   OBSERVE_HANDLE_KEY,
@@ -11,8 +12,7 @@ import {
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
   OBSERVE_TRACER_CLASS_KEY,
-  OTEL_SINK_FACTORY_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
 
 import {
   computeErrorFingerprint,

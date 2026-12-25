@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { hasControlChar, hasCtlChar } from '@nextrush/shared/text';
+import { hasControlChar, hasCtlChar } from '@nextrush/http-codec/text';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 
 export const HTTP_METHODS: readonly string[] = [

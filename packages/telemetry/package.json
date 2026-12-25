@@ -38,8 +38,10 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
     "@nextrush/cls": "workspace:*"
@@ -52,7 +54,6 @@
   "devDependencies": {
     "@nextrush/cls": "workspace:*",
     "@nextrush/core": "workspace:*",
-    "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
     "@types/node": "catalog:node",
     "fast-check": "catalog:testing",

@@ -1,6 +1,7 @@
-import { SET_TRUSTED_HEADERS, type Context, type Middleware } from '@nextrush/types';
-import { hdrBit, isHttpToken } from '@nextrush/shared/http';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit, isHttpToken } from '@nextrush/http-codec/http';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import type { Context, Middleware } from '@nextrush/types';
 import { TelemetryError } from './errors';
 import { describeThrownRecord } from './span-record';
 

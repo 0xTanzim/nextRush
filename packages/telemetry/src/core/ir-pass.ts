@@ -1,6 +1,26 @@
-import { CLASS_OBSERVED_KEY, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, RouteCaps, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type CompiledRouteIR, type Context, type Middleware, type StageIR, type GlobalStackStages, type StageEffectsMask, type TelemetryEnvelopeHooks, type TelemetryIRPassResult, type TelemetryObserver } from '@nextrush/types';
-import { classifyStageEffects, recordWrappedStageOrigins } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  CLASS_OBSERVED_KEY,
+  classifyStageEffects,
+  MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
+  recordWrappedStageOrigins,
+  RouteCaps,
+  StageKind,
+  TELEMETRY_CARRIER_KEY,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  Context,
+  GlobalStackStages,
+  Middleware,
+  StageEffectsMask,
+  StageIR,
+  TelemetryEnvelopeHooks,
+  TelemetryIRPassResult,
+  TelemetryObserver,
+} from '@nextrush/types';
 
 export type { TelemetryIRPassResult };
 

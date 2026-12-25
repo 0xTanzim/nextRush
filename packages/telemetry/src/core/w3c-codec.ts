@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
+import { hasControlChar as hasControlChars } from '@nextrush/http-codec/text';
 
 import { TelemetryConfigError } from './errors';
 import type { BaggagePolicy, TraceContext } from './types';

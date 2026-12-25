@@ -1,9 +1,5 @@
-import {
-  INSPECT_PROVIDER,
-  MIDDLEWARE_META,
-  type Middleware,
-  type Router,
-} from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Middleware, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import {

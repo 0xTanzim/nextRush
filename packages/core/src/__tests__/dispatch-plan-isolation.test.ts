@@ -1,14 +1,33 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, INSPECT_PROVIDER, RouteCaps, STAGE_KIND, StageKind, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type HttpMethod, type Middleware, type RouteHandler, type Router, type StageIR } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import {
+  DISPATCH_SETTLED_SYNC,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  INSPECT_PROVIDER,
+  RouteCaps,
+  STAGE_KIND,
+  StageKind,
+  UNMATCHED_ROUTE_ID,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  DispatchMarkerCarrier,
+  HttpMethod,
+  Middleware,
+  RouteHandler,
+  Router,
+  StageIR,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { SKIP_ON_BODYLESS } from '@nextrush/types';
+import { SKIP_ON_BODYLESS } from '@nextrush/stage-meta';
 import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
-import { compose, composePipeline } from '@nextrush/shared/executor';
-import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
-import { compileSlotWithPrefix } from '@nextrush/shared/executor';
+import { compose, composePipeline } from '@nextrush/stage/exec';
+import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
+import { compileSlotWithPrefix } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 import { withCompileContract } from './_shared/compilable-test-router';
 

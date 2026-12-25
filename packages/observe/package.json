@@ -70,9 +70,10 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/otel": "workspace:*",
     "@nextrush/profiler": "workspace:*",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/telemetry": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

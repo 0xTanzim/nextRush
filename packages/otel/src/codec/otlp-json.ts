@@ -1,4 +1,4 @@
-import { toBase64 } from '@nextrush/shared/encoding';
+import { toBase64 } from '@nextrush/http-codec/encoding';
 import {
   OTEL_INSTRUMENTATION_SCOPE_NAME,
   OTEL_SEMCONV_SCHEMA_URL,

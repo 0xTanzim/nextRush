@@ -1,7 +1,18 @@
-import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind, type CompiledApp, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type Router, type StageIR, type TelemetryEnvelopeHooks } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { CURRENT_IR_SCHEMA_VERSION, ROUTE_PATH_RESTORE_KEY, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledAppIR,
+  CompiledRouteIR,
+  Context,
+  GlobalStackStages,
+  IrPass,
+  Router,
+  StageIR,
+  TelemetryEnvelopeHooks,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { NextRushError } from '@nextrush/errors';
-import { methodToId } from '@nextrush/shared/http';
+import { methodToId } from '@nextrush/http-codec/http';
 import { PASS_REGISTRY, runIrPasses, snapshotStructuralIr } from './pass-manager';
 import { verifyIR } from './verify-ir';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
@@ -11,12 +22,7 @@ import {
   isBodylessMethod,
   type CompiledRouteBuildEntry,
 } from './dispatch-plan';
-import {
-  compileSlotWithPrefix,
-  compileStageExecutor,
-  rejectSyncError,
-  resetRouteMiss404,
-} from '@nextrush/shared/executor';
+import { compileSlotWithPrefix, compileStageExecutor, rejectSyncError, resetRouteMiss404 } from '@nextrush/stage/exec';
 import {
   buildSegmentStackModel,
   resolveRoutePreStages,

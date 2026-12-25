@@ -9,11 +9,13 @@ import {
   StageEffects,
   StageKind,
   UNMATCHED_ROUTE_ID,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type RouteAuthPolicy,
-  type SecurityCapability,
-  type StageIR,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  RouteAuthPolicy,
+  SecurityCapability,
+  StageIR,
 } from '@nextrush/types';
 import {
   classifySecurityCapabilities,
@@ -24,19 +26,19 @@ import {
   isValidStageEffectsMask,
   isValidStageKind,
   stageWrapsOrigin,
-  verifyRouteSecurityPolicy,
-} from '@nextrush/shared/executor';
-import { isMutatingMethod } from '@nextrush/shared/http';
-import { isAuthPolicyPreserved, readCanonicalAuthPolicy } from '@nextrush/shared/metadata';
+} from '@nextrush/stage-meta';
+import { verifyRouteSecurityPolicy } from '@nextrush/stage/exec';
+import { isMutatingMethod } from '@nextrush/http-codec/http';
+import { isAuthPolicyPreserved, readCanonicalAuthPolicy } from '@nextrush/stage-meta';
 import { routeIdentityKey } from './route-path';
-import { isStandardSchema } from '@nextrush/shared/schema';
+import { isStandardSchema } from '@nextrush/schema';
 import { NextRushError } from '@nextrush/errors';
 import { irSchemaVersionMismatch } from './ir-schema';
 import type { GlobalStackModel } from './dispatch-plan';
 import { guardOwnsRoute } from './dispatch-guard-cache';
 import { resolveRoutePreStages } from './pipeline-segments';
 
-export { isStandardSchema as isStandardSchemaObject } from '@nextrush/shared/schema';
+export { isStandardSchema as isStandardSchemaObject } from '@nextrush/schema';
 
 export type VerifyIRStage = 'pre-pass' | 'post-transform' | 'final';
 

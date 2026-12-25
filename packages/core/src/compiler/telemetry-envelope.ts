@@ -1,6 +1,16 @@
-import { CAUGHT_ERROR_KEY, INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, type Context, type TelemetryCarrier, type TelemetryEnvelopeHooks, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
+import { CAUGHT_ERROR_KEY } from '@nextrush/errors/structured';
+import {
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  TIMED_OUT_KEY,
+} from '@nextrush/stage-meta';
+import type { Context, TelemetryCarrier, TelemetryEnvelopeHooks, TelemetryObserver } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs as nowMs } from '@nextrush/http-codec/time';
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];

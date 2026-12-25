@@ -1,16 +1,14 @@
 import { inspectCompiledIR } from '@nextrush/ax';
 import { createApp } from '@nextrush/core';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  RouteCaps,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
+import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  RouteHandler,
+  Router,
+  TelemetryObserver,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 

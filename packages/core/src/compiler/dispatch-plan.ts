@@ -1,13 +1,19 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type CompiledSlot, type Context, type DirectStaticGetTable, type DispatchMarkerCarrier, type HttpMethod, type RouteHandler, type StageIR } from '@nextrush/types';
-import { isBodylessMethod } from '@nextrush/shared/http';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, UNMATCHED_ROUTE_ID } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  CompiledSlot,
+  Context,
+  DirectStaticGetTable,
+  DispatchMarkerCarrier,
+  HttpMethod,
+  RouteHandler,
+  StageIR,
+} from '@nextrush/types';
+import { isBodylessMethod } from '@nextrush/http-codec/http';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import type { MountOwnershipAssignment } from './mount-ownership';
-import {
-  compileSlotWithPrefix,
-  compileStageExecutor,
-  rejectSyncError,
-  resetRouteMiss404,
-} from '@nextrush/shared/executor';
+import { compileSlotWithPrefix, compileStageExecutor, rejectSyncError, resetRouteMiss404 } from '@nextrush/stage/exec';
 import { guardOwnsRoute } from './dispatch-guard-cache';
 import { compileGuardedVariant } from './dispatch-guarded-compiler';
 import {

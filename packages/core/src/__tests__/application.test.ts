@@ -1,4 +1,10 @@
-import type { Container, Extension, ExtensionContext, Middleware, Router } from '@nextrush/types';
+import type {
+  Container,
+  Extension,
+  ExtensionContext,
+  Middleware,
+  Router,
+} from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
 import { NOOP_LOGGER } from '../lifecycle';

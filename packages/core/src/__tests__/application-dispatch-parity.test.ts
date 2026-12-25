@@ -1,5 +1,16 @@
-import { StageKind, type CompiledApp, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteHandler,
+  Router,
+  TelemetryObserver,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Application, createApp } from '../application';
@@ -380,7 +391,7 @@ describe('Application compiled dispatch parity, cache isolation, and error confi
     });
 
     it('option-differing unbaked mounted sub-router preserves callback() error formatting vs compileRunnerCallback() rejection in both call orders', async () => {
-      const { INSPECT_PROVIDER } = await import('@nextrush/types');
+      const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
       for (const runnerFirst of [false, true]) {
         const emptyMatcher = () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) });
         const parentRouter = {

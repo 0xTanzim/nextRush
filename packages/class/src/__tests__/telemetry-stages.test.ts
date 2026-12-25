@@ -1,11 +1,8 @@
 import { createApp } from '@nextrush/core';
 import { Service } from '@nextrush/di';
 import { createRouter } from '@nextrush/router';
-import {
-  TELEMETRY_CARRIER_KEY,
-  type PipelineStage,
-  type TelemetryObserver,
-} from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { PipelineStage, TelemetryObserver } from '@nextrush/types';
 import {
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_HANDLE_KEY,
@@ -14,7 +11,7 @@ import {
   OBSERVE_SAMPLED_CHECK_KEY,
   OBSERVE_TRACE_SERVICES_KEY,
   OBSERVE_TRACER_CLASS_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
 import { describe, expect, it, vi } from 'vitest';
 import { Controller, Get, Module, SetMetadata, getControllerMetadata } from '../decorators';
 import { ClassError } from '../errors';

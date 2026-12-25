@@ -14,8 +14,9 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/types';
-import { APP_PIPELINE_SEGMENTS_KEY, OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SECURITY_AUDIT, type Middleware } from '@nextrush/types';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import { createRouter } from '@nextrush/router';
-import { compose } from '@nextrush/shared/executor';
+import { compose } from '@nextrush/stage/exec';
 import { cors } from '@nextrush/cors';
 import { createApp } from '@nextrush/core';
 

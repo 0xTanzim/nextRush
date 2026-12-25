@@ -1,6 +1,7 @@
 import { Service, type OnRequestEnd } from '@nextrush/di';
-import { CLASS_OBSERVED_KEY, StageEffects, StageKind, type Middleware } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { CLASS_OBSERVED_KEY, StageEffects, StageKind } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
+import { tagStageEffects } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';

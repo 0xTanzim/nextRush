@@ -1,12 +1,12 @@
-import {
-  DISPATCH_SETTLED_SYNC,
-  type CompiledMatcher,
-  type CompiledRouteMatch,
-  type Context,
-  type DispatchMarkerCarrier,
-  type HttpMethod,
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteMatch,
+  Context,
+  DispatchMarkerCarrier,
+  HttpMethod,
 } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { hasUnsafeDotSeg } from './router-options';
 
 export function resolveMatchOnly(

@@ -1,16 +1,16 @@
-import {
-  HTTP_METHODS,
-  INSPECT_PROVIDER,
-  type DoctorCheck,
-  type DoctorReport,
-  type MiddlewareIdentity,
-  type RouteExplainReport,
-  type SecurityProfile,
-} from '@nextrush/types';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
   collectCollapsedDuplicatePaths,
   normalizeAxExplainPath,
-} from '@nextrush/shared/text';
+} from '@nextrush/http-codec/text';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type {
+  DoctorCheck,
+  DoctorReport,
+  MiddlewareIdentity,
+  RouteExplainReport,
+  SecurityProfile,
+} from '@nextrush/types';
 import { matchExplainPattern } from './explain-pattern';
 import type { ApplicationModel } from './types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';

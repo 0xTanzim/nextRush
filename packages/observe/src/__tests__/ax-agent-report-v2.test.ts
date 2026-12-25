@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
 import { TelemetryConfigError } from '@nextrush/telemetry';
 import { observe } from '../index';
 

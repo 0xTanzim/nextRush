@@ -95,6 +95,8 @@ export {
   type ProfileExportInput,
 } from './sink';
 
+export { OTEL_SINK_FACTORY_KEY } from './symbols';
+
 export {
   computeBackoffDelayMs,
   createOtlpHttpTransport,

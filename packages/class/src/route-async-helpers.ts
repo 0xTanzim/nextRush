@@ -1,4 +1,4 @@
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import type { LazyGuardContext } from './guard-context.js';
 import { DEFAULT_FORBIDDEN_BODY, type CompiledGuardEntry } from './pipeline-stages.js';
 import {

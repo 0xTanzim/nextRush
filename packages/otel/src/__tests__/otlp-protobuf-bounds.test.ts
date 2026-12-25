@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
 import type { SpanExportRecord } from '@nextrush/telemetry';
 import {
   createResourceIR,

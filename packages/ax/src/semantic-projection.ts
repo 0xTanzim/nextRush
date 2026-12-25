@@ -1,29 +1,27 @@
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  MIDDLEWARE_META,
-  StageEffects,
-  StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type ExecutionTier,
-  type HttpMethod,
-  type ParamDescriptorIR,
-  type RouteAuthPolicy,
-  type SecurityCapability,
-  type SourceOrigin,
-  type StageIR,
-} from '@nextrush/types';
-import type { EpistemicState } from './types';
+import { readDataProperty } from '@nextrush/http-codec/metadata';
+import { readStandardSchema } from '@nextrush/schema';
 import {
   classifySecurityCapabilities,
   classifyStageEffects,
+  CURRENT_IR_SCHEMA_VERSION,
   isSecurityCapability,
-} from '@nextrush/shared/executor';
-import {
+  MIDDLEWARE_META,
   readCanonicalAuthPolicy,
-  readDataProperty,
-} from '@nextrush/shared/metadata';
-import { readStandardSchema } from '@nextrush/shared/schema';
+  StageEffects,
+  StageKind,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  ExecutionTier,
+  HttpMethod,
+  ParamDescriptorIR,
+  RouteAuthPolicy,
+  SecurityCapability,
+  SourceOrigin,
+  StageIR,
+} from '@nextrush/types';
+import type { EpistemicState } from './types';
 
 export interface SemanticStageProjection {
   readonly kind: number;

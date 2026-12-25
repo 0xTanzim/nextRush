@@ -1,11 +1,5 @@
-import {
-  INSPECT_PROVIDER,
-  MIDDLEWARE_META,
-  MIDDLEWARE_NAME_KEY,
-  SECURITY_AUDIT,
-  type Middleware,
-  type SecurityAuditCheck,
-} from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Middleware, SecurityAuditCheck } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { buildApplicationModel } from '@nextrush/ax';

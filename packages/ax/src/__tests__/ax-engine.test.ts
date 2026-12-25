@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, StageKind, type CompiledRouteIR, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
+import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, HttpMethod, Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';
 import {

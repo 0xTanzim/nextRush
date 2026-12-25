@@ -1,8 +1,9 @@
 import { createApp } from '@nextrush/core';
 import { inspectCompiledIR } from '@nextrush/ax';
 import { createRouter } from '@nextrush/router';
-import { CURRENT_IR_SCHEMA_VERSION, StageKind, TELEMETRY_CARRIER_KEY, type CompiledAppIR, type Context, type Middleware, type StageIR } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { CompiledAppIR, Context, Middleware, StageIR } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
 import { applyTelemetryIRPass, createTelemetry, nameMiddleware, type SpanExportRecord } from '@nextrush/telemetry';
 

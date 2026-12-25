@@ -14,15 +14,14 @@ import {
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
-import {
-  RouteCaps,
-  StageKind,
-  type IrPass,
-  type Middleware as CoreMiddleware,
-  type RouteHandler as CoreRouteHandler,
-  type TelemetryObserver,
+import { RouteCaps, StageKind } from '@nextrush/stage-meta';
+import type {
+  IrPass,
+  Middleware as CoreMiddleware,
+  RouteHandler as CoreRouteHandler,
+  TelemetryObserver,
 } from '@nextrush/types';
-import { recordWrappedStageOrigins } from '@nextrush/shared/executor';
+import { recordWrappedStageOrigins } from '@nextrush/stage-meta';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
@@ -31,8 +30,8 @@ import {
   OBSERVE_HANDLE_KEY,
   OBSERVE_MODULE_HANDLE_KEY,
   OBSERVE_TRACER_CLASS_KEY,
-  OBSERVE_TRACER_TOKEN,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import { OBSERVE_TRACER_TOKEN } from './symbols.js';
 import { getControllerMetadata, getModuleMetadata } from './decorators.js';
 import { ClassError, ModuleCollisionError } from './errors.js';
 import { buildApplicationInspection } from './inspect.js';

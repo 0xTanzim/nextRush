@@ -59,10 +59,13 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:*",
+    "@nextrush/schema": "workspace:*",
+    "@nextrush/stage": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/stream": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:node",

@@ -3,13 +3,15 @@ import {
   IR_COMPILER_VERSION,
   RouteCaps,
   StageKind,
-  type CompiledAppIR,
-  type ExecutionTier,
-  type HttpMethod,
-  type IrDiagnostic,
-  type ParamDescriptorIR,
-  type RouteAuthPolicy,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  ExecutionTier,
+  HttpMethod,
+  IrDiagnostic,
+  ParamDescriptorIR,
+  RouteAuthPolicy,
+  SourceOrigin,
 } from '@nextrush/types';
 import type { Application } from '@nextrush/core';
 import {

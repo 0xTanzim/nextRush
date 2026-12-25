@@ -1,5 +1,11 @@
-import type { CompiledMatcher, CompiledRouteIR, Context, HttpMethod, Router } from '@nextrush/types';
-import { RouteCaps, StageKind } from '@nextrush/types';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Router,
+} from '@nextrush/types';
+import { RouteCaps, StageKind } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 

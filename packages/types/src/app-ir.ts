@@ -61,21 +61,10 @@ export const StageEffects = {
 
 export const STAGE_EFFECTS_ALL_MASK = 0x7f as const;
 export const EFFECTS_FORBIDDEN_AFTER_HANDLER = 0x5f as const;
-export const SECURITY_CORE_EFFECTS_MASK: StageEffectsMask =
-  StageEffects.ENFORCES_AUTHN |
-  StageEffects.ENFORCES_AUTHZ;
-export const SECURITY_PARITY_EFFECTS_MASK: StageEffectsMask =
-  SECURITY_CORE_EFFECTS_MASK |
-  StageEffects.RATE_LIMITS |
-  StageEffects.VALIDATES_INPUT;
-export const SECURITY_OBSERVED_EFFECTS_MASK: StageEffectsMask =
-  SECURITY_PARITY_EFFECTS_MASK |
-  StageEffects.PARSES_IDENTITY |
-  StageEffects.HARDENS_HTTP;
-export const SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK: StageEffectsMask =
-  SECURITY_CORE_EFFECTS_MASK |
-  StageEffects.PARSES_IDENTITY |
-  StageEffects.RATE_LIMITS;
+export const SECURITY_CORE_EFFECTS_MASK: StageEffectsMask = 0x06;
+export const SECURITY_PARITY_EFFECTS_MASK: StageEffectsMask = 0x1e;
+export const SECURITY_OBSERVED_EFFECTS_MASK: StageEffectsMask = 0x3f;
+export const SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK: StageEffectsMask = 0x17;
 
 export type StageEffectsMask = number;
 

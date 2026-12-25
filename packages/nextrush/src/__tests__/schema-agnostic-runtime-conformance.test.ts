@@ -9,7 +9,8 @@ import {
   doctor,
   projectStandardSchema,
 } from '@nextrush/ax';
-import { STAGE_EFFECTS, StageEffects, type Middleware, type StandardSchemaV1 } from '@nextrush/types';
+import { STAGE_EFFECTS, StageEffects } from '@nextrush/stage-meta';
+import type { Middleware, StandardSchemaV1 } from '@nextrush/types';
 
 import { createApp, errorHandler } from '../index';
 

@@ -3,7 +3,7 @@ import {
   CLASS_NO_TRACE_METADATA_KEY,
   CLASS_SPAN_METADATA_KEY,
   PROVIDER_TELEMETRY_STAGE3_KEY,
-} from '@nextrush/types/symbols';
+} from './symbols.js';
 import { isStage3Context, SetMetadata } from './decorators.js';
 import type { DualClassAndMethodDecorator, Stage3DecoratorContextMeta } from './types.js';
 

@@ -1,4 +1,4 @@
-import { OTEL_SINK_FACTORY_KEY } from '@nextrush/types/symbols';
+import { OTEL_SINK_FACTORY_KEY } from '@nextrush/otel';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {

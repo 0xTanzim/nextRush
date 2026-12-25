@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import { createApp } from '../application';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 

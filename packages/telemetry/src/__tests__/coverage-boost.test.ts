@@ -1,4 +1,5 @@
-import { STREAM_OBSERVER_KEY, type Context, type TelemetryObserver } from '@nextrush/types';
+import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
+import type { Context, TelemetryObserver } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { applyTelemetryIRPass } from '../core/ir-pass';

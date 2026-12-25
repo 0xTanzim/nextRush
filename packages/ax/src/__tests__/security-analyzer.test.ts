@@ -2,16 +2,19 @@ import {
   CURRENT_IR_SCHEMA_VERSION,
   StageEffects,
   StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type DoctorCheck,
-  type HttpMethod,
-  type IrDiagnostic,
-  type SecurityCapability,
-  type StageIR,
-  type StageKindValue,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  DoctorCheck,
+  HttpMethod,
+  IrDiagnostic,
+  SecurityCapability,
+  StageIR,
+  StageKindValue,
 } from '@nextrush/types';
-import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
 import { describe, expect, it } from 'vitest';
 import { analyzeSecurityPolicy } from '../security-analyzer';
 

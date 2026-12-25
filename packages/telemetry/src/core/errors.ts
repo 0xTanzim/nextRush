@@ -1,8 +1,11 @@
-import { StructuredError, type StructuredErrorOptions } from '@nextrush/shared/error';
 import {
   NEXTRUSH_ERROR_BRAND,
-  type NextRushDiagnosticError,
-  type NextRushErrorEnvelope,
+  StructuredError,
+  type StructuredErrorOptions,
+} from '@nextrush/errors/structured';
+import type {
+  NextRushDiagnosticError,
+  NextRushErrorEnvelope,
 } from '@nextrush/types';
 
 export type TelemetryErrorCode =

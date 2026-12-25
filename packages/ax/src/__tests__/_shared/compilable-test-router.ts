@@ -1,5 +1,18 @@
-import { HTTP_METHODS, INSPECT_PROVIDER, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler, type RouteMatch, type Router, type RouterOptions } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteHandler,
+  RouteMatch,
+  Router,
+  RouterOptions,
+} from '@nextrush/types';
 
 function matchSimplePattern(
   pattern: string,

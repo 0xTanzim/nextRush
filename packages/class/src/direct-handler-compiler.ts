@@ -1,7 +1,8 @@
 import type { RouteScopedResolver } from '@nextrush/di';
-import { StageEffects, StageKind, type Middleware as CoreMiddleware } from '@nextrush/types';
-import { isThenable } from '@nextrush/shared/thenable';
-import { classifyStageEffects, tagStage, tagStageEffects } from '@nextrush/shared/executor';
+import { StageEffects, StageKind } from '@nextrush/stage-meta';
+import type { Middleware as CoreMiddleware } from '@nextrush/types';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { classifyStageEffects, tagStage, tagStageEffects } from '@nextrush/stage-meta';
 import { LazyGuardContext } from './guard-context.js';
 import {
   buildFusedAction,

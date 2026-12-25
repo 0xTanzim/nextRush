@@ -1,24 +1,18 @@
-import {
-  BODY_READER,
-  ROUTE_METADATA,
-  StageEffects,
-  StageKind,
-  type BodyReaderCarrier,
-  type Context,
-  type InlineRouteContract,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetaMarker,
-  type StandardSchemaIssue,
-  type StandardSchemaV1,
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA, StageEffects, StageKind } from '@nextrush/stage-meta';
+import type {
+  BodyReaderCarrier,
+  Context,
+  InlineRouteContract,
+  Middleware,
+  RouteEntry,
+  RouteMetaMarker,
+  StandardSchemaIssue,
+  StandardSchemaV1,
 } from '@nextrush/types';
-import { tagStage, tagStageEffects } from '@nextrush/shared/executor';
-import {
-  formatStandardIssues,
-  isStandardSchema,
-  runStandardSchemaSyncOrAsync,
-} from '@nextrush/shared/schema';
-import { isThenable } from '@nextrush/shared/thenable';
+import { tagStage, tagStageEffects } from '@nextrush/stage-meta';
+import { formatStandardIssues, isStandardSchema, runStandardSchemaSyncOrAsync } from '@nextrush/schema';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import { ValidationError } from '@nextrush/errors';
 
 function throwValidationFailure(

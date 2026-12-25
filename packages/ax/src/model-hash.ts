@@ -1,8 +1,5 @@
-import {
-  IR_COMPILER_VERSION,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-} from '@nextrush/types';
+import { IR_COMPILER_VERSION } from '@nextrush/stage-meta';
+import type { CompiledAppIR, CompiledRouteIR } from '@nextrush/types';
 import { sha256Hex } from './sha256';
 import {
   canonicalJson,

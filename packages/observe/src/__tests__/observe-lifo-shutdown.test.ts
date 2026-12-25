@@ -1,5 +1,5 @@
 import { createApp } from '@nextrush/core';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { getDefaultObserveHandle, observe, type ObserveHandle } from '../observe-handle';

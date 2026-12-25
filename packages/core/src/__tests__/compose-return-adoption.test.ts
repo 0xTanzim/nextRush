@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compose } from '@nextrush/shared/executor';
+import { compose } from '@nextrush/stage/exec';
 import type { Context, Middleware } from '@nextrush/types';
 
 function makeCtx(): Context {

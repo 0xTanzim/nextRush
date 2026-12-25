@@ -7,14 +7,16 @@ import {
   STAGE_EFFECTS,
   StageEffects,
   StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type GlobalStackStages,
-  type IrPass,
-  type Middleware,
-  type StageIR,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  GlobalStackStages,
+  IrPass,
+  Middleware,
+  StageIR,
 } from '@nextrush/types';
-import { WRAPPED_STAGE_ORIGINS_KEY } from '@nextrush/types/symbols';
+import { WRAPPED_STAGE_ORIGINS_KEY } from '@nextrush/stage-meta';
 import { runIrPasses, snapshotStructuralIr } from '../compiler/pass-manager';
 import { verifyIR } from '../compiler/verify-ir';
 

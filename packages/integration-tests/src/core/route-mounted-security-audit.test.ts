@@ -1,4 +1,4 @@
-import { SECURITY_AUDIT } from '@nextrush/types';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
 import { createApp } from '@nextrush/core';

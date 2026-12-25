@@ -1,4 +1,5 @@
-import { StageKind, type Context, type Middleware } from '@nextrush/types';
+import { StageKind } from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
 import type { BenchmarkReport } from '../types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';

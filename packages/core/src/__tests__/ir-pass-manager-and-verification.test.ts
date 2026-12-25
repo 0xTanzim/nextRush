@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  RouteCaps,
-  StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type IrPass,
-} from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageKind } from '@nextrush/stage-meta';
+import type { CompiledAppIR, CompiledRouteIR, IrPass } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';

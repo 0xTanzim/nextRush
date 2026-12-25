@@ -1,10 +1,6 @@
 import { ValidationError } from '@nextrush/errors';
-import {
-  ROUTE_METADATA,
-  type Context,
-  type Middleware,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { Context, Middleware, StandardSchemaV1 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {

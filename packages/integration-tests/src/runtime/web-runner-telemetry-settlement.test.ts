@@ -1,6 +1,6 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { INGRESS_TIME_KEY } from '@nextrush/types';
+import { INGRESS_TIME_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 
 describe('web runner telemetry settlement', () => {

@@ -8,8 +8,10 @@
     "."
   ],
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:*",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:*",
     "@swc/core": "^1.16.31"
   },

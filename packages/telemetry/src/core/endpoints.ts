@@ -92,7 +92,7 @@ export function injectTraceHeaders(
   return headers;
 }
 
-import { isPrivateOrMetadataHost } from '@nextrush/shared/net';
+import { isPrivateOrMetadataHost } from '@nextrush/http-codec/net';
 import { scrubUrlCredentials } from './redactor';
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {

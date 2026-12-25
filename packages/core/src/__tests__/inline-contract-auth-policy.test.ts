@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ROUTE_METADATA,
-  StageEffects,
-  StageKind,
-  type InlineRouteContract,
-  type Middleware,
-  type RouteMetaMarker,
-  type StandardSchemaV1,
-} from '@nextrush/types';
-import { classifyStageEffects, classifyStageKind } from '@nextrush/shared/executor';
+import { ROUTE_METADATA, StageEffects, StageKind } from '@nextrush/stage-meta';
+import type { InlineRouteContract, Middleware, RouteMetaMarker, StandardSchemaV1 } from '@nextrush/types';
+import { classifyStageEffects, classifyStageKind } from '@nextrush/stage-meta';
 import * as fc from 'fast-check';
 import {
   expandInlineContractEntries,

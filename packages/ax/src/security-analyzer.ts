@@ -1,25 +1,25 @@
+import { normalizeRouteParityKey } from '@nextrush/core';
+import { isMutatingMethod } from '@nextrush/http-codec/http';
+import { readDataProperty } from '@nextrush/http-codec/metadata';
+import { isStandardSchema } from '@nextrush/schema';
+import { filterEffectiveStages, verifyRouteSecurityPolicy } from '@nextrush/stage/exec';
 import {
   classifySecurityCapabilities,
   classifyStageEffects,
-  filterEffectiveStages,
-  verifyRouteSecurityPolicy,
-} from '@nextrush/shared/executor';
-import { isMutatingMethod } from '@nextrush/shared/http';
-import { readCanonicalAuthPolicy, readDataProperty } from '@nextrush/shared/metadata';
-import { normalizeRouteParityKey } from '@nextrush/core';
-import { isStandardSchema } from '@nextrush/shared/schema';
-import {
+  readCanonicalAuthPolicy,
   SECURITY_PARITY_EFFECTS_MASK,
   StageEffects,
   StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type DoctorCheck,
-  type IrDiagnostic,
-  type RouteAuthPolicy,
-  type SecurityCapability,
-  type SecurityProfile,
-  type StageIR,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  DoctorCheck,
+  IrDiagnostic,
+  RouteAuthPolicy,
+  SecurityCapability,
+  SecurityProfile,
+  StageIR,
 } from '@nextrush/types';
 
 export interface SecurityAnalysisOptions {

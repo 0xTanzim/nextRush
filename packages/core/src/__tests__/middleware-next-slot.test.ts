@@ -1,8 +1,8 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { StageKind } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { StageKind } from '@nextrush/stage-meta';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
-import { compileStageExecutor, composePipeline, MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
+import { compileStageExecutor, composePipeline, MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 
 function slotContext(): { ctx: Context; slotWrites: Next[] } {

@@ -1,21 +1,20 @@
-import {
-  ROUTE_METADATA,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteHandler,
-  type RouteMatch,
-  type Router,
-  type StandardSchemaV1,
+import { ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteHandler,
+  RouteMatch,
+  Router,
+  StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
 import { createApp } from '../application';
-import { classifyStageKind } from '@nextrush/shared/executor';
+import { classifyStageKind } from '@nextrush/stage-meta';
 
 function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
   return {

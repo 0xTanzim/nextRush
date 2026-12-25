@@ -4,10 +4,8 @@ import {
   DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
-  type Context,
-  type Middleware,
-  type Router,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Router } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createCompilableTestRouter, withCompileContract } from './_shared/compilable-test-router';
 import {

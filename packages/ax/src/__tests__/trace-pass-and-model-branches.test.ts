@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
 import { createAxTracePass } from '../trace-pass.js';
-import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
+import type { CompiledAppIR } from '@nextrush/types';
 import type { TraceHop } from '../types.js';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
@@ -254,8 +255,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
   });
 
   it('preserves security capabilities when createAxTracePass wraps a cors-capability middleware during compile', async () => {
-    const { StageEffects } = await import('@nextrush/types');
-    const { tagSecurityCapabilities, tagStageEffects } = await import('@nextrush/shared/executor');
+    const { StageEffects, tagSecurityCapabilities, tagStageEffects } = await import('@nextrush/stage-meta');
     const corsMw = tagSecurityCapabilities(
       tagStageEffects(async (ctx, next) => {
         ctx.set('access-control-allow-origin', 'https://app.example');

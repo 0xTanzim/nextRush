@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import type { Context, TelemetryObserver } from '@nextrush/types';
 
 import { Controller, Get, UseGuard, UseInterceptor, UseMiddleware, registerControllers, type AppLike } from '../index.js';

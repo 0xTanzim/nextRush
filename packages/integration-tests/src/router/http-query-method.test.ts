@@ -1,10 +1,7 @@
 import { createApp } from '@nextrush/core';
-import {
-  HTTP_METHODS,
-  ROUTE_METADATA,
-  type Context,
-  type RouteEntry,
-} from '@nextrush/types';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { Context, RouteEntry } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { acceptQuery, createRouter, endpoint } from '@nextrush/router';
 

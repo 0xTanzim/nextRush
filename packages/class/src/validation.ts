@@ -1,14 +1,10 @@
 import {
   ValidationError as CoreValidationError,
 } from '@nextrush/errors';
-import {
-  formatStandardIssues,
-  isStandardSchema,
-  readStandardSchema,
-  type StandardSchemaSnapshot,
-} from '@nextrush/shared/schema';
+import { formatStandardIssues, isStandardSchema, readStandardSchema } from '@nextrush/schema';
+import type { StandardSchemaSnapshot } from '@nextrush/schema';
 export { isStandardSchema };
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import { ClassError } from './errors.js';
 import {
   BODY_READER,

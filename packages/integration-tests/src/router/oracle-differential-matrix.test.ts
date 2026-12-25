@@ -1,5 +1,6 @@
 import { createApp } from '@nextrush/core';
-import { HTTP_METHODS, type Context, type RouteHandler } from '@nextrush/types';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import type { Context, RouteHandler } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createRouter, type Router } from '@nextrush/router';

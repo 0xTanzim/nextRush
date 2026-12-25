@@ -3,14 +3,16 @@ import {
   IR_COMPILER_VERSION,
   RouteCaps,
   StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Middleware,
-  type ParamDescriptorIR,
-  type RouteHandler,
-  type Router,
-  type SourceOrigin,
-  type StageIR,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Middleware,
+  ParamDescriptorIR,
+  RouteHandler,
+  Router,
+  SourceOrigin,
+  StageIR,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';

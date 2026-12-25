@@ -134,6 +134,7 @@
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
     "@nextrush/openapi": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
-import { StageEffects } from '@nextrush/types';
-import { isAuthPolicyPreserved, isRouteAuthPolicy } from '@nextrush/shared/metadata';
+import { isAuthPolicyPreserved, isRouteAuthPolicy, StageEffects } from '@nextrush/stage-meta';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isRecord } from '../utils/guards.js';

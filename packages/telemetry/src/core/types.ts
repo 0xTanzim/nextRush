@@ -14,7 +14,7 @@ import {
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
 
 export {
   CLASS_OBSERVED_KEY,

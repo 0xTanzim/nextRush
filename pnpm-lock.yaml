@@ -958,12 +958,21 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@nextrush/shared':
+      '@nextrush/schema':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../schema
+      '@nextrush/stage':
+        specifier: workspace:*
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/stream':
         specifier: workspace:*
         version: link:../stream
@@ -992,12 +1001,21 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router
-      '@nextrush/shared':
+      '@nextrush/schema':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../schema
+      '@nextrush/stage':
+        specifier: workspace:*
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
@@ -1036,12 +1054,21 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@nextrush/shared':
+      '@nextrush/schema':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../schema
+      '@nextrush/stage':
+        specifier: workspace:*
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/stream':
         specifier: workspace:*
         version: link:../stream
@@ -1089,12 +1116,18 @@ importers:
 
   packages/dev:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@nextrush/shared':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
@@ -1260,6 +1293,9 @@ importers:
       '@nextrush/express-bridge':
         specifier: workspace:*
         version: link:../interop/express-bridge
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/observe':
         specifier: workspace:*
         version: link:../observe
@@ -1269,9 +1305,12 @@ importers:
       '@nextrush/security':
         specifier: workspace:*
         version: link:../middleware/security
-      '@nextrush/shared':
+      '@nextrush/stage':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/telemetry':
         specifier: workspace:*
         version: link:../telemetry
@@ -1785,6 +1824,9 @@ importers:
       '@nextrush/openapi':
         specifier: workspace:*
         version: link:../middleware/openapi
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       tsdown:
         specifier: catalog:tooling
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
@@ -1797,15 +1839,18 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/otel':
         specifier: workspace:*
         version: link:../otel
       '@nextrush/profiler':
         specifier: workspace:*
         version: link:../profiler
-      '@nextrush/shared':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../stage-meta
       '@nextrush/telemetry':
         specifier: workspace:*
         version: link:../telemetry
@@ -1831,9 +1876,12 @@ importers:
 
   packages/otel:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/telemetry':
         specifier: workspace:^
         version: link:../telemetry
@@ -2047,9 +2095,15 @@ importers:
 
   packages/telemetry:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../types
@@ -2060,9 +2114,6 @@ importers:
       '@nextrush/core':
         specifier: workspace:*
         version: link:../core
-      '@nextrush/errors':
-        specifier: workspace:*
-        version: link:../errors
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router
@@ -2090,6 +2141,9 @@ importers:
       '@nextrush/di':
         specifier: workspace:*
         version: link:../di
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router

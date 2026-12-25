@@ -1,5 +1,5 @@
 import { ForbiddenError, toErrorEnvelope } from '@nextrush/errors';
-import { isThenable } from '@nextrush/shared/thenable';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import type {
   CompiledContainer,
   CompiledRoutePlan,

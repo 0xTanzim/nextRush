@@ -10,8 +10,8 @@ export type {
 
 export type { ApplicationPipelineState } from './application-pipeline';
 
-export { compose, flattenMiddleware, isMiddleware } from '@nextrush/shared/executor';
-export type { ComposeOptions, ComposedMiddleware } from '@nextrush/shared/executor';
+export { compose, flattenMiddleware, isMiddleware } from '@nextrush/stage/exec';
+export type { ComposeOptions, ComposedMiddleware } from '@nextrush/stage/exec';
 
 export { compileApp } from './compiler/compile-app';
 export type { CompilableApplication } from './compiler/compile-app';
@@ -21,8 +21,9 @@ export {
   routeIdentityKey,
   type RouteNormalizeOptions,
 } from './compiler/route-path';
-export { classifyStageKind, compileStageExecutor, tagStage } from '@nextrush/shared/executor';
-export type { CompileStageOptions } from '@nextrush/shared/executor';
+export { classifyStageKind, tagStage } from '@nextrush/stage-meta';
+export { compileStageExecutor } from '@nextrush/stage/exec';
+export type { CompileStageOptions } from '@nextrush/stage/exec';
 
 export { DEFAULT_UNIVERSAL_TIMEOUT_MS } from '@nextrush/runtime';
 export type {
@@ -60,4 +61,4 @@ export type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 
-export { ContentType, HttpStatus } from '@nextrush/types';
+export { ContentType, HttpStatus } from '@nextrush/http-codec/http';

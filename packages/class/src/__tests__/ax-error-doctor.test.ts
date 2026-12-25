@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NEXTRUSH_ERROR_BRAND, type DoctorCheck } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import type { DoctorCheck } from '@nextrush/types';
 import { isNextRushError, NextRushError } from '@nextrush/errors';
 import { ClassError, ModuleCollisionError } from '../errors';
 import { buildApplicationInspection } from '../inspect';

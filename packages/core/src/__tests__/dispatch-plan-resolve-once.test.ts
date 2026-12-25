@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-} from '@nextrush/types';
+import { StageKind } from '@nextrush/stage-meta';
+import type { CompiledMatcher, CompiledRouteIR, Context, HttpMethod } from '@nextrush/types';
 import {
   buildCompiledDispatchPlan,
   guardOwnsRoute,

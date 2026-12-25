@@ -1,12 +1,12 @@
-import {
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  RouteHandler,
+  Router,
+  TelemetryObserver,
 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

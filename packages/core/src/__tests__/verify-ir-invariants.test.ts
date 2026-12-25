@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  RouteCaps,
-  StageEffects,
-  StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type Middleware,
-  type RouteAuthPolicy,
-} from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
+import { CURRENT_IR_SCHEMA_VERSION, RouteCaps, StageEffects, StageKind } from '@nextrush/stage-meta';
+import type { CompiledAppIR, CompiledRouteIR, Middleware, RouteAuthPolicy } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { tagSecurityCapabilities, tagStageEffects } from '@nextrush/stage-meta';
 import { NextRushError } from '@nextrush/errors';
 import type { GlobalStackModel, MountSegmentPlan } from '../compiler/dispatch-plan';
 import { assignMountOwnership } from '../compiler/mount-ownership';

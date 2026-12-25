@@ -1,12 +1,6 @@
 import { NextRushError } from '@nextrush/errors';
-import {
-  INSPECT_PROVIDER,
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Middleware,
-  type Router,
-} from '@nextrush/types';
+import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import type { CompiledMatcher, CompiledRouteIR, Middleware, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';

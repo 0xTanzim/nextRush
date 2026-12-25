@@ -1,6 +1,6 @@
 import type { RouteScopedResolver, Scope, Token } from '@nextrush/di';
 import type { Middleware as CoreMiddleware } from '@nextrush/types';
-import { classifyStageEffects, tagStageEffects } from '@nextrush/shared/executor';
+import { classifyStageEffects, tagStageEffects } from '@nextrush/stage-meta';
 import { acceptQuery } from '@nextrush/router';
 import { compileObservedClassRoute } from './telemetry-stages.js';
 import { normalizePath } from './decorators.js';

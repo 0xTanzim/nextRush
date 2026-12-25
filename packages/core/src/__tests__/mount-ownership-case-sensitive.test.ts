@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompiledRouteIR, Context, Middleware } from '@nextrush/types';
-import { RouteCaps, StageKind } from '@nextrush/types';
+import { RouteCaps, StageKind } from '@nextrush/stage-meta';
 import { createApp } from '../application';
 import { compileApp } from '../compiler/compile-app';
 import { assignMountOwnership } from '../compiler/mount-ownership';

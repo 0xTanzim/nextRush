@@ -5,14 +5,16 @@ import {
   STAGE_EFFECTS,
   StageEffects,
   StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-  type ParamDescriptorIR,
-  type Router,
+  tagSecurityCapabilities,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledRouteIR,
+  Context,
+  Middleware,
+  ParamDescriptorIR,
+  Router,
 } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
-import { tagSecurityCapabilities } from '@nextrush/shared/executor';
 import { CAPABILITIES, buildApplicationModel, computeRouteSemanticHash, doctor, snapshot } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 

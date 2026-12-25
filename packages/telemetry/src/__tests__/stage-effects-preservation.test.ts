@@ -1,14 +1,17 @@
-import { classifyStageEffects, tagStageEffects } from '@nextrush/shared/executor';
 import {
+  classifyStageEffects,
   CURRENT_IR_SCHEMA_VERSION,
   RouteCaps,
   StageEffects,
   StageKind,
-  type CompiledAppIR,
-  type Context,
-  type Middleware,
-  type StageEffectsMask,
-  type StageIR,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  Context,
+  Middleware,
+  StageEffectsMask,
+  StageIR,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { applyTelemetryIRPass, type ChildStageSpansMode } from '../core/ir-pass';

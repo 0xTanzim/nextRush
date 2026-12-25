@@ -1,6 +1,7 @@
 import { NextRushError } from '@nextrush/errors';
-import { SECURITY_AUDIT, type Extension, type Router } from '@nextrush/types';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Extension, Router } from '@nextrush/types';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';

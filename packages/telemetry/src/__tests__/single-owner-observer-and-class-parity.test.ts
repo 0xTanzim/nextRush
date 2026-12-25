@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as typesExports from '@nextrush/types';
 import * as telemetryExports from '../index';
 import { createTelemetry } from '../index';
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import { readActiveTraceId } from '@nextrush/errors';
 
 describe('Single-owner TelemetryObserver and TELEMETRY_CARRIER_KEY contract', () => {

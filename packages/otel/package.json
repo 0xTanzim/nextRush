@@ -38,9 +38,10 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/telemetry": "workspace:^",
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.10.0"

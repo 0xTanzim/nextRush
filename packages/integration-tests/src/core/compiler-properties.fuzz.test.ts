@@ -1,20 +1,13 @@
 import { errorHandler } from '@nextrush/errors';
-import { classifyStageEffects } from '@nextrush/shared/executor';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  INSPECT_PROVIDER,
-  StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { classifyStageEffects } from '@nextrush/stage-meta';
+import { CURRENT_IR_SCHEMA_VERSION, INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, Middleware, StandardSchemaV1 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { doctor } from '@nextrush/ax';
 import { buildApplicationModel } from '@nextrush/ax';
-import { compileStageExecutor } from '@nextrush/shared/executor';
+import { compileStageExecutor } from '@nextrush/stage/exec';
 
 function routeIR(
   id: number,
@@ -681,7 +674,7 @@ describe('boot sealing and compile cache — real-world cases', () => {
       },
     };
     const app = createApp({ env: 'production', router: main as never });
-    const { SECURITY_AUDIT } = await import('@nextrush/types');
+    const { SECURITY_AUDIT } = await import('@nextrush/stage-meta');
     const auditMw = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
       [SECURITY_AUDIT]: () => ({ level: 'throw', message: 'audit boom' }),
     }) as Middleware;
@@ -1000,7 +993,7 @@ describe('application branches — real-world cases', () => {
 
 describe('AX model exotic route metadata — real-world case', () => {
   it('resolves middleware names, schemas, and hashes exotic metadata deterministically', async () => {
-    const { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY } = await import('@nextrush/types');
+    const { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY } = await import('@nextrush/stage-meta');
     function namedFn() {
       return undefined;
     }

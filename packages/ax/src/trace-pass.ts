@@ -1,9 +1,26 @@
-import { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, StageKind, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type IrPassContext, type Middleware, type MiddlewareMeta, type SourceOrigin, type StageIR } from '@nextrush/types';
+import { monotonicNowMs as nowMs } from '@nextrush/http-codec/time';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/runtime';
+import { settleHandlerReturn } from '@nextrush/stage/exec';
+import {
+  classifyStageEffects,
+  MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
+  recordWrappedStageOrigins,
+  StageKind,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledAppIR,
+  CompiledRouteIR,
+  Context,
+  GlobalStackStages,
+  IrPass,
+  IrPassContext,
+  Middleware,
+  MiddlewareMeta,
+  SourceOrigin,
+  StageIR,
+} from '@nextrush/types';
 import type { TraceHop } from './types';
-import { classifyStageEffects, recordWrappedStageOrigins } from '@nextrush/shared/executor';
-import { settleHandlerReturn } from '@nextrush/shared/settle';
-import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs as nowMs } from '@nextrush/shared/time';
 
 export interface TraceHopSink {
   onStageStart?(index: number): void;

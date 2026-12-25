@@ -4,6 +4,8 @@ import * as api from '../index.js';
 describe('@nextrush/stage-meta public surface', () => {
   it('locks the root export list', () => {
     expect(Object.keys(api).sort()).toEqual([
+      'CLASS_CONTAINER_KEY',
+      'CLASS_INSPECTION_KEY',
       'CLASS_OBSERVED_KEY',
       'CLASS_PARAM_DECORATOR_FACTORY_KEY',
       'CLASS_REBIND_KEY',
@@ -15,6 +17,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'EXECUTION_TIERS',
       'INGRESS_TIME_KEY',
       'INSPECT_PROVIDER',
+      'IR_COMPILER_VERSION',
       'MIDDLEWARE_META',
       'MIDDLEWARE_NAME_KEY',
       'OBSERVE_ASYNC_FACTORY_KEY',

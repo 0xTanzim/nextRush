@@ -2,7 +2,7 @@ import {
   StructuredError,
   describeThrown as sharedDescribeThrown,
   type StructuredErrorOptions,
-} from '@nextrush/shared/error';
+} from '@nextrush/errors/structured';
 
 export class DevError extends StructuredError {
   constructor(code: string, message: string, options?: StructuredErrorOptions) {

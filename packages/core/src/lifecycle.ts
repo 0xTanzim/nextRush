@@ -1,5 +1,5 @@
 import { NextRushError, toError } from '@nextrush/errors';
-import { parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
 import type { Extension, Logger, ProxyTrust, TeardownContext } from '@nextrush/types';
 
 const noop = (): void => undefined;

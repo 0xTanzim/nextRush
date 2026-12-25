@@ -59,10 +59,12 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
-    "@swc/core": "^1.16.31",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:*",
-    "@nextrush/shared": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*",
+    "@swc/core": "^1.16.31"
   },
   "devDependencies": {
     "@types/node": "catalog:node",

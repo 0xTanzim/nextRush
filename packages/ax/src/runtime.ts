@@ -11,7 +11,8 @@ import type {
   TraceHop,
   VerificationReceipt,
 } from './types';
-import { APP_PIPELINE_SEGMENTS_KEY, AX_OVERRIDES_USED_KEY } from '@nextrush/types/symbols';
+import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
+import { AX_OVERRIDES_USED_KEY } from './symbols';
 import {
   compileApp,
   type Application,

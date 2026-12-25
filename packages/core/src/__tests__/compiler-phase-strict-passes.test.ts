@@ -5,13 +5,10 @@ import {
   RouteCaps,
   StageEffects,
   StageKind,
-  type CompiledAppIR,
-  type CompiledRouteIR,
-  type IrPass,
-  type StandardSchemaV1,
-} from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { tagStageEffects } from '@nextrush/shared/executor';
+} from '@nextrush/stage-meta';
+import type { CompiledAppIR, CompiledRouteIR, IrPass, StandardSchemaV1 } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { tagStageEffects } from '@nextrush/stage-meta';
 import { NextRushError } from '@nextrush/errors';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';

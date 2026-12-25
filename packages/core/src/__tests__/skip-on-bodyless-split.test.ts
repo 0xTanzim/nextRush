@@ -1,5 +1,5 @@
-import { type Context, type HttpMethod } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import type { Context, HttpMethod } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';

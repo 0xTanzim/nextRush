@@ -1,4 +1,5 @@
-import { CURRENT_IR_SCHEMA_VERSION, type CompiledAppIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION } from '@nextrush/stage-meta';
+import type { CompiledAppIR } from '@nextrush/types';
 
 export interface IrSchemaVersionMismatch {
   readonly actual: unknown;

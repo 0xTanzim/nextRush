@@ -11,7 +11,8 @@ import type {
   ModuleProviderInput,
   RegisteredApplication,
 } from '@nextrush/class';
-import { BODY_READER, type BodyReaderCarrier, type Container as CoreContainer } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier, Container as CoreContainer } from '@nextrush/types';
 
 type FactoryFn = (...args: unknown[]) => unknown;
 
