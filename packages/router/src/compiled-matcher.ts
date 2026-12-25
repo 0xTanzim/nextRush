@@ -78,14 +78,13 @@ export function buildCompiledRoutes(
   const walk = (node: TrieNode): void => {
     if (node.handlers.size > 0) {
       let allowHeader = '';
-      for (const key of node.handlers.keys()) {
-        allowHeader = allowHeader === '' ? key : `${allowHeader}, ${key}`;
-      }
+      for (const key of node.handlers.keys()) allowHeader = allowHeader === '' ? key : `${allowHeader}, ${key}`;
       const acceptQuery = node.handlers.get('QUERY')?.metadata?.acceptQuery;
       const staticSegments = segs.slice();
+      let lastFn: Middleware | undefined, lastEff = 0;
 
-        for (const [method, entry] of node.handlers) {
-          const handlerEffects = classifyStageEffects(entry.handler);
+      for (const [method, entry] of node.handlers) {
+        const handlerEffects = entry.handler === lastFn ? lastEff : (lastEff = classifyStageEffects((lastFn = entry.handler)));
           const handlerStage: StageIR =
             handlerEffects !== 0
               ? {

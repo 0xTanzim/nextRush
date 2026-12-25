@@ -43,30 +43,30 @@
   },
   "ratios": {
     "cold.n25.vs_hono": {
-      "max": 3.75,
+      "max": 3.55,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 3.07,
-        "max": 3.56,
+        "median": 2.99,
+        "max": 3.32,
         "runs": 5,
         "at": "2026-12-25",
-        "commit": "4d89ca3d"
+        "commit": "ce64eeb0"
       },
-      "reason": "Wave 2 post-refoundation 5-run Bun baseline on 4d89ca3d ([2.95, 3.07, 2.93, 3.56, 3.16], median 3.07, max 3.56); cap 3.75 adds ~5% headroom above observed max pending Wave 3 cold-start optimization"
+      "reason": "Boot dedup (single compileRoutes() pass on 0-extension ready() + shared handler effect cache) improved 5-run Bun baseline from median 3.07 / max 3.56 to median 2.99 / max 3.32 ([3.08, 3.32, 2.93, 2.99, 2.96]); tightened cap from 3.75 to 3.55"
     },
     "cold.n1000.vs_hono": {
-      "max": 2.3,
+      "max": 2.1,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 1.95,
-        "max": 2.16,
+        "median": 1.71,
+        "max": 1.97,
         "runs": 5,
         "at": "2026-12-25",
-        "commit": "4d89ca3d"
+        "commit": "ce64eeb0"
       },
-      "reason": "Wave 2 post-refoundation 5-run Bun baseline on 4d89ca3d ([2.05, 1.90, 2.16, 1.95, 1.88], median 1.95, max 2.16); cap 2.30 adds ~6% headroom above observed max pending Wave 3 cold-start optimization"
+      "reason": "Boot dedup (single compileRoutes() pass on 0-extension ready() + shared handler effect cache) improved 5-run Bun baseline from median 1.95 / max 2.16 to median 1.71 / max 1.97 ([1.64, 1.71, 1.75, 1.97, 1.71]); tightened cap from 2.30 to 2.10"
     },
     "inproc.nextrush.vs_hono": {
       "max": 1.3,

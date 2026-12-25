@@ -267,7 +267,10 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
   }
 }
 
-function finalizeApplicationBoot(target: ApplicationBootTarget): number {
+function finalizeApplicationBoot(
+  target: ApplicationBootTarget,
+  precompiledRootRoutes?: readonly CompiledRouteIR[]
+): number {
   assertNotPoisoned(target);
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[
     CLASS_REBIND_KEY
@@ -284,7 +287,7 @@ function finalizeApplicationBoot(target: ApplicationBootTarget): number {
   if (target.isProduction) {
     runSecurityAudits(target);
   }
-  applyRouterSeal(target, true);
+  applyRouterSeal(target, true, precompiledRootRoutes);
   target._compiledApp = undefined;
   const wasReady = (target._flags & FLAG_READY) !== 0;
   target._flags |= FLAG_READY;
@@ -299,11 +302,12 @@ type SealMode = boolean;
 function forEachOwnedRouter(
   target: ApplicationBootTarget,
   visit: (router: ProtocolRouter) => void,
-  swallow = false
+  swallow = false,
+  precompiledRootRoutes?: readonly CompiledRouteIR[]
 ): void {
   const seen = new Set<unknown>();
-  const walk = (r: ProtocolRouter | undefined) => {
-    visitRouterTree(r, seen, visit, swallow);
+  const walk = (r: ProtocolRouter | undefined, pre?: readonly CompiledRouteIR[]) => {
+    visitRouterTree(r, seen, visit, swallow, pre);
   };
   for (const seg of target._segments) {
     if (seg.kind === 'baked-mount' || seg.kind === 'unbaked-mount') {
@@ -315,10 +319,14 @@ function forEachOwnedRouter(
       if (Array.isArray(owners)) for (const o of owners) walk(o as ProtocolRouter | undefined);
     }
   }
-  walk(target.router);
+  walk(target.router, precompiledRootRoutes);
 }
 
-function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void {
+function applyRouterSeal(
+  target: ApplicationBootTarget,
+  sealed: SealMode,
+  precompiledRootRoutes?: readonly CompiledRouteIR[]
+): void {
   const done: ProtocolRouter[] = [];
   const setSeal = (r: ProtocolRouter, s: boolean) => {
     const c = (r as unknown as Record<symbol, unknown>)[ROUTER_SEAL_CONTROL_KEY] as
@@ -342,7 +350,8 @@ function applyRouterSeal(target: ApplicationBootTarget, sealed: SealMode): void 
       (r) => {
         setSeal(r, sealed);
       },
-      !sealed
+      !sealed,
+      precompiledRootRoutes
     );
   } catch (err) {
     if (sealed) for (const r of done) setSeal(r, false);
@@ -368,17 +377,20 @@ function visitRouterTree(
   router: ProtocolRouter | undefined,
   seen: Set<unknown>,
   visit: (owner: ProtocolRouter) => void,
-  swallowCompileError = false
+  swallowCompileError = false,
+  precompiledRoutes?: readonly CompiledRouteIR[]
 ): void {
   if (router === undefined || seen.has(router)) return;
   seen.add(router);
   visit(router);
-  let routes: readonly CompiledRouteIR[] | undefined;
-  try {
-    routes = router.compileRoutes?.();
-  } catch (err) {
-    if (swallowCompileError) return;
-    throw err;
+  let routes: readonly CompiledRouteIR[] | undefined = precompiledRoutes;
+  if (routes === undefined) {
+    try {
+      routes = router.compileRoutes?.();
+    } catch (err) {
+      if (swallowCompileError) return;
+      throw err;
+    }
   }
   if (routes === undefined) return;
   for (const route of routes) {
@@ -401,9 +413,11 @@ function visitRouterTree(
   }
 }
 
-function captureBootRouterSnapshot(target: ApplicationBootTarget): BootRouterSnapshot | undefined {
-  const router = target.router;
-  if (router === undefined) return undefined;
+function captureBootRouterSnapshot(
+  target: ApplicationBootTarget,
+  router: ProtocolRouter,
+  routes: readonly CompiledRouteIR[]
+): BootRouterSnapshot | undefined {
   const resettable = router as unknown as {
     reset?: unknown;
     route?: unknown;
@@ -446,7 +460,6 @@ function captureBootRouterSnapshot(target: ApplicationBootTarget): BootRouterSna
     return { routes: [], routerMiddleware, bakedMounts, canReplay: false };
   }
 
-  const routes = assertCompiledRoutes(router.compileRoutes(), 'app.ready()');
   let canReplay = true;
   for (const r of routes) {
     if (r.mountOrdinal !== undefined) {
@@ -476,19 +489,35 @@ function captureBootRouterSnapshot(target: ApplicationBootTarget): BootRouterSna
   return { routes, routerMiddleware, bakedMounts, canReplay };
 }
 
-function saveBootBaselines(target: ApplicationBootTarget): void {
+function routeKeysOf(routes: readonly CompiledRouteIR[]): ReadonlySet<string> {
+  return new Set(routes.map((r) => `${r.method} ${r.pattern}`));
+}
+
+function saveBootBaselines(
+  target: ApplicationBootTarget
+): readonly CompiledRouteIR[] | undefined {
   target._bootBaselines = bootStacks(target).map((s) => s.length);
-  target._bootRouteBaseline = currentRouteKeys(target);
-  target._bootRouterSnapshot = captureBootRouterSnapshot(target);
+  const r = target.router;
+  if (r === undefined) {
+    target._bootRouteBaseline = undefined;
+    target._bootRouterSnapshot = undefined;
+    return undefined;
+  }
+  const routes = assertCompiledRoutes(r.compileRoutes(), 'app.ready()');
+  target._bootRouteBaseline = routeKeysOf(routes);
+  const needsSnapshot =
+    target.extensions.length > 0 ||
+    target._segments.some((s) => s.kind === 'baked-mount' && !s.applied);
+  target._bootRouterSnapshot = needsSnapshot
+    ? captureBootRouterSnapshot(target, r, routes)
+    : undefined;
+  return needsSnapshot ? undefined : routes;
 }
 
 function currentRouteKeys(target: ApplicationBootTarget): ReadonlySet<string> | undefined {
-  if (target.router === undefined) return undefined;
-  return new Set(
-    assertCompiledRoutes(target.router.compileRoutes(), 'app.ready()').map(
-      (r) => `${r.method} ${r.pattern}`
-    )
-  );
+  return target.router === undefined
+    ? undefined
+    : routeKeysOf(assertCompiledRoutes(target.router.compileRoutes(), 'app.ready()'));
 }
 
 function hasBootRouterDelta(target: ApplicationBootTarget): 'none' | 'delta' | 'corrupt' {
@@ -744,7 +773,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   let failedSetupHooks: (() => void | Promise<void>)[] | undefined;
   const epoch = target._lifecycleEpoch;
   let activeEpoch = epoch;
-  saveBootBaselines(target);
+  const bootRoutes = saveBootBaselines(target);
   target._bootInProgress = true;
 
   try {
@@ -822,7 +851,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       setupDone.add(extension.name);
     }
 
-    activeEpoch = finalizeApplicationBoot(target);
+    activeEpoch = finalizeApplicationBoot(target, bootRoutes);
     return target;
   } catch (err: unknown) {
     const resetState = target._lifecycleEpoch === epoch;
@@ -864,8 +893,8 @@ const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
   if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {
-    saveBootBaselines(target);
-    finalizeApplicationBoot(target);
+    const bootRoutes = saveBootBaselines(target);
+    finalizeApplicationBoot(target, bootRoutes);
     target._flags |= FLAG_RUNNING;
   }
   const fetchOptions = target.options.fetch;
