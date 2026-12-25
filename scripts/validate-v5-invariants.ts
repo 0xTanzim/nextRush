@@ -73,6 +73,7 @@ const PORTABLE_DIRS: readonly string[] = [
   'packages/middleware/validation/src',
   'packages/extensions/events/src',
   'packages/adapters/edge/src',
+  'packages/interop/express-bridge/src',
 ];
 
 const NODE_IMPORT_EXCEPTIONS = new Set<string>([

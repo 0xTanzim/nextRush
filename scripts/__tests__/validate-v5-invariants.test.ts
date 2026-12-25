@@ -711,6 +711,28 @@ describe('validate-v5-invariants', () => {
     expect(dupViolations[0]?.detail).toContain('nr.bracket.dup');
   });
 
+  it('flags node:* imports inside packages/interop/express-bridge/src', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-express-bridge-portable-'));
+    try {
+      const bridgeDir = path.join(root, 'packages/interop/express-bridge/src');
+      mkdirSync(bridgeDir, { recursive: true });
+      writeFileSync(
+        path.join(bridgeDir, 'continuation.ts'),
+        `import { AsyncLocalStorage } from 'node:async_hooks';\nexport const als = new AsyncLocalStorage();\n`,
+      );
+      const violations = validateRepoV5Invariants(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'l1-node-import' &&
+            v.file === 'packages/interop/express-bridge/src/continuation.ts',
+        ),
+      ).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('passes cleanly across the live repository', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const violations = validateRepoV5Invariants(repoRoot);

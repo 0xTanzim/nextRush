@@ -60,6 +60,7 @@
     "node": ">=24.0.0"
   },
   "preferUnplugged": true,
+  "sideEffects": true,
   "publishConfig": {
     "access": "public"
   },

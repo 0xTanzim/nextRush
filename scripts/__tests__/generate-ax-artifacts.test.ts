@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { ERROR_CATALOG } from '../../packages/errors/src/catalog.js';
@@ -5,6 +8,7 @@ import {
   buildAgentSpec,
   buildErrorsCatalog,
   errorPage,
+  parseAxArgs,
   withFilesEntries,
   type AgentSpecBase,
 } from '../generate-ax-artifacts.js';
@@ -182,5 +186,38 @@ describe('buildErrorsCatalog', () => {
         }),
       ]),
     );
+  });
+});
+
+describe('parseAxArgs and CLI flag handling', () => {
+  const scriptPath = path.resolve(import.meta.dirname, '../generate-ax-artifacts.ts');
+
+  it('parses known flags and rejects unknown flags without running generation', () => {
+    expect(parseAxArgs([])).toEqual({ kind: 'run', checkOnly: false });
+    expect(parseAxArgs(['--check'])).toEqual({ kind: 'run', checkOnly: true });
+    expect(parseAxArgs(['--help'])).toEqual({ kind: 'help' });
+    expect(parseAxArgs(['-h'])).toEqual({ kind: 'help' });
+    expect(parseAxArgs(['--check', '--help'])).toEqual({ kind: 'help' });
+
+    const err = parseAxArgs(['--bogus-flag']);
+    expect(err.kind).toBe('error');
+    if (err.kind === 'error') {
+      expect(err.message).toContain('--bogus-flag');
+      expect(err.message).toContain('Usage:');
+    }
+  });
+
+  it('exits 0 on --help without writing files', () => {
+    const res = spawnSync('bun', [scriptPath, '--help'], { encoding: 'utf8' });
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain('Usage:');
+    expect(res.stdout).not.toContain('AX artifacts written');
+  });
+
+  it('exits non-zero on unknown flags without writing files', () => {
+    const res = spawnSync('bun', [scriptPath, '--bogus-flag'], { encoding: 'utf8' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Unknown argument: --bogus-flag');
+    expect(res.stdout).not.toContain('AX artifacts written');
   });
 });

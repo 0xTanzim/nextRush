@@ -260,7 +260,8 @@
       "version": "1.0.2",
       "responsibility": "Streaming multipart/form-data parser and file upload middleware for NextRush",
       "entrypoints": [
-        "."
+        ".",
+        "./disk"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/form-data"
     },
