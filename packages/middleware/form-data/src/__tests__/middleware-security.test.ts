@@ -117,4 +117,53 @@ describe('formData middleware security contracts', () => {
     expect(traceNext).toHaveBeenCalledOnce();
     expect((traceCtx.state as Record<string, unknown>).fields).toBeUndefined();
   });
+
+  it('cancels and destroys adapted Node-like readable streams when multipart reading aborts', async () => {
+    const { Readable } = await import('node:stream');
+    let destroyed = false;
+    let returnCalled = false;
+    let pushed = false;
+
+    const fakeReadable = new Readable({
+      read() {
+        if (!pushed) {
+          pushed = true;
+          this.push(encoder.encode(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="a"\r\n\r\n`));
+        }
+      },
+      destroy(err, cb) {
+        destroyed = true;
+        cb(err);
+      },
+    });
+    const origAsyncIterator = fakeReadable[Symbol.asyncIterator].bind(fakeReadable);
+    fakeReadable[Symbol.asyncIterator] = () => {
+      const inner = origAsyncIterator();
+      const origReturn = inner.return?.bind(inner);
+      inner.return = async (value?: PromiseLike<undefined>) => {
+        returnCalled = true;
+        return origReturn ? origReturn(value) : { done: true as const, value: undefined };
+      };
+      return inner;
+    };
+
+    const mw = formData({ limits: { maxBodySize: 16 } });
+    const ctx = {
+      method: 'POST',
+      path: '/upload',
+      headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+      state: {},
+      raw: { req: {}, res: {} },
+      bodySource: {
+        consumed: false,
+        stream: () => fakeReadable,
+        contentLength: undefined,
+        contentType: `multipart/form-data; boundary=${BOUNDARY}`,
+      },
+    } as unknown as Context;
+
+    await expect(mw(ctx, async () => undefined)).rejects.toThrow(/size|limit|exceed/i);
+    expect(returnCalled).toBe(true);
+    expect(destroyed).toBe(true);
+  });
 });

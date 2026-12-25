@@ -201,7 +201,8 @@ app.post('/avatar', async (ctx) => {
 ### Stream large uploads to disk instead of buffering in memory
 
 ```ts
-import { formData, DiskStorage } from '@nextrush/form-data';
+import { formData } from '@nextrush/form-data';
+import { DiskStorage } from '@nextrush/form-data/disk';
 
 app.use(
   multipart({
@@ -257,8 +258,8 @@ The sealed public surface (ADR-0005).
 | `BoundaryScanner` | `class` | 1.0.0 | Stable | Boyer-Moore-Horspool boundary scanner, for custom parsing. |
 | `type ScanResult` | -- | 1.0.0 | Stable | `{ index: number; isFinal: boolean }`. |
 | `MemoryStorage` | `class implements StorageStrategy` | 1.0.0 | Stable | Buffers file bytes into a `Uint8Array`. |
-| `DiskStorage` | `class implements StorageStrategy` | 1.0.0 | Stable | Streams file bytes to the filesystem (Node/Bun/Deno only). |
-| `type DiskStorageOptions` | -- | 1.0.0 | Stable | `{ dest: string; filename?: (info: FileInfo) => string }`. |
+| `DiskStorage` (`@nextrush/form-data/disk`) | `class implements StorageStrategy` | 1.0.0 | Stable | Streams file bytes to the filesystem (Node/Bun/Deno only). Imported from the `./disk` subpath to keep the root entrypoint free of `node:*` imports. |
+| `type DiskStorageOptions` (`@nextrush/form-data/disk`) | -- | 1.0.0 | Stable | `{ dest: string; filename?: (info: FileInfo) => string }`. |
 | `FormDataError` | `class` | 1.0.0 | Stable | Thrown on any parse/limit/security failure; carries `status` and `code`. |
 | `type FileInfo` / `FormDataErrorCode` / `FormDataField` / `FormDataLimits` / `FormDataOptions` / `FormDataState` / `StorageResult` / `StorageStrategy` / `UploadedFile` | -- | 1.0.0 | Stable | Public option and data contracts. |
 
@@ -347,7 +348,7 @@ around one primitive: bounded, single-pass, in-memory boundary scanning.
 | Node.js >=24 | Yes | Yes | ESM-only |
 | Bun | Yes | Yes | `DiskStorage` uses `node:fs`/`node:path`/`node:stream`, available under Bun's Node compatibility layer |
 | Deno | Yes | Yes | Same Node-compatibility caveat as Bun |
-| Edge | Yes | No | `DiskStorage` imports `node:fs`, `node:path`, and `node:stream` directly -- there is no Edge-safe fallback; use `MemoryStorage` or a custom `StorageStrategy` |
+| Edge | Yes | No | `DiskStorage` lives on the `@nextrush/form-data/disk` subpath and imports `node:fs`, `node:path`, and `node:stream` directly; the root entrypoint `@nextrush/form-data` has zero `node:*` imports and runs on Edge with `MemoryStorage` or a custom `StorageStrategy` |
 
 **Integration**
 - **Peer dependencies:** none -- depends only on `@nextrush/types` (types, erased at build).

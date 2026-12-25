@@ -87,7 +87,7 @@ const PORTABLE_DIST_FILES: readonly string[] = [
 
 const DIST_NODE_IMPORT_EXCEPTIONS = new Set<string>([
   'packages/cls/dist/index.js',
-  'packages/middleware/form-data/dist/index.js',
+  'packages/middleware/form-data/dist/disk.js',
 ]);
 
 const DIST_NODE_IMPORT_EXCEPTION_PREFIXES: readonly string[] = [

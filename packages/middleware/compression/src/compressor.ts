@@ -21,7 +21,6 @@ const DEFAULT_ZLIB_OPTS = { level: DEFAULT_COMPRESSION_LEVEL };
 
 interface BunCompressionApi {
   gzipSync?: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
-  deflateSync?: (data: Uint8Array, options?: { level?: number }) => Uint8Array;
 }
 
 interface CachedNodeZlib {
@@ -214,12 +213,8 @@ export function compressBufferSyncIfFast(
         data,
         zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
       );
-    } else if (encoding === 'deflate' && bun.deflateSync !== undefined) {
-      compressed = bun.deflateSync(
-        data,
-        zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
-      );
     }
+    // Bun.deflateSync emits raw DEFLATE (RFC 1951); HTTP deflate requires zlib-wrapped RFC 1950.
   }
 
   if (compressed === undefined && cachedZlib !== undefined) {
@@ -451,13 +446,13 @@ export async function compress(
   }
 
   const compressedSize = compressed.length;
-  const ratio = compressedSize > 0 ? originalSize / compressedSize : 0;
+  const bombRatio = compressedSize > 0 ? originalSize / compressedSize : 0;
+  const ratio = originalSize > 0 ? compressedSize / originalSize : 1;
   const duration = performance.now() - startTime;
 
-  // Check for suspicious compression ratio (decompression bomb prevention)
-  if (ratio > MAX_COMPRESSION_RATIO) {
+  if (bombRatio > MAX_COMPRESSION_RATIO) {
     throw new CompressionError(
-      `Suspicious compression ratio: ${String(ratio)}. This might indicate a decompression bomb.`,
+      `Suspicious compression ratio: ${String(bombRatio)}. This might indicate a decompression bomb.`,
       CompressionErrorCode.SUSPICIOUS_RATIO,
       actualEncoding
     );
@@ -487,7 +482,24 @@ export async function compressData(
   encoding: CompressionEncoding,
   options: { level?: number } = {}
 ): Promise<Uint8Array> {
+  if (encoding === 'br') {
+    await ensureCapabilitiesLoaded();
+    if (!isEncodingSupported('br')) {
+      throw new CompressionError(
+        `Encoding "${encoding}" is not supported in the current runtime`,
+        CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+        encoding
+      );
+    }
+  }
   const result = await compress(data, encoding, options);
+  if (result.info.encoding !== encoding) {
+    throw new CompressionError(
+      `Encoding "${encoding}" is not supported in the current runtime (fell back to "${result.info.encoding}"). Use compress() to inspect the negotiated encoding.`,
+      CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+      encoding
+    );
+  }
   return result.data;
 }
 
@@ -504,6 +516,16 @@ export async function compressToBuffer(
   encoding: CompressionEncoding,
   options: { level?: number } = {}
 ): Promise<Buffer> {
+  if (encoding === 'br') {
+    await ensureCapabilitiesLoaded();
+    if (!isEncodingSupported('br')) {
+      throw new CompressionError(
+        `Encoding "${encoding}" is not supported in the current runtime`,
+        CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+        encoding
+      );
+    }
+  }
   const inputData =
     typeof Buffer !== 'undefined' && Buffer.isBuffer(data)
       ? new Uint8Array(data)
@@ -512,6 +534,13 @@ export async function compressToBuffer(
         : data;
 
   const result = await compress(inputData, encoding, options);
+  if (result.info.encoding !== encoding) {
+    throw new CompressionError(
+      `Encoding "${encoding}" is not supported in the current runtime (fell back to "${result.info.encoding}"). Use compress() to inspect the negotiated encoding.`,
+      CompressionErrorCode.ENCODING_NOT_SUPPORTED,
+      encoding
+    );
+  }
   return (typeof Buffer !== 'undefined' ? Buffer.from(result.data) : result.data) as Buffer;
 }
 

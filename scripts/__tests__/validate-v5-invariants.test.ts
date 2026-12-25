@@ -446,6 +446,7 @@ describe('validate-v5-invariants', () => {
 
       write('packages/router/dist/index.js', 'export const ok = true;\n');
       write('packages/cls/dist/index.js', 'import { AsyncLocalStorage } from "node:async_hooks";\n');
+      write('packages/middleware/form-data/dist/disk.js', 'import fs from "node:fs";\n');
       write('packages/middleware/form-data/dist/index.js', 'import fs from "node:fs";\n');
       write(
         'packages/telemetry/dist/diagnostics/index.js',
@@ -459,6 +460,7 @@ describe('validate-v5-invariants', () => {
       expect(violations.every((v) => v.rule === 'l1-dist-node-import')).toBe(true);
       expect(violations.map((v) => v.file).sort()).toEqual([
         'packages/cls/dist/edge.js',
+        'packages/middleware/form-data/dist/index.js',
         'packages/router/dist/leaked.mjs',
         'packages/telemetry/dist/index.js',
       ]);

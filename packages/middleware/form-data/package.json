@@ -11,6 +11,11 @@
       "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./disk": {
+      "nextrush-source": "./src/disk.ts",
+      "types": "./dist/disk.d.ts",
+      "import": "./dist/disk.js"
     }
   },
   "files": [

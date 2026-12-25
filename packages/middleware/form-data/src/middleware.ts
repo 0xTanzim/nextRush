@@ -130,19 +130,52 @@ function isWebReadableStream(obj: unknown): boolean {
 
 function readableToWebStream(readable: unknown): ReadableStream<Uint8Array> {
   const iterable = readable as AsyncIterable<Uint8Array>;
+  let iterator: AsyncIterator<Uint8Array, undefined, undefined> | undefined;
+  let cancelled = false;
+  const isCancelled = (): boolean => cancelled;
+
+  const cleanup = async (): Promise<void> => {
+    const iter = iterator;
+    iterator = undefined;
+    try {
+      if (iter && typeof iter.return === 'function') {
+        await iter.return();
+      }
+    } finally {
+      const destroyable = readable as { destroy?: () => void; destroyed?: boolean };
+      if (typeof destroyable.destroy === 'function' && destroyable.destroyed !== true) {
+        // Omit error arg so Node Readables without an 'error' listener close cleanly.
+        destroyable.destroy();
+      }
+    }
+  };
 
   return new ReadableStream({
-    async start(controller) {
+    async pull(controller) {
+      if (isCancelled()) return;
       try {
-        for await (const chunk of iterable) {
-          controller.enqueue(
-            chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
-          );
+        iterator ??= iterable[Symbol.asyncIterator]();
+        const step = await iterator.next();
+        if (isCancelled()) return;
+        if (step.done) {
+          iterator = undefined;
+          controller.close();
+          return;
         }
-        controller.close();
+        const value: unknown = step.value;
+        controller.enqueue(
+          value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBufferLike)
+        );
       } catch (error) {
-        controller.error(error);
+        iterator = undefined;
+        if (!isCancelled()) {
+          controller.error(error);
+        }
       }
+    },
+    async cancel() {
+      cancelled = true;
+      await cleanup();
     },
   });
 }

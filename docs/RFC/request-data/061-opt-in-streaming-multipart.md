@@ -338,7 +338,8 @@ export interface FormDataOptions {
 
 ```ts
 // Example status: Proposed
-import { formData, DiskStorage } from '@nextrush/form-data';
+import { formData } from '@nextrush/form-data';
+import { DiskStorage } from '@nextrush/form-data/disk';
 
 app.post(
   '/upload',

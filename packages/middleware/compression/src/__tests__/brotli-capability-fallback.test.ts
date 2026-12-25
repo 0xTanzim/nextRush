@@ -158,6 +158,32 @@ describe('Compression Brotli capability & fallback guards', () => {
     }
   });
 
+  it('rejects compressData and compressToBuffer when brotli is unavailable on a cold call instead of returning gzip bytes', async () => {
+    vi.resetModules();
+    vi.doMock('node:zlib', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('node:zlib')>();
+      return {
+        ...actual,
+        brotliCompressSync: undefined,
+        brotliCompress: undefined,
+      };
+    });
+
+    const compressor = await import('../compressor.js');
+    compressor.resetCapabilities();
+    const data = new TextEncoder().encode('hello world '.repeat(200));
+
+    await expect(compressor.compressData(data, 'br')).rejects.toMatchObject({
+      code: 'ENCODING_NOT_SUPPORTED',
+      encoding: 'br',
+    });
+
+    await expect(compressor.compressToBuffer(data, 'br')).rejects.toMatchObject({
+      code: 'ENCODING_NOT_SUPPORTED',
+      encoding: 'br',
+    });
+  });
+
   it('propagates Web Streams writer rejection without unhandled rejections', async () => {
     vi.resetModules();
     const originalProcess = globalThis.process;
@@ -196,5 +222,52 @@ describe('Compression Brotli capability & fallback guards', () => {
       vi.stubGlobal('CompressionStream', originalCompressionStream);
       originalProcess.off('unhandledRejection', onUnhandled);
     }
+  });
+
+  it('reports consistent compressedSize / originalSize ratio on async (>64 KiB) compress() path', async () => {
+    vi.resetModules();
+    const compressor = await import('../compressor.js');
+    compressor.resetCapabilities();
+    const payload = 'nextrush-ratio-parity-payload-'.repeat(3000);
+    const result = await compressor.compress(payload, 'gzip');
+    expect(result.info.originalSize).toBeGreaterThan(65_536);
+    expect(result.info.ratio).toBe(result.info.compressedSize / result.info.originalSize);
+    expect(result.info.ratio).toBeLessThan(1);
+    expect(result.info.ratio).toBeGreaterThan(0);
+  });
+
+  it('rejects cold compressData and compressToBuffer with ENCODING_NOT_SUPPORTED before gzip bomb check when brotli is unavailable', async () => {
+    vi.resetModules();
+    vi.doMock('node:zlib', async () => {
+      const actual = await vi.importActual<typeof import('node:zlib')>('node:zlib');
+      return {
+        ...actual,
+        brotliCompress: undefined,
+        brotliCompressSync: undefined,
+        default: {
+          ...actual,
+          brotliCompress: undefined,
+          brotliCompressSync: undefined,
+        },
+      };
+    });
+
+    const compressor = await import('../compressor.js');
+    compressor.resetCapabilities();
+    const hugeRepeats = 'A'.repeat(1_500_000);
+
+    await expect(compressor.compressData(hugeRepeats, 'br')).rejects.toMatchObject({
+      code: 'ENCODING_NOT_SUPPORTED',
+      encoding: 'br',
+    });
+
+    vi.resetModules();
+    const compressor2 = await import('../compressor.js');
+    compressor2.resetCapabilities();
+
+    await expect(compressor2.compressToBuffer(hugeRepeats, 'br')).rejects.toMatchObject({
+      code: 'ENCODING_NOT_SUPPORTED',
+      encoding: 'br',
+    });
   });
 });
