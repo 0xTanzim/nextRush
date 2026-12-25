@@ -190,4 +190,35 @@ export function safePersistent(dir: string) {
     const repoRoot = resolve(import.meta.dir, '../..');
     expect(findSecurityHygieneViolations(repoRoot)).toEqual([]);
   });
+
+  it('catches repeated past mistakes: Bun.deflateSync, unbounded request.arrayBuffer, ctx.headers.get, and bare DiskStorage writes', () => {
+    withTempFixtureRepo((root) => {
+      mkdirSync(join(root, 'packages/runtime/src'), { recursive: true });
+      mkdirSync(join(root, 'packages/middleware/form-data/src/storage'), { recursive: true });
+      mkdirSync(join(root, 'packages/create-nextrush/src/templates'), { recursive: true });
+
+      writeFileSync(
+        join(root, 'packages/demo/src/comp.ts'),
+        `export function zip(buf: Uint8Array) { return Bun.deflateSync(buf); }\n`
+      );
+      writeFileSync(
+        join(root, 'packages/runtime/src/bad-body.ts'),
+        `export async function read(request: Request) { return request.arrayBuffer(); }\n`
+      );
+      writeFileSync(
+        join(root, 'packages/create-nextrush/src/templates/bad.ts'),
+        'export const tpl = `const auth = ctx.headers.get("authorization");`;\n'
+      );
+      writeFileSync(
+        join(root, 'packages/middleware/form-data/src/storage/bad-disk.ts'),
+        `import { writeFile } from 'node:fs/promises';\nexport async function save(p: string, d: Uint8Array) { await writeFile(p, d); }\n`
+      );
+
+      const violations = findSecurityHygieneViolations(root);
+      expect(violations.some((v) => v.rule === 'no-bun-deflate-sync')).toBe(true);
+      expect(violations.some((v) => v.rule === 'no-unbounded-request-arraybuffer')).toBe(true);
+      expect(violations.some((v) => v.rule === 'no-raw-ctx-headers-get')).toBe(true);
+      expect(violations.some((v) => v.rule === 'no-disk-write-without-nofollow')).toBe(true);
+    });
+  });
 });

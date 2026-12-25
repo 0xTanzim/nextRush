@@ -716,4 +716,31 @@ describe('validate-v5-invariants', () => {
     const violations = validateRepoV5Invariants(repoRoot);
     expect(violations).toEqual([]);
   });
+
+  it('flags drifted phase, total, and priority math in docs/audits/03-gap-checklist.md', () => {
+    const drifted = [
+      '# Gap Checklist',
+      '| Phase | Name | Tasks | □ | ◐ | ☑ | Progress |',
+      '|---|---|---|---|---|---|---|',
+      '| **Phase 0** | Hygiene | 2 | 1 | 0 | 1 | 50.0% |',
+      '| **Total** | | **2** | **2** | **0** | **0** | **0.0%** |',
+      '**By Priority:** P0 = 0 (□ 0 / ☑ 0) · P1 = 2 (□ 2 / ☑ 0) · P2 = 0 (□ 0 / ☑ 0) · P3 = 0 (□ 0 / ☑ 0)',
+      '# Phase 0 — Hygiene',
+      '### ☑ T001 · First task',
+      '- **Domain:** Core · **Priority:** P0 · **Status:** ☑ Completed',
+      '### ☐ T002 · Second task',
+      '- **Domain:** Core · **Priority:** P1 · **Status:** □ Not Started',
+    ].join('\n');
+
+    const root = mkdtempSync(path.join(tmpdir(), 'nr-checklist-drift-'));
+    try {
+      mkdirSync(path.join(root, 'packages'), { recursive: true });
+      mkdirSync(path.join(root, 'docs/audits'), { recursive: true });
+      writeFileSync(path.join(root, 'docs/audits/03-gap-checklist.md'), drifted);
+      const violations = validateRepoV5Invariants(root);
+      expect(violations.some((v) => v.rule === 'audit-checklist-math')).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -143,6 +143,27 @@ Before declaring done, all must hold (unchecked = not done; disclose gaps plainl
 
 Report proportionately: what changed and why, key files, decisions/deviations, verification commands with actual results, commits made, limitations/risks, and maintainer decisions needed.
 </completion_check>
+
+<rule_enforcement_table>
+## 11. Mechanically enforced rules (`$correct`)
+
+Each recurring mistake class is enforced at the highest practical level (architecture → types → validator/CI → test). Do not duplicate or bypass these owners:
+
+| Mistake class | Enforcing mechanism | Level | Canonical owner / fix |
+|---|---|---|---|
+| Mirrored telemetry/observe Origin & CSRF guards diverging | Single shared `enforceEndpointOriginSecurity()` imported by both `trace-stream.ts` and `observe-endpoints.ts` | Architecture | `packages/telemetry/src/core/endpoints.ts` |
+| Mirrored `get` vs path-lookup property access in templates | Single shared `readOwnDataProperty()` imported by both `compiler.ts` and `helpers.ts` | Architecture | `packages/middleware/template/src/own-property.ts` |
+| Sync vs async `CompressionInfo.ratio` inversion | Single `computeCompressionRatio()` shared by `compressor.ts` and `middleware.ts` | Architecture | `packages/middleware/compression/src/compressor.ts` |
+| Duplicated DI delayed-proxy disposal / scope leaks | Single `createDelayedProxy()` + `runWithScopeSlots(undefined, ...)` for singletons | Architecture | `packages/di/src/delayed-proxy.ts` |
+| `Bun.deflateSync` raw RFC 1951 framing | `validate:security-hygiene` (`no-bun-deflate-sync`) + live Bun test | Validator + CI | `node:zlib` / `CompressionStream('deflate')` |
+| Unbounded `request.arrayBuffer()` bypassing body limits | `validate:security-hygiene` (`no-unbounded-request-arraybuffer`) | Validator + CI | `readStreamBounded()` in `packages/runtime/src/body-source.ts` |
+| Calling Web `ctx.headers.get()` on plain-record `ctx.headers` | `validate:security-hygiene` (`no-raw-ctx-headers-get`) | Validator + CI | `ctx.get(name)` |
+| `DiskStorage` `writeFile`/`createWriteStream` symlink TOCTOU | `validate:security-hygiene` (`no-disk-write-without-nofollow`) | Validator + CI | `open(..., O_NOFOLLOW)` + `FileHandle` |
+| `node:*` leaking into L1 portable source or built `dist/` | `validate:v5-invariants` (`l1-node-import`, `l1-dist-node-import`) | Validator + CI | Subpath split (e.g. `@nextrush/form-data/disk`) |
+| Hand-synced audit checklist math drifting (`03-gap-checklist.md`) | `validate:v5-invariants` (`audit-checklist-math`) | Validator + CI | `docs/audits/03-gap-checklist.md` |
+| Legacy `hasOwnProperty` / hot-path `delete` / unauthorized `Symbol.for` | `validate:v5-invariants` | Validator + CI | `Object.hasOwn`, canonical symbol owners |
+| Bare `Error` / hand-rolled error JSON / empty `catch {}` | `validate:ax-errors` | Validator + CI | `NextRushError` + `toErrorEnvelope()` |
+</rule_enforcement_table>
 <playbook_routing>
 <!-- NRPB:ROUTING:START 9.0.0 -->
 ## Engineering playbook (private, local)

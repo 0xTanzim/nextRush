@@ -16,7 +16,8 @@ export interface V5Violation {
     | 'phase3-boundary'
     | 'workflow-test-name'
     | 'no-dynamic-delete-hotpath'
-    | 'no-hasown-legacy';
+    | 'no-hasown-legacy'
+    | 'audit-checklist-math';
   readonly file: string;
   readonly detail: string;
 }
@@ -2414,6 +2415,139 @@ export function findDuplicateSymbolForKeys(
   return violations;
 }
 
+function validateGapChecklistMath(repoRoot: string): V5Violation[] {
+  const relFile = 'docs/audits/03-gap-checklist.md';
+  const absFile = path.join(repoRoot, relFile);
+  if (!existsSync(absFile)) return [];
+  const md = readFileSync(absFile, 'utf8');
+  const lines = md.split('\n');
+
+  const phases = new Map<number, { total: number; open: number; prog: number; done: number }>();
+  const priorities = new Map<string, { total: number; open: number; done: number }>();
+  let currentPhase = -1;
+  let lastGlyph: '☐' | '◐' | '☑' | null = null;
+
+  for (const line of lines) {
+    const phaseMatch = /^#\s+Phase\s+(\d+)\b/.exec(line);
+    if (phaseMatch) {
+      currentPhase = Number(phaseMatch[1]);
+      continue;
+    }
+    const taskMatch = /^###\s+(☐|◐|☑)\s+T\d+/.exec(line);
+    if (taskMatch) {
+      const glyph = taskMatch[1] as '☐' | '◐' | '☑';
+      lastGlyph = glyph;
+      if (currentPhase >= 0) {
+        let entry = phases.get(currentPhase);
+        if (!entry) {
+          entry = { total: 0, open: 0, prog: 0, done: 0 };
+          phases.set(currentPhase, entry);
+        }
+        entry.total += 1;
+        if (glyph === '☐') entry.open += 1;
+        else if (glyph === '◐') entry.prog += 1;
+        else entry.done += 1;
+      }
+      continue;
+    }
+    if (lastGlyph !== null) {
+      const prioMatch = /\*\*Priority:\*\*\s+(P[0-3])\b/.exec(line);
+      if (prioMatch) {
+        const p = prioMatch[1]!;
+        let entry = priorities.get(p);
+        if (!entry) {
+          entry = { total: 0, open: 0, done: 0 };
+          priorities.set(p, entry);
+        }
+        entry.total += 1;
+        if (lastGlyph === '☑') entry.done += 1;
+        else entry.open += 1;
+        lastGlyph = null;
+      }
+    }
+  }
+
+  if (phases.size === 0) return [];
+
+  const violations: V5Violation[] = [];
+  let sumTotal = 0;
+  let sumOpen = 0;
+  let sumProg = 0;
+  let sumDone = 0;
+  for (const [phaseNo, expected] of phases) {
+    sumTotal += expected.total;
+    sumOpen += expected.open;
+    sumProg += expected.prog;
+    sumDone += expected.done;
+    const pct = ((expected.done / expected.total) * 100).toFixed(1);
+    const rowRe = new RegExp(
+      `^\\|\\s*\\*\\*Phase\\s+${String(phaseNo)}\\*\\*\\s*\\|[^|]+\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*(\\d+)\\s*\\|\\s*([\\d.]+)%\\s*\\|`,
+      'm'
+    );
+    const m = rowRe.exec(md);
+    if (m) {
+      const actual = `${m[1]}/${m[2]}/${m[3]}/${m[4]} (${m[5]}%)`;
+      const want = `${expected.total}/${expected.open}/${expected.prog}/${expected.done} (${pct}%)`;
+      if (
+        Number(m[1]) !== expected.total ||
+        Number(m[2]) !== expected.open ||
+        Number(m[3]) !== expected.prog ||
+        Number(m[4]) !== expected.done ||
+        Number(m[5]).toFixed(1) !== pct
+      ) {
+        violations.push({
+          rule: 'audit-checklist-math',
+          file: relFile,
+          detail: `Phase ${String(phaseNo)} dashboard mismatch: found ${actual}, expected ${want}.`,
+        });
+      }
+    }
+  }
+
+  const totalPct = ((sumDone / sumTotal) * 100).toFixed(1);
+  const totalRe =
+    /^\|\s*\*\*Total\*\*\s*\|\s*\|\s*\*\*(\d+)\*\*\s*\|\s*\*\*(\d+)\*\*\s*\|\s*\*\*(\d+)\*\*\s*\|\s*\*\*(\d+)\*\*\s*\|\s*\*\*([\d.]+)%\*\*\s*\|/m;
+  const tm = totalRe.exec(md);
+  if (tm) {
+    const actual = `${tm[1]}/${tm[2]}/${tm[3]}/${tm[4]} (${tm[5]}%)`;
+    const want = `${sumTotal}/${sumOpen}/${sumProg}/${sumDone} (${totalPct}%)`;
+    if (
+      Number(tm[1]) !== sumTotal ||
+      Number(tm[2]) !== sumOpen ||
+      Number(tm[3]) !== sumProg ||
+      Number(tm[4]) !== sumDone ||
+      Number(tm[5]).toFixed(1) !== totalPct
+    ) {
+      violations.push({
+        rule: 'audit-checklist-math',
+        file: relFile,
+        detail: `Total dashboard mismatch: found ${actual}, expected ${want}.`,
+      });
+    }
+  }
+
+  for (const p of ['P0', 'P1', 'P2', 'P3']) {
+    const expected = priorities.get(p) ?? { total: 0, open: 0, done: 0 };
+    const pRe = new RegExp(`\\b${p}\\s*=\\s*(\\d+)\\s*\\(□\\s*(\\d+)\\s*/\\s*☑\\s*(\\d+)\\)`);
+    const pm = pRe.exec(md);
+    if (pm) {
+      if (
+        Number(pm[1]) !== expected.total ||
+        Number(pm[2]) !== expected.open ||
+        Number(pm[3]) !== expected.done
+      ) {
+        violations.push({
+          rule: 'audit-checklist-math',
+          file: relFile,
+          detail: `Priority ${p} mismatch: found ${pm[1]} (□ ${pm[2]} / ☑ ${pm[3]}), expected ${expected.total} (□ ${expected.open} / ☑ ${expected.done}).`,
+        });
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
   const packagesDir = path.join(repoRoot, 'packages');
   const files: string[] = [];
@@ -2441,6 +2575,7 @@ export function validateRepoV5Invariants(repoRoot: string): V5Violation[] {
   }
   violations.push(...scanDistForNodeImports(repoRoot));
   violations.push(...findDuplicateSymbolForKeys(symbolScanEntries));
+  violations.push(...validateGapChecklistMath(repoRoot));
   return violations;
 }
 
