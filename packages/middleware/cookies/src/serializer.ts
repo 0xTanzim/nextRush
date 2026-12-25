@@ -51,13 +51,13 @@ function needsUriEncode(val: string): boolean {
  *
  * @example
  * ```typescript
- * // Basic cookie
+ * // Basic cookie (defaults: Path=/, HttpOnly, Secure via 'auto', SameSite=Lax)
  * serializeCookie('session', 'abc123', { httpOnly: true });
- * // 'session=abc123; HttpOnly'
+ * // 'session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax'
  *
  * // Secure cookie with prefix
  * serializeCookie('__Secure-token', 'xyz', { secure: true });
- * // '__Secure-token=xyz; Secure'
+ * // '__Secure-token=xyz; Path=/; HttpOnly; Secure; SameSite=Lax'
  * ```
  */
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {

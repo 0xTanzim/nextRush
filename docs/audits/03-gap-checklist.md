@@ -553,15 +553,9 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** A non-exported provider is not resolvable outside its module; enforced (opt-in flag first, default flip a major).
 - **Validation Steps:** Import a module without an internal provider's export → resolution fails; with export → succeeds.
 
-### ☐ T033 · Per-app DI isolation by default
-- **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** Yes · **Status:** □ Not Started
-- **Verified (2026-07-15, spot-check):** `packages/class/src/__tests__/isolation.test.ts` doc comment confirms "the default (`isolate: false`) preserves the [global container]" — opt-in isolation exists but is not the default. Confirmed still open.
-- **Dependencies:** T005
-- **Description:** Flip `registerControllers({ isolate })` default from opt-in to on — each app gets its own container graph. Opt-in isolation shipped in Wave 8; global remains the default (master CRITICAL-2 core).
-- **Why it matters:** Global container blocks multi-tenant/multi-app-per-process correctness.
-- **Risk if ignored:** Cross-app service bleed in tests/serverless-warm-reuse/embedding.
-- **Acceptance Criteria:** Two apps in one process have independent singleton graphs by default; migration guide for the flip.
-- **Validation Steps:** Register the same service in two apps → distinct instances; existing isolation test passes with default on.
+### ☑ T033 · Per-app DI isolation by default
+- **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** Yes · **Status:** ☑ Done (per ADR-0044 Call 2)
+- **Verified (2026-12-25):** Per-app DI isolation is already the default in `packages/class/src/module-bootstrap.ts` (`483-489`), and the earlier `isolation.test.ts` file cited in the 2026-07-15 note no longer exists. Multi-tenancy remains application-level per ADR-0044 Call 2 (no core tenant-scope primitive).
 
 ### ☐ T034 · Request-context injection into request-scoped services
 - **Domain:** Dependency Injection · **Packages:** `@nextrush/di`, `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** □ Not Started

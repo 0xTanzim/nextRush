@@ -72,18 +72,19 @@ Bundles the worker entry (edge adapter + app) with esbuild and loads it into a r
 `workerd` isolate via miniflare, then dispatches requests. Requires `miniflare` +
 `esbuild`:
 
-This runner is a **curated subset**, not the full shared suite: workerd runs as a
-separate isolate reached over HTTP, so the suite's per-test `configure` closures
-cannot cross into it (see the runner header for the full rationale). The subset
-mirrors the shared scenarios it can express statically (params, encoded params,
-duplicate headers, query parsing, body limit, streaming, error shapes, QUERY);
-everything else is proven for the edge engine by the simulated edge driver and the
-real Bun/Deno socket runners.
+This runner is a **versioned capability subset** (ADR-0044 Call 4, Option B), not the
+full shared suite: `workerd` runs as a separate isolate reached over HTTP, so the
+suite's per-test `configure` closures cannot cross into it (see the runner header for
+the full rationale). The subset mirrors the shared scenarios it can express statically
+(params, encoded params, duplicate headers, query parsing, body limit, streaming,
+error shapes, QUERY); everything else is proven for the edge engine by the simulated
+edge driver and the real Bun/Deno socket runners.
 
-The current ledger exercises **15 of 93** shared scenarios. The remaining **78**
-are reported as `WORKERD_SCENARIO_NOT_EXERCISED`; they remain in the denominator
-and are capability exclusions rather than passes. This runner is pinned to
-manifest hash `fnv1a32:994e6f11`.
+The runner executes **25** real `workerd` tests, of which **15 of 93** shared
+scenarios are currently mapped in the ledger. The remaining **78** are reported as
+`WORKERD_SCENARIO_NOT_EXERCISED`; they remain in the 93-scenario denominator as
+explicit capability exclusions rather than passes. This runner is pinned to manifest
+hash `fnv1a32:994e6f11`.
 
 ```bash
 pnpm --filter "@nextrush/adapter-edge..." build
