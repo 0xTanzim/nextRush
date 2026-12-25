@@ -112,25 +112,34 @@ test('withRecomputedPublishable fails closed on a malformed report with no confi
 });
 
 test('a fixed-order multi-framework run is rejected on position control', () => {
-  const config = makeConfig({ positionControl: 'fixed', runs: 4 });
-  const outcome = derivePublishable(config, multiFrameworkResults(0, 4));
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: ['raw-node', 'nextrush-v4'],
+  }));
+  const config = makeConfig({ positionControl: 'fixed', runs: 8, positionLog });
+  const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
 
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /position/i);
 });
 
 test('a multi-framework run with no recorded position control is rejected, not silently passed', () => {
-  const config = makeConfig({ runs: 4 });
-  const outcome = derivePublishable(config, multiFrameworkResults(0, 4));
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+  }));
+  const config = makeConfig({ runs: 8, positionLog });
+  const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
 
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /position/i);
 });
 
 test('a rotated balanced multi-framework run is not rejected on position control', () => {
-  const positionLog = Array.from({ length: 8 }, (_, i) =>
-    i % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node']
-  );
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+  }));
   const config = makeConfig({ positionControl: 'rotated', runs: 8, positionLog });
   const outcome = derivePublishable(config, multiFrameworkResults(0, 8));
 
@@ -141,8 +150,17 @@ test('a rotated balanced multi-framework run is not rejected on position control
 });
 
 test('a rotated unbalanced multi-framework run is rejected even when positionControl is rotated', () => {
-  const config = makeConfig({ positionControl: 'rotated', runs: 3 });
-  const outcome = derivePublishable(config, multiFrameworkResults(0, 3));
+  const fws = ['raw-node', 'nextrush-v4', 'fastify'];
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
+  }));
+  const config = makeConfig({ positionControl: 'rotated', runs: 8, frameworks: fws, positionLog });
+  const results = {
+    ...multiFrameworkResults(0, 8),
+    fastify: multiFrameworkResults(0, 8)['raw-node'],
+  };
+  const outcome = derivePublishable(config, results);
 
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /not balanced|position/i);
@@ -159,7 +177,11 @@ test('a single-framework run is exempt from the position-control criterion regar
 });
 
 test('a failed competitor framework blocks publishability even when another framework succeeded', () => {
-  const config = makeConfig({ positionControl: 'rotated', runs: 4, frameworks: ['raw-node', 'fastify'] });
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['raw-node', 'fastify'] : ['fastify', 'raw-node'],
+  }));
+  const config = makeConfig({ positionControl: 'rotated', runs: 8, frameworks: ['raw-node', 'fastify'], positionLog });
   const results = {
     'raw-node': {
       scenarios: {
@@ -167,8 +189,8 @@ test('a failed competitor framework blocks publishability even when another fram
           concurrencyResults: {
             64: {
               stats: { mean: 10000, stddev: 50, min: 9950, max: 10050, cv: 0.5 },
-              validRuns: 4,
-              runs: Array.from({ length: 4 }, () => ({ rps: 10000, errors: { timeout: 0 } })),
+              validRuns: 8,
+              runs: Array.from({ length: 8 }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
             },
           },
         },
@@ -183,6 +205,10 @@ test('a failed competitor framework blocks publishability even when another fram
 
 test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped results tree (errors.timeout, singular)', () => {
   const config = makeConfig();
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+  }));
   const results = {
     'raw-node': {
       scenarios: {
@@ -190,9 +216,10 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
           concurrencyResults: {
             64: {
               stats: { mean: 10000, stddev: 50, min: 9950, max: 10050, cv: 0.5 },
-              validRuns: 4,
-              runs: Array.from({ length: 4 }, (_, i) => ({
+              validRuns: 8,
+              runs: Array.from({ length: 8 }, (_, i) => ({
                 rps: 10000,
+                clientCpu: { busyPct: 30 },
                 errors: { total: i === 0 ? 3 : 0, timeout: i === 0 ? 3 : 0, nonOk: 0 },
               })),
             },
@@ -206,9 +233,10 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
           concurrencyResults: {
             64: {
               stats: { mean: 10000, stddev: 50, min: 9950, max: 10050, cv: 0.5 },
-              validRuns: 4,
-              runs: Array.from({ length: 4 }, () => ({
+              validRuns: 8,
+              runs: Array.from({ length: 8 }, () => ({
                 rps: 10000,
+                clientCpu: { busyPct: 30 },
                 errors: { total: 0, timeout: 0, nonOk: 0 },
               })),
             },
@@ -218,7 +246,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
     },
   };
 
-  const outcome = derivePublishable({ ...config, positionControl: 'rotated', runs: 4 }, results);
+  const outcome = derivePublishable({ ...config, positionControl: 'rotated', runs: 8, positionLog }, results);
 
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /timeout/i);

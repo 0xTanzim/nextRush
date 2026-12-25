@@ -200,15 +200,19 @@ test('derivePublishable requires both warmup durations to be recorded', () => {
 
 test('derivePublishable requires controlled mode and recorded client CPU evidence', () => {
   const uncontrolled = derivePublishable(
-    makePublishableConfig({ runs: 8 }),
+    makePublishableConfig({ mode: 'developer', runs: 8 }),
     resultsWithTimeouts(0, 8)
   );
   assert.equal(uncontrolled.publishable, false);
   assert.match(uncontrolled.reason, /requires controlled mode/);
 
+  const missingCpuResults = resultsWithTimeouts(0, 8);
+  for (const run of missingCpuResults['raw-node'].scenarios['hello-world'].concurrencyResults[64].runs) {
+    delete run.clientCpu;
+  }
   const missingCpu = derivePublishable(
     makePublishableConfig({ mode: 'controlled', runs: 8, scenarioWarmupDuration: '2s' }),
-    resultsWithTimeouts(0, 8)
+    missingCpuResults
   );
   assert.equal(missingCpu.publishable, false);
   assert.match(missingCpu.reason, /client CPU was not recorded/);

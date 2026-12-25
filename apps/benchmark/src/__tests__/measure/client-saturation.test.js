@@ -92,19 +92,20 @@ test('a pinned run whose client was saturated is not publishable', () => {
   );
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /client CPU|run/i);
-  const outcome3 = derivePublishable(
-    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
-    cellsWith([run(40), run(40), run(MAX_CLIENT_CPU_BUSY_PCT + 1)])
+  const runs8 = Array.from({ length: 8 }, (_, i) => run(i === 7 ? MAX_CLIENT_CPU_BUSY_PCT + 1 : 40));
+  const outcome8 = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2', runs: 8 }),
+    cellsWith(runs8)
   );
-  assert.equal(outcome3.publishable, false);
-  assert.match(outcome3.reason, /client CPU/);
-  assert.match(outcome3.reason, /hello-world/);
+  assert.equal(outcome8.publishable, false);
+  assert.match(outcome8.reason, /client CPU/);
+  assert.match(outcome8.reason, /hello-world/);
 });
 
 test('a pinned run with no client CPU recorded fails closed', () => {
   const outcome = derivePublishable(
-    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
-    cellsWith([run(undefined), run(undefined), run(undefined)])
+    makePublishableConfig({ clientPinCores: '1,2', runs: 8 }),
+    cellsWith(Array.from({ length: 8 }, () => run(undefined)))
   );
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /client CPU/);
@@ -112,25 +113,26 @@ test('a pinned run with no client CPU recorded fails closed', () => {
 
 test('a pinned run whose client stayed under the ceiling is publishable', () => {
   const outcome = derivePublishable(
-    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
-    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT - 1)])
+    makePublishableConfig({ clientPinCores: '1,2', runs: 8 }),
+    cellsWith(Array.from({ length: 8 }, (_, i) => run(i === 7 ? MAX_CLIENT_CPU_BUSY_PCT - 1 : 35)))
   );
   assert.equal(outcome.publishable, true);
 
   const atCeiling = derivePublishable(
-    makePublishableConfig({ clientPinCores: '1,2', runs: 3 }),
-    cellsWith([run(30), run(40), run(MAX_CLIENT_CPU_BUSY_PCT)])
+    makePublishableConfig({ clientPinCores: '1,2', runs: 8 }),
+    cellsWith(Array.from({ length: 8 }, (_, i) => run(i === 7 ? MAX_CLIENT_CPU_BUSY_PCT : 35)))
   );
   assert.equal(atCeiling.publishable, false);
   assert.match(atCeiling.reason, /client CPU/);
 });
 
-test('an unpinned run has no client CPU to check, so this rule does not apply', () => {
+test('an unpinned run with no client CPU recorded also fails closed', () => {
   const outcome = derivePublishable(
-    makePublishableConfig({ runs: 3 }),
-    cellsWith([run(undefined), run(undefined), run(undefined)])
+    makePublishableConfig({ runs: 8 }),
+    cellsWith(Array.from({ length: 8 }, () => run(undefined)))
   );
-  assert.equal(outcome.publishable, true);
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /client CPU/);
 });
 
 test('startInterferenceWindow flags single-core client saturation even when multi-core average is under 70%', () => {

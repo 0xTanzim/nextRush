@@ -427,7 +427,9 @@ export function derivePublishable(config, results, options = {}) {
   if (evidenceFailure) return evidenceFailure;
 
   if (config.mode !== RUN_MODES.CONTROLLED) {
-    return fail('publishable evidence requires controlled mode (use --publish / --mode controlled)');
+    return fail(
+      `publishable evidence requires controlled mode (got "${config.mode ?? 'not recorded'}"; use --publish / --mode controlled)`
+    );
   }
 
   if ((config.runs ?? 0) < MIN_RUNS) {

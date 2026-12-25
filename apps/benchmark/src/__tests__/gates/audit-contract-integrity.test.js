@@ -12,12 +12,12 @@ import { rawRequest } from '../../../suites/dev-check/lib/raw-http.mjs';
 import { makePublishableConfig } from './publishable-fixtures.js';
 import net from 'node:net';
 
-const validCell = (mean = 10000, validRuns = 3) => ({
+const validCell = (mean = 10000, validRuns = 8) => ({
   stats: { mean },
   validRuns,
   invalid: false,
   allInvalid: false,
-  runs: Array.from({ length: validRuns }, () => ({ rps: mean, errors: { timeout: 0 } })),
+  runs: Array.from({ length: validRuns }, () => ({ rps: mean, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
 });
 
 test('publishable rejects empty framework shells without measurements', () => {
@@ -27,7 +27,7 @@ test('publishable rejects empty framework shells without measurements', () => {
 });
 
 test('publishable rejects missing required scenario or concurrency cell against config plan', () => {
-  const cfg = makePublishableConfig({ scenarios: ['hello-world'], connections: [64, 256], runs: 3 });
+  const cfg = makePublishableConfig({ scenarios: ['hello-world'], connections: [64, 256], runs: 8 });
   const missingConn = {
     'nextrush-v4': { scenarios: { 'hello-world': { concurrencyResults: { 64: validCell() } } } },
   };

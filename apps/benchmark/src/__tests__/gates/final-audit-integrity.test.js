@@ -20,7 +20,7 @@ import { resourcesSection } from '../../report/sections-detail.js';
 import { latencySection } from '../../report/sections-per-scenario.js';
 import { makePublishableConfig as makeConfig } from './publishable-fixtures.js';
 
-function makeValidCell(runCount = 4, mean = 10000) {
+function makeValidCell(runCount = 8, mean = 10000) {
   return {
     stats: {
       mean,
@@ -33,6 +33,7 @@ function makeValidCell(runCount = 4, mean = 10000) {
     validRuns: runCount,
     runs: Array.from({ length: runCount }, () => ({
       rps: mean,
+      clientCpu: { busyPct: 30 },
       okRequests: 100000,
       requests: 100000,
       errors: { total: 0, timeout: 0, nonOk: 0 },
@@ -44,14 +45,14 @@ function makeValidCell(runCount = 4, mean = 10000) {
 test('P1-01: publishable rejects missing requested framework ID', () => {
   const config = makeConfig({
     positionControl: 'rotated',
-    runs: 4,
+    runs: 8,
     frameworks: ['raw-node', 'nextrush-v4'],
     scenarios: ['hello-world'],
     connections: [64, 256],
   });
   const results = {
     'raw-node': {
-      scenarios: { 'hello-world': { concurrencyResults: { 64: makeValidCell(4), 256: makeValidCell(4) } } },
+      scenarios: { 'hello-world': { concurrencyResults: { 64: makeValidCell(8), 256: makeValidCell(8) } } },
     },
   };
   const out = derivePublishable(config, results);
@@ -108,11 +109,23 @@ test('P1-02: nine frameworks with five runs is not position-balanced and cannot 
   assert.equal(bal.balanced, false);
   assert.match(bal.reason, /5 run\(s\) across 9 frameworks/i);
 
-  const config = makeConfig({ positionControl: 'rotated', runs: 5, frameworks: fws });
-  const results = Object.fromEntries(
+  const tooFewConfig = makeConfig({ positionControl: 'rotated', runs: 5, frameworks: fws });
+  const tooFewResults = Object.fromEntries(
     fws.map((id) => [id, { scenarios: { 'hello-world': { concurrencyResults: { 64: makeValidCell(5) } } } }])
   );
-  const out = derivePublishable(config, results);
+  const tooFewOut = derivePublishable(tooFewConfig, tooFewResults);
+  assert.equal(tooFewOut.publishable, false);
+  assert.match(tooFewOut.reason, /at least 8 paired runs/i);
+
+  const positionLog10 = Array.from({ length: 10 }, (_, repeat) => ({
+    repeat,
+    order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
+  }));
+  const unbalancedConfig = makeConfig({ positionControl: 'rotated', runs: 10, frameworks: fws, positionLog: positionLog10 });
+  const unbalancedResults = Object.fromEntries(
+    fws.map((id) => [id, { scenarios: { 'hello-world': { concurrencyResults: { 64: makeValidCell(10) } } } }])
+  );
+  const out = derivePublishable(unbalancedConfig, unbalancedResults);
   assert.equal(out.publishable, false);
   assert.equal(out.positionBalance.balanced, false);
 });
@@ -382,16 +395,16 @@ test('B1-01/B1-02: rejects fabricated stats.mean, malformed errors, duplicate/om
         'hello-world': {
           concurrencyResults: {
             64: {
-              ...makeValidCell(3, 100),
+              ...makeValidCell(8, 100),
               stats: { mean: 999999, stddev: 0, min: 100, max: 100, cv: 0 },
             },
-            256: makeValidCell(3, 100),
+            256: makeValidCell(8, 100),
           },
         },
       },
     },
   };
-  const fabOut = derivePublishable(makeConfig({ runs: 3, scenarios: ['hello-world'], connections: [64, 256] }), fabricated);
+  const fabOut = derivePublishable(makeConfig({ runs: 8, scenarios: ['hello-world'], connections: [64, 256] }), fabricated);
   assert.equal(fabOut.publishable, false);
   assert.match(fabOut.reason, /does not match raw runs mean/i);
 
@@ -401,16 +414,16 @@ test('B1-01/B1-02: rejects fabricated stats.mean, malformed errors, duplicate/om
         'hello-world': {
           concurrencyResults: {
             64: {
-              ...makeValidCell(3, 10000),
-              runs: Array.from({ length: 3 }, () => ({ rps: 10000, errors: { timeout: -5 } })),
+              ...makeValidCell(8, 10000),
+              runs: Array.from({ length: 8 }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: -5 } })),
             },
-            256: makeValidCell(3, 10000),
+            256: makeValidCell(8, 10000),
           },
         },
       },
     },
   };
-  const badErrOut = derivePublishable(makeConfig({ runs: 3, scenarios: ['hello-world'], connections: [64, 256] }), badErrors);
+  const badErrOut = derivePublishable(makeConfig({ runs: 8, scenarios: ['hello-world'], connections: [64, 256] }), badErrors);
   assert.equal(badErrOut.publishable, false);
   assert.match(badErrOut.reason, /errors\.timeout/i);
 
