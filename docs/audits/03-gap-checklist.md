@@ -49,7 +49,7 @@ NextRush has a **genuinely strong core** (runtime-agnostic, strict TS, 145+ test
 | **Production readiness (Node)** | **Closed.** Accuracy debt corrected (T001 ☑, T002 ☑), coverage gate live (T006 ☑), Windows/macOS toolchain CI real (T004 ☑), multi-runtime CI matrix real (T003 ☑), signal-wired graceful shutdown shipped (T010 ☑), `@nextrush/health` liveness/readiness endpoints shipped (T011 ☑) | — |
 | **Edge Runtime** | **Largely closed.** Now executed on real `workerd`/Deno in CI (T019 ☑); bundle size measured (T012 ◐, edge-scoped); deploy examples + edge-safe middleware docs shipped (T021 ☑, T022 ☑) | T024 (edge WebSocket, P3 — RFC 016 authored, not built) |
 | **Serverless** | **Closed.** `@nextrush/adapter-serverless` ships (Lambda/GCF/Azure), cold-start measured, container-reuse documented | T038 ☑ — no remaining blocker at P1/P2 scope |
-| **Enterprise adoption** | No OTel/metrics/health; no auth/session; module `exports` confirmed still not enforced; DI still global-by-default; thin config — **not re-verified this pass, carried forward** | T025–T035 |
+| **Enterprise adoption** | Observability shipped (`@nextrush/otel` T025 ☑, context seam T026 ☑, `@nextrush/telemetry` T027 ☑, pipeline hooks T028 ☑, `@nextrush/health` T011 ☑); per-app DI isolation is default (T033 ☑); remaining gaps: no auth/jwt/session (`T029`–`T031`), `@Module.exports` not enforced (`T032`), thin config (`T035`) | T029–T035 |
 | **Developer Experience** | "TypeInfo not known" metadata footgun now closed at build time (T008 ☑ — `nextrush build` fails fast on a decorator-metadata tsconfig mismatch instead of shipping a broken artifact); docs depth now closed (T058 ☑); leaked/namespaced APIs; four-package install friction — **remainder not re-verified this pass, carried forward** | T015, T037 |
 | **v1.0 stable tag** | Public surface frozen across all 35 published packages (T005 ☑); version/compatibility policy published (T007 ☑); deprecated shims removed (T053 ☑); single maintainer | T059, T060 |
 
@@ -816,7 +816,7 @@ required for T060's own acceptance criteria.
 
 ### ☐ T060 · Final v1.0 API-freeze sign-off + Definition-of-Done verification — **GATE**
 - **Domain:** Release Engineering · **Packages:** all · **Priority:** P0 · **Effort:** S · **Difficulty:** Hard · **Runtime Impact:** None · **Breaking:** No · **Status:** □ Not Started
-- **Verified (2026-07-17):** T058 (user-facing documentation) is now ☑ complete. This gate still requires **T064** (security architecture audit) before it can close — T058 alone does not unblock the tag; both are required per the Definition-of-Done below.
+- **Verified (2026-12-25):** T058 (user-facing documentation) and T064 (`docs/audits/05-security-architecture-audit.md`) are both ☑ complete. Remaining v1.0 blockers: resolve any open Critical/High findings and run the final API-freeze sign-off and Definition-of-Done checklist below before tagging `1.0.0`.
 - **Dependencies:** T003, T005, T007, T053, and all P0/P1 tasks in Phases 0–2
 - **Description:** Verify every Definition-of-Done item (below) is met, freeze the public surface across all packages, and tag `1.0.0`.
 - **Why it matters:** The single stability promise; must be a checklist, not a vibe.
@@ -971,7 +971,7 @@ Legend: 🟢 proven · 🟡 implemented, unproven-in-CI · 🟠 works via caveat
 | Task | Change | Semver | Mitigation |
 |---|---|---|---|
 | T032 | `@Module.exports` enforced (module encapsulation) | Major (if default) | Ship opt-in first; flip default in a major; migration guide |
-| T033 | Per-app DI isolation on by default | Major | Opt-in exists (Wave 8); flip in a major; migration guide |
+| T033 | Per-app DI isolation on by default | Major | Shipped as default (`packages/class/src/module-bootstrap.ts`, ADR-0044 Call 2) |
 | T050 | Replace tsyringe internals | Major (for tsyringe-coupled consumers) | Preserve public DI surface (T005 snapshot); codemod if needed |
 | T053 | Remove `@nextrush/controllers` / `@nextrush/decorators` shims | Major (of those packages) | ADR-0005 window; `consolidate-imports` codemod; migration guide |
 | *Conditional* T055 | Reclassify leaked symbols as internal | Minor–Major | Guard behind surface snapshot (T005); deprecate first |
@@ -985,14 +985,14 @@ Legend: 🟢 proven · 🟡 implemented, unproven-in-CI · 🟠 works via caveat
 
 | Package | Domain | Priority | Depends on | Task |
 |---|---|---|---|---|
-| `@nextrush/health` | Observability | P1 | — | T011 |
-| `@nextrush/otel` | Observability | P1 | T026 | T025 |
-| `@nextrush/metrics` | Observability | P1 | T026 | T027 |
+| `@nextrush/health` | Observability | P1 | — | T011 ☑ |
+| `@nextrush/otel` | Observability | P1 | T026 | T025 ☑ |
+| `@nextrush/telemetry` (replaced `@nextrush/metrics`) | Observability | P1 | T026 | T027 ☑ |
 | `@nextrush/jwt` | Security | P1 | — | T030 |
 | `@nextrush/auth` | Security | P1 | T030 | T029 |
 | `@nextrush/session` | Security | P1 | T030, T040 | T031 |
 | `@nextrush/config` | Configuration | P2 | — | T035 |
-| `@nextrush/adapter-serverless` | Serverless | P2 | T019 | T038 |
+| `@nextrush/adapter-serverless` | Serverless | P2 | T019 | T038 ☑ |
 | `@nextrush/cache` | Data | P2 | — | T039 |
 | `@nextrush/redis` | Data | P2 | T039 | T040 |
 | `@nextrush/websocket-edge` | Edge | P3 | T019 | T024 |

@@ -148,7 +148,7 @@ NextRush is pre-stability-lock with an explicit maintainer mandate (`DEC-02`) pe
 
 | ID | Claim / observation | Class | Source / reference | Verification state |
 |---|---|---|---|---|
-| E-01 | Dual core/router dispatch engines with different spent-next mechanisms (`middleware-fastpaths.ts` `awaitSpentNext` vs `segment-trie.ts` `compileExecutor`/`sealNextAfter`) | Observed | `packages/shared/src/executor/middleware-fastpaths.ts`, `packages/router/src/segment-trie.ts` | Verified |
+| E-01 | Dual core/router dispatch engines with different spent-next mechanisms (`middleware-fastpaths.ts` `awaitSpentNext` vs `segment-trie.ts` `compileExecutor`/`sealNextAfter`) | Observed | `packages/stage/src/middleware-fastpaths.ts`, `packages/router/src/segment-trie.ts` | Verified |
 | E-02 | Public `match()` uses a separate matcher (`match-route.ts` `resolveMatch`/`matchRoute`) from `routes()` dispatch | Observed | `packages/router/src/router.ts`, `packages/router/src/match-route.ts`, `packages/router/src/dispatch.ts` | Verified |
 | E-03 | AWS geomean ratios vs raw (`9e83312e`, 2× `c8i.xlarge`): Bun NextRush `0.994` (diagnostic — client CPU >70%, pinning fixed in `0a897633`, rerun pending) / Hono `0.895`; Node NextRush `0.881` (publishable) / Fastify `0.939` / Hono `0.802`; POST weakest cell (`0.822` Bun, `0.816` Node, 256 conns) | Observed | AWS runs `nb-bun-202612120156`, `nb-node-202612120302` REPORT.md (S3 + local fetch); `report/DEEP-DIVE-OPTIMIZATION-2026-12-13.md` (`50288e74`) | Verified |
 | E-04 | Node body read allocates 5 closures + Promise per read capturing mutable state | Observed | `packages/adapters/node/src/context.ts` `_readTextFastWithin` | Verified |

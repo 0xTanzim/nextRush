@@ -107,7 +107,9 @@ openspec/changes/archive/*
 !openspec/changes/archive/.gitkeep
 
 # ===== LOCAL WORKSPACE & AI TOOL SCRATCH =====
-examples
+examples/*
+!examples/ax-sandbox/
+!examples/dev-cli-fixture/
 feedback
 .agents/workflows/
 .agents/skills/openspec*

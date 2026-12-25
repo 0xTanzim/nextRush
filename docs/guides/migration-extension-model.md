@@ -127,10 +127,9 @@ The container contract lives in `@nextrush/types` (`Container`). `@nextrush/di` 
 exports `Container` (the previous `ContainerInterface` alias has been removed). Each app owns its container:
 `createApp({ container })`, `app.container`, and `ExtensionContext.container`.
 
-## 9. Package locations (imports unchanged)
+## 9. Package consolidation
 
-Folders were reorganized (`packages/middleware/*`, `packages/extensions/*`,
-`packages/controllers`), but **package names and imports are unchanged** — no action needed.
+Middleware and extension folders were reorganized (`packages/middleware/*`, `packages/extensions/*`) with unchanged package names and imports. Separately, `@nextrush/controllers` and `@nextrush/decorators` were consolidated into `@nextrush/class` (`nextrush/class`) and the shim packages were removed.
 
 ## 10. `Router` interface narrowing (breaking, easy to miss)
 

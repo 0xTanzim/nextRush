@@ -253,7 +253,7 @@ flowchart LR
 ### 7.3 Architecture rationale
 
 - **Ownership:** `@nextrush/form-data` owns the state machine, tail buffer, and cleanup lifecycle; `StorageStrategy` owns persistence of each part stream.
-- **Boundaries:** Remains a leaf middleware package depending only on `@nextrush/types` and `@nextrush/shared`.
+- **Boundaries:** Remains a leaf middleware package depending only on `@nextrush/types`, `@nextrush/http-codec`, and `@nextrush/stage-meta`.
 - **Failure domains:** A mid-stream failure in one upload cleans up only that request's `StorageResult`s and cancels its reader.
 
 ### 7.4 Architecture quality review

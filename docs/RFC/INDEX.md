@@ -224,9 +224,9 @@ This is a known status mismatch. Reconcile it only by reviewing the RFC's histor
 
 This proposal is intentionally deferred and does not commit the runtime to a radix router. It describes a possible future opt-in package, gated on an unconfirmed performance or migration driver. Preserve the proposal and its rationale; do not treat its presence in the catalogue as a commitment to build it.
 
-### Numbering gap — RFC-048
+### Numbering notes
 
-RFC-048 is not listed in the supplied index. Its absence is preserved here; do not assume it was deleted, skipped intentionally or available for reuse. Check repository history and the target branch before assigning any new RFC number.
+No numbering gap exists at RFC-048 (`request-data/048-response-helper-status-argument.md`, Implemented). Check repository history and the target branch before assigning any new RFC number.
 
 ---
 

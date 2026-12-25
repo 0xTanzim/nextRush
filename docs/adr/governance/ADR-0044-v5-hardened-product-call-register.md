@@ -270,18 +270,18 @@ Judge-computed analytical wall-clock estimates (not measured; `estimateRuntime()
 - Whether to raise `runs` to 8 or lower `PUBLISHABLE_MIN_PAIRS` for Call 6 is **not** decided by this register. It needs a second maintainer decision (see §8.5).
 - Updating `docs/adr/TEMPLATE.md` to mirror the `governance` group folder remains a separate follow-up.
 
-### 8.5 Follow-up work created by approved decisions
+### 8.5 Follow-up work created by approved decisions (completed `2026-12-25`)
 
 | Item | Follow-up | Owner | Blocking? |
 | --- | --- | --- | --- |
-| Call 1 | Add failing regression tests, then guard `assertConfigurable()` (`application.ts:315-325`) and `_compileCallback()` (`application.ts:765-783`) against `_bootResiduePoisoned`; clear `extensionLifecycleStates` destroyed state when `extend()` re-registers the same extension (`application-boot.ts:169,189`); document post-close `fetch()` re-boot and pre-boot `onClose` clearing (`application-boot.ts:951`) | `@nextrush/core` maintainer | No |
-| Call 2 | Remove stale T033 claim in `docs/audits/03-gap-checklist.md:556-565` (cites a missing `isolation.test.ts`) | Docs maintainer | No |
-| Call 3 | Record exact 8 fixed / 39 independent split; keep `scripts/verify-release-state.ts` as the guard; cross-link RFC-040 `:471` as the trigger for revisiting `nextrush/node` | Release maintainer | No |
-| Call 4 | RFC/ADR update for versioned capability ledger; categorize all 93 IDs (`exercised`, `partial-unmapped`, `platform-limit`, `isolate-boundary-deferred`); map the 9 unmapped `workerd` tests that already satisfy canonical assertions (`conformance.workerd.test.mjs`); update `packages/adapters/conformance/README.md:74-86` | Adapters maintainer | No |
-| Call 5 | RFC for `@nextrush/testing` v2.0.0; add `@nextrush/body-parser` dependency (dependency-cycle check: body-parser depends only on `errors`, `http-codec`, `stage-meta`, `types`); remove hand-rolled parser (`test-module.ts:191-233`); update `test-module.test.ts:346-490` and `http-query-method.test.ts:34-73`; correct `packages/testing/ARCHITECTURE.md:45` and README. If the v2 major is deferred, deprecate auto-parse and document the divergence instead | `@nextrush/testing` maintainer | No |
-| Call 6 | **Blocking:** `publishable.js:440-444` rejects runs below `PUBLISHABLE_MIN_PAIRS = 8`, but publishable profiles default to 3 / 5 / 3 runs. Maintainer must choose: raise profile `runs` to 8 (≈10.6 h for `modern`/core/9fw), or lower the gate with measured justification. Add a pre-flight check in `publish-mode.js:27-44`. A quiet-host variance study is still needed to justify `30s/15s/2s` | `apps/benchmark` maintainer | **Yes** — publishable runs cannot pass until fixed |
-| Security-default 1 | Delete `deferredConfigError` (`middleware.ts:119,184-199`); throw synchronously at construction; update `helmet-config-failfast.test.ts:27-49`, `helmet.test.ts:855-863`, `stage-effects.test.ts:39-44`; update `packages/middleware/helmet/ARCHITECTURE.md:223-232` and `README.md:275`; add changeset (behavior change) | `@nextrush/helmet` maintainer | No |
-| Security-default 2 | Keep `'auto'` fail-closed; correct `constants.ts:28-34` and `serializer.ts:55-57` JSDoc; optional once-per-process non-production warning on non-loopback plain-HTTP fallback (`secure-resolution.ts:28-33`) | `@nextrush/cookies` maintainer | No |
+| Call 1 | Completed: regression tests + `_bootResiduePoisoned` guards in `assertConfigurable()` and `_compileCallback()`; cleared `extensionLifecycleStates` destroyed state on re-registration; documented post-close `fetch()` re-boot and pre-boot `onClose` clearing | `@nextrush/core` maintainer | Done |
+| Call 2 | Completed: stale T033 claim removed in `docs/audits/03-gap-checklist.md` | Docs maintainer | Done |
+| Call 3 | Completed: recorded exact 8 fixed / 39 independent split; kept `scripts/verify-release-state.ts` as guard; cross-linked RFC-040 | Release maintainer | Done |
+| Call 4 | Completed: versioned capability subset ledger with 93 denominator and `packages/adapters/conformance/README.md` update | Adapters maintainer | Done |
+| Call 5 | Completed: `RFC-062` + `@nextrush/testing` v2.0.0 explicit `bodyParser` opt-in; hand-rolled auto-parser removed | `@nextrush/testing` maintainer | Done |
+| Call 6 | Completed: `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight check in `publish-mode.js` (quiet-host variance study for `30s/15s/2s` remains an optional future calibration) | `apps/benchmark` maintainer | Done |
+| Security-default 1 | Completed: removed `deferredConfigError`; `reportingEndpoints` now throws synchronously at construction, with tests, docs, and changeset updated | `@nextrush/helmet` maintainer | Done |
+| Security-default 2 | Completed: kept `'auto'` fail-closed; corrected JSDoc in `constants.ts` and `serializer.ts` | `@nextrush/cookies` maintainer | Done |
 
 ### 8.6 Judge-verified corrections recorded in §2.1
 
@@ -303,7 +303,7 @@ See §2.1 for the verified state per call.
 
 ### 9.2 After
 
-Pending implementation of §8.5 follow-ups. No runtime change has been made.
+All §8.5 follow-ups are implemented (see the `Implementation status` field and Adoption progress header above).
 
 ### 9.3 Boundaries and ownership
 
@@ -395,8 +395,7 @@ The register is documentation-only and fully reversible. Each follow-up's rollba
 
 ### Technical debt accepted
 
-- Temporary dual-timing in `@nextrush/helmet` remains until Security-default 1 is implemented.
-- Call 6 run-count mismatch remains until §8.5 is resolved.
+- None of the original Call 6 run-count mismatch or dual-timing `@nextrush/helmet` items remain open (resolved in §8.5). Optional quiet-host variance calibration for Call 6 `30s/15s/2s` remains unscheduled.
 
 ---
 
@@ -404,8 +403,8 @@ The register is documentation-only and fully reversible. Each follow-up's rollba
 
 | Risk / failure mode | Trigger / cause | Likelihood | Impact | Detection | Mitigation / recovery | Owner |
 | --- | --- | --- | --- | --- | --- | --- |
-| Publishable benchmark runs fail after hours of compute | `runs` (3 / 5 / 3) below `PUBLISHABLE_MIN_PAIRS` (8) | High | Med | `publishable.js:440-444` rejection | Resolve §8.5 Call 6 blocker; add pre-flight check in `publish-mode.js` | `apps/benchmark` maintainer |
-| Misconfigured `reportingEndpoints` discovered only at first request | Deferred `deferredConfigError` in `helmet` | Med | Med | First-request 500 / test failure | Security-default 1 implementation | `@nextrush/helmet` maintainer |
+| Publishable benchmark runs fail after hours of compute | `runs` below `PUBLISHABLE_MIN_PAIRS` (8) | Low (mitigated) | Med | `E_PUBLISH_RUNS` pre-flight check in `publish-mode.js` | Resolved via `PUBLISHABLE_RUNS = 9` + pre-flight validation | `apps/benchmark` maintainer |
+| Misconfigured `reportingEndpoints` discovered only at first request | Deferred `deferredConfigError` in `helmet` | Low (mitigated) | Med | Synchronous throw at `helmet()` construction | Resolved in Security-default 1 | `@nextrush/helmet` maintainer |
 | Plain-HTTP LAN dev unexpectedly drops `Set-Cookie` | `secure: 'auto'` returns `true` for non-loopback HTTP | Low–Med | Low–Med | Missing cookie in browser/client on LAN IP | Document explicit `secure: false` for non-loopback HTTP dev; optional dev warning | `@nextrush/cookies` maintainer |
 | `@nextrush/testing` false-green tests | Hand-rolled parser accepts inputs body-parser rejects | Med | High | Production-only 415 or undefined `ctx.body` | Call 5 implementation under v2.0.0 | `@nextrush/testing` maintainer |
 | Restarted app serves requests without extensions | Post-close `fetch()` re-boots silently | Low–Med | Med | Missing decorations/extensions at runtime | Call 1 guards and documentation | `@nextrush/core` maintainer |
@@ -448,13 +447,11 @@ Not applicable — documentation-only decision register. Operational readiness a
 | Stale premise approval | Yes | Corrected | Original register described uncommitted and "explicit parser" states that were not true | §2.1, §8.6 |
 | Silent conformance denominator filtering | Yes | Avoided | Call 4 keeps the 93 denominator | §6.1 |
 | Inconsistent config validation timing | Yes | Resolved by decision | `hsts` fails synchronously while `reportingEndpoints` defers | Security-default 1 |
-| Two implementations of one contract | Yes | Flagged | Hand-rolled `@nextrush/testing` parser duplicates `@nextrush/body-parser` | Call 5 |
+| Two implementations of one contract | Yes | Resolved | Hand-rolled `@nextrush/testing` parser replaced by explicit `@nextrush/body-parser` opt-in | Call 5 (`RFC-062`) |
 
 ### 16.1 Accepted design smells or compromises
 
-- **Concern:** `@nextrush/helmet` mixes synchronous and deferred config error timing.
-- **Why accepted:** Until Security-default 1 is implemented.
-- **Owner and removal trigger:** `@nextrush/helmet` maintainer; removed when Security-default 1 ships.
+- None open — `@nextrush/helmet` dual-timing was removed when Security-default 1 shipped.
 
 ---
 

@@ -9,7 +9,6 @@ packages:
   - examples/*
 
 catalogMode: prefer
-cleanupUnusedCatalogs: true
 minimumReleaseAge: 0
 virtualStoreType: project
 
@@ -60,38 +59,40 @@ ignoredBuiltDependencies:
   - unrs-resolver
 
 catalog:
-  '@azure/functions': 4.17.1
-  '@changesets/changelog-github': ^2.0.1
-  '@changesets/cli': ^3.2.0
-  '@clack/prompts': ^1.9.0
-  '@platformatic/flame': ^1.7.0
-  '@playwright/test': ^1.66.1
-  '@radix-ui/react-popover': ^1.4.1
-  '@tailwindcss/postcss': ^4.3.5
-  '@types/ws': ^8.18.2
-  '@vitest/coverage-v8': ^5.1.2
-  dotenv: ^18.0.10
-  elysia: 2.0.0-rc.10
-  '@elysia/node': 2.0.0-rc.2
-  fumadocs-core: 17.0.2
-  fumadocs-mdx: 16.1.5
-  fumadocs-ui: 17.0.2
-  lucide-react: ^1.94.0
-  mermaid: ^13.0.0
-  on-headers: 1.1.0
-  postcss: ^8.5.35
-  response-time: ^2.3.4
-  serve: ^14.2.8
-  shiki: ^4.6.1
-  tailwind-merge: ^3.7.3
-  tailwindcss: ^4.3.5
-  turbo: ^2.11.17
-  ws: ^8.23.4
-  zbsearch: ^4.0.4
-  '@arethetypeswrong/cli': ^0.18.6
-  publint: ^0.3.25
-  husky: ^9.1.7
-  mitata: 1.0.34
+  unused: prune
+  entries:
+    '@azure/functions': 4.17.1
+    '@changesets/changelog-github': ^2.0.1
+    '@changesets/cli': ^3.2.0
+    '@clack/prompts': ^1.9.0
+    '@platformatic/flame': ^1.7.0
+    '@playwright/test': ^1.66.1
+    '@radix-ui/react-popover': ^1.4.1
+    '@tailwindcss/postcss': ^4.3.5
+    '@types/ws': ^8.18.2
+    '@vitest/coverage-v8': ^5.1.2
+    dotenv: ^18.0.10
+    elysia: 2.0.0-rc.10
+    '@elysia/node': 2.0.0-rc.2
+    fumadocs-core: 17.0.2
+    fumadocs-mdx: 16.1.5
+    fumadocs-ui: 17.0.2
+    lucide-react: ^1.94.0
+    mermaid: ^13.0.0
+    on-headers: 1.1.0
+    postcss: ^8.5.35
+    response-time: ^2.3.4
+    serve: ^14.2.8
+    shiki: ^4.6.1
+    tailwind-merge: ^3.7.3
+    tailwindcss: ^4.3.5
+    turbo: ^2.11.17
+    ws: ^8.23.4
+    zbsearch: ^4.0.4
+    '@arethetypeswrong/cli': ^0.18.6
+    publint: ^0.3.25
+    husky: ^9.1.7
+    mitata: 1.0.34
 
 overrides:
   cross-spawn: '>=7.1.1'
