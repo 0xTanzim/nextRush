@@ -605,6 +605,10 @@ describe('5.11 edge cases', () => {
       '/public/%C1%1Csecret',
       '/public/%c0%2e/secret',
       '/public/%c0%2f/secret',
+      '/public/%e0%80%ae/secret',
+      '/public/%E0%80%AF/secret',
+      '/public/%f0%80%80%ae/secret',
+      '/public/%F0%80%80%AF/secret',
     ];
 
     for (const path of bypassPaths) {
@@ -613,6 +617,32 @@ describe('5.11 edge cases', () => {
       await protect(ctx as never, next);
       expect(next, `path=${path}`).not.toHaveBeenCalled();
       expect(ctx.status, `path=${path}`).toBe(403);
+    }
+  });
+
+  it('rejects untrimmed and mixed-case Sec-Fetch-Site: Cross-Site headers', async () => {
+    const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const token = await generateToken(TEST_SECRET);
+    const protect = csrf({
+      secret: TEST_SECRET,
+      sessionBinding: 'none',
+      originCheck: true,
+      allowedOrigins: [ALLOWED_ORIGIN],
+    });
+    for (const headerVal of [' Cross-Site ', 'CROSS-SITE', 'Cross-Site']) {
+      next.mockClear();
+      const ctx = createMockContext({
+        method: 'POST',
+        headers: {
+          cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
+          [CSRF_HEADER]: token,
+          'sec-fetch-site': headerVal,
+          origin: ALLOWED_ORIGIN,
+        },
+      });
+      await protect(ctx as never, next);
+      expect(next, `headerVal=${headerVal}`).not.toHaveBeenCalled();
+      expect(ctx.status, `headerVal=${headerVal}`).toBe(403);
     }
   });
 });

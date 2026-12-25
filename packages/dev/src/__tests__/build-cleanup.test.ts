@@ -156,4 +156,48 @@ describe('cleanDirectory safety guards (C2)', () => {
   it('succeeds as a no-op when target directory does not exist inside workspace', async () => {
     await expect(cleanDirectory('nonexistent-dist', testDir)).resolves.toBeUndefined();
   });
+
+  it('refuses to delete a regular file target', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const filePath = path.join(testDir, 'important.txt');
+    await fs.writeFile(filePath, 'keep-me');
+
+    await expect(cleanDirectory('important.txt', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
+    expect(await fs.readFile(filePath, 'utf8')).toBe('keep-me');
+  });
+
+  it('rejects circular symlink ancestors with DEV_CLEANUP_UNSAFE_PATH instead of raw ELOOP', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const linkA = path.join(testDir, 'a');
+    const linkB = path.join(testDir, 'b');
+    await fs.symlink(linkB, linkA, 'dir');
+    await fs.symlink(linkA, linkB, 'dir');
+
+    await expect(cleanDirectory('a/sub', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
+  });
+
+  it('rejects a circular symlink working directory with DEV_CLEANUP_UNSAFE_PATH instead of raw ELOOP', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const linkA = path.join(testDir, 'loop-a');
+    const linkB = path.join(testDir, 'loop-b');
+    await fs.symlink(linkB, linkA, 'dir');
+    await fs.symlink(linkA, linkB, 'dir');
+
+    await expect(cleanDirectory('dist', linkA)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
+  });
 });

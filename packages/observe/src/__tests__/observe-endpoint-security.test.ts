@@ -330,6 +330,22 @@ describe('observe /_nextrush/* CSRF and fetch-metadata protection', () => {
         }),
       );
       expect(uppercaseHost.status).toBe(200);
+
+      const streamedNoContentType = await app.fetch(
+        new Request('http://localhost:3000/_nextrush/profile', {
+          method: 'POST',
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"durationMs":10}'));
+              controller.close();
+            },
+          }),
+          // @ts-expect-error duplex is required by Undici/Node fetch for ReadableStream bodies
+          duplex: 'half',
+        }),
+      );
+      expect(streamedNoContentType.status).toBe(415);
+      expectErrorEnvelope(await streamedNoContentType.json(), 415, 'TELEMETRY_UNSUPPORTED_MEDIA_TYPE');
     } finally {
       await app.close();
     }

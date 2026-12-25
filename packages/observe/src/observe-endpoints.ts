@@ -67,8 +67,18 @@ function extractRequestTarget(ctx: import('@nextrush/types').Context): {
   }
   const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
   const ctxProto = (ctx as { readonly protocol?: string }).protocol;
+  const socketEncrypted = (
+    ctx.raw as { readonly req?: { readonly socket?: { readonly encrypted?: boolean } } } | undefined
+  )?.req?.socket?.encrypted;
   const protocol =
-    urlProtocol ?? (ctxProto === 'http' || ctxProto === 'https' ? `${ctxProto}:` : undefined);
+    urlProtocol ??
+    (ctxProto === 'http' || ctxProto === 'https'
+      ? `${ctxProto}:`
+      : socketEncrypted === true
+        ? 'https:'
+        : socketEncrypted === false
+          ? 'http:'
+          : undefined);
   return { host, protocol };
 }
 
@@ -574,9 +584,36 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             );
           });
           if (typeof app.post === 'function') {
-            app.post('/_nextrush/profile', (ctx, next) => {
+            app.post('/_nextrush/profile', async (ctx, next) => {
               if (!enforceObserveEndpointSecurity(ctx)) return;
               if (!checkJsonPostContentType(ctx, 'POST /_nextrush/profile')) return;
+              const rawContentType = ctx.get('content-type') ?? '';
+              const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+              if (mediaType === '') {
+                let rawBody: unknown = ctx.body;
+                if (rawBody === undefined && typeof ctx.readBody === 'function') {
+                  try {
+                    rawBody = await ctx.readBody();
+                  } catch {
+                    sendUnsupportedMediaType(ctx, 'POST /_nextrush/profile');
+                    return;
+                  }
+                }
+                if (rawBody === undefined && typeof ctx.bodySource.text === 'function') {
+                  try {
+                    rawBody = await ctx.bodySource.text();
+                  } catch {
+                    rawBody = undefined;
+                  }
+                }
+                if (
+                  rawBody !== undefined &&
+                  !(typeof rawBody === 'string' && rawBody.trim().length === 0)
+                ) {
+                  sendUnsupportedMediaType(ctx, 'POST /_nextrush/profile');
+                  return;
+                }
+              }
               return profileHandler(ctx, next);
             });
             mountedPaths.push('/_nextrush/profile');

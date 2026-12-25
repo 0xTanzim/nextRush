@@ -238,4 +238,26 @@ describe('trace stream endpoint security', () => {
     await hub.traceByIdHandler({ environment: 'test' })(missing.ctx, async () => undefined);
     expect(missing.ctx.status).toBe(404);
   });
+
+  it('honors ?limit=0 without falling back to replayBufferSize and derives HTTP scheme from raw socket', async () => {
+    const hub = createTraceStreamHub({ ringSize: 4, replayBufferSize: 4 });
+    hub.push(span({ traceId: 'a'.repeat(32), name: '/one' }), true);
+    hub.push(span({ traceId: 'b'.repeat(32), name: '/two' }), true);
+
+    const zero = fakeCtx({ path: '/_nextrush/traces/recent', query: { limit: '0' } });
+    await hub.recentTracesHandler({ environment: 'test' })(zero.ctx, async () => undefined);
+    expect(zero.ctx.status).toBe(200);
+    expect(zero.jsonCalls[0]?.payload).toEqual({ traces: [] });
+
+    const schemeMismatch = fakeCtx({
+      path: '/_nextrush/traces/recent',
+      headers: { host: 'app.example', origin: 'https://app.example' },
+    });
+    (schemeMismatch.ctx as unknown as { raw: unknown }).raw = {
+      req: { socket: { encrypted: false } },
+    };
+    await hub.recentTracesHandler({ environment: 'test' })(schemeMismatch.ctx, async () => undefined);
+    expect(schemeMismatch.ctx.status).toBe(403);
+    hub.closeAll();
+  });
 });

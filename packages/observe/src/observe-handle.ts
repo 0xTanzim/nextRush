@@ -54,6 +54,7 @@ import {
   type TraceTimelineFrame,
 } from '@nextrush/telemetry';
 
+import { getActiveObserveHandle, runWithObserveHandle } from './observe-als';
 import { isEphemeralIsolate, validateObserveConfig } from './observe-lifecycle';
 import { attachObserveEndpoints } from './observe-endpoints';
 import { readEnv } from './otel-env';
@@ -141,6 +142,7 @@ export interface ObserveOptions {
   readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly onError?: (error: unknown) => void;
   readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
+  readonly defaultHandle?: boolean;
   readonly advanced?: Partial<TelemetryOptions>;
 }
 
@@ -644,7 +646,15 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     fetch: tracedFetchFn,
 
     middleware(): Middleware {
-      return tel.middleware();
+      const base = tel.middleware();
+      const wrapped = ((ctx: Parameters<Middleware>[0], next: Parameters<Middleware>[1]) =>
+        runWithObserveHandle(handle, () => base(ctx, next))) as Middleware;
+      Object.defineProperty(wrapped, 'telemetryObserver', {
+        value: tel.observer,
+        enumerable: false,
+        configurable: true,
+      });
+      return wrapped;
     },
 
     snapshot(): TelemetrySnapshot {
@@ -687,9 +697,13 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       attrsOrOpts?: SpanAttributes | SpanOptions,
     ): T {
       if (!isSampledTraceActive() && !isSpanOptionsObj(attrsOrOpts)) {
-        return fn(NOOP_SPAN);
+        return getActiveObserveHandle() === handle
+          ? fn(NOOP_SPAN)
+          : runWithObserveHandle(handle, () => fn(NOOP_SPAN));
       }
-      return internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts));
+      return getActiveObserveHandle() === handle
+        ? internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts))
+        : runWithObserveHandle(handle, () => internal.withSpanSync(name, fn, normalizeSpanOptions(attrsOrOpts)));
     },
 
     wrap: wrapTarget,
@@ -770,9 +784,11 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
       };
 
       try {
-        const res = runInAmbientSpanContext(
-          { traceId: bgTraceId, spanId: bgSpanId, sampled: true, activeSpanIds: [], observeHandle: handle },
-          () => internal.withSpanSync(name, fn, { kind: 'INTERNAL', links }),
+        const res = runWithObserveHandle(handle, () =>
+          runInAmbientSpanContext(
+            { traceId: bgTraceId, spanId: bgSpanId, sampled: true, activeSpanIds: [], observeHandle: handle },
+            () => internal.withSpanSync(name, fn, { kind: 'INTERNAL', links }),
+          ),
         );
         if (isThenable(res)) {
           return Promise.resolve(res).finally(done) as unknown as T;
@@ -841,8 +857,11 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
   };
 
   const attachedCapabilities = new Set<CapabilityRegistryLike>();
+  const registerAsDefault = opts.defaultHandle !== false;
   internal.setObserveHandle(handle);
-  liveObserveHandles.push(handle);
+  if (registerAsDefault) {
+    liveObserveHandles.push(handle);
+  }
 
   const obsRec = tel.observer as unknown as Record<symbol, unknown>;
   obsRec[OBSERVE_HANDLE_KEY] = handle;
@@ -883,6 +902,8 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
     });
   }
 
-  setDefaultObserveHandle(handle);
+  if (registerAsDefault) {
+    setDefaultObserveHandle(handle);
+  }
   return handle;
 }

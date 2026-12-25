@@ -87,8 +87,18 @@ function extractTraceRequestTarget(ctx: Context): {
   }
   const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
   const ctxProto = (ctx as { readonly protocol?: string }).protocol;
+  const socketEncrypted = (
+    ctx.raw as { readonly req?: { readonly socket?: { readonly encrypted?: boolean } } } | undefined
+  )?.req?.socket?.encrypted;
   const protocol =
-    urlProtocol ?? (ctxProto === 'http' || ctxProto === 'https' ? `${ctxProto}:` : undefined);
+    urlProtocol ??
+    (ctxProto === 'http' || ctxProto === 'https'
+      ? `${ctxProto}:`
+      : socketEncrypted === true
+        ? 'https:'
+        : socketEncrypted === false
+          ? 'http:'
+          : undefined);
   return { host, protocol };
 }
 
@@ -436,7 +446,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
           }
         }
         const limitRaw = Array.isArray(ctx.query.limit) ? ctx.query.limit[0] : ctx.query.limit;
-        const limit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) || replayBufferSize : replayBufferSize;
+        const parsedLimit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) : Number.NaN;
+        const limit = Number.isFinite(parsedLimit) && parsedLimit >= 0 ? parsedLimit : replayBufferSize;
         ctx.json({ traces: this.getRecentTraces(limit) }, 200);
       };
     },

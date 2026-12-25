@@ -108,7 +108,7 @@ function defaultTokenExtractor(ctx: Context): string | undefined | Promise<strin
  * it never grants access on its own. A missing `Origin` fails closed.
  */
 function checkOrigin(ctx: Context, allowedOriginsSet: Set<string>): boolean {
-  const fetchSite = ctx.get('sec-fetch-site');
+  const fetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
   if (fetchSite === 'cross-site') return false;
 
   const origin = ctx.get('origin');
@@ -202,7 +202,9 @@ function hasUnsafePathSegments(path: string): boolean {
         lower.includes('%5c') ||
         lower.includes('%00') ||
         lower.includes('%c0') ||
-        lower.includes('%c1')
+        lower.includes('%c1') ||
+        lower.includes('%e0%80') ||
+        lower.includes('%f0%80')
       ) {
         return true;
       }

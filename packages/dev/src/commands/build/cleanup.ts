@@ -19,6 +19,17 @@ function getFsErrorCode(err: unknown): string | undefined {
     : undefined;
 }
 
+function throwUnsafeOnEloop(err: unknown, targetPath: string): void {
+  if (getFsErrorCode(err) === 'ELOOP') {
+    throw new DevError(
+      'DEV_CLEANUP_UNSAFE_PATH',
+      `Refusing to clean path with symbolic link loop: ${targetPath}\n` +
+      'The output directory and its ancestors must not contain circular symbolic links.',
+      { status: 400 },
+    );
+  }
+}
+
 export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
   const fs = await getNodeFsPromises();
   const path = await getNodePath();
@@ -59,6 +70,7 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
   try {
     realWorkingDir = await fs.realpath(workingDir);
   } catch (err) {
+    throwUnsafeOnEloop(err, workingDir);
     if (getFsErrorCode(err) === 'ENOENT') {
       return;
     }
@@ -78,10 +90,11 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
     }
   };
 
-  let targetStats: { isSymbolicLink(): boolean } | undefined;
+  let targetStats: { isSymbolicLink(): boolean; isDirectory(): boolean } | undefined;
   try {
     targetStats = await fs.lstat(resolvedDir);
   } catch (err) {
+    throwUnsafeOnEloop(err, resolvedDir);
     const code = getFsErrorCode(err);
     if (code !== 'ENOENT' && code !== 'ENOTDIR') {
       throw err;
@@ -97,7 +110,21 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
         { status: 400 },
       );
     }
-    const realTarget = await fs.realpath(resolvedDir);
+    if (!targetStats.isDirectory()) {
+      throw new DevError(
+        'DEV_CLEANUP_UNSAFE_PATH',
+        `Refusing to clean non-directory path: ${resolvedDir}\n` +
+        'The output directory must be a directory.',
+        { status: 400 },
+      );
+    }
+    let realTarget: string;
+    try {
+      realTarget = await fs.realpath(resolvedDir);
+    } catch (err) {
+      throwUnsafeOnEloop(err, resolvedDir);
+      throw err;
+    }
     assertInsideRealRoot(realTarget, false);
   } else {
     // Reject dangling or escaping symlink ancestors even when the leaf target does not exist yet.
@@ -121,6 +148,7 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
           if (err instanceof DevError) {
             throw err;
           }
+          throwUnsafeOnEloop(err, ancestor);
           const code = getFsErrorCode(err);
           if (code !== 'ENOENT' && code !== 'ENOTDIR') {
             throw err;
@@ -136,6 +164,7 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
           if (err instanceof DevError) {
             throw err;
           }
+          throwUnsafeOnEloop(err, ancestor);
           const code = getFsErrorCode(err);
           if (code !== 'ENOENT' && code !== 'ENOTDIR') {
             throw err;
