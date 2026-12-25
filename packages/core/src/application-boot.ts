@@ -140,12 +140,17 @@ function auditCompiledRoutes(
   }
 }
 
-function runSecurityAudits(target: ApplicationBootTarget): void {
+function runSecurityAudits(
+  target: ApplicationBootTarget,
+  precompiledRootRoutes?: readonly CompiledRouteIR[]
+): void {
   const seen = new Set<SecurityAuditCheck>();
   for (const audit of target.securityAudits) {
     applySecurityVerdict(target, audit, seen);
   }
-  if (target.router !== undefined && typeof target.router.compileRoutes === 'function') {
+  if (precompiledRootRoutes !== undefined) {
+    auditCompiledRoutes(target, precompiledRootRoutes, seen);
+  } else if (target.router !== undefined && typeof target.router.compileRoutes === 'function') {
     auditCompiledRoutes(target, target.router.compileRoutes(), seen);
   }
   for (const seg of target._segments) {
@@ -272,11 +277,13 @@ function finalizeApplicationBoot(
   precompiledRootRoutes?: readonly CompiledRouteIR[]
 ): number {
   assertNotPoisoned(target);
+  let rootRoutes = precompiledRootRoutes;
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[
     CLASS_REBIND_KEY
   ];
   if (typeof rebindClassRoutes === 'function') {
     rebindClassRoutes();
+    rootRoutes = undefined;
   }
   applyPendingBakedMounts(target);
   if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) === 0) {
@@ -285,9 +292,9 @@ function finalizeApplicationBoot(
     target._flags |= FLAG_ROUTER_MOUNTED;
   }
   if (target.isProduction) {
-    runSecurityAudits(target);
+    runSecurityAudits(target, rootRoutes);
   }
-  applyRouterSeal(target, true, precompiledRootRoutes);
+  applyRouterSeal(target, true, rootRoutes);
   target._compiledApp = undefined;
   const wasReady = (target._flags & FLAG_READY) !== 0;
   target._flags |= FLAG_READY;
@@ -892,6 +899,7 @@ const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
 };
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
+  assertNotPoisoned(target);
   if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {
     const bootRoutes = saveBootBaselines(target);
     finalizeApplicationBoot(target, bootRoutes);

@@ -1,7 +1,6 @@
 import { NextRushError } from '@nextrush/errors';
-import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import { CLASS_REBIND_KEY, OBSERVE_HANDLE_KEY, ROUTES_OWNER_KEY, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import type { Extension, Router } from '@nextrush/types';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { createApp, type Application } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -716,6 +715,91 @@ describe('mounted child router sealing from pipeline segments', () => {
     expect(() => app.compileRunnerCallback()).toThrow(
       expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
     );
+    expect(() => app.start()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    let mounted = false;
+    expect(() =>
+      app.setTelemetryObserver({
+        onRequestStart: () => ({}),
+        onRequestEnd: () => {},
+        mountEndpoints: () => {
+          mounted = true;
+        },
+      })
+    ).toThrow(expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' }));
+    expect(mounted).toBe(false);
+    expect(app.telemetryObserver).toBeUndefined();
+  });
+
+  it('rejects fetch() on a poisoned app with NR_CORE_BOOT_ROLLBACK_RESIDUE before touching router.compileRoutes()', async () => {
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    app.extend({
+      name: 'late-route-poison-fetch',
+      setup: async ({ app: host }) => {
+        await gate;
+        (host as unknown as Application).get('/secret', (ctx) => ctx.json({ secret: true }));
+      },
+    });
+
+    const boot = app.ready();
+    await new Promise((r) => setImmediate(r));
+    const closing = app.close();
+    releaseGate();
+
+    await closing;
+    await expect(boot).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    const origCompile = router.compileRoutes.bind(router);
+    router.compileRoutes = () => {
+      throw new Error('corrupt router compile should not mask poison error');
+    };
+    try {
+      expect(() => app.fetch(new Request('http://localhost/secret'))).toThrow(
+        expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+      );
+    } finally {
+      router.compileRoutes = origCompile;
+    }
+  });
+
+  it('preserves cached compiledApp when a frozen app rejects configuration mutation', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.get('/ok', (ctx) => ctx.json({ ok: true }));
+    await app.ready();
+    const first = app.compile();
+    expect(() => app.use(async (_ctx, next) => next())).toThrow(
+      expect.objectContaining({ code: 'APP_FROZEN' })
+    );
+    expect(app.compile()).toBe(first);
+    await app.close();
+  });
+
+  it('invalidates precompiledRootRoutes when CLASS_REBIND_KEY mutates routes during 0-extension boot', async () => {
+    const router = createCompilableTestRouter();
+    const app = createApp({ router });
+    let childSealed = false;
+    const childRouter = {
+      seal: () => {
+        childSealed = true;
+      },
+      compileRoutes: () => [],
+    };
+    const ownerMw = Object.assign(async (_ctx: unknown, next: () => Promise<void>) => next(), {
+      [ROUTES_OWNER_KEY]: childRouter,
+    });
+    (app as unknown as Record<symbol, () => void>)[CLASS_REBIND_KEY] = () => {
+      app.get('/rebound', ownerMw as never, (ctx) => ctx.json({ ok: true }));
+    };
+
+    await app.ready();
+    expect(childSealed).toBe(true);
+    await app.close();
   });
 
   it('runs destroy() when the same extension is re-registered after close() and closed before ready()', async () => {

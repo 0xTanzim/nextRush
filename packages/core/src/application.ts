@@ -241,6 +241,7 @@ export class Application {
   }
 
   setTelemetryObserver(observer: TelemetryObserver): this {
+    assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
         'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).',
@@ -313,7 +314,6 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
-    this._compiledApp = undefined;
     assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
@@ -323,6 +323,7 @@ export class Application {
         }
       );
     }
+    this._compiledApp = undefined;
   }
 
   use(...middleware: Middleware[]): this {
@@ -785,6 +786,7 @@ export class Application {
   }
 
   start(): void {
+    assertNotPoisoned(this);
     this._flags |= FLAG_RUNNING;
   }
 
