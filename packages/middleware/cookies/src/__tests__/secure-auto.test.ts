@@ -221,4 +221,43 @@ describe('SEC-08: secure "auto" default', () => {
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
     expect(setCookie[0]).not.toMatch(/(^|; )Secure(;|$)/);
   });
+
+  it('omits Secure on the full RFC 1122 127.0.0.0/8 loopback range and mapped/expanded IPv6 loopback', async () => {
+    for (const ip of [
+      '127.0.0.1',
+      '127.0.0.2',
+      '127.255.255.254',
+      '::1',
+      '0:0:0:0:0:0:0:1',
+      '::ffff:127.0.0.1',
+      '::ffff:127.0.0.2',
+      '::ffff:7f00:1',
+    ]) {
+      const ctx = createMockContext({ ip, encrypted: false });
+      const cookie = await setAndCapture(ctx);
+      expect(cookie, `ip=${ip}`).not.toMatch(/(^|; )Secure(;|$)/);
+    }
+  });
+
+  it('fails closed and emits Secure for non-loopback, unspecified, zoned, or malformed loopback-like IPs', async () => {
+    for (const ip of [
+      '::',
+      '0.0.0.0',
+      '127.0.0.256',
+      '127.0.0.01',
+      '127.0.0.1%lo',
+      '::1%lo0',
+      '::ffff:127.0.0.256',
+      '::ffff:128.0.0.1',
+      '128.0.0.1',
+      '10.0.0.1',
+      '203.0.113.5',
+      '',
+      ' 127.0.0.1 ',
+    ]) {
+      const ctx = createMockContext({ ip, encrypted: false });
+      const cookie = await setAndCapture(ctx);
+      expect(cookie, `ip=${ip}`).toMatch(/(^|; )Secure(;|$)/);
+    }
+  });
 });

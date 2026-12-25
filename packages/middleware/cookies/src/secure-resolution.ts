@@ -1,10 +1,35 @@
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
 import type { Context } from '@nextrush/types';
 import type { CookieOptions } from './types.js';
 
-const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
 function isLoopbackIp(ip: string): boolean {
-  return LOOPBACK_IPS.has(ip);
+  // Reject zone IDs and brackets before parsing because parseIpv6Groups strips both.
+  if (ip.length === 0 || ip.includes('%') || ip.includes('[') || ip.includes(']')) {
+    return false;
+  }
+
+  const v4 = parseIpv4Int(ip);
+  if (v4 !== undefined) {
+    return (v4 >>> 24) === 127;
+  }
+
+  if (!ip.includes(':')) return false;
+  const groups = parseIpv6Groups(ip);
+  if (groups === undefined) return false;
+
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0
+  ) {
+    const g6 = groups[6];
+    if (groups[5] === 0 && g6 === 0 && groups[7] === 1) return true;
+    if (groups[5] === 0xffff && g6 !== undefined && (g6 >>> 8) === 127) return true;
+  }
+
+  return false;
 }
 
 function isTransportEncrypted(ctx: Context): boolean {

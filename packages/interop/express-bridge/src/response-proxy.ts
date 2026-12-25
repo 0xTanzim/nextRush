@@ -1,5 +1,9 @@
 import type { Context, ResponseBody } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
+import {
+  GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
+  REMOVE_RESPONSE_HEADER_KEY,
+} from '@nextrush/http-codec/symbols';
 import { assertHeaderSafe } from '@nextrush/runtime';
 import { UnsupportedExpressApiError } from './errors';
 import { serializeCookie, type ExpressCookieOptions } from './cookie-serialize';
@@ -50,6 +54,17 @@ function collectWriteHeadEntries(maybeHeaders: unknown): [string, string | strin
   }
   if (Array.isArray(maybeHeaders)) {
     const rawArray = maybeHeaders as unknown[];
+    if (rawArray.length > 0 && Array.isArray(rawArray[0])) {
+      for (const item of rawArray) {
+        if (!Array.isArray(item) || item.length < 2) continue;
+        const name = String(item[0]);
+        const coerced = coerceHeaderValue(item[1]);
+        if (coerced === undefined) continue;
+        assertHeaderSafe(name, coerced);
+        entries.push([name, coerced]);
+      }
+      return entries;
+    }
     for (let i = 0; i + 1 < rawArray.length; i += 2) {
       const name = String(rawArray[i]);
       const coerced = coerceHeaderValue(rawArray[i + 1]);
@@ -66,6 +81,11 @@ function collectWriteHeadEntries(maybeHeaders: unknown): [string, string | strin
     entries.push([name, coerced]);
   }
   return entries;
+}
+
+interface OutgoingHeaderSource {
+  readonly contentType?: string;
+  extraHeaders?: () => readonly (readonly [string, string])[] | undefined;
 }
 
 export function createResponseProxy(deps: ResponseProxyDeps): unknown {
@@ -85,7 +105,44 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     if (statusExplicit) {
       rawRes.statusCode = ctx.status;
     }
-    if (pendingHeaders === undefined || typeof rawRes.setHeader !== 'function') return;
+    if (typeof rawRes.setHeader !== 'function') return;
+
+    const outgoing = (ctx as unknown as Record<symbol, OutgoingHeaderSource | undefined>)[
+      OUTGOING_RESPONSE
+    ];
+    if (outgoing !== undefined) {
+      const grouped = new Map<string, { name: string; value: string | string[] }>();
+      if (typeof outgoing.extraHeaders === 'function') {
+        const entries = outgoing.extraHeaders();
+        if (entries !== undefined) {
+          for (const [name, value] of entries) {
+            const lower = name.toLowerCase();
+            if (skipLower?.has(lower) || pendingHeaders?.has(lower)) continue;
+            const existing = grouped.get(lower);
+            if (existing === undefined) {
+              grouped.set(lower, { name, value });
+            } else if (Array.isArray(existing.value)) {
+              existing.value.push(value);
+            } else {
+              existing.value = [existing.value, value];
+            }
+          }
+        }
+      }
+      if (
+        typeof outgoing.contentType === 'string' &&
+        !skipLower?.has('content-type') &&
+        !pendingHeaders?.has('content-type') &&
+        !grouped.has('content-type')
+      ) {
+        rawRes.setHeader('Content-Type', outgoing.contentType);
+      }
+      for (const entry of grouped.values()) {
+        rawRes.setHeader(entry.name, entry.value);
+      }
+    }
+
+    if (pendingHeaders === undefined) return;
     for (const [lower, entry] of pendingHeaders) {
       if (skipLower?.has(lower)) continue;
       rawRes.setHeader(entry.name, entry.value);
@@ -128,10 +185,31 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
 
   const holder: { value: unknown } = { value: undefined };
 
+  let cachedCustomWriteHead: ((...args: unknown[]) => unknown) | undefined;
+  let cachedWrappedWriteHead: ((...args: unknown[]) => unknown) | undefined;
+
   function resolveWriteHead(): unknown {
     const own = target.writeHead;
     if (typeof own === 'function' && own !== origWriteHead && own !== assertWriteHead) {
-      return own;
+      if (own === cachedWrappedWriteHead) {
+        return cachedWrappedWriteHead;
+      }
+      if (own !== cachedCustomWriteHead) {
+        cachedCustomWriteHead = own as (...args: unknown[]) => unknown;
+        // Wrap reassigned writeHead so middleware wrappers (e.g. on-headers)
+        // cannot bypass header injection checks.
+        cachedWrappedWriteHead = function wrappedCustomWriteHead(
+          this: unknown,
+          ...args: unknown[]
+        ): unknown {
+          const maybeHeaders =
+            typeof args[1] === 'object' && args[1] !== null ? args[1] : args[2];
+          collectWriteHeadEntries(maybeHeaders);
+          const result = Reflect.apply(own as (...a: unknown[]) => unknown, this, args);
+          return result === rawRes ? holder.value : result;
+        };
+      }
+      return cachedWrappedWriteHead;
     }
     return assertWriteHead;
   }
@@ -202,9 +280,25 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
   };
   const resCookie = (name: string, value: string, options?: ExpressCookieOptions): unknown => {
     const serialized = serializeCookie(name, value, options);
-    ctx.set('Set-Cookie', serialized);
     const store = ensurePendingHeaders();
-    const existing = store.get('set-cookie');
+    let existing = store.get('set-cookie');
+    if (existing === undefined) {
+      const outgoing = (ctx as unknown as Record<symbol, OutgoingHeaderSource | undefined>)[
+        OUTGOING_RESPONSE
+      ];
+      if (outgoing !== undefined && typeof outgoing.extraHeaders === 'function') {
+        const stagedCookies: string[] = [];
+        for (const [hName, hVal] of outgoing.extraHeaders() ?? []) {
+          if (hName.toLowerCase() === 'set-cookie') stagedCookies.push(hVal);
+        }
+        if (stagedCookies.length === 1) {
+          existing = { name: 'Set-Cookie', value: stagedCookies[0]! };
+        } else if (stagedCookies.length > 1) {
+          existing = { name: 'Set-Cookie', value: stagedCookies };
+        }
+      }
+    }
+    ctx.set('Set-Cookie', serialized);
     if (existing === undefined) {
       store.set('set-cookie', { name: 'Set-Cookie', value: serialized });
     } else if (Array.isArray(existing.value)) {

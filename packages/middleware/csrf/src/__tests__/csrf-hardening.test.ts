@@ -558,4 +558,61 @@ describe('5.11 edge cases', () => {
       })
     ).toThrow('__Host- prefix require secure: true');
   });
+
+  it('enforces __Secure- prefix requirement for secure: true', () => {
+    expect(() =>
+      csrf({
+        secret: TEST_SECRET,
+        sessionBinding: 'none',
+        originCheck: false,
+        cookie: { name: '__Secure-csrf', secure: false },
+      })
+    ).toThrow('__Secure- prefix require secure: true');
+
+    expect(() =>
+      csrf({
+        secret: TEST_SECRET,
+        sessionBinding: 'none',
+        originCheck: false,
+        cookie: { name: '__Secure-csrf', secure: true },
+      })
+    ).not.toThrow();
+
+    expect(() =>
+      csrf({
+        secret: TEST_SECRET,
+        sessionBinding: 'none',
+        originCheck: false,
+        cookie: { name: '__Secure-csrf' },
+      })
+    ).not.toThrow();
+  });
+
+  it('rejects overlong UTF-8 sequences in excludePaths to prevent bypass', async () => {
+    const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const protect = csrf({
+      secret: TEST_SECRET,
+      sessionBinding: 'none',
+      originCheck: false,
+      excludePaths: ['/public/*', '/public/**', '/api/webhook/**'],
+    });
+
+    const bypassPaths = [
+      '/api/webhook/%c0%ae%c0%ae/admin',
+      '/public/%c0%af../secret',
+      '/public/%C0%AFsecret',
+      '/public/%c1%9csecret',
+      '/public/%C1%1Csecret',
+      '/public/%c0%2e/secret',
+      '/public/%c0%2f/secret',
+    ];
+
+    for (const path of bypassPaths) {
+      next.mockClear();
+      const ctx = createMockContext({ method: 'POST', path });
+      await protect(ctx as never, next);
+      expect(next, `path=${path}`).not.toHaveBeenCalled();
+      expect(ctx.status, `path=${path}`).toBe(403);
+    }
+  });
 });

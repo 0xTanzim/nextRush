@@ -196,7 +196,14 @@ function hasUnsafePathSegments(path: string): boolean {
     if (seg === '..' || seg === '.') return true;
     if (seg.includes('%')) {
       const lower = seg.toLowerCase();
-      if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) {
+      if (
+        lower.includes('%2e') ||
+        lower.includes('%2f') ||
+        lower.includes('%5c') ||
+        lower.includes('%00') ||
+        lower.includes('%c0') ||
+        lower.includes('%c1')
+      ) {
         return true;
       }
     }
@@ -368,6 +375,13 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
       throw new CsrfConfigError(
         'CSRF_INVALID_COOKIE_PREFIX',
         'Cookies with __Host- prefix must have path: "/"'
+      );
+    }
+  } else if (cookieName.startsWith('__Secure-')) {
+    if (!cookieOptions.secure) {
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Secure- prefix require secure: true'
       );
     }
   }
