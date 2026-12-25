@@ -1,4 +1,4 @@
-import { createRouter } from '@nextrush/router';
+import { createRouter, endpoint } from '@nextrush/router';
 import type { Extension } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, type Application, type CapabilityRegistry } from '@nextrush/core';
@@ -516,7 +516,7 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     expect(errorCode(caught)).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
   });
 
-  it('does not reset or double-prefix a prefixed router when boot adds routes', async () => {
+  it('replays a prefixed router cleanly without double-prefixing or poisoning when boot adds routes', async () => {
     const router = createRouter({ prefix: '/v1' });
     const app = createApp({ router });
     app.get('/health', (ctx) => ctx.json({ ok: true }));
@@ -536,13 +536,35 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     const patterns = router.compileRoutes().map((r) => `${r.method} ${r.pattern}`);
     expect(patterns).not.toContain('GET /v1/v1/health');
     expect(patterns).toContain('GET /v1/health');
+    expect(patterns).not.toContain('GET /v1/temp');
 
-    let caught: unknown;
-    try {
-      await app.ready();
-    } catch (err) {
-      caught = err;
-    }
-    expect(errorCode(caught)).toBe('NR_CORE_BOOT_ROLLBACK_RESIDUE');
+    await app.ready();
+    expect((await app.fetch(new Request('http://localhost/v1/health'))).status).toBe(200);
+    expect((await app.fetch(new Request('http://localhost/v1/temp'))).status).toBe(404);
+    await app.close();
+  });
+
+  it('replays real @nextrush/router app.all() with endpoint metadata across reboot cycles', async () => {
+    const router = createRouter({ prefix: '/api' });
+    const app = createApp({ router });
+    app.all('/meta-all', endpoint({ summary: 'All meta', tags: ['v1'] }), (ctx) =>
+      ctx.json({ method: ctx.method })
+    );
+    app.extend({
+      name: 'boot-route',
+      setup: ({ app: host }) => {
+        (host as unknown as Application).get('/boot-only', (ctx) => ctx.json({ boot: true }));
+      },
+    });
+
+    await app.ready();
+    expect((await app.fetch(new Request('http://localhost/api/meta-all'))).status).toBe(200);
+    expect((await app.fetch(new Request('http://localhost/api/boot-only'))).status).toBe(200);
+
+    await app.close();
+    await app.ready();
+    expect((await app.fetch(new Request('http://localhost/api/meta-all', { method: 'POST' }))).status).toBe(200);
+    expect((await app.fetch(new Request('http://localhost/api/boot-only'))).status).toBe(404);
+    await app.close();
   });
 });
