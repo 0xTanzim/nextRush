@@ -175,7 +175,11 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
   settleTelemetry: (ctx: TCtx, statusCode: number, error?: unknown) => void,
   logger: Logger
 ): DeadlineSettler<TCtx> {
-  const deadlines = new DeadlineScheduler();
+  const deadlines = new DeadlineScheduler({
+    onError: (err) => {
+      logger.error('Deadline callback threw:', err);
+    },
+  });
 
   function settleFinal(s: WebSettleState<TCtx>, response: Response, error?: unknown): void {
     if (s.d) return;

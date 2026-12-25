@@ -1,5 +1,7 @@
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AbstractBodySource,
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
@@ -418,14 +420,25 @@ function bytesOf(text: string): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-describe('RFC-043: native read for provable-length bodies', () => {
-  it('uses native arrayBuffer() when Content-Length is within the limit without touching body.getReader()', async () => {
+describe('Bounded streaming read even when Content-Length claims a small body', () => {
+  it('reads via body.getReader() when Content-Length is within the limit instead of bypassing to arrayBuffer()', async () => {
+    let readerCalls = 0;
     let arrayBufferCalls = 0;
     const request = fakeRequest({
       headers: { 'content-length': '7' },
       body: {
-        getReader: () => {
-          throw new Error('getReader must not be called when Content-Length proves the body fits');
+        getReader() {
+          readerCalls++;
+          let done = false;
+          return {
+            read: () => {
+              if (done) return Promise.resolve({ done: true, value: undefined });
+              done = true;
+              return Promise.resolve({ done: false, value: new TextEncoder().encode('payload') });
+            },
+            cancel: () => Promise.resolve(),
+            releaseLock: () => undefined,
+          };
         },
       },
       arrayBuffer: () => {
@@ -436,7 +449,148 @@ describe('RFC-043: native read for provable-length bodies', () => {
 
     const source = new WebBodySource(request);
     await expect(source.text()).resolves.toBe('payload');
-    expect(arrayBufferCalls).toBe(1);
+    expect(readerCalls).toBe(1);
+    expect(arrayBufferCalls).toBe(0);
+  });
+
+  it('aborts spoofed Content-Length: 10 streaming 100 KB across buffer(), text(), and json() without draining the stream', async () => {
+    const chunkSize = 1024;
+    const totalChunks = 100;
+    const limit = 2048;
+
+    const makeSpoofedRequest = (contentType?: string) => {
+      let pulls = 0;
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (pulls >= totalChunks) {
+            controller.close();
+            return;
+          }
+          pulls += 1;
+          controller.enqueue(new Uint8Array(chunkSize).fill(0x61));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      const headers: Record<string, string> = { 'content-length': '10' };
+      if (contentType) headers['content-type'] = contentType;
+      const request = new Request('http://localhost/spoof', {
+        method: 'POST',
+        headers,
+        body,
+        duplex: 'half',
+      } as RequestInit);
+      return { request, getPulls: () => pulls, isCancelled: () => cancelled };
+    };
+
+    const bufCase = makeSpoofedRequest();
+    const bufSource = new WebBodySource(bufCase.request, { limit });
+    await expect(bufSource.buffer(limit)).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      code: 'BODY_TOO_LARGE',
+      status: 413,
+      limit,
+      received: chunkSize * 3,
+    });
+    expect(bufCase.isCancelled()).toBe(true);
+    expect(bufCase.getPulls()).toBeLessThanOrEqual(4);
+
+    const textCase = makeSpoofedRequest();
+    const textSource = new WebBodySource(textCase.request, { limit });
+    await expect(textSource.text()).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      code: 'BODY_TOO_LARGE',
+      status: 413,
+      limit,
+      received: chunkSize * 3,
+    });
+    expect(textCase.isCancelled()).toBe(true);
+    expect(textCase.getPulls()).toBeLessThanOrEqual(4);
+
+    const jsonCase = makeSpoofedRequest('application/json');
+    const jsonSource = new WebBodySource(jsonCase.request, { limit });
+    await expect(jsonSource.json()).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      code: 'BODY_TOO_LARGE',
+      status: 413,
+      limit,
+      received: chunkSize * 3,
+    });
+    expect(jsonCase.isCancelled()).toBe(true);
+    expect(jsonCase.getPulls()).toBeLessThanOrEqual(4);
+  });
+
+  it('rejects malformed and smuggled Content-Length values across explicit cases and fast-check fuzzing', async () => {
+    class ProbeBodySource extends AbstractBodySource {
+      protected _buffer(): Promise<Uint8Array> {
+        return Promise.resolve(new Uint8Array(0));
+      }
+      protected _stream(): ReadableStream<Uint8Array> {
+        return new ReadableStream();
+      }
+    }
+
+    const malformed = [
+      '',
+      ' ',
+      '  ',
+      ' 10 ',
+      '10 ',
+      ' 10',
+      '+5',
+      '-1',
+      '1e2',
+      '1E2',
+      '0x10',
+      '0X10',
+      '0b10',
+      '0o10',
+      '5.0',
+      '.5',
+      '10, 10',
+      '10_0',
+      '10\t',
+      '10\r',
+      '9007199254740992',
+      '999999999999999999999',
+      'Infinity',
+      'NaN',
+    ];
+    for (const raw of malformed) {
+      expect(new ProbeBodySource(raw, undefined).contentLength, `raw=${JSON.stringify(raw)}`).toBeUndefined();
+    }
+
+    expect(new ProbeBodySource('0', undefined).contentLength).toBe(0);
+    expect(new ProbeBodySource('00042', undefined).contentLength).toBe(42);
+    expect(new ProbeBodySource(String(Number.MAX_SAFE_INTEGER), undefined).contentLength).toBe(
+      Number.MAX_SAFE_INTEGER
+    );
+
+    expect(new ProbeBodySource(Number.NaN, undefined).contentLength).toBeUndefined();
+    expect(new ProbeBodySource(-1, undefined).contentLength).toBeUndefined();
+    expect(new ProbeBodySource(1.5, undefined).contentLength).toBeUndefined();
+    expect(new ProbeBodySource(Number.POSITIVE_INFINITY, undefined).contentLength).toBeUndefined();
+    expect(new ProbeBodySource(Number.MAX_SAFE_INTEGER + 1, undefined).contentLength).toBeUndefined();
+
+    await fc.assert(
+      fc.property(fc.string(), (raw) => {
+        const parsed = new ProbeBodySource(raw, undefined).contentLength;
+        const isStrictDigits = /^[0-9]+$/.test(raw);
+        if (!isStrictDigits) {
+          expect(parsed).toBeUndefined();
+          return;
+        }
+        const n = Number(raw);
+        if (Number.isSafeInteger(n) && n >= 0) {
+          expect(parsed).toBe(n);
+        } else {
+          expect(parsed).toBeUndefined();
+        }
+      }),
+      { seed: 20261225, numRuns: 500 }
+    );
   });
 
   it('uses the incremental reader when Content-Length is absent', async () => {

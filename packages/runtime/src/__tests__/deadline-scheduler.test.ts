@@ -131,20 +131,81 @@ describe('DeadlineScheduler', () => {
     expect(later).toHaveBeenCalledTimes(1);
   });
 
-  it('does not let a throwing callback stop the other deadlines', () => {
-    const scheduler = makeScheduler();
+  it('does not throw uncaught or drop errors when callbacks throw in the same tick', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const scheduler = makeScheduler();
+      const secondFired = vi.fn();
+      const later = vi.fn();
+      const err1 = new Error('callback 1 failed');
+      const err2 = new Error('callback 2 failed');
+
+      scheduler.register(1_000, () => {
+        throw err1;
+      });
+      scheduler.register(1_000, () => {
+        secondFired();
+        throw err2;
+      });
+      scheduler.register(2_000, later);
+
+      expect(() => {
+        vi.advanceTimersByTime(1_000);
+      }).not.toThrow();
+
+      expect(secondFired).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(errSpy.mock.calls.some((call) => call.includes(err1))).toBe(true);
+      expect(errSpy.mock.calls.some((call) => call.includes(err2))).toBe(true);
+
+      vi.advanceTimersByTime(1_000);
+      expect(later).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('delivers every error from a tick to onError after finalizing wheel state and survives throwing onError', () => {
+    const reported: unknown[] = [];
+    const reentrantFired = vi.fn();
+    const scheduler = new DeadlineScheduler({
+      now: () => Date.now(),
+      onError: (err) => {
+        reported.push(err);
+        if (reported.length === 1) {
+          scheduler.register(500, reentrantFired);
+          throw new Error('onError boom');
+        }
+      },
+    });
     const later = vi.fn();
+    const fireOrder: unknown[] = [];
+    const err1 = new Error('first tick err');
+    const err2 = new Error('second tick err');
 
     scheduler.register(1_000, () => {
-      throw new Error('callback failed');
+      fireOrder.push(err1);
+      throw err1;
+    });
+    scheduler.register(1_000, () => {
+      fireOrder.push(err2);
+      throw err2;
     });
     scheduler.register(2_000, later);
 
     expect(() => {
       vi.advanceTimersByTime(1_000);
-    }).toThrow('callback failed');
+    }).not.toThrow();
 
-    vi.advanceTimersByTime(1_000);
+    expect(reported).toEqual(fireOrder);
+    expect(reported).toHaveLength(2);
+    expect(reported).toContain(err1);
+    expect(reported).toContain(err2);
+
+    vi.advanceTimersByTime(500);
+    expect(reentrantFired).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(500);
     expect(later).toHaveBeenCalledTimes(1);
   });
 

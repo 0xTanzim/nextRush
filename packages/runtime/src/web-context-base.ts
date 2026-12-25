@@ -47,9 +47,12 @@ import {
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
+  parseContentLength,
+  readStreamBounded,
   resolveBodyLimit,
   WebBodySource,
 } from './body-source';
+import { decodeTextBytes } from './text-decoder';
 import {
   commitRecordBody,
   finishRecordResponse,
@@ -221,6 +224,20 @@ type WebContextCold = [
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
   return Promise.reject(err).then(undefined, onReadError);
+}
+
+function copyHeadersToRecord(headers: Headers, record: OutgoingResponse): void {
+  const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
+  const hasGetSetCookie = typeof getSetCookie === 'function';
+  if (hasGetSetCookie) {
+    for (const cookie of getSetCookie.call(headers)) {
+      record.set('set-cookie', cookie);
+    }
+  }
+  headers.forEach((value, key) => {
+    if (hasGetSetCookie && isHeaderField(key, 'set-cookie', 0x73)) return;
+    record.set(key, value);
+  });
 }
 
 /**
@@ -471,7 +488,8 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cold?.[0] !== undefined || (this._resFlags & RES_BODYLESS_METHOD) !== 0) {
       return undefined;
     }
-    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) {
+    if ((this._resFlags & RES_BODY_CONSUMED) !== 0 || this._req.bodyUsed) {
+      this._resFlags |= RES_BODY_CONSUMED;
       return rejectMapped(new BodyConsumedError(), onReadError);
     }
     const maxBodySize = this._maxBodySize;
@@ -480,6 +498,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cl === undefined) return undefined;
     if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
+    const body = this._req.body;
+    // Content-Length is untrusted; always bound streaming reads so spoofed small lengths cannot OOM.
+    if (body !== null && typeof body.getReader === 'function') {
+      return readStreamBounded(body, effectiveLimit).then(
+        (bytes) => transform(decodeTextBytes(bytes, 'utf-8')),
+        onReadError
+      );
+    }
     return this._req.text().then(
       (text) => {
         assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
@@ -498,10 +524,9 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       raw = this._req.headers.get('content-length') ?? undefined;
     } else {
       const value = record['content-length'];
-      raw = Array.isArray(value) ? value[0] : value;
+      raw = Array.isArray(value) ? (value.length === 1 ? value[0] : undefined) : value;
     }
-    const parsed = raw ? +raw : -1;
-    const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
+    const len = parseContentLength(raw) ?? -1;
     this._contentLength = len;
     return len === -1 ? undefined : len;
   }
@@ -595,33 +620,33 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
 
     record = new OutgoingResponse();
     const fastHeaders = cold[13];
-    if (fastHeaders !== undefined) {
-      cold[13] = undefined;
-      this._replayFastHeaders(record, fastHeaders);
-    }
+    if (fastHeaders !== undefined) cold[13] = undefined;
     const flags = this._resFlags;
     if ((flags & RES_ADOPTED_RESPONSE) !== 0) {
       const adopted = this._resBody as Response;
-      record.status = adopted.status;
-      adopted.headers.forEach((value, key) => record.set(key, value));
+      record.status = this.status;
+      copyHeadersToRecord(adopted.headers, record);
+      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
       record.setBody(null);
       this._resFlags &= ~RES_EAGER_RESPONSE;
-    } else
-    if (
-      (flags & RES_COMMITTED) !== 0 &&
-      ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
-    ) {
-      const eager = (flags & RES_EAGER_RESPONSE) !== 0;
-      record.status = this.status;
-      record.setBody(
-        eager
-          ? this._getEagerJsonBody()
-          : typeof this._resBody === 'string'
-            ? this._resBody
-            : null,
-        eager ? JSON_CONTENT_TYPE : kindContentType(flags)
-      );
-      if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+    } else {
+      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
+      if (
+        (flags & RES_COMMITTED) !== 0 &&
+        ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
+      ) {
+        const eager = (flags & RES_EAGER_RESPONSE) !== 0;
+        record.status = this.status;
+        record.setBody(
+          eager
+            ? this._getEagerJsonBody()
+            : typeof this._resBody === 'string'
+              ? this._resBody
+              : null,
+          eager ? JSON_CONTENT_TYPE : kindContentType(flags)
+        );
+        if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+      }
     }
     if ((flags & (RES_FLUSHING | RES_FLUSHED)) !== 0) {
       record.enterFlush();
@@ -982,7 +1007,16 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   protected _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
-    (fastHeaders as Headers).forEach((value, key) => {
+    const h = fastHeaders as Headers;
+    const cookies = typeof h.getSetCookie === 'function' ? h.getSetCookie() : undefined;
+    if (cookies !== undefined && cookies.length > 0) {
+      for (const cookie of cookies) merged.append('set-cookie', cookie);
+    }
+    h.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') {
+        if (cookies === undefined) merged.append(key, value);
+        return;
+      }
       merged.set(key, value);
     });
   }
@@ -1069,10 +1103,18 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     const guaranteed = this._ensureRecord();
     if ((this._resFlags & RES_ADOPTED_RESPONSE) !== 0 && guaranteed.body === null) {
       const adopted = this._resBody as Response;
-      const headers = new Headers(adopted.headers);
-      for (const [name, value] of guaranteed.extraHeaders()) headers.set(name, value);
+      const status = this.status;
+      const headers = new Headers();
+      for (const [name, value] of guaranteed.extraHeaders()) headers.append(name, value);
       if (guaranteed.contentType !== undefined) headers.set('content-type', guaranteed.contentType);
-      const response = new Response(adopted.body, { status: guaranteed.status, headers });
+      const suppressBody = isBodylessResponse(this._method, status);
+      if (suppressBody) {
+        void adopted.body?.cancel().catch((): undefined => undefined);
+      }
+      const response = new Response(suppressBody ? null : adopted.body, {
+        status,
+        headers,
+      });
       return this._sealResponse(this._resFlags, response);
     }
     const built = finishRecordResponse(this._method, this.status, guaranteed, cold?.[6]);

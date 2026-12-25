@@ -18,6 +18,7 @@ export interface DeadlineRegistration {
 
 export interface DeadlineSchedulerOptions {
   now?: () => number;
+  onError?: (error: unknown) => void;
 }
 
 type TimerHandle = ReturnType<typeof setTimeout>;
@@ -36,6 +37,7 @@ function unrefTimer(h: TimerHandle): void {
 
 export class DeadlineScheduler {
   private readonly _nw: () => number;
+  private readonly _onError: ((error: unknown) => void) | undefined;
   private _bh: Int32Array | undefined = undefined;
   private _cap = INIT_CAP;
   private _w32: Int32Array | undefined = undefined;
@@ -58,6 +60,7 @@ export class DeadlineScheduler {
 
   constructor(options: DeadlineSchedulerOptions = {}) {
     this._nw = options.now ?? defaultClock;
+    this._onError = options.onError;
   }
 
   private _ensureWheel(): void {
@@ -157,6 +160,7 @@ export class DeadlineScheduler {
 
     let firstErr: unknown;
     let hasErr = false;
+    let extraErrs: unknown[] | undefined;
     const qLen = fireQ.length;
     try {
       for (let i = 0; i < qLen; i += 2) {
@@ -171,6 +175,8 @@ export class DeadlineScheduler {
           if (!hasErr) {
             firstErr = err;
             hasErr = true;
+          } else {
+            (extraErrs ??= [firstErr]).push(err);
           }
         } finally {
           if (w32[(slot << 2) + W_HANDLE] === handle) this._releaseSlot(slot);
@@ -203,7 +209,22 @@ export class DeadlineScheduler {
         this._au = 0;
       }
     }
-    if (hasErr) throw firstErr;
+    if (hasErr) {
+      const onError = this._onError;
+      const count = extraErrs !== undefined ? extraErrs.length : 1;
+      for (let i = 0; i < count; i++) {
+        const err = extraErrs !== undefined ? extraErrs[i] : firstErr;
+        if (onError !== undefined) {
+          try {
+            onError(err);
+          } catch (sinkErr) {
+            console.error('[nextrush] DeadlineScheduler onError handler threw:', sinkErr);
+          }
+        } else {
+          console.error('[nextrush] DeadlineScheduler callback threw:', err);
+        }
+      }
+    }
   }
 
   tryRegisterArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {

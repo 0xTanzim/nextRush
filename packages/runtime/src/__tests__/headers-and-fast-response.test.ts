@@ -181,31 +181,171 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect(noCookieRec['host']).toBe('localhost');
   });
 
-  it('matches oracle +raw Content-Length semantics across malformed values without materializing headers', () => {
-    const samples = [
-      '',
-      '  ',
-      '0',
-      '42',
-      '+42',
-      '1e2',
-      '42.0',
-      '0x10',
-      '-1',
-      String(Number.MAX_SAFE_INTEGER) + '9',
+  it('enforces strict RFC 9110 decimal Content-Length semantics without materializing headers', () => {
+    const validCases: [string, number][] = [
+      ['0', 0],
+      ['42', 42],
+      ['00042', 42],
     ];
-    for (const val of samples) {
+    for (const [val, expected] of validCases) {
       const req = new Request('http://localhost/', {
         method: 'POST',
         headers: { 'content-length': val },
       });
       const ctx = new TestWebContext(req);
-      const raw = req.headers.get('content-length') ?? undefined;
-      const parsed = raw ? +raw : -1;
-      const expected = Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
-      expect(ctx.bodyLength).toBe(expected);
+      expect(ctx.bodyLength, `val=${JSON.stringify(val)}`).toBe(expected);
       expect((ctx as unknown as { _cold?: unknown[] })._cold?.[1]).toBeUndefined();
     }
+
+    const malformed = [
+      '',
+      '  ',
+      '+42',
+      '1e2',
+      '42.0',
+      '0x10',
+      '-1',
+      '10, 10',
+      String(Number.MAX_SAFE_INTEGER) + '9',
+    ];
+    for (const val of malformed) {
+      const req = new Request('http://localhost/', {
+        method: 'POST',
+        headers: { 'content-length': val },
+      });
+      const ctx = new TestWebContext(req);
+      expect(ctx.bodyLength, `val=${JSON.stringify(val)}`).toBeUndefined();
+      expect((ctx as unknown as { _cold?: unknown[] })._cold?.[1]).toBeUndefined();
+    }
+  });
+
+  it('cancels adopted Response body on HEAD, 204, and 304 and returns null body', async () => {
+    const makeStream = () => {
+      let cancelled = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('should-not-leak'));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return { body, isCancelled: () => cancelled };
+    };
+
+    const headStream = makeStream();
+    const headCtx = new TestWebContext(new Request('http://localhost/head', { method: 'HEAD' }));
+    headCtx._adoptWebResponse(
+      new Response(headStream.body, {
+        status: 200,
+        headers: { 'x-head': 'kept', 'set-cookie': 'h=1' },
+      })
+    );
+    const headRes = headCtx.getResponse();
+    expect(headRes.status).toBe(200);
+    expect(headRes.body).toBeNull();
+    expect(headRes.headers.get('x-head')).toBe('kept');
+    expect(headRes.headers.getSetCookie()).toEqual(['h=1']);
+    expect(headStream.isCancelled()).toBe(true);
+
+    for (const bodylessStatus of [204, 304] as const) {
+      const s = makeStream();
+      const ctx = new TestWebContext(new Request('http://localhost/empty', { method: 'GET' }));
+      ctx._adoptWebResponse(
+        new Response(s.body, { status: 200, headers: { 'x-empty': 'yes' } })
+      );
+      ctx.status = bodylessStatus;
+      const res = ctx.getResponse();
+      expect(res.status).toBe(bodylessStatus);
+      expect(res.body).toBeNull();
+      expect(res.headers.get('x-empty')).toBe('yes');
+      expect(s.isCancelled()).toBe(true);
+    }
+
+    for (const bodylessStatus of [204, 304] as const) {
+      const s = makeStream();
+      const fakeAdopted = {
+        status: bodylessStatus,
+        headers: new Headers({ 'x-fake': '1' }),
+        body: s.body,
+      } as unknown as Response;
+      const ctx = new TestWebContext(new Request('http://localhost/fake-empty', { method: 'GET' }));
+      ctx._adoptWebResponse(fakeAdopted);
+      const res = ctx.getResponse();
+      expect(res.status).toBe(bodylessStatus);
+      expect(res.body).toBeNull();
+      expect(res.headers.get('x-fake')).toBe('1');
+      expect(s.isCancelled()).toBe(true);
+    }
+  });
+
+  it('preserves all multi-value Set-Cookie headers and middleware override precedence on adopted Response', async () => {
+    const req = new Request('http://localhost/cookies');
+    const ctx = new TestWebContext(req);
+    const adoptedHeaders = new Headers({
+      'x-base': 'orig',
+      'content-type': 'text/plain',
+    });
+    adoptedHeaders.append('Set-Cookie', 'a=1; Path=/');
+    adoptedHeaders.append('Set-Cookie', 'b=2; HttpOnly');
+
+    ctx._adoptWebResponse(new Response('cookie-body', { status: 200, headers: adoptedHeaders }));
+    ctx.set('x-base', 'override');
+    ctx.set('Set-Cookie', 'c=3; Secure');
+    ctx.set('Set-Cookie', 'd=4; SameSite=Lax');
+
+    const res = ctx.getResponse();
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-base')).toBe('override');
+    expect(res.headers.get('content-type')).toBe('text/plain');
+    expect(res.headers.getSetCookie()).toEqual([
+      'a=1; Path=/',
+      'b=2; HttpOnly',
+      'c=3; Secure',
+      'd=4; SameSite=Lax',
+    ]);
+    await expect(res.text()).resolves.toBe('cookie-body');
+  });
+
+  it('honors ctx.status mutated to 204 after ctx.set(Set-Cookie) on an adopted streaming Response', () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array([1, 2, 3]));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const ctx = new TestWebContext(new Request('http://localhost/mutated-status'));
+    ctx._adoptWebResponse(new Response(body, { status: 200, headers: { 'x-a': '1' } }));
+    ctx.set('Set-Cookie', 'c=1; Path=/');
+    ctx.status = 204;
+
+    const res = ctx.getResponse();
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+    expect(res.headers.getSetCookie()).toEqual(['c=1; Path=/']);
+    expect(cancelled).toBe(true);
+  });
+
+  it('preserves adopted Set-Cookie headers when SET_TRUSTED_HEADERS writes Set-Cookie on the fastHeaders path', () => {
+    const adoptedHeaders = new Headers();
+    adoptedHeaders.append('set-cookie', 'a=1; Path=/');
+    adoptedHeaders.append('set-cookie', 'b=2; HttpOnly');
+    const ctx = new TestWebContext(new Request('http://localhost/trusted-cookies'));
+    ctx._adoptWebResponse(new Response('ok', { status: 200, headers: adoptedHeaders }));
+    const setTrusted = (
+      ctx as unknown as Record<
+        symbol,
+        ((names: readonly string[], values: readonly string[], mask: number) => void) | undefined
+      >
+    )[SET_TRUSTED_HEADERS];
+    expect(typeof setTrusted).toBe('function');
+    setTrusted!.call(ctx, ['set-cookie'], ['c=3; Secure'], -1);
+
+    const res = ctx.getResponse();
+    expect(res.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; HttpOnly', 'c=3; Secure']);
   });
 
   it('skips FAST_RESPONSE_CACHE on A/B/A/B alternating payloads and caches only consecutive identical hits', async () => {
