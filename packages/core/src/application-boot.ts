@@ -1,6 +1,15 @@
 import { NextRushError, toError } from '@nextrush/errors';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
-import { INSPECT_PROVIDER, SECURITY_AUDIT, ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY } from '@nextrush/stage-meta';
+import {
+  INSPECT_PROVIDER,
+  OBSERVE_HANDLE_KEY,
+  ROUTE_METADATA,
+  ROUTER_SEAL_CONTROL_KEY,
+  ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
+  SECURITY_AUDIT,
+} from '@nextrush/stage-meta';
 import type {
   CompiledRouteIR,
   Container,
@@ -10,13 +19,14 @@ import type {
   HttpMethod,
   Logger,
   Middleware,
+  RouteEntry,
+  RouteMetadata,
   Router,
   SecurityAuditCheck,
   TeardownContext,
   TelemetryObserver,
   UniversalFetchHandler,
 } from '@nextrush/types';
-import { OBSERVE_HANDLE_KEY, ROUTER_SEAL_CONTROL_KEY } from '@nextrush/stage-meta';
 import type { ApplicationOptions } from './application-types';
 import type { PipelineSegment } from './compiler/pipeline-segments';
 import { assertCompiledRoutes, assertCompilableRouter } from './compiler/router-options';
@@ -40,9 +50,47 @@ import {
   type TeardownRegistration,
 } from './lifecycle';
 
+export interface ExtensionSetupScope {
+  readonly extension: Extension<unknown>;
+  readonly epoch: number;
+  readonly ownedCloseHooks: (() => void | Promise<void>)[];
+  readonly hooks: (() => void | Promise<void>)[];
+}
+
+type ReplayGroupOp =
+  | {
+      readonly kind: 'route';
+      readonly method: HttpMethod;
+      readonly subPath: string;
+      readonly entries: readonly RouteEntry[];
+    }
+  | {
+      readonly kind: 'all';
+      readonly subPath: string;
+      readonly entries: readonly RouteEntry[];
+    };
+
+type ReplayOp =
+  | {
+      readonly kind: 'route';
+      readonly method: HttpMethod;
+      readonly localPath: string;
+      readonly entries: readonly RouteEntry[];
+    }
+  | {
+      readonly kind: 'all';
+      readonly localPath: string;
+      readonly entries: readonly RouteEntry[];
+    }
+  | {
+      readonly kind: 'group';
+      readonly localGroupPrefix: string;
+      readonly ops: readonly ReplayGroupOp[];
+    };
+
 interface BootRouterSnapshot {
-  readonly routes: readonly CompiledRouteIR[];
   readonly routerMiddleware: readonly Middleware[];
+  readonly replayOps: readonly ReplayOp[];
   readonly bakedMounts: readonly {
     readonly index: number;
     readonly seg: Extract<PipelineSegment, { readonly kind: 'baked-mount' }>;
@@ -70,7 +118,9 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _bootRouterSnapshot?: BootRouterSnapshot;
   _bootResiduePoisoned?: boolean;
   _bootInProgress?: boolean;
-  _activeBootExtensionName: string | null;
+  readonly _bootSetupScopes: ExtensionSetupScope[];
+  readonly _extensionOwnedHooks?: Map<Extension<unknown>, (() => void | Promise<void>)[]>;
+  readonly _activeBootExtensionName: string | null;
   _telemetryShutdownRegistered: boolean;
   _telemetryObserver?: TelemetryObserver;
   _detachObserveCapabilities?: () => void;
@@ -420,6 +470,70 @@ function visitRouterTree(
   }
 }
 
+function normalizeRegPath(path: string, prefix: string, strict: boolean): string {
+  let joinedPrefix = prefix;
+  if (joinedPrefix.endsWith('/') && path.startsWith('/')) {
+    joinedPrefix = joinedPrefix.slice(0, -1);
+  }
+  let normalized = joinedPrefix + path;
+  if (normalized.includes('//')) {
+    normalized = normalized.replace(/\/+/g, '/');
+  }
+  if (!strict && normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized.startsWith('/') ? normalized : `/${normalized}`;
+}
+
+function stripRegPrefix(fullPath: string, prefix: string, strict: boolean): string | undefined {
+  if (prefix === '' || prefix === '/') {
+    return normalizeRegPath(fullPath, prefix, strict) === fullPath ? fullPath : undefined;
+  }
+  const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  let candidate: string;
+  if (fullPath === cleanPrefix) {
+    candidate = strict ? '' : '/';
+  } else if (fullPath.startsWith(`${cleanPrefix}/`)) {
+    candidate = fullPath.slice(cleanPrefix.length);
+  } else {
+    return undefined;
+  }
+  return normalizeRegPath(candidate, prefix, strict) === fullPath ? candidate : undefined;
+}
+
+function buildRouteReplayEntries(
+  route: CompiledRouteIR,
+  ownEntries: readonly Middleware[]
+): readonly RouteEntry[] {
+  let meta: RouteMetadata | undefined = route.metadata;
+  if (
+    route.method === 'QUERY' &&
+    route.acceptQuery !== undefined &&
+    route.metadata?.acceptQuery === undefined
+  ) {
+    meta = { ...(route.metadata ?? {}), acceptQuery: route.acceptQuery };
+  }
+  if (meta === undefined) return ownEntries;
+  return [{ [ROUTE_METADATA]: meta }, ...ownEntries];
+}
+
+function sameMiddlewareList(a: readonly Middleware[], b: readonly Middleware[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function hasEncodedParamConstraints(route: CompiledRouteIR): boolean {
+  for (const param of route.params) {
+    if (param.constraint !== undefined && !route.pattern.includes(`:${param.name}<`)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function captureBootRouterSnapshot(
   target: ApplicationBootTarget,
   router: ProtocolRouter,
@@ -429,8 +543,10 @@ function captureBootRouterSnapshot(
     reset?: unknown;
     route?: unknown;
     use?: unknown;
+    all?: unknown;
+    group?: unknown;
     [INSPECT_PROVIDER]?: () => {
-      data?: { prefix?: unknown; routerMiddleware?: unknown; mounts?: unknown };
+      data?: { prefix?: unknown; strict?: unknown; routerMiddleware?: unknown; mounts?: unknown };
     };
   };
   if (
@@ -446,6 +562,8 @@ function captureBootRouterSnapshot(
   const rawMounts = inspectData?.mounts;
   if (!Array.isArray(rawMw) || !Array.isArray(rawMounts)) return undefined;
 
+  const prefix = typeof inspectData?.prefix === 'string' ? inspectData.prefix : '';
+  const strict = inspectData?.strict === true;
   const routerMiddleware = rawMw.slice() as Middleware[];
   const bakedMounts: {
     readonly index: number;
@@ -460,40 +578,155 @@ function captureBootRouterSnapshot(
       for (const ord of seg.ordinals) bakedOrdinals.add(ord);
     }
   }
-  if (typeof inspectData?.prefix === 'string' && inspectData.prefix.length > 0) {
-    return { routes: [], routerMiddleware, bakedMounts, canReplay: false };
-  }
   if (bakedMounts.length === 0 && rawMounts.length > 0) {
-    return { routes: [], routerMiddleware, bakedMounts, canReplay: false };
+    return { routerMiddleware, replayOps: [], bakedMounts, canReplay: false };
   }
 
-  let canReplay = true;
+  const replayOps: ReplayOp[] = [];
+  const groupedOps = new Map<string, ReplayGroupOp[]>();
+  const anyGroups = new Map<string, CompiledRouteIR[]>();
+  const allMethods = HTTP_METHODS;
+
+  const failSnapshot = (): BootRouterSnapshot => ({
+    routerMiddleware,
+    replayOps: [],
+    bakedMounts,
+    canReplay: false,
+  });
+
+  const pushGroupOp = (localGroupPrefix: string, op: ReplayGroupOp): void => {
+    let list = groupedOps.get(localGroupPrefix);
+    if (list === undefined) {
+      list = [];
+      groupedOps.set(localGroupPrefix, list);
+    }
+    list.push(op);
+  };
+
   for (const r of routes) {
     if (r.mountOrdinal !== undefined) {
-      if (!bakedOrdinals.has(r.mountOrdinal)) {
-        canReplay = false;
-        break;
-      }
+      if (!bakedOrdinals.has(r.mountOrdinal)) return failSnapshot();
       continue;
     }
-    if (r.mountPrefix !== undefined) {
-      canReplay = false;
-      break;
-    }
+    if (r.mountPrefix !== undefined) return failSnapshot();
     if (r.autoHead) continue;
-    if (
-      r.isAnyMethod === true ||
-      r.acceptQuery !== undefined ||
-      r.metadata !== undefined ||
-      r.groupPrefix !== undefined ||
-      r.params.some((p) => p.constraint !== undefined) ||
-      r.stages.length <= routerMiddleware.length
-    ) {
-      canReplay = false;
-      break;
+    if (r.stages.length <= routerMiddleware.length || !hasEncodedParamConstraints(r)) {
+      return failSnapshot();
+    }
+    if (r.isAnyMethod === true) {
+      const key = `${r.groupPrefix ?? ''}\0${r.pattern}`;
+      let list = anyGroups.get(key);
+      if (list === undefined) {
+        list = [];
+        anyGroups.set(key, list);
+      }
+      list.push(r);
+      continue;
+    }
+    const ownEntries = r.stages.slice(routerMiddleware.length).map((s) => s.fn);
+    const entries = buildRouteReplayEntries(r, ownEntries);
+    if (r.groupPrefix !== undefined) {
+      if (typeof resettable.group !== 'function') return failSnapshot();
+      if (strict && r.pattern === `${r.groupPrefix}/`) return failSnapshot();
+      const localGroupPrefix = stripRegPrefix(r.groupPrefix, prefix, strict);
+      const subPath = stripRegPrefix(r.pattern, r.groupPrefix, strict);
+      if (localGroupPrefix === undefined || subPath === undefined) return failSnapshot();
+      pushGroupOp(localGroupPrefix, { kind: 'route', method: r.method, subPath, entries });
+    } else {
+      const localPath = stripRegPrefix(r.pattern, prefix, strict);
+      if (localPath === undefined) return failSnapshot();
+      replayOps.push({ kind: 'route', method: r.method, localPath, entries });
     }
   }
-  return { routes, routerMiddleware, bakedMounts, canReplay };
+
+function sameMetadataValue(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true;
+  if (depth > 32 || a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameMetadataValue(a[i], b[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && Object.is(a.getTime(), b.getTime());
+  }
+  if (a instanceof RegExp || b instanceof RegExp) {
+    return a instanceof RegExp && b instanceof RegExp && a.source === b.source && a.flags === b.flags;
+  }
+  if (a instanceof Map || b instanceof Map) {
+    if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size) return false;
+    for (const [k, v] of a) {
+      if (!b.has(k) || !sameMetadataValue(v, b.get(k), depth + 1)) return false;
+    }
+    return true;
+  }
+  if (a instanceof Set || b instanceof Set) {
+    if (!(a instanceof Set) || !(b instanceof Set) || a.size !== b.size) return false;
+    for (const v of a) {
+      if (!b.has(v)) return false;
+    }
+    return true;
+  }
+  const keysA = Reflect.ownKeys(a);
+  const keysB = Reflect.ownKeys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if (!Object.hasOwn(b, k)) return false;
+    if (
+      !sameMetadataValue(
+        (a as Record<PropertyKey, unknown>)[k],
+        (b as Record<PropertyKey, unknown>)[k],
+        depth + 1
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+  for (const groupRoutes of anyGroups.values()) {
+    if (typeof resettable.all !== 'function') return failSnapshot();
+    if (groupRoutes.length !== allMethods.length) return failSnapshot();
+    const seenMethods = new Set<HttpMethod>();
+    const sample = groupRoutes[0]!;
+    const sampleOwn = sample.stages.slice(routerMiddleware.length).map((s) => s.fn);
+    let queryRoute: CompiledRouteIR | undefined;
+    for (const r of groupRoutes) {
+      if (seenMethods.has(r.method)) return failSnapshot();
+      seenMethods.add(r.method);
+      const own = r.stages.slice(routerMiddleware.length).map((s) => s.fn);
+      if (!sameMiddlewareList(sampleOwn, own)) return failSnapshot();
+      if (!sameMetadataValue(r.metadata, sample.metadata)) return failSnapshot();
+      if (r.method === 'QUERY') queryRoute = r;
+    }
+    for (const m of allMethods) {
+      if (!seenMethods.has(m)) return failSnapshot();
+    }
+    const entries = buildRouteReplayEntries(queryRoute ?? sample, sampleOwn);
+    if (sample.groupPrefix !== undefined) {
+      if (typeof resettable.group !== 'function') return failSnapshot();
+      if (strict && sample.pattern === `${sample.groupPrefix}/`) return failSnapshot();
+      const localGroupPrefix = stripRegPrefix(sample.groupPrefix, prefix, strict);
+      const subPath = stripRegPrefix(sample.pattern, sample.groupPrefix, strict);
+      if (localGroupPrefix === undefined || subPath === undefined) return failSnapshot();
+      pushGroupOp(localGroupPrefix, { kind: 'all', subPath, entries });
+    } else {
+      const localPath = stripRegPrefix(sample.pattern, prefix, strict);
+      if (localPath === undefined) return failSnapshot();
+      replayOps.push({ kind: 'all', localPath, entries });
+    }
+  }
+
+  for (const [localGroupPrefix, ops] of groupedOps) {
+    replayOps.push({ kind: 'group', localGroupPrefix, ops });
+  }
+
+  return { routerMiddleware, replayOps, bakedMounts, canReplay: true };
 }
 
 function routeKeysOf(routes: readonly CompiledRouteIR[]): ReadonlySet<string> {
@@ -533,10 +766,8 @@ function hasBootRouterDelta(target: ApplicationBootTarget): 'none' | 'delta' | '
   if (baseline !== undefined) {
     try {
       const current = currentRouteKeys(target);
-      if (current !== undefined) {
-        for (const key of current) {
-          if (!baseline.has(key)) return 'delta';
-        }
+      if (current !== undefined && !setsEqual(current, baseline)) {
+        return 'delta';
       }
     } catch {
       return 'corrupt';
@@ -590,22 +821,61 @@ function tryRestoreBootRouterSnapshot(
   const replayable = router as unknown as {
     reset: () => void;
     use: (mw: Middleware) => unknown;
-    route: (method: HttpMethod, path: string, ...entries: Middleware[]) => unknown;
+    route: (method: HttpMethod, path: string, ...entries: RouteEntry[]) => unknown;
+    all?: (path: string, ...entries: RouteEntry[]) => unknown;
+    group?: (
+      prefix: string,
+      middleware: Middleware[],
+      callback: (group: Record<string, (...args: unknown[]) => unknown>) => void
+    ) => unknown;
   };
   let claimedAny = false;
+  const pendingBakedResets: {
+    readonly index: number;
+    readonly seg: Extract<PipelineSegment, { readonly kind: 'baked-mount' }>;
+  }[] = [];
   try {
     replayable.reset();
     for (const mw of snapshot.routerMiddleware) {
       replayable.use(mw);
     }
-    for (const r of snapshot.routes) {
-      if (r.autoHead || r.mountOrdinal !== undefined) continue;
-      const ownEntries = r.stages.slice(snapshot.routerMiddleware.length).map((s) => s.fn);
-      replayable.route(r.method, r.pattern, ...ownEntries);
+    for (const op of snapshot.replayOps) {
+      if (op.kind === 'route') {
+        replayable.route(op.method, op.localPath, ...op.entries);
+      } else if (op.kind === 'all') {
+        replayable.all!(op.localPath, ...op.entries);
+      } else {
+        replayable.group!(op.localGroupPrefix, [], (grp) => {
+          for (const gop of op.ops) {
+            if (gop.kind === 'all') {
+              if (typeof grp.all !== 'function') {
+                throw new NextRushError('Replay group is missing required all() method.', {
+                  code: 'NR_CORE_BOOT_REPLAY_FAILED',
+                  fix: 'Ensure the router group passed to createApp({ router }) implements all().',
+                });
+              }
+              grp.all(gop.subPath, ...gop.entries);
+            } else {
+              const verb = gop.method.toLowerCase();
+              const fn = grp[verb];
+              if (typeof fn !== 'function') {
+                throw new NextRushError(`Replay group is missing required ${verb}() method.`, {
+                  code: 'NR_CORE_BOOT_REPLAY_FAILED',
+                  fix: `Ensure the router group passed to createApp({ router }) implements ${verb}().`,
+                });
+              }
+              fn.call(grp, gop.subPath, ...gop.entries);
+            }
+          }
+        });
+      }
     }
     for (const item of snapshot.bakedMounts) {
       const seg = item.seg;
-      if (seg.applied !== true) continue;
+      if (seg.applied !== true) {
+        pendingBakedResets.push(item);
+        continue;
+      }
       const before = snapshotRouterRoutes(router, 'app.close()');
       for (const prefix of seg.prefixes) {
         claimRoutedRouter(prefix, seg.router, 'app.close()', target);
@@ -621,6 +891,11 @@ function tryRestoreBootRouterSnapshot(
     }
     const restored = currentRouteKeys(target);
     const matched = restored !== undefined && setsEqual(restored, baseline);
+    if (matched) {
+      for (const item of pendingBakedResets) {
+        target._segments[item.index] = item.seg;
+      }
+    }
     if ((!matched || unsealAfterRestore) && claimedAny) {
       applyRouterSeal(target, false);
     }
@@ -682,9 +957,15 @@ function resetBootStacks(target: ApplicationBootTarget, restoredRouter = false):
   });
   const extBaseline = b[3] ?? target.extensions.length;
   if (target.extensionNames.size > extBaseline) {
+    const liveExts = new Set(target.extensions);
     const liveNames = new Set(target.extensions.map((ext) => ext.name));
     for (const name of target.extensionNames) {
       if (!liveNames.has(name)) target.extensionNames.delete(name);
+    }
+    if (target._extensionOwnedHooks !== undefined) {
+      for (const ext of target._extensionOwnedHooks.keys()) {
+        if (!liveExts.has(ext)) target._extensionOwnedHooks.delete(ext);
+      }
     }
   }
   target._segments.push(...retained);
@@ -821,29 +1102,40 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 
       const lifecycle = extensionLifecycleOf(target);
       lifecycle.pending.add(extension);
-      let extOwnedHooks: (() => void | Promise<void>)[] | undefined;
-      for (let rIdx = target.teardownRegistrations.length - 1; rIdx >= 0; rIdx--) {
-        const reg = target.teardownRegistrations[rIdx];
-        if (reg?.kind === 'extension' && reg.extension === extension) {
-          extOwnedHooks = reg.ownedCloseHooks;
-          bootOwnedHooks.set(extension, extOwnedHooks);
-          break;
-        }
-      }
-      const hookBaseline = extOwnedHooks?.length ?? 0;
-      const prevActiveExt = target._activeBootExtensionName;
-      target._activeBootExtensionName = extension.name;
+      const extOwnedHooks = target._extensionOwnedHooks?.get(extension) ?? [];
+      bootOwnedHooks.set(extension, extOwnedHooks);
+      const scope: ExtensionSetupScope = {
+        extension,
+        epoch,
+        ownedCloseHooks: extOwnedHooks,
+        hooks: [],
+      };
+      target._bootSetupScopes.push(scope);
       try {
         await extension.setup(ctx);
       } catch (err) {
         lifecycle.pending.delete(extension);
-        if (extOwnedHooks !== undefined && extOwnedHooks.length > hookBaseline) {
-          failedSetupHooks = extOwnedHooks.splice(hookBaseline);
+        if (scope.hooks.length > 0) {
+          // Remove only the exact hook occurrences registered by this failed scope.
+          const counts = new Map<() => void | Promise<void>, number>();
+          for (const h of scope.hooks) {
+            counts.set(h, (counts.get(h) ?? 0) + 1);
+          }
+          for (let i = extOwnedHooks.length - 1; i >= 0 && counts.size > 0; i--) {
+            const hook = extOwnedHooks[i]!;
+            const remaining = counts.get(hook);
+            if (remaining === undefined) continue;
+            extOwnedHooks.splice(i, 1);
+            if (remaining === 1) counts.delete(hook);
+            else counts.set(hook, remaining - 1);
+          }
+          failedSetupHooks = scope.hooks.slice();
         }
         throw err;
       } finally {
-        if (target._lifecycleEpoch === epoch) {
-          target._activeBootExtensionName = prevActiveExt;
+        const idx = target._bootSetupScopes.lastIndexOf(scope);
+        if (idx !== -1) {
+          target._bootSetupScopes.splice(idx, 1);
         }
       }
       lifecycle.pending.delete(extension);
@@ -973,7 +1265,7 @@ export async function runApplicationShutdown(
     }
     target._fetchRunner = undefined;
 
-    target._activeBootExtensionName = null;
+    target._bootSetupScopes.length = 0;
     target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
     target._readyPromise = null;
     target._compiledApp = undefined;
@@ -991,6 +1283,7 @@ export async function runApplicationShutdown(
     target.extensions.length = 0;
     target.extensionNames.clear();
     target.teardownRegistrations.length = 0;
+    target._extensionOwnedHooks?.clear();
     extensionLifecycleStates.delete(target);
     target._telemetryShutdownRegistered = false;
     target._telemetryObserver = undefined;

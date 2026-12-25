@@ -175,9 +175,52 @@ function isClassObs(fn: unknown): boolean {
 }
 
 const isUnsafeKey = (k: string) => k === '__proto__' || k === 'constructor' || k === 'prototype';
+const MAX_META_CLONE_DEPTH = 64;
 
-function clonePlainValue(v: unknown, label: string, visiting: Set<object>, freeze: boolean): unknown {
+const DATE_MUTATORS: readonly string[] = [
+  'setTime',
+  'setMilliseconds',
+  'setUTCMilliseconds',
+  'setSeconds',
+  'setUTCSeconds',
+  'setMinutes',
+  'setUTCMinutes',
+  'setHours',
+  'setUTCHours',
+  'setDate',
+  'setUTCDate',
+  'setMonth',
+  'setUTCMonth',
+  'setFullYear',
+  'setUTCFullYear',
+  'setYear',
+];
+
+function freezeCollectionMutators(target: object, methods: readonly string[], label: string): object {
+  const reject = (): never => {
+    // ax-allow: web-spec
+    throw new TypeError(`Cannot mutate frozen ${label} in SealedPlan metadata.`);
+  };
+  for (const method of methods) {
+    Object.defineProperty(target, method, {
+      value: reject,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    });
+  }
+  return F(target);
+}
+
+function clonePlainValue(
+  v: unknown,
+  label: string,
+  visiting: Set<object>,
+  freeze: boolean,
+  depth = 0
+): unknown {
   if (v === null || typeof v !== 'object' || isStandardSchema(v)) return v;
+  if (depth > MAX_META_CLONE_DEPTH) failIrInv(8, label);
   if (visiting.has(v)) failIrInv(11, label);
   if (Array.isArray(v)) {
     visiting.add(v);
@@ -186,21 +229,57 @@ function clonePlainValue(v: unknown, label: string, visiting: Set<object>, freez
       const d = gopd(v, i);
       if (d !== undefined) {
         if (d.get || d.set) failIrInv(8, label);
-        arr[i] = clonePlainValue(d.value, label, visiting, freeze);
+        arr[i] = clonePlainValue(d.value, label, visiting, freeze, depth + 1);
       }
     }
     visiting.delete(v);
     return freeze ? F(arr) : arr;
   }
+  if (v instanceof Map) {
+    visiting.add(v);
+    const cloned = new Map<unknown, unknown>();
+    for (const [k, val] of Map.prototype.entries.call(v)) {
+      cloned.set(
+        clonePlainValue(k, label, visiting, freeze, depth + 1),
+        clonePlainValue(val, label, visiting, freeze, depth + 1)
+      );
+    }
+    visiting.delete(v);
+    return freeze ? freezeCollectionMutators(cloned, ['set', 'delete', 'clear'], 'Map') : cloned;
+  }
+  if (v instanceof Set) {
+    visiting.add(v);
+    const cloned = new Set<unknown>();
+    for (const item of Set.prototype.values.call(v)) {
+      cloned.add(clonePlainValue(item, label, visiting, freeze, depth + 1));
+    }
+    visiting.delete(v);
+    return freeze ? freezeCollectionMutators(cloned, ['add', 'delete', 'clear'], 'Set') : cloned;
+  }
+  if (v instanceof Date) {
+    const cloned = new Date(Date.prototype.getTime.call(v));
+    return freeze ? freezeCollectionMutators(cloned, DATE_MUTATORS, 'Date') : cloned;
+  }
+  if (v instanceof RegExp) {
+    const cloned = new RegExp(v.source, v.flags);
+    cloned.lastIndex = v.lastIndex;
+    return freeze ? F(cloned) : cloned;
+  }
   if (!isPlainMetadataContainer(v)) return v;
   visiting.add(v);
-  const out: Record<string, unknown> = {};
-  for (const k of Object.keys(v)) {
+  const out: Record<PropertyKey, unknown> = {};
+  for (const k of Reflect.ownKeys(v)) {
     const d = gopd(v, k);
     if (!d) continue;
     if (d.get || d.set) failIrInv(8, label);
-    if (isUnsafeKey(k)) continue;
-    out[k] = clonePlainValue(d.value, label, visiting, freeze);
+    if (typeof k === 'string' && isUnsafeKey(k)) continue;
+    if (!d.enumerable) continue;
+    Object.defineProperty(out, k, {
+      value: clonePlainValue(d.value, label, visiting, freeze, depth + 1),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   visiting.delete(v);
   return freeze ? F(out) : out;

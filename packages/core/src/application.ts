@@ -27,6 +27,7 @@ import {
   runApplicationShutdown,
   runExtensionTeardown,
   type ApplicationBootTarget,
+  type ExtensionSetupScope,
 } from './application-boot';
 import { handleApplicationError } from './application-pipeline';
 import type {
@@ -146,7 +147,15 @@ export class Application {
   /** @internal */
   _telemetryShutdownRegistered = false;
   /** @internal */
-  _activeBootExtensionName: string | null = null;
+  readonly _bootSetupScopes: ExtensionSetupScope[] = [];
+  /** @internal */
+  readonly _extensionOwnedHooks = new Map<Extension<unknown>, (() => void | Promise<void>)[]>();
+
+  /** @internal */
+  get _activeBootExtensionName(): string | null {
+    const scopes = this._bootSetupScopes;
+    return scopes.length > 0 ? scopes[scopes.length - 1]!.extension.name : null;
+  }
 
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -576,6 +585,7 @@ export class Application {
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
     const ownedCloseHooks: (() => void | Promise<void>)[] = [];
+    this._extensionOwnedHooks.set(extension, ownedCloseHooks);
     this.teardownRegistrations.push({
       kind: 'extension',
       name: extension.name,
@@ -794,15 +804,12 @@ export class Application {
     if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
     }
-    const activeExtName = this._activeBootExtensionName;
-    if (activeExtName !== null) {
-      for (let i = this.teardownRegistrations.length - 1; i >= 0; i--) {
-        const reg = this.teardownRegistrations[i]!;
-        if (reg.kind === 'extension' && reg.name === activeExtName) {
-          reg.ownedCloseHooks.push(hook);
-          return;
-        }
-      }
+    const scopes = this._bootSetupScopes;
+    if (scopes.length > 0) {
+      const scope = scopes[scopes.length - 1]!;
+      scope.ownedCloseHooks.push(hook);
+      scope.hooks.push(hook);
+      return;
     }
     this.teardownRegistrations.push({ kind: 'barrier', name: 'onClose hook', run: hook });
   }
