@@ -1,1 +1,1 @@
-export { STREAM_SINK_KEY } from '@nextrush/types/symbols';
+export const STREAM_SINK_KEY: unique symbol = Symbol.for('nr.streamSink');

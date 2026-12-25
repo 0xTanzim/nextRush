@@ -35,15 +35,6 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '3.1.0',
   },
   {
-    name: '@nextrush/shared',
-    category: 'Core',
-    type: 'Core',
-    status: 'New',
-    summary:
-      'Portable shared runtime helpers (executor, HTTP, settle, encoding) used by core and leaf packages.',
-    sinceVersion: '1.0.0',
-  },
-  {
     name: '@nextrush/http-codec',
     category: 'Core',
     type: 'Core',

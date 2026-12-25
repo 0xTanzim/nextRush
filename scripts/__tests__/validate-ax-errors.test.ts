@@ -209,7 +209,7 @@ export function sendError(ctx: { json(body: unknown, status: number): void }): v
     const allowedOwners = [
       'packages/errors/src/base.ts',
       'packages/types/src/ax.ts',
-      'packages/shared/src/error.ts',
+      'packages/errors/src/structured.ts',
       'packages/demo/src/errors.ts',
       'packages/profiler/src/types.ts',
       'packages/telemetry/src/core/errors.ts',

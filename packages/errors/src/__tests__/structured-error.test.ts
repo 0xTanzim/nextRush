@@ -1,8 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
 import { describeThrown, toError } from '../coerce';
-import { StructuredError } from '../structured';
+import { NEXTRUSH_ERROR_BRAND, StructuredError } from '../structured';
 
 const SEED = 0x4e525348;
 

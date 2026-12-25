@@ -3,7 +3,7 @@
   "fences": [
     {
       "id": "pipeline-compose",
-      "file": "packages/shared/src/executor/middleware.ts",
+      "file": "packages/stage/src/middleware.ts",
       "symbols": ["composePipeline"],
       "invariant": "Unrolled len 0/1/2/3/N runners; no reflection, Symbol.for, or JSON serialization inside composePipeline.",
       "forbidden": ["Reflect.", "Symbol.for(", "JSON.stringify(", "new Date("]

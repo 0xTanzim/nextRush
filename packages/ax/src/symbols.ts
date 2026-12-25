@@ -1,1 +1,1 @@
-export { AX_OVERRIDES_USED_KEY } from '@nextrush/types/symbols';
+export const AX_OVERRIDES_USED_KEY: unique symbol = Symbol.for('nextrush.ax.overridesUsed');

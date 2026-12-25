@@ -1,6 +1,9 @@
-import { CAUGHT_ERROR_KEY, NEXTRUSH_ERROR_BRAND, UNTRACEABLE_TRACE_ID } from '@nextrush/types';
+import type { NEXTRUSH_ERROR_BRAND as NEXTRUSH_ERROR_BRAND_KEY } from '@nextrush/types';
 
-export { CAUGHT_ERROR_KEY, NEXTRUSH_ERROR_BRAND, UNTRACEABLE_TRACE_ID };
+export const NEXTRUSH_ERROR_BRAND: typeof NEXTRUSH_ERROR_BRAND_KEY =
+  Symbol.for('nextrush.error.v1') as typeof NEXTRUSH_ERROR_BRAND_KEY;
+export const CAUGHT_ERROR_KEY: unique symbol = Symbol.for('nr.caughtError');
+export const UNTRACEABLE_TRACE_ID = '00000000000000000000000000000000';
 
 export interface StructuredErrorOptions {
   readonly status?: number;

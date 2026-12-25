@@ -6,6 +6,7 @@ import {
   checkAppsBoundaries,
   checkDuplicateHelpers,
   checkLayerDirection,
+  checkLocBudgets,
   checkTestTypingLedger,
   checkTypesPurity,
   checkUniversalTestTypingAndLint,
@@ -49,14 +50,146 @@ describe('validate-architecture-boundaries', () => {
     );
   });
 
-  it('flags runtime function exports under packages/types/src', () => {
+  it('flags all runtime exports under packages/types/src while allowing type-only exports and declare const unique symbol', () => {
     withTempRepo((root) => {
       write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
-      write(root, 'packages/types/src/utils.ts', 'export function escapeHtml(value: string): string { return value; }\n');
-      write(root, 'packages/types/src/tokens.ts', 'export const HTTP_METHODS = ["GET"] as const;\n');
+      write(
+        root,
+        'packages/types/src/bad.ts',
+        [
+          'export function escapeHtml(value: string): string { return value; }',
+          'export class Helper {}',
+          'export const HTTP_METHODS = ["GET"] as const;',
+          'export const make = () => 1;',
+          'export let counter = 0;',
+          'export var legacy = 1;',
+          'export enum Status { Ok = 1 }',
+          'export { runtimeValue } from "./runtime";',
+          'export * from "./all";',
+        ].join('\n')
+      );
+      write(
+        root,
+        'packages/types/src/good.ts',
+        [
+          'export type Method = "GET" | "POST";',
+          'export interface Context { readonly method: Method; }',
+          'export declare const STAGE_KIND: unique symbol;',
+          'export declare const BODY_READER: unique symbol;',
+          'export type { Other } from "./other";',
+          'export { type Alpha, type Beta as Gamma } from "./alpha";',
+          'export type * from "./ns";',
+        ].join('\n')
+      );
       const violations = checkTypesPurity(root);
-      expect(violations.some((v) => v.rule === 'types-purity' && v.detail.includes('escapeHtml'))).toBe(true);
-      expect(violations.some((v) => v.detail.includes('HTTP_METHODS'))).toBe(false);
+      const badViolations = violations.filter((v) => v.file === 'packages/types/src/bad.ts');
+      const goodViolations = violations.filter((v) => v.file === 'packages/types/src/good.ts');
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('escapeHtml'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('Helper'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('HTTP_METHODS'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('make'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('counter'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('legacy'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('Status'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('runtimeValue'))).toBe(true);
+      expect(badViolations.some((v) => v.rule === 'types-purity' && v.detail.includes('./all'))).toBe(true);
+      expect(goodViolations).toEqual([]);
+    });
+  });
+
+  it('flags runtime imports from @nextrush/types in src/*.ts and dist/*.js while allowing type-only imports', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(root, 'packages/demo/package.json', JSON.stringify({ name: '@nextrush/demo' }));
+      write(
+        root,
+        'packages/demo/src/good.ts',
+        [
+          `import type { Context } from '@nextrush/types';`,
+          `import type * as Types from '@nextrush/types';`,
+          `import { type Logger, type Next as NextFn } from '@nextrush/types';`,
+          `export type { Context, Types, Logger, NextFn };`,
+          `export { type RouteMeta } from '@nextrush/types/meta';`,
+          `export interface Holder {`,
+          `  readonly ctx: import('@nextrush/types').Context;`,
+          `  readonly items: readonly import('@nextrush/types').MiddlewareIdentity[];`,
+          `}`,
+          `export const cast = (v: unknown) => v as import('@nextrush/types').Logger;`,
+          `// import { Fake } from '@nextrush/types';`,
+          `const note = "import { AlsoFake } from '@nextrush/types'";`,
+          `export { note };`,
+        ].join('\n')
+      );
+      write(
+        root,
+        'packages/demo/src/bad-named.ts',
+        `import { type Context, HTTP_METHODS } from '@nextrush/types';\nexport { HTTP_METHODS };\nexport type C = Context;\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-default.ts',
+        `import typesDefault from '@nextrush/types';\nexport { typesDefault };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-side-effect.ts',
+        `import '@nextrush/types/symbols';\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-reexport.ts',
+        `export { HTTP_METHODS } from '@nextrush/types';\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-star-reexport.ts',
+        `export * from '@nextrush/types';\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-dynamic.ts',
+        `export const load = () => import('@nextrush/types');\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-dynamic-then.ts',
+        `export const load = () => import('@nextrush/types').then((m) => m);\n`
+      );
+      write(
+        root,
+        'packages/demo/dist/bad.js',
+        `import { HTTP_METHODS } from '@nextrush/types';\nexport { HTTP_METHODS };\n`
+      );
+      write(
+        root,
+        'packages/demo/dist/good.js',
+        `// erased type import from '@nextrush/types'\nexport const ok = true;\n`
+      );
+      write(
+        root,
+        'packages/demo/src/__tests__/ignored.test.ts',
+        `import { HTTP_METHODS } from '@nextrush/types';\nexport { HTTP_METHODS };\n`
+      );
+
+      const violations = checkTypesPurity(root);
+      expect(violations.some((v) => v.file === 'packages/demo/src/good.ts')).toBe(false);
+      expect(violations.some((v) => v.file === 'packages/demo/dist/good.js')).toBe(false);
+      expect(violations.some((v) => v.file === 'packages/demo/src/__tests__/ignored.test.ts')).toBe(false);
+      for (const badFile of [
+        'packages/demo/src/bad-named.ts',
+        'packages/demo/src/bad-default.ts',
+        'packages/demo/src/bad-side-effect.ts',
+        'packages/demo/src/bad-reexport.ts',
+        'packages/demo/src/bad-star-reexport.ts',
+        'packages/demo/src/bad-dynamic.ts',
+        'packages/demo/src/bad-dynamic-then.ts',
+        'packages/demo/dist/bad.js',
+      ]) {
+        expect(
+          violations.some((v) => v.rule === 'types-purity' && v.file === badFile),
+          `Expected types-purity violation for ${badFile}`
+        ).toBe(true);
+      }
     });
   });
 
@@ -129,16 +262,18 @@ describe('validate-architecture-boundaries', () => {
     });
   });
 
-  it('flags duplicate helper definitions across packages', () => {
+  it('flags duplicate helper definitions across packages and points to current owners', () => {
     withTempRepo((root) => {
       write(root, 'packages/a/src/one.ts', 'export function hasCtlChar(value: string): boolean { return false; }\n');
       write(root, 'packages/b/src/two.ts', 'function hasCtlChar(value: string): boolean { return true; }\n');
       const violations = checkDuplicateHelpers(root);
       expect(violations.some((v) => v.detail.includes('"hasCtlChar"'))).toBe(true);
+      expect(violations.some((v) => v.detail.includes('@nextrush/shared'))).toBe(false);
+      expect(violations.some((v) => v.detail.includes('@nextrush/http-codec'))).toBe(true);
     });
   });
 
-  it('enforces types → shared → core layer direction', () => {
+  it('enforces types → foundation → core → adapter layer direction', () => {
     withTempRepo((root) => {
       write(
         root,
@@ -147,9 +282,9 @@ describe('validate-architecture-boundaries', () => {
       );
       write(
         root,
-        'packages/shared/package.json',
+        'packages/http-codec/package.json',
         JSON.stringify({
-          name: '@nextrush/shared',
+          name: '@nextrush/http-codec',
           dependencies: { '@nextrush/types': 'workspace:^', '@nextrush/router': 'workspace:^' },
         })
       );
@@ -158,16 +293,79 @@ describe('validate-architecture-boundaries', () => {
         'packages/core/package.json',
         JSON.stringify({ name: '@nextrush/core', dependencies: { '@nextrush/adapter-node': 'workspace:^' } })
       );
+      write(root, 'packages/router/package.json', JSON.stringify({ name: '@nextrush/router' }));
       write(root, 'packages/adapters/node/package.json', JSON.stringify({ name: '@nextrush/adapter-node' }));
       const violations = checkLayerDirection(root);
       expect(violations.some((v) => v.file.includes('packages/types/') && v.detail.includes('0 workspace'))).toBe(
         true
       );
-      expect(violations.some((v) => v.file.includes('packages/shared/') && v.detail.includes('@nextrush/router'))).toBe(
+      expect(violations.some((v) => v.file.includes('packages/http-codec/') && v.detail.includes('@nextrush/router'))).toBe(
         true
       );
       expect(
         violations.some((v) => v.file.includes('packages/core/') && v.detail.includes('@nextrush/adapter-node'))
+      ).toBe(true);
+    });
+  });
+
+  it('forbids middleware packages from depending on @nextrush/stage across all four dep fields', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/stage/package.json', JSON.stringify({ name: '@nextrush/stage' }));
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+        write(
+          root,
+          `packages/middleware/mw-${field}/package.json`,
+          JSON.stringify({
+            name: `@nextrush/mw-${field}`,
+            [field]: { '@nextrush/stage': 'workspace:*' },
+          })
+        );
+      }
+      const violations = checkLayerDirection(root);
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+        expect(
+          violations.some(
+            (v) =>
+              v.rule === 'layer-direction' &&
+              v.file === `packages/middleware/mw-${field}/package.json` &&
+              v.detail.includes('@nextrush/stage') &&
+              v.detail.includes('@nextrush/stage-meta')
+          )
+        ).toBe(true);
+      }
+    });
+  });
+
+  it('enforces LOC budgets for packages/http-codec/src and packages/schema/src excluding __tests__', () => {
+    withTempRepo((root) => {
+      const lines = (n: number): string => `${Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join('\n')}\n`;
+      write(root, 'packages/http-codec/src/a.ts', lines(600));
+      write(root, 'packages/http-codec/src/b.ts', lines(400));
+      write(root, 'packages/http-codec/src/__tests__/big.test.ts', lines(500));
+      write(root, 'packages/schema/src/index.ts', lines(250));
+      write(root, 'packages/schema/src/__tests__/big.test.ts', lines(400));
+      expect(checkLocBudgets(root)).toEqual([]);
+
+      write(root, 'packages/http-codec/src/extra.ts', 'export const overflow = true;\n');
+      write(root, 'packages/schema/src/extra.ts', 'export const overflow = true;\n');
+      const violations = checkLocBudgets(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'loc-budget' &&
+            v.file === 'packages/http-codec/src' &&
+            v.detail.includes('1001') &&
+            v.detail.includes('1000')
+        )
+      ).toBe(true);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'loc-budget' &&
+            v.file === 'packages/schema/src' &&
+            v.detail.includes('251') &&
+            v.detail.includes('250')
+        )
       ).toBe(true);
     });
   });
@@ -743,7 +941,7 @@ describe('validate-architecture-boundaries', () => {
     });
   });
 
-  it('enforces @nextrush/types and @nextrush/shared workspace rules across all four dep fields', () => {
+  it('forbids @nextrush/shared workspace packages and dependencies across all four dep fields', () => {
     withTempRepo((root) => {
       write(
         root,
@@ -758,10 +956,20 @@ describe('validate-architecture-boundaries', () => {
         'packages/shared/package.json',
         JSON.stringify({
           name: '@nextrush/shared',
-          optionalDependencies: { '@nextrush/router': 'workspace:*' },
+          private: true,
         })
       );
-      write(root, 'packages/router/package.json', JSON.stringify({ name: '@nextrush/router' }));
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+        write(
+          root,
+          `packages/consumer-${field}/package.json`,
+          JSON.stringify({
+            name: `@nextrush/consumer-${field}`,
+            private: true,
+            [field]: { '@nextrush/shared': '^1.0.0' },
+          })
+        );
+      }
 
       const violations = checkLayerDirection(root);
       expect(
@@ -778,10 +986,21 @@ describe('validate-architecture-boundaries', () => {
           (v) =>
             v.rule === 'layer-direction' &&
             v.file === 'packages/shared/package.json' &&
-            v.detail.includes('may only depend on @nextrush/types') &&
-            v.detail.includes('@nextrush/router')
+            v.detail.includes('@nextrush/shared') &&
+            v.detail.includes('forbidden')
         )
       ).toBe(true);
+      for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
+        expect(
+          violations.some(
+            (v) =>
+              v.rule === 'layer-direction' &&
+              v.file === `packages/consumer-${field}/package.json` &&
+              v.detail.includes('@nextrush/shared') &&
+              v.detail.includes(field)
+          )
+        ).toBe(true);
+      }
     });
   });
 
@@ -1220,6 +1439,191 @@ describe('validate-architecture-boundaries', () => {
           (v) =>
             v.rule === 'test-typing-ledger' &&
             v.file === 'scripts/package-test-typing-ledger.json'
+        )
+      ).toBe(true);
+    });
+  });
+
+  it('rejects runtime import/export disguises involving type identifier, import options, and value-position typeof import', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(
+        root,
+        'packages/types/src/bad-type-as.ts',
+        'export { type as Foo } from "./runtime";\n'
+      );
+      write(
+        root,
+        'packages/types/src/bad-unique-init.ts',
+        'export declare const X: unique symbol = Symbol("x");\n'
+      );
+      write(
+        root,
+        'packages/types/src/good-type-as-as.ts',
+        'export { type as as Bar } from "./other";\n'
+      );
+      write(
+        root,
+        'packages/demo/package.json',
+        JSON.stringify({ name: '@nextrush/demo' })
+      );
+      write(
+        root,
+        'packages/demo/src/bad-default-type.ts',
+        `import type from '@nextrush/types';\nexport { type };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-named-type-as.ts',
+        `import { type as foo } from '@nextrush/types';\nexport { foo };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-reexport-type-as.ts',
+        `export { type as foo } from '@nextrush/types';\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-dynamic-options.ts',
+        `export const load = () => import('@nextrush/types', { with: { type: 'json' } });\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-dynamic-trailing-comma.ts',
+        `export const load = () => import('@nextrush/types',);\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-runtime-typeof-import.ts',
+        `export const t = typeof import('@nextrush/types').foo;\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-default-and-named-type.ts',
+        `import type, { Context } from '@nextrush/types';\nexport { type, Context };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-default-and-ns-type.ts',
+        `import type, * as T from '@nextrush/types';\nexport { type, T };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-object-literal-typeof.ts',
+        `export const o = { a: typeof import('@nextrush/types').foo };\n`
+      );
+      write(
+        root,
+        'packages/demo/src/bad-ternary-typeof.ts',
+        `export const o = true ? 1 : typeof import('@nextrush/types').foo;\n`
+      );
+      write(
+        root,
+        'apps/demo/src/bad-tsx-import.tsx',
+        `import { Context } from '@nextrush/types';\nexport const c = Context;\n`
+      );
+      write(
+        root,
+        'packages/demo/src/good-type-positions.ts',
+        [
+          `import { type as as Bar } from '@nextrush/types';`,
+          `export type Alias = typeof import('@nextrush/types').foo;`,
+          `export const typed: typeof import('@nextrush/types').foo = null as never;`,
+          `export const union = (x: string | typeof import('@nextrush/types').foo) => x;`,
+          `export type Generic<T extends typeof import('@nextrush/types').foo> = T;`,
+          `export interface Shape { a: typeof import('@nextrush/types').foo }`,
+          `export type ObjAlias = { a: typeof import('@nextrush/types').foo };`,
+          `export type { Bar };`,
+        ].join('\n')
+      );
+
+      const violations = checkTypesPurity(root);
+      const flaggedFiles = [
+        'packages/types/src/bad-type-as.ts',
+        'packages/types/src/bad-unique-init.ts',
+        'packages/demo/src/bad-default-type.ts',
+        'packages/demo/src/bad-default-and-named-type.ts',
+        'packages/demo/src/bad-default-and-ns-type.ts',
+        'packages/demo/src/bad-named-type-as.ts',
+        'packages/demo/src/bad-reexport-type-as.ts',
+        'packages/demo/src/bad-dynamic-options.ts',
+        'packages/demo/src/bad-dynamic-trailing-comma.ts',
+        'packages/demo/src/bad-runtime-typeof-import.ts',
+        'packages/demo/src/bad-object-literal-typeof.ts',
+        'packages/demo/src/bad-ternary-typeof.ts',
+        'apps/demo/src/bad-tsx-import.tsx',
+      ];
+      for (const file of flaggedFiles) {
+        expect(
+          violations.some((v) => v.rule === 'types-purity' && v.file === file),
+          `Expected types-purity violation for ${file}`
+        ).toBe(true);
+      }
+      expect(violations.some((v) => v.file === 'packages/types/src/good-type-as-as.ts')).toBe(false);
+      expect(violations.some((v) => v.file === 'packages/demo/src/good-type-positions.ts')).toBe(false);
+    });
+  });
+
+  it('checks packages/types/dist runtime artifacts, .mts/.cts sources, and apps/*/src runtime @nextrush/types imports', () => {
+    withTempRepo((root) => {
+      write(root, 'packages/types/package.json', JSON.stringify({ name: '@nextrush/types' }));
+      write(root, 'packages/types/dist/index.js', '// empty module\nexport {};\n');
+      write(root, 'packages/types/dist/leaky.mjs', 'export const VALUE = 1;\n');
+      write(root, 'packages/types/dist/legacy.cjs', 'module.exports = { ok: true };\n');
+      write(root, 'packages/types/dist/symbols.js', 'export {};\n');
+      write(root, 'packages/types/dist/symbols.d.ts', 'export declare const X: unique symbol;\n');
+      write(root, 'packages/types/src/bad.mts', 'export const BAD_MTS = 1;\n');
+      write(root, 'packages/types/src/bad.cts', 'export const BAD_CTS = 1;\n');
+
+      write(root, 'packages/demo/package.json', JSON.stringify({ name: '@nextrush/demo' }));
+      write(root, 'packages/demo/src/bad.mts', `import { foo } from '@nextrush/types';\nexport { foo };\n`);
+      write(root, 'packages/demo/src/bad.cts', `import { foo } from '@nextrush/types';\nexport { foo };\n`);
+
+      write(root, 'apps/web/package.json', JSON.stringify({ name: 'web' }));
+      write(root, 'apps/web/src/bad.ts', `import { foo } from '@nextrush/types';\nexport { foo };\n`);
+      write(root, 'apps/web/src/bad.mts', `import { foo } from '@nextrush/types';\nexport { foo };\n`);
+      write(root, 'apps/web/src/good.ts', `import type { Context } from '@nextrush/types';\nexport type C = Context;\n`);
+
+      const violations = checkTypesPurity(root);
+      const flaggedFiles = [
+        'packages/types/dist/leaky.mjs',
+        'packages/types/dist/legacy.cjs',
+        'packages/types/dist/symbols.js',
+        'packages/types/dist/symbols.d.ts',
+        'packages/types/src/bad.mts',
+        'packages/types/src/bad.cts',
+        'packages/demo/src/bad.mts',
+        'packages/demo/src/bad.cts',
+        'apps/web/src/bad.ts',
+        'apps/web/src/bad.mts',
+      ];
+      for (const file of flaggedFiles) {
+        expect(
+          violations.some((v) => v.rule === 'types-purity' && v.file === file),
+          `Expected types-purity violation for ${file}`
+        ).toBe(true);
+      }
+      expect(violations.some((v) => v.file === 'packages/types/dist/index.js')).toBe(false);
+      expect(violations.some((v) => v.file === 'apps/web/src/good.ts')).toBe(false);
+    });
+  });
+
+  it('counts all non-test source file extensions toward LOC budgets', () => {
+    withTempRepo((root) => {
+      const lines = (n: number): string =>
+        `${Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join('\n')}\n`;
+      write(root, 'packages/schema/src/index.ts', lines(200));
+      write(root, 'packages/schema/src/helper.mts', lines(51));
+      write(root, 'packages/schema/src/__tests__/ignored.mts', lines(100));
+
+      const violations = checkLocBudgets(root);
+      expect(
+        violations.some(
+          (v) =>
+            v.rule === 'loc-budget' &&
+            v.file === 'packages/schema/src' &&
+            v.detail.includes('251') &&
+            v.detail.includes('250')
         )
       ).toBe(true);
     });

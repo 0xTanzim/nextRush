@@ -1,11 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { CommonHttpMethod, HttpMethod } from '@nextrush/types';
+import { ContentType, HTTP_METHODS, HttpStatus } from '../http.js';
 import {
-  ContentType,
-  HTTP_METHODS,
-  HttpStatus,
-  type CommonHttpMethod,
-  type HttpMethod,
-} from '../index.js';
+  BODY_READER,
+  GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
+  REMOVE_RESPONSE_HEADER_KEY,
+  SET_TRUSTED_HEADERS,
+} from '../symbols.js';
 
 describe('HTTP_METHODS', () => {
   it('is exactly the default-routing tuple, excluding TRACE and CONNECT', () => {
@@ -50,5 +52,15 @@ describe('HttpStatus and ContentType tables', () => {
       OCTET_STREAM: 'application/octet-stream',
     });
     expectTypeOf<typeof ContentType.JSON>().toEqualTypeOf<'application/json'>();
+  });
+});
+
+describe('http-codec global symbol identities', () => {
+  it('preserves exact Symbol.for keys across package instances', () => {
+    expect(OUTGOING_RESPONSE).toBe(Symbol.for('nextrush.outgoing.response'));
+    expect(BODY_READER).toBe(Symbol.for('@nextrush/body-reader'));
+    expect(SET_TRUSTED_HEADERS).toBe(Symbol.for('nr.th'));
+    expect(GET_RESPONSE_HEADER_KEY).toBe(Symbol.for('nextrush.getResponseHeader'));
+    expect(REMOVE_RESPONSE_HEADER_KEY).toBe(Symbol.for('nextrush.removeResponseHeader'));
   });
 });

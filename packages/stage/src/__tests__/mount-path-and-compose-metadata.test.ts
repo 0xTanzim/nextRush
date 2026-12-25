@@ -3,8 +3,10 @@ import {
   ROUTES_OWNERS_KEY,
   SECURITY_AUDIT,
   SECURITY_AUDITS_KEY,
-  type Middleware,
-  type SecurityAuditCheck,
+} from '@nextrush/stage-meta';
+import type {
+  Middleware,
+  SecurityAuditCheck,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { compose } from '../middleware.js';

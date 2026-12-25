@@ -1,24 +1,20 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  ROUTE_CAPS_ALL_MASK,
-  RouteCaps,
-  StageKind,
-  type AllowedMethodsResult,
-  type CompiledAppIR,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type CompiledSlot,
-  type Context,
-  type ExecutionTier,
-  type InlineRouteContract,
-  type Middleware,
-  type ParamConstraintIR,
-  type ParamConstraintKind,
-  type ParamDescriptorIR,
-  type RouteHandler,
-  type StageIR,
-  type StageKindValue,
+import type {
+  AllowedMethodsResult,
+  CompiledAppIR,
+  CompiledMatcher,
+  CompiledRouteIR,
+  CompiledSlot,
+  Context,
+  ExecutionTier,
+  InlineRouteContract,
+  Middleware,
+  ParamConstraintIR,
+  ParamConstraintKind,
+  ParamDescriptorIR,
+  RouteHandler,
+  StageIR,
+  StageKindValue,
 } from '../index';
 
 const middleware: Middleware = () => undefined;
@@ -32,43 +28,19 @@ const producerRoute: CompiledRouteIR = {
   params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
   isWildcard: false,
   allowHeader: 'GET, HEAD',
-  caps: RouteCaps.NEEDS_PARAMS | RouteCaps.HAS_ONION_WRAPPER,
+  caps: 1 | 2,
   executionTier: 'tier1-onion',
   stages: [
-    { kind: StageKind.ONION, name: 'middleware', fn: middleware },
-    { kind: StageKind.HANDLER, name: 'handler', fn: handler },
+    { kind: 0, name: 'middleware', fn: middleware },
+    { kind: 5, name: 'handler', fn: handler },
   ],
   handler,
   autoHead: true,
 };
 
-describe('RouteCaps bit table', () => {
-  it('is exactly the published contiguous 3-bit table with distinct single bits', () => {
-    expect(RouteCaps).toEqual({
-      NONE: 0,
-      NEEDS_PARAMS: 1,
-      HAS_ONION_WRAPPER: 2,
-      HAS_TELEMETRY: 4,
-    });
-    expect(ROUTE_CAPS_ALL_MASK).toBe(0x07);
-    const bits = Object.values(RouteCaps).filter((value) => value !== 0);
-    expect(new Set(bits).size).toBe(3);
-    for (const bit of bits) {
-      expect(bit & (bit - 1)).toBe(0);
-      expect(bit).toBeGreaterThan(0);
-    }
-    expect(StageKind).toEqual({
-      ONION: 0,
-      BEFORE: 1,
-      GUARD: 2,
-      BODY: 3,
-      VALIDATE: 4,
-      HANDLER: 5,
-      AFTER: 6,
-      FILTER: 7,
-    });
-    expect(Object.values(StageKind)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    const kind: StageKindValue = StageKind.HANDLER;
+describe('StageKindValue union', () => {
+  it('is exactly the contiguous literal union 0..7', () => {
+    const kind: StageKindValue = 5;
     expect(kind).toBe(5);
     expectTypeOf<StageKindValue>().toEqualTypeOf<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7>();
   });
@@ -108,14 +80,14 @@ describe('ParamDescriptorIR and StageIR', () => {
   it('requires descriptor fields and stage fn, and rejects kinds outside StageKindValue', () => {
     expectTypeOf<ParamDescriptorIR['segmentIndex']>().toEqualTypeOf<number>();
 
-    const stage: StageIR = { kind: StageKind.GUARD, name: 'guard', fn: middleware, skipOnBodyless: true };
-    expect(stage.kind).toBe(StageKind.GUARD);
+    const stage: StageIR = { kind: 2, name: 'guard', fn: middleware, skipOnBodyless: true };
+    expect(stage.kind).toBe(2);
     expect(stage.fn).toBe(middleware);
     expectTypeOf<StageIR['fn']>().toEqualTypeOf<Middleware>();
 
     // @ts-expect-error StageIR.fn is required
-    const missingFn: StageIR = { kind: StageKind.HANDLER, name: 'handler' };
-    expect(missingFn.kind).toBe(StageKind.HANDLER);
+    const missingFn: StageIR = { kind: 5, name: 'handler' };
+    expect(missingFn.kind).toBe(5);
     // @ts-expect-error 99 is not a StageKindValue
     const badKind: StageIR = { kind: 99, name: 'x', fn: middleware };
     expect(badKind.kind).toBe(99);
@@ -144,7 +116,7 @@ describe('CompiledRouteIR producer shape', () => {
     expect(producerRoute.params).toEqual([
       { name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } },
     ]);
-    expect(producerRoute.caps).toBe(RouteCaps.NEEDS_PARAMS | RouteCaps.HAS_ONION_WRAPPER);
+    expect(producerRoute.caps).toBe(3);
     expect(producerRoute.handler).toBe(handler);
     expect(producerRoute.stages[1]?.fn).toBe(handler);
     expect(producerRoute.mountPrefix).toBeUndefined();
@@ -167,7 +139,7 @@ describe('CompiledRouteIR producer shape', () => {
     const stages = revived['stages'] as Record<string, unknown>[];
     expect(stages).toHaveLength(2);
     expect(stages[0]?.['fn']).toBeUndefined();
-    expect(stages[0]?.['kind']).toBe(StageKind.ONION);
+    expect(stages[0]?.['kind']).toBe(0);
     expect(revived['caps']).toBe(producerRoute.caps);
     expect(revived['params']).toEqual([
       { name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } },
@@ -205,16 +177,16 @@ describe('CompiledSlot / CompiledMatcher / CompiledAppIR consumer composition', 
     >();
 
     const ir: CompiledAppIR = {
-      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+      irSchemaVersion: 2,
       routes: [producerRoute],
-      fallbackStages: [{ kind: StageKind.ONION, name: 'fallback', fn: middleware }],
+      fallbackStages: [{ kind: 0, name: 'fallback', fn: middleware }],
       hasTelemetry: false,
       isProduction: true,
       strict: false,
       caseSensitive: true,
     };
     expect(ir.routes[0]).toBe(producerRoute);
-    expect(ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
+    expect(ir.irSchemaVersion).toBe(2);
     expect(ir.caseSensitive).toBe(true);
     // @ts-expect-error irSchemaVersion is required
     const badIr: CompiledAppIR = { ...ir, irSchemaVersion: undefined };

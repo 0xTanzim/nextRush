@@ -1,8 +1,8 @@
+import type { INSPECT_PROVIDER } from '@nextrush/stage-meta';
 import type {
   CompiledApp,
   CompiledRouteIR,
   Context,
-  INSPECT_PROVIDER,
   RouteAuthPolicy,
   RouteEntry,
   Router,

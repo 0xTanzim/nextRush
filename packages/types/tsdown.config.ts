@@ -6,7 +6,7 @@ export default defineConfig({
   // `var X = class X` shape is renamed by downstream esbuild transforms.
   // See tools/tsdown/keep-class-names.mjs.
   plugins: [keepClassNames()],
-  entry: ['src/index.ts', 'src/symbols.ts'],
+  entry: ['src/index.ts'],
   format: ['esm'],
   dts: true,
   clean: true,

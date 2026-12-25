@@ -419,7 +419,10 @@ ctx.state; // Share data between middleware
 | `@nextrush/adapter-node` | Node.js HTTP adapter                 |
 | `@nextrush/types`        | Shared TypeScript types              |
 | `@nextrush/errors`       | HTTP error classes                   |
-| `@nextrush/shared`       | Shared helpers (text, schema, executor leaf) |
+| `@nextrush/http-codec`   | Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs |
+| `@nextrush/stage-meta`   | Stage metadata, security capabilities, auth-policy helpers, and `defineMiddleware` |
+| `@nextrush/schema`       | Portable Standard Schema v1 runtime validation helpers |
+| `@nextrush/stage`        | Middleware composition, unrolled fastpaths, stage executor, and handler settlement |
 | `@nextrush/runtime`      | Runtime detection & cross-runtime abstractions (ships with `@nextrush/adapter-node`) |
 | `@nextrush/stream`       | Response streaming — SSE, NDJSON, built for AI/agentic apps (ships with `@nextrush/adapter-node`; add as a direct dependency only to import its API yourself) |
 

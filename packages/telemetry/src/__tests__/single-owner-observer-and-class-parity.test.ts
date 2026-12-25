@@ -16,13 +16,17 @@ import {
   applyTelemetryPlanObserver,
   type TelemetryPlanBuilderLike,
 } from '../core/ir-pass';
+import * as stageMetaExports from '@nextrush/stage-meta';
 import { RouteCaps, StageKind, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import { readActiveTraceId } from '@nextrush/errors';
 
 describe('Single-owner TelemetryObserver and TELEMETRY_CARRIER_KEY contract', () => {
-  it('removes TELEMETRY_CONTEXT_KEY from @nextrush/types and @nextrush/telemetry exports', () => {
+  it('removes TELEMETRY_CONTEXT_KEY and keeps @nextrush/types purely compile-time', () => {
+    expect(Object.keys(typesExports)).toEqual([]);
     expect('TELEMETRY_CONTEXT_KEY' in typesExports).toBe(false);
     expect('TELEMETRY_CONTEXT_KEY' in telemetryExports).toBe(false);
+    expect('TELEMETRY_CONTEXT_KEY' in stageMetaExports).toBe(false);
+    expect(stageMetaExports.TELEMETRY_CARRIER_KEY).toBe(Symbol.for('nr.telemetryCarrier'));
   });
 
   it('exposes typed irPass, shutdown, flush, and mountEndpoints hooks directly on TelemetryObserver', () => {

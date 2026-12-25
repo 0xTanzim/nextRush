@@ -5,10 +5,12 @@ import {
   SKIP_ON_BODYLESS,
   STAGE_KIND,
   StageKind,
-  type Context,
-  type DispatchMarkerCarrier,
-  type Middleware,
-  type StageIR,
+} from '@nextrush/stage-meta';
+import type {
+  Context,
+  DispatchMarkerCarrier,
+  Middleware,
+  StageIR,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '../settle.js';
 import {

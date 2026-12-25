@@ -7,7 +7,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..', '..');
 
 const L1_PORTABLE_DIRS = [
-  'packages/shared/src',
+  'packages/http-codec/src',
+  'packages/stage-meta/src',
+  'packages/schema/src',
+  'packages/stage/src',
   'packages/ax/src',
   'packages/observe/src',
   'packages/core/src',

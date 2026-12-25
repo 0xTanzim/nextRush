@@ -346,14 +346,6 @@
       "status": "typechecked-with-src"
     },
     {
-      "name": "@nextrush/shared",
-      "dir": "packages/shared",
-      "hasTsconfig": true,
-      "excludesTestsInTsconfig": false,
-      "hasTestTsconfig": false,
-      "status": "typechecked-with-src"
-    },
-    {
       "name": "@nextrush/stage",
       "dir": "packages/stage",
       "hasTsconfig": true,

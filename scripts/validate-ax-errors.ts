@@ -51,7 +51,7 @@ const ENVELOPE_OWNER_PREFIXES: readonly string[] = [
   'packages/create-nextrush/src/templates/',
 ];
 const ENVELOPE_OWNER_FILES = new Set<string>([
-  'packages/shared/src/error.ts',
+  'packages/errors/src/structured.ts',
   'packages/profiler/src/types.ts',
   'packages/telemetry/src/core/errors.ts',
   'packages/middleware/openapi/src/generate.ts',

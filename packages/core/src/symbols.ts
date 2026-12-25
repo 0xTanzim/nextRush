@@ -1,1 +1,1 @@
-export { ORIGINAL_PATH_KEY } from '@nextrush/types/symbols';
+export const ORIGINAL_PATH_KEY: unique symbol = Symbol.for('nextrush.originalPath');

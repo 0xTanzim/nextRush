@@ -225,7 +225,8 @@ function rollbackSlots(fn: object, written: readonly SlotPreflight[]): void {
         Reflect.deleteProperty(fn, slot.key);
       }
     } catch {
-      // Best-effort rollback preserves the original error.
+      // Best-effort rollback preserves the original error while continuing remaining slots.
+      continue;
     }
   }
 }

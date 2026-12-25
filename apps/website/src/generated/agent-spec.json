@@ -408,26 +408,6 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/security"
     },
     {
-      "name": "@nextrush/shared",
-      "version": "1.0.0",
-      "responsibility": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
-      "entrypoints": [
-        ".",
-        "./encoding",
-        "./error",
-        "./executor",
-        "./http",
-        "./metadata",
-        "./net",
-        "./schema",
-        "./settle",
-        "./text",
-        "./thenable",
-        "./time"
-      ],
-      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/shared"
-    },
-    {
       "name": "@nextrush/stage",
       "version": "1.0.0",
       "responsibility": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
@@ -500,8 +480,7 @@
       "version": "4.4.0",
       "responsibility": "Shared TypeScript types for NextRush framework",
       "entrypoints": [
-        ".",
-        "./symbols"
+        "."
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/types",
       "public_api": [

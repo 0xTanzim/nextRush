@@ -40,7 +40,7 @@ import { TemplateError } from '../../packages/middleware/template/src/errors.ts'
 import { createTelemetry } from '../../packages/telemetry/src/index.ts';
 import { observe } from '../../packages/observe/src/index.ts';
 import { createProfileHandler, createProfiler } from '../../packages/profiler/src/index.ts';
-import { StructuredError } from '../../packages/shared/src/error.ts';
+import { StructuredError } from '../../packages/errors/src/structured.ts';
 import { ScaffoldError } from '../../packages/create-nextrush/src/errors.ts';
 import { cliError } from '../../packages/dev/src/output/cli-output.ts';
 import { NodeContext } from '../../packages/adapters/node/src/context.ts';

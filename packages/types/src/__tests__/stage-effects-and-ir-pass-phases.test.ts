@@ -1,31 +1,23 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  EFFECTS_FORBIDDEN_AFTER_HANDLER,
-  IR_COMPILER_VERSION,
-  SECURITY_CAPABILITIES,
-  STAGE_EFFECTS,
-  STAGE_EFFECTS_ALL_MASK,
-  STAGE_SECURITY_CAPABILITIES,
-  StageEffects,
-  type AnalyzeIrPass,
-  type CompiledApp,
-  type CompiledAppIR,
-  type InlineRouteContract,
-  type IrDiagnostic,
-  type IrPass,
-  type IrPassAnalysisResult,
-  type IrPassContext,
-  type IrPassResult,
-  type RouteAuthPolicy,
-  type RouteMetadata,
-  type SecurityCapability,
-  type StageEffectsMask,
-  type TransformIrPass,
+import type {
+  AnalyzeIrPass,
+  CompiledApp,
+  CompiledAppIR,
+  InlineRouteContract,
+  IrDiagnostic,
+  IrPass,
+  IrPassAnalysisResult,
+  IrPassContext,
+  IrPassResult,
+  RouteAuthPolicy,
+  RouteMetadata,
+  SecurityCapability,
+  StageEffectsMask,
+  TransformIrPass,
 } from '../index';
 
 const emptyIr: CompiledAppIR = {
-  irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
+  irSchemaVersion: 2,
   routes: [],
   fallbackStages: [],
   hasTelemetry: false,
@@ -34,57 +26,17 @@ const emptyIr: CompiledAppIR = {
   caseSensitive: false,
 };
 
-const context = { app: {}, stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] } } satisfies IrPassContext;
+const context = {
+  app: {},
+  stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
+} satisfies IrPassContext;
 
-describe('StageEffects bit table', () => {
-  it('is exactly the seven orthogonal Smi-safe bits with NONE at zero and no conflated ENFORCES_REQUEST_SECURITY', () => {
-    expect(StageEffects).toEqual({
-      NONE: 0,
-      PARSES_IDENTITY: 1,
-      ENFORCES_AUTHN: 2,
-      ENFORCES_AUTHZ: 4,
-      VALIDATES_INPUT: 8,
-      RATE_LIMITS: 16,
-      HARDENS_HTTP: 32,
-      READS_BODY: 64,
-    });
-    expect(STAGE_EFFECTS_ALL_MASK).toBe(0x7f);
-    expect(EFFECTS_FORBIDDEN_AFTER_HANDLER).toBe(0x5f);
-    expect('ENFORCES_REQUEST_SECURITY' in StageEffects).toBe(false);
-    expect('UNKNOWN' in StageEffects).toBe(false);
-    expect('SYNC_ONLY' in StageEffects).toBe(false);
-    expect('AUTHENTICATES' in StageEffects).toBe(false);
-
-    const bits = Object.entries(StageEffects).filter(([key]) => key !== 'NONE');
-    expect(bits).toHaveLength(7);
-    expect(new Set(bits.map(([, value]) => value)).size).toBe(7);
-    for (const [, bit] of bits) {
-      expect(bit & (bit - 1)).toBe(0);
-      expect(bit).toBeGreaterThan(0);
-      expect(bit).toBeLessThan(2 ** 30);
-    }
+describe('StageEffectsMask and SecurityCapability types', () => {
+  it('defines the numeric mask alias and closed security capability union', () => {
     expectTypeOf<StageEffectsMask>().toEqualTypeOf<number>();
-  });
-
-  it('publishes orthogonal SecurityCapability tokens and symbol key', () => {
-    expect(SECURITY_CAPABILITIES).toEqual([
-      'cors',
-      'csrf',
-      'authn',
-      'authz',
-      'webhook-hmac',
-      'rate-limit',
-      'body-limit',
-    ]);
-    expect(STAGE_SECURITY_CAPABILITIES).toBe(Symbol.for('nextrush.stageSecurityCapabilities'));
     expectTypeOf<SecurityCapability>().toEqualTypeOf<
       'cors' | 'csrf' | 'authn' | 'authz' | 'webhook-hmac' | 'rate-limit' | 'body-limit'
     >();
-  });
-
-  it('publishes the stage-effects symbol under one global registry key', () => {
-    expect(STAGE_EFFECTS).toBe(Symbol.for('nextrush.stageEffects'));
-    expect(typeof STAGE_EFFECTS).toBe('symbol');
   });
 });
 
@@ -188,7 +140,7 @@ describe('IrPass analysis and transform results', () => {
   it('keeps transform and analyze passes discriminated under IrPass', () => {
     const pass: TransformIrPass = { name: 'telemetry', order: 100, apply: (ir) => ({ ir }) };
     const result: IrPassResult = pass.apply(emptyIr, context);
-    expect(result.ir.irSchemaVersion).toBe(CURRENT_IR_SCHEMA_VERSION);
+    expect(result.ir.irSchemaVersion).toBe(2);
     expect(result.diagnostics).toBeUndefined();
     expect(pass.phase).toBeUndefined();
 
@@ -220,15 +172,9 @@ describe('IrPass analysis and transform results', () => {
   });
 });
 
-describe('IR compiler version and compiled-app diagnostics', () => {
-  it('publishes a literal compiler version beside the IR schema version', () => {
-    expect(IR_COMPILER_VERSION).toBe(2);
-    expect(CURRENT_IR_SCHEMA_VERSION).toBe(2);
-    expectTypeOf(IR_COMPILER_VERSION).toEqualTypeOf<2>();
-    expectTypeOf<typeof CURRENT_IR_SCHEMA_VERSION>().toEqualTypeOf<2>();
-  });
-
-  it('types CompiledApp diagnostics as an optional read-only list', () => {
+describe('IR schema version and compiled-app diagnostics', () => {
+  it('types CompiledAppIR irSchemaVersion as literal 2 and diagnostics as an optional read-only list', () => {
+    expectTypeOf<CompiledAppIR['irSchemaVersion']>().toEqualTypeOf<2>();
     expectTypeOf<CompiledApp['diagnostics']>().toEqualTypeOf<
       readonly IrDiagnostic[] | undefined
     >();

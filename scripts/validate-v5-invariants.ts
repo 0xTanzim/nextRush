@@ -22,8 +22,15 @@ export interface V5Violation {
 }
 
 const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
-  'packages/types/src/',
+  'packages/http-codec/src/symbols.ts',
   'packages/stage-meta/src/symbols.ts',
+  'packages/errors/src/structured.ts',
+  'packages/stream/src/symbols.ts',
+  'packages/runtime/src/symbols.ts',
+  'packages/otel/src/symbols.ts',
+  'packages/core/src/symbols.ts',
+  'packages/class/src/symbols.ts',
+  'packages/ax/src/symbols.ts',
   'packages/di/src/metadata.ts',
   'packages/di/src/types.ts',
   'packages/class/src/types.ts',
@@ -39,7 +46,6 @@ const PORTABLE_DIRS: readonly string[] = [
   'packages/stage-meta/src',
   'packages/schema/src',
   'packages/stage/src',
-  'packages/shared/src',
   'packages/ax/src',
   'packages/observe/src',
   'packages/errors/src',
@@ -91,7 +97,7 @@ const DIST_NODE_IMPORT_EXCEPTION_PREFIXES: readonly string[] = [
 const ALLOWED_DUPLICATE_SYMBOL_FOR_KEYS = new Map<string, ReadonlySet<string>>([
   [
     'nextrush.error.v1',
-    new Set<string>(['packages/types/src/ax.ts', 'packages/create-nextrush/src/errors.ts']),
+    new Set<string>(['packages/errors/src/structured.ts', 'packages/create-nextrush/src/errors.ts']),
   ],
 ]);
 
@@ -2003,12 +2009,12 @@ export function checkV5InvariantsInSource(
     !normalized.includes('/__tests__/') &&
     !SYMBOL_FOR_OWNER_ALLOWLIST.some((prefix) => normalized.startsWith(prefix))
   ) {
-    const keys = extractSymbolForKeys(source);
-    if (keys.length > 0) {
+    const accesses = findSymbolForAccesses(source);
+    if (accesses.length > 0) {
       violations.push({
         rule: 'symbol-for-owner',
         file: normalized,
-        detail: `Inline Symbol.for('${keys[0]}') outside canonical Symbol.for owner allowlist`,
+        detail: `Inline ${accesses[0]} outside canonical Symbol.for owner allowlist`,
       });
     }
   }
@@ -2298,35 +2304,78 @@ export function scanDistForNodeImports(
   return violations;
 }
 
+function matchSymbolForAt(
+  tokens: readonly JsToken[],
+  index: number
+): { readonly label: string; readonly key: string | undefined } | null {
+  const sym = tokens[index]!;
+  if (sym.kind !== 'ident' || sym.text !== 'Symbol') return null;
+  if (isMemberSep(tokens[index - 1])) {
+    const owner = tokens[index - 2];
+    if (owner?.kind !== 'ident' || owner.text !== 'globalThis') return null;
+  }
+
+  let cursor = index + 1;
+  const sep = tokens[cursor];
+  if (isMemberSep(sep) && tokens[cursor + 1]?.kind === 'ident' && tokens[cursor + 1]?.text === 'for') {
+    cursor += 2;
+  } else if (
+    sep?.kind === 'punct' &&
+    sep.text === '?.' &&
+    tokens[cursor + 1]?.kind === 'punct' &&
+    tokens[cursor + 1]?.text === '['
+  ) {
+    const keyTok = tokens[cursor + 2];
+    const closeBracket = tokens[cursor + 3];
+    if (keyTok?.kind !== 'str' || keyTok.text !== 'for' || closeBracket?.kind !== 'punct' || closeBracket.text !== ']') {
+      return null;
+    }
+    cursor += 4;
+  } else if (sep?.kind === 'punct' && sep.text === '[') {
+    const keyTok = tokens[cursor + 1];
+    const closeBracket = tokens[cursor + 2];
+    if (keyTok?.kind !== 'str' || keyTok.text !== 'for' || closeBracket?.kind !== 'punct' || closeBracket.text !== ']') {
+      return null;
+    }
+    cursor += 3;
+  } else {
+    return null;
+  }
+
+  const open = tokens[cursor];
+  const arg = tokens[cursor + 1];
+  const close = tokens[cursor + 2];
+  if (
+    open?.kind === 'punct' &&
+    open.text === '(' &&
+    arg?.kind === 'str' &&
+    arg.text.length > 0 &&
+    close?.kind === 'punct' &&
+    close.text === ')'
+  ) {
+    return { label: `Symbol.for('${arg.text}')`, key: arg.text };
+  }
+  return { label: 'Symbol.for', key: undefined };
+}
+
+function findSymbolForAccesses(source: string): string[] {
+  if (!source.includes('Symbol') || !source.includes('for')) return [];
+  const tokens = tokenizeJsTs(source);
+  const accesses: string[] = [];
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    const hit = matchSymbolForAt(tokens, i);
+    if (hit !== null) accesses.push(hit.label);
+  }
+  return accesses;
+}
+
 function extractSymbolForKeys(source: string): string[] {
   if (!source.includes('Symbol') || !source.includes('for')) return [];
   const tokens = tokenizeJsTs(source);
   const keys: string[] = [];
-  for (let i = 0; i + 5 < tokens.length; i++) {
-    const sym = tokens[i]!;
-    if (sym.kind !== 'ident' || sym.text !== 'Symbol') continue;
-    if (isMemberSep(tokens[i - 1])) {
-      const owner = tokens[i - 2];
-      if (owner?.kind !== 'ident' || owner.text !== 'globalThis') continue;
-    }
-    if (!isMemberSep(tokens[i + 1])) continue;
-    const fn = tokens[i + 2]!;
-    const open = tokens[i + 3]!;
-    const arg = tokens[i + 4]!;
-    const close = tokens[i + 5]!;
-    if (
-      fn.kind !== 'ident' ||
-      fn.text !== 'for' ||
-      open.kind !== 'punct' ||
-      open.text !== '(' ||
-      arg.kind !== 'str' ||
-      arg.text.length === 0 ||
-      close.kind !== 'punct' ||
-      close.text !== ')'
-    ) {
-      continue;
-    }
-    keys.push(arg.text);
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    const hit = matchSymbolForAt(tokens, i);
+    if (hit?.key !== undefined) keys.push(hit.key);
   }
   return keys;
 }

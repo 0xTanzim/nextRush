@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { NEXTRUSH_ERROR_BRAND, type Context, type Middleware } from '@nextrush/types';
+import type { Context, Middleware } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import {
   BadRequestError,
   InternalServerError,
+  NEXTRUSH_ERROR_BRAND,
   GENERIC_ERROR_CODE,
   NextRushError,
   errorHandler,
@@ -11,8 +13,6 @@ import {
   toErrorEnvelope,
   toOperatorErrorRecord,
 } from '../index';
-
-import { TELEMETRY_CARRIER_KEY } from '@nextrush/types';
 
 function createCtx(traceId?: string): Context & { captured: unknown } {
   const ctx = {

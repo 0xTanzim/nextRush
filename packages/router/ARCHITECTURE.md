@@ -78,7 +78,7 @@ flowchart TB
 
 The router answers one question on every request — *which handler serves `METHOD path`?* — and it must answer it fast no matter how large the route table grows. The single organizing idea is a **segment trie**: a tree keyed by whole path segments (`users`, `:id`, `*`), so registering and matching both walk the tree one level per URL segment. Match cost is therefore O(k) in the number of segments `k`, completely independent of the number of registered routes.
 
-Two design choices turn that idea into something production-grade. First, purely **static routes bypass the trie**: they're stored in a method-nested hash map for an O(1) lookup, because most routes in a real app have no parameters and shouldn't pay for tree traversal. Second, route execution **shares the unified stage executor** (`@nextrush/shared/executor`) with compiled application dispatch: standalone dispatch slots are compiled once into a version-stamped snapshot and rebuilt only when the router mutates, so the hot path allocates no per-request closures and registration itself compiles nothing.
+Two design choices turn that idea into something production-grade. First, purely **static routes bypass the trie**: they're stored in a method-nested hash map for an O(1) lookup, because most routes in a real app have no parameters and shouldn't pay for tree traversal. Second, route execution **shares the unified stage executor** (`@nextrush/stage/exec`) with compiled application dispatch: standalone dispatch slots are compiled once into a version-stamped snapshot and rebuilt only when the router mutates, so the hot path allocates no per-request closures and registration itself compiles nothing.
 
 The public `Router` class is a deliberately thin facade. It holds the trie root, the static map, and options, and delegates registration, matching, dispatch, composition, and grouping to focused sibling modules — which is what keeps every file under the 300-line ceiling.
 
@@ -125,7 +125,7 @@ src/
 | `segment-trie.ts` | The data structures (`TrieNode`, `HandlerEntry`, `StaticRouteMap`), node creation, and segment parsing. |
 | `walk-pool.ts` | The reused `WalkFrame` cursor plus the pooled walk variant, so dispatch allocates no per-request stack. |
 | `match-route.ts` | Orchestrate a match: try the static map, else walk the trie; assemble the `RouteMatch`. |
-| `dispatch.ts` | Standalone `routes()` middleware: resolve through `CompiledMatcher`, execute pre-compiled slots from `@nextrush/shared/executor`, forward misses/`405` handling for `allowedMethods()`. |
+| `dispatch.ts` | Standalone `routes()` middleware: resolve through `CompiledMatcher`, execute pre-compiled slots from `@nextrush/stage/exec`, forward misses/`405` handling for `allowedMethods()`. |
 | `group-router.ts` | Prefix + middleware grouping, delegating registration back to the parent `Router`. |
 | `composition.ts` | Copy one router's routes onto another under a prefix (`mount`/`use`), re-emitting each route's metadata so copies are introspection-lossless. |
 
@@ -141,7 +141,7 @@ graph TD
     Registration --> Trie[segment-trie]
     Matching --> Trie
     Registration --> Registry[route-metadata registry]
-    Dispatch --> StageExec[compileStageExecutor<br/>@nextrush/shared/executor]
+    Dispatch --> StageExec[compileStageExecutor<br/>@nextrush/stage/exec]
 ```
 
 ---
@@ -267,7 +267,7 @@ Registration stores a plain `HandlerEntry` (handler + route middleware) and bump
 
 ### Standalone dispatch snapshot — the zero-per-request-allocation path
 
-Standalone `routes()` dispatch lazily builds a version-stamped snapshot on first use (and rebuilds it whenever `version` changes): compiled routes become dense dispatch slots whose executors come from the shared `compileStageExecutor` in `@nextrush/shared/executor` — the same executor compiled application dispatch uses. A snapshot hit costs one integer comparison. For the common **zero-middleware** route the executor is a direct handler call with no extra async frame, wrapping the return so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract); with middleware it runs the guarded pipeline where `ctx.next()` and the `(ctx, next)` argument advance the same chain and calling `next()` twice rejects.
+Standalone `routes()` dispatch lazily builds a version-stamped snapshot on first use (and rebuilds it whenever `version` changes): compiled routes become dense dispatch slots whose executors come from the shared `compileStageExecutor` in `@nextrush/stage/exec` — the same executor compiled application dispatch uses. A snapshot hit costs one integer comparison. For the common **zero-middleware** route the executor is a direct handler call with no extra async frame, wrapping the return so a thenable is still awaited and a synchronous throw becomes a rejection (the "never throw synchronously" contract); with middleware it runs the guarded pipeline where `ctx.next()` and the `(ctx, next)` argument advance the same chain and calling `next()` twice rejects.
 
 ---
 
@@ -392,7 +392,7 @@ These are part of the router's architecture. They do not change without an RFC:
 | Match structure | Segment trie (branch on whole segments) | Slightly more memory than a char-compressed radix tree for huge static tables | [RFC-015](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) |
 | Static routes | Separate O(1) method-nested map | A second structure to keep in sync with the trie | HP-9 (source) |
 | Request-path normalization | One owner returning both a folded path and a case-preserved value path | A second string to carry (and one extra structural pass) whenever a fold actually applies | [RFC-029](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/029-canonical-request-path.md) |
-| Executor | Shared `compileStageExecutor` compiled into a version-stamped snapshot | First request after a mutation pays the rebuild | `dispatch.ts`, `@nextrush/shared/executor` |
+| Executor | Shared `compileStageExecutor` compiled into a version-stamped snapshot | First request after a mutation pays the rebuild | `dispatch.ts`, `@nextrush/stage/exec` |
 | `Router` class | Thin facade delegating to modules | More files to navigate | project-rules §1 |
 | Introspection | Separate `routeDefinitions` registry | Metadata stored twice (trie + registry) | `router.ts` |
 

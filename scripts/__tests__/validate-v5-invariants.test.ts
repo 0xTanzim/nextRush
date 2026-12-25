@@ -501,7 +501,7 @@ describe('validate-v5-invariants', () => {
   it('flags duplicate Symbol.for keys across files except the standalone create-nextrush error brand', () => {
     const violations = findDuplicateSymbolForKeys([
       {
-        file: 'packages/types/src/ax.ts',
+        file: 'packages/errors/src/structured.ts',
         source: "export const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');",
       },
       {
@@ -509,27 +509,27 @@ describe('validate-v5-invariants', () => {
         source: "const BRAND = Symbol.for('nextrush.error.v1');",
       },
       {
-        file: 'packages/types/src/symbols.ts',
+        file: 'packages/http-codec/src/symbols.ts',
         source:
-          "export const KEY = Symbol.for('@nextrush/shared/key');\nexport const SAME = Symbol.for('only.here');\nexport const SAME2 = Symbol.for('only.here');",
+          "export const KEY = Symbol.for('@nextrush/http-codec/key');\nexport const SAME = Symbol.for('only.here');\nexport const SAME2 = Symbol.for('only.here');",
       },
       {
         file: 'packages/core/src/dup.ts',
-        source: "const DUP = Symbol.for('@nextrush/shared/key');",
+        source: "const DUP = Symbol.for('@nextrush/http-codec/key');",
       },
       {
         file: 'packages/core/src/comment.ts',
-        source: "// Symbol.for('only.here')\n/* Symbol.for('@nextrush/shared/key') */",
+        source: "// Symbol.for('only.here')\n/* Symbol.for('@nextrush/http-codec/key') */",
       },
     ]);
 
     expect(violations).toHaveLength(1);
     expect(violations[0]?.rule).toBe('symbol-for-duplicate');
-    expect(violations[0]?.detail).toContain('@nextrush/shared/key');
+    expect(violations[0]?.detail).toContain('@nextrush/http-codec/key');
 
     const extraErrorBrand = findDuplicateSymbolForKeys([
       {
-        file: 'packages/types/src/ax.ts',
+        file: 'packages/errors/src/structured.ts',
         source: "export const NEXTRUSH_ERROR_BRAND = Symbol.for('nextrush.error.v1');",
       },
       {
@@ -673,6 +673,40 @@ describe('validate-v5-invariants', () => {
       });
       expect(vs.some((v) => v.rule === 'l1-node-import')).toBe(true);
     }
+  });
+
+  it('rejects bracket, non-literal, and bare Symbol.for accesses outside canonical owner allowlist', () => {
+    const unauthorizedForms = [
+      "export const A = Symbol['for']('nr.bracket');",
+      'export const B = Symbol["for"]("nr.bracket");',
+      'export const C = Symbol[`for`]("nr.bracket");',
+      "export const D = Symbol?.['for']('nr.bracket');",
+      "export const E = Symbol.for('a' + 'b');",
+      'export const sf = Symbol.for;',
+      "export const sf2 = Symbol['for'];",
+      "export const sf3 = globalThis.Symbol['for']('nr.global');",
+    ];
+    for (const source of unauthorizedForms) {
+      const violations = checkV5InvariantsInSource('packages/middleware/cors/src/sym.ts', source);
+      expect(
+        violations.some((v) => v.rule === 'symbol-for-owner'),
+        `Expected symbol-for-owner violation for: ${source}`
+      ).toBe(true);
+    }
+
+    const dupViolations = findDuplicateSymbolForKeys([
+      {
+        file: 'packages/core/src/a.ts',
+        source: "export const A = Symbol['for']('nr.bracket.dup');",
+      },
+      {
+        file: 'packages/router/src/b.ts',
+        source: 'export const B = Symbol["for"]("nr.bracket.dup");',
+      },
+    ]);
+    expect(dupViolations).toHaveLength(1);
+    expect(dupViolations[0]?.rule).toBe('symbol-for-duplicate');
+    expect(dupViolations[0]?.detail).toContain('nr.bracket.dup');
   });
 
   it('passes cleanly across the live repository', () => {

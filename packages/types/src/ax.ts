@@ -1,7 +1,4 @@
-export const NEXTRUSH_ERROR_BRAND: unique symbol = Symbol.for('nextrush.error.v1');
-export const MIDDLEWARE_META: unique symbol = Symbol.for('nextrush.middleware.meta');
-export const INSPECT_PROVIDER: unique symbol = Symbol.for('nextrush.inspect.provider');
-export const DOCTOR_PROVIDER: unique symbol = Symbol.for('nextrush.doctor.provider');
+export declare const NEXTRUSH_ERROR_BRAND: unique symbol;
 
 export type ErrorSeverity = 'fatal' | 'error' | 'warn' | 'info';
 

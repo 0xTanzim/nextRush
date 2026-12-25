@@ -1,11 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { NEXTRUSH_ERROR_BRAND } from '../index';
 import type {
   DiagnosticEvidence,
   DoctorCheck,
   DoctorReport,
   ErrorChainEntry,
   ErrorSeverity,
+  NEXTRUSH_ERROR_BRAND,
   NextRushDiagnosticError,
   NextRushErrorEnvelope,
 } from '../index';

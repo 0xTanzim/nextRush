@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stampMiddlewareMeta } from '../index.js';
-import { MIDDLEWARE_META } from '@nextrush/types';
+import { MIDDLEWARE_META, stampMiddlewareMeta } from '../index.js';
 
 describe('stampMiddlewareMeta', () => {
   it('returns the same function with non-enumerable middleware metadata', () => {

@@ -214,7 +214,7 @@ type Token = `${string}.${string}`; // hmacHex.randomHex
 - **Abort / disconnect / timeout:** N/A — validation is synchronous relative to the request; no long-lived resource is held open
 
 > [!WARNING]
-> `KEY_CACHE` uses O(1) LRU eviction via `@nextrush/shared/encoding` past 10 distinct secrets. An application rotating secrets
+> `KEY_CACHE` uses O(1) LRU eviction via `@nextrush/http-codec/encoding` past 10 distinct secrets. An application rotating secrets
 > far more often than that within one process will pay a re-import cost on the evicted key —
 > expected, not a bug, but worth knowing before assuming the cache is unbounded.
 

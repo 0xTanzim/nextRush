@@ -13,7 +13,8 @@ export type ArchitectureRule =
   | 'test-typing-ledger'
   | 'apps-undeclared-workspace-import'
   | 'apps-relative-dist-import'
-  | 'apps-relative-internal-import';
+  | 'apps-relative-internal-import'
+  | 'loc-budget';
 
 export interface ArchitectureViolation {
   readonly rule: ArchitectureRule;
@@ -45,48 +46,12 @@ const SKIP_DIRS = new Set([
 
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 
-const TYPES_RUNTIME_EXPORT_RE =
-  /^export\s+(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)/gm;
-const TYPES_RUNTIME_CONST_FN_RE =
-  /^export\s+const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(|function\b)/gm;
+const TYPES_TOKEN_ALLOWLIST = new Set<string>();
 
-const TYPES_TOKEN_ALLOWLIST = new Set<string>([
-  'HTTP_METHODS',
-  'HttpStatus',
-  'ContentType',
-  'StageKind',
-  'StageEffects',
-  'STAGE_EFFECTS_ALL_MASK',
-  'EFFECTS_FORBIDDEN_AFTER_HANDLER',
-  'SECURITY_CORE_EFFECTS_MASK',
-  'SECURITY_PARITY_EFFECTS_MASK',
-  'SECURITY_OBSERVED_EFFECTS_MASK',
-  'SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK',
-  'ROUTE_AUTH_POLICIES',
-  'RouteCaps',
-  'ROUTE_CAPS_ALL_MASK',
-  'EXECUTION_TIERS',
-  'UNMATCHED_ROUTE_ID',
-  'DYNAMIC_OVERFLOW_ROUTE_ID',
-  'CURRENT_IR_SCHEMA_VERSION',
-  'IR_COMPILER_VERSION',
-  'SET_TRUSTED_HEADERS',
-  'RESOLVED_PROMISE',
-  'TELEMETRY_CARRIER_KEY',
-  'CLASS_OBSERVED_KEY',
-  'MIDDLEWARE_NAME_KEY',
-  'STREAM_OBSERVER_KEY',
-  'RAW_ABORTED_KEY',
-  'RAW_SIGNAL_KEY',
-  'RAW_CLOSE_TARGET_KEY',
-  'INGRESS_TIME_KEY',
-  'MIDDLEWARE_META',
-  'SECURITY_AUDIT',
-  'BODY_READER',
-  'APP_PIPELINE_SEGMENTS_KEY',
-  'SNAPSHOT_RESPONSE_HEADERS_KEY',
-  'AX_OVERRIDES_USED_KEY',
-]);
+const LOC_BUDGETS: readonly { readonly dir: string; readonly maxLines: number }[] = [
+  { dir: 'packages/http-codec/src', maxLines: 1000 },
+  { dir: 'packages/schema/src', maxLines: 250 },
+];
 
 const DUPLICATE_HELPER_NAMES = [
   'describeThrown',
@@ -1366,29 +1331,723 @@ function packageImportsWorkspaceDep(
   return false;
 }
 
-export function checkTypesPurity(repoRoot: string): ArchitectureViolation[] {
-  const typesSrc = path.join(repoRoot, 'packages/types/src');
-  if (!existsSync(typesSrc)) return [];
-  const files: string[] = [];
-  walkFiles(typesSrc, 'packages/types/src', files);
+function isTypesSpecifier(specifier: string): boolean {
+  return specifier === '@nextrush/types' || specifier.startsWith('@nextrush/types/');
+}
+
+function splitBraceSpecifiers(
+  tokens: readonly SourceToken[],
+  openIdx: number,
+  closeIdx: number
+): SourceToken[][] {
+  const parts: SourceToken[][] = [];
+  let current: SourceToken[] = [];
+  for (let i = openIdx + 1; i < closeIdx; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind === 'punct' && tok.value === ',') {
+      if (current.length > 0) parts.push(current);
+      current = [];
+      continue;
+    }
+    current.push(tok);
+  }
+  if (current.length > 0) parts.push(current);
+  return parts;
+}
+
+function isTypeOnlyBraceSpecifier(spec: readonly SourceToken[]): boolean {
+  return (
+    spec.length >= 2 &&
+    spec[0]?.kind === 'ident' &&
+    spec[0].value === 'type' &&
+    !(spec[1]?.kind === 'ident' && spec[1].value === 'as' && spec.length <= 3)
+  );
+}
+
+function isTypeAliasEquals(tokens: readonly SourceToken[], eqIdx: number): boolean {
+  for (let k = eqIdx - 1; k >= 0; k -= 1) {
+    const cur = tokens[k]!;
+    if (cur.kind === 'punct' && (cur.value === ';' || cur.value === '{' || cur.value === '}')) {
+      return false;
+    }
+    if (cur.kind === 'ident') {
+      if (cur.value === 'const' || cur.value === 'let' || cur.value === 'var' || cur.value === 'function' || cur.value === 'class') {
+        return false;
+      }
+      if (cur.value === 'type') {
+        const before = tokens[k - 1];
+        if (
+          before === undefined ||
+          (before.kind === 'punct' && (before.value === ';' || before.value === '{' || before.value === '}')) ||
+          (before.kind === 'ident' && (before.value === 'export' || before.value === 'declare'))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function isTypeAnnotationColon(tokens: readonly SourceToken[], colonIdx: number): boolean {
+  const prev = tokens[colonIdx - 1];
+  if (prev === undefined) return false;
+  if (prev.kind === 'punct' && (prev.value === ')' || prev.value === '?')) return true;
+  if (prev.kind === 'ident') {
+    const beforeId = tokens[colonIdx - 2];
+    if (
+      beforeId?.kind === 'ident' &&
+      (beforeId.value === 'const' ||
+        beforeId.value === 'let' ||
+        beforeId.value === 'var' ||
+        beforeId.value === 'readonly' ||
+        beforeId.value === 'public' ||
+        beforeId.value === 'private' ||
+        beforeId.value === 'protected' ||
+        beforeId.value === 'override')
+    ) {
+      return true;
+    }
+  }
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (let i = colonIdx - 1; i >= 0; i -= 1) {
+    const t = tokens[i]!;
+    if (t.kind === 'punct') {
+      if (t.value === '}') {
+        braceDepth += 1;
+        continue;
+      }
+      if (t.value === '{') {
+        if (braceDepth > 0) {
+          braceDepth -= 1;
+          continue;
+        }
+        const beforeBrace = tokens[i - 1];
+        if (beforeBrace === undefined) return false;
+        if (beforeBrace.kind === 'punct') {
+          if (beforeBrace.value === '=') return isTypeAliasEquals(tokens, i - 1);
+          if (beforeBrace.value === ':') return isTypeAnnotationColon(tokens, i - 1);
+          return false;
+        }
+        if (beforeBrace.kind === 'ident') {
+          if (beforeBrace.value === 'return') return false;
+          for (let k = i - 1; k >= 0; k -= 1) {
+            const bt = tokens[k]!;
+            if (bt.kind === 'punct' && (bt.value === ';' || bt.value === '{' || bt.value === '}')) break;
+            if (bt.kind === 'ident' && (bt.value === 'interface' || bt.value === 'type' || bt.value === 'class')) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+      if (t.value === ')') {
+        parenDepth += 1;
+        continue;
+      }
+      if (t.value === '(') {
+        if (parenDepth > 0) {
+          parenDepth -= 1;
+          continue;
+        }
+        return true;
+      }
+      if (t.value === ']') {
+        bracketDepth += 1;
+        continue;
+      }
+      if (t.value === '[') {
+        if (bracketDepth > 0) {
+          bracketDepth -= 1;
+          continue;
+        }
+        return false;
+      }
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+        if (t.value === '?') {
+          const next = tokens[i + 1];
+          if (next?.kind === 'punct' && next.value === ':') continue;
+          return false;
+        }
+        if (t.value === ';') break;
+      }
+    }
+  }
+  return true;
+}
+
+function isTypePositionBeforeImport(tokens: readonly SourceToken[], importIdx: number): boolean {
+  const prev = tokens[importIdx - 1];
+  if (prev === undefined) return false;
+  if (prev.kind === 'punct') {
+    if (prev.value === ':') return isTypeAnnotationColon(tokens, importIdx - 1);
+    if (prev.value === '|' || prev.value === '&' || prev.value === '<') {
+      return true;
+    }
+    return false;
+  }
+  if (prev.kind !== 'ident') return false;
+  if (
+    prev.value === 'as' ||
+    prev.value === 'satisfies' ||
+    prev.value === 'readonly' ||
+    prev.value === 'extends' ||
+    prev.value === 'implements'
+  ) {
+    return true;
+  }
+  if (prev.value !== 'typeof') return false;
+  const beforeTypeof = tokens[importIdx - 2];
+  if (beforeTypeof === undefined) return false;
+  if (beforeTypeof.kind === 'punct') {
+    if (beforeTypeof.value === ':') return isTypeAnnotationColon(tokens, importIdx - 2);
+    if (beforeTypeof.value === '|' || beforeTypeof.value === '&' || beforeTypeof.value === '<') {
+      return true;
+    }
+    if (beforeTypeof.value === '=') {
+      return isTypeAliasEquals(tokens, importIdx - 2);
+    }
+    return false;
+  }
+  return (
+    beforeTypeof.kind === 'ident' &&
+    (beforeTypeof.value === 'as' ||
+      beforeTypeof.value === 'satisfies' ||
+      beforeTypeof.value === 'readonly' ||
+      beforeTypeof.value === 'extends' ||
+      beforeTypeof.value === 'implements' ||
+      beforeTypeof.value === 'keyof' ||
+      beforeTypeof.value === 'infer' ||
+      beforeTypeof.value === 'is' ||
+      beforeTypeof.value === 'in')
+  );
+}
+
+function findRuntimeExportsInTypesDistJs(source: string): string[] {
+  const tokens = tokenizeImportSyntax(source);
+  const flagged: string[] = [];
+  let braceDepth = 0;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind === 'punct') {
+      if (tok.value === '{') braceDepth += 1;
+      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
+      continue;
+    }
+    if (braceDepth !== 0 || tok.kind !== 'ident') continue;
+    if (i > 0 && tokens[i - 1]?.kind === 'punct' && tokens[i - 1]?.value === '.') continue;
+
+    if (
+      tok.value === 'module' &&
+      tokens[i + 1]?.kind === 'punct' &&
+      tokens[i + 1]?.value === '.' &&
+      tokens[i + 2]?.kind === 'ident' &&
+      tokens[i + 2]?.value === 'exports'
+    ) {
+      flagged.push('module.exports');
+      continue;
+    }
+
+    if (
+      tok.value === 'exports' &&
+      tokens[i + 1]?.kind === 'punct' &&
+      tokens[i + 1]?.value === '.' &&
+      tokens[i + 2]?.kind === 'ident'
+    ) {
+      flagged.push(`exports.${tokens[i + 2]!.value}`);
+      continue;
+    }
+
+    if (tok.value !== 'export') continue;
+    const next = tokens[i + 1];
+    if (!next) continue;
+    if (
+      next.kind === 'punct' &&
+      next.value === '{' &&
+      tokens[i + 2]?.kind === 'punct' &&
+      tokens[i + 2]?.value === '}' &&
+      tokens[i + 3]?.value !== 'from'
+    ) {
+      i += 2;
+      continue;
+    }
+    flagged.push(next.value);
+  }
+
+  return flagged;
+}
+
+function findRuntimeExportNamesInTypesFile(source: string): string[] {
+  const tokens = tokenizeImportSyntax(source);
+  const flagged: string[] = [];
+  let braceDepth = 0;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind === 'punct') {
+      if (tok.value === '{') braceDepth += 1;
+      else if (tok.value === '}') braceDepth = Math.max(0, braceDepth - 1);
+      continue;
+    }
+    if (braceDepth !== 0 || tok.kind !== 'ident' || tok.value !== 'export') continue;
+    if (i > 0 && tokens[i - 1]?.kind === 'punct' && tokens[i - 1]?.value === '.') continue;
+
+    const next = tokens[i + 1];
+    if (!next) continue;
+
+    if (next.kind === 'ident' && (next.value === 'type' || next.value === 'interface')) {
+      continue;
+    }
+
+    if (next.kind === 'ident' && next.value === 'declare') {
+      const decl = tokens[i + 2];
+      if (
+        decl?.kind === 'ident' &&
+        decl.value === 'const' &&
+        tokens[i + 3]?.kind === 'ident' &&
+        tokens[i + 4]?.kind === 'punct' &&
+        tokens[i + 4]?.value === ':' &&
+        tokens[i + 5]?.kind === 'ident' &&
+        tokens[i + 5]?.value === 'unique' &&
+        tokens[i + 6]?.kind === 'ident' &&
+        tokens[i + 6]?.value === 'symbol' &&
+        tokens[i + 7]?.value !== '='
+      ) {
+        continue;
+      }
+      if (decl?.kind === 'ident' && (decl.value === 'type' || decl.value === 'interface')) {
+        continue;
+      }
+      const nameTok =
+        decl?.kind === 'ident' && (decl.value === 'const' || decl.value === 'let' || decl.value === 'var' || decl.value === 'function' || decl.value === 'class' || decl.value === 'enum')
+          ? tokens[i + 3]
+          : decl;
+      flagged.push(nameTok?.value ?? 'declare');
+      continue;
+    }
+
+    if (next.kind === 'punct' && next.value === '{') {
+      let closeIdx = -1;
+      let depth = 1;
+      for (let k = i + 2; k < tokens.length; k += 1) {
+        const cur = tokens[k]!;
+        if (cur.kind === 'punct' && cur.value === '{') depth += 1;
+        else if (cur.kind === 'punct' && cur.value === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            closeIdx = k;
+            break;
+          }
+        }
+      }
+      if (closeIdx === -1) continue;
+      const specifiers = splitBraceSpecifiers(tokens, i + 1, closeIdx);
+      if (specifiers.length === 0) {
+        flagged.push('{}');
+      } else {
+        for (const spec of specifiers) {
+          if (!isTypeOnlyBraceSpecifier(spec)) flagged.push(spec[0]?.value ?? 'export');
+        }
+      }
+      i = closeIdx;
+      continue;
+    }
+
+    if (next.kind === 'punct' && next.value === '*') {
+      let k = i + 2;
+      if (tokens[k]?.kind === 'ident' && tokens[k]?.value === 'as') k += 2;
+      if (tokens[k]?.kind === 'ident' && tokens[k]?.value === 'from' && tokens[k + 1]?.kind === 'string') {
+        flagged.push(`* from '${tokens[k + 1]!.value}'`);
+      } else {
+        flagged.push('*');
+      }
+      continue;
+    }
+
+    if (next.kind === 'punct' && next.value === '=') {
+      flagged.push('export =');
+      continue;
+    }
+
+    if (next.kind === 'ident') {
+      if (next.value === 'default') {
+        const afterDefault = tokens[i + 2];
+        if (afterDefault?.kind === 'ident' && afterDefault.value === 'interface') continue;
+        flagged.push('default');
+        continue;
+      }
+      if (next.value === 'async' && tokens[i + 2]?.kind === 'ident' && tokens[i + 2]?.value === 'function') {
+        flagged.push(tokens[i + 3]?.value ?? 'async function');
+        continue;
+      }
+      if (next.value === 'const' && tokens[i + 2]?.kind === 'ident' && tokens[i + 2]?.value === 'enum') {
+        flagged.push(tokens[i + 3]?.value ?? 'enum');
+        continue;
+      }
+      if (next.value === 'abstract' && tokens[i + 2]?.kind === 'ident' && tokens[i + 2]?.value === 'class') {
+        flagged.push(tokens[i + 3]?.value ?? 'class');
+        continue;
+      }
+      if (
+        next.value === 'function' ||
+        next.value === 'class' ||
+        next.value === 'const' ||
+        next.value === 'let' ||
+        next.value === 'var' ||
+        next.value === 'enum' ||
+        next.value === 'namespace'
+      ) {
+        flagged.push(tokens[i + 2]?.value ?? next.value);
+        continue;
+      }
+    }
+  }
+
+  return flagged;
+}
+
+function findRuntimeTypesImportsInSource(source: string): string[] {
+  const tokens = tokenizeImportSyntax(source);
+  const hits: string[] = [];
+
+  const isMemberAccess = (index: number): boolean =>
+    index > 0 && tokens[index - 1]?.kind === 'punct' && tokens[index - 1]?.value === '.';
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok.kind !== 'ident' || isMemberAccess(i)) continue;
+
+    if (tok.value === 'require') {
+      const next = tokens[i + 1];
+      if (
+        next?.kind === 'punct' &&
+        next.value === '(' &&
+        tokens[i + 2]?.kind === 'string' &&
+        isTypesSpecifier(tokens[i + 2]!.value)
+      ) {
+        hits.push(`require('${tokens[i + 2]!.value}')`);
+        continue;
+      }
+      if (
+        next?.kind === 'punct' &&
+        next.value === '.' &&
+        tokens[i + 2]?.kind === 'ident' &&
+        tokens[i + 2]?.value === 'resolve' &&
+        tokens[i + 3]?.kind === 'punct' &&
+        tokens[i + 3]?.value === '(' &&
+        tokens[i + 4]?.kind === 'string' &&
+        isTypesSpecifier(tokens[i + 4]!.value)
+      ) {
+        hits.push(`require.resolve('${tokens[i + 4]!.value}')`);
+        continue;
+      }
+    }
+
+    if (tok.value === 'import') {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (next.kind === 'punct' && (next.value === '.' || next.value === ':')) continue;
+      if (next.kind === 'string') {
+        if (isTypesSpecifier(next.value)) hits.push(`import '${next.value}'`);
+        continue;
+      }
+      if (next.kind === 'punct' && next.value === '(') {
+        if (
+          tokens[i + 2]?.kind === 'string' &&
+          tokens[i + 3]?.kind === 'punct' &&
+          (tokens[i + 3]?.value === ')' || tokens[i + 3]?.value === ',') &&
+          isTypesSpecifier(tokens[i + 2]!.value)
+        ) {
+          const dot = tokens[i + 4];
+          const member = tokens[i + 5];
+          const afterMember = tokens[i + 6];
+          const isPromiseMethod =
+            member?.kind === 'ident' &&
+            (member.value === 'then' || member.value === 'catch' || member.value === 'finally');
+          const isTypeQuery =
+            tokens[i + 3]?.value === ')' &&
+            isTypePositionBeforeImport(tokens, i) &&
+            dot?.kind === 'punct' &&
+            dot.value === '.' &&
+            member?.kind === 'ident' &&
+            !isPromiseMethod &&
+            !(afterMember?.kind === 'punct' && afterMember.value === '(');
+          if (!isTypeQuery) {
+            hits.push(`import('${tokens[i + 2]!.value}')`);
+          }
+        }
+        continue;
+      }
+      if (
+        next.kind === 'ident' &&
+        next.value === 'type' &&
+        tokens[i + 2]?.value !== 'from' &&
+        tokens[i + 2]?.value !== ','
+      ) continue;
+
+      let depth = 0;
+      let fromIdx = -1;
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        const cur = tokens[j]!;
+        if (cur.kind === 'punct') {
+          if (cur.value === '{' || cur.value === '(' || cur.value === '[') depth += 1;
+          else if (cur.value === '}' || cur.value === ')' || cur.value === ']') depth = Math.max(0, depth - 1);
+          else if (cur.value === ';' && depth === 0) break;
+        } else if (cur.kind === 'ident' && cur.value === 'from' && depth === 0) {
+          fromIdx = j;
+          break;
+        }
+      }
+      if (fromIdx === -1) continue;
+      const specTok = tokens[fromIdx + 1];
+      if (specTok?.kind !== 'string' || !isTypesSpecifier(specTok.value)) {
+        i = fromIdx + 1;
+        continue;
+      }
+      const clauseOpen = tokens[i + 1];
+      const clauseClose = tokens[fromIdx - 1];
+      if (
+        clauseOpen?.kind === 'punct' &&
+        clauseOpen.value === '{' &&
+        clauseClose?.kind === 'punct' &&
+        clauseClose.value === '}'
+      ) {
+        const specifiers = splitBraceSpecifiers(tokens, i + 1, fromIdx - 1);
+        const allTypeOnly = specifiers.length > 0 && specifiers.every(isTypeOnlyBraceSpecifier);
+        if (!allTypeOnly) {
+          hits.push(`import from '${specTok.value}'`);
+        }
+      } else {
+        hits.push(`import from '${specTok.value}'`);
+      }
+      i = fromIdx + 1;
+      continue;
+    }
+
+    if (tok.value === 'export') {
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (next.kind === 'ident' && next.value === 'type') continue;
+      if (next.kind === 'punct' && next.value === '*') {
+        let k = i + 2;
+        if (tokens[k]?.kind === 'ident' && tokens[k]?.value === 'as') k += 2;
+        if (
+          tokens[k]?.kind === 'ident' &&
+          tokens[k]?.value === 'from' &&
+          tokens[k + 1]?.kind === 'string' &&
+          isTypesSpecifier(tokens[k + 1]!.value)
+        ) {
+          hits.push(`export * from '${tokens[k + 1]!.value}'`);
+          i = k + 1;
+        }
+        continue;
+      }
+      if (next.kind === 'punct' && next.value === '{') {
+        let depth = 1;
+        let closeIdx = -1;
+        for (let k = i + 2; k < tokens.length; k += 1) {
+          const cur = tokens[k]!;
+          if (cur.kind === 'punct' && cur.value === '{') depth += 1;
+          else if (cur.kind === 'punct' && cur.value === '}') {
+            depth -= 1;
+            if (depth === 0) {
+              closeIdx = k;
+              break;
+            }
+          }
+        }
+        if (closeIdx === -1) continue;
+        if (
+          tokens[closeIdx + 1]?.kind === 'ident' &&
+          tokens[closeIdx + 1]?.value === 'from' &&
+          tokens[closeIdx + 2]?.kind === 'string' &&
+          isTypesSpecifier(tokens[closeIdx + 2]!.value)
+        ) {
+          const specifiers = splitBraceSpecifiers(tokens, i + 1, closeIdx);
+          const allTypeOnly = specifiers.length > 0 && specifiers.every(isTypeOnlyBraceSpecifier);
+          if (!allTypeOnly) {
+            hits.push(`export from '${tokens[closeIdx + 2]!.value}'`);
+          }
+          i = closeIdx + 2;
+        }
+      }
+    }
+  }
+
+  return hits;
+}
+
+function countLines(content: string): number {
+  if (content.length === 0) return 0;
+  let lines = 0;
+  for (let i = 0; i < content.length; i += 1) {
+    if (content.charCodeAt(i) === 10) lines += 1;
+  }
+  return content.charCodeAt(content.length - 1) === 10 ? lines : lines + 1;
+}
+
+export function checkLocBudgets(repoRoot: string): ArchitectureViolation[] {
   const violations: ArchitectureViolation[] = [];
-  for (const rel of files) {
-    if (isTestPath(rel)) continue;
-    const content = readFileSync(path.join(repoRoot, rel), 'utf8');
-    for (const re of [TYPES_RUNTIME_EXPORT_RE, TYPES_RUNTIME_CONST_FN_RE]) {
-      re.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(content)) !== null) {
-        const name = match[1]!;
+  for (const budget of LOC_BUDGETS) {
+    const absDir = path.join(repoRoot, budget.dir);
+    if (!existsSync(absDir)) continue;
+    const files: string[] = [];
+    walkFiles(absDir, budget.dir, files);
+    let totalLines = 0;
+    for (const rel of files) {
+      if (!SOURCE_EXT.test(rel) || isTestPath(rel)) continue;
+      totalLines += countLines(readFileSync(path.join(repoRoot, rel), 'utf8'));
+    }
+    if (totalLines > budget.maxLines) {
+      violations.push({
+        rule: 'loc-budget',
+        file: budget.dir,
+        detail: `${budget.dir} exceeds LOC budget: ${totalLines} lines > ${budget.maxLines} max (excluding __tests__)`,
+      });
+    }
+  }
+  return violations;
+}
+
+function walkDistJsFiles(absDir: string, relBase: string, out: string[]): void {
+  let entries;
+  try {
+    entries = readdirSync(absDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+    const abs = path.join(absDir, entry.name);
+    if (entry.isDirectory()) {
+      walkDistJsFiles(abs, rel, out);
+      continue;
+    }
+    if (!/\.(?:[cm]?js)$/.test(entry.name)) continue;
+    out.push(rel.replaceAll('\\', '/'));
+  }
+}
+
+export function checkTypesPurity(repoRoot: string): ArchitectureViolation[] {
+  const violations: ArchitectureViolation[] = [];
+  const typesTsExt = /\.[cm]?tsx?$/;
+  const typesSrc = path.join(repoRoot, 'packages/types/src');
+  if (existsSync(typesSrc)) {
+    const files: string[] = [];
+    walkFiles(typesSrc, 'packages/types/src', files);
+    for (const rel of files) {
+      if (isTestPath(rel) || !typesTsExt.test(rel)) continue;
+      const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+      for (const name of findRuntimeExportNamesInTypesFile(content)) {
         if (TYPES_TOKEN_ALLOWLIST.has(name)) continue;
         violations.push({
           rule: 'types-purity',
           file: rel,
-          detail: `Runtime export "${name}" must move out of @nextrush/types (types + pure data tokens only)`,
+          detail: `Runtime export "${name}" is forbidden in @nextrush/types (compile-time types and unique symbol declarations only)`,
         });
       }
     }
   }
+
+  const typesDist = path.join(repoRoot, 'packages/types/dist');
+  if (existsSync(typesDist)) {
+    const forbiddenDistNames = new Set(['symbols.js', 'symbols.mjs', 'symbols.cjs', 'symbols.d.ts', 'symbols.d.mts', 'symbols.d.cts']);
+    for (const forbidden of forbiddenDistNames) {
+      const absForbidden = path.join(typesDist, forbidden);
+      if (existsSync(absForbidden)) {
+        violations.push({
+          rule: 'types-purity',
+          file: `packages/types/dist/${forbidden}`,
+          detail: `Forbidden @nextrush/types dist artifact "${forbidden}" must not exist`,
+        });
+      }
+    }
+    const distFiles: string[] = [];
+    walkDistJsFiles(typesDist, 'packages/types/dist', distFiles);
+    for (const rel of distFiles) {
+      const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+      for (const name of findRuntimeExportsInTypesDistJs(content)) {
+        violations.push({
+          rule: 'types-purity',
+          file: rel,
+          detail: `Runtime export "${name}" is forbidden in packages/types/dist (empty export {} only)`,
+        });
+      }
+    }
+  }
+
+  const packages = findWorkspacePackages(repoRoot);
+  for (const pkg of packages) {
+    if (pkg.name === '@nextrush/types' || pkg.dir === 'packages/types') continue;
+    const srcAbs = path.join(repoRoot, pkg.dir, 'src');
+    if (existsSync(srcAbs)) {
+      const srcFiles: string[] = [];
+      walkFiles(srcAbs, `${pkg.dir}/src`, srcFiles);
+      for (const rel of srcFiles) {
+        if (isTestPath(rel) || !typesTsExt.test(rel)) continue;
+        const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+        if (!content.includes('@nextrush/types')) continue;
+        for (const hit of findRuntimeTypesImportsInSource(content)) {
+          violations.push({
+            rule: 'types-purity',
+            file: rel,
+            detail: `Runtime import "${hit}" from @nextrush/types is forbidden (use import type / export type only)`,
+          });
+        }
+      }
+    }
+
+    const distAbs = path.join(repoRoot, pkg.dir, 'dist');
+    if (existsSync(distAbs)) {
+      const distFiles: string[] = [];
+      walkDistJsFiles(distAbs, `${pkg.dir}/dist`, distFiles);
+      for (const rel of distFiles) {
+        const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+        if (!content.includes('@nextrush/types')) continue;
+        for (const spec of collectRealImportSpecifiers(content)) {
+          if (!isTypesSpecifier(spec)) continue;
+          violations.push({
+            rule: 'types-purity',
+            file: rel,
+            detail: `Runtime dist import "${spec}" from @nextrush/types is forbidden`,
+          });
+        }
+      }
+    }
+  }
+
+  const appsRoot = path.join(repoRoot, 'apps');
+  if (existsSync(appsRoot)) {
+    let appEntries;
+    try {
+      appEntries = readdirSync(appsRoot, { withFileTypes: true });
+    } catch {
+      appEntries = [];
+    }
+    for (const entry of appEntries) {
+      if (!entry.isDirectory()) continue;
+      const appSrcAbs = path.join(appsRoot, entry.name, 'src');
+      if (!existsSync(appSrcAbs)) continue;
+      const appSrcFiles: string[] = [];
+      walkFiles(appSrcAbs, `apps/${entry.name}/src`, appSrcFiles);
+      for (const rel of appSrcFiles) {
+        if (isTestPath(rel) || !typesTsExt.test(rel)) continue;
+        const content = readFileSync(path.join(repoRoot, rel), 'utf8');
+        if (!content.includes('@nextrush/types')) continue;
+        for (const hit of findRuntimeTypesImportsInSource(content)) {
+          violations.push({
+            rule: 'types-purity',
+            file: rel,
+            detail: `Runtime import "${hit}" from @nextrush/types is forbidden (use import type / export type only)`,
+          });
+        }
+      }
+    }
+  }
+
   return violations;
 }
 
@@ -1455,7 +2114,7 @@ export function checkDuplicateHelpers(repoRoot: string): ArchitectureViolation[]
     violations.push({
       rule: 'no-duplicate-helpers',
       file: defs.join(', '),
-      detail: `Helper "${name}" is defined in ${defs.length} packages; keep one owner under @nextrush/shared (or an explicit allowlisted variant)`,
+      detail: `Helper "${name}" is defined in ${defs.length} packages; keep one owner under @nextrush/http-codec, @nextrush/stage-meta, or @nextrush/stage (or an explicit allowlisted variant)`,
     });
   }
   return violations;
@@ -1480,7 +2139,6 @@ const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
   '@nextrush/errors': 1,
   '@nextrush/schema': 1,
   '@nextrush/stage': 1,
-  '@nextrush/shared': 1,
   '@nextrush/di': 1,
   '@nextrush/router': 1,
   '@nextrush/runtime': 1,
@@ -1539,28 +2197,26 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
     }
   }
 
-  const shared = byName.get('@nextrush/shared');
-  if (shared) {
-    const allowedSharedDeps = new Set([
-      '@nextrush/types',
-      '@nextrush/http-codec',
-      '@nextrush/stage-meta',
-      '@nextrush/errors',
-      '@nextrush/schema',
-      '@nextrush/stage',
-    ]);
-    const ws = readWorkspaceDepNames(shared.pkg);
-    const bad = ws.filter((d) => !allowedSharedDeps.has(d));
-    if (bad.length > 0) {
+  for (const pkg of packages) {
+    if (pkg.name === '@nextrush/shared') {
       violations.push({
         rule: 'layer-direction',
-        file: `${shared.dir}/package.json`,
-        detail: `@nextrush/shared may only depend on foundation packages (${[...allowedSharedDeps].join(', ')}); found: ${bad.join(', ')}`,
+        file: `${pkg.dir}/package.json`,
+        detail: 'Workspace package @nextrush/shared is forbidden (use @nextrush/http-codec, @nextrush/stage-meta, @nextrush/schema, or @nextrush/stage)',
       });
     }
-  }
+    for (const field of WORKSPACE_DEP_FIELDS) {
+      const block = pkg.pkg[field] as Record<string, string> | undefined;
+      if (!block || typeof block !== 'object') continue;
+      if (Object.hasOwn(block, '@nextrush/shared')) {
+        violations.push({
+          rule: 'layer-direction',
+          file: `${pkg.dir}/package.json`,
+          detail: `${pkg.name} must not declare ${field} edge to forbidden package @nextrush/shared`,
+        });
+      }
+    }
 
-  for (const pkg of packages) {
     const isPrivate = pkg.pkg.private === true;
     const pkgLayer = isPrivate ? null : resolveCanonicalLayer(pkg.name, pkg.dir);
 
@@ -1698,6 +2354,7 @@ export function validateArchitectureBoundaries(repoRoot: string): ArchitectureVi
     ...checkDuplicateHelpers(repoRoot),
     ...checkLayerDirection(repoRoot),
     ...checkWorkspaceCycles(repoRoot),
+    ...checkLocBudgets(repoRoot),
     ...checkTestTypingLedger(repoRoot),
     ...checkUniversalTestTypingAndLint(repoRoot),
     ...checkAppsBoundaries(repoRoot),
@@ -1709,7 +2366,7 @@ function main(): void {
   const violations = validateArchitectureBoundaries(repoRoot);
   if (violations.length === 0) {
     console.log(
-      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles, apps boundaries).',
+      'architecture boundaries OK (types purity, unused deps, duplicates, layer direction, cycles, LOC budgets, apps boundaries).',
     );
     return;
   }

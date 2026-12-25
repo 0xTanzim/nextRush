@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
-import { STAGE_EFFECTS, StageEffects, type Middleware } from '@nextrush/types';
 import {
+  SKIP_ON_BODYLESS,
+  STAGE_EFFECTS,
   STAGE_KIND,
+  StageEffects,
   StageKind,
-} from '@nextrush/types';
-import { SKIP_ON_BODYLESS } from '@nextrush/types';
+} from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 import {
   classifySecurityCapabilities,
   classifyStageEffects,

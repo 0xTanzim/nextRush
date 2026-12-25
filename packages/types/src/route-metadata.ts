@@ -1,8 +1,7 @@
 import type { Middleware } from './context';
 import type { StandardSchemaV1 } from './standard-schema';
 
-// Symbol.for so identity holds across duplicate package instances.
-export const ROUTE_METADATA: unique symbol = Symbol.for('nextrush.route.metadata');
+export declare const ROUTE_METADATA: unique symbol;
 
 export type MetadataContribution = Partial<RouteMetadata>;
 
@@ -12,14 +11,7 @@ export interface RouteMetaMarker {
 
 export type RouteEntry = Middleware | RouteMetaMarker;
 
-export const ROUTE_AUTH_POLICIES = [
-  'public',
-  'authenticated',
-  'authorized',
-  'webhook-hmac',
-] as const;
-
-export type RouteAuthPolicy = (typeof ROUTE_AUTH_POLICIES)[number];
+export type RouteAuthPolicy = 'public' | 'authenticated' | 'authorized' | 'webhook-hmac';
 
 export interface RouteMetadata {
   readonly request?: {

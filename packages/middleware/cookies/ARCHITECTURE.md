@@ -8,7 +8,7 @@
 | --- | --- |
 | **Package** | `@nextrush/cookies` |
 | **Layer** | `middleware` (above `types`; below nothing — a leaf middleware) |
-| **Depends on** | `@nextrush/types`, `@nextrush/errors`, and `@nextrush/shared` — no third-party runtime deps |
+| **Depends on** | `@nextrush/types`, `@nextrush/errors`, `@nextrush/http-codec`, and `@nextrush/stage-meta` — no third-party runtime deps |
 | **Depended on by** | Application code that calls `app.use(cookies())` / `app.use(signedCookies(...))`; not depended on by any other `@nextrush/*` package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 18 files (excl. tests) · 2,565 LOC · largest `serializer.ts` 278 LOC (package cap 300 — all files comply) |
@@ -48,7 +48,7 @@ The package intentionally does not:
 Must remain:
 
 - **Runtime-independent** — zero `node:*` imports; signing uses only the Web Crypto API (`crypto.subtle`) and standard globals (`TextEncoder`, `btoa`, `atob`), identical on Node, Bun, Deno, and Edge
-- **Zero third-party dependency** — types-only `@nextrush/types` plus framework-internal `@nextrush/errors` (the shared uninitialized stub via `@nextrush/errors/capabilities` and the capability diagnostic) and `@nextrush/shared` (encoding/HMAC key cache)
+- **Zero third-party dependency** — types-only `@nextrush/types` plus framework-internal `@nextrush/errors` (the shared uninitialized stub via `@nextrush/errors/capabilities` and the capability diagnostic), `@nextrush/http-codec` (encoding/HMAC key cache), and `@nextrush/stage-meta` (middleware metadata)
 - **ESM-only** — no CommonJS build
 - **Fail-secure on ambiguity** — a missing, malformed, or unverifiable signed value returns `undefined`, never a partially-trusted value
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005), locked by `__tests__/public-surface.test.ts`
@@ -68,14 +68,14 @@ flowchart TB
 > [!IMPORTANT]
 > Imports flow **downward only**. `@nextrush/cookies` imports from `@nextrush/types`,
 > `@nextrush/errors` (the shared uninitialized cookie stub via `@nextrush/errors/capabilities`
-> and the capability diagnostic), and `@nextrush/shared` only, and MUST NOT depend on
-> `@nextrush/runtime`, `core`, `router`, `class`, or any adapter (project-rules §1). It sits
+> and the capability diagnostic), `@nextrush/http-codec`, and `@nextrush/stage-meta` only, and MUST NOT depend on
+> `@nextrush/runtime`, `@nextrush/stage`, `core`, `router`, `class`, or any adapter (project-rules §1). It sits
 > at the middleware layer as a leaf: nothing in the framework core depends on it — an
 > application opts in by calling `app.use(cookies())` or `app.use(signedCookies(...))`.
 
 **Dependency rules:**
-- **Allowed:** `cookies → types`, `cookies → errors`, `cookies → shared`
-- **Forbidden:** `cookies → runtime / core / router / class / adapters / any other middleware package`
+- **Allowed:** `cookies → types`, `cookies → errors`, `cookies → http-codec`, `cookies → stage-meta`
+- **Forbidden:** `cookies → runtime / stage / core / router / class / adapters / any other middleware package`
 
 ---
 
@@ -280,7 +280,7 @@ The ordering a reader would otherwise get wrong: **`get()` tries `keys.current` 
 | `Context` (owned by `core`) | Response headers (`Set-Cookie`, appended per call), the `ctx.cookies` / `ctx.cookies.signed` capability (RFC-034) and the deprecated `ctx.state.cookies` / `ctx.state.signedCookies` aliases | per request |
 | Client's cookie store | The (possibly signed) cookie value itself | per browser/client — outlives any single request |
 
-There is no per-request mutable state shared *across* requests — `parsed` is recreated fresh on every request via a new call to `parseCookies()`. `KEY_CACHE` is the one piece of app-scoped state, bounded (`MAX_CACHED_KEYS = 10`) with O(1) LRU eviction via `@nextrush/shared/encoding` (the same shared cache used by `@nextrush/csrf`).
+There is no per-request mutable state shared *across* requests — `parsed` is recreated fresh on every request via a new call to `parseCookies()`. `KEY_CACHE` is the one piece of app-scoped state, bounded (`MAX_CACHED_KEYS = 10`) with O(1) LRU eviction via `@nextrush/http-codec/encoding` (the same shared cache used by `@nextrush/csrf`).
 
 ## Data structures
 
@@ -389,7 +389,7 @@ These are part of the package's architecture. They do not change without an RFC:
 | `secure` default | `'auto'` — resolved per request, fails closed | Removes the most common cookie-hardening footgun (shipping `secure: false` by omission) at the cost of a resolution step every `set()` now performs, and of the prefix/`SameSite=None` checks needing to check for exact `true` rather than truthiness (SEC-08) | `secure-resolution.ts` |
 | Verification failure surface | One undistinguishable `undefined` outcome | Removes an oracle for probing cookie presence vs. tampering vs. wrong-name vs. expiry, at the cost of harder debugging when a secret mismatch is the real cause (see Troubleshooting) | `signing.ts` |
 | Public suffix list | Curated common-suffix set, not the full PSL, with an injection point | Zero dependency, small bundle, catches the common footguns (`.com`, `github.io`, etc.) and lets callers extend it — at the cost of not catching every real-world public suffix without supplying `publicSuffixList` (SEC-18) | `constants.ts`, `domain-validation.ts` |
-| `CryptoKey` caching | Bounded `Map`, O(1) LRU eviction at 10 entries | Avoids re-importing a key on every sign/verify call for the common single/rotating-secret case, sharing `@nextrush/shared/encoding`'s `createHmacKeyCache` with `@nextrush/csrf` | `signing.ts` (`importKey`) |
+| `CryptoKey` caching | Bounded `Map`, O(1) LRU eviction at 10 entries | Avoids re-importing a key on every sign/verify call for the common single/rotating-secret case, sharing `@nextrush/http-codec/encoding`'s `createHmacKeyCache` with `@nextrush/csrf` | `signing.ts` (`importKey`) |
 
 ## Rejected alternatives
 

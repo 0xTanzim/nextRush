@@ -4,33 +4,9 @@ import type { RouteAuthPolicy, RouteMetadata } from './route-metadata';
 import type { SourceOrigin } from './ax';
 import type { StandardSchemaV1 } from './standard-schema';
 
-export const RouteCaps = {
-  NONE: 0,
-  NEEDS_PARAMS: 1 << 0,
-  HAS_ONION_WRAPPER: 1 << 1,
-  HAS_TELEMETRY: 1 << 2,
-} as const;
-
-export const ROUTE_CAPS_ALL_MASK = 0x07 as const;
-
 export type RouteCapsMask = number;
 
-export const StageKind = {
-  ONION: 0,
-  BEFORE: 1,
-  GUARD: 2,
-  BODY: 3,
-  VALIDATE: 4,
-  HANDLER: 5,
-  AFTER: 6,
-  FILTER: 7,
-} as const;
-
-export type StageKindValue = (typeof StageKind)[keyof typeof StageKind];
-
-export const STAGE_KIND: unique symbol = Symbol.for('nextrush.stageKind');
-
-export const ROUTE_PATH_RESTORE_KEY: unique symbol = Symbol.for('nr.routePathRestore');
+export type StageKindValue = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
 
@@ -48,43 +24,16 @@ export interface ParamDescriptorIR {
   readonly constraint?: ParamConstraintIR;
 }
 
-export const StageEffects = {
-  NONE: 0,
-  PARSES_IDENTITY: 1 << 0,
-  ENFORCES_AUTHN: 1 << 1,
-  ENFORCES_AUTHZ: 1 << 2,
-  VALIDATES_INPUT: 1 << 3,
-  RATE_LIMITS: 1 << 4,
-  HARDENS_HTTP: 1 << 5,
-  READS_BODY: 1 << 6,
-} as const;
-
-export const STAGE_EFFECTS_ALL_MASK = 0x7f as const;
-export const EFFECTS_FORBIDDEN_AFTER_HANDLER = 0x5f as const;
-export const SECURITY_CORE_EFFECTS_MASK: StageEffectsMask = 0x06;
-export const SECURITY_PARITY_EFFECTS_MASK: StageEffectsMask = 0x1e;
-export const SECURITY_OBSERVED_EFFECTS_MASK: StageEffectsMask = 0x3f;
-export const SKIP_BODYLESS_FORBIDDEN_EFFECTS_MASK: StageEffectsMask = 0x17;
-
 export type StageEffectsMask = number;
 
-export const STAGE_EFFECTS: unique symbol = Symbol.for('nextrush.stageEffects');
-
-export const SECURITY_CAPABILITIES = [
-  'cors',
-  'csrf',
-  'authn',
-  'authz',
-  'webhook-hmac',
-  'rate-limit',
-  'body-limit',
-] as const;
-
-export type SecurityCapability = (typeof SECURITY_CAPABILITIES)[number];
-
-export const STAGE_SECURITY_CAPABILITIES: unique symbol = Symbol.for(
-  'nextrush.stageSecurityCapabilities'
-);
+export type SecurityCapability =
+  | 'cors'
+  | 'csrf'
+  | 'authn'
+  | 'authz'
+  | 'webhook-hmac'
+  | 'rate-limit'
+  | 'body-limit';
 
 export interface StageIR {
   readonly kind: StageKindValue;
@@ -97,13 +46,7 @@ export interface StageIR {
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-export const EXECUTION_TIERS = [
-  'route-first-lean',
-  'tier1-direct',
-  'tier1-onion',
-] as const;
-
-export type ExecutionTier = (typeof EXECUTION_TIERS)[number];
+export type ExecutionTier = 'route-first-lean' | 'tier1-direct' | 'tier1-onion';
 
 export interface InlineRouteContract {
   readonly body?: StandardSchemaV1;
@@ -145,7 +88,7 @@ export interface CompiledRouteIR {
 }
 
 export interface CompiledAppIR {
-  readonly irSchemaVersion: typeof CURRENT_IR_SCHEMA_VERSION;
+  readonly irSchemaVersion: 2;
   readonly routes: readonly CompiledRouteIR[];
   readonly fallbackStages: readonly StageIR[];
   readonly hasTelemetry: boolean;
@@ -247,9 +190,6 @@ export interface IrPassResult {
 export interface IrPassAnalysisResult {
   readonly diagnostics?: readonly IrDiagnostic[];
 }
-
-export const CURRENT_IR_SCHEMA_VERSION = 2 as const;
-export const IR_COMPILER_VERSION = 2 as const;
 
 export interface TransformIrPass {
   readonly name: string;
