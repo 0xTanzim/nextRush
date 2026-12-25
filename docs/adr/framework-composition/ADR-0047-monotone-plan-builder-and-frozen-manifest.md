@@ -330,10 +330,10 @@ None.
 
 | Requirement / risk ID | Verification method | Expected result / pass condition | Evidence location | Status |
 | --- | --- | --- | --- | --- |
-| `REQ-01` | Core adversarial security tests | Phase inversion & auth downgrade fail closed | `packages/core/src/__tests__/` | ⬜ Not started |
-| `REQ-02` | Telemetry, class, and AX trace tests | Preserved `originStageId`, effects, and capabilities | `packages/{core,class,ax}/src/__tests__/` | ⬜ Not started |
-| `REQ-03` | Linear scaling test | `T(4800)/T(2400) <= 2.4x`, `T(2400) < 100ms` | `packages/core/src/__tests__/` | ⬜ Not started |
-| `REQ-04` | Bundle-size & static scan | Zero AX bleed in root core; zero `APP_PIPELINE_SEGMENTS_KEY` | `pnpm validate:bundle-size` | ⬜ Not started |
+| `REQ-01` | Core adversarial security tests | Phase inversion & auth downgrade fail closed | `packages/core/src/__tests__/` | ✅ Complete |
+| `REQ-02` | Telemetry, class, and AX trace tests | Preserved `originStageId`, effects, and capabilities | `packages/{core,class,ax}/src/__tests__/` | ✅ Complete |
+| `REQ-03` | Linear scaling test | `T(4800)/T(2400) <= 2.4x`, `T(2400) < 100ms` | `packages/core/src/__tests__/` | ✅ Complete |
+| `REQ-04` | Bundle-size & static scan | Zero AX bleed in root core; zero `APP_PIPELINE_SEGMENTS_KEY` | `pnpm validate:bundle-size` | ✅ Complete |
 
 ### 17.2 Required regression and compatibility guards
 - Adversarial phase/auth/capability security suite, `fast-check` multi-app isolation test, and linear scaling test.

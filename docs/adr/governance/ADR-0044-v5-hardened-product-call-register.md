@@ -28,7 +28,7 @@
 
 **Decisions:** `[████████████████████]` **8 / 8 items decided** (`2026-12-25`)
 
-**Implementation:** `[░░░░░░░░░░░░░░░░░░░░]` **0 / 8 items implemented**
+**Implementation:** `[████████████░░░░░░░░]` **5 / 8 items implemented** (Call 1, Call 2, Call 3 docs, Security-default 1 + changeset, Security-default 2; Call 4 partial, Call 5 RFC-062 authored, Call 6 run-count decision pending)
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
@@ -467,7 +467,7 @@ Not applicable — documentation-only decision register. Operational readiness a
 | `REQ-01` | Document review against manifest | All 6 calls present with an approved option | §6.1 | ✅ Decided |
 | `REQ-02` | `git log -- apps/benchmark/catalog/profiles.js` | Committed `30s/15s/2s` recorded; run-count defect recorded | §2.1, §8.5 | ✅ Recorded; ⬜ defect unresolved |
 | `REQ-03` | Source check | Both security defaults cite exact files/lines | §2.1, §6.2, §14 | ✅ Recorded |
-| `REQ-04` | Follow-up tracking | Each approved item has a follow-up with owner | §8.5 | ✅ Recorded; ⬜ implementation not started |
+| `REQ-04` | Follow-up tracking | Each approved item has a follow-up with owner | §8.5 | ✅ Recorded; ◐ 5/8 implemented |
 
 ### 17.2 Required regression and compatibility guards
 

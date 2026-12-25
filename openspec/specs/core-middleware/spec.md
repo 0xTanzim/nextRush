@@ -200,7 +200,7 @@ all adapters, since `compose()` is runtime-agnostic core.
 
 #### Scenario: The router's own multiple-next detection is unaffected
 - **WHEN** a route registered with per-route middleware has a layer that calls `next()` twice
-- **THEN** the router's shared stage executor (`@nextrush/shared/executor`) rejects that double-call independently of the app-level fast path
+- **THEN** the router's shared stage executor (`@nextrush/stage/exec`) rejects that double-call independently of the app-level fast path
 
 #### Scenario: Behavior is identical across adapters
 - **WHEN** the same single-middleware app behavior is exercised on each supported adapter (Node/Bun/Deno/Edge)

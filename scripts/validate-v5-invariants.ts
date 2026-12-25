@@ -1989,7 +1989,7 @@ export function checkV5InvariantsInSource(
     }
   }
 
-  if (!normalized.includes('/__tests__/') && DEPRECATED_TAG_RE.test(source)) {
+  if (!isTestPath && DEPRECATED_TAG_RE.test(source)) {
     violations.push({
       rule: 'no-deprecated-tag',
       file: normalized,
@@ -2006,7 +2006,7 @@ export function checkV5InvariantsInSource(
   }
 
   if (
-    !normalized.includes('/__tests__/') &&
+    !isTestPath &&
     !SYMBOL_FOR_OWNER_ALLOWLIST.some((prefix) => normalized.startsWith(prefix))
   ) {
     const accesses = findSymbolForAccesses(source);
@@ -2021,9 +2021,9 @@ export function checkV5InvariantsInSource(
 
   const checkPortable =
     options.checkPortableNodeImport === true &&
-    !normalized.includes('/__tests__/') &&
+    !isTestPath &&
     !NODE_IMPORT_EXCEPTIONS.has(normalized);
-  const isNonTest = !normalized.includes('/__tests__/');
+  const isNonTest = !isTestPath;
   const needsMasked =
     checkPortable ||
     source.includes('registerArg') ||

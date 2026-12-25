@@ -612,7 +612,7 @@ Before each transform pass, `runIrPasses()` SHALL run pre-pass `verifyIR()` on t
 - **THEN** `prevIr`'s live `params` and `staticSegments` arrays are NOT frozen by snapshotting, and the cyclic metadata triggers `IR-INV-11` cleanly without a `RangeError` stack overflow
 
 ### Requirement: Stage tagging and IR verification fail closed on invalid bitmasks, float stage kinds, invalid tiers, and illegal `fallbackStages`
-`@nextrush/shared/executor` SHALL validate stage masks, route caps, and stage kinds using 31-bit non-negative mask checks (`(v & MASK) === v`) and validate `ExecutionTier` via a separate string allowlist. `tagStage()` and `tagStageEffects()` MUST throw `RangeError` on invalid inputs, `classifyStageKind()` MUST reject non-integer floats, and `verifyIR()` MUST enforce context-aware stage grammars for both `route.stages` (exact 1 `HANDLER`) and `ir.fallbackStages` (0 `HANDLER`, 0 `FILTER`).
+`@nextrush/stage-meta` and `@nextrush/stage/exec` SHALL validate stage masks, route caps, and stage kinds using 31-bit non-negative mask checks (`(v & MASK) === v`) and validate `ExecutionTier` via a separate string allowlist. `tagStage()` and `tagStageEffects()` MUST throw `RangeError` on invalid inputs, `classifyStageKind()` MUST reject non-integer floats, and `verifyIR()` MUST enforce context-aware stage grammars for both `route.stages` (exact 1 `HANDLER`) and `ir.fallbackStages` (0 `HANDLER`, 0 `FILTER`).
 
 #### Scenario: Float stage kinds, `2**32` wraparound masks, and invalid execution tiers fail closed
 - **GIVEN** callers invoke `tagStage(fn, 2.5)`, `tagStageEffects(fn, 2 ** 32)`, `tagStageEffects(fn, Number.NaN)`, or pass `verifyIR()` routes with `caps: 2 ** 32`, `effects: 2 ** 32`, or `executionTier: 'bogus-tier'`

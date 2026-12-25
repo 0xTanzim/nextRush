@@ -366,10 +366,10 @@ None.
 
 | Requirement / risk ID | Verification method | Expected result / pass condition | Evidence location | Status |
 | --- | --- | --- | --- | --- |
-| `REQ-01` | `pnpm validate:architecture-boundaries` | `0` runtime exports in `@nextrush/types`; `0` `dist/*.js` runtime imports | `scripts/validate-architecture-boundaries.ts` | ⬜ Not started |
-| `REQ-02` | `pnpm validate:architecture-boundaries` | `0` `@nextrush/shared` packages or imports | `scripts/validate-architecture-boundaries.ts` | ⬜ Not started |
-| `REQ-03` | `pnpm validate:architecture-boundaries` | `http-codec <= 1,000` LOC; `schema <= 250` LOC | `scripts/validate-architecture-boundaries.ts` | ⬜ Not started |
-| `REQ-04` | `pnpm validate:bundle-size` + boundary check | Zero middleware imports of `@nextrush/stage/exec` or `@nextrush/runtime` | `scripts/validate-bundle-size.ts` | ⬜ Not started |
+| `REQ-01` | `pnpm validate:architecture-boundaries` | `0` runtime exports in `@nextrush/types`; `0` `dist/*.js` runtime imports | `scripts/validate-architecture-boundaries.ts` | ✅ Complete |
+| `REQ-02` | `pnpm validate:architecture-boundaries` | `0` `@nextrush/shared` packages or imports | `scripts/validate-architecture-boundaries.ts` | ✅ Complete |
+| `REQ-03` | `pnpm validate:architecture-boundaries` | `http-codec <= 1,000` LOC; `schema <= 250` LOC | `scripts/validate-architecture-boundaries.ts` | ✅ Complete |
+| `REQ-04` | `pnpm validate:bundle-size` + boundary check | Zero middleware imports of `@nextrush/stage/exec` or `@nextrush/runtime` | `scripts/validate-bundle-size.ts` | ✅ Complete |
 
 ### 17.2 Required regression and compatibility guards
 - Per-package `src/__tests__/public-surface.test.ts` for `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage`, `@nextrush/errors`, and `@nextrush/types`.

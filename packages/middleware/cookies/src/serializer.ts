@@ -253,7 +253,7 @@ export function createDeleteCookie(
  * @example
  * ```typescript
  * createSecurePrefixCookie('token', 'abc123', { httpOnly: true });
- * // '__Secure-token=abc123; Secure; HttpOnly'
+ * // '__Secure-token=abc123; Path=/; HttpOnly; Secure; SameSite=Lax'
  * ```
  */
 export function createSecurePrefixCookie(
@@ -284,7 +284,7 @@ export function createSecurePrefixCookie(
  * @example
  * ```typescript
  * createHostPrefixCookie('session', 'abc123', { httpOnly: true });
- * // '__Host-session=abc123; Secure; Path=/; HttpOnly'
+ * // '__Host-session=abc123; Path=/; HttpOnly; Secure; SameSite=Lax'
  * ```
  */
 export function createHostPrefixCookie(

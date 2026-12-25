@@ -121,10 +121,10 @@ gated on all P0 + Phase 0-2 P1 items, not a chained dependency anymore.
 | Phase 0 | Foundation | 8 | 0 | 0 | 8 | 100% |
 | Phase 1 | Production Ready (Node) | 9 | 0 | 0 | 9 | 100% (T014–T018 all verified ☑ 2026-07-17; T017/T018 closed by `add-class-path-perf-benchmark-and-ci-gate`) |
 | Phase 2 | Edge Runtime | 6 | 1 | 0 | 5 | 83% |
-| Phase 3 | Enterprise | 13 | 13 | 0 | 0 | 0% (not re-verified — spot-checks: T032, T033 confirmed still open) |
+| Phase 3 | Enterprise | 13 | 8 | 0 | 5 | 38.5% (T025–T028 and T033 ☑; T029–T032, T034–T037 open) |
 | Phase 4 | Ecosystem | 15 | 12 | 0 | 3 | 20% (T038 confirmed ☑; T043/T044 ☑ this pass — see their Verified notes; remainder not re-verified) |
 | Phase 5 | v1 Stable | 13 | 11 | 0 | 2 | 15.4% (T053 verified ☑; T051 ratified ☑ this pass (ESM-only, permanent — see its Verified note); T054 is □ per its own glyph — the earlier "spot-checked plausible ☑" was never reflected in the task entry, corrected here; remainder not re-verified) |
-| **Total** | | **64** | **37** | **0** | **27** | **42.2%** |
+| **Total** | | **64** | **32** | **0** | **32** | **50.0%** |
 
 *Phase 2: 5/6 = 83% by strict ☑ count — T019/T020/T021/T022/T023 done (T020 flipped ◐→☑ on
 2026-07-17, see its Verified note). The sole remaining task is T024 (edge-native WebSocket, P3),
