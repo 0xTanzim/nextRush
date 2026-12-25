@@ -272,7 +272,7 @@ Every default below is read directly from `src/middleware.ts`'s destructuring de
 | `ieNoOpen` | `boolean` | No | `true` | No | Sets `X-Download-Options: noopen` (Internet Explorer only). |
 | `permittedCrossDomainPolicies` | `'none' \| 'master-only' \| 'by-content-type' \| 'all' \| false` | No | `'none'` | No | Controls Adobe Flash/PDF cross-domain policy file loading. |
 | `clearSiteData` | `ClearSiteDataValue[] \| false` | No | `undefined` (header not sent) | Yes | Instructs the browser to clear cache/cookies/storage -- typically used only on a logout route. |
-| `reportingEndpoints` | `Record<string, string> \| false` | No | `undefined` (header not sent) | No | Names Reporting API endpoints for CSP/other report-to targets. Throws if a URL contains a `"` character. |
+| `reportingEndpoints` | `Record<string, string> \| false` | No | `undefined` (header not sent) | No | Names Reporting API endpoints for CSP/other report-to targets. Validated synchronously at construction; invalid names, control characters, or `"` in URLs throw immediately. |
 | `hidePoweredBy` | `boolean` | No | `true` | Yes | Removes `X-Powered-By` via `ctx.remove()` when the context supports it, preventing framework fingerprinting. |
 
 ### Header defaults set by `helmet()`

@@ -24,28 +24,23 @@ describe('helmet config validation and xssFilter contract consistency', () => {
     expect(() => helmet({ hsts: { maxAge: -1 } })).toThrow(/HSTS Error/i);
   });
 
-  it('rejects invalid reportingEndpoints names with HELMET_INVALID_REPORTING_ENDPOINT', async () => {
+  it('fails fast synchronously on invalid reportingEndpoints names with HELMET_INVALID_REPORTING_ENDPOINT', () => {
     const invalidNames = ['', 'bad=name', 'a, b', 'a;b', 'a"b'];
     for (const name of invalidNames) {
-      const mw = helmet({ reportingEndpoints: { [name]: 'https://reports.example.com/v1' } });
-      const { ctx } = createCtx();
-      await expect(mw(ctx, vi.fn().mockResolvedValue(undefined))).rejects.toMatchObject({
-        code: 'HELMET_INVALID_REPORTING_ENDPOINT',
-      });
+      expect(() =>
+        helmet({ reportingEndpoints: { [name]: 'https://reports.example.com/v1' } })
+      ).toThrow(expect.objectContaining({ code: 'HELMET_INVALID_REPORTING_ENDPOINT' }));
     }
   });
 
-  it('rejects reportingEndpoints URLs containing quotes or control characters', async () => {
-    const { ctx } = createCtx();
-    const quoted = helmet({ reportingEndpoints: { default: 'https://reports.example.com/"x' } });
-    await expect(quoted(ctx, vi.fn().mockResolvedValue(undefined))).rejects.toMatchObject({
-      code: 'HELMET_INVALID_REPORTING_ENDPOINT',
-    });
+  it('fails fast synchronously on reportingEndpoints URLs containing quotes or control characters', () => {
+    expect(() =>
+      helmet({ reportingEndpoints: { default: 'https://reports.example.com/"x' } })
+    ).toThrow(expect.objectContaining({ code: 'HELMET_INVALID_REPORTING_ENDPOINT' }));
 
-    const crlf = helmet({ reportingEndpoints: { default: 'https://reports.example.com/\r\nX-Bad: 1' } });
-    await expect(crlf(ctx, vi.fn().mockResolvedValue(undefined))).rejects.toMatchObject({
-      code: 'HELMET_INVALID_HEADER_VALUE',
-    });
+    expect(() =>
+      helmet({ reportingEndpoints: { default: 'https://reports.example.com/\r\nX-Bad: 1' } })
+    ).toThrow(expect.objectContaining({ code: 'HELMET_INVALID_HEADER_VALUE' }));
   });
 
   it('preserves the documented xssFilter default vs explicit false vs true contract', async () => {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Context } from '@nextrush/types';
 import { StageEffects, classifyStageEffects, toStageIR } from '@nextrush/stage-meta';
 
 import * as helmetApi from '../index';
@@ -36,10 +35,9 @@ describe('stage effects tagging', () => {
     expect(classifyStageEffects(helmetApi.referrerPolicy('origin'))).toBe(hardens);
   });
 
-  it('tags the deferred reporting-endpoint error middleware', async () => {
-    const mw = helmet({ reportingEndpoints: { default: 'https://reports.example.com/"' } });
-    expect(classifyStageEffects(mw)).toBe(hardens);
-    expect(toStageIR(mw).effects).toBe(hardens);
-    await expect(mw({} as Context, async () => {})).rejects.toThrow(/Reporting endpoint/i);
+  it('fails fast synchronously on invalid reportingEndpoints instead of returning a deferred error middleware', () => {
+    expect(() =>
+      helmet({ reportingEndpoints: { default: 'https://reports.example.com/"' } })
+    ).toThrow(/Reporting endpoint/i);
   });
 });

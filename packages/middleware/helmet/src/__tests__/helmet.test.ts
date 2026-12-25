@@ -851,14 +851,12 @@ describe('production readiness', () => {
   });
 
   describe('reporting endpoints URL sanitization', () => {
-    it('should reject URL containing double quotes', async () => {
-      const ctx = createMockContext();
-      const middleware = helmet({
-        reportingEndpoints: { default: 'https://example.com/"test' },
-      });
-      await expect(middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined))).rejects.toThrow(
-        /quote characters/
-      );
+    it('should reject URL containing double quotes synchronously at construction', () => {
+      expect(() =>
+        helmet({
+          reportingEndpoints: { default: 'https://example.com/"test' },
+        })
+      ).toThrow(/quote characters/);
     });
 
     it('should accept valid reporting endpoints', async () => {

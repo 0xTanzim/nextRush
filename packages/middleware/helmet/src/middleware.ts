@@ -7,7 +7,7 @@ import type { Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
-import { describeThrown, HelmetError } from './errors.js';
+import { HelmetError } from './errors.js';
 import { buildPermissionsPolicyHeader } from './permissions.js';
 import type {
   ClearSiteDataValue,
@@ -116,7 +116,6 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   // WHY: Pre-compile every security header pair once at middleware creation time so
   // request dispatch runs synchronously with 0 header rebuilds, 0 object spreads, and 0 async frames.
   const staticHeaders: [string, string][] = [];
-  let deferredConfigError: Error | undefined;
 
   if (contentSecurityPolicy !== false) {
     const { directives, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
@@ -182,20 +181,10 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     staticHeaders.push([HEADERS.CLEAR_SITE_DATA, buildClearSiteDataHeader(clearSiteData)]);
   }
   if (reportingEndpoints) {
-    try {
-      staticHeaders.push([
-        HEADERS.REPORTING_ENDPOINTS,
-        buildReportingEndpointsHeader(reportingEndpoints),
-      ]);
-    } catch (err) {
-      deferredConfigError =
-        err instanceof Error ? err : new HelmetError('HELMET_INVALID_CONFIG', describeThrown(err));
-    }
-  }
-
-  if (deferredConfigError !== undefined) {
-    const err = deferredConfigError;
-    return tagStageEffects(() => Promise.reject(err), StageEffects.HARDENS_HTTP);
+    staticHeaders.push([
+      HEADERS.REPORTING_ENDPOINTS,
+      buildReportingEndpointsHeader(reportingEndpoints),
+    ]);
   }
 
   const headerCount = staticHeaders.length;

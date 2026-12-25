@@ -229,7 +229,7 @@ sequenceDiagram
     Next-->>Client: response body, with all enabled headers already attached
 ```
 
-The ordering a reader would otherwise get wrong: `X-Powered-By` removal happens **first**, before any header is set — so even if a later header-write throws (an invalid `reportingEndpoints` URL, for example), the fingerprinting header has already been stripped. Every value that reaches `ctx.set()` for CSP, Permissions-Policy, Clear-Site-Data, or Reporting-Endpoints has already passed through `sanitizeCspValue()`/`sanitizeHeaderValue()`; the cross-origin, referrer, and cross-domain-policy headers are written directly because their values are type-constrained literal unions, not free-form strings — there is no code path that interpolates an unconstrained, unsanitized string into any of the 13 headers.
+The ordering a reader would otherwise get wrong: every header (including `reportingEndpoints`, `hsts`, `contentSecurityPolicy`, `permissionsPolicy`, and `clearSiteData`) is validated and pre-compiled **synchronously at `helmet()` construction time** — invalid options fail fast at startup before any request is served. During request dispatch, `X-Powered-By` removal happens **first**, before any static header is applied. Every value that reaches `ctx.set()` for CSP, Permissions-Policy, Clear-Site-Data, or Reporting-Endpoints has already passed through `sanitizeCspValue()`/`sanitizeHeaderValue()`; the cross-origin, referrer, and cross-domain-policy headers are written directly because their values are type-constrained literal unions, not free-form strings — there is no code path that interpolates an unconstrained, unsanitized string into any of the 13 headers.
 
 ### Header-injection defense (the sanitization boundary)
 
