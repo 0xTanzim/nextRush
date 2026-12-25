@@ -922,4 +922,34 @@ NextRush `Application` registration, boot, and compilation now use a single type
 3. **IR v2 security hardening & `ADR-0043`:** Added `StageEffects.ENFORCES_REQUEST_SECURITY = 1 << 7` (`0xff` / `0xdf`), compacted `RouteCaps` to 3 contiguous bits (`0x07`), trimmed `EXECUTION_TIERS` to 3 active literals, bumped `irSchemaVersion` to `2`, fixed `PassManager.snapshotStructuralIr()` metadata cloning and `@nextrush/ax` handler-stage effects, wired `@nextrush/dev` to canonical `@nextrush/types`, and locked the future off-thread boundary in `ADR-0043`.
 4. **Zero-legacy RFC sweep & mechanical gate:** Reconciled `RFC-055`, `RFC-058`, `RFC-059`, `RFC-060`, and website `runtime.mdx` / `types.mdx`; expanded and wired `scripts/validate-foundation-legacy-purge.mjs` into `pnpm verify`; cleared 26 `oxlint` errors, 6 stale conformance options, and `@nextrush/profiler` branch coverage (`96.40% lines / 89.32% branches`).
 
+---
+
+## 17 — Domain Decongestion: Foundation Leaf Packages, `@nextrush/shared` Retirement & Monotone Plan Builder
+
+**Branch:** `feat/architecture-refoundation-wave2` (commits `248ae800` … `63245eef`, plus the sign-off commits that follow)
+**Runtimes Verified:** Node (monorepo build, typecheck, Vitest suites) · Bun `1.5.0` (`105/105` conformance) · Deno `2.9.9` (`97/97` conformance) · workerd: `UNMEASURED` for this milestone
+
+### 1. What shipped
+
+1. **Acyclic foundation packages:** `@nextrush/http-codec`, `@nextrush/stage-meta`, `@nextrush/schema`, and `@nextrush/stage` added as L0/L1 leaves; `@nextrush/errors` expanded with structured and capability subpaths.
+2. **Migration off the shared bucket:** all L1 leaf and middleware packages, `@nextrush/runtime`, all six adapters, `@nextrush/adapter-conformance`, `@nextrush/express-bridge`, and the L2–L5 packages now import from canonical owners.
+3. **`@nextrush/shared` deleted** and `@nextrush/types` reduced to types plus `unique symbol` declarations (`dist/index.js` is `export {};`). All 57 `Symbol.for` keys are preserved.
+4. **Monotone `PlanBuilder`** replaces the pass manager: linear `O(R·S)` seal, `Application.addPlanObserver`, and a frozen `@nextrush/core/manifest` subpath. The snapshot IR API was removed.
+5. **Mechanical boundary gates:** `validate:architecture-boundaries` (empty types allowlist, forbidden `@nextrush/shared`, middleware `@nextrush/stage` ban, LOC caps) and `validate:v5-invariants` (canonical `Symbol.for` owner allowlist, alias and bracket detection).
+
+### 2. Defects fixed during final sign-off
+
+- **Dangling `else` in cycle detection:** in `hasCycle` (`packages/core/src/compiler/plan-builder.ts`), the `else if` branches for `Map` and `Set` bound to an inner `if`, so those cycle checks were dead code. Braces restore them; `IR-INV-11` now covers cyclic Map keys, Map values, and Set members.
+- **Class-observed fusion over onion pre-stages:** `wrapHandler` rejected subsuming `ONION` stages, which broke two integration tests (`ir-unification-and-telemetry-parity`, `telemetry-class`). The observed handler already executes its middlewares, so subsuming them is safe; `READS_BODY` stages are still rejected. This matches the pre-refactor verifier, which never restricted `ONION` pre-stages.
+- **Scaling test stability:** the linear-seal assertion now compares `R=1200` against `R=4800` with an 8× ceiling (linear ≈ 4×, quadratic ≈ 16×), since the earlier 2.4× ceiling flaked under parallel Turbo load.
+
+### 3. Measured evidence
+
+- `pnpm build`: `50/50` tasks successful. `pnpm typecheck`: `51/51`. `pnpm lint`: exit `0`.
+- `turbo run test` excluding `nextrush-benchmark`: `100/100` tasks successful.
+- `pnpm check:coverage`: every non-excluded package passes. Lines / branches / statements for the new work: `@nextrush/core` `93.25% / 87.36% / 92.06%`, `@nextrush/http-codec` `95.83% / 87.13% / 92.68%`, `@nextrush/stage-meta` `100% / 98.05% / 99.72%`, `@nextrush/schema` `100% / 100% / 100%`, `@nextrush/stage` `96.64% / 91.87% / 96.87%`.
+- Repository gates (`validate:bins`, `validate:esm-only`, `validate:manifest-composition`, `validate:package-registry`, `validate:lint-rules`, `validate:build-plugins`, `validate:doc-links`, `validate:bundle-size`, `validate:hot-path-fences`, `validate:v5-invariants`, `validate:architecture-boundaries`, `validate:ax-errors`, `validate:security-hygiene`, `validate:foundation-legacy-purge`, `docs:sync:check`, `validate:clean-checkout`, `test:scripts`, `artifacts:ax:check`, `validate:package-exports`): all exit `0`.
+- `pnpm security:codeql` (`javascript-security-extended`): `0` alerts.
+- **Known pre-existing failure, not introduced here:** the `apps/benchmark` `node --test` suite reports `21` failing of `1029` tests on this branch and on its base `6ff91e74` with an identical failing set (publishable-evidence and sampling-gate tests). It is excluded from the workspace test gate above and remains open.
+
 
