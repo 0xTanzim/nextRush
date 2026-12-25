@@ -7,6 +7,7 @@ import {
   isHttpToken,
   isMutatingMethod,
   methodToId,
+  parseContentLength,
 } from '../http.js';
 
 describe('methodToId', () => {
@@ -124,5 +125,21 @@ describe('isCookieOws and isHttpToken', () => {
     expect(isHttpToken('Bad\x1fHeader')).toBe(false);
     expect(isHttpToken('Bad\x7fHeader')).toBe(false);
     expect(isHttpToken('Bad\x80Header')).toBe(false);
+  });
+});
+
+describe('parseContentLength', () => {
+  it('parses valid ASCII digits and rejects malformed or overflowing values mid-loop', () => {
+    expect(parseContentLength(undefined)).toBeUndefined();
+    expect(parseContentLength('')).toBeUndefined();
+    expect(parseContentLength('0')).toBe(0);
+    expect(parseContentLength('1024')).toBe(1024);
+    expect(parseContentLength('007')).toBe(7);
+    expect(parseContentLength('12a')).toBeUndefined();
+    expect(parseContentLength('-1')).toBeUndefined();
+    expect(parseContentLength(' 12')).toBeUndefined();
+    expect(parseContentLength(String(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseContentLength('9007199254740992')).toBeUndefined();
+    expect(parseContentLength('9'.repeat(400))).toBeUndefined();
   });
 });

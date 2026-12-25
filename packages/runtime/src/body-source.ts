@@ -1,7 +1,10 @@
 import { BadRequestError, NextRushError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
+import { parseContentLength } from '@nextrush/http-codec/http';
 import { readStreamBounded as readSharedStreamBounded } from '@nextrush/http-codec/text';
+
+export { parseContentLength };
 
 export const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
@@ -27,18 +30,6 @@ export function assertValidMaxBodySize(
 
 export function resolveBodyLimit(configured: number | undefined, requested: number): number {
   return configured === undefined ? requested : Math.min(configured, requested);
-}
-
-export function parseContentLength(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.length === 0) return undefined;
-  let value = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const code = raw.charCodeAt(i);
-    if (code < 0x30 || code > 0x39) return undefined;
-    value = value * 10 + (code - 0x30);
-    if (!Number.isSafeInteger(value)) return undefined;
-  }
-  return value;
 }
 
 export class BodyConsumedError extends BadRequestError {
@@ -82,6 +73,18 @@ export class RequestAbortedError extends BadRequestError {
     });
     this.name = 'RequestAbortedError';
   }
+}
+
+export function createStreamAbortedError(): NextRushError {
+  const err = new NextRushError('Cannot write to stream: client has disconnected.', {
+    code: 'NR_STREAM_ABORTED',
+    status: 499,
+    severity: 'error',
+    retryable: false,
+    expose: true,
+  });
+  err.name = 'StreamAbortedError';
+  return err;
 }
 
 export abstract class AbstractBodySource implements BodySource {

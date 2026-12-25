@@ -121,6 +121,7 @@ export {
   BodyConsumedError,
   BodyTooLargeError,
   RequestAbortedError,
+  createStreamAbortedError,
   DEFAULT_BODY_LIMIT,
   EmptyBodySource,
   WebBodySource,

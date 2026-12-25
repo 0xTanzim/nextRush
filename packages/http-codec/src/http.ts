@@ -79,29 +79,30 @@ export const ContentType = {
 
 export function methodToId(method: string): number {
   switch (method) {
-    case 'GET':
-      return 0;
-    case 'POST':
-      return 1;
-    case 'PUT':
-      return 2;
-    case 'DELETE':
-      return 3;
-    case 'PATCH':
-      return 4;
-    case 'HEAD':
-      return 5;
-    case 'OPTIONS':
-      return 6;
-    case 'CONNECT':
-      return 7;
-    case 'TRACE':
-      return 8;
-    case 'QUERY':
-      return 9;
-    default:
-      return -1;
+    case 'GET': return 0;
+    case 'POST': return 1;
+    case 'PUT': return 2;
+    case 'DELETE': return 3;
+    case 'PATCH': return 4;
+    case 'HEAD': return 5;
+    case 'OPTIONS': return 6;
+    case 'CONNECT': return 7;
+    case 'TRACE': return 8;
+    case 'QUERY': return 9;
+    default: return -1;
   }
+}
+
+export function parseContentLength(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.length === 0) return undefined;
+  let value = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x30 || code > 0x39) return undefined;
+    value = value * 10 + (code - 0x30);
+    if (!Number.isSafeInteger(value)) return undefined;
+  }
+  return value;
 }
 
 export function isBodylessMethod(method: string): boolean {

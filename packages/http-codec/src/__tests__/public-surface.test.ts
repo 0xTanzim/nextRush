@@ -53,6 +53,7 @@ describe('@nextrush/http-codec public surface', () => {
       'methodToId',
       'monotonicNowMs',
       'normalizeAxExplainPath',
+      'parseContentLength',
       'parseIpv4Int',
       'parseIpv6Groups',
       'parseSizeLimit',
@@ -78,6 +79,7 @@ describe('@nextrush/http-codec public surface', () => {
       'isHttpToken',
       'isMutatingMethod',
       'methodToId',
+      'parseContentLength',
     ]);
     expect(Object.keys(netApi).sort()).toEqual([
       'isIpInCidr',

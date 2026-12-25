@@ -167,6 +167,7 @@ describe('Public API surface (runtime exports)', () => {
       'BodyConsumedError',
       'BodyTooLargeError',
       'RequestAbortedError',
+      'createStreamAbortedError',
       'DEFAULT_BODY_LIMIT',
       'EmptyBodySource',
       'WebBodySource',
