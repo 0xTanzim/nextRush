@@ -233,6 +233,127 @@ function wrapStages(
   return out;
 }
 
+export interface TelemetryPlanBuilderLike {
+  readonly routes: readonly CompiledRouteIR[];
+  readonly stackStages: GlobalStackStages;
+  getRouteMeta(routeIdx: number): { readonly trace?: false | string } | undefined;
+  getRoutePreStageCount(routeIdx: number): number;
+  observeStage(
+    target: number | 'rootPre' | 'post' | 'fallback' | { readonly guardSegment: number },
+    stageIdx: number,
+    wrapperFn: (
+      fn: Middleware,
+      stage: StageIR,
+      originStageId: number,
+      route: CompiledRouteIR | undefined
+    ) => Middleware
+  ): unknown;
+  setRouteTraceDisabled(routeIdx: number): unknown;
+  setRouteCaps(routeIdx: number, caps: number): unknown;
+  setRouteExecutionTier(routeIdx: number, tier: CompiledRouteIR['executionTier']): unknown;
+  setHasTelemetry(value: boolean): unknown;
+  setEnvelopeHooks(hooks: TelemetryEnvelopeHooks): unknown;
+}
+
+export function applyTelemetryPlanObserver(
+  builder: TelemetryPlanBuilderLike,
+  observer: TelemetryObserver | undefined,
+  options?: TelemetryIRPassOptions
+): void {
+  if (observer === undefined) return;
+
+  const mode = options?.childStageSpansMode ?? 'middleware-and-async';
+  const serverTiming = options?.serverTiming === true;
+  const canWrapStages =
+    mode !== 'none' &&
+    (observer.onStageStart !== undefined || observer.onStageEnd !== undefined);
+
+  if (options?.envelopeHooks !== undefined) {
+    builder.setEnvelopeHooks(options.envelopeHooks);
+  }
+  builder.setHasTelemetry(true);
+
+  const elidedByOriginId = new Map<number, Middleware>();
+  const getElidedWrapper = (originStageId: number): Middleware => {
+    let wrapped = elidedByOriginId.get(originStageId);
+    if (wrapped === undefined) {
+      wrapped = elidePassThrough();
+      elidedByOriginId.set(originStageId, wrapped);
+    }
+    return wrapped;
+  };
+
+  const observeGlobal = (
+    target: 'rootPre' | 'post' | 'fallback' | { readonly guardSegment: number },
+    stages: readonly StageIR[]
+  ): void => {
+    for (let si = 0; si < stages.length; si++) {
+      const stage = stages[si]!;
+      if (shouldElideSelfMiddleware(stage, observer, serverTiming, null)) {
+        builder.observeStage(target, si, (_fn, _s, originStageId) =>
+          getElidedWrapper(originStageId)
+        );
+      } else if (canWrapStages) {
+        builder.observeStage(target, si, (_fn, s) =>
+          wrapStageCore(s, observer, mode, false).fn
+        );
+      }
+    }
+  };
+
+  const stack = builder.stackStages;
+  for (let g = 0; g < stack.guardPreStages.length; g++) {
+    observeGlobal({ guardSegment: g }, stack.guardPreStages[g]!);
+  }
+  observeGlobal('rootPre', stack.rootPreStages);
+  observeGlobal('post', stack.postStages);
+  observeGlobal('fallback', stack.fallbackStages);
+
+  const routes = builder.routes;
+  for (let ri = 0; ri < routes.length; ri++) {
+    const route = routes[ri]!;
+    const meta = builder.getRouteMeta(ri);
+    if (meta?.trace === false) {
+      if ((route.caps & RouteCaps.HAS_TELEMETRY) !== 0) {
+        builder.setRouteTraceDisabled(ri);
+      }
+      const preLen = builder.getRoutePreStageCount(ri);
+      for (let si = preLen; si < route.stages.length; si++) {
+        const stage = route.stages[si];
+        if (stage !== undefined && shouldElideSelfMiddleware(stage, observer, serverTiming, null)) {
+          builder.observeStage(ri, si, () => elidePassThrough());
+        }
+      }
+      continue;
+    }
+
+    const nextCaps = route.caps | RouteCaps.HAS_TELEMETRY;
+    if (nextCaps !== route.caps) {
+      builder.setRouteCaps(ri, nextCaps);
+    } else if (route.executionTier === 'route-first-lean') {
+      builder.setRouteExecutionTier(ri, 'tier1-direct');
+    }
+
+    const traceLabel =
+      typeof meta?.trace === 'string' && meta.trace.length > 0
+        ? meta.trace
+        : route.pattern;
+    const preLen = builder.getRoutePreStageCount(ri);
+    for (let si = preLen; si < route.stages.length; si++) {
+      const stage = route.stages[si];
+      if (stage === undefined) continue;
+      if (shouldElideSelfMiddleware(stage, observer, serverTiming, null)) {
+        builder.observeStage(ri, si, () => elidePassThrough());
+      } else if (canWrapStages) {
+        const isHandler = stage.kind === StageKind.HANDLER;
+        builder.observeStage(ri, si, (_fn, s) =>
+          wrapStageCore(s, observer, mode, isHandler, traceLabel).fn
+        );
+      }
+    }
+  }
+}
+
 export function applyTelemetryIRPass(
   ir: CompiledAppIR,
   observer: TelemetryObserver | undefined,

@@ -379,34 +379,32 @@ describe('Compiled application IR schema, PassManager, and structural verificati
     expect((fbErr as NextRushError).details?.invariant).toBe('IR-INV-11');
   });
 
-  it('registers custom IR passes via app.addIrPass and rejects duplicate pass names', async () => {
+  it('registers custom plan observers via app.addPlanObserver and rejects duplicate observer names', async () => {
     const app = createApp({ router: createCompilableTestRouter() });
     app.get('/hello', (ctx) => ctx.json({ ok: true }));
 
     const order: string[] = [];
-    app.addIrPass({
+    app.addPlanObserver({
       name: 'test:second',
       order: 20,
-      apply(ir) {
+      observe() {
         order.push('second');
-        return { ir };
       },
     });
-    app.addIrPass({
+    app.addPlanObserver({
       name: 'test:first',
       order: 10,
-      apply(ir) {
+      observe() {
         order.push('first');
-        return { ir };
       },
     });
 
     let dupErr: unknown;
     try {
-      app.addIrPass({
+      app.addPlanObserver({
         name: 'test:first',
         order: 30,
-        apply: (ir) => ({ ir }),
+        observe: () => undefined,
       });
     } catch (err) {
       dupErr = err;

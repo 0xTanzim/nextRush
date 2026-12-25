@@ -11,7 +11,6 @@ import type {
   TraceHop,
   VerificationReceipt,
 } from './types';
-import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
 import { AX_OVERRIDES_USED_KEY } from './symbols';
 import {
   compileApp,
@@ -243,9 +242,7 @@ async function executeTracedRequest(
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  const symbolSegments = (appInternal as Partial<Record<symbol, unknown>>)[APP_PIPELINE_SEGMENTS_KEY];
-  const segments = Array.isArray(symbolSegments) ? symbolSegments : appInternal._segments;
-  if (!Array.isArray(segments)) {
+  if (!Array.isArray(appInternal._segments)) {
     return await app.request(pathOrUrl, init);
   }
 
@@ -259,7 +256,7 @@ async function executeTracedRequest(
   const orderedHops: (TraceHop | undefined)[] = [];
   const compiled = compileApp(appInternal as CompilableApplication, {
     runnerManagedErrors: true,
-    extraPasses: [
+    extraObservers: [
       createAxTracePass({
         onStageStart(index) {
           entrySlots.set(index, orderedHops.length);

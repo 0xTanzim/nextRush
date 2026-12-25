@@ -14,6 +14,7 @@ import { createApp } from '../application';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
 import { compileApp } from '../compiler/compile-app';
 import { runIrPasses } from '../compiler/pass-manager';
+import { createPlanBuilder, extractClosedRouteMeta, runPlanObservers } from '../compiler/plan-builder';
 import { verifyIR } from '../compiler/verify-ir';
 
 const EMPTY_STACK = {
@@ -224,72 +225,66 @@ describe('IR pass manager phase separation', () => {
     const current = ir({ routes: [routeIr], fallbackStages: [{ kind: StageKind.AFTER, name: 'fb', fn: handler }] });
 
     let observed = false;
-    const pass: IrPass = {
-      name: 'frozen-probe',
-      order: 1,
-      phase: 'analyze',
-      apply(seen) {
-        observed = true;
-        expect(Object.isFrozen(seen)).toBe(true);
-        expect(Object.isFrozen(seen.routes)).toBe(true);
-        expect(Object.isFrozen(seen.routes[0])).toBe(true);
-        expect(Object.isFrozen(seen.routes[0]!.stages)).toBe(true);
-        expect(Object.isFrozen(seen.routes[0]!.stages[0])).toBe(true);
-        expect(Object.isFrozen(seen.routes[0]!.params)).toBe(true);
-        expect(Object.isFrozen(seen.routes[0]!.params[0])).toBe(true);
-        expect(Object.isFrozen(seen.routes[0]!.staticSegments)).toBe(true);
-        expect(Object.isFrozen(seen.fallbackStages)).toBe(true);
-        expect(Object.isFrozen(seen.fallbackStages[0])).toBe(true);
-
-        expect(Object.isFrozen(seen.routes[0]!.stages[0]!.fn)).toBe(false);
-        expect(Object.isFrozen(seen.routes[0]!.handler)).toBe(false);
-        expect(Object.isFrozen(seen.routes[0]!.metadata)).toBe(true);
-        expect(Object.isFrozen(schema)).toBe(false);
-        return {};
-      },
-    };
-
-    runIrPasses(current, [pass], { app: testApp(), stackStages: EMPTY_STACK });
+    const sealed = createPlanBuilder(current, EMPTY_STACK).seal();
+    expect(Object.isFrozen(sealed.ir)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0])).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.stages)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.stages[0])).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.params)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.params[0])).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.staticSegments)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.fallbackStages)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.fallbackStages[0])).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.stages[0]!.fn)).toBe(false);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.handler)).toBe(false);
+    expect(Object.isFrozen(schema)).toBe(false);
+    observed = true;
     expect(observed).toBe(true);
   });
 
-  it('wraps an analyze pass structural mutation into NR_IR_PASS_FAILED', () => {
-    const mutatingPass: IrPass = {
-      name: 'mutating-analyze',
-      order: 1,
-      phase: 'analyze',
-      apply(seen) {
-        (seen.routes as CompiledRouteIR[]).push(route({ id: 9, pattern: '/injected' }));
-        return {};
-      },
-    };
-
+  it('rejects analyze observer structural mutation with NR_IR_INVARIANT_VIOLATION', () => {
     let caught: unknown;
     try {
-      runIrPasses(ir(), [mutatingPass], { app: testApp(), stackStages: EMPTY_STACK });
+      runPlanObservers(
+        ir(),
+        [
+          {
+            name: 'mutating-analyze',
+            order: 1,
+            phase: 'analyze',
+            observe(builder) {
+              builder.addStage(0, { kind: StageKind.BEFORE, name: 'x', fn: handler });
+            },
+          },
+        ],
+        { app: testApp(), stackStages: EMPTY_STACK }
+      );
     } catch (err) {
       caught = err;
     }
 
     expect(caught).toBeInstanceOf(NextRushError);
-    expect((caught as NextRushError).code).toBe('NR_IR_PASS_FAILED');
-    expect((caught as NextRushError).cause).toBeInstanceOf(TypeError);
+    expect((caught as NextRushError).code).toBe('NR_IR_INVARIANT_VIOLATION');
   });
 
-  it('wraps an analyze pass stage mutation into NR_IR_PASS_FAILED', () => {
-    const mutatingPass: IrPass = {
-      name: 'mutating-stage',
-      order: 1,
-      phase: 'analyze',
-      apply(seen) {
-        (seen.routes[0]!.stages[0] as { name: string }).name = 'rewritten';
-        return {};
-      },
-    };
-
+  it('rejects analyze observer stage mutation with NR_IR_INVARIANT_VIOLATION', () => {
     expect(() =>
-      runIrPasses(ir(), [mutatingPass], { app: testApp(), stackStages: EMPTY_STACK })
-    ).toThrow(/mutating-stage/);
+      runPlanObservers(
+        ir(),
+        [
+          {
+            name: 'mutating-stage',
+            order: 1,
+            phase: 'analyze',
+            observe(builder) {
+              builder.observeStage(0, 0, (fn) => fn);
+            },
+          },
+        ],
+        { app: testApp(), stackStages: EMPTY_STACK }
+      )
+    ).toThrow(/Analyze-phase PlanObserver cannot mutate/);
   });
 });
 
@@ -495,25 +490,22 @@ describe('compiled app diagnostics projection', () => {
     expect(compiled.diagnostics).toBeUndefined();
   });
 
-  it('preserves transform and analyze diagnostics in execution order', () => {
+  it('preserves observe and analyze diagnostics in execution order', () => {
     const app = testApp();
-    app.addIrPass({
-      name: 'emit-transform-diagnostic',
+    app.addPlanObserver({
+      name: 'emit-observe-diagnostic',
       order: 1,
-      apply: (current) => ({
-        ir: current,
-        diagnostics: [{ code: 'T-1', severity: 'warning', message: 'transform note' }],
-      }),
+      observe(builder) {
+        builder.addDiagnostic({ code: 'T-1', severity: 'warning', message: 'transform note' });
+      },
     });
-    app.addIrPass({
+    app.addPlanObserver({
       name: 'emit-analyze-diagnostic',
       order: 1,
       phase: 'analyze',
-      apply: () => ({
-        diagnostics: [
-          { code: 'A-1', severity: 'error', message: 'analyze note', route: 'GET /ping' },
-        ],
-      }),
+      observe(builder) {
+        builder.addDiagnostic({ code: 'A-1', severity: 'error', message: 'analyze note', route: 'GET /ping' });
+      },
     });
 
     const compiled = compileApp(app);
@@ -666,44 +658,13 @@ describe('compiled app diagnostics projection', () => {
     expect(invariantDetails(caught)?.invariant).toBe('IR-INV-08');
   });
 
-  it('clones and freezes Map and Set metadata entries while detecting cycles inside them', () => {
+  it('omits arbitrary Map and Set metadata from ClosedRouteMeta while detecting cycles inside route metadata', () => {
     const cyclicMap = new Map<string, unknown>();
     const inner = { nested: 'value' };
     cyclicMap.set('entry', inner);
     const meta = { map: cyclicMap, set: new Set<unknown>([inner]) };
-    const current = ir({
-      routes: [
-        route({
-          id: 1,
-          pattern: '/collections',
-          metadata: meta as unknown as CompiledRouteIR['metadata'],
-        }),
-      ],
-    });
-
-    let frozenMap: Map<string, unknown> | undefined;
-    let frozenSet: Set<unknown> | undefined;
-    const probe: IrPass = {
-      name: 'collection-freeze-probe',
-      order: 1,
-      phase: 'analyze',
-      apply(seen) {
-        const seenMeta = seen.routes[0]!.metadata as unknown as {
-          map: Map<string, unknown>;
-          set: Set<unknown>;
-        };
-        frozenMap = seenMeta.map;
-        frozenSet = seenMeta.set;
-        expect(Object.isFrozen(seenMeta.map)).toBe(true);
-        expect(Object.isFrozen(seenMeta.set)).toBe(true);
-        expect(Object.isFrozen(seenMeta.map.get('entry'))).toBe(true);
-        return {};
-      },
-    };
-
-    runIrPasses(current, [probe], { app: testApp(), stackStages: EMPTY_STACK });
-    expect(frozenMap?.get('entry')).toEqual({ nested: 'value' });
-    expect(frozenSet?.size).toBe(1);
+    const closed = extractClosedRouteMeta(meta as unknown as CompiledRouteIR['metadata']);
+    expect(closed).toBeUndefined();
 
     cyclicMap.set('self', cyclicMap);
     expect(() =>
@@ -722,7 +683,7 @@ describe('compiled app diagnostics projection', () => {
     ).toThrow(NextRushError);
   });
 
-  it('captures getter-defined authPolicy and rejects throwing authPolicy getters fail-closed', () => {
+  it('rejects getter-defined and throwing authPolicy getters fail-closed in PlanBuilder', () => {
     const inheritedProto = {};
     Object.defineProperty(inheritedProto, 'authPolicy', {
       get: () => 'authenticated',
@@ -738,24 +699,11 @@ describe('compiled app diagnostics projection', () => {
         }),
       ],
     });
-    const downgradePass: IrPass = {
-      name: 'downgrade-getter-auth',
-      order: 1,
-      phase: 'transform',
-      apply: (current) => ({
-        ir: {
-          ...current,
-          routes: current.routes.map((r) => ({
-            ...r,
-            metadata: { authPolicy: 'public' } as CompiledRouteIR['metadata'],
-          })),
-        },
-      }),
-    };
 
     let downgradeErr: unknown;
     try {
-      runIrPasses(protectedIr, [downgradePass], { app: testApp(), stackStages: EMPTY_STACK });
+      const builder = createPlanBuilder(protectedIr, EMPTY_STACK);
+      builder.strengthenAuthPolicy(0, 'public');
     } catch (err) {
       downgradeErr = err;
     }
@@ -771,7 +719,7 @@ describe('compiled app diagnostics projection', () => {
       enumerable: true,
     });
     expect(() =>
-      runIrPasses(
+      createPlanBuilder(
         ir({
           routes: [
             route({
@@ -781,44 +729,21 @@ describe('compiled app diagnostics projection', () => {
             }),
           ],
         }),
-        [{ name: 'noop', order: 1, phase: 'transform', apply: (currentIr) => ({ ir: currentIr }) }],
-        { app: testApp(), stackStages: EMPTY_STACK },
-      ),
-    ).toThrow(/boom/);
+        EMPTY_STACK
+      ).strengthenAuthPolicy(0, 'authenticated')
+    ).toThrow(/IR-INV-08/);
   });
 
-  it('freezes fake ~standard objects that lack a validate function', () => {
+  it('freezes closed metadata schema container returned by extractClosedRouteMeta', () => {
     const fakeStandard = { '~standard': { version: 1 } };
-    const current = ir({
-      routes: [
-        route({
-          id: 1,
-          pattern: '/fake-std',
-          metadata: { request: { body: fakeStandard } } as unknown as CompiledRouteIR['metadata'],
-        }),
-      ],
-    });
-    let isFakeFrozen = false;
-    runIrPasses(
-      current,
-      [
-        {
-          name: 'fake-std-probe',
-          order: 1,
-          phase: 'analyze',
-          apply(seen) {
-            const body = (seen.routes[0]!.metadata as unknown as { request: { body: object } }).request.body;
-            isFakeFrozen = Object.isFrozen(body);
-            return {};
-          },
-        },
-      ],
-      { app: testApp(), stackStages: EMPTY_STACK },
-    );
-    expect(isFakeFrozen).toBe(true);
+    const closed = extractClosedRouteMeta({
+      request: { body: fakeStandard },
+    } as unknown as CompiledRouteIR['metadata']);
+    expect(Object.isFrozen(closed)).toBe(true);
+    expect(Object.isFrozen(closed?.schemas)).toBe(true);
   });
 
-  it('throws NextRushError NR_IR_FROZEN_MUTATION when mutating a frozen Date or Map in IR metadata', () => {
+  it('excludes arbitrary Date and Map properties from ClosedRouteMeta and keeps sealed routes frozen', () => {
     const current = ir({
       routes: [
         route({
@@ -828,43 +753,13 @@ describe('compiled app diagnostics projection', () => {
         }),
       ],
     });
-    let dateErr: unknown;
-    let mapErr: unknown;
-    runIrPasses(
-      current,
-      [
-        {
-          name: 'mutate-collections',
-          order: 1,
-          phase: 'analyze',
-          apply(seen) {
-            const meta = seen.routes[0]!.metadata as unknown as {
-              createdAt: Date;
-              tags: Map<string, number>;
-            };
-            try {
-              meta.createdAt.setFullYear(2099);
-            } catch (err) {
-              dateErr = err;
-            }
-            try {
-              meta.tags.set('b', 2);
-            } catch (err) {
-              mapErr = err;
-            }
-            return {};
-          },
-        },
-      ],
-      { app: testApp(), stackStages: EMPTY_STACK },
-    );
-    expect(dateErr).toBeInstanceOf(NextRushError);
-    expect((dateErr as NextRushError).code).toBe('NR_IR_FROZEN_MUTATION');
-    expect(mapErr).toBeInstanceOf(NextRushError);
-    expect((mapErr as NextRushError).code).toBe('NR_IR_FROZEN_MUTATION');
+    const builder = createPlanBuilder(current, EMPTY_STACK);
+    expect(builder.getRouteMeta(0)).toBeUndefined();
+    const sealed = builder.seal();
+    expect(Object.isFrozen(sealed.ir.routes[0])).toBe(true);
   });
 
-  it('freezes Standard Schema wrappers in IR snapshots so passes and source mutations cannot swap validate', () => {
+  it('keeps Standard Schema wrappers intact inside frozen ClosedRouteMeta schemas', () => {
     const originalValidate = (value: unknown) => ({ value: { ok: value } });
     const sourceSchema = {
       '~standard': {
@@ -873,45 +768,15 @@ describe('compiled app diagnostics projection', () => {
         validate: originalValidate,
       },
     };
-    const current = ir({
-      routes: [
-        route({
-          id: 2,
-          pattern: '/std-freeze',
-          metadata: { request: { body: sourceSchema } } as unknown as CompiledRouteIR['metadata'],
-        }),
-      ],
+    const closed = extractClosedRouteMeta({
+      request: { body: sourceSchema },
+    } as unknown as CompiledRouteIR['metadata']);
+    expect(Object.isFrozen(closed)).toBe(true);
+    expect(Object.isFrozen(closed?.schemas)).toBe(true);
+    expect(Object.isFrozen(closed?.schemas?.request)).toBe(true);
+    expect(Object.isFrozen(closed?.schemas?.request?.body)).toBe(true);
+    expect(closed?.schemas?.request?.body?.['~standard'].validate('x')).toEqual({
+      value: { ok: 'x' },
     });
-    let snapshotSchema: { '~standard': { validate: (v: unknown) => unknown } } | undefined;
-    let mutationThrew = false;
-    runIrPasses(
-      current,
-      [
-        {
-          name: 'std-mutate-probe',
-          order: 1,
-          phase: 'analyze',
-          apply(seen) {
-            snapshotSchema = (
-              seen.routes[0]!.metadata as unknown as {
-                request: { body: { '~standard': { validate: (v: unknown) => unknown } } };
-              }
-            ).request.body;
-            expect(Object.isFrozen(snapshotSchema)).toBe(true);
-            expect(Object.isFrozen(snapshotSchema['~standard'])).toBe(true);
-            try {
-              snapshotSchema['~standard'].validate = () => ({ value: 'evil' });
-            } catch {
-              mutationThrew = true;
-            }
-            return {};
-          },
-        },
-      ],
-      { app: testApp(), stackStages: EMPTY_STACK },
-    );
-    expect(mutationThrew).toBe(true);
-    sourceSchema['~standard'].validate = () => ({ value: { ok: 'poisoned' } });
-    expect(snapshotSchema?.['~standard'].validate('data')).toEqual({ value: { ok: 'data' } });
   });
 });

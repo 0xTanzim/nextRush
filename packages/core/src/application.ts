@@ -4,7 +4,6 @@ import type {
   Context,
   Extension,
   InlineRouteContract,
-  IrPass,
   Logger,
   Middleware,
   RouteEntry,
@@ -15,10 +14,10 @@ import type {
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
-import { APP_PIPELINE_SEGMENTS_KEY } from '@nextrush/types/symbols';
 import { OBSERVE_ATTACH_CAPABILITIES_KEY, OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import { compileApp } from './compiler/compile-app';
 import type { PipelineSegment } from './compiler/pipeline-segments';
+import type { PlanObserver } from './compiler/plan-builder';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
@@ -140,7 +139,7 @@ export class Application {
   /** @internal */
   _detachObserveCapabilities?: () => void;
   /** @internal */
-  readonly _irPasses: IrPass[] = [];
+  readonly _planObservers: PlanObserver[] = [];
   /** @internal */
   _runnerManagedErrors = false;
   private _inCompileRunner = false;
@@ -189,12 +188,6 @@ export class Application {
     }
     this.router = options.router;
     this.container = options.container;
-    Object.defineProperty(this, APP_PIPELINE_SEGMENTS_KEY, {
-      value: this._segments,
-      enumerable: false,
-      configurable: false,
-      writable: false,
-    });
     if (options.telemetry !== undefined) {
       this._attachTelemetry(options.telemetry);
     }
@@ -231,19 +224,19 @@ export class Application {
     return this._telemetryObserver;
   }
 
-  addIrPass(pass: IrPass): this {
-    this.assertConfigurable('addIrPass');
-    for (const existing of this._irPasses) {
-      if (existing.name === pass.name) {
-        throw new NextRushError(`Duplicate IR pass "${pass.name}" registered on application.`, {
+  addPlanObserver(observer: PlanObserver): this {
+    this.assertConfigurable('addPlanObserver');
+    for (const existing of this._planObservers) {
+      if (existing.name === observer.name) {
+        throw new NextRushError(`Duplicate plan observer "${observer.name}" registered on application.`, {
           status: 500,
           code: 'NR_IR_PASS_FAILED',
-          fix: `Give each IR pass a unique name (e.g. "${pass.name}#<id>").`,
+          fix: `Give each plan observer a unique name (e.g. "${observer.name}#<id>").`,
         });
       }
     }
     this._compiledApp = undefined;
-    this._irPasses.push(pass);
+    this._planObservers.push(observer);
     return this;
   }
 

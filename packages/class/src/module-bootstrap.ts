@@ -14,14 +14,11 @@ import {
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
-import { RouteCaps, StageKind } from '@nextrush/stage-meta';
+import { StageKind } from '@nextrush/stage-meta';
 import type {
-  IrPass,
   Middleware as CoreMiddleware,
-  RouteHandler as CoreRouteHandler,
   TelemetryObserver,
 } from '@nextrush/types';
-import { recordWrappedStageOrigins } from '@nextrush/stage-meta';
 import {
   CLASS_CONTAINER_KEY,
   CLASS_INSPECTION_KEY,
@@ -840,35 +837,50 @@ function finalizeRegistration<TApp extends AppLike>(
       }
     };
 
-    const passHost = app as unknown as { addIrPass?: (pass: IrPass) => unknown };
-    if (typeof passHost.addIrPass === 'function') {
+    const passHost = app as unknown as {
+      addPlanObserver?: (observer: {
+        readonly name: string;
+        readonly order: number;
+        readonly phase?: 'observe' | 'analyze';
+        observe(
+          builder: {
+            readonly routes: readonly {
+              readonly handler: unknown;
+              readonly stages: readonly { readonly kind: number; readonly fn: unknown }[];
+            }[];
+            wrapHandler(
+              routeIdx: number,
+              wrapperFn: (fn: CoreMiddleware) => CoreMiddleware,
+              options?: {
+                readonly name?: string;
+                readonly subsumedPreStageCount?: number;
+              },
+            ): unknown;
+          },
+          context: { readonly app: unknown },
+        ): void;
+      }) => unknown;
+    };
+    if (typeof passHost.addPlanObserver === 'function') {
       const nextPassId = (observePassCounts.get(app) ?? 0) + 1;
       observePassCounts.set(app, nextPassId);
-      const observePass: IrPass = {
+      passHost.addPlanObserver({
         name: `nextrush:class-observe#${String(nextPassId)}`,
         order: 50,
-        apply(ir, context) {
+        observe(builder, context) {
           const obs = (context.app as { readonly _telemetryObserver?: TelemetryObserver })
             ._telemetryObserver;
-          if (obs === undefined) return { ir };
+          if (obs === undefined) return;
           ensureLateServiceTracing(obs);
           const byLeaf = new Map<RouteHandler, (typeof pendingRebinds)[number]>();
           for (const p of pendingRebinds) {
             byLeaf.set(p.leafHandler, p);
           }
-          let changed = false;
-          const nextRoutes = ir.routes.slice();
-          for (let rIdx = 0; rIdx < nextRoutes.length; rIdx++) {
-            const route = nextRoutes[rIdx]!;
-            const entry = byLeaf.get(route.handler as unknown as RouteHandler);
+          const routes = builder.routes;
+          for (let rIdx = 0; rIdx < routes.length; rIdx++) {
+            const route = routes[rIdx]!;
+            const entry = byLeaf.get(route.handler as RouteHandler);
             if (entry === undefined) continue;
-            const observed = compileRoute({
-              ...entry.compileInput,
-              telemetryObserver: obs,
-            }).handler;
-            if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
-              observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
-            }
             const stages = route.stages;
             let hIdx = -1;
             for (let i = stages.length - 1; i >= 0; i--) {
@@ -880,52 +892,24 @@ function finalizeRegistration<TApp extends AppLike>(
             if (hIdx === -1) {
               continue;
             }
-            const preStart = Math.max(0, hIdx - entry.preStageCount);
-            const prefix = stages.slice(0, preStart);
-            const suffix = stages.slice(hIdx + 1);
-            const subsumedFns: CoreMiddleware[] = [];
-            let fusedEffects = 0;
-            for (let i = preStart; i <= hIdx; i++) {
-              const s = stages[i]!;
-              subsumedFns.push(s.fn);
-              const e = s.effects;
-              if (e !== undefined) fusedEffects |= e;
+            const observed = compileRoute({
+              ...entry.compileInput,
+              telemetryObserver: obs,
+            }).handler;
+            if (entry.leafHandler[ROUTE_METADATA] !== undefined) {
+              observed[ROUTE_METADATA] = entry.leafHandler[ROUTE_METADATA];
             }
-            recordWrappedStageOrigins(
-              observed as unknown as CoreMiddleware,
-              subsumedFns,
-              fusedEffects,
-            );
-            const nextStages = [
-              ...prefix,
+            builder.wrapHandler(
+              rIdx,
+              () => observed as unknown as CoreMiddleware,
               {
-                kind: StageKind.HANDLER,
                 name: observed.name || 'classHandler',
-                fn: observed as unknown as CoreMiddleware,
-                ...(fusedEffects !== 0 ? { effects: fusedEffects } : {}),
+                subsumedPreStageCount: entry.preStageCount,
               },
-              ...suffix,
-            ];
-            let hasOnion = false;
-            for (const stage of nextStages) {
-              if (stage.kind === StageKind.ONION) {
-                hasOnion = true;
-                break;
-              }
-            }
-            changed = true;
-            nextRoutes[rIdx] = {
-              ...route,
-              caps: hasOnion ? route.caps | RouteCaps.HAS_ONION_WRAPPER : route.caps & ~RouteCaps.HAS_ONION_WRAPPER,
-              stages: nextStages,
-              handler: observed as unknown as CoreRouteHandler,
-              executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',
-            };
+            );
           }
-          return changed ? { ir: { ...ir, routes: nextRoutes } } : { ir };
         },
-      };
-      passHost.addIrPass(observePass);
+      });
     }
   }
 

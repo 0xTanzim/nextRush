@@ -5,7 +5,8 @@
   "description": "Core functionality for NextRush framework - Application, Context, Middleware",
   "source": "packages/core",
   "entrypoints": [
-    "."
+    ".",
+    "./manifest"
   ],
   "dependencies": {
     "@nextrush/errors": "workspace:*",

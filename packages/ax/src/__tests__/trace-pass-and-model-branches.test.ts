@@ -3,7 +3,7 @@ import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
 import { createAxTracePass } from '../trace-pass.js';
 import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
-import type { CompiledAppIR } from '@nextrush/types';
+import type { Middleware, StageIR } from '@nextrush/types';
 import type { TraceHop } from '../types.js';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
@@ -71,37 +71,25 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const pass = createAxTracePass({ onStageEnd: (h) => hops.push(h) });
     expect(pass.name).toBe('ax-trace');
 
-    const irRes = pass.apply(
+    const rawStage: StageIR = {
+      kind: StageKind.HANDLER,
+      name: 'raw',
+      fn: async () => {},
+    };
+    let wrappedStageFn: Middleware = rawStage.fn;
+    pass.observe(
       {
-        irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
-        routes: [
-          {
-            id: 2,
-            method: 'GET',
-            pattern: '/raw',
-            caps: 0,
-            staticSegments: ['raw'],
-            params: [],
-            preStages: [],
-            postStages: [],
-            stages: [
-              {
-                kind: StageKind.HANDLER,
-                fn: async () => {},
-              },
-            ],
-          },
-        ],
-        fallbackStages: [],
-        globalStages: { preStages: [], postStages: [], hasAfter: false },
-        modelHash: '0',
-      } as unknown as CompiledAppIR,
+        observeAllStages(wrapperFn: (fn: Middleware, stage: StageIR, oid: number, route: undefined) => Middleware) {
+          wrappedStageFn = wrapperFn(rawStage.fn, rawStage, 1, undefined);
+          return this;
+        },
+      } as never,
       {
         app: {},
         stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
-      } as never
+        routeCount: 1,
+      }
     );
-    const wrappedStageFn = (irRes as { ir: CompiledAppIR }).ir.routes[0]!.stages[0]!.fn;
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
@@ -267,7 +255,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     app.use(corsMw);
     app.get('/hello', (ctx) => ctx.json({ ok: true }));
     const hops: TraceHop[] = [];
-    app.addIrPass(createAxTracePass({ onStageEnd: (h) => hops.push(h) }));
+    app.addPlanObserver(createAxTracePass({ onStageEnd: (h) => hops.push(h) }));
 
     await app.ready();
     const compiled = app.compile();

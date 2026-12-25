@@ -261,13 +261,13 @@ export const app = createApp();
 const router = createRouter();
 router.get('/health', (ctx) => ctx.json({ ok: true }));
 app.route('/', router);
-app.addIrPass({
+app.addPlanObserver({
   name: 'advisory-warn',
   order: 1,
   phase: 'analyze',
-  apply: () => ({
-    diagnostics: [{ code: 'CUSTOM_WARN', severity: 'warning', message: 'advisory warning' }],
-  }),
+  observe: (builder) => {
+    builder.addDiagnostic({ code: 'CUSTOM_WARN', severity: 'warning', message: 'advisory warning' });
+  },
 });
 `);
 

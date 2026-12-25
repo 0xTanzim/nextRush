@@ -33,6 +33,7 @@
     "@nextrush/errors/capabilities": "../../../errors/dist/capabilities.js",
     "@nextrush/errors/structured": "../../../errors/dist/structured.js",
     "@nextrush/core": "../../../core/dist/index.js",
+    "@nextrush/core/manifest": "../../../core/dist/manifest.js",
     "@nextrush/ax": "../../../ax/dist/index.js",
     "@nextrush/router": "../../../router/dist/index.js",
     "@nextrush/runtime": "../../../runtime/dist/index.js",

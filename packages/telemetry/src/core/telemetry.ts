@@ -5,7 +5,7 @@ import { ROUTE_PREFIX_KEY, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
 import type { Context, GlobalStackStages, Middleware, RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { applyTelemetryIRPass } from './ir-pass';
+import { applyTelemetryIRPass, applyTelemetryPlanObserver, type TelemetryPlanBuilderLike } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -1028,6 +1028,16 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     serverTiming: options.serverTiming === true,
     runInContext: runInContextHook,
   });
+  const irPassEnvelopeHooks = {
+    ...(typeof irPassConfig.runInContext === 'function'
+      ? { runInContext: irPassConfig.runInContext }
+      : {}),
+    isSampled: (token: unknown): boolean => {
+      const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
+        ?.traceCtx?.sampled;
+      return sampled === true;
+    },
+  };
   const optionsClosedIrPass = (
     ir: Parameters<typeof applyTelemetryIRPass>[0],
     obs: Parameters<typeof applyTelemetryIRPass>[1],
@@ -1037,16 +1047,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       childStageSpansMode: irPassConfig.childStageSpansMode,
       serverTiming: irPassConfig.serverTiming,
       ...(stackStages !== undefined ? { stackStages } : {}),
-      envelopeHooks: {
-        ...(typeof irPassConfig.runInContext === 'function'
-          ? { runInContext: irPassConfig.runInContext }
-          : {}),
-        isSampled: (token: unknown): boolean => {
-          const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)
-            ?.traceCtx?.sampled;
-          return sampled === true;
-        },
-      },
+      envelopeHooks: irPassEnvelopeHooks,
     });
 
   const instance: TelemetryInstance = {
@@ -1419,6 +1420,18 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
   };
 
+  (observer as unknown as {
+    observePlan?: (builder: TelemetryPlanBuilderLike, context: { readonly app: unknown }) => void;
+  }).observePlan = (builder, context) => {
+    const activeObserver =
+      (context.app as { readonly _telemetryObserver?: TelemetryObserver })._telemetryObserver ??
+      observer;
+    applyTelemetryPlanObserver(builder, activeObserver, {
+      childStageSpansMode: irPassConfig.childStageSpansMode,
+      serverTiming: irPassConfig.serverTiming,
+      envelopeHooks: irPassEnvelopeHooks,
+    });
+  };
   observer.irPass = (inputIr, obs, stack) =>
     optionsClosedIrPass(inputIr, obs, stack);
   observer.shutdown = () => instance.shutdown();

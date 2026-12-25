@@ -5,16 +5,14 @@ import type {
   CompiledRouteIR,
   Context,
   GlobalStackStages,
-  IrPass,
   Router,
   StageIR,
   TelemetryEnvelopeHooks,
 } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
-import { NextRushError } from '@nextrush/errors';
 import { methodToId } from '@nextrush/http-codec/http';
-import { PASS_REGISTRY, runIrPasses, snapshotStructuralIr } from './pass-manager';
-import { verifyIR } from './verify-ir';
+import { DEFAULT_PLAN_OBSERVERS } from './telemetry-plan-observer';
+import { runPlanObservers, type PlanObserver } from './plan-builder';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 
 import {
@@ -38,7 +36,7 @@ import {
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
   readonly _segments: readonly PipelineSegment[];
-  readonly _irPasses?: readonly IrPass[];
+  readonly _planObservers?: readonly PlanObserver[];
   compileRunnerCallback(): (ctx: Context) => Promise<void>;
 }
 
@@ -46,7 +44,7 @@ const EMPTY_STAGE_LIST: readonly StageIR[] = [];
 
 export interface CompileAppOptions {
   readonly runnerManagedErrors?: boolean;
-  readonly extraPasses?: readonly IrPass[];
+  readonly extraObservers?: readonly PlanObserver[];
 }
 
 function resolveEffectiveRouterAndSegments(app: CompilableApplication): {
@@ -172,27 +170,31 @@ export function compileApp(
     strict: routerOpts?.strict === true,
     caseSensitive: routerOpts?.caseSensitive === true,
   };
-  const prePassStackModel = stackModel;
-  const prePassSnapshot = snapshotStructuralIr(rawIr);
   const stackStagesInput: GlobalStackStages = {
     guardPreStages: stackModel.guardSegments.map((seg) => seg.preStages),
     rootPreStages: stackModel.rootPreStages,
     postStages: stackModel.postStages,
     fallbackStages: stackModel.fallbackStages,
   };
-  const registeredPasses = app._irPasses;
-  const extraPasses = options?.extraPasses;
-  const passes =
-    (registeredPasses !== undefined && registeredPasses.length > 0) ||
-    (extraPasses !== undefined && extraPasses.length > 0)
-      ? [...PASS_REGISTRY, ...(registeredPasses ?? []), ...(extraPasses ?? [])]
-      : PASS_REGISTRY;
-  const passResult = runIrPasses(rawIr, passes, { app, stackStages: stackStagesInput });
-  let ir: CompiledAppIR = passResult.ir;
-  const envelopeHooks: TelemetryEnvelopeHooks | undefined = passResult.envelopeHooks;
-  const stackStagesChanged = passResult.stackStages !== stackStagesInput;
+  const registeredObservers = app._planObservers;
+  const extraObservers = options?.extraObservers;
+  const observers =
+    (registeredObservers !== undefined && registeredObservers.length > 0) ||
+    (extraObservers !== undefined && extraObservers.length > 0)
+      ? [...DEFAULT_PLAN_OBSERVERS, ...(registeredObservers ?? []), ...(extraObservers ?? [])]
+      : DEFAULT_PLAN_OBSERVERS;
+  const sealedPlan = runPlanObservers(rawIr, observers, {
+    app,
+    stackStages: stackStagesInput,
+    stackModel,
+    hasGlobalFallback: stackModel.hasGlobalFallback,
+  });
+  const ir: CompiledAppIR = sealedPlan.ir;
+  const effectiveHasTelemetry = ir.hasTelemetry;
+  const envelopeHooks: TelemetryEnvelopeHooks | undefined = sealedPlan.envelopeHooks;
+  const stackStagesChanged = sealedPlan.stackStages !== stackStagesInput;
   if (stackStagesChanged) {
-    const wrapped = passResult.stackStages;
+    const wrapped = sealedPlan.stackStages;
     stackModel = {
       ...stackModel,
       guardSegments: stackModel.guardSegments.map((seg, i) => ({
@@ -210,60 +212,13 @@ export function compileApp(
     stackModel.rootPreStages.length > 0 ||
     stackModel.guardSegments.some((seg) => seg.preStages.length > 0);
 
-  if (stackStagesChanged) {
-    const syncedRoutes = ir.routes.map((route) => {
-      const originalPreStages = hasPreStages ? resolveRoutePreStages(route, prePassStackModel) : EMPTY_STAGE_LIST;
-      const originalPreLen = originalPreStages.length;
-      const resolvedPreStages = postHasPreStages ? resolveRoutePreStages(route, stackModel) : EMPTY_STAGE_LIST;
-      let preStagesMatch = resolvedPreStages.length === originalPreLen;
-      if (preStagesMatch) {
-        for (let i = 0; i < resolvedPreStages.length; i++) {
-          const cur = route.stages[i];
-          const next = resolvedPreStages[i]!;
-          if (
-            cur === undefined ||
-            cur.fn !== next.fn ||
-            cur.kind !== next.kind ||
-            (cur.effects ?? 0) !== (next.effects ?? 0) ||
-            Boolean(cur.skipOnBodyless) !== Boolean(next.skipOnBodyless)
-          ) {
-            preStagesMatch = false;
-            break;
-          }
-        }
-      }
-      if (preStagesMatch) return route;
-      const localStages = originalPreLen === 0 ? route.stages : route.stages.slice(originalPreLen);
-      const mergedStages =
-        resolvedPreStages.length === 0 ? localStages : [...resolvedPreStages, ...localStages];
-      return {
-        ...route,
-        stages: mergedStages,
-      };
-    });
-    if (syncedRoutes.some((r, i) => r !== ir.routes[i])) {
-      ir = {
-        ...ir,
-        routes: syncedRoutes,
-      };
-    }
-  }
-
   const syncDispatchSafe =
-    !hasTelemetry &&
+    !effectiveHasTelemetry &&
     !stackModel.hasGlobalFallback &&
     ir.fallbackStages.length === 0 &&
     !postHasPreStages &&
     !stackModel.hasUnbakedMounts &&
     effectiveRouter !== undefined;
-
-  verifyIR(ir, {
-    stage: 'final',
-    syncDispatchSafe,
-    hasGlobalFallback: stackModel.hasGlobalFallback,
-    stackModel,
-    prevIr: prePassSnapshot,
-  });
 
   const observer = app._telemetryObserver;
   const mountEquivalence =
@@ -297,13 +252,6 @@ export function compileApp(
     const localStages = resolvedPreStages.length === 0
       ? compiled.stages
       : compiled.stages.slice(resolvedPreStages.length);
-    if (localStages.filter((stage) => stage.kind === StageKind.HANDLER).length !== 1) {
-      throw new NextRushError(`NR_IR_INVARIANT_VIOLATION: route ${compiled.method} ${compiled.pattern} must retain exactly one local HANDLER stage`, {
-        status: 500,
-        code: 'NR_IR_INVARIANT_VIOLATION',
-        fix: 'Preserve the route HANDLER stage when transforming compiler IR.',
-      });
-    }
     let baseSlotExec = compileStageExecutor(localStages, baseStageOpts);
     if (observer?.onRouteMatched !== undefined) {
       const routeId = compiled.id;
@@ -342,7 +290,7 @@ export function compileApp(
       localStages[0]!.kind === StageKind.HANDLER &&
       activePreStages.length === 0 &&
       (compiled.mountPrefix === undefined || compiled.mountPrefix === '/') &&
-      !hasTelemetry;
+      !effectiveHasTelemetry;
     if (compiled.id < 2) {
       (overflowExecutors ??= new Map<string, (ctx: Context) => Promise<void>>()).set(
         `${compiled.method}\0${compiled.pattern}`,
@@ -398,7 +346,7 @@ export function compileApp(
   });
 
   const wrapEnvelope =
-    hasTelemetry && observer !== undefined
+    effectiveHasTelemetry && observer !== undefined
       ? createTelemetryEnvelope({
           observer,
           hooks: envelopeHooks,
@@ -422,9 +370,9 @@ export function compileApp(
     matcher,
     syncDispatchSafe,
     hasGlobalFallback: stackModel.hasGlobalFallback,
-    hasTelemetry,
+    hasTelemetry: effectiveHasTelemetry,
     slotsById: dispatchPlan.slotsById,
-    directStaticGet: !hasTelemetry ? dispatchPlan.directStaticGet : undefined,
+    directStaticGet: !effectiveHasTelemetry ? dispatchPlan.directStaticGet : undefined,
     dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {
@@ -461,7 +409,7 @@ export function compileApp(
       finalizeTelemetryCarrier(ctx, statusCode, error);
     },
   };
-  return passResult.diagnostics.length > 0
-    ? { ...compiledApp, diagnostics: passResult.diagnostics }
+  return sealedPlan.diagnostics.length > 0
+    ? { ...compiledApp, diagnostics: sealedPlan.diagnostics }
     : compiledApp;
 }

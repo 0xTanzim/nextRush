@@ -17,7 +17,8 @@ import type {
   StageIR,
 } from '@nextrush/types';
 import { WRAPPED_STAGE_ORIGINS_KEY } from '@nextrush/stage-meta';
-import { runIrPasses, snapshotStructuralIr } from '../compiler/pass-manager';
+import { runIrPasses } from '../compiler/pass-manager';
+import { createPlanBuilder, extractClosedRouteMeta } from '../compiler/plan-builder';
 import { verifyIR } from '../compiler/verify-ir';
 
 function taggedMw(name: string, effects: number, category?: string): Middleware {
@@ -478,26 +479,16 @@ describe('IR security adversarial closure (Batch 2)', () => {
     );
   });
 
-  it('does not mutate cloned metadata prototype when own enumerable __proto__ key is present', () => {
+  it('does not mutate closed metadata prototype when own enumerable __proto__ key is present', () => {
     const poisoned = JSON.parse(
       '{"summary":"ok","__proto__":{"polluted":true},"nested":{"__proto__":{"deepPolluted":true},"constructor":{"bad":1},"prototype":{"bad":2}}}'
     ) as Record<string, unknown>;
-    const route = makeRoute({
-      metadata: poisoned as CompiledRouteIR['metadata'],
-    });
-    const baseIr = makeBaseApp([route]);
-    const snap = snapshotStructuralIr(baseIr);
-    const cloned = snap.routes[0]?.metadata as Record<string, unknown>;
-    expect(cloned).not.toBe(poisoned);
-    expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype);
-    expect((cloned as { polluted?: unknown }).polluted).toBeUndefined();
-    expect(Object.prototype.hasOwnProperty.call(cloned, '__proto__')).toBe(true);
-    const nested = cloned.nested as Record<string, unknown>;
-    expect(Object.getPrototypeOf(nested)).toBe(Object.prototype);
-    expect((nested as { deepPolluted?: unknown }).deepPolluted).toBeUndefined();
-    expect(Object.prototype.hasOwnProperty.call(nested, '__proto__')).toBe(true);
-    expect(Object.isFrozen(cloned)).toBe(true);
-    expect(Object.isFrozen(nested)).toBe(true);
+    const closed = extractClosedRouteMeta(poisoned as CompiledRouteIR['metadata']) as Record<string, unknown>;
+    expect(closed).not.toBe(poisoned);
+    expect(Object.getPrototypeOf(closed)).toBe(Object.prototype);
+    expect((closed as { polluted?: unknown }).polluted).toBeUndefined();
+    expect('nested' in closed).toBe(false);
+    expect(Object.isFrozen(closed)).toBe(true);
   });
 
   it('rejects decoy route.handler mismatch, cross-route hijack, skipOnBodyless on guards, and routing flag flips', () => {
@@ -796,64 +787,23 @@ describe('IR security adversarial closure (Batch 2)', () => {
       origin: { file: 'routes.ts', line: 10 },
     } as CompiledRouteIR;
 
-    let mapMutationThrew = false;
-    let setMutationThrew = false;
-    let dateMutationThrew = false;
+    const builder = createPlanBuilder(makeBaseApp([richRoute]), EMPTY_STACK);
+    const closed = builder.getRouteMeta(0) as Record<string, unknown> | undefined;
+    expect(closed?.labels).toBeUndefined();
+    expect(closed?.tags).toBeUndefined();
+    expect(closed?.createdAt).toBeUndefined();
+    expect(closed?.nested).toBeUndefined();
+    const sealed = builder.seal();
+    expect(Object.isFrozen(sealed.ir.routes[0]!)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.stages)).toBe(true);
+    expect(Object.isFrozen(sealed.ir.routes[0]!.acceptQuery)).toBe(true);
     let acceptQueryThrew = false;
-    let originThrew = false;
-    let nestedArrThrew = false;
-    const hostileAnalyze: IrPass = {
-      name: 'hostile-analyze',
-      order: 1,
-      phase: 'analyze',
-      apply: (ir) => {
-        const r = ir.routes[0]!;
-        const meta = r.metadata as unknown as {
-          tags: Set<string>;
-          labels: Map<string, string>;
-          createdAt: Date;
-          nested: { arr: { count: number }[] };
-        };
-        try {
-          meta.labels.set('scope', 'public');
-        } catch {
-          mapMutationThrew = true;
-        }
-        try {
-          meta.tags.add('public');
-        } catch {
-          setMutationThrew = true;
-        }
-        try {
-          meta.createdAt.setTime(999);
-        } catch {
-          dateMutationThrew = true;
-        }
-        try {
-          (r.acceptQuery as string[]).push('admin');
-        } catch {
-          acceptQueryThrew = true;
-        }
-        try {
-          (r.origin as { line: number }).line = 999;
-        } catch {
-          originThrew = true;
-        }
-        try {
-          meta.nested.arr[0]!.count = 2;
-        } catch {
-          nestedArrThrew = true;
-        }
-        return {};
-      },
-    };
-    runIrPasses(makeBaseApp([richRoute]), [hostileAnalyze], { app: {} as never, stackStages: EMPTY_STACK });
-    expect(mapMutationThrew).toBe(true);
-    expect(setMutationThrew).toBe(true);
-    expect(dateMutationThrew).toBe(true);
+    try {
+      (sealed.ir.routes[0]!.acceptQuery as string[]).push('admin');
+    } catch {
+      acceptQueryThrew = true;
+    }
     expect(acceptQueryThrew).toBe(true);
-    expect(originThrew).toBe(true);
-    expect(nestedArrThrew).toBe(true);
   });
 
   it('rejects transform pass injecting authPolicy "public" onto an existing mutating route with undefined prior policy', () => {

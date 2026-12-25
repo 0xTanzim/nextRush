@@ -257,4 +257,102 @@ describe('Standard Schema V1 canonical detection and execution', () => {
       target: 'openapi-3.0',
     });
   });
+
+  it('skips getters, non-enumerable keys, inherited keys, and non-converter functions in jsonSchema while handling cyclic arrays', () => {
+    let getterCalls = 0;
+    const jsonSchema = Object.create({ inherited: 'drop-me' }) as Record<string, unknown>;
+    jsonSchema.type = 'object';
+    jsonSchema.helper = () => 'drop-me';
+    jsonSchema.items = [1, () => 'drop-elem', { ok: true }];
+    (jsonSchema.items as unknown[]).push(jsonSchema.items);
+    Object.defineProperty(jsonSchema, 'computed', {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return { evil: true };
+      },
+    });
+    Object.defineProperty(jsonSchema, 'setterOnly', {
+      enumerable: true,
+      set() {
+        throw new Error('setter must not run');
+      },
+    });
+    Object.defineProperty(jsonSchema, 'hidden', {
+      enumerable: false,
+      value: 'secret',
+    });
+    const nonConverterFn = Object.assign(() => 'ok', { input: () => 'x' });
+    jsonSchema.nestedFn = nonConverterFn;
+
+    const frozen = freezeStandardSchemaWrapper({
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test-edges',
+        validate: (v: unknown) => ({ value: v }),
+        jsonSchema,
+      },
+    })!;
+    const out = (frozen['~standard'] as unknown as { jsonSchema: Record<string, unknown> }).jsonSchema;
+
+    expect(getterCalls).toBe(0);
+    expect(out.type).toBe('object');
+    expect('computed' in out).toBe(false);
+    expect('setterOnly' in out).toBe(false);
+    expect('hidden' in out).toBe(false);
+    expect('inherited' in out).toBe(false);
+    expect('helper' in out).toBe(false);
+    expect('nestedFn' in out).toBe(false);
+
+    const items = out.items as unknown[];
+    expect(Object.isFrozen(items)).toBe(true);
+    expect(items[0]).toBe(1);
+    expect(items[1]).toBeUndefined();
+    expect(Object.isFrozen(items[2])).toBe(true);
+    expect(items[3]).toBe(items);
+
+    const fnJsonSchema = freezeStandardSchemaWrapper({
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test-fn-json',
+        validate: (v: unknown) => ({ value: v }),
+        jsonSchema: () => ({ type: 'string' }),
+      },
+    })!;
+    expect('jsonSchema' in fnJsonSchema['~standard']).toBe(false);
+
+    const noJsonSchema = freezeStandardSchemaWrapper({
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test-no-json',
+        validate: (v: unknown) => ({ value: v }),
+      },
+    })!;
+    expect('jsonSchema' in noJsonSchema['~standard']).toBe(false);
+    expect(freezeStandardSchemaWrapper(null)).toBeUndefined();
+    expect(freezeStandardSchemaWrapper({})).toBeUndefined();
+  });
+
+  it('preserves own enumerable input/output non-function values and drops non-own converter functions', () => {
+    const jsonSchema = Object.create({
+      input() {
+        return 'proto';
+      },
+    }) as Record<string, unknown>;
+    jsonSchema.input = { type: 'string' };
+    jsonSchema.output = 'text';
+
+    const frozen = freezeStandardSchemaWrapper({
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test-conv-data',
+        validate: (v: unknown) => ({ value: v }),
+        jsonSchema,
+      },
+    })!;
+    const out = (frozen['~standard'] as unknown as { jsonSchema: Record<string, unknown> }).jsonSchema;
+    expect(out.input).toEqual({ type: 'string' });
+    expect(Object.isFrozen(out.input)).toBe(true);
+    expect(out.output).toBe('text');
+  });
 });

@@ -1,26 +1,23 @@
+import type { Application } from '@nextrush/core';
 import { monotonicNowMs as nowMs } from '@nextrush/http-codec/time';
 import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/runtime';
 import { settleHandlerReturn } from '@nextrush/stage/exec';
 import {
-  classifyStageEffects,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
-  recordWrappedStageOrigins,
   StageKind,
 } from '@nextrush/stage-meta';
 import type {
-  CompiledAppIR,
   CompiledRouteIR,
   Context,
-  GlobalStackStages,
-  IrPass,
-  IrPassContext,
   Middleware,
   MiddlewareMeta,
   SourceOrigin,
   StageIR,
 } from '@nextrush/types';
 import type { TraceHop } from './types';
+
+type AxPlanObserver = Parameters<Application['addPlanObserver']>[0];
 
 export interface TraceHopSink {
   onStageStart?(index: number): void;
@@ -162,146 +159,115 @@ function resolveStageLabel(
   };
 }
 
-export function createAxTracePass(sink: TraceHopSink): IrPass {
-  const wrappedCache = new WeakMap<StageIR, StageIR>();
+export function createAxTracePass(sink: TraceHopSink): AxPlanObserver {
   let stageCounter = 0;
-
-  const wrapStage = (stage: StageIR, route?: CompiledRouteIR): StageIR => {
-    const cached = wrappedCache.get(stage);
-    if (cached !== undefined) return cached;
-
-    const label = resolveStageLabel(stage, route);
-    const inner = stage.fn;
-
-    const tracedFn: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
-      const index = stageCounter++;
-      sink.onStageStart?.(index);
-      const start = nowMs();
-      const enteredPath = ctx.path;
-      const statusBefore = ctx.status;
-      const respondedBefore = ctx.responded;
-      const headersBefore = snapshotResponseHeaders(ctx);
-      let calledNext = false;
-      let nextSettled = false;
-
-      const wrappedNext: (() => Promise<void>) | undefined = next
-        ? () => {
-            calledNext = true;
-            return next().then(
-              () => {
-                nextSettled = true;
-              },
-              (err: unknown) => {
-                nextSettled = true;
-                throw err;
-              }
-            );
-          }
-        : undefined;
-
-      const finish = (err?: unknown): void => {
-        const respondedAfter = ctx.responded;
-        const { headersAdded, headersModified } = diffResponseHeaders(
-          headersBefore,
-          snapshotResponseHeaders(ctx)
-        );
-        const hop: TraceHop = {
-          index,
-          name: label.name,
-          stage: label.category,
-          state: label.state,
-          enteredPath,
-          ...(ctx.path !== enteredPath ? { rewrittenPath: ctx.path } : {}),
-          durationMs: Math.max(0, nowMs() - start),
-          calledNext,
-          responded: !respondedBefore && respondedAfter,
-          threw: err !== undefined,
-          statusBefore,
-          statusAfter: ctx.status,
-          headersAdded,
-          headersModified,
-          ...(label.origin !== undefined ? { origin: label.origin } : {}),
-          ...(calledNext && !nextSettled ? { unawaitedNext: true } : {}),
-        };
-        sink.onStageEnd(hop);
-      };
-
-      const isHandlerStage = stage.kind === StageKind.HANDLER;
-      try {
-        const out = (inner as (c: Context, n?: () => Promise<void>) => unknown)(ctx, wrappedNext);
-        if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
-          return Promise.resolve<unknown>(out).then(
-            async (val: unknown) => {
-              if (isHandlerStage && val !== undefined && !ctx.responded) {
-                await settleHandlerReturn(ctx, val);
-              }
-              finish();
-            },
-            (err: unknown) => {
-              finish(err);
-              throw err;
-            }
-          );
-        }
-        if (isHandlerStage && out !== undefined && !ctx.responded) {
-          const settled = settleHandlerReturn(ctx, out);
-          if (settled && typeof (settled as PromiseLike<unknown>).then === 'function') {
-            return Promise.resolve(settled).then(
-              () => {
-                finish();
-              },
-              (err: unknown) => {
-                finish(err);
-                throw err;
-              }
-            );
-          }
-        }
-        finish();
-        return out as Promise<void>;
-      } catch (err: unknown) {
-        finish(err);
-        throw err;
-      }
-    };
-
-    const resolvedEffects = stage.effects ?? classifyStageEffects(inner);
-    recordWrappedStageOrigins(tracedFn, [inner], resolvedEffects);
-    const out: StageIR =
-      stage.effects === undefined && resolvedEffects !== 0
-        ? { ...stage, fn: tracedFn, effects: resolvedEffects }
-        : { ...stage, fn: tracedFn };
-    wrappedCache.set(stage, out);
-    return out;
-  };
 
   return {
     name: 'ax-trace',
     order: 200,
-    apply(ir: CompiledAppIR, context: IrPassContext) {
-      const wrapList = (list: readonly StageIR[], route?: CompiledRouteIR): StageIR[] =>
-        list.map((s) => wrapStage(s, route));
-      const routes = ir.routes.map((route) => {
-        const stages = wrapList(route.stages, route);
-        const handlerStage = stages.find((s) => s.kind === StageKind.HANDLER);
-        return {
-          ...route,
-          stages,
-          ...(handlerStage !== undefined ? { handler: handlerStage.fn } : {}),
+    observe(builder) {
+      const wrappedByOrigin = new Map<number, Middleware>();
+      builder.observeAllStages((inner, stage, originStageId, route) => {
+        const cached = wrappedByOrigin.get(originStageId);
+        if (cached !== undefined) return cached;
+
+        const label = resolveStageLabel(stage, route);
+
+        const tracedFn: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
+          const index = stageCounter++;
+          sink.onStageStart?.(index);
+          const start = nowMs();
+          const enteredPath = ctx.path;
+          const statusBefore = ctx.status;
+          const respondedBefore = ctx.responded;
+          const headersBefore = snapshotResponseHeaders(ctx);
+          let calledNext = false;
+          let nextSettled = false;
+
+          const wrappedNext: (() => Promise<void>) | undefined = next
+            ? () => {
+                calledNext = true;
+                return next().then(
+                  () => {
+                    nextSettled = true;
+                  },
+                  (err: unknown) => {
+                    nextSettled = true;
+                    throw err;
+                  }
+                );
+              }
+            : undefined;
+
+          const finish = (err?: unknown): void => {
+            const respondedAfter = ctx.responded;
+            const { headersAdded, headersModified } = diffResponseHeaders(
+              headersBefore,
+              snapshotResponseHeaders(ctx)
+            );
+            const hop: TraceHop = {
+              index,
+              name: label.name,
+              stage: label.category,
+              state: label.state,
+              enteredPath,
+              ...(ctx.path !== enteredPath ? { rewrittenPath: ctx.path } : {}),
+              durationMs: Math.max(0, nowMs() - start),
+              calledNext,
+              responded: !respondedBefore && respondedAfter,
+              threw: err !== undefined,
+              statusBefore,
+              statusAfter: ctx.status,
+              headersAdded,
+              headersModified,
+              ...(label.origin !== undefined ? { origin: label.origin } : {}),
+              ...(calledNext && !nextSettled ? { unawaitedNext: true } : {}),
+            };
+            sink.onStageEnd(hop);
+          };
+
+          const isHandlerStage = stage.kind === StageKind.HANDLER;
+          try {
+            const out = (inner as (c: Context, n?: () => Promise<void>) => unknown)(ctx, wrappedNext);
+            if (out && typeof (out as PromiseLike<unknown>).then === 'function') {
+              return Promise.resolve<unknown>(out).then(
+                async (val: unknown) => {
+                  if (isHandlerStage && val !== undefined && !ctx.responded) {
+                    await settleHandlerReturn(ctx, val);
+                  }
+                  finish();
+                },
+                (err: unknown) => {
+                  finish(err);
+                  throw err;
+                }
+              );
+            }
+            if (isHandlerStage && out !== undefined && !ctx.responded) {
+              const settled = settleHandlerReturn(ctx, out);
+              if (settled && typeof (settled as PromiseLike<unknown>).then === 'function') {
+                return Promise.resolve(settled).then(
+                  () => {
+                    finish();
+                  },
+                  (err: unknown) => {
+                    finish(err);
+                    throw err;
+                  }
+                );
+              }
+            }
+            finish();
+            return out as Promise<void>;
+          } catch (err: unknown) {
+            finish(err);
+            throw err;
+          }
         };
+
+        wrappedByOrigin.set(originStageId, tracedFn);
+        return tracedFn;
       });
-      const fallbackStages = wrapList(ir.fallbackStages);
-      const ss = context.stackStages;
-      const stackStages: GlobalStackStages = {
-        guardPreStages: ss.guardPreStages.map((list) => wrapList(list)),
-        rootPreStages: wrapList(ss.rootPreStages),
-        postStages: wrapList(ss.postStages),
-        fallbackStages,
-      };
-      return {
-        ir: { ...ir, routes, fallbackStages },
-        stackStages,
-      };
     },
   };
 }

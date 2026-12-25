@@ -1,5 +1,5 @@
 import { HTTP_METHODS } from '@nextrush/http-codec/http';
-import { INSPECT_PROVIDER, StageKind } from '@nextrush/stage-meta';
+import { INSPECT_PROVIDER, ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
 import type {
   CompiledMatcher,
   CompiledRouteIR,
@@ -9,6 +9,7 @@ import type {
   RouteEntry,
   RouteHandler,
   RouteMatch,
+  RouteMetadata,
   Router,
   RouterOptions,
 } from '@nextrush/types';
@@ -98,6 +99,7 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
     pattern: string;
     handler: RouteHandler;
     middlewares: Middleware[];
+    metadata?: RouteMetadata;
     mountPrefix?: string;
     mountOrdinal?: number;
     autoHead: boolean;
@@ -106,8 +108,21 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
   const register = (method: HttpMethod, rawPath: string, routeEntries: RouteEntry[]): void => {
     if (sealed) throw new Error('Router is sealed');
     if (routeEntries.length === 0) return;
-    const handler = routeEntries[routeEntries.length - 1] as RouteHandler;
-    const mws = [...routerMws, ...(routeEntries.slice(0, -1) as Middleware[])];
+    const mws: Middleware[] = [...routerMws];
+    let mergedMeta: RouteMetadata | undefined;
+    let handler: RouteHandler | undefined;
+    for (let i = 0; i < routeEntries.length; i++) {
+      const entry = routeEntries[i]!;
+      if (typeof entry === 'object' && ROUTE_METADATA in entry) {
+        const contribution = entry[ROUTE_METADATA];
+        mergedMeta = mergedMeta === undefined ? { ...contribution } : { ...mergedMeta, ...contribution };
+      } else if (i === routeEntries.length - 1) {
+        handler = entry as RouteHandler;
+      } else {
+        mws.push(entry as Middleware);
+      }
+    }
+    if (handler === undefined) return;
     const full = `${prefix}${rawPath === '/' && prefix ? '' : rawPath}` || '/';
     entries.push({
       id: nextId++,
@@ -115,6 +130,7 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
       pattern: full,
       handler,
       middlewares: mws,
+      ...(mergedMeta !== undefined ? { metadata: mergedMeta } : {}),
       autoHead: false,
     });
   };
@@ -139,6 +155,7 @@ export function createCompilableTestRouter(options: RouterOptions = {}): Compila
       pattern: e.pattern,
       handler: e.handler as unknown as Middleware,
       autoHead: e.autoHead,
+      ...(e.metadata !== undefined ? { metadata: e.metadata } : {}),
       ...(e.mountPrefix !== undefined ? { mountPrefix: e.mountPrefix } : {}),
       ...(e.mountOrdinal !== undefined ? { mountOrdinal: e.mountOrdinal } : {}),
       staticSegments: e.pattern.split('/').filter(Boolean),
