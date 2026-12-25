@@ -927,7 +927,7 @@ NextRush `Application` registration, boot, and compilation now use a single type
 ## 17 — Domain Decongestion: Foundation Leaf Packages, `@nextrush/shared` Retirement & Monotone Plan Builder
 
 **Branch:** `feat/architecture-refoundation-wave2` (commits `248ae800` … `63245eef`, plus the sign-off commits that follow)
-**Runtimes Verified:** Node (monorepo build, typecheck, Vitest suites) · Bun `1.5.0` (`105/105` conformance) · Deno `2.9.9` (`97/97` conformance) · workerd: `UNMEASURED` for this milestone
+**Runtimes Verified:** Node (monorepo build, typecheck, Vitest suites) · `workerd` (`25/25` real-isolate conformance via Miniflare) · Bun `1.5.0` (`105/105` conformance) · Deno `2.9.9` (`97/97` conformance)
 
 ### 1. What shipped
 
@@ -940,7 +940,7 @@ NextRush `Application` registration, boot, and compilation now use a single type
 ### 2. Defects fixed during final sign-off
 
 - **Dangling `else` in cycle detection:** in `hasCycle` (`packages/core/src/compiler/plan-builder.ts`), the `else if` branches for `Map` and `Set` bound to an inner `if`, so those cycle checks were dead code. Braces restore them; `IR-INV-11` now covers cyclic Map keys, Map values, and Set members while continuing to accept shared acyclic DAG references.
-- **Exact class-lowered stage-identity binding in `wrapHandler` & `verifyIR`:** `wrapHandler` previously accepted a numeric `subsumedPreStageCount` and trusted `CLASS_OBSERVED_KEY` alone, which allowed either an observer-injected security `ONION` stage to be shifted into the splice window or a forged `CLASS_OBSERVED_KEY` wrapper to subsume non-class security stages. Replaced `subsumedPreStageCount` with `subsumedPreStages`, bound route-level class-lowered pre-stages one-shot via a private `WeakMap` snapshot (`registerClassLoweredPreStages` / `readClassLoweredPreStages`) in `@nextrush/stage-meta`, rejected observer-injected stages and `BODY`/`READS_BODY`/`>= HANDLER` stages in `wrapHandler`, and mirrored the same ownership check in `verify-ir.ts`'s `fusedMatch`.
+- **Exact class-lowered stage-identity binding in `wrapHandler` & `verifyIR`:** `wrapHandler` previously accepted a numeric `subsumedPreStageCount` and trusted `CLASS_OBSERVED_KEY` alone, which allowed either an observer-injected security `ONION` stage to be shifted into the splice window or a forged `CLASS_OBSERVED_KEY` wrapper to subsume non-class security stages. Replaced `subsumedPreStageCount` with `subsumedPreStages`, bound route-level class-lowered pre-stages one-shot via a private `WeakMap` snapshot (`registerClassLoweredPreStages` / `readClassLoweredPreStages`) in `@nextrush/stage-meta`, rejected observer-injected stages and `BODY`/`READS_BODY`/`>= HANDLER` stages in `wrapHandler`, and mirrored the same ownership check and own-data-descriptor `CLASS_OBSERVED_KEY` validation in `verify-ir.ts`'s `fusedMatch`.
 - **Scaling test stability:** the linear-seal assertion now compares `R=1200` against `R=4800` with an 8× ceiling (linear ≈ 4×, quadratic ≈ 16×), since the earlier 2.4× ceiling flaked under parallel Turbo load.
 
 ### 3. Measured evidence

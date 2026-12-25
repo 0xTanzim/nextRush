@@ -12,8 +12,8 @@
 | **Decision owner** | `Project maintainer` |
 | **Deciders** | `Project maintainer` |
 | **Contributors consulted** | `Framework architecture review` |
-| **Governing RFC** | `docs/RFC/framework-composition/060-ir-platform-lock.md` (evolution; OpenSpec change `openspec/changes/domain-decongestion-and-plan-builder`) |
-| **OpenSpec change / capability** | `openspec/changes/domain-decongestion-and-plan-builder` · `framework-composition`, `public-surface-lock` |
+| **Governing RFC** | `docs/RFC/framework-composition/060-ir-platform-lock.md` (evolution; OpenSpec change `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder`) |
+| **OpenSpec change / capability** | `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder` · `framework-composition`, `public-surface-lock` |
 | **Affected capabilities / features** | `framework-composition`, `public-surface-lock` |
 | **Affected packages** | `@nextrush/types`, `@nextrush/shared` (retired), `@nextrush/http-codec` (new), `@nextrush/schema` (new), `@nextrush/stage` (new), `@nextrush/errors`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/core`, `@nextrush/ax`, `nextrush`, middleware & adapter packages |
 | **Compatibility impact** | `Breaking` (internal packages: `@nextrush/shared` retired, runtime exports and `./symbols` removed from `@nextrush/types`; public `nextrush` facade preserved) |
@@ -101,7 +101,7 @@
 | --- | --- | --- | --- | --- |
 | `@nextrush/types` | Existing (mixed runtime + types) | Change → strictly 0-runtime compile-time ports | `@nextrush/types` | `scripts/validate-architecture-boundaries.ts` |
 | `@nextrush/types/symbols` | Existing (30 `Symbol.for` keys) | Remove | Retired; distributed to owning subsystems | `packages/types/package.json` |
-| `@nextrush/shared` | Existing (12-subpath catch-all) | Remove | Split into domain packages | `openspec/changes/domain-decongestion-and-plan-builder/` |
+| `@nextrush/shared` | Existing (12-subpath catch-all) | Remove | Split into domain packages | `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/` |
 | `@nextrush/http-codec` | Planned | Add (L0, `<= 1,000` LOC) | Wire/HTTP/net/encoding/stream/safe-prop | `packages/http-codec/` |
 | `@nextrush/stage-meta` | Planned | Add (L0 leaf, zero exec/errors dep) | Middleware metadata, capabilities, audit, `defineMiddleware` | `packages/stage-meta/` |
 | `@nextrush/schema` | Planned | Add (L1, `<= 250` LOC) | Standard Schema v1 runtime | `packages/schema/` |
@@ -240,7 +240,7 @@ Parallel L0 leaves (`@nextrush/types` [0 runtime], `@nextrush/http-codec`, `@nex
 | `@nextrush/stage` | `./meta` (stage metadata/effects/auth policy) & `./exec` (composition, fastpaths, settlement) | `@nextrush/http-codec`, `@nextrush/errors`, `@nextrush/types` (type-only) | `node:*`, `runtime`, `core`, `router` | Core |
 
 ### 9.4 Interfaces, state and data flow
-See `openspec/changes/domain-decongestion-and-plan-builder/design.md`.
+See `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/design.md`.
 
 ### 9.5 Architecture invariants
 - **Preserved:** Acyclic workspace graph, runtime independence (`0` `node:*` in L0–L2), router/DI optionality in `@nextrush/core`.
@@ -424,7 +424,7 @@ pnpm security:codeql
 
 | Area | Required action | Owner | Tracking reference |
 | --- | --- | --- | --- |
-| Source / packages | Create `http-codec`, `schema`, `stage`; expand `errors`; purify `types`; delete `shared` | Maintainer | `openspec/changes/domain-decongestion-and-plan-builder/tasks.md` |
+| Source / packages | Create `http-codec`, `schema`, `stage`; expand `errors`; purify `types`; delete `shared` | Maintainer | `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/tasks.md` |
 | Tests / CI | Add surface locks & tighten `validate-architecture-boundaries.ts` | Maintainer | `scripts/validate-architecture-boundaries.ts` |
 | Registry / Docs | Update `package-registry-data-1.ts`, `agent-manifest.json`, docs | Maintainer | `pnpm artifacts:ax && pnpm docs:sync` |
 
@@ -452,7 +452,7 @@ Each commit is self-contained and revertible via standard git revert before merg
 
 ### 21.1 Related records
 - **Governing RFC:** `docs/RFC/framework-composition/060-ir-platform-lock.md`
-- **OpenSpec change:** `openspec/changes/domain-decongestion-and-plan-builder/`
+- **OpenSpec change:** `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/`
 - **Related ADRs:** `ADR-0005` (package tiers), `ADR-0042` (AX architecture), `ADR-0047` (monotone `PlanBuilder`)
 
 ### 21.2 Implementation evidence

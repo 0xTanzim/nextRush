@@ -12,8 +12,8 @@
 | **Decision owner** | `Project maintainer` |
 | **Deciders** | `Project maintainer` |
 | **Contributors consulted** | `Framework architecture review` |
-| **Governing RFC** | `docs/RFC/framework-composition/060-ir-platform-lock.md` (evolution; OpenSpec change `openspec/changes/domain-decongestion-and-plan-builder`) |
-| **OpenSpec change / capability** | `openspec/changes/domain-decongestion-and-plan-builder` · `framework-composition`, `agent-experience` |
+| **Governing RFC** | `docs/RFC/framework-composition/060-ir-platform-lock.md` (evolution; OpenSpec change `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder`) |
+| **OpenSpec change / capability** | `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder` · `framework-composition`, `agent-experience` |
 | **Affected capabilities / features** | `framework-composition`, `agent-experience` |
 | **Affected packages** | `@nextrush/core`, `@nextrush/class`, `@nextrush/telemetry`, `@nextrush/ax`, `@nextrush/dev`, `@nextrush/stage` |
 | **Compatibility impact** | `Breaking` (replaces mutable `Application.addIrPass` / `snapshotStructuralIr` with monotone `PlanBuilder` / `observeStage` and frozen `@nextrush/core/manifest`) |
@@ -377,7 +377,7 @@ Read `ADR-0047` and `packages/core/src/compiler/` before modifying compilation o
 
 | Area | Required action | Owner | Tracking reference |
 | --- | --- | --- | --- |
-| `@nextrush/core` | Implement `PlanBuilder`, closed `RouteMeta`, `seal()`, `./manifest` | Maintainer | `openspec/changes/domain-decongestion-and-plan-builder/tasks.md` |
+| `@nextrush/core` | Implement `PlanBuilder`, closed `RouteMeta`, `seal()`, `./manifest` | Maintainer | `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/tasks.md` |
 | `@nextrush/class`, `@nextrush/telemetry`, `@nextrush/ax`, `@nextrush/dev` | Migrate pass callers and manifest consumer | Maintainer | Same |
 
 ### 19.2 Rollout and adoption strategy
@@ -403,7 +403,7 @@ Cleanly revertible single logical commit before merge.
 
 ### 21.1 Related records
 - **Governing RFC:** `docs/RFC/framework-composition/060-ir-platform-lock.md`
-- **OpenSpec change:** `openspec/changes/domain-decongestion-and-plan-builder/`
+- **OpenSpec change:** `openspec/changes/archive/2026-12-25-domain-decongestion-and-plan-builder/`
 - **Related ADRs:** `ADR-0042`, `ADR-0046`
 
 ### 21.2 Implementation evidence
