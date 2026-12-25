@@ -1,4 +1,4 @@
-import { toError } from '@nextrush/errors';
+import { NextRushError, toError } from '@nextrush/errors';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { monotonicNowMs } from '@nextrush/http-codec/time';
 import type { ServerResponse } from 'node:http';
@@ -15,8 +15,14 @@ export function getStreamProgressMs(res: ServerResponse): number {
   return streamProgressMs.get(res) ?? 0;
 }
 
-function createStreamAbortedError(): Error {
-  const err = new Error('Cannot write to stream: client has disconnected.');
+function createStreamAbortedError(): NextRushError {
+  const err = new NextRushError('Cannot write to stream: client has disconnected.', {
+    code: 'NR_STREAM_ABORTED',
+    status: 499,
+    severity: 'error',
+    retryable: false,
+    expose: true,
+  });
   err.name = 'StreamAbortedError';
   return err;
 }

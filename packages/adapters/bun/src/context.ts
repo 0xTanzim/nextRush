@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { HttpMethod, ProxyTrust } from '@nextrush/types';
 import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
@@ -23,6 +24,18 @@ const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
 
 const BUN_TEXT_ENCODER = new TextEncoder();
 const BUN_RESOLVED_VOID: Promise<void> = Promise.resolve();
+
+function createStreamAbortedError(): NextRushError {
+  const err = new NextRushError('Cannot write to stream: client has disconnected.', {
+    code: 'NR_STREAM_ABORTED',
+    status: 499,
+    severity: 'error',
+    retryable: false,
+    expose: true,
+  });
+  err.name = 'StreamAbortedError';
+  return err;
+}
 
 interface BunDirectController {
   write(chunk: Uint8Array): number | Promise<number | undefined> | undefined;
@@ -189,9 +202,7 @@ export class BunContext extends WebContextBase {
           cancel() {
             closed = true;
             discardPending();
-            const err = new Error('Cannot write to stream: client has disconnected.');
-            err.name = 'StreamAbortedError';
-            rejectWaiters(err);
+            rejectWaiters(createStreamAbortedError());
             resolveFinish?.();
             onCancelFn?.();
           },
@@ -202,9 +213,7 @@ export class BunContext extends WebContextBase {
 
     const write = (bytes: Uint8Array): Promise<void> => {
       if (closed) {
-        const err = new Error('Cannot write to stream: client has disconnected.');
-        err.name = 'StreamAbortedError';
-        return Promise.reject(err);
+        return Promise.reject(createStreamAbortedError());
       }
       if (ctrl === undefined) {
         if (pendingBytes + bytes.byteLength > MAX_PENDING_BYTES) {
@@ -215,9 +224,7 @@ export class BunContext extends WebContextBase {
         }
         ensureStarted();
         if (isClosed()) {
-          const err = new Error('Cannot write to stream: client has disconnected.');
-          err.name = 'StreamAbortedError';
-          return Promise.reject(err);
+          return Promise.reject(createStreamAbortedError());
         }
         pendingChunks.push(bytes);
         pendingBytes += bytes.byteLength;
