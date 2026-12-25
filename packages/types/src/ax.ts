@@ -165,3 +165,41 @@ export interface AXFragment {
   readonly data: unknown;
   readonly checks?: readonly DoctorCheck[];
 }
+
+export type CliNextActionSafety = 'read-only' | 'in-memory-exec' | 'local-write' | 'network';
+
+export interface CliNextAction {
+  readonly id: string;
+  readonly by: 'agent' | 'user';
+  readonly argv: readonly string[];
+  readonly command: string;
+  readonly cwd?: string;
+  readonly preconditions?: readonly string[];
+  readonly why: string;
+  readonly expectedOutcome: string;
+  readonly safety: CliNextActionSafety;
+  readonly idempotent: boolean;
+  readonly requiresConfirmation: boolean;
+  readonly sideEffects?: readonly string[];
+  readonly relatedDiagnostic?: string;
+}
+
+export interface CliSuccessEnvelope<TData = unknown> {
+  readonly schema: 'nextrush.cli.v1';
+  readonly ok: true;
+  readonly command: string;
+  readonly data: TData;
+  readonly next?: readonly CliNextAction[];
+}
+
+export interface CliFailureEnvelope<TError = NextRushErrorEnvelope> {
+  readonly schema: 'nextrush.cli.v1';
+  readonly ok: false;
+  readonly command: string;
+  readonly error: TError;
+  readonly next?: readonly CliNextAction[];
+}
+
+export type CliEnvelope<TData = unknown, TError = NextRushErrorEnvelope> =
+  | CliSuccessEnvelope<TData>
+  | CliFailureEnvelope<TError>;

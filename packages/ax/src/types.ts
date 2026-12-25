@@ -1,11 +1,15 @@
 import type {
   AXFragment,
+  CliEnvelope,
+  CliFailureEnvelope,
+  CliNextAction,
+  CliNextActionSafety,
+  CliSuccessEnvelope,
   DoctorCheck,
   ExecutionTier,
   HttpMethod,
   KnowledgeState,
   MiddlewareIdentity,
-  NextRushErrorEnvelope,
   ParamDescriptorIR,
   RouteAuthPolicy,
   RouteExplainReport,
@@ -13,6 +17,14 @@ import type {
   SecurityCapability,
   SourceOrigin,
 } from '@nextrush/types';
+
+export type {
+  CliEnvelope,
+  CliFailureEnvelope,
+  CliNextAction,
+  CliNextActionSafety,
+  CliSuccessEnvelope,
+};
 
 export type TrustSurface = 'dev' | 'ci' | 'ops';
 
@@ -227,24 +239,6 @@ export interface AXProvider<TTarget = unknown, TOptions = Record<string, unknown
   readonly version: string;
   readonly capabilities: readonly string[];
   inspect(target: TTarget, options?: TOptions): AXFragment | Promise<AXFragment>;
-}
-
-export type CliNextActionSafety = 'read-only' | 'in-memory-exec' | 'local-write' | 'network';
-
-export interface CliNextAction {
-  readonly id: string;
-  readonly by: 'agent' | 'user';
-  readonly argv: readonly string[];
-  readonly command: string;
-  readonly cwd?: string;
-  readonly preconditions?: readonly string[];
-  readonly why: string;
-  readonly expectedOutcome: string;
-  readonly safety: CliNextActionSafety;
-  readonly idempotent: boolean;
-  readonly requiresConfirmation: boolean;
-  readonly sideEffects?: readonly string[];
-  readonly relatedDiagnostic?: string;
 }
 
 export type BenchmarkExecutionMode = 'inproc-loaded' | 'inproc-fresh-process' | 'wire-loopback';
@@ -489,21 +483,3 @@ export interface BenchmarkDiffReport {
     readonly insufficientData: number;
   };
 }
-
-export interface CliSuccessEnvelope<TData = unknown> {
-  readonly schema: 'nextrush.cli.v1';
-  readonly ok: true;
-  readonly command: string;
-  readonly data: TData;
-  readonly next?: readonly CliNextAction[];
-}
-
-export interface CliFailureEnvelope {
-  readonly schema: 'nextrush.cli.v1';
-  readonly ok: false;
-  readonly command: string;
-  readonly error: NextRushErrorEnvelope;
-  readonly next?: readonly CliNextAction[];
-}
-
-export type CliEnvelope<TData = unknown> = CliSuccessEnvelope<TData> | CliFailureEnvelope;

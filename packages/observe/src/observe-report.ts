@@ -1,24 +1,17 @@
-import type { ReplayabilityLevel, ReproStub } from '@nextrush/types';
+import type {
+  DoctorCheck,
+  DoctorReport as BaseDoctorReport,
+  ReplayabilityLevel,
+  ReproStub,
+} from '@nextrush/types';
 import type { TelemetrySnapshot, TraceTimelineFrame } from '@nextrush/telemetry';
 import { isEphemeralIsolate } from './observe-lifecycle';
 
-export interface DoctorCheck {
-  readonly id: string;
-  readonly code: string;
-  readonly severity: 'error' | 'warning' | 'info';
-  readonly target: string;
-  readonly message: string;
-  readonly fix: string;
-  readonly retryable: boolean;
-}
+export type { DoctorCheck };
 
-export interface DoctorReport {
-  readonly schema: 'nextrush.doctor.v1';
-  readonly status: 'healthy' | 'degraded' | 'unhealthy';
+export interface DoctorReport extends BaseDoctorReport {
   readonly service: string;
-  readonly environment: string;
   readonly runtime: 'ephemeral' | 'long-lived';
-  readonly checks: readonly DoctorCheck[];
 }
 
 export interface AgentReportOptions {

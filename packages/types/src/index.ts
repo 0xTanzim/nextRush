@@ -195,6 +195,11 @@ export type {
 
 export type {
   AXFragment,
+  CliEnvelope,
+  CliFailureEnvelope,
+  CliNextAction,
+  CliNextActionSafety,
+  CliSuccessEnvelope,
   DiagnosticEvidence,
   DoctorCheck,
   DoctorReport,
