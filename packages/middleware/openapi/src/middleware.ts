@@ -1,15 +1,12 @@
+import { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import {
-  OUTGOING_RESPONSE,
   ROUTE_METADATA,
   StageEffects,
-  type Context,
-  type Middleware,
-  type Next,
-  type RouteMetaMarker,
-} from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Next, RouteMetaMarker } from '@nextrush/types';
 import { renderDocsHtml } from './docs-ui.js';
 import {
   createRouteCompilerFromSource,

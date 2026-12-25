@@ -1,10 +1,10 @@
-import {
-  ROUTE_METADATA,
-  type HttpMethod,
-  type MetadataContribution,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetadata,
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type {
+  HttpMethod,
+  MetadataContribution,
+  Middleware,
+  RouteEntry,
+  RouteMetadata,
 } from '@nextrush/types';
 import {
   ACCEPT_QUERY_GUARD,

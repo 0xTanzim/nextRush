@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { StageEffects } from '@nextrush/types';
 import {
+  StageEffects,
   classifySecurityCapabilities,
   classifyStageEffects,
   toStageIR,
-} from '@nextrush/shared/executor';
+} from '@nextrush/stage-meta';
 
 import { csrf } from '../index';
 import type { CsrfOptions } from '../index';

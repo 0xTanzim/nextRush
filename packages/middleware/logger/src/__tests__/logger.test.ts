@@ -1,9 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import {
-  MIDDLEWARE_META,
-  type Context,
-} from '@nextrush/types';
+import { MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Context } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as loggerApi from '../index';
 import {

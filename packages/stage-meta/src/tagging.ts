@@ -5,6 +5,7 @@ import type {
   RouteCapsMask,
   SecurityCapability,
   StageEffectsMask,
+  StageIR,
   StageKindValue,
 } from '@nextrush/types';
 import {
@@ -16,6 +17,7 @@ import {
 } from './constants.js';
 import {
   MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
   SKIP_ON_BODYLESS,
   STAGE_EFFECTS,
   STAGE_KIND,
@@ -90,7 +92,9 @@ export function classifyStageEffects(fn: Middleware): StageEffectsMask {
   return tagged;
 }
 
-const VALID_SECURITY_CAPABILITIES: ReadonlySet<string> = new Set<string>(SECURITY_CAPABILITIES);
+const VALID_SECURITY_CAPABILITIES: ReadonlySet<string> = /* @__PURE__ */ new Set<string>(
+  SECURITY_CAPABILITIES
+);
 
 export function isSecurityCapability(value: unknown): value is SecurityCapability {
   return typeof value === 'string' && VALID_SECURITY_CAPABILITIES.has(value);
@@ -199,4 +203,27 @@ export function stageWrapsOrigin(
     if (stageWrapsOrigin(origin, target, visited)) return true;
   }
   return false;
+}
+
+function middlewareName(fn: Middleware, index: number): string {
+  const customName = (fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY];
+  if (typeof customName === 'string' && customName.length > 0) return customName;
+  if (typeof fn.name === 'string' && fn.name.length > 0) return fn.name;
+  return `middleware#${String(index)}`;
+}
+
+export function toStageIR(fn: Middleware, index = 0): StageIR {
+  const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
+  const skipOnBodyless = (fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true;
+  const effects = classifyStageEffects(fn);
+  const securityCapabilities = classifySecurityCapabilities(fn);
+  const hasEffects = effects !== StageEffects.NONE;
+  const hasCaps = securityCapabilities.length > 0;
+  if (!skipOnBodyless && !hasEffects && !hasCaps) return stage;
+  return {
+    ...stage,
+    ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
+    ...(hasEffects ? { effects } : {}),
+    ...(hasCaps ? { securityCapabilities } : {}),
+  };
 }

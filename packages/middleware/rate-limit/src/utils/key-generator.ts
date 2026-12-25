@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { isIpInCidr, isValidIpv4, isValidIpv6, parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
+import { isIpInCidr, isValidIpv4, isValidIpv6, parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
 import {
   CIDR_MAX_IPV4,
   CIDR_MAX_IPV6,

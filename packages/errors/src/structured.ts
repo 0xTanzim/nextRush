@@ -26,6 +26,7 @@ export class StructuredError extends Error {
     this.name = 'StructuredError';
     this.code = code;
     this.status = options?.status ?? 500;
+    Object.defineProperty(this, NEXTRUSH_ERROR_BRAND, { value: true });
   }
 
   toJSON(): StructuredErrorJSON {
@@ -38,8 +39,6 @@ export class StructuredError extends Error {
     };
   }
 }
-
-Object.defineProperty(StructuredError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
 const UNCONVERTIBLE_THROWN = 'Non-Error value thrown (not convertible to string)';
 

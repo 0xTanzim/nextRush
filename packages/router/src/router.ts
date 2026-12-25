@@ -1,18 +1,20 @@
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  HTTP_METHODS,
   INSPECT_PROVIDER,
+  ROUTER_SEAL_CONTROL_KEY,
   ROUTES_OWNER_KEY,
-  type AXFragment,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteMatch,
-  type RouterOptions,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  AXFragment,
+  CompiledMatcher,
+  CompiledRouteIR,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteMatch,
+  RouterOptions,
+  SourceOrigin,
 } from '@nextrush/types';
-import { ROUTER_SEAL_CONTROL_KEY } from '@nextrush/types/symbols';
 import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';

@@ -1,4 +1,5 @@
-import { ROUTE_METADATA, type HttpMethod, type Middleware, type RouteEntry, type RouteMetadata, type RouteMetaMarker } from '@nextrush/types';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { HttpMethod, Middleware, RouteEntry, RouteMetadata, RouteMetaMarker } from '@nextrush/types';
 import type { TrieNode } from './segment-trie';
 
 export type AddRouteFn = (

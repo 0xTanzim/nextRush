@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StageEffects } from '@nextrush/types';
-import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
+import { StageEffects, classifyStageEffects, toStageIR } from '@nextrush/stage-meta';
 
 import * as bodyParserApi from '../index';
 import { bodyParser } from '../index';

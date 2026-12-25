@@ -1,5 +1,10 @@
-import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
-import { SKIP_ON_BODYLESS, StageEffects, type Context } from '@nextrush/types';
+import {
+  SKIP_ON_BODYLESS,
+  StageEffects,
+  classifyStageEffects,
+  toStageIR,
+} from '@nextrush/stage-meta';
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { formData } from '../middleware.js';
 

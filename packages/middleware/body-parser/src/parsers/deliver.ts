@@ -1,4 +1,4 @@
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 
 import type { BodyParserContext } from '../types.js';
 import { readBodyTextMapped } from './reader.js';

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StageEffects, StageKind } from '@nextrush/types';
-import { tagStageEffects } from '@nextrush/shared/executor';
+import { StageEffects, StageKind, tagStageEffects } from '@nextrush/stage-meta';
 import { createRouter, endpoint } from '../index';
 import { inspectRouter, doctorRouter } from '../ax';
 

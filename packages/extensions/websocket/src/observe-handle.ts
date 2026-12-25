@@ -1,4 +1,4 @@
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 
 interface ObserveTraceHandle {
   trace?: <R>(

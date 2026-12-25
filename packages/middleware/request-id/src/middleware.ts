@@ -1,6 +1,7 @@
-import { SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { hdrBit, isHttpToken } from '@nextrush/shared/http';
+import { hdrBit, isHttpToken } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { stampMiddlewareMeta } from '@nextrush/stage-meta';
+import type { Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import { RequestIdConfigError } from './errors';
 

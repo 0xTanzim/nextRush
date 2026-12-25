@@ -30,8 +30,11 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/schema": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@nextrush/router": "workspace:*",

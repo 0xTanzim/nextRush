@@ -1,6 +1,5 @@
-import { SKIP_ON_BODYLESS } from '@nextrush/types';
-import { markSkipOnBodyless } from '@nextrush/shared/executor';
-import { isBodylessMethod } from '@nextrush/shared/http';
+import { isBodylessMethod } from '@nextrush/http-codec/http';
+import { SKIP_ON_BODYLESS, markSkipOnBodyless } from '@nextrush/stage-meta';
 
 export { isBodylessMethod, markSkipOnBodyless, SKIP_ON_BODYLESS };
 

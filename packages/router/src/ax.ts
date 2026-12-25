@@ -1,24 +1,26 @@
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  HTTP_METHODS,
+  collectCollapsedDuplicatePaths,
+  normalizeAxExplainPath,
+} from '@nextrush/http-codec/text';
+import {
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
   StageKind,
-  type AXFragment,
-  type CompiledRouteIR,
-  type DoctorCheck,
-  type DoctorReport,
-  type HttpMethod,
-  type Middleware,
-  type MiddlewareIdentity,
-  type RouteExplainReport,
-  type RouteMetadata,
-  type SourceOrigin,
+} from '@nextrush/stage-meta';
+import type {
+  AXFragment,
+  CompiledRouteIR,
+  DoctorCheck,
+  DoctorReport,
+  HttpMethod,
+  Middleware,
+  MiddlewareIdentity,
+  RouteExplainReport,
+  RouteMetadata,
+  SourceOrigin,
 } from '@nextrush/types';
-import {
-  collectCollapsedDuplicatePaths,
-  normalizeAxExplainPath,
-} from '@nextrush/shared/text';
 import { matchesPatternCaseInsensitive } from './explain-pattern';
 import type { Router, RouterLedgerSnapshot } from './router';
 

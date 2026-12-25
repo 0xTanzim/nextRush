@@ -1,5 +1,5 @@
 import { toError } from '@nextrush/errors';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import { OBSERVE_HANDLE_KEY } from '@nextrush/stage-meta';
 import type {
     EventEmitterOptions,
     EventHandler,

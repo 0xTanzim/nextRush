@@ -1,4 +1,4 @@
-import { StructuredError, type StructuredErrorOptions } from '@nextrush/shared/error';
+import { StructuredError, type StructuredErrorOptions } from '@nextrush/errors/structured';
 
 export class StreamAbortedError extends Error {
   override readonly name = 'StreamAbortedError';

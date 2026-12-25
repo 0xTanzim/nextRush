@@ -5,8 +5,8 @@ import {
   NotFoundError,
   toErrorEnvelope,
 } from '@nextrush/errors';
-import type { Middleware, Next } from '@nextrush/types';
-import { MIDDLEWARE_META, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { Middleware, Next, SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';

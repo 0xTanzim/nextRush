@@ -1,4 +1,4 @@
-import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
+import { isCookieOws as isTrimSpace } from '@nextrush/http-codec/http';
 import { MAX_COOKIES_PER_DOMAIN } from './constants.js';
 import { sanitizeCookieValue } from './validation.js';
 

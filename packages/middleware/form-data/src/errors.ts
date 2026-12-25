@@ -1,4 +1,4 @@
-import { formatBytes } from '@nextrush/shared/text';
+import { formatBytes } from '@nextrush/http-codec/text';
 import type { FormDataErrorCode } from './types.js';
 
 const V8Error = Error as {

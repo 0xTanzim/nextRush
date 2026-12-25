@@ -1002,9 +1002,9 @@ importers:
 
   packages/cls:
     dependencies:
-      '@nextrush/types':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../types
+        version: link:../stage-meta
     devDependencies:
       '@nextrush/di':
         specifier: workspace:*
@@ -1105,9 +1105,15 @@ importers:
 
   packages/di:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
@@ -1149,6 +1155,9 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1162,6 +1171,9 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1306,9 +1318,15 @@ importers:
 
   packages/middleware/body-parser:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1331,9 +1349,12 @@ importers:
 
   packages/middleware/compression:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1353,9 +1374,12 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1375,9 +1399,12 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../errors
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1394,9 +1421,12 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../errors
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1410,9 +1440,12 @@ importers:
 
   packages/middleware/form-data:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1429,9 +1462,12 @@ importers:
 
   packages/middleware/health:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../errors
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1448,9 +1484,15 @@ importers:
 
   packages/middleware/helmet:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1470,9 +1512,9 @@ importers:
       '@nextrush/log':
         specifier: ^1.0.0
         version: 1.0.0(react@19.3.1)
-      '@nextrush/shared':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1495,9 +1537,18 @@ importers:
 
   packages/middleware/openapi:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
+      '@nextrush/schema':
+        specifier: workspace:*
+        version: link:../../schema
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../../types
@@ -1520,9 +1571,12 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../errors
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1536,9 +1590,15 @@ importers:
 
   packages/middleware/request-id:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1567,9 +1627,9 @@ importers:
       '@nextrush/rate-limit':
         specifier: workspace:^
         version: link:../rate-limit
-      '@nextrush/shared':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1586,6 +1646,12 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1599,6 +1665,12 @@ importers:
 
   packages/middleware/template:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../../errors
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1630,9 +1702,15 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../errors
-      '@nextrush/shared':
+      '@nextrush/http-codec':
         specifier: workspace:*
-        version: link:../../shared
+        version: link:../../http-codec
+      '@nextrush/schema':
+        specifier: workspace:*
+        version: link:../../schema
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../../types
@@ -1785,9 +1863,18 @@ importers:
 
   packages/router:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/stage':
+        specifier: workspace:*
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
@@ -1920,9 +2007,15 @@ importers:
 
   packages/stream:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/errors':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types

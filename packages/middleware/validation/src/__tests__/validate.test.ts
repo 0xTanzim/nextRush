@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
-import { BODY_READER, ROUTE_METADATA } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import { validate, validated, createValidate } from '../validate.js';
 import { catchErr, fake, mockCtx, tracker } from './_helpers.js';
 

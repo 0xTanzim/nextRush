@@ -1,4 +1,4 @@
-import { matchesSegmentPrefix } from '@nextrush/shared/text';
+import { matchesSegmentPrefix } from '@nextrush/http-codec/text';
 
 import { canonicalizePath, forEachUriAlias } from './canonicalize';
 

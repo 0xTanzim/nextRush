@@ -1,5 +1,5 @@
-import { OUTGOING_RESPONSE, type Context } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
+import type { Context } from '@nextrush/types';
 import { VARY_HEADER } from './constants.js';
 
 export const VARY_SLOT = Symbol('nextrush.vary');

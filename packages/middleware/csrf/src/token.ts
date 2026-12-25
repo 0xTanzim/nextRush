@@ -1,4 +1,4 @@
-import { constantTimeEqual as sharedConstantTimeEqual, createHmacKeyCache } from '@nextrush/shared/encoding';
+import { constantTimeEqual as sharedConstantTimeEqual, createHmacKeyCache } from '@nextrush/http-codec/encoding';
 import {
   DEFAULT_TOKEN_SIZE,
   HASH_ALGORITHM,

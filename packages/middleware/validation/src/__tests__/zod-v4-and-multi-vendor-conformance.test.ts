@@ -5,7 +5,7 @@ import {
   isStandardSchema,
   readStandardSchema,
   runStandardSchemaSyncOrAsync,
-} from '@nextrush/shared/schema';
+} from '@nextrush/schema';
 import type { Context, StandardSchemaV1 } from '@nextrush/types';
 
 import { validate, validated } from '../validate';

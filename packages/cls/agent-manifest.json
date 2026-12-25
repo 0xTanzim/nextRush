@@ -8,7 +8,7 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/types": "workspace:*"
+    "@nextrush/stage-meta": "workspace:*"
   },
   "peerDependencies": {
     "@nextrush/di": "workspace:*"

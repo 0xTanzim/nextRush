@@ -1,9 +1,9 @@
-import {
-  ROUTE_METADATA,
-  type MetadataContribution,
-  type RouteEntry,
-  type RouteMetadata,
-  type RouteMetaMarker,
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type {
+  MetadataContribution,
+  RouteEntry,
+  RouteMetadata,
+  RouteMetaMarker,
 } from '@nextrush/types';
 
 export function endpoint(metadata: MetadataContribution): RouteMetaMarker {

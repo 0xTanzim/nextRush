@@ -1,13 +1,13 @@
-import { type TelemetryObserver } from '@nextrush/types';
+import type { TelemetryObserver } from '@nextrush/types';
 
 function toStreamWriteError(err: unknown): Error {
   if (err instanceof Error) return err;
   if (typeof err === 'string') return new Error(err);
   return new Error('Stream write failed', { cause: err });
 }
-import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
-import { monotonicNowMs } from '@nextrush/shared/time';
-import { utf8ByteLength } from '@nextrush/shared/text';
+import { STREAM_SINK_KEY } from './symbols';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { utf8ByteLength } from '@nextrush/http-codec/text';
 import { StreamAbortedError, StreamError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();

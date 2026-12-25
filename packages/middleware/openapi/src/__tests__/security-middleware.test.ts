@@ -1,14 +1,11 @@
-import { classifyStageEffects } from '@nextrush/shared/executor';
+import { GET_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import {
+  classifyStageEffects,
   CURRENT_IR_SCHEMA_VERSION,
   ROUTE_METADATA,
   StageEffects,
-  type Context,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetaMarker,
-} from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, RouteEntry, RouteMetaMarker } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { mountOpenApi, openapi } from '../middleware.js';
 

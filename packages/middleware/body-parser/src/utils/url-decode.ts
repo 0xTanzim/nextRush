@@ -1,4 +1,4 @@
-import { safeDecodeURIComponent } from '@nextrush/shared/text';
+import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import { DEFAULT_PARAMETER_LIMITS } from '../constants.js';
 import { Errors } from '../errors.js';
 import type { ParsedUrlEncoded } from '../types.js';

@@ -1,6 +1,6 @@
 import type { StandardSchemaV1 } from '@nextrush/types';
-import { readDataProperty } from '@nextrush/shared/metadata';
-import { readStandardSchema } from '@nextrush/shared/schema';
+import { readDataProperty } from '@nextrush/http-codec/metadata';
+import { readStandardSchema } from '@nextrush/schema';
 import type { SchemaConverter } from './types.js';
 
 const FREE_FN_CONVERTERS: Readonly<Record<string, { specifier: string; fn: string }>> = {

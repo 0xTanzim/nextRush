@@ -1,4 +1,5 @@
-import { OUTGOING_RESPONSE, type Context, type OutgoingResponseHandle } from '@nextrush/types';
+import { OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
+import type { Context, OutgoingResponseHandle } from '@nextrush/types';
 
 export type OutgoingBody = string | Uint8Array | object;
 

@@ -1,6 +1,11 @@
-import { StageEffects, type Context, type Middleware, type Next } from '@nextrush/types';
+import type { Context, Middleware, Next } from '@nextrush/types';
 import { NextRushError, TooManyRequestsError, toErrorEnvelope } from '@nextrush/errors';
-import { stampMiddlewareMeta, tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
+import {
+  StageEffects,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
 import { getAlgorithm } from './algorithms';
 import {
   CIDR_MAX_IPV4,

@@ -1,9 +1,16 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, SET_TRUSTED_HEADERS, StageEffects, type SecurityAuditVerdict } from '@nextrush/types';
-import { stampMiddlewareMeta, tagSecurityCapabilities, tagStageEffects } from '@nextrush/shared/executor';
-import { hdrBit } from '@nextrush/shared/http';
-import { hasCtlChar } from '@nextrush/shared/text';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { hasCtlChar } from '@nextrush/http-codec/text';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  SECURITY_AUDIT,
+  StageEffects,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { SecurityAuditVerdict } from '@nextrush/types';
 import {
   CORS_HEADERS,
   DEFAULT_ALLOWED_HEADERS,

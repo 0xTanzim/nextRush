@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier } from '@nextrush/types';
 import { createCompiledRoutesMiddleware } from '../dispatch';
 import { createNode, type StaticRouteMap } from '../segment-trie';
 import { createRouterState, resolveRouterOptions } from '../state';

@@ -14,13 +14,7 @@ import { isThenable } from '@nextrush/http-codec/thenable';
 import { resolveMountPathEquivalence } from '@nextrush/http-codec/text';
 import {
   DISPATCH_SETTLED_SYNC,
-  MIDDLEWARE_NAME_KEY,
-  SKIP_ON_BODYLESS,
-  StageEffects,
   StageKind,
-  classifySecurityCapabilities,
-  classifyStageEffects,
-  classifyStageKind,
 } from '@nextrush/stage-meta';
 import { settleHandlerReturn, RESOLVED_PROMISE } from './settle.js';
 import { composePipeline } from './middleware.js';
@@ -41,6 +35,7 @@ export {
   tagSecurityCapabilities,
   tagStage,
   tagStageEffects,
+  toStageIR,
 } from '@nextrush/stage-meta';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
@@ -111,22 +106,6 @@ export function verifyRouteSecurityPolicy(
   return { ok: violations.length === 0, violations };
 }
 
-export function toStageIR(fn: Middleware, index = 0): StageIR {
-  const stage: StageIR = { kind: classifyStageKind(fn), name: middlewareName(fn, index), fn };
-  const skipOnBodyless = (fn as unknown as Record<symbol, unknown>)[SKIP_ON_BODYLESS] === true;
-  const effects = classifyStageEffects(fn);
-  const securityCapabilities = classifySecurityCapabilities(fn);
-  const hasEffects = effects !== StageEffects.NONE;
-  const hasCaps = securityCapabilities.length > 0;
-  if (!skipOnBodyless && !hasEffects && !hasCaps) return stage;
-  return {
-    ...stage,
-    ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
-    ...(hasEffects ? { effects } : {}),
-    ...(hasCaps ? { securityCapabilities } : {}),
-  };
-}
-
 export function isStageEffectiveForMethod(
   stage: Pick<StageIR, 'skipOnBodyless'>,
   method: string
@@ -148,13 +127,6 @@ export function filterEffectiveStages(
   }
   if (!hasSkipped) return stages;
   return stages.filter((s) => s.skipOnBodyless !== true);
-}
-
-function middlewareName(fn: Middleware, index: number): string {
-  const customName = (fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_NAME_KEY];
-  if (typeof customName === 'string' && customName.length > 0) return customName;
-  if (typeof fn.name === 'string' && fn.name.length > 0) return fn.name;
-  return `middleware#${String(index)}`;
 }
 
 function markSync(ctx: Context): Promise<void> {

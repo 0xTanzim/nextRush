@@ -1,4 +1,5 @@
-import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler } from '@nextrush/types';
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
+import type { HttpMethod, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
 import { RouterError } from './errors';
 import { type RedirectStatus } from './redirect';
 import { registerRedirect } from './registration';

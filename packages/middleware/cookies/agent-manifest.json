@@ -9,7 +9,8 @@
   ],
   "dependencies": {
     "@nextrush/errors": "workspace:^",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

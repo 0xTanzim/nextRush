@@ -1,4 +1,5 @@
-import { STREAM_OBSERVER_KEY, type TelemetryObserver } from '@nextrush/types';
+import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
+import type { TelemetryObserver } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { StreamAbortedError } from '../errors';
 import { runSSEStream } from '../run';

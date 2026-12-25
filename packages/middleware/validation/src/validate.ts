@@ -1,9 +1,22 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
-import { BODY_READER, ROUTE_METADATA, StageEffects, type BodyReaderCarrier, type Context, type MetadataContribution, type Middleware, type Next, type StandardSchemaV1 } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
-import { isPlainMetadataContainer, readDataProperty } from '@nextrush/shared/metadata';
-import { isStandardSchema } from '@nextrush/shared/schema';
-import { isThenable } from '@nextrush/shared/thenable';
+import { isPlainMetadataContainer, readDataProperty } from '@nextrush/http-codec/metadata';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { isStandardSchema } from '@nextrush/schema';
+import {
+  ROUTE_METADATA,
+  StageEffects,
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type {
+  BodyReaderCarrier,
+  Context,
+  MetadataContribution,
+  Middleware,
+  Next,
+  StandardSchemaV1,
+} from '@nextrush/types';
 import { runSchemaSyncOrAsync } from './run-schema.js';
 import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
 

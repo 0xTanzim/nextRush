@@ -1,12 +1,12 @@
+import { isBodylessMethod } from '@nextrush/http-codec/http';
+import { isNodeReadable } from '@nextrush/http-codec/text';
 import {
   StageEffects,
-  type Context,
-  type Middleware,
-  type Next,
-} from '@nextrush/types';
-import { markSkipOnBodyless, stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
-import { isBodylessMethod } from '@nextrush/shared/http';
-import { isNodeReadable } from '@nextrush/shared/text';
+  markSkipOnBodyless,
+  stampMiddlewareMeta,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Next } from '@nextrush/types';
 
 import { FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';

@@ -1,10 +1,6 @@
-import {
-  INSPECT_PROVIDER,
-  NEXTRUSH_ERROR_BRAND,
-  type CompiledRouteIR,
-  type ParamConstraintIR,
-  type StandardSchemaV1,
-} from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, ParamConstraintIR, StandardSchemaV1 } from '@nextrush/types';
 import { resolveConverter, stripNestedDollarSchema } from './json-schema.js';
 import type {
   OpenApiAppInspectionMount,

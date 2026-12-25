@@ -19,6 +19,7 @@ describe('Public API surface (runtime exports)', () => {
     const actualExports = Object.keys(streamApi).sort();
 
     const expectedRuntime = [
+      'STREAM_SINK_KEY',
       'StreamAbortedError',
       'formatSSE',
       'formatSSEComment',

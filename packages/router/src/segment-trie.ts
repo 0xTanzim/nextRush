@@ -20,7 +20,7 @@ export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 export const BIT_WILDCARD = 1 << 28;
 export const BIT_DEEP = 1 << 29;
 
-export { methodToId } from '@nextrush/shared/http';
+export { methodToId } from '@nextrush/http-codec/http';
 
 export interface TrieNode {
   segment: string;

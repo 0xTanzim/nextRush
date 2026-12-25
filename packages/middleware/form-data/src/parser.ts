@@ -21,7 +21,7 @@ import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } fr
 
 const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';
-import { readStreamBounded } from '@nextrush/shared/text';
+import { readStreamBounded } from '@nextrush/http-codec/text';
 
 export interface ParsedResult {
   files: UploadedFile[];

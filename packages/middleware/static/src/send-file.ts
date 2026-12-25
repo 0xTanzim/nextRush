@@ -2,7 +2,7 @@ import * as fsp from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { NextRushError } from '@nextrush/errors';
-import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import { getCachedFileMetadata } from './metadata-cache';
 import type { NodeContext, NormalizedStaticOptions, StatsLike } from './static.types';
 import { isFresh, isScriptCapable, parseRange } from './utils';

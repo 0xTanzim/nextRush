@@ -53,8 +53,9 @@
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/cookies#readme",
   "dependencies": {
     "@nextrush/errors": "workspace:^",
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

@@ -1,8 +1,9 @@
-import { SET_TRUSTED_HEADERS, StageEffects, type Middleware as NexrushMiddleware } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
-import { hdrBit } from '@nextrush/shared/http';
-import { hasCtlChar } from '@nextrush/shared/text';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { hasCtlChar } from '@nextrush/http-codec/text';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';

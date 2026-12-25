@@ -1,4 +1,4 @@
-import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/shared/text';
+import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/http-codec/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {

@@ -1,4 +1,5 @@
-import { NEXTRUSH_ERROR_BRAND, type NextRushDiagnosticError, type NextRushErrorEnvelope } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import type { NextRushDiagnosticError, NextRushErrorEnvelope } from '@nextrush/types';
 
 export class HealthHttpError extends Error implements NextRushDiagnosticError {
   declare readonly [NEXTRUSH_ERROR_BRAND]: true;

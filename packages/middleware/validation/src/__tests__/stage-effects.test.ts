@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StageEffects } from '@nextrush/types';
-import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
+import { classifyStageEffects, StageEffects, toStageIR } from '@nextrush/stage-meta';
 
 import { createValidate, validate } from '../index';
 

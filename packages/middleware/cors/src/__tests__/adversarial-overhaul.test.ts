@@ -1,4 +1,5 @@
-import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
+import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { cors } from '../middleware.js';
 

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import type { Context } from '@nextrush/types';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getMimeType, serveStatic, type StaticOptions } from '../index';

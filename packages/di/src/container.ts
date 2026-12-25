@@ -1,4 +1,5 @@
-import { INSPECT_PROVIDER, type AXFragment } from '@nextrush/types';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type { AXFragment } from '@nextrush/types';
 import {
   compileContainerGraph,
   getProviderDependencies,

@@ -1,5 +1,6 @@
-import { DISPATCH_SETTLED_SYNC, TELEMETRY_CARRIER_KEY, type Context, type DispatchMarkerCarrier, type Middleware, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC, TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier, Middleware, TelemetryObserver } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { acceptQuery, createRouter, type Router } from '../index';
 

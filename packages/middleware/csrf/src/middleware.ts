@@ -1,14 +1,14 @@
-import { StageEffects } from '@nextrush/types';
-import type { Context, Middleware } from '@nextrush/types';
-import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
-import { ForbiddenError, NextRushError, toErrorEnvelope } from '@nextrush/errors';
+import { isCookieOws as isTrimSpace } from '@nextrush/http-codec/http';
 import {
+  SECURITY_AUDIT,
+  StageEffects,
   classifyStageEffects,
   stampMiddlewareMeta,
   tagSecurityCapabilities,
   tagStageEffects,
-} from '@nextrush/shared/executor';
-import { isCookieOws as isTrimSpace } from '@nextrush/shared/http';
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, SecurityAuditVerdict } from '@nextrush/types';
+import { ForbiddenError, NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import {
   CSRF_FIELD,
   CSRF_HEADER,

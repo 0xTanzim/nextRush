@@ -1,5 +1,6 @@
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
-import { ROUTE_METADATA, type MetadataContribution } from '@nextrush/types';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type { MetadataContribution } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, endpoint, Router } from '../router';
 

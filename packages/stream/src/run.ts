@@ -1,15 +1,15 @@
-import {
-  STREAM_OBSERVER_KEY,
-  type NDJSONStreamWriter,
-  type SSEStreamOptions,
-  type SSEStreamWriter,
-  type StreamOptions,
-  type StreamRun,
-  type TextStreamWriter,
+import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
+import type {
+  NDJSONStreamWriter,
+  SSEStreamOptions,
+  SSEStreamWriter,
+  StreamOptions,
+  StreamRun,
+  TextStreamWriter,
 } from '@nextrush/types';
 import { StreamAbortedError } from './errors';
+import { STREAM_SINK_KEY } from './symbols';
 import {
-  STREAM_SINK_KEY,
   StreamController,
   type StreamSink,
   type StreamTelemetryBridge,

@@ -2,11 +2,13 @@ import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
   UNMATCHED_ROUTE_ID,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type ParamDescriptorIR,
-  type RouteHandler,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  ParamDescriptorIR,
+  RouteHandler,
 } from '@nextrush/types';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

@@ -50,7 +50,7 @@ export interface DefineMiddlewareOptions {
   readonly audit?: SecurityAuditCheck;
 }
 
-const DESCRIPTORS = new WeakMap<Middleware, StageDescriptor>();
+const DESCRIPTORS = /* @__PURE__ */ new WeakMap<Middleware, StageDescriptor>();
 
 function readValidatedDescriptor(value: unknown): StageDescriptor | undefined {
   if (typeof value !== 'object' || value === null) return undefined;

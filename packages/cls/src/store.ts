@@ -1,5 +1,5 @@
 import type { Token } from '@nextrush/di';
-import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/types/symbols';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
 import { ClsContextNotActiveError, ClsError, ClsUnsupportedRuntimeError } from './errors.js';
 
 export interface AsyncStorageLike<TStore = never> {

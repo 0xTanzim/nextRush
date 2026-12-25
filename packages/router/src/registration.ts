@@ -1,10 +1,10 @@
-import { hasControlChar } from '@nextrush/shared/text';
-import {
-  type HttpMethod,
-  type Middleware,
-  type ParamDescriptorIR,
-  type RouteEntry,
-  type SourceOrigin,
+import { hasControlChar } from '@nextrush/http-codec/text';
+import type {
+  HttpMethod,
+  Middleware,
+  ParamDescriptorIR,
+  RouteEntry,
+  SourceOrigin,
 } from '@nextrush/types';
 import { RouterError } from './errors';
 import { constraintKey, parseParamSegment } from './param-constraints';

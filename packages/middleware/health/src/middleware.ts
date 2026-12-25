@@ -1,6 +1,5 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE, stampMiddlewareMeta } from '@nextrush/stage-meta';
 
 import {
   DEFAULT_CHECK_TIMEOUT_MS,

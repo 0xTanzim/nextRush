@@ -1,15 +1,17 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
 import {
   CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
-  NEXTRUSH_ERROR_BRAND,
   StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetadata,
-  type StandardSchemaV1,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteMetadata,
+  StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter, endpoint } from '@nextrush/router';

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Context } from '@nextrush/types';
-import { StageEffects } from '@nextrush/types';
-import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
+import { StageEffects, classifyStageEffects, toStageIR } from '@nextrush/stage-meta';
 
 import * as helmetApi from '../index';
 import { helmet } from '../index';

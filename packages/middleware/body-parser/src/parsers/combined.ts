@@ -1,6 +1,6 @@
-import { StageEffects, type Middleware } from '@nextrush/types';
-import { stampMiddlewareMeta, tagStageEffects } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_BODY_PARSER_KEYS,

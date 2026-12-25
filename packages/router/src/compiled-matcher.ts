@@ -3,17 +3,20 @@ import {
   RouteCaps,
   StageKind,
   UNMATCHED_ROUTE_ID,
-  type AllowedMethodsResult,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type CompiledRouteMatch,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type ParamDescriptorIR,
-  type StageIR,
+  classifyStageEffects,
+  toStageIR,
+} from '@nextrush/stage-meta';
+import type {
+  AllowedMethodsResult,
+  CompiledMatcher,
+  CompiledRouteIR,
+  CompiledRouteMatch,
+  Context,
+  HttpMethod,
+  Middleware,
+  ParamDescriptorIR,
+  StageIR,
 } from '@nextrush/types';
-import { classifyStageEffects, toStageIR } from '@nextrush/shared/executor';
 import { EMPTY_PARAMS } from './constants';
 import {
   CLASSIFY_SLOT,

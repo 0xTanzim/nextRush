@@ -1,4 +1,5 @@
-import { BODY_READER, type BodyReaderCarrier } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier } from '@nextrush/types';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { bodyParser, BodyParserError, json } from '../index';
 import type { BodyMethod, BodyParserBodySource, BodyParserContext } from '../types';

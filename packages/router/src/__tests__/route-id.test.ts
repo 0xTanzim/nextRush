@@ -3,9 +3,8 @@ import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
-  type Context,
-  type TelemetryObserver,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
+import type { Context, TelemetryObserver } from '@nextrush/types';
 import { createRouter } from '../router';
 import { allocRouteId, createRouteIdTable, MAX_DENSE_ROUTE_ID, resetRouteIdTable } from '../route-id';
 import { methodToId } from '../segment-trie';

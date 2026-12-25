@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NextRushError } from '@nextrush/errors';
-import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { SecurityAuditCheck } from '@nextrush/types';
 import { cors } from '../middleware';
 
 function auditOf(mw: unknown): SecurityAuditCheck {

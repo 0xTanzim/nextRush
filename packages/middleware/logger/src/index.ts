@@ -32,11 +32,15 @@ export {
 } from '@nextrush/log';
 
 import { describeThrown, toError } from '@nextrush/errors';
+import { UNTRACEABLE_TRACE_ID } from '@nextrush/errors/structured';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import { TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID, type Context, type Middleware } from '@nextrush/types';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
+import {
+  OBSERVE_HANDLE_KEY,
+  RESOLVED_PROMISE,
+  stampMiddlewareMeta,
+  TELEMETRY_CARRIER_KEY,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
 
 const REDACTED = '[REDACTED]';
 

@@ -5,9 +5,9 @@ import { rateLimit } from '@nextrush/rate-limit';
 import {
   classifySecurityCapabilities,
   classifyStageEffects,
+  StageEffects,
   toStageIR,
-} from '@nextrush/shared/executor';
-import { StageEffects } from '@nextrush/types';
+} from '@nextrush/stage-meta';
 import { describe, expect, it } from 'vitest';
 import { security } from '../security.js';
 

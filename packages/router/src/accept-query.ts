@@ -1,14 +1,14 @@
-import {
-  NEXTRUSH_ERROR_BRAND,
-  ROUTE_METADATA,
-  type Context,
-  type MetadataContribution,
-  type Middleware,
-  type Next,
-  type NextRushDiagnosticError,
-  type NextRushErrorEnvelope,
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import { hasControlChar as hasControlChars } from '@nextrush/http-codec/text';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type {
+  Context,
+  MetadataContribution,
+  Middleware,
+  Next,
+  NextRushDiagnosticError,
+  NextRushErrorEnvelope,
 } from '@nextrush/types';
-import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
 import { buildRouterErrorEnvelope, createRouterTypeError } from './errors';
 
 export interface AcceptQueryOptions {

@@ -5,7 +5,9 @@ describe('@nextrush/stage-meta public surface', () => {
   it('locks the root export list', () => {
     expect(Object.keys(api).sort()).toEqual([
       'CLASS_OBSERVED_KEY',
+      'CLASS_PARAM_DECORATOR_FACTORY_KEY',
       'CLASS_REBIND_KEY',
+      'CURRENT_IR_SCHEMA_VERSION',
       'DISPATCH_SETTLED_SYNC',
       'DOCTOR_PROVIDER',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
@@ -78,6 +80,7 @@ describe('@nextrush/stage-meta public surface', () => {
       'tagSecurityCapabilities',
       'tagStage',
       'tagStageEffects',
+      'toStageIR',
     ]);
   });
 });

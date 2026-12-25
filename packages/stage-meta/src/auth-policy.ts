@@ -2,7 +2,9 @@ import type { RouteAuthPolicy } from '@nextrush/types';
 import { isPlainMetadataContainer, readDescriptorChain } from '@nextrush/http-codec/metadata';
 import { ROUTE_AUTH_POLICIES } from './constants.js';
 
-const VALID_AUTH_POLICIES: ReadonlySet<string> = new Set<string>(ROUTE_AUTH_POLICIES);
+const VALID_AUTH_POLICIES: ReadonlySet<string> = /* @__PURE__ */ new Set<string>(
+  ROUTE_AUTH_POLICIES
+);
 
 export function isRouteAuthPolicy(value: unknown): value is RouteAuthPolicy {
   return typeof value === 'string' && VALID_AUTH_POLICIES.has(value);

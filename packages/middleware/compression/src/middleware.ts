@@ -1,7 +1,7 @@
-import { OUTGOING_RESPONSE, TRY_SKIP_UNCOMPRESSED, type Context, type Middleware } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
-import { stampMiddlewareMeta } from '@nextrush/shared/executor';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { GET_RESPONSE_HEADER_KEY, OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { TRY_SKIP_UNCOMPRESSED, stampMiddlewareMeta } from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
 import {
   compress,
   compressBufferSyncIfFast,

@@ -166,7 +166,7 @@ describe('router.mount() claims the child router it copies', () => {
   });
 
   it('does not retain an orphaned mount record when mounting an explicitly sealed child fails', async () => {
-    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
     const root = createRouter();
     const child = createRouter();
     child.get('/ok', vi.fn<RouteHandler>());
@@ -187,7 +187,7 @@ describe('router.mount() claims the child router it copies', () => {
   });
 
   it('leaves the child router unsealed and unmounted when copying the first route throws and avoids compileRoutes()', async () => {
-    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
     const root = createRouter();
     root.get('/api/ok', vi.fn<RouteHandler>());
     const child = createRouter();
