@@ -6,7 +6,7 @@
 | **Primary group** | `package-governance` |
 | **Secondary tags** | `framework-composition`, `architecture`, `compatibility` |
 | **Decision status** | `Accepted` |
-| **Implementation status** | `In progress` |
+| **Implementation status** | `Implemented` (Wave 2 shipped on `feat/architecture-refoundation-wave2`) |
 | **Decision date** | `2026-12-25` |
 | **Last updated** | `2026-12-25` |
 | **Decision owner** | `Project maintainer` |
@@ -26,14 +26,14 @@
 
 ## Adoption progress
 
-**Overall:** `[░░░░░░░░░░░░░░░░░░░░]` **0% — 0 / 4 criteria complete**
+**Overall:** `[████████████████████]` **100% — 4 / 4 criteria complete**
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
-| `@nextrush/types` emits 0 runtime exports and 0 downstream `dist/*.js` runtime imports | Maintainer | `pnpm validate:architecture-boundaries` | ⬜ Not started |
-| `@nextrush/shared` deleted; `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage` (`./meta` & `./exec`) ship with surface locks | Maintainer | `pnpm build && pnpm test && pnpm validate:package-exports` | ⬜ Not started |
-| All 16 middleware packages depend on `@nextrush/stage/meta` only (zero `@nextrush/stage/exec` or `@nextrush/runtime` edges) | Maintainer | `pnpm validate:bundle-size && pnpm validate:architecture-boundaries` | ⬜ Not started |
-| Real Node.js, `workerd`, Bun, and Deno conformance suites pass with 0 CodeQL alerts | Maintainer | Conformance + `pnpm security:codeql` | ⬜ Not started |
+| `@nextrush/types` emits 0 runtime exports and 0 downstream `dist/*.js` runtime imports | Maintainer | `pnpm validate:architecture-boundaries` | ✅ Complete |
+| `@nextrush/shared` deleted; `@nextrush/http-codec`, `@nextrush/schema`, `@nextrush/stage` (`./meta` & `./exec`) ship with surface locks | Maintainer | `pnpm build && pnpm test && pnpm validate:package-exports` | ✅ Complete |
+| All 16 middleware packages depend on `@nextrush/stage/meta` only (zero `@nextrush/stage/exec` or `@nextrush/runtime` edges) | Maintainer | `pnpm validate:bundle-size && pnpm validate:architecture-boundaries` | ✅ Complete |
+| Real Node.js, `workerd`, Bun, and Deno conformance suites pass with 0 CodeQL alerts | Maintainer | Conformance + `pnpm security:codeql` | ✅ Complete |
 
 ---
 

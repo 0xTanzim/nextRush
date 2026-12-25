@@ -6,7 +6,7 @@
 | **Primary group** | `framework-composition` |
 | **Secondary tags** | `security`, `performance`, `agent-experience` |
 | **Decision status** | `Accepted` |
-| **Implementation status** | `In progress` |
+| **Implementation status** | `Implemented` (Wave 2 shipped on `feat/architecture-refoundation-wave2`) |
 | **Decision date** | `2026-12-25` |
 | **Last updated** | `2026-12-25` |
 | **Decision owner** | `Project maintainer` |
@@ -26,14 +26,14 @@
 
 ## Adoption progress
 
-**Overall:** `[░░░░░░░░░░░░░░░░░░░░]` **0% — 0 / 4 criteria complete**
+**Overall:** `[████████████████████]` **100% — 4 / 4 criteria complete**
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
-| Closed scalar `RouteMeta` + monotone `PlanBuilder` + single-pass `O(R·S)` `seal()` shipped in `@nextrush/core` | Maintainer | Core compiler & adversarial security tests | ⬜ Not started |
-| All 3 pass callers (`telemetry`, `class`, `ax`) migrated off mutable `IrPass`; `snapshotStructuralIr()` deleted | Maintainer | Workspace build & test suite | ⬜ Not started |
-| `@nextrush/core/manifest` subpath shipped and consumed by `@nextrush/ax` (zero `APP_PIPELINE_SEGMENTS_KEY` reach-through) | Maintainer | `@nextrush/ax` tests & `validate:bundle-size` | ⬜ Not started |
-| Linear sealing gate (`R = 2,400` / `4,800`: `T(4800)/T(2400) <= 2.4x`, `T(2400) < 100ms`) & `fast-check` isolation tests pass | Maintainer | Core scaling & property tests | ⬜ Not started |
+| Closed scalar `RouteMeta` + monotone `PlanBuilder` + single-pass `O(R·S)` `seal()` shipped in `@nextrush/core` | Maintainer | Core compiler & adversarial security tests | ✅ Complete |
+| All 3 pass callers (`telemetry`, `class`, `ax`) migrated off mutable `IrPass`; `snapshotStructuralIr()` deleted | Maintainer | Workspace build & test suite | ✅ Complete |
+| `@nextrush/core/manifest` subpath shipped and consumed by `@nextrush/ax` (zero `APP_PIPELINE_SEGMENTS_KEY` reach-through) | Maintainer | `@nextrush/ax` tests & `validate:bundle-size` | ✅ Complete |
+| Linear sealing gate (`R = 2,400` / `4,800`: `T(4800)/T(2400) <= 2.4x`, `T(2400) < 100ms`) & `fast-check` isolation tests pass | Maintainer | Core scaling & property tests | ✅ Complete |
 
 ---
 

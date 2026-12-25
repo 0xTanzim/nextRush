@@ -141,14 +141,14 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0009](framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md) | `framework-composition` capability & functional/class install boundary via optional peers | Accepted · Shipped | `docs/RFC/framework-composition/020-framework-composition-integrity.md` |
 | [ADR-0042](framework-composition/ADR-0042-package-native-ax-architecture.md) | Package-native AX architecture, brand-matched leaf diagnostics, and split-core `./ax` subpaths | Accepted | `docs/RFC/framework-composition/057-ax-first-platform.md` |
 | [ADR-0043](framework-composition/ADR-0043-execution-boundary-and-resource-ownership.md) | Execution boundary and resource ownership for off-thread work | Accepted | — (foundation boundary lock; no worker package ships) |
-| [ADR-0047](framework-composition/ADR-0047-monotone-plan-builder-and-frozen-manifest.md) | Monotone `PlanBuilder`, closed `RouteMeta`, and frozen `@nextrush/core/manifest` | Accepted | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
+| [ADR-0047](framework-composition/ADR-0047-monotone-plan-builder-and-frozen-manifest.md) | Monotone `PlanBuilder`, closed `RouteMeta`, and frozen `@nextrush/core/manifest` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
 
 ## `package-governance`
 
 | ADR | Decision | Status | Governing RFC |
 | --- | --- | --- | --- |
 | [ADR-0005](package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted | — |
-| [ADR-0046](package-governance/ADR-0046-pure-type-only-types-package-and-domain-split.md) | Pure type-only `@nextrush/types` and domain-sovereign split of `@nextrush/shared` | Accepted | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
+| [ADR-0046](package-governance/ADR-0046-pure-type-only-types-package-and-domain-split.md) | Pure type-only `@nextrush/types` and domain-sovereign split of `@nextrush/shared` | Accepted · Implemented | `docs/RFC/framework-composition/060-ir-platform-lock.md` |
 
 ## `scaffolding`
 
@@ -193,7 +193,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 
 | ADR | Decision | Status | Governing RFC |
 | --- | --- | --- | --- |
-| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Proposed | — |
+| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Accepted (decisions recorded 2026-12-25; implementation not started) | — |
 | [ADR-0045](governance/ADR-0045-v6-next-major-deferral-and-gates.md) | V6 Next-Major Deferral and Prerequisite Evidence Gates | Proposed (Deferred — V5 Remains Canonical) | — |
 
 ## `cross-cutting`
@@ -222,7 +222,7 @@ duplicating an ADR in multiple sections.
 
 **Status reconciliation.** ADR-0017, ADR-0018, ADR-0019 and ADR-0020 were listed as `Proposed` in
 earlier index snapshots while their own metadata reads `Accepted`; this index mirrors the ADR files.
-Only ADR-0016, ADR-0044 and ADR-0045 are currently `Proposed` (with ADR-0045 explicitly marked `Proposed (Deferred — V5 Remains Canonical)`).
+Only ADR-0016 and ADR-0045 are currently `Proposed` (with ADR-0045 explicitly marked `Proposed (Deferred — V5 Remains Canonical)`). ADR-0044 became `Accepted` on 2026-12-25 with decisions recorded; its implementation follow-ups are tracked in the ADR.
 
 **RFC-link correction.** ADR-0023 previously pointed at the removed RFC-034/035/036 drafts. Its
 governing RFC is RFC-021 (the scaffolder capability); the env-config/manifest/Deno-parity
