@@ -6,6 +6,7 @@ import {
   validateProvider,
   type ProviderRecord,
 } from './compiler.js';
+import { createDelayedProxy, getCurrentScopeSlots, runWithScopeSlots } from './delayed-proxy.js';
 import {
   CircularDependencyError,
   DependencyResolutionError,
@@ -36,6 +37,8 @@ class NextRushContainer implements Container {
   private readonly bootstrappedValues = new Map<Token, unknown>();
   private readonly parent: NextRushContainer | undefined;
   private readonly resolvingRecords: ProviderRecord[] = [];
+  private resetEpoch = 0;
+  private instanceEpoch = 0;
 
   constructor(parent?: NextRushContainer) {
     this.parent = parent;
@@ -107,11 +110,14 @@ class NextRushContainer implements Container {
   }
 
   clearInstances(): void {
+    this.instanceEpoch += 1;
     this.singletons.clear();
     this.bootstrappedValues.clear();
   }
 
   reset(): void {
+    this.resetEpoch += 1;
+    this.instanceEpoch += 1;
     this.records.clear();
     this.multiRecords.clear();
     this.singletons.clear();
@@ -283,7 +289,7 @@ class NextRushContainer implements Container {
       this.resolvingRecords.push(record);
       chain.push(token);
       try {
-        const created = this.instantiateRecord(record, chain);
+        const created = runWithScopeSlots(undefined, () => this.instantiateRecord(record, chain));
         this.singletons.set(token, created);
         return created;
       } finally {
@@ -326,40 +332,56 @@ class NextRushContainer implements Container {
 
     if (delayed) {
       let cached: object | undefined;
-      let boundFns: Map<PropertyKey, (...args: unknown[]) => unknown> | undefined;
-      const getTarget = (): object => {
-        if (cached !== undefined) return cached;
-        const resolved = this.resolve(targetToken);
-        if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
-          throw new InvalidProviderError(
-            targetToken,
-            'delay() target must resolve to an object instance',
-          );
+      let cachedEpoch = this.instanceEpoch;
+      const capturedSelfResetEpoch = this.resetEpoch;
+      const capturedAncestors: {
+        container: NextRushContainer;
+        resetEpoch: number;
+        instanceEpoch: number;
+      }[] = [];
+      for (let cur = this.parent; cur !== undefined; cur = cur.parent) {
+        capturedAncestors.push({
+          container: cur,
+          resetEpoch: cur.resetEpoch,
+          instanceEpoch: cur.instanceEpoch,
+        });
+      }
+      const isDisposed = (): boolean => {
+        if (this.resetEpoch !== capturedSelfResetEpoch) return true;
+        for (const entry of capturedAncestors) {
+          if (entry.container.resetEpoch !== entry.resetEpoch) return true;
         }
-        cached = resolved;
-        return resolved;
+        return false;
       };
-      return new Proxy(Object.create(null) as object, {
-        get(_t, prop) {
-          const inst = getTarget();
-          const val: unknown = Reflect.get(inst, prop, inst);
-          if (typeof val !== 'function') return val;
-          let bound = boundFns?.get(prop);
-          if (!bound) {
-            bound = (val as (...args: unknown[]) => unknown).bind(inst);
-            boundFns ??= new Map();
-            boundFns.set(prop, bound);
+      const isCacheValid = (): boolean => {
+        if (cached === undefined || cachedEpoch !== this.instanceEpoch) return false;
+        for (const entry of capturedAncestors) {
+          if (entry.container.instanceEpoch !== entry.instanceEpoch) return false;
+        }
+        return true;
+      };
+      return createDelayedProxy(
+        () => {
+          if (isCacheValid()) {
+            return cached!;
           }
-          return bound;
+          const resolved = this.resolve(targetToken);
+          if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
+            throw new InvalidProviderError(
+              targetToken,
+              'delay() target must resolve to an object instance',
+            );
+          }
+          cached = resolved;
+          cachedEpoch = this.instanceEpoch;
+          for (const entry of capturedAncestors) {
+            entry.instanceEpoch = entry.container.instanceEpoch;
+          }
+          return resolved;
         },
-        set(_t, prop, val) {
-          const inst = getTarget();
-          return Reflect.set(inst, prop, val, inst);
-        },
-        has(_t, prop) {
-          return Reflect.has(getTarget(), prop);
-        },
-      });
+        getCurrentScopeSlots(),
+        isDisposed,
+      );
     }
 
     return this.resolveInternal(targetToken, chain);

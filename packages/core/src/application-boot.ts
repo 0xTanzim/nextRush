@@ -51,10 +51,56 @@ import {
 } from './lifecycle';
 
 export interface ExtensionSetupScope {
+  readonly target: ApplicationBootTarget;
   readonly extension: Extension<unknown>;
   readonly epoch: number;
   readonly ownedCloseHooks: (() => void | Promise<void>)[];
   readonly hooks: (() => void | Promise<void>)[];
+}
+
+interface BootSetupAlsStore {
+  getStore(): ExtensionSetupScope | undefined;
+  run<R>(store: ExtensionSetupScope, fn: () => R): R;
+}
+
+let bootSetupAlsStore: BootSetupAlsStore | undefined;
+let bootSetupAlsChecked = false;
+let bootSetupAlsUsed = false;
+
+function ensureBootSetupAls(): BootSetupAlsStore | undefined {
+  if (bootSetupAlsChecked) return bootSetupAlsStore;
+  bootSetupAlsChecked = true;
+  const g = globalThis as {
+    readonly AsyncLocalStorage?: new <T>() => {
+      getStore(): T | undefined;
+      run<R>(store: T, fn: () => R): R;
+    };
+    readonly process?: {
+      readonly getBuiltinModule?: (id: string) =>
+        | {
+            readonly AsyncLocalStorage?: new <T>() => {
+              getStore(): T | undefined;
+              run<R>(store: T, fn: () => R): R;
+            };
+          }
+        | undefined;
+    };
+  };
+  const AlsCtor =
+    g.AsyncLocalStorage ?? g.process?.getBuiltinModule?.('node:async_hooks')?.AsyncLocalStorage;
+  if (typeof AlsCtor === 'function') {
+    bootSetupAlsStore = new AlsCtor<ExtensionSetupScope>();
+  }
+  return bootSetupAlsStore;
+}
+
+export function getActiveBootSetupScope(): ExtensionSetupScope | undefined {
+  if (!bootSetupAlsUsed) return undefined;
+  return bootSetupAlsStore?.getStore();
+}
+
+export function hasActiveBootSetupAls(): boolean {
+  return bootSetupAlsUsed && bootSetupAlsStore !== undefined;
 }
 
 type ReplayGroupOp =
@@ -1083,6 +1129,17 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         }
       }
 
+      const lifecycle = extensionLifecycleOf(target);
+      lifecycle.pending.add(extension);
+      const extOwnedHooks = target._extensionOwnedHooks?.get(extension) ?? [];
+      bootOwnedHooks.set(extension, extOwnedHooks);
+      const scope: ExtensionSetupScope = {
+        target,
+        extension,
+        epoch,
+        ownedCloseHooks: extOwnedHooks,
+        hooks: [],
+      };
       const ctx: ExtensionContext = {
         app: target,
         logger: target.logger,
@@ -1099,20 +1156,15 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
           addedDecorations.push(name);
         },
       };
-
-      const lifecycle = extensionLifecycleOf(target);
-      lifecycle.pending.add(extension);
-      const extOwnedHooks = target._extensionOwnedHooks?.get(extension) ?? [];
-      bootOwnedHooks.set(extension, extOwnedHooks);
-      const scope: ExtensionSetupScope = {
-        extension,
-        epoch,
-        ownedCloseHooks: extOwnedHooks,
-        hooks: [],
-      };
       target._bootSetupScopes.push(scope);
+      const bootAls = ensureBootSetupAls();
       try {
-        await extension.setup(ctx);
+        if (bootAls !== undefined) {
+          bootSetupAlsUsed = true;
+          await bootAls.run(scope, () => extension.setup(ctx));
+        } else {
+          await extension.setup(ctx);
+        }
       } catch (err) {
         lifecycle.pending.delete(extension);
         if (scope.hooks.length > 0) {

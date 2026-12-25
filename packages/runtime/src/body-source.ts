@@ -229,9 +229,16 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   private isJsonContentType(contentType: string): boolean {
-    if (contentType.startsWith('application/json')) return true;
-    const ct = contentType.toLowerCase();
-    return ct.includes('application/json') || ct.includes('+json');
+    const semi = contentType.indexOf(';');
+    const mediaType = (semi === -1 ? contentType : contentType.slice(0, semi)).trim().toLowerCase();
+    if (mediaType === 'application/json') return true;
+    const slash = mediaType.indexOf('/');
+    return (
+      slash > 0 &&
+      !mediaType.includes('/', slash + 1) &&
+      !mediaType.includes(' ') &&
+      mediaType.endsWith('+json')
+    );
   }
 
   stream(): NodeStreamLike | WebStreamLike {

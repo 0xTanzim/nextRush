@@ -184,17 +184,17 @@ export class DeadlineScheduler {
       }
     } finally {
       fireQ.length = 0;
-      const endTick = Math.floor((nw() - this._ep) / TICK_MS);
-      if (endTick > targetTick) targetTick = endTick;
-      if (targetTick > this._ct) this._ct = targetTick;
       if (this._ac > 0) {
         const endNow = nw();
+        const endTick = Math.floor((endNow - this._ep) / TICK_MS);
+        const scanTick = this._ct;
         let nextWake = endNow + IDLE_WINDOW_MS;
         const fullScan = Number.isNaN(this._minDueMs);
         if (fullScan || !(this._minDueMs > nextWake)) {
           let minDue = Infinity;
-          for (let off = 0, limit = fullScan ? WHEEL_SIZE : 11; off < limit; off++) {
-            let s = bh[fullScan ? off : (targetTick + off) & WHEEL_MASK]!;
+          const spanLimit = Math.min(WHEEL_SIZE, Math.max(0, endTick - scanTick) + 11);
+          for (let off = 0, limit = fullScan ? WHEEL_SIZE : spanLimit; off < limit; off++) {
+            let s = bh[fullScan ? off : (scanTick + off) & WHEEL_MASK]!;
             while (s !== -1) {
               const d = dueMs[s]!;
               if (d < minDue) minDue = d;

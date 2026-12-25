@@ -702,6 +702,117 @@ describe('extension setup scope isolates onClose ownership and rollback', () => 
       { numRuns: 25, seed: 2026 }
     );
   });
+
+  it('rejects late onClose registration from a stale suspended setup after close() clears boot scopes', async () => {
+    let signalSetupStarted!: () => void;
+    const setupStarted = new Promise<void>((resolve) => {
+      signalSetupStarted = resolve;
+    });
+    let releaseSetup!: () => void;
+    const setupGate = new Promise<void>((resolve) => {
+      releaseSetup = resolve;
+    });
+    const lateHook = () => undefined;
+    let onCloseError: unknown;
+
+    const app = createApp();
+    app.extend({
+      name: 'stale-late-onclose',
+      setup: async ({ app: host }) => {
+        signalSetupStarted();
+        await setupGate;
+        try {
+          (host as unknown as Application).onClose(lateHook);
+        } catch (err) {
+          onCloseError = err;
+        }
+      },
+    });
+
+    const readyPromise = app.ready().catch((err: unknown) => err);
+    await setupStarted;
+    await app.close();
+
+    releaseSetup();
+    const readyResult = await readyPromise;
+
+    const internal = app as unknown as { teardownRegistrations: unknown[] };
+    expect(internal.teardownRegistrations).toHaveLength(0);
+    expect(onCloseError).toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+    expect(readyResult).toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+  });
+
+  it('allows normal user onClose registration after a completed close() when no boot is suspended', async () => {
+    const events: string[] = [];
+    const app = createApp();
+    app.extend({
+      name: 'healthy-ext',
+      setup: () => undefined,
+    });
+
+    await app.ready();
+    await app.close();
+
+    app.onClose(() => {
+      events.push('reboot-user-hook');
+    });
+    await app.ready();
+    await app.close();
+
+    expect(events).toEqual(['reboot-user-hook']);
+  });
+
+  it('rejects stale Boot #1 onClose even after healthy Boot #2 completes while allowing healthy user onClose', async () => {
+    let signalFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      signalFirstStarted = resolve;
+    });
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    let calls = 0;
+    let lateOnCloseError: unknown;
+    const executedHooks: string[] = [];
+
+    const app = createApp();
+    app.extend({
+      name: 'concurrent-reboot-ext',
+      setup: async ({ app: host }) => {
+        const myCall = ++calls;
+        if (myCall === 1) {
+          signalFirstStarted();
+          await firstGate;
+          try {
+            (host as unknown as Application).onClose(() => {
+              executedHooks.push('stale-boot1-hook');
+            });
+          } catch (err) {
+            lateOnCloseError = err;
+          }
+        }
+      },
+    });
+
+    const boot1 = app.ready().catch((err: unknown) => err);
+    await firstStarted;
+    await app.close();
+
+    await app.ready();
+    app.onClose(() => {
+      executedHooks.push('healthy-boot2-user-hook');
+    });
+
+    releaseFirst();
+    const boot1Result = await boot1;
+
+    expect(lateOnCloseError).toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+    expect(boot1Result).toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    await app.close();
+    expect(executedHooks).toEqual(['healthy-boot2-user-hook']);
+  });
 });
 
 describe('plan builder clones symbol keys and isolates Map/Set/Date/RegExp metadata', () => {

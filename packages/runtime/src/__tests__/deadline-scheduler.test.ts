@@ -450,4 +450,26 @@ describe('DeadlineScheduler', () => {
     expect(internal._minDueMs).toBe(Infinity);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('does not skip expired deadlines in intermediate buckets when a callback blocks across multiple ticks', () => {
+    let clockMs = 0;
+    const fired: string[] = [];
+    const scheduler = new DeadlineScheduler({ now: () => clockMs });
+
+    scheduler.register(20, () => {
+      fired.push('A');
+      clockMs = 50;
+    });
+    scheduler.register(30, () => {
+      fired.push('B');
+    });
+
+    clockMs = 20;
+    vi.advanceTimersByTime(20);
+    expect(fired).toEqual(['A']);
+
+    vi.advanceTimersByTime(1);
+    expect(fired).toEqual(['A', 'B']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

@@ -728,4 +728,35 @@ describe('Bounded streaming read even when Content-Length claims a small body', 
       status: 400,
     });
   });
+
+  it('rejects non-JSON Content-Type headers whose parameters smuggle application/json or +json', async () => {
+    for (const contentType of [
+      'text/plain; x=application/json',
+      'application/x-www-form-urlencoded; foo=+json',
+      'text/plain; charset=utf-8; note=+json',
+    ]) {
+      const req = new Request('http://localhost/test', {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: '{"ok":true}',
+      });
+      const source = new WebBodySource(req);
+      await expect(source.json(), `contentType=${contentType}`).rejects.toMatchObject({
+        code: 'INVALID_CONTENT_TYPE',
+      });
+    }
+
+    for (const validType of [
+      'application/json; charset=utf-8',
+      'application/problem+json; charset=utf-8',
+    ]) {
+      const req = new Request('http://localhost/test', {
+        method: 'POST',
+        headers: { 'content-type': validType },
+        body: '{"ok":true}',
+      });
+      const source = new WebBodySource(req);
+      await expect(source.json(), `validType=${validType}`).resolves.toEqual({ ok: true });
+    }
+  });
 });

@@ -22,7 +22,9 @@ import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-opt
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   assertNotPoisoned,
+  getActiveBootSetupScope,
   getOrCreateFetchRunner,
+  hasActiveBootSetupAls,
   runApplicationBoot,
   runApplicationShutdown,
   runExtensionTeardown,
@@ -171,6 +173,7 @@ export class Application {
   _bootInProgress = false;
   /** @internal */
   _lifecycleEpoch = 0;
+  private readonly _activeBoots = new Set<{ aborted: boolean }>();
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
@@ -624,9 +627,15 @@ export class Application {
       rejectReady = reject;
     });
     this._readyPromise = p;
+    const bootState = { aborted: false };
+    this._activeBoots.add(bootState);
     (runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>).then(
-      resolveReady,
+      (value) => {
+        this._activeBoots.delete(bootState);
+        resolveReady(value);
+      },
       (err: unknown) => {
+        this._activeBoots.delete(bootState);
         if (this._readyPromise === p) {
           this._readyPromise = null;
         }
@@ -804,12 +813,34 @@ export class Application {
     if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
     }
-    const scopes = this._bootSetupScopes;
-    if (scopes.length > 0) {
-      const scope = scopes[scopes.length - 1]!;
-      scope.ownedCloseHooks.push(hook);
-      scope.hooks.push(hook);
+    const alsScope = getActiveBootSetupScope();
+    if (alsScope?.target === (this as unknown as ApplicationBootTarget)) {
+      if (alsScope.epoch !== this._lifecycleEpoch) {
+        throw new NextRushError(
+          `Application was closed while extension "${alsScope.extension.name}" was booting`,
+          { code: 'APP_CLOSED_DURING_BOOT' }
+        );
+      }
+      alsScope.ownedCloseHooks.push(hook);
+      alsScope.hooks.push(hook);
       return;
+    }
+    if (!hasActiveBootSetupAls()) {
+      const scopes = this._bootSetupScopes;
+      if (scopes.length > 0) {
+        const scope = scopes[scopes.length - 1]!;
+        scope.ownedCloseHooks.push(hook);
+        scope.hooks.push(hook);
+        return;
+      }
+      for (const boot of this._activeBoots) {
+        if (boot.aborted) {
+          throw new NextRushError(
+            'Application was closed while extension setup was running; cannot register onClose hook.',
+            { code: 'APP_CLOSED_DURING_BOOT' }
+          );
+        }
+      }
     }
     this.teardownRegistrations.push({ kind: 'barrier', name: 'onClose hook', run: hook });
   }
@@ -821,6 +852,9 @@ export class Application {
    */
   async close(options?: CloseOptions): Promise<Error[]> {
     if (this._closePromise !== null) return this._closePromise;
+    for (const boot of this._activeBoots) {
+      boot.aborted = true;
+    }
     const pending = runApplicationShutdown(
       this as unknown as ApplicationBootTarget,
       options

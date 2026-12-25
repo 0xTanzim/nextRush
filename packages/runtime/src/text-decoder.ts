@@ -8,6 +8,8 @@ export function decodeTextBytes(bytes: Uint8Array, encoding = 'utf-8'): string {
   }
   const cached = decoderCache.get(encoding);
   if (cached !== undefined) {
+    decoderCache.delete(encoding);
+    decoderCache.set(encoding, cached);
     return cached.decode(bytes);
   }
   const decoder = new TextDecoder(encoding);

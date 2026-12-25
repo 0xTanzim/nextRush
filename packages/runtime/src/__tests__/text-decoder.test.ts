@@ -78,4 +78,65 @@ describe('decodeTextBytes caching', () => {
     expect(decodeTextBytes(bytes, 'iso-8859-2')).toBe('A');
     expect(constructed).toEqual(['iso-8859-2']);
   });
+
+  it('promotes hot encodings on cache hit (O(1) LRU) so churn never evicts them', async () => {
+    vi.resetModules();
+    const { decodeTextBytes: freshDecode } = await import('../text-decoder');
+    const NativeTextDecoder = globalThis.TextDecoder;
+    const constructed: string[] = [];
+    vi.spyOn(globalThis, 'TextDecoder').mockImplementation(function (
+      this: TextDecoder,
+      label?: string,
+      options?: TextDecoderOptions
+    ) {
+      constructed.push(String(label));
+      return new NativeTextDecoder(label, options);
+    } as unknown as typeof TextDecoder);
+
+    const bytes = new Uint8Array([0x41]);
+    const hotEncoding = 'iso-8859-1';
+    expect(freshDecode(bytes, hotEncoding)).toBe('A');
+    expect(freshDecode(bytes, 'utf-8')).toBe('A');
+    expect(constructed).toEqual([hotEncoding, 'utf-8']);
+
+    const coldEncodings = [
+      'iso-8859-2',
+      'iso-8859-3',
+      'iso-8859-4',
+      'iso-8859-5',
+      'iso-8859-6',
+      'iso-8859-7',
+      'iso-8859-8',
+      'iso-8859-10',
+      'iso-8859-13',
+      'iso-8859-14',
+      'iso-8859-15',
+      'iso-8859-16',
+      'windows-1250',
+      'windows-1251',
+      'windows-1252',
+      'windows-1253',
+      'windows-1254',
+      'windows-1255',
+      'windows-1256',
+      'windows-1257',
+    ];
+
+    constructed.length = 0;
+    for (const enc of coldEncodings) {
+      expect(freshDecode(bytes, enc)).toBe('A');
+      expect(freshDecode(bytes, hotEncoding)).toBe('A');
+      expect(freshDecode(bytes, 'utf-8')).toBe('A');
+    }
+
+    expect(constructed).toEqual(coldEncodings);
+
+    constructed.length = 0;
+    expect(freshDecode(bytes, hotEncoding)).toBe('A');
+    expect(freshDecode(bytes, 'utf-8')).toBe('A');
+    expect(constructed).toEqual([]);
+
+    expect(freshDecode(bytes, 'iso-8859-2')).toBe('A');
+    expect(constructed).toEqual(['iso-8859-2']);
+  });
 });
