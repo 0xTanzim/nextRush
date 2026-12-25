@@ -28,13 +28,17 @@ test('existing profiles are unchanged by the addition of the verify profile', ()
   assert.deepEqual(PROFILES.quick.connections, [64, 128]);
   assert.equal(PROFILES.quick.publishable, false);
 
-  assert.equal(PROFILES.standard.runs, 3);
+  assert.equal(PROFILES.standard.runs, 9);
   assert.deepEqual(PROFILES.standard.connections, [1, 64, 256]);
   assert.equal(PROFILES.standard.publishable, true);
 
-  assert.equal(PROFILES.full.runs, 5);
+  assert.equal(PROFILES.full.runs, 9);
   assert.deepEqual(PROFILES.full.connections, [1, 64, 256, 512]);
   assert.equal(PROFILES.full.publishable, true);
+
+  assert.equal(PROFILES.modern.runs, 9);
+  assert.deepEqual(PROFILES.modern.connections, [64, 256]);
+  assert.equal(PROFILES.modern.publishable, true);
 
   assert.equal(PROFILES.stress.runs, 3);
   assert.deepEqual(PROFILES.stress.connections, [256, 512, 1024]);

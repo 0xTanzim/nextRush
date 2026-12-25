@@ -4,6 +4,7 @@ const cpuThreads = Math.max(2, Math.min(os.cpus().length, 16));
 const PUBLISHABLE_DURATION = '30s';
 const PUBLISHABLE_WARMUP = '15s';
 const PUBLISHABLE_SCENARIO_WARMUP = '2s';
+const PUBLISHABLE_RUNS = 9;
 
 export const PROFILES = {
   quick: {
@@ -23,42 +24,42 @@ export const PROFILES = {
     duration: PUBLISHABLE_DURATION,
     connections: [1, 64, 256],
     threads: Math.min(cpuThreads, 4),
-    runs: 3,
+    runs: PUBLISHABLE_RUNS,
     warmupDuration: PUBLISHABLE_WARMUP,
     scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 1000,
     pauseBetweenTestsMs: 250,
     comparison: true,
     publishable: true,
-    description: `Standard CI benchmark (3 runs, 3 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
+    description: `Standard publishable benchmark (${PUBLISHABLE_RUNS} runs, 3 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   full: {
     duration: PUBLISHABLE_DURATION,
     connections: [1, 64, 256, 512],
     threads: cpuThreads,
-    runs: 5,
+    runs: PUBLISHABLE_RUNS,
     warmupDuration: PUBLISHABLE_WARMUP,
     scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 1500,
     pauseBetweenTestsMs: 500,
     comparison: true,
     publishable: true,
-    description: `Full release benchmark (5 runs, 4 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
+    description: `Full release benchmark (${PUBLISHABLE_RUNS} runs, 4 concurrency levels, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   modern: {
     duration: PUBLISHABLE_DURATION,
     connections: [64, 256],
     threads: Math.min(cpuThreads, 4),
-    runs: 3,
+    runs: PUBLISHABLE_RUNS,
     warmupDuration: PUBLISHABLE_WARMUP,
     scenarioWarmupDuration: PUBLISHABLE_SCENARIO_WARMUP,
     cooldownMs: 500,
     pauseBetweenTestsMs: 200,
     comparison: true,
     publishable: true,
-    description: `Modern fast publishable benchmark (3 runs, 64+256 connections, ${PUBLISHABLE_DURATION}/cell)`,
+    description: `Modern publishable benchmark (${PUBLISHABLE_RUNS} runs, 64+256 connections, ${PUBLISHABLE_DURATION}/cell)`,
   },
 
   stress: {

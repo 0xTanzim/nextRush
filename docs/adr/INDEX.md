@@ -193,7 +193,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 
 | ADR | Decision | Status | Governing RFC |
 | --- | --- | --- | --- |
-| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Accepted (decisions recorded 2026-12-25; implementation not started) | — |
+| [ADR-0044](governance/ADR-0044-v5-hardened-product-call-register.md) | V5 Hardened Product-Call Decision Register | Accepted · Implemented | — |
 | [ADR-0045](governance/ADR-0045-v6-next-major-deferral-and-gates.md) | V6 Next-Major Deferral and Prerequisite Evidence Gates | Proposed (Deferred — V5 Remains Canonical) | — |
 
 ## `cross-cutting`

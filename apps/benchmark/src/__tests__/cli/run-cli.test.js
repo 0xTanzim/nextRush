@@ -151,7 +151,7 @@ test('assertPublishInvocation accepts a clean invocation including isolated post
   assert.doesNotThrow(() =>
     assertPublishInvocation(
       { publish: true, profile: 'modern', suite: 'core', rotate: true, 'rate-sweep': true, rates: '25,50,75', 'gc-pass': true, port: '8080' },
-      { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }
+      { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS }
     )
   );
 });

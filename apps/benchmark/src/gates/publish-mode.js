@@ -1,5 +1,6 @@
 import { UsageError, CliError } from '../core/cli-error.js';
 import {
+  PUBLISHABLE_MIN_PAIRS,
   checkBuildFreshness,
   checkHostLoad,
   checkPublishProfile,
@@ -48,7 +49,16 @@ export function invocationBlockers(args, { profileName, baseProfile, options, en
     profilePublishable: baseProfile?.publishable,
     publishableProfiles: PUBLISHABLE_PROFILE_NAMES,
   });
-  if (profileBlocker) blockers.push(profileBlocker);
+  if (profileBlocker) {
+    blockers.push(profileBlocker);
+  } else if (baseProfile && (baseProfile.runs ?? 0) < PUBLISHABLE_MIN_PAIRS) {
+    blockers.push({
+      code: 'E_PUBLISH_RUNS',
+      message: `profile "${profileName}" defines ${baseProfile.runs ?? 0} run(s), below the ${PUBLISHABLE_MIN_PAIRS}-run floor for publishable evidence`,
+      fix: `Update catalog/profiles.js so "${profileName}" runs at least ${PUBLISHABLE_MIN_PAIRS} paired runs (and balances across the framework set).`,
+      exitCode: EXIT.USAGE,
+    });
+  }
   return blockers;
 }
 

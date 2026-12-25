@@ -38,14 +38,23 @@ test('EVIDENCE_POLICY is frozen and exports canonical C1-C10 thresholds', () => 
   assert.equal(maxHostLoadForCpus(16), 5.6);
 });
 
-test('C1: every publishable profile satisfies unified 30s steady and 15s warmup floors', () => {
+test('C1: every publishable profile satisfies unified 30s steady, 15s warmup, and >=8 paired-run floors', () => {
   assert.ok(Array.isArray(PUBLISHABLE_PROFILE_NAMES) && PUBLISHABLE_PROFILE_NAMES.length > 0);
   for (const name of PUBLISHABLE_PROFILE_NAMES) {
     const profile = PROFILES[name];
     assert.equal(profile.publishable, true);
     assert.ok(parseDuration(profile.duration) >= 30, `${name}.duration must be >= 30s`);
     assert.ok(parseDuration(profile.warmupDuration) >= 15, `${name}.warmupDuration must be >= 15s`);
+    assert.ok(profile.runs >= PUBLISHABLE_MIN_PAIRS, `${name}.runs (${profile.runs}) must be >= ${PUBLISHABLE_MIN_PAIRS}`);
   }
+});
+
+test('C1: invocationBlockers rejects publishable profile with fewer than PUBLISHABLE_MIN_PAIRS runs pre-flight', () => {
+  const blockers = invocationBlockers(
+    { publish: true, profile: 'modern' },
+    { profileName: 'modern', baseProfile: { ...PROFILES.modern, runs: 3 }, options: [] }
+  );
+  assert.ok(blockers.some((b) => b.code === 'E_PUBLISH_RUNS'), `expected E_PUBLISH_RUNS, got ${JSON.stringify(blockers)}`);
 });
 
 test('C1: derivePublishable rejects runs shorter than 30s steady or 15s warmup', () => {

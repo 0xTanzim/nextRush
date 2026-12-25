@@ -5,8 +5,8 @@
 | **ADR ID** | `ADR-0044` |
 | **Primary group** | `governance` |
 | **Secondary tags** | `lifecycle`, `runtime`, `compatibility`, `security`, `release-process`, `testing`, `benchmarking` |
-| **Decision status** | `Accepted — decisions recorded; Wave 3 follow-ups in progress` |
-| **Implementation status** | `In progress` (Call 1, Call 2, Call 5 RFC-062, Security-default 1 + changeset, and Security-default 2 implemented; Call 4 ledger expansion, Call 5 v2.0.0 implementation, and Call 6 run-count decision remain) |
+| **Decision status** | `Accepted — Wave 3 follow-ups complete` |
+| **Implementation status** | `Implemented` (Call 1, Call 2, Call 3, Call 4 subset policy, Call 5 RFC-062 + v2.0.0 opt-in, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-default 1 + changeset, and Security-default 2 complete) |
 | **Decision date** | `2026-12-25` (maintainer approval of all eight items, recorded as "approve all") |
 | **Last updated** | `2026-12-25` |
 | **Decision owner** | `Project maintainer` |
@@ -28,7 +28,7 @@
 
 **Decisions:** `[████████████████████]` **8 / 8 items decided** (`2026-12-25`)
 
-**Implementation:** `[████████████░░░░░░░░]` **5 / 8 items implemented** (Call 1, Call 2, Call 3 docs, Security-default 1 + changeset, Security-default 2; Call 4 partial, Call 5 RFC-062 authored, Call 6 run-count decision pending)
+**Implementation:** `[████████████████████]` **8 / 8 items implemented** (`2026-12-25`: Calls 1–3, Call 4 subset policy, Call 5 RFC-062 + `@nextrush/testing` v2.0.0 explicit `bodyParser`, Call 6 `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight, Security-defaults 1–2)
 
 | Criterion | Owner | Evidence / link | Status |
 | --- | --- | --- | --- |
@@ -465,9 +465,9 @@ Not applicable — documentation-only decision register. Operational readiness a
 | Requirement / risk ID | Verification method | Expected result / pass condition | Evidence location | Status |
 | --- | --- | --- | --- | --- |
 | `REQ-01` | Document review against manifest | All 6 calls present with an approved option | §6.1 | ✅ Decided |
-| `REQ-02` | `git log -- apps/benchmark/catalog/profiles.js` | Committed `30s/15s/2s` recorded; run-count defect recorded | §2.1, §8.5 | ✅ Recorded; ⬜ defect unresolved |
+| `REQ-02` | `git log -- apps/benchmark/catalog/profiles.js` | Committed `30s/15s/2s` + `PUBLISHABLE_RUNS = 9` + `E_PUBLISH_RUNS` pre-flight | §2.1, §8.5 | ✅ Resolved |
 | `REQ-03` | Source check | Both security defaults cite exact files/lines | §2.1, §6.2, §14 | ✅ Recorded |
-| `REQ-04` | Follow-up tracking | Each approved item has a follow-up with owner | §8.5 | ✅ Recorded; ◐ 5/8 implemented |
+| `REQ-04` | Follow-up tracking | All 8 items implemented with tests/docs/changesets | §8.5 | ✅ Complete |
 
 ### 17.2 Required regression and compatibility guards
 
