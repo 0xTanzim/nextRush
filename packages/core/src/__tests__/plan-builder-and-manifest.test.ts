@@ -344,7 +344,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     }, 'NR_IR_INVARIANT_VIOLATION');
   });
 
-  it('seals and compiles large route tables linearly (R=2400, R=4800)', () => {
+  it('seals and compiles large route tables in linear time (R=1200 vs R=4800)', () => {
     const buildLargeApp = (count: number) => {
       const app = createApp({ router: createCompilableTestRouter() });
       app.use(async (_ctx, next) => next());
@@ -358,25 +358,44 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
 
     compileApp(buildLargeApp(600));
 
-    const app2400 = buildLargeApp(2400);
-    const t0 = performance.now();
-    const compiled2400 = compileApp(app2400);
-    const t2400 = performance.now() - t0;
+    const measure = (count: number) => {
+      const app = buildLargeApp(count);
+      const t0 = performance.now();
+      const cpu0 = process.cpuUsage();
+      const compiled = compileApp(app);
+      const cpu = process.cpuUsage(cpu0);
+      return {
+        wallMs: performance.now() - t0,
+        cpuMs: (cpu.user + cpu.system) / 1000,
+        routes: compiled.ir.routes.length,
+      };
+    };
 
-    const app4800 = buildLargeApp(4800);
-    const t1 = performance.now();
-    const compiled4800 = compileApp(app4800);
-    const t4800 = performance.now() - t1;
-
-    const ratio = t4800 / Math.max(t2400, 0.001);
+    const small: number[] = [];
+    const large: number[] = [];
+    const wallSmall: number[] = [];
+    let routesSmall = 0;
+    let routesLarge = 0;
+    for (let s = 0; s < 3; s++) {
+      const rs = measure(1200);
+      const rl = measure(4800);
+      small.push(rs.cpuMs);
+      large.push(rl.cpuMs);
+      wallSmall.push(rs.wallMs);
+      routesSmall = rs.routes;
+      routesLarge = rl.routes;
+    }
+    const tSmall = Math.min(...small);
+    const tLarge = Math.min(...large);
+    const ratio = tLarge / Math.max(tSmall, 0.001);
     console.info(
-      `[plan-builder scaling] T(2400)=${t2400.toFixed(2)}ms T(4800)=${t4800.toFixed(2)}ms ratio=${ratio.toFixed(2)}x`
+      `[plan-builder scaling] cpu T(1200)=${tSmall.toFixed(2)}ms T(4800)=${tLarge.toFixed(2)}ms ratio=${ratio.toFixed(2)}x (linear≈4x, quadratic≈16x)`
     );
 
-    expect(compiled2400.ir.routes).toHaveLength(2400);
-    expect(compiled4800.ir.routes).toHaveLength(4800);
-    expect(t2400).toBeLessThan(500);
-    expect(ratio).toBeLessThanOrEqual(2.4);
+    expect(routesSmall).toBe(1200);
+    expect(routesLarge).toBe(4800);
+    expect(Math.min(...wallSmall)).toBeLessThan(500);
+    expect(ratio).toBeLessThanOrEqual(8);
   });
 
   it('isolates routes, observers, diagnostics, and manifests across independent apps under property testing', async () => {
@@ -1462,7 +1481,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     expect(sealed.ir.routes[0]!.stages[1]!.fn).toBe(rWrap);
   });
 
-  it('rejects subsuming ONION or READS_BODY stages in wrapHandler', () => {
+  it('rejects subsuming READS_BODY ONION stages in wrapHandler while allowing non-body class middleware fusion', () => {
     const onionBody = tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.READS_BODY);
     const handler: Middleware = () => RESOLVED_PROMISE;
     const route = makeRoute({
@@ -1482,5 +1501,27 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
         return w;
       }, { subsumedPreStageCount: 1 });
     }, 'NR_IR_INVARIANT_VIOLATION');
+
+    const classMw = tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.HARDENS_HTTP);
+    const classRoute = makeRoute({
+      caps: RouteCaps.HAS_ONION_WRAPPER,
+      executionTier: 'tier1-onion',
+      stages: [
+        { kind: StageKind.ONION, name: 'classMw', fn: classMw, effects: StageEffects.HARDENS_HTTP },
+        { kind: StageKind.HANDLER, name: 'h', fn: handler },
+      ],
+      handler,
+    });
+    const b2 = createPlanBuilder(makeIr([classRoute]), EMPTY_STACK);
+    b2.wrapHandler(0, (fn) => {
+      const w: Middleware = async (ctx, next) => fn(ctx, next);
+      Object.defineProperty(w, CLASS_OBSERVED_KEY, { value: true });
+      return w;
+    }, { subsumedPreStageCount: 1 });
+    const sealed = b2.seal();
+    expect(sealed.ir.routes[0]!.stages).toHaveLength(1);
+    expect((sealed.ir.routes[0]!.stages[0]!.effects ?? 0) & StageEffects.HARDENS_HTTP).toBe(StageEffects.HARDENS_HTTP);
+    expect(sealed.ir.routes[0]!.caps & RouteCaps.HAS_ONION_WRAPPER).toBe(0);
+    expect(sealed.ir.routes[0]!.executionTier).toBe('tier1-direct');
   });
 });

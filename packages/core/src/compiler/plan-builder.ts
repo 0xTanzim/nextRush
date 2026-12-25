@@ -342,9 +342,13 @@ function hasCycle(v: unknown, visiting: Set<object>, visited: Set<object>, root:
   if ((!root && isStandardSchema(v)) || visited.has(v)) return false;
   visiting.add(v);
   const isArr = Array.isArray(v);
-  if (isArr) for (const x of v) if (hasCycle(x, visiting, visited, false)) return true;
-  else if (v instanceof Map) for (const [k, val] of Map.prototype.entries.call(v)) if (hasCycle(k, visiting, visited, false) || hasCycle(val, visiting, visited, false)) return true;
-  else if (v instanceof Set) for (const x of Set.prototype.values.call(v)) if (hasCycle(x, visiting, visited, false)) return true;
+  if (isArr) {
+    for (const x of v) if (hasCycle(x, visiting, visited, false)) return true;
+  } else if (v instanceof Map) {
+    for (const [k, val] of Map.prototype.entries.call(v)) if (hasCycle(k, visiting, visited, false) || hasCycle(val, visiting, visited, false)) return true;
+  } else if (v instanceof Set) {
+    for (const x of Set.prototype.values.call(v)) if (hasCycle(x, visiting, visited, false)) return true;
+  }
   for (const key of Reflect.ownKeys(v)) {
     if (isArr && key === 'length') continue;
     const d = gopd(v, key);
@@ -738,7 +742,6 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
         for (let i = start; i < hIdx; i++) {
           const stStage = st[i]!, sk = stStage.kind;
           if (
-            sk === StageKind.ONION ||
             sk === StageKind.BODY ||
             sk >= StageKind.HANDLER ||
             ((stStage.effects ?? 0) & StageEffects.READS_BODY) !== 0
