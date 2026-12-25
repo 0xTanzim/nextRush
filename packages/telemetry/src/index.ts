@@ -17,6 +17,7 @@ export {
   assertEndpointAuth,
   createMetricsHandler,
   createTracedFetch,
+  enforceEndpointOriginSecurity,
   getLogCorrelation,
   getTraceContext,
   injectTraceHeaders,

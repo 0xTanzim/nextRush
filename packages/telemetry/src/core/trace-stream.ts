@@ -1,6 +1,6 @@
 import type { Context, RouteHandler } from '@nextrush/types';
 
-import { assertEndpointAuth } from './endpoints';
+import { assertEndpointAuth, enforceEndpointOriginSecurity } from './endpoints';
 import { TelemetryEndpointError } from './errors';
 import type { Redactor } from './redactor';
 import type { EndpointAuthOptions, SpanExportRecord, TraceTimelineFrame } from './types';
@@ -61,101 +61,8 @@ function sendAxError(
   );
 }
 
-function extractTraceRequestTarget(ctx: Context): {
-  readonly host?: string;
-  readonly protocol?: string;
-} {
-  const hostHeader = ctx.get('host')?.trim();
-  const rawReqUrl = (ctx.raw as { readonly req?: { readonly url?: string } } | undefined)?.req?.url;
-  const candidateUrl =
-    typeof rawReqUrl === 'string' && (rawReqUrl.startsWith('http://') || rawReqUrl.startsWith('https://'))
-      ? rawReqUrl
-      : typeof ctx.url === 'string' && (ctx.url.startsWith('http://') || ctx.url.startsWith('https://'))
-        ? ctx.url
-        : undefined;
-  let urlHost: string | undefined;
-  let urlProtocol: string | undefined;
-  if (candidateUrl !== undefined) {
-    try {
-      const parsed = new URL(candidateUrl);
-      urlHost = parsed.host;
-      urlProtocol = parsed.protocol;
-    } catch {
-      urlHost = undefined;
-      urlProtocol = undefined;
-    }
-  }
-  const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
-  const ctxProto = (ctx as { readonly protocol?: string }).protocol;
-  const socketEncrypted = (
-    ctx.raw as { readonly req?: { readonly socket?: { readonly encrypted?: boolean } } } | undefined
-  )?.req?.socket?.encrypted;
-  const protocol =
-    urlProtocol ??
-    (ctxProto === 'http' || ctxProto === 'https'
-      ? `${ctxProto}:`
-      : socketEncrypted === true
-        ? 'https:'
-        : socketEncrypted === false
-          ? 'http:'
-          : undefined);
-  return { host, protocol };
-}
-
 function enforceTraceEndpointSecurity(ctx: Context): boolean {
-  ctx.set('X-Content-Type-Options', 'nosniff');
-
-  const secFetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
-  if (secFetchSite !== undefined && secFetchSite !== '' && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    sendAxError(
-      ctx,
-      403,
-      'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-      'Forbidden',
-      'Cross-site requests to trace endpoints are rejected.',
-      'Access trace endpoints from the same origin or via an authenticated server-side proxy.',
-    );
-    return false;
-  }
-
-  const origin = ctx.get('origin')?.trim();
-  if (origin !== undefined && origin.length > 0) {
-    const { host: expectedHost, protocol: expectedProtocol } = extractTraceRequestTarget(ctx);
-    let parsedOrigin: URL | undefined;
-    try {
-      const candidate = new URL(origin);
-      if (
-        (candidate.protocol === 'http:' || candidate.protocol === 'https:') &&
-        candidate.origin === origin
-      ) {
-        parsedOrigin = candidate;
-      }
-    } catch {
-      parsedOrigin = undefined;
-    }
-    const hostMismatch =
-      expectedHost === undefined ||
-      expectedHost.length === 0 ||
-      parsedOrigin === undefined ||
-      parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase();
-    const protocolMismatch =
-      parsedOrigin !== undefined &&
-      expectedProtocol !== undefined &&
-      parsedOrigin.protocol !== expectedProtocol;
-    if (hostMismatch || protocolMismatch) {
-      sendAxError(
-        ctx,
-        403,
-        'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-        'Forbidden',
-        'Origin header does not match target host.',
-        'Send requests from a matching same-origin Origin or omit Origin for non-browser clients.',
-      );
-      return false;
-    }
-  }
-
-  return true;
+  return enforceEndpointOriginSecurity(ctx, 'trace');
 }
 
 export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStreamHub {

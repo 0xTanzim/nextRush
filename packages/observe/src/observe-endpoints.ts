@@ -2,6 +2,7 @@ import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import type { RouteHandler } from '@nextrush/types';
 import {
   assertEndpointAuth,
+  enforceEndpointOriginSecurity,
   type CorrelatedLogRecord,
   type EndpointAuthOptions,
   type TelemetryInstance,
@@ -41,111 +42,8 @@ export interface ObserveEndpointAttachInput {
   readonly setControlRevertTimer: (timer: ReturnType<typeof setTimeout> | undefined) => void;
 }
 
-function extractRequestTarget(ctx: import('@nextrush/types').Context): {
-  readonly host?: string;
-  readonly protocol?: string;
-} {
-  const hostHeader = ctx.get('host')?.trim();
-  const rawReqUrl = (ctx.raw as { readonly req?: { readonly url?: string } } | undefined)?.req?.url;
-  const candidateUrl =
-    typeof rawReqUrl === 'string' && (rawReqUrl.startsWith('http://') || rawReqUrl.startsWith('https://'))
-      ? rawReqUrl
-      : typeof ctx.url === 'string' && (ctx.url.startsWith('http://') || ctx.url.startsWith('https://'))
-        ? ctx.url
-        : undefined;
-  let urlHost: string | undefined;
-  let urlProtocol: string | undefined;
-  if (candidateUrl !== undefined) {
-    try {
-      const parsed = new URL(candidateUrl);
-      urlHost = parsed.host;
-      urlProtocol = parsed.protocol;
-    } catch {
-      urlHost = undefined;
-      urlProtocol = undefined;
-    }
-  }
-  const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
-  const ctxProto = (ctx as { readonly protocol?: string }).protocol;
-  const socketEncrypted = (
-    ctx.raw as { readonly req?: { readonly socket?: { readonly encrypted?: boolean } } } | undefined
-  )?.req?.socket?.encrypted;
-  const protocol =
-    urlProtocol ??
-    (ctxProto === 'http' || ctxProto === 'https'
-      ? `${ctxProto}:`
-      : socketEncrypted === true
-        ? 'https:'
-        : socketEncrypted === false
-          ? 'http:'
-          : undefined);
-  return { host, protocol };
-}
-
 function enforceObserveEndpointSecurity(ctx: import('@nextrush/types').Context): boolean {
-  ctx.set('X-Content-Type-Options', 'nosniff');
-
-  const secFetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
-  if (secFetchSite !== undefined && secFetchSite !== '' && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    ctx.status = 403;
-    ctx.json(
-      toErrorEnvelope(
-        new NextRushError('Cross-site requests to telemetry endpoints are rejected.', {
-          code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-          status: 403,
-          fix: 'Access telemetry endpoints from the same origin or via an authenticated server-side proxy.',
-          severity: 'error',
-          retryable: false,
-        }),
-      ),
-      403,
-    );
-    return false;
-  }
-
-  const origin = ctx.get('origin')?.trim();
-  if (origin !== undefined && origin.length > 0) {
-    const { host: expectedHost, protocol: expectedProtocol } = extractRequestTarget(ctx);
-    let parsedOrigin: URL | undefined;
-    try {
-      const candidate = new URL(origin);
-      if (
-        (candidate.protocol === 'http:' || candidate.protocol === 'https:') &&
-        candidate.origin === origin
-      ) {
-        parsedOrigin = candidate;
-      }
-    } catch {
-      parsedOrigin = undefined;
-    }
-    const hostMismatch =
-      expectedHost === undefined ||
-      expectedHost.length === 0 ||
-      parsedOrigin === undefined ||
-      parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase();
-    const protocolMismatch =
-      parsedOrigin !== undefined &&
-      expectedProtocol !== undefined &&
-      parsedOrigin.protocol !== expectedProtocol;
-    if (hostMismatch || protocolMismatch) {
-      ctx.status = 403;
-      ctx.json(
-        toErrorEnvelope(
-          new NextRushError('Origin header does not match target host.', {
-            code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-            status: 403,
-            fix: 'Send requests from a matching same-origin Origin or omit Origin for non-browser clients.',
-            severity: 'error',
-            retryable: false,
-          }),
-        ),
-        403,
-      );
-      return false;
-    }
-  }
-
-  return true;
+  return enforceEndpointOriginSecurity(ctx, 'telemetry');
 }
 
 function sendUnsupportedMediaType(
