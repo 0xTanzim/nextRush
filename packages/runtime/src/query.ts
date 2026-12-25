@@ -1,4 +1,4 @@
-import { safeDecodeURIComponent } from '@nextrush/shared/text';
+import { safeDecodeURIComponent } from '@nextrush/http-codec/text';
 import type { QueryParams } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
 

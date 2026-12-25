@@ -1,6 +1,6 @@
 import type { Application } from '@nextrush/core';
 import { createWebRunner, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
-import { type AdapterContextFactory, type AppSource, type FetchAdapter, type PlatformId, type ProxyTrust } from '@nextrush/types';
+import type { AdapterContextFactory, AppSource, FetchAdapter, PlatformId, ProxyTrust } from '@nextrush/types';
 import {
   assertEdgeProxySupported,
   createEdgeContext,

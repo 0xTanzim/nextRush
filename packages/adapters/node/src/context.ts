@@ -25,14 +25,27 @@ import {
   UNINITIALIZED_COOKIES,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, OUTGOING_RESPONSE, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, SET_TRUSTED_HEADERS, STREAM_OBSERVER_KEY, TELEMETRY_CARRIER_KEY, TIMED_OUT_KEY, TRY_SKIP_UNCOMPRESSED, type AdapterContext, type BaseStreamWriter, type BodySource, type ContextState, type CookieCapability, type IncomingHeaders, type HttpMethod, type NDJSONStreamWriter, type NodeStreamLike, type OutgoingResponseHandle, type PlatformId, type ProxyTrust, type QueryParams, type RawHttp, type ResponseBody, type ResponseOptions, type RouteParams, type Runtime, type SSEStreamOptions, type SSEStreamWriter, type StreamOptions, type StreamRun, type TextStreamWriter, type WebStreamLike } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
 import {
   GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
   REMOVE_RESPONSE_HEADER_KEY,
-  STREAM_SINK_KEY,
-} from '@nextrush/types/symbols';
+  SET_TRUSTED_HEADERS,
+} from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import {
+  DISPATCH_SETTLED_SYNC,
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  TIMED_OUT_KEY,
+  TRY_SKIP_UNCOMPRESSED,
+} from '@nextrush/stage-meta';
+import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
+import type { AdapterContext, BaseStreamWriter, BodySource, ContextState, CookieCapability, IncomingHeaders, HttpMethod, NDJSONStreamWriter, NodeStreamLike, OutgoingResponseHandle, PlatformId, ProxyTrust, QueryParams, RawHttp, ResponseBody, ResponseOptions, RouteParams, Runtime, SSEStreamOptions, SSEStreamWriter, StreamOptions, StreamRun, TextStreamWriter, WebStreamLike } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';

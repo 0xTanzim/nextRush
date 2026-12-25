@@ -30,6 +30,7 @@
   "dependencies": {
     "@nextrush/adapter-edge": "workspace:^",
     "@nextrush/core": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

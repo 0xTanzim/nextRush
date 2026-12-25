@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier, DeferredBodyReader } from '@nextrush/types';
 import { NodeContext } from '../context';
 import { NodeBodySource } from '../body-source';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';

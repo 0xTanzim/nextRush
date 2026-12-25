@@ -1,15 +1,14 @@
 import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  CURRENT_IR_SCHEMA_VERSION,
-  StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type CompiledSlot,
-  type Context,
-  type StageIR,
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  CompiledSlot,
+  Context,
+  StageIR,
 } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
 import { buildNativeRouteTable, createNativeRouteHandler } from '../native-routes';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
 

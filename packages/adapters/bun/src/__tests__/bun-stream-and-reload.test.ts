@@ -1,4 +1,4 @@
-import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
+import { STREAM_SINK_KEY } from '@nextrush/stream';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';

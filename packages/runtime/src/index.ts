@@ -70,6 +70,7 @@ export type { ServerStartErrorCode } from './server-error';
 
 
 export { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from './capabilities';
+export { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
 
 
 export { OutgoingResponse } from './outgoing-response';

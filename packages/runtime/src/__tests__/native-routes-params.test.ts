@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RouteCaps, StageKind, type CompiledRouteIR, type Context } from '@nextrush/types';
+import { RouteCaps, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context } from '@nextrush/types';
 import { createNativeRouteHandler } from '../native-routes';
 import { UniversalWebContext } from '../universal-context';
 import { DeadlineScheduler } from '../deadline-scheduler';

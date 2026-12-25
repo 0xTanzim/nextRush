@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import { describe, expect, it, vi } from 'vitest';
 import { UnsupportedExpressApiError } from '../errors';
 import { createResponseProxy } from '../response-proxy';

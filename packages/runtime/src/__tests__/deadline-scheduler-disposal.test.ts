@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CURRENT_IR_SCHEMA_VERSION, StageKind, type CompiledApp, type CompiledRouteIR } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, StageKind } from '@nextrush/stage-meta';
+import type { CompiledApp, CompiledRouteIR } from '@nextrush/types';
 import { DeadlineScheduler } from '../deadline-scheduler';
 import { buildNativeRouteTable } from '../native-routes';
 

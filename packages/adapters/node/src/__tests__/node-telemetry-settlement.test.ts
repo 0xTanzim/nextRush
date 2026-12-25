@@ -1,6 +1,6 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
-import { TIMED_OUT_KEY } from '@nextrush/types';
+import { TIMED_OUT_KEY } from '@nextrush/stage-meta';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 import { serve, type ServerInstance } from '../adapter';

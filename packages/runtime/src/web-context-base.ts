@@ -1,21 +1,21 @@
 import { HttpError, NextRushError } from '@nextrush/errors';
 import {
+  GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
+  REMOVE_RESPONSE_HEADER_KEY,
+  SET_TRUSTED_HEADERS,
+} from '@nextrush/http-codec/symbols';
+import {
   DISPATCH_SETTLED_SYNC,
   INGRESS_TIME_KEY,
-  OUTGOING_RESPONSE,
   RAW_ABORTED_KEY,
   RAW_SIGNAL_KEY,
-  SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
-} from '@nextrush/types';
-import {
-  GET_RESPONSE_HEADER_KEY,
-  REMOVE_RESPONSE_HEADER_KEY,
-  SNAPSHOT_RESPONSE_HEADERS_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
 import type {
   BaseStreamWriter,
   BodySource,

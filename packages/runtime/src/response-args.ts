@@ -1,8 +1,8 @@
-import {
-  BODY_READER,
-  type BodyReaderCarrier,
-  type ResponseHeaders,
-  type ResponseOptions,
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type {
+  BodyReaderCarrier,
+  ResponseHeaders,
+  ResponseOptions,
 } from '@nextrush/types';
 import { isHeaderField } from './outgoing-headers';
 

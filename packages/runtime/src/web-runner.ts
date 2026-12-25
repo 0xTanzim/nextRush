@@ -1,8 +1,8 @@
 import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
-import type { FetchContext, Logger } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type DispatchMarkerCarrier } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { monotonicNowMs } from '@nextrush/shared/time';
+import type { DispatchMarkerCarrier, FetchContext, Logger } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY } from '@nextrush/stage-meta';
 import { createBootGate, type BootableApp } from './boot-gate';
 import {
   DEADLINE_CAPACITY_EXCEEDED_MESSAGE,

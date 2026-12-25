@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as streamApi from '../index';
+import * as streamSymbolsApi from '../symbols';
 import type {
   BaseStreamWriter,
   NDJSONStreamWriter,
@@ -33,6 +34,10 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
+  });
+
+  it('exports exactly STREAM_SINK_KEY from @nextrush/stream/symbols', () => {
+    expect(Object.keys(streamSymbolsApi).sort()).toEqual(['STREAM_SINK_KEY']);
   });
 });
 

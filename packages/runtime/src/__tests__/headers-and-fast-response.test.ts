@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/types';
+import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
 import { headersToRecord } from '../headers';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
 

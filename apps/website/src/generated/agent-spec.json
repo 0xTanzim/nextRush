@@ -460,7 +460,8 @@
       "version": "1.2.0",
       "responsibility": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
       "entrypoints": [
-        "."
+        ".",
+        "./symbols"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stream"
     },

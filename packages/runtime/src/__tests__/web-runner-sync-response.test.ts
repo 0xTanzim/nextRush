@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Logger } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Logger } from '@nextrush/types';
 import { createWebRunner, type WebRunnerApp, type WebRunnerContext } from '../web-runner';
 
 class SyncContext {

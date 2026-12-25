@@ -1,4 +1,4 @@
-import { parseIpv4Int, parseIpv6Groups } from '@nextrush/shared/net';
+import { parseIpv4Int, parseIpv6Groups } from '@nextrush/http-codec/net';
 
 export { parseIpv4Int, parseIpv6Groups };
 

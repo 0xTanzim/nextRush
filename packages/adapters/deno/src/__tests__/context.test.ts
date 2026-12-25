@@ -182,7 +182,7 @@ describe('DenoContext', () => {
     });
 
     it('recomputes _fastHdrMask when removing a fast header so no stale bit remains', async () => {
-      const { REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/types/symbols');
+      const { REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
       ctx.set('X-Alpha', '1');
@@ -195,7 +195,7 @@ describe('DenoContext', () => {
     });
 
     it('promotes fast header lookup to O(1) index when more than 8 headers are set and preserves overwrite/remove parity', async () => {
-      const { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/types/symbols');
+      const { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } = await import('@nextrush/http-codec/symbols');
       const { DenoContextCtor } = await loadDenoContextModule();
       const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
       for (let i = 0; i < 15; i++) {

@@ -1,16 +1,16 @@
-import {
-  ROUTE_PATH_RESTORE_KEY,
-  StageKind,
-  type CompiledApp,
-  type CompiledRouteIR,
-  type CompiledSlot,
-  type Context,
-  type HttpMethod,
-  type RouteParams,
+import type {
+  CompiledApp,
+  CompiledRouteIR,
+  CompiledSlot,
+  Context,
+  HttpMethod,
+  RouteParams,
 } from '@nextrush/types';
 import { HttpError, toErrorEnvelope } from '@nextrush/errors';
-import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
-import { resolveMountPathEquivalence } from '@nextrush/shared/text';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { resolveMountPathEquivalence } from '@nextrush/http-codec/text';
+import { settleHandlerReturn } from '@nextrush/stage/exec';
+import { ROUTE_PATH_RESTORE_KEY, StageKind } from '@nextrush/stage-meta';
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { createServiceUnavailableResponse } from './load-shedder';

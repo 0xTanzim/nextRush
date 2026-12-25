@@ -1,6 +1,6 @@
 import { registerScenario } from '../scenario';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
-import { OUTGOING_RESPONSE } from '@nextrush/types';
+import { OUTGOING_RESPONSE } from '@nextrush/http-codec/symbols';
 import type { ConformanceDriver } from '../drivers/types';
 import { json } from '../support';
 

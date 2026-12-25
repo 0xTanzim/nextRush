@@ -15,11 +15,11 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  type AdapterContextFactory,
-  type HandlerOptions,
-  type ProxyTrust,
-  type ServerAdapter,
+import type {
+  AdapterContextFactory,
+  HandlerOptions,
+  ProxyTrust,
+  ServerAdapter,
 } from '@nextrush/types';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';

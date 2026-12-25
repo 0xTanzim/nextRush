@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Logger } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Logger } from '@nextrush/types';
 import {
   createUniversalFetchHandler,
   DEFAULT_UNIVERSAL_TIMEOUT_MS,

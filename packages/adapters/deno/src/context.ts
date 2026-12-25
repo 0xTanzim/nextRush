@@ -1,7 +1,7 @@
 import { getClientIp, getRuntime, OutgoingResponse, sameHeaderName, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
-import { hdrBit } from '@nextrush/shared/http';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
+import { hdrBit } from '@nextrush/http-codec/http';
 
 interface DenoConnInfo {
   remoteAddr?: { hostname: string };

@@ -1,6 +1,7 @@
 import type { Application, Logger } from '@nextrush/core';
 import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
-import { monotonicNowMs } from '@nextrush/shared/time';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
 import {
   assertValidMaxBodySize,
   createBootGate,
@@ -21,8 +22,9 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import { INGRESS_TIME_KEY, type AdapterContextFactory, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
-import { RESOLVED_PROMISE, settleHandlerReturn } from '@nextrush/shared/settle';
+import { settleHandlerReturn } from '@nextrush/stage/exec';
+import { INGRESS_TIME_KEY } from '@nextrush/stage-meta';
+import type { AdapterContextFactory, HandlerOptions, ServerAdapter } from '@nextrush/types';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 import {

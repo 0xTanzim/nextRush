@@ -106,6 +106,7 @@ describe('Public API surface (runtime exports)', () => {
 
       'UNINITIALIZED_COOKIES',
       'UNINITIALIZED_SIGNED_COOKIES',
+      'SNAPSHOT_RESPONSE_HEADERS_KEY',
 
       'applyResponseHeaders',
       'applyStatusOrOptions',

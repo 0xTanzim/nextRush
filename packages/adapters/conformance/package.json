@@ -33,6 +33,7 @@
     "@nextrush/body-parser": "workspace:^",
     "@nextrush/cookies": "workspace:^",
     "@nextrush/core": "workspace:^",
+    "@nextrush/http-codec": "workspace:^",
     "@nextrush/router": "workspace:^",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/stream": "workspace:^",

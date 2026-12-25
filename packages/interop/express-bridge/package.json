@@ -53,6 +53,7 @@
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/interop/express-bridge#readme",
   "dependencies": {
     "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

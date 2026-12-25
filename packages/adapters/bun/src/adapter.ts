@@ -19,12 +19,12 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  type AdapterContextFactory,
-  type CompiledApp,
-  type HandlerOptions,
-  type ProxyTrust,
-  type ServerAdapter,
+import type {
+  AdapterContextFactory,
+  CompiledApp,
+  HandlerOptions,
+  ProxyTrust,
+  ServerAdapter,
 } from '@nextrush/types';
 import { createBunContext } from './context';
 import type { BunContext, BunIpState } from './context';

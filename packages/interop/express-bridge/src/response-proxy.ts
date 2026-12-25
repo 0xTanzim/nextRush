@@ -1,5 +1,5 @@
 import type { Context, ResponseBody } from '@nextrush/types';
-import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { GET_RESPONSE_HEADER_KEY, REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import { assertHeaderSafe } from '@nextrush/runtime';
 import { UnsupportedExpressApiError } from './errors';
 import { serializeCookie, type ExpressCookieOptions } from './cookie-serialize';

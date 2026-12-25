@@ -1,6 +1,6 @@
 import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { HttpMethod, ProxyTrust } from '@nextrush/types';
-import { STREAM_SINK_KEY } from '@nextrush/types/symbols';
+import { STREAM_SINK_KEY } from '@nextrush/stream/symbols';
 
 let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
 const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {

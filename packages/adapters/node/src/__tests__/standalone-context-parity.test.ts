@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_QUERY, WebContextBase } from '@nextrush/runtime';
-import {
-  DISPATCH_SETTLED_SYNC,
-  OUTGOING_RESPONSE,
-  SET_TRUSTED_HEADERS,
-  STREAM_OBSERVER_KEY,
-} from '@nextrush/types';
+import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { DISPATCH_SETTLED_SYNC, STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
 import { NodeContext } from '../context';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';
 

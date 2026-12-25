@@ -1,7 +1,7 @@
 import { BadRequestError, NextRushError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
-import { readStreamBounded as readSharedStreamBounded } from '@nextrush/shared/text';
+import { readStreamBounded as readSharedStreamBounded } from '@nextrush/http-codec/text';
 
 export const DEFAULT_BODY_LIMIT = 1024 * 1024;
 

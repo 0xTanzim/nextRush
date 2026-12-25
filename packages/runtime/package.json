@@ -30,8 +30,10 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:node",
