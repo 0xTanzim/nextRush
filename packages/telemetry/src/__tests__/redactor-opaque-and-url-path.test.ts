@@ -387,4 +387,59 @@ describe('opaque credential scrubbing properties', () => {
     );
     expect(withHook.redactAttributeValue('http.request.header.traceparent', HEX32)).toBe(HEX32);
   });
+
+  it('scrubs dot-delimited opaque tokens while preserving benign dotted identifiers', () => {
+    expect(scrubSecretString(`id.${HEX32}`)).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('usr_1.tok3n12')).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('pk_123.aB3cD4eF5gH6iJ7k')).toBe(REDACTED_VALUE);
+    expect(scrubSecretString('foo.bar.aB3-cD4_eF5gH6iJ7kL8')).toBe(REDACTED_VALUE);
+
+    expect(scrubSecretString('api.example.com')).toBe('api.example.com');
+    expect(scrubSecretString('1.2.3')).toBe('1.2.3');
+    expect(scrubSecretString('1.2.3-rc.1')).toBe('1.2.3-rc.1');
+    expect(scrubSecretString('v1.2.3')).toBe('v1.2.3');
+    expect(scrubSecretString('server1.prod.internal')).toBe('server1.prod.internal');
+    expect(scrubSecretString('orders.controller.ts')).toBe('orders.controller.ts');
+    expect(scrubSecretString('release-2024-03-01.tar.gz')).toBe('release-2024-03-01.tar.gz');
+  });
+
+  it('scrubs query-string secrets when captureQueryString is true while preserving non-sensitive params and fragments', () => {
+    const r = createRedactor({ captureQueryString: true });
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/users?token=supersecret&page=2&sort=asc#results')
+    ).toBe(`https://api.example.com/v1/users?token=${REDACTED_VALUE}&page=2&sort=asc#results`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/items?api_key=abc&access_token=xyz&q=shoes')
+    ).toBe(`https://api.example.com/v1/items?api_key=${REDACTED_VALUE}&access_token=${REDACTED_VALUE}&q=shoes`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/callback?data=${HEX32}&state=ok`)
+    ).toBe(`https://api.example.com/callback?data=${REDACTED_VALUE}&state=ok`);
+
+    expect(
+      r.redactUrl('https://api.example.com/callback?data=sk_live_abcdef123456&lang=en-US')
+    ).toBe(`https://api.example.com/callback?data=${REDACTED_VALUE}&lang=en-US`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/callback?t=id.${HEX32}&page=1`)
+    ).toBe(`https://api.example.com/callback?t=${REDACTED_VALUE}&page=1`);
+
+    expect(
+      r.redactUrl('/v1/users?password=pw123&filter=active#top')
+    ).toBe(`/v1/users?password=${REDACTED_VALUE}&filter=active#top`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/users?data=Bearer%20secret123&q=shoes')
+    ).toBe(`https://api.example.com/v1/users?data=${REDACTED_VALUE}&q=shoes`);
+
+    expect(
+      r.redactUrl(`https://api.example.com/v1/users?${HEX32}#section`)
+    ).toBe(`https://api.example.com/v1/users?${REDACTED_VALUE}#section`);
+
+    expect(
+      r.redactUrl('https://api.example.com/v1/search?q=shoes&page=2&debug#list')
+    ).toBe('https://api.example.com/v1/search?q=shoes&page=2&debug#list');
+  });
 });

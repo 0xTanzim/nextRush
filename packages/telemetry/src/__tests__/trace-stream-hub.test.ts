@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import {
   buildSpanRecord,
+  createMetricsHandler,
+  createTelemetry,
   createTraceStreamHub,
   type EndpointAuthOptions,
   type SpanExportRecord,
@@ -259,5 +261,44 @@ describe('trace stream endpoint security', () => {
     await hub.recentTracesHandler({ environment: 'test' })(schemeMismatch.ctx, async () => undefined);
     expect(schemeMismatch.ctx.status).toBe(403);
     hub.closeAll();
+  });
+});
+
+describe('metrics handler origin security', () => {
+  it('rejects cross-site Sec-Fetch-Site and mismatched Origin requests directly', async () => {
+    const telemetry = createTelemetry({ serviceName: 'metrics-origin-test' });
+    const handler = createMetricsHandler(telemetry, { environment: 'test' });
+
+    const crossSite = fakeCtx({
+      path: '/_nextrush/metrics',
+      headers: { 'sec-fetch-site': 'cross-site' },
+    });
+    await handler(crossSite.ctx, async () => undefined);
+    expect(crossSite.ctx.status).toBe(403);
+    expect(crossSite.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN' }),
+      403,
+    );
+
+    const badOrigin = fakeCtx({
+      path: '/_nextrush/metrics',
+      headers: { origin: 'https://evil.example', host: 'app.example' },
+    });
+    await handler(badOrigin.ctx, async () => undefined);
+    expect(badOrigin.ctx.status).toBe(403);
+    expect(badOrigin.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN' }),
+      403,
+    );
+
+    const send = vi.fn();
+    const sameOrigin = fakeCtx({
+      path: '/_nextrush/metrics',
+      headers: { origin: 'https://app.example', host: 'app.example' },
+    });
+    (sameOrigin.ctx as unknown as { send: typeof send }).send = send;
+    await handler(sameOrigin.ctx, async () => undefined);
+    expect(sameOrigin.ctx.status).toBe(200);
+    expect(send).toHaveBeenCalled();
   });
 });

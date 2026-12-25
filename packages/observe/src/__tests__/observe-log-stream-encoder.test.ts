@@ -38,4 +38,25 @@ describe('observe /_nextrush/logs/stream encoder reuse', () => {
     expect(fromObserveEndpoints).toEqual([]);
     await app.close();
   });
+
+  it('releases the log stream client slot when ctx.signal aborts abruptly', async () => {
+    const obs = observe({ service: 'log-stream-abort', sample: 1, endpoints: 'dev' });
+    const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
+    await app.ready();
+
+    try {
+      for (let i = 0; i < 6; i++) {
+        const controller = new AbortController();
+        const res = await app.fetch(
+          new Request('http://localhost/_nextrush/logs/stream', {
+            signal: controller.signal,
+          }),
+        );
+        expect(res.status, `connection ${i}`).toBe(200);
+        controller.abort();
+      }
+    } finally {
+      await app.close();
+    }
+  });
 });

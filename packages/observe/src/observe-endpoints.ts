@@ -232,7 +232,14 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             return;
           }
           let listener: ((record: CorrelatedLogRecord) => void) | undefined;
+          let abortSignalRef: AbortSignal | undefined;
+          let onAbortRef: (() => void) | undefined;
           const removeListener = (): void => {
+            if (abortSignalRef !== undefined && onAbortRef !== undefined) {
+              abortSignalRef.removeEventListener('abort', onAbortRef);
+              abortSignalRef = undefined;
+              onAbortRef = undefined;
+            }
             if (listener === undefined) return;
             logStreamListeners.delete(listener);
             listener = undefined;
@@ -273,7 +280,17 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
                 enqueue(chunk);
               };
               logStreamListeners.add(listener);
-              enqueue(SSE_ENCODER.encode(': connected\n\n'));
+              if (!enqueue(SSE_ENCODER.encode(': connected\n\n'))) return;
+              const sig = ctx.signal;
+              if (sig.aborted) {
+                removeListener();
+              } else {
+                abortSignalRef = sig;
+                onAbortRef = (): void => {
+                  removeListener();
+                };
+                sig.addEventListener('abort', onAbortRef, { once: true });
+              }
             },
             cancel() {
               removeListener();

@@ -373,6 +373,7 @@ export function createMetricsHandler(
   assertEndpointAuth('/_nextrush/metrics', options);
 
   return async (ctx: Context): Promise<void> => {
+    if (!enforceEndpointOriginSecurity(ctx, 'telemetry')) return;
     if (options.authorize) {
       const allowed = await options.authorize(ctx);
       if (!allowed) {
