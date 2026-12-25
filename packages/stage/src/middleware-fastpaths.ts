@@ -1,13 +1,13 @@
-import {
-  DISPATCH_SETTLED_SYNC,
-  type Context,
-  type DispatchMarkerCarrier,
-  type Middleware,
-  type Next,
+import type {
+  Context,
+  DispatchMarkerCarrier,
+  Middleware,
+  Next,
 } from '@nextrush/types';
-import { RESOLVED_PROMISE as RESOLVED } from '../settle.js';
-import { StructuredError, toError } from '../error.js';
-import type { ComposedMiddleware } from './middleware';
+import { StructuredError, toError } from '@nextrush/errors';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import { RESOLVED_PROMISE as RESOLVED } from './settle.js';
+import type { ComposedMiddleware } from './middleware.js';
 
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 const SETTLED_BIT = 1 << 30;

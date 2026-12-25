@@ -11,6 +11,12 @@ describe('Public API surface (runtime exports)', () => {
     const expectedRuntime = [
       'HttpError',
       'NextRushError',
+      'StructuredError',
+      'CAUGHT_ERROR_KEY',
+      'NEXTRUSH_ERROR_BRAND',
+      'UNTRACEABLE_TRACE_ID',
+      'safeReadNumber',
+      'safeReadString',
       'getHttpStatusMessage',
 
       'HeaderValidationError',

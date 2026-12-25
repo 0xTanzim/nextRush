@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stampMiddlewareMeta } from '../executor/middleware';
+import { stampMiddlewareMeta } from '../executor.js';
 import { MIDDLEWARE_META } from '@nextrush/types';
 
 describe('stampMiddlewareMeta', () => {

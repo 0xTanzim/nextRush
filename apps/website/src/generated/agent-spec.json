@@ -281,6 +281,22 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/helmet"
     },
     {
+      "name": "@nextrush/http-codec",
+      "version": "1.0.0",
+      "responsibility": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
+      "entrypoints": [
+        ".",
+        "./encoding",
+        "./http",
+        "./metadata",
+        "./net",
+        "./text",
+        "./thenable",
+        "./time"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/http-codec"
+    },
+    {
       "name": "@nextrush/logger",
       "version": "2.0.1",
       "responsibility": "Request logging middleware for NextRush - wraps @nextrush/log",
@@ -371,6 +387,15 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
     {
+      "name": "@nextrush/schema",
+      "version": "1.0.0",
+      "responsibility": "Portable Standard Schema v1 runtime validation helpers for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/schema"
+    },
+    {
       "name": "@nextrush/security",
       "version": "1.0.2",
       "responsibility": "Composite secure-by-default preset for NextRush — helmet + strict cookies + CSRF + rate limit in one call",
@@ -399,6 +424,26 @@
         "./time"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/shared"
+    },
+    {
+      "name": "@nextrush/stage",
+      "version": "1.0.0",
+      "responsibility": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
+      "entrypoints": [
+        ".",
+        "./exec",
+        "./meta"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage"
+    },
+    {
+      "name": "@nextrush/stage-meta",
+      "version": "1.0.0",
+      "responsibility": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage-meta"
     },
     {
       "name": "@nextrush/static",

@@ -23,6 +23,7 @@ export interface V5Violation {
 
 const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
   'packages/types/src/',
+  'packages/stage-meta/src/symbols.ts',
   'packages/di/src/metadata.ts',
   'packages/di/src/types.ts',
   'packages/class/src/types.ts',
@@ -34,6 +35,10 @@ const SYMBOL_FOR_OWNER_ALLOWLIST: readonly string[] = [
 
 const PORTABLE_DIRS: readonly string[] = [
   'packages/types/src',
+  'packages/http-codec/src',
+  'packages/stage-meta/src',
+  'packages/schema/src',
+  'packages/stage/src',
   'packages/shared/src',
   'packages/ax/src',
   'packages/observe/src',

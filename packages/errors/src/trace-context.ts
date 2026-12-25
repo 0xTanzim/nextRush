@@ -1,4 +1,5 @@
-import { TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import { UNTRACEABLE_TRACE_ID } from './structured';
 
 function readTraceIdFromUnknown(raw: unknown): string | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;

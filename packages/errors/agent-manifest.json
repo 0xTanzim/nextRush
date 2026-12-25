@@ -10,7 +10,7 @@
     "./catalog"
   ],
   "dependencies": {
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

@@ -1,5 +1,1 @@
-export function monotonicNowMs(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
+export * from '@nextrush/http-codec/time';

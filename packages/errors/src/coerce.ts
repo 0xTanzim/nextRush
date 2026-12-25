@@ -1,4 +1,4 @@
-import { describeThrown, safeReadNumber, safeReadString, toError } from '@nextrush/shared/error';
+import { describeThrown, safeReadNumber, safeReadString, toError } from './structured';
 
 export { describeThrown, toError };
 

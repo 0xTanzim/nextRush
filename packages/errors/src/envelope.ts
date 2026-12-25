@@ -1,4 +1,5 @@
-import { NEXTRUSH_ERROR_BRAND, type NextRushErrorEnvelope, type OperatorErrorRecord } from '@nextrush/types';
+import type { NextRushErrorEnvelope, OperatorErrorRecord } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from './structured';
 import { NextRushError, getHttpStatusMessage } from './base';
 import { resolveErrorCode } from './codes';
 import { getErrorStatus, toError, unwrapErrorChain, type ErrorChainEntry } from './coerce';

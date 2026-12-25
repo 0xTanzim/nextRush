@@ -6,7 +6,7 @@ import {
   createSingleMiddlewareRunner,
   createThreeMiddlewareRunner,
   createTwoMiddlewareRunner,
-} from '../executor/middleware-fastpaths';
+} from '../executor.js';
 
 function makeCtx(): Context {
   return {

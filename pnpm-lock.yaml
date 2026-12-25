@@ -1127,9 +1127,9 @@ importers:
 
   packages/errors:
     dependencies:
-      '@nextrush/shared':
+      '@nextrush/stage-meta':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../stage-meta
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
@@ -1181,6 +1181,22 @@ importers:
       ws:
         specifier: 'catalog:'
         version: 8.23.4
+
+  packages/http-codec:
+    dependencies:
+      '@nextrush/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/integration-tests:
     devDependencies:
@@ -1808,8 +1824,86 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/schema:
+    dependencies:
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
   packages/shared:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@nextrush/stage':
+        specifier: workspace:*
+        version: link:../stage
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
+    devDependencies:
+      '@nextrush/types':
+        specifier: workspace:*
+        version: link:../types
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/stage:
+    dependencies:
+      '@nextrush/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
+      '@nextrush/stage-meta':
+        specifier: workspace:*
+        version: link:../stage-meta
+      '@nextrush/types':
+        specifier: workspace:*
+        version: link:../types
+    devDependencies:
+      fast-check:
+        specifier: catalog:testing
+        version: 5.0.1
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.1.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/stage-meta:
+    dependencies:
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../http-codec
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types

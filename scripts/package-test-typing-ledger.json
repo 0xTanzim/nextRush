@@ -122,6 +122,14 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/http-codec",
+      "dir": "packages/http-codec",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/events",
       "dir": "packages/extensions/events",
       "hasTsconfig": true,
@@ -330,8 +338,32 @@
       "status": "typechecked-with-src"
     },
     {
+      "name": "@nextrush/schema",
+      "dir": "packages/schema",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
       "name": "@nextrush/shared",
       "dir": "packages/shared",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
+      "name": "@nextrush/stage",
+      "dir": "packages/stage",
+      "hasTsconfig": true,
+      "excludesTestsInTsconfig": false,
+      "hasTestTsconfig": false,
+      "status": "typechecked-with-src"
+    },
+    {
+      "name": "@nextrush/stage-meta",
+      "dir": "packages/stage-meta",
       "hasTsconfig": true,
       "excludesTestsInTsconfig": false,
       "hasTestTsconfig": false,

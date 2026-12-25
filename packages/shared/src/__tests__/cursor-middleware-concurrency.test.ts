@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { createCursorMiddlewareRunner } from '../executor/middleware-fastpaths';
+import { createCursorMiddlewareRunner } from '../executor.js';
 
 function makeCtx(id: string): Context {
   return {

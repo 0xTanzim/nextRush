@@ -1,4 +1,4 @@
-import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from './structured';
 import { codeForStatus } from './codes';
 import { describeThrown, unwrapErrorChain } from './coerce';
 

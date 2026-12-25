@@ -1,4 +1,10 @@
-import { MIDDLEWARE_META, ROUTES_OWNER_KEY, ROUTES_OWNERS_KEY, SECURITY_AUDIT, SECURITY_AUDITS_KEY, type Context, type Middleware, type MiddlewareMeta, type Next, type SecurityAuditCheck } from '@nextrush/types';
+import type { Context, Middleware, Next, SecurityAuditCheck } from '@nextrush/types';
+import {
+  ROUTES_OWNER_KEY,
+  ROUTES_OWNERS_KEY,
+  SECURITY_AUDIT,
+  SECURITY_AUDITS_KEY,
+} from '@nextrush/stage-meta';
 import {
   createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
@@ -6,29 +12,14 @@ import {
   createSingleMiddlewareRunner,
   createThreeMiddlewareRunner,
   createTwoMiddlewareRunner,
-} from './middleware-fastpaths';
+} from './middleware-fastpaths.js';
+
+export { stampMiddlewareMeta, type StampMiddlewareMetaOptions } from '@nextrush/stage-meta';
 
 export type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 
 export interface ComposeOptions {
   warnDoubleResponse?: boolean;
-}
-
-export interface StampMiddlewareMetaOptions {
-  readonly configurable?: boolean;
-}
-
-export function stampMiddlewareMeta<T extends object>(
-  fn: T,
-  meta: MiddlewareMeta,
-  options?: StampMiddlewareMetaOptions
-): T {
-  Object.defineProperty(fn, MIDDLEWARE_META, {
-    value: meta,
-    enumerable: false,
-    ...(options?.configurable === true ? { configurable: true } : {}),
-  });
-  return fn;
 }
 
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
@@ -37,10 +28,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
 
 type OwnerBearing = Record<symbol, unknown>;
 
-function collectOwners(
-  fn: Middleware,
-  into: Set<unknown>
-): void {
+function collectOwners(fn: Middleware, into: Set<unknown>): void {
   const rec = fn as unknown as OwnerBearing;
   const single = rec[ROUTES_OWNER_KEY];
   if (single !== undefined) into.add(single);
@@ -52,10 +40,7 @@ function collectOwners(
   }
 }
 
-function collectAudits(
-  fn: Middleware,
-  into: Set<SecurityAuditCheck>
-): void {
+function collectAudits(fn: Middleware, into: Set<SecurityAuditCheck>): void {
   const rec = fn as unknown as OwnerBearing;
   const nested = rec[SECURITY_AUDITS_KEY];
   if (Array.isArray(nested)) {
@@ -137,7 +122,6 @@ function buildComposed(
   warnDoubleResponse: boolean,
   terminalLast: boolean
 ): ComposedMiddleware {
-
   if (len === 0) {
     return createEmptyMiddlewareRunner();
   }

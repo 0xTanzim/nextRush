@@ -5,20 +5,21 @@
 ### Target Layer Topology (Critical Path Depth: 10 → 9)
 
 ```text
-L0 (Parallel, Zero Cross-L0 Runtime Chains):
+L0 (Parallel, Zero Cross-L0 Cycles):
   ├── @nextrush/types       (0 workspace deps; 0 runtime exports; pure compile-time public ports)
   ├── @nextrush/http-codec  (<= 1,000 LOC; type-only @nextrush/types; HTTP/wire/net/encoding/time/thenable/safe-prop/stream-read)
-  └── @nextrush/errors      (type-only @nextrush/types; StructuredError, HttpError, toError, describeThrown, NEXTRUSH_ERROR_BRAND, errorHandler)
+  └── @nextrush/stage-meta  (~2 kB leaf; deps: @nextrush/http-codec, type-only @nextrush/types; StageKind/Effects/Caps, audit/meta/auth-policy, defineMiddleware)
 
 L1 (Domain Leaves):
+  ├── @nextrush/errors      (deps: @nextrush/stage-meta, type-only @nextrush/types; StructuredError, HttpError, toError, describeThrown, NEXTRUSH_ERROR_BRAND, errorHandler)
   ├── @nextrush/schema      (<= 250 LOC; deps: @nextrush/http-codec, type-only @nextrush/types)
-  ├── @nextrush/stage       (deps: @nextrush/http-codec, @nextrush/errors, type-only @nextrush/types)
-  │     ├── ./meta          (lightweight metadata/effect/audit/auth-policy stamping for middleware)
-  │     └── ./exec          (compose, unrolled fastpaths, stage executor, settlement for core/router/runtime)
+  ├── @nextrush/stage       (deps: @nextrush/stage-meta, @nextrush/errors, @nextrush/http-codec, type-only @nextrush/types)
+  │     ├── ./exec (and .)  (compose, unrolled fastpaths, stage executor, settlement for core/router/runtime)
+  │     └── ./meta          (re-exports @nextrush/stage-meta for execution-layer ergonomics)
   ├── @nextrush/stream      (deps: @nextrush/http-codec, @nextrush/errors, type-only @nextrush/types)
   ├── @nextrush/di          (deps: @nextrush/http-codec, @nextrush/errors, type-only @nextrush/types)
   ├── @nextrush/router      (deps: @nextrush/http-codec, @nextrush/errors, @nextrush/stage, type-only @nextrush/types)
-  └── 16 middleware pkgs    (deps: @nextrush/stage/meta + domain L0/L1 leaves + type-only @nextrush/types)
+  └── 16 middleware pkgs    (deps: @nextrush/stage-meta + domain L0/L1 leaves + type-only @nextrush/types; @nextrush/stage forbidden)
 
 L2+:
   @nextrush/runtime (deps: @nextrush/errors, @nextrush/http-codec, @nextrush/stage/exec, type-only @nextrush/types)

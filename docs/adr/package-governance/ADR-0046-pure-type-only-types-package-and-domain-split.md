@@ -49,9 +49,9 @@
 
 **Situation:** `@nextrush/types` had accumulated `79` runtime exports (`8,934 B` of JS, `57` global `Symbol.for` keys, and `961` LOC of volatile AX/IR schemas), while `@nextrush/shared` (`2,802` LOC) had become a five-domain catch-all forcing every middleware package to import a `30.3 kB` execution engine.
 
-**Decision:** Retain `@nextrush/types` as a strictly **zero-runtime-export, zero-dependency, compile-time-only L0 public ports package** (retiring `@nextrush/types/symbols` and evicting all runtime values and cold AX/IR internals), and **retire `@nextrush/shared` completely** in favor of domain-sovereign packages: L0 `@nextrush/http-codec`, L0 `@nextrush/errors`, L1 `@nextrush/schema`, and L1 `@nextrush/stage` (`./meta` and `./exec`).
+**Decision:** Retain `@nextrush/types` as a strictly **zero-runtime-export, zero-dependency, compile-time-only L0 public ports package** (retiring `@nextrush/types/symbols` and evicting all runtime values and cold AX/IR internals), and **retire `@nextrush/shared` completely** in favor of domain-sovereign packages: L0 `@nextrush/http-codec`, L0 `@nextrush/stage-meta`, L1 `@nextrush/errors`, L1 `@nextrush/schema`, and L1 `@nextrush/stage`.
 
-**Why this option:** Empirical source inspection proved that deleting `@nextrush/types` outright creates four circular dependencies (`runtime <-> errors`, `errors <-> cookies`, `runtime <-> cookies`, and router/DI coupling in `core`) and breaks TypeScript DX on public middleware callbacks accepting `ctx: Context`, whereas purifying `@nextrush/types` achieves zero runtime bytes and depth-9 builds without cycles or DX loss.
+**Why this option:** Empirical source inspection proved that deleting `@nextrush/types` outright creates four circular dependencies (`runtime <-> errors`, `errors <-> cookies`, `runtime <-> cookies`, and router/DI coupling in `core`) and breaks TypeScript DX on public middleware callbacks accepting `ctx: Context`, whereas purifying `@nextrush/types` achieves zero runtime bytes and depth-9 builds without cycles or DX loss. Separating L0 `@nextrush/stage-meta` (~3 kB gzipped (~11 kB raw) leaf metadata/capabilities/audit/auth-policy + `defineMiddleware`) from L1 `@nextrush/stage` (pipeline executor) resolves the workspace build cycle between `@nextrush/errors` (`errorHandler()`/`notFoundHandler()` stamping `MIDDLEWARE_META`/`SECURITY_AUDIT`) and `@nextrush/stage` (`compose` throwing `StructuredError` and calling `toError`), and structurally prevents any middleware package from installing `@nextrush/stage`.
 
 **Main cost / impact:** Internal workspace consumers and any direct consumer of `@nextrush/shared` or `@nextrush/types/symbols` must migrate to the domain packages; the public `nextrush` meta-package facade remains source-compatible.
 
@@ -103,8 +103,9 @@
 | `@nextrush/types/symbols` | Existing (30 `Symbol.for` keys) | Remove | Retired; distributed to owning subsystems | `packages/types/package.json` |
 | `@nextrush/shared` | Existing (12-subpath catch-all) | Remove | Split into domain packages | `openspec/changes/domain-decongestion-and-plan-builder/` |
 | `@nextrush/http-codec` | Planned | Add (L0, `<= 1,000` LOC) | Wire/HTTP/net/encoding/stream/safe-prop | `packages/http-codec/` |
+| `@nextrush/stage-meta` | Planned | Add (L0 leaf, zero exec/errors dep) | Middleware metadata, capabilities, audit, `defineMiddleware` | `packages/stage-meta/` |
 | `@nextrush/schema` | Planned | Add (L1, `<= 250` LOC) | Standard Schema v1 runtime | `packages/schema/` |
-| `@nextrush/stage` (`./meta`, `./exec`) | Planned | Add (L1, 2 subpaths) | Middleware metadata vs pipeline execution | `packages/stage/` |
+| `@nextrush/stage` | Planned | Add (L1, `./exec` + `./meta` re-export) | Pipeline composition, stage executor, settlement | `packages/stage/` |
 
 ### 3.3 Explicitly unaffected areas
 - Public functional `nextrush` entry point (`createApp`, `Context`, `Middleware`, `HttpStatus`, `ContentType`) — preserved via facade re-exports.

@@ -1477,8 +1477,12 @@ function readWorkspaceDepNames(pkg: Record<string, unknown>): string[] {
 
 const CANONICAL_PACKAGE_LAYERS: Readonly<Record<string, number>> = {
   '@nextrush/types': 0,
-  '@nextrush/shared': 0,
+  '@nextrush/http-codec': 0,
+  '@nextrush/stage-meta': 0,
   '@nextrush/errors': 1,
+  '@nextrush/schema': 1,
+  '@nextrush/stage': 1,
+  '@nextrush/shared': 1,
   '@nextrush/di': 1,
   '@nextrush/router': 1,
   '@nextrush/runtime': 1,
@@ -1539,13 +1543,21 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
 
   const shared = byName.get('@nextrush/shared');
   if (shared) {
+    const allowedSharedDeps = new Set([
+      '@nextrush/types',
+      '@nextrush/http-codec',
+      '@nextrush/stage-meta',
+      '@nextrush/errors',
+      '@nextrush/schema',
+      '@nextrush/stage',
+    ]);
     const ws = readWorkspaceDepNames(shared.pkg);
-    const bad = ws.filter((d) => d !== '@nextrush/types');
+    const bad = ws.filter((d) => !allowedSharedDeps.has(d));
     if (bad.length > 0) {
       violations.push({
         rule: 'layer-direction',
         file: `${shared.dir}/package.json`,
-        detail: `@nextrush/shared may only depend on @nextrush/types; found: ${bad.join(', ')}`,
+        detail: `@nextrush/shared may only depend on foundation packages (${[...allowedSharedDeps].join(', ')}); found: ${bad.join(', ')}`,
       });
     }
   }
@@ -1605,6 +1617,13 @@ export function checkLayerDirection(repoRoot: string): ArchitectureViolation[] {
           rule: 'layer-direction',
           file: `${pkg.dir}/package.json`,
           detail: `${pkg.name} (middleware layer) must not depend on @nextrush/runtime`,
+        });
+      }
+      if (allDeps.has('@nextrush/stage')) {
+        violations.push({
+          rule: 'layer-direction',
+          file: `${pkg.dir}/package.json`,
+          detail: `${pkg.name} (middleware layer) must not depend on @nextrush/stage (use @nextrush/stage-meta)`,
         });
       }
     }

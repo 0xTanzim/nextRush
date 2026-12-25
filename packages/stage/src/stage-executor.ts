@@ -1,137 +1,49 @@
+import type {
+  Context,
+  DispatchMarkerCarrier,
+  Middleware,
+  RouteAuthPolicy,
+  RouteHandler,
+  SecurityCapability,
+  SecurityProfile,
+  StageIR,
+  StageKindValue,
+} from '@nextrush/types';
+import { isBodylessMethod } from '@nextrush/http-codec/http';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { resolveMountPathEquivalence } from '@nextrush/http-codec/text';
 import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_NAME_KEY,
-  ROUTE_CAPS_ALL_MASK,
-  SECURITY_CAPABILITIES,
   SKIP_ON_BODYLESS,
-  STAGE_EFFECTS,
-  STAGE_EFFECTS_ALL_MASK,
-  STAGE_KIND,
-  STAGE_SECURITY_CAPABILITIES,
   StageEffects,
   StageKind,
-  type Context,
-  type DispatchMarkerCarrier,
-  type ExecutionTier,
-  type Middleware,
-  type RouteAuthPolicy,
-  type RouteCapsMask,
-  type RouteHandler,
-  type SecurityCapability,
-  type SecurityProfile,
-  type StageEffectsMask,
-  type StageIR,
-  type StageKindValue,
-} from '@nextrush/types';
-import { WRAPPED_STAGE_ORIGINS_KEY } from '@nextrush/types/symbols';
-import { isBodylessMethod } from '../http.js';
-import { isThenable } from '../thenable.js';
-import { settleHandlerReturn, RESOLVED_PROMISE } from '../settle.js';
-import { resolveMountPathEquivalence } from '../text.js';
-import { composePipeline } from './middleware';
-import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths';
+  classifySecurityCapabilities,
+  classifyStageEffects,
+  classifyStageKind,
+} from '@nextrush/stage-meta';
+import { settleHandlerReturn, RESOLVED_PROMISE } from './settle.js';
+import { composePipeline } from './middleware.js';
+import { rejectMultipleNext, rejectSyncError } from './middleware-fastpaths.js';
+
+export {
+  classifySecurityCapabilities,
+  classifyStageEffects,
+  classifyStageKind,
+  isSecurityCapability,
+  isValidExecutionTier,
+  isValidRouteCapsMask,
+  isValidStageEffectsMask,
+  isValidStageKind,
+  markSkipOnBodyless,
+  recordWrappedStageOrigins,
+  stageWrapsOrigin,
+  tagSecurityCapabilities,
+  tagStage,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
-
-export function isValidStageEffectsMask(value: unknown): value is StageEffectsMask {
-  return typeof value === 'number' && (value & STAGE_EFFECTS_ALL_MASK) === value;
-}
-
-export function isValidRouteCapsMask(value: unknown): value is RouteCapsMask {
-  return typeof value === 'number' && (value & ROUTE_CAPS_ALL_MASK) === value;
-}
-
-export function isValidStageKind(value: unknown): value is StageKindValue {
-  return typeof value === 'number' && (value & 0x07) === value;
-}
-
-export function isValidExecutionTier(value: unknown): value is ExecutionTier {
-  return (
-    typeof value === 'string' &&
-    (value === 'route-first-lean' || value === 'tier1-direct' || value === 'tier1-onion')
-  );
-}
-
-export function tagStage<T extends Middleware>(fn: T, kind: StageKindValue): T {
-  if (!isValidStageKind(kind)) {
-    // ax-allow: web-spec
-    throw new RangeError(
-      `Invalid StageKind ${String(kind)}; expected an integer in [0, 7] (StageKind.ONION..StageKind.FILTER).`
-    );
-  }
-  (fn as unknown as Record<symbol, StageKindValue>)[STAGE_KIND] = (kind | 0) as StageKindValue;
-  return fn;
-}
-
-export function tagStageEffects<T extends Middleware>(fn: T, effects: StageEffectsMask): T {
-  if (!isValidStageEffectsMask(effects)) {
-    // ax-allow: web-spec
-    throw new RangeError(
-      `Invalid StageEffects mask ${String(effects)}; expected a non-negative integer bitmask within 0x${STAGE_EFFECTS_ALL_MASK.toString(16)}.`
-    );
-  }
-  const slot = fn as unknown as Record<symbol, unknown>;
-  const stored = slot[STAGE_EFFECTS];
-  const base = isValidStageEffectsMask(stored) ? stored : 0;
-  slot[STAGE_EFFECTS] = base | effects;
-  return fn;
-}
-
-export function classifyStageEffects(fn: Middleware): StageEffectsMask {
-  const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_EFFECTS];
-  if (!isValidStageEffectsMask(tagged)) return StageEffects.NONE;
-  return tagged;
-}
-
-const VALID_SECURITY_CAPABILITIES: ReadonlySet<string> = new Set<string>(SECURITY_CAPABILITIES);
-
-export function isSecurityCapability(value: unknown): value is SecurityCapability {
-  return typeof value === 'string' && VALID_SECURITY_CAPABILITIES.has(value);
-}
-
-function addEffectDerivedCapabilities(effects: StageEffectsMask, target: Set<SecurityCapability>): void {
-  if ((effects & StageEffects.ENFORCES_AUTHN) !== 0) target.add('authn');
-  if ((effects & StageEffects.ENFORCES_AUTHZ) !== 0) target.add('authz');
-  if ((effects & StageEffects.RATE_LIMITS) !== 0) target.add('rate-limit');
-}
-
-function readStoredSecurityCapabilities(fn: Middleware): readonly SecurityCapability[] {
-  const stored = (fn as unknown as Record<symbol, unknown>)[STAGE_SECURITY_CAPABILITIES];
-  if (!Array.isArray(stored)) return [];
-  const valid: SecurityCapability[] = [];
-  for (const item of stored) {
-    if (isSecurityCapability(item)) valid.push(item);
-  }
-  return valid;
-}
-
-export function tagSecurityCapabilities<T extends Middleware>(
-  fn: T,
-  capabilities: readonly SecurityCapability[],
-): T {
-  const merged = new Set<SecurityCapability>(readStoredSecurityCapabilities(fn));
-  for (const cap of capabilities) {
-    if (!isSecurityCapability(cap)) {
-      // ax-allow: web-spec
-      throw new RangeError(
-        `Invalid SecurityCapability "${String(cap)}"; expected one of: ${SECURITY_CAPABILITIES.join(', ')}.`,
-      );
-    }
-    merged.add(cap);
-  }
-  if (merged.size > 0) {
-    (fn as unknown as Record<symbol, readonly SecurityCapability[]>)[STAGE_SECURITY_CAPABILITIES] =
-      Object.freeze(Array.from(merged).sort());
-  }
-  return fn;
-}
-
-export function classifySecurityCapabilities(fn: Middleware): readonly SecurityCapability[] {
-  const merged = new Set<SecurityCapability>(readStoredSecurityCapabilities(fn));
-  addEffectDerivedCapabilities(classifyStageEffects(fn), merged);
-  if (merged.size === 0) return [];
-  return Array.from(merged).sort();
-}
 
 export interface RouteSecurityPolicyInput {
   readonly policy: RouteAuthPolicy | undefined;
@@ -151,7 +63,7 @@ export interface RouteSecurityPolicyVerdict {
 }
 
 export function verifyRouteSecurityPolicy(
-  input: RouteSecurityPolicyInput,
+  input: RouteSecurityPolicyInput
 ): RouteSecurityPolicyVerdict {
   const { policy, capabilities, isMutation, profile } = input;
   const hasAuthN = capabilities.has('authn');
@@ -191,23 +103,12 @@ export function verifyRouteSecurityPolicy(
   if (isMutation) {
     if (!hasAuthN) {
       violations.push('missing-authn');
-    } else if (
-      !hasAuthZ &&
-      (profile === 'strict-api' || profile === 'internal-service')
-    ) {
+    } else if (!hasAuthZ && (profile === 'strict-api' || profile === 'internal-service')) {
       violations.push('missing-authz');
     }
   }
 
   return { ok: violations.length === 0, violations };
-}
-
-export function classifyStageKind(fn: Middleware): StageKindValue {
-  const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
-  if (isValidStageKind(tagged)) {
-    return tagged;
-  }
-  return StageKind.ONION;
 }
 
 export function toStageIR(fn: Middleware, index = 0): StageIR {
@@ -228,14 +129,14 @@ export function toStageIR(fn: Middleware, index = 0): StageIR {
 
 export function isStageEffectiveForMethod(
   stage: Pick<StageIR, 'skipOnBodyless'>,
-  method: string,
+  method: string
 ): boolean {
   return !(stage.skipOnBodyless === true && isBodylessMethod(method.toUpperCase()));
 }
 
 export function filterEffectiveStages(
   stages: readonly StageIR[],
-  method: string,
+  method: string
 ): readonly StageIR[] {
   if (!isBodylessMethod(method.toUpperCase())) return stages;
   let hasSkipped = false;
@@ -247,54 +148,6 @@ export function filterEffectiveStages(
   }
   if (!hasSkipped) return stages;
   return stages.filter((s) => s.skipOnBodyless !== true);
-}
-
-export function markSkipOnBodyless<T extends Middleware>(fn: T): T {
-  (fn as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
-  return fn;
-}
-
-export function recordWrappedStageOrigins<T extends Middleware>(
-  wrapped: T,
-  origins: readonly Middleware[],
-  effects?: StageEffectsMask,
-  capabilities?: readonly SecurityCapability[],
-): T {
-  const slot = wrapped as unknown as Record<symbol, unknown>;
-  const existing = slot[WRAPPED_STAGE_ORIGINS_KEY];
-  const merged: unknown[] = Array.isArray(existing) ? [...(existing as unknown[]), ...origins] : [...origins];
-  slot[WRAPPED_STAGE_ORIGINS_KEY] = merged;
-  if (effects !== undefined && effects !== StageEffects.NONE) {
-    tagStageEffects(wrapped, effects);
-  }
-  const inheritedCaps = new Set<SecurityCapability>();
-  if (capabilities !== undefined) {
-    for (const cap of capabilities) inheritedCaps.add(cap);
-  }
-  for (const origin of origins) {
-    if (typeof origin !== 'function') continue;
-    for (const cap of classifySecurityCapabilities(origin)) inheritedCaps.add(cap);
-  }
-  if (inheritedCaps.size > 0) {
-    tagSecurityCapabilities(wrapped, Array.from(inheritedCaps));
-  }
-  return wrapped;
-}
-
-export function stageWrapsOrigin(
-  stageFn: unknown,
-  target: unknown,
-  visited = new Set<unknown>(),
-): boolean {
-  if (stageFn === target) return true;
-  if (typeof stageFn !== 'function' || visited.has(stageFn)) return false;
-  visited.add(stageFn);
-  const origins = (stageFn as unknown as Record<symbol, unknown>)[WRAPPED_STAGE_ORIGINS_KEY];
-  if (!Array.isArray(origins)) return false;
-  for (const origin of origins) {
-    if (stageWrapsOrigin(origin, target, visited)) return true;
-  }
-  return false;
 }
 
 function middlewareName(fn: Middleware, index: number): string {
@@ -313,7 +166,11 @@ function sealNextSlot(ctx: Context): void {
   if (ctx.setNext) ctx.setNext(rejectMultipleNext);
 }
 
-function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync: boolean): Promise<void> {
+function invokeHandlerStage(
+  ctx: Context,
+  handler: RouteHandler,
+  shouldMarkSync: boolean
+): Promise<void> {
   if (ctx.setNext) ctx.setNext(NOOP_NEXT);
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
@@ -554,9 +411,7 @@ export function compileStageExecutor(
   }
 
   const active: readonly StageIR[] =
-    options.isBodyless === true
-      ? stages.filter((s) => s.skipOnBodyless !== true)
-      : stages;
+    options.isBodyless === true ? stages.filter((s) => s.skipOnBodyless !== true) : stages;
 
   const len = active.length;
   let exec: (ctx: Context) => Promise<void>;

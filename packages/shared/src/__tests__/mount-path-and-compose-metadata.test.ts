@@ -7,7 +7,7 @@ import {
   type SecurityAuditCheck,
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
-import { compose } from '../executor/middleware';
+import { compose } from '../executor.js';
 import { resolveMountPathEquivalence } from '../text';
 
 describe('resolveMountPathEquivalence', () => {
