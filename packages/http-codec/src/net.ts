@@ -169,7 +169,11 @@ export function isPrivateOrMetadataHost(
       return true;
     }
     let embedded: number | undefined;
-    if (groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xffff || groups[5] === 0)) {
+    const isZeroPrefix = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0;
+    if (
+      isZeroPrefix &&
+      ((groups[4] === 0 && (groups[5] === 0xffff || groups[5] === 0)) || (groups[4] === 0xffff && groups[5] === 0))
+    ) {
       embedded = ((groups[6]! << 16) | groups[7]!) >>> 0;
     } else if (
       first === 0x64 &&

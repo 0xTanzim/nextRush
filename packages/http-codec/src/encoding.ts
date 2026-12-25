@@ -48,6 +48,19 @@ export function toBase64(bytes: Uint8Array): string {
   return result;
 }
 
+export function fromBase64(str: string): Uint8Array {
+  if (str.length === 0) return new Uint8Array(0);
+  if (HAS_NATIVE_BASE64) {
+    return (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64!(str);
+  }
+  const binary = atob(str);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   if (HAS_NATIVE_BASE64) {
     return (bytes as unknown as WithOptionalBase64).toBase64!({ alphabet: 'base64url', omitPadding: true });

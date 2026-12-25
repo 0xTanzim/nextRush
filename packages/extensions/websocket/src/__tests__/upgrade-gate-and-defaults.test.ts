@@ -238,4 +238,18 @@ describe('canonical upgrade-gate module and fail-closed defaults', () => {
       process.off('unhandledRejection', onUnhandled);
     }
   });
+
+  it('recognizes callable thenables returned from verifyClient', async () => {
+    const fnThenable = Object.assign(() => undefined, {
+      then: (onFulfilled: (value: boolean) => unknown) => Promise.resolve(false).then(onFulfilled),
+    });
+    const gateWss = new WebSocketServer({
+      allowedOrigins: ['*'],
+      verifyClient: (() => fnThenable) as unknown as NonNullable<ConstructorParameters<typeof WebSocketServer>[0]>['verifyClient'],
+    });
+    const res = gateWss.handleUpgradeWeb(
+      new Request('https://app.example/', { headers: { host: 'app.example' } }),
+    );
+    expect(res.status).toBe(500);
+  });
 });

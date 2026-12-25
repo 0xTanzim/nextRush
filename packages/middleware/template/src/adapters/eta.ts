@@ -34,8 +34,6 @@ const DEFAULT_EXT = '.eta';
 
 const loadEta = createEngineLoader<EtaModule>(
   'Eta',
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore - Eta is an optional peer dependency
   () => import('eta')
 );
 

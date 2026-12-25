@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as fc from 'fast-check';
 import {
   createHmacKeyCache,
+  fromBase64,
   fromBase64Url,
   toBase64,
   toBase64Url,
@@ -19,7 +20,9 @@ import {
   formatBytes,
   hasControlChar,
   hasCtlChar,
+  hasDotDotSegment,
   hasDotSegment,
+  hasTraversalSegment,
   isNodeReadable,
   isValidUuid,
   normalizeAxExplainPath,
@@ -41,6 +44,7 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
       fc.property(fc.uint8Array({ maxLength: 512 }), (bytes) => {
         const b64 = toBase64(bytes);
         expect(b64).toMatch(/^[A-Za-z0-9+/]*=*$/);
+        expect(fromBase64(b64)).toEqual(bytes);
         const url = toBase64Url(bytes);
         expect(url).not.toMatch(/[+/=]/);
         expect(fromBase64Url(url)).toEqual(bytes);
@@ -59,6 +63,8 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
       const mod = await import('../encoding.js');
       const sample = new Uint8Array([1, 2, 3, 250, 255, 0, 42]);
       expect(mod.fromBase64Url(mod.toBase64Url(sample))).toEqual(sample);
+      expect(mod.fromBase64(mod.toBase64(sample))).toEqual(sample);
+      expect(mod.fromBase64('')).toEqual(new Uint8Array(0));
       expect(mod.toBase64(new Uint8Array([65]))).toBe('QQ==');
       const origBtoa = globalThis.btoa;
       vi.stubGlobal('btoa', undefined);
@@ -181,7 +187,14 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
   });
 
   it('handles text, size, byte-length, IP, CIDR, private metadata, CTL, and explain path utilities', async () => {
-    expect(escapeHtml('<a & "b">')).toBe('&lt;a &amp; &quot;b&quot;&gt;');
+    expect(escapeHtml('<a & "b" \'c\' `d`>')).toBe('&lt;a &amp; &quot;b&quot; &#39;c&#39; &#96;d&#96;&gt;');
+    expect(hasDotDotSegment('../secret')).toBe(true);
+    expect(hasDotDotSegment('a\\..\\b')).toBe(true);
+    expect(hasDotDotSegment('a..b.txt')).toBe(false);
+    expect(hasTraversalSegment('/a/../b')).toBe(true);
+    expect(hasTraversalSegment('/a/%2e%2e/b')).toBe(true);
+    expect(hasTraversalSegment('/a/%252e%252e/b')).toBe(true);
+    expect(hasTraversalSegment('/a/safe..file.txt')).toBe(false);
     expect(hasDotSegment('/a/../b')).toBe(true);
     expect(hasDotSegment('/a/%2e%2e/b')).toBe(true);
     expect(hasDotSegment('/a/./b')).toBe(true);
@@ -297,6 +310,11 @@ describe('@nextrush/http-codec encoding, time, thenable, metadata, net, and text
     expect(isPrivateOrMetadataHost('127.0.0.1', { allowLoopback: false })).toBe(true);
     expect(isPrivateOrMetadataHost('[::ffff:7f00:1]', { allowLoopback: true })).toBe(false);
     expect(isPrivateOrMetadataHost('[::ffff:7f00:1]', { allowLoopback: false })).toBe(true);
+    expect(isPrivateOrMetadataHost('[::ffff:0:127.0.0.1]', { allowLoopback: false })).toBe(true);
+    expect(isPrivateOrMetadataHost('[::ffff:0:127.0.0.1]', { allowLoopback: true })).toBe(false);
+    expect(isPrivateOrMetadataHost('[::ffff:0:169.254.169.254]')).toBe(true);
+    expect(isPrivateOrMetadataHost('[::ffff:0:10.0.0.1]')).toBe(true);
+    expect(isPrivateOrMetadataHost('[::ffff:0:1.1.1.1]')).toBe(false);
     expect(isPrivateOrMetadataHost('[64:ff9b:1::7f00:1]')).toBe(true);
     expect(isPrivateOrMetadataHost('[64:ff9b:1::1.2.3.4]')).toBe(true);
     expect(isPrivateOrMetadataHost('[::127.0.0.1]')).toBe(true);

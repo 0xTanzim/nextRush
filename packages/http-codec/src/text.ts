@@ -74,13 +74,36 @@ export function hasDotSegment(path: string): boolean {
   return false;
 }
 
+export function hasDotDotSegment(value: string): boolean {
+  return value.split(/[\\/]/).includes('..');
+}
+
+export function hasTraversalSegment(value: string): boolean {
+  if (hasDotDotSegment(value)) return true;
+  if (value.includes('%')) {
+    let decoded = value;
+    for (let pass = 0; pass < 3; pass++) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        break;
+      }
+      if (hasDotDotSegment(decoded)) return true;
+    }
+  }
+  return false;
+}
+
 export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+    .replaceAll("'", '&#39;')
+    .replaceAll('`', '&#96;');
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -5,6 +5,7 @@ import {
   NotFoundError,
   toErrorEnvelope,
 } from '@nextrush/errors';
+import { hasTraversalSegment } from '@nextrush/http-codec/text';
 import { MIDDLEWARE_META, SECURITY_AUDIT } from '@nextrush/stage-meta';
 import type { Middleware, Next, SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
@@ -120,31 +121,6 @@ async function failOrNext(
         ? new ForbiddenError(message)
         : new NotFoundError(message);
   ctx.json({ ...toErrorEnvelope(error) });
-}
-
-function hasDotDotSegment(value: string): boolean {
-  for (const segment of value.split(/[\\/]/)) {
-    if (segment === '..') return true;
-  }
-  return false;
-}
-
-function hasTraversalSegment(value: string): boolean {
-  if (hasDotDotSegment(value)) return true;
-  if (value.includes('%')) {
-    let decoded = value;
-    for (let pass = 0; pass < 3; pass++) {
-      try {
-        const next = decodeURIComponent(decoded);
-        if (next === decoded) break;
-        decoded = next;
-      } catch {
-        break;
-      }
-      if (hasDotDotSegment(decoded)) return true;
-    }
-  }
-  return false;
 }
 
 export function serveStatic(options: StaticOptions): Middleware {

@@ -1,4 +1,4 @@
-import { toBase64 } from '@nextrush/http-codec/encoding';
+import { fromBase64, toBase64 } from '@nextrush/http-codec/encoding';
 import {
   OTEL_INSTRUMENTATION_SCOPE_NAME,
   OTEL_SEMCONV_SCHEMA_URL,
@@ -71,13 +71,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 function base64ToBytes(b64: string): Uint8Array {
-  if (b64.length === 0) return new Uint8Array(0);
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
+  return b64.length === 0 ? new Uint8Array(0) : fromBase64(b64);
 }
 
 function mapKeyValueJson(kv: KeyValueIR): Record<string, unknown> {

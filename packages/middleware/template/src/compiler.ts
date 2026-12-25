@@ -1,3 +1,4 @@
+import { escapeHtml } from '@nextrush/http-codec/text';
 import { TemplateError } from './errors';
 import { createHelperRegistry } from './helpers';
 import { readOwnDataProperty } from './own-property';
@@ -34,12 +35,6 @@ const HTML_ENTITIES: Record<string, string> = {
   "'": '&#39;',
   '`': '&#96;',
 };
-
-const HTML_ESCAPE_REGEX = /[&<>"'`]/g;
-
-function escapeHtml(str: string): string {
-  return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
-}
 
 const UNQUOTED_ATTR_ENTITIES: Record<string, string> = {
   ...HTML_ENTITIES,

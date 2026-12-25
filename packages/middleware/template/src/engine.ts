@@ -1,4 +1,4 @@
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import {
   assertRealTemplatePath,
@@ -151,21 +151,12 @@ export class TemplateEngine {
       );
     }
 
-    let realRoot: string;
     let realTarget: string;
     try {
-      [realRoot, realTarget] = await Promise.all([realpath(root), realpath(filepath)]);
-    } catch {
+      realTarget = await assertRealTemplatePath(root, filepath, name);
+    } catch (err) {
+      if (err instanceof TemplateError) throw err;
       throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${name}`, 404);
-    }
-
-    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
-    if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
-      throw new TemplateError(
-        'TEMPLATE_PATH_TRAVERSAL',
-        `Template path traversal detected: ${name}`,
-        400
-      );
     }
 
     try {
@@ -190,24 +181,14 @@ export class TemplateEngine {
       );
     }
 
-    let realRoot: string;
     let realPartialsPath: string;
     try {
-      [realRoot, realPartialsPath] = await Promise.all([realpath(root), realpath(partialsPath)]);
+      realPartialsPath = await assertRealTemplatePath(root, partialsPath, this.options.partialsDir);
     } catch (err) {
       if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
         return;
       }
       throw err;
-    }
-
-    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
-    if (realPartialsPath !== realRoot && !realPartialsPath.startsWith(realRootPrefix)) {
-      throw new TemplateError(
-        'TEMPLATE_PATH_TRAVERSAL',
-        `Partials directory traversal detected: ${this.options.partialsDir}`,
-        400
-      );
     }
 
     const loaded = new Map<string, string>();
@@ -222,15 +203,7 @@ export class TemplateEngine {
         let source: string;
         try {
           const entryInfo = await lstat(candidate);
-          const realCandidate = await realpath(candidate);
-
-          if (realCandidate !== realRoot && !realCandidate.startsWith(realRootPrefix)) {
-            throw new TemplateError(
-              'TEMPLATE_PATH_TRAVERSAL',
-              `Partial path traversal detected: ${file}`,
-              400
-            );
-          }
+          const realCandidate = await assertRealTemplatePath(root, candidate, file);
 
           if (entryInfo.isSymbolicLink()) {
             const targetInfo = await stat(realCandidate);

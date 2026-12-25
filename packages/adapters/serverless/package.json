@@ -41,6 +41,7 @@
     "@nextrush/adapter-edge": "workspace:^",
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^"
   },

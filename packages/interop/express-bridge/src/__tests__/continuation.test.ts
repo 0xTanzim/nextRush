@@ -200,4 +200,19 @@ describe('continuation state machine', () => {
     }));
     await expect(cont.promise).resolves.toBeUndefined();
   });
+
+  it('does not throw ReferenceError when global process is undefined', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('process', undefined);
+    try {
+      const cont = createContinuation({ ctx: ctx(), downstream, rawRes: {} });
+      cont.expressNext();
+      expect(() => cont.expressNext()).not.toThrow();
+      await expect(cont.promise).resolves.toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    }
+  });
 });

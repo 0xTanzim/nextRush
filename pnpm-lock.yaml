@@ -935,6 +935,9 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
       '@nextrush/runtime':
         specifier: workspace:^
         version: link:../../runtime
@@ -1221,6 +1224,9 @@ importers:
       '@nextrush/errors':
         specifier: workspace:^
         version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
       '@nextrush/stage-meta':
         specifier: workspace:*
         version: link:../../stage-meta
@@ -1727,6 +1733,9 @@ importers:
       '@nextrush/errors':
         specifier: workspace:*
         version: link:../../errors
+      '@nextrush/http-codec':
+        specifier: workspace:*
+        version: link:../../http-codec
       '@nextrush/stage-meta':
         specifier: workspace:*
         version: link:../../stage-meta

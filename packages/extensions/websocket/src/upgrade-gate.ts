@@ -1,4 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
+import { isThenable } from '@nextrush/http-codec/thenable';
 import type { IncomingMessage } from 'node:http';
 import { escapeRegex, type WebSocketOptions } from './types';
 
@@ -285,14 +286,6 @@ export function verifyOrigin(policy: OriginPolicy, request: IncomingMessage): bo
     if (regex.test(origin)) return true;
   }
   return false;
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as PromiseLike<unknown>).then === 'function'
-  );
 }
 
 export class UpgradeGate {
