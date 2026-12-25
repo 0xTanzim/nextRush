@@ -1,6 +1,13 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { hdrBit, methodToId } from '../http.js';
+import {
+  hdrBit,
+  isBodylessMethod,
+  isCookieOws,
+  isHttpToken,
+  isMutatingMethod,
+  methodToId,
+} from '../http.js';
 
 describe('methodToId', () => {
   it('maps every recognized method to a stable id and unknown methods to -1', () => {
@@ -65,5 +72,50 @@ describe('hdrBit', () => {
     expect(hdrBit('8')).toBe(-2147483648);
     expect(hdrBit('')).toBe(1);
     expect(hdrBit('content-type')).not.toBe(0);
+  });
+});
+
+describe('isBodylessMethod and isMutatingMethod', () => {
+  it('classifies bodyless methods strictly by uppercase name', () => {
+    expect(isBodylessMethod('GET')).toBe(true);
+    expect(isBodylessMethod('HEAD')).toBe(true);
+    expect(isBodylessMethod('OPTIONS')).toBe(true);
+    expect(isBodylessMethod('TRACE')).toBe(true);
+    expect(isBodylessMethod('POST')).toBe(false);
+    expect(isBodylessMethod('PUT')).toBe(false);
+    expect(isBodylessMethod('PATCH')).toBe(false);
+    expect(isBodylessMethod('DELETE')).toBe(false);
+    expect(isBodylessMethod('QUERY')).toBe(false);
+    expect(isBodylessMethod('get')).toBe(false);
+  });
+
+  it('classifies mutating methods case-insensitively', () => {
+    expect(isMutatingMethod('POST')).toBe(true);
+    expect(isMutatingMethod('put')).toBe(true);
+    expect(isMutatingMethod('Patch')).toBe(true);
+    expect(isMutatingMethod('delete')).toBe(true);
+    expect(isMutatingMethod('GET')).toBe(false);
+    expect(isMutatingMethod('HEAD')).toBe(false);
+    expect(isMutatingMethod('OPTIONS')).toBe(false);
+    expect(isMutatingMethod('QUERY')).toBe(false);
+  });
+});
+
+describe('isCookieOws and isHttpToken', () => {
+  it('recognizes only SP (0x20) and HTAB (0x09) as cookie OWS', () => {
+    expect(isCookieOws(0x20)).toBe(true);
+    expect(isCookieOws(0x09)).toBe(true);
+    expect(isCookieOws(0x0a)).toBe(false);
+    expect(isCookieOws(0x0d)).toBe(false);
+    expect(isCookieOws(0x41)).toBe(false);
+  });
+
+  it('validates HTTP token names against the tchar grammar', () => {
+    expect(isHttpToken('Content-Type')).toBe(true);
+    expect(isHttpToken('X_Custom!#$%&\'*+-.^_`|~09')).toBe(true);
+    expect(isHttpToken('')).toBe(false);
+    expect(isHttpToken('Bad Header')).toBe(false);
+    expect(isHttpToken('Bad:Header')).toBe(false);
+    expect(isHttpToken('Bad\r\nHeader')).toBe(false);
   });
 });
