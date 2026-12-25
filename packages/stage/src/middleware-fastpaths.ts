@@ -4,7 +4,7 @@ import type {
   Middleware,
   Next,
 } from '@nextrush/types';
-import { StructuredError, toError } from '@nextrush/errors';
+import { StructuredError, toError } from '@nextrush/errors/structured';
 import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
 import { RESOLVED_PROMISE as RESOLVED } from './settle.js';
 import type { ComposedMiddleware } from './middleware.js';

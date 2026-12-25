@@ -10,6 +10,7 @@ export default defineConfig({
     'src/thenable.ts',
     'src/text.ts',
     'src/metadata.ts',
+    'src/symbols.ts',
   ],
   format: ['esm'],
   dts: true,

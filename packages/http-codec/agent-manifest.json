@@ -10,6 +10,7 @@
     "./http",
     "./metadata",
     "./net",
+    "./symbols",
     "./text",
     "./thenable",
     "./time"

@@ -21,6 +21,11 @@
       "nextrush-source": "./src/capabilities.ts",
       "types": "./dist/capabilities.d.ts",
       "import": "./dist/capabilities.js"
+    },
+    "./structured": {
+      "nextrush-source": "./src/structured.ts",
+      "types": "./dist/structured.d.ts",
+      "import": "./dist/structured.js"
     }
   },
   "files": [

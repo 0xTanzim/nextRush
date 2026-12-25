@@ -1,4 +1,4 @@
-import type { BenchmarkReport, BenchmarkRouteResult, MemoryProbe } from '@nextrush/types';
+import type { BenchmarkReport, BenchmarkRouteResult, MemoryProbe } from '../types';
 import { describe, expect, it } from 'vitest';
 import {
   aggregateProcessRuns,

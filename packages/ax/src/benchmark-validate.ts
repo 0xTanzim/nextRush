@@ -1,5 +1,5 @@
 import { NextRushError } from '@nextrush/errors';
-import type { BenchmarkReport } from '@nextrush/types';
+import type { BenchmarkReport } from './types';
 
 export const VALID_BENCHMARK_CONFIDENCE = new Set<string>(['high', 'moderate', 'low', 'insufficient']);
 

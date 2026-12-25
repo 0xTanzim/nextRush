@@ -6,4 +6,4 @@ export {
   toError,
   type StructuredErrorJSON,
   type StructuredErrorOptions,
-} from '@nextrush/errors';
+} from '@nextrush/errors/structured';

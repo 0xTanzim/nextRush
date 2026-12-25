@@ -1,4 +1,5 @@
-import { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, StageKind, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type IrPassContext, type Middleware, type MiddlewareMeta, type SourceOrigin, type StageIR, type TraceHop } from '@nextrush/types';
+import { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY, StageKind, type CompiledAppIR, type CompiledRouteIR, type Context, type GlobalStackStages, type IrPass, type IrPassContext, type Middleware, type MiddlewareMeta, type SourceOrigin, type StageIR } from '@nextrush/types';
+import type { TraceHop } from './types';
 import { classifyStageEffects, recordWrappedStageOrigins } from '@nextrush/shared/executor';
 import { settleHandlerReturn } from '@nextrush/shared/settle';
 import { SNAPSHOT_RESPONSE_HEADERS_KEY } from '@nextrush/types/symbols';

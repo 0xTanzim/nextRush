@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as errorsApi from '../index';
+import * as structuredApi from '../structured';
 import type { ErrorHandlerOptions } from '../index';
 import type { HttpErrorOptions } from '../index';
 import type { ValidationIssue } from '../index';
+import type { StructuredErrorJSON, StructuredErrorOptions } from '../structured';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -115,6 +117,26 @@ describe('Public API surface (runtime exports)', () => {
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
     type Surface = [HttpErrorOptions, ValidationIssue, ErrorHandlerOptions];
+    expectTypeOf<Surface>().not.toBeNever();
+  });
+});
+
+describe('Structured subpath surface', () => {
+  it('exports only the lightweight structured error helpers', () => {
+    const actualExports = Object.keys(structuredApi).sort();
+    const expectedRuntime = [
+      'CAUGHT_ERROR_KEY',
+      'NEXTRUSH_ERROR_BRAND',
+      'StructuredError',
+      'UNTRACEABLE_TRACE_ID',
+      'describeThrown',
+      'safeReadNumber',
+      'safeReadString',
+      'toError',
+    ].sort();
+
+    expect(actualExports).toEqual(expectedRuntime);
+    type Surface = [StructuredErrorJSON, StructuredErrorOptions];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

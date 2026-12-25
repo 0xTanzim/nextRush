@@ -7,15 +7,21 @@ import * as timeApi from '../time.js';
 import * as thenableApi from '../thenable.js';
 import * as textApi from '../text.js';
 import * as metadataApi from '../metadata.js';
+import * as symbolsApi from '../symbols.js';
 
 describe('@nextrush/http-codec public surface', () => {
   it('locks the root export list', () => {
     expect(Object.keys(rootApi).sort()).toEqual([
+      'BODY_READER',
       'ContentType',
       'DEFAULT_MAX_PROTO_DEPTH',
+      'GET_RESPONSE_HEADER_KEY',
       'HTTP_METHODS',
       'HttpStatus',
+      'OUTGOING_RESPONSE',
+      'REMOVE_RESPONSE_HEADER_KEY',
       'RESOLVED_PROMISE',
+      'SET_TRUSTED_HEADERS',
       'collectCollapsedDuplicatePaths',
       'constantTimeEqual',
       'createHmacKeyCache',
@@ -92,6 +98,13 @@ describe('@nextrush/http-codec public surface', () => {
       'isPlainMetadataContainer',
       'readDataProperty',
       'readDescriptorChain',
+    ]);
+    expect(Object.keys(symbolsApi).sort()).toEqual([
+      'BODY_READER',
+      'GET_RESPONSE_HEADER_KEY',
+      'OUTGOING_RESPONSE',
+      'REMOVE_RESPONSE_HEADER_KEY',
+      'SET_TRUSTED_HEADERS',
     ]);
     expect(Object.keys(textApi).sort()).toEqual([
       'collectCollapsedDuplicatePaths',

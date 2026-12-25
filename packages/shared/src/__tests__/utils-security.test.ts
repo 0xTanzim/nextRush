@@ -9,11 +9,7 @@ import {
   hasDotSegment,
   isNodeReadable,
   isValidUuid,
-  isWildcardShadowing,
-  matchExplainPattern,
-  matchesPatternCaseInsensitive,
   normalizeAxExplainPath,
-  normalizeExplainPath,
   parseSizeLimit,
   resolveMountPathEquivalence,
   safeDecodeURIComponent,
@@ -126,30 +122,14 @@ describe('Web-pure utils security invariants', () => {
     expect(hasControlChar('ok')).toBe(false);
     expect(hasControlChar('bad\x7f')).toBe(true);
 
-    expect(isWildcardShadowing('/a/*', '/a/*')).toBe(false);
-    expect(isWildcardShadowing('/a/b', '/a/b/c')).toBe(false);
-    expect(isWildcardShadowing('/a/*', '/a/b')).toBe(true);
-
     expect(encodeLiteralUriSpecials('/café/🚀/%20/%zz')).toBe('/caf%C3%A9/%F0%9F%9A%80/%20/%25zz');
     expect(resolveMountPathEquivalence('/caf%C3%A9/items', '/café', true)).toBe('/items');
     expect(resolveMountPathEquivalence('/API/Users', '/api', false)).toBe('/Users');
     expect(resolveMountPathEquivalence('/api', '/api', true)).toBe('/');
     expect(resolveMountPathEquivalence('/other', '/api', true)).toBeUndefined();
 
-    expect(normalizeExplainPath('')).toBe('/');
-    expect(normalizeExplainPath('users/1/?a=1')).toBe('/users/1');
     expect(normalizeAxExplainPath('https://example.com/v1/items?x=1')).toBe('/v1/items');
     expect(normalizeAxExplainPath('http://[::1')).toBe('http://[::1');
     expect(normalizeAxExplainPath('')).toBe('/');
-
-    expect(matchExplainPattern('/users/', '/users')).toBeNull();
-    expect(matchExplainPattern('/users/:id', '/users/42')).toEqual({ id: '42' });
-    expect(matchExplainPattern('/files/*rest', '/files/a/b')).toEqual({ '*': 'a/b' });
-    expect(matchExplainPattern('/users/list', '/users/other')).toBeNull();
-
-    expect(matchesPatternCaseInsensitive('/Users/:id', '/users/42')).toBe(true);
-    expect(matchesPatternCaseInsensitive('/Users/*', '/users/a/b')).toBe(true);
-    expect(matchesPatternCaseInsensitive('/users/:id', '/users/42')).toBe(false);
-    expect(matchesPatternCaseInsensitive('/users/list', '/users/other')).toBe(false);
   });
 });

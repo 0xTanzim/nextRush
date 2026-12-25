@@ -66,11 +66,6 @@
       "nextrush-source": "./src/metadata.ts",
       "types": "./dist/metadata.d.ts",
       "import": "./dist/metadata.js"
-    },
-    "./route-path": {
-      "nextrush-source": "./src/route-path.ts",
-      "types": "./dist/route-path.d.ts",
-      "import": "./dist/route-path.js"
     }
   },
   "files": [

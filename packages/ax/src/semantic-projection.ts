@@ -5,7 +5,6 @@ import {
   StageKind,
   type CompiledAppIR,
   type CompiledRouteIR,
-  type EpistemicState,
   type ExecutionTier,
   type HttpMethod,
   type ParamDescriptorIR,
@@ -14,6 +13,7 @@ import {
   type SourceOrigin,
   type StageIR,
 } from '@nextrush/types';
+import type { EpistemicState } from './types';
 import {
   classifySecurityCapabilities,
   classifyStageEffects,

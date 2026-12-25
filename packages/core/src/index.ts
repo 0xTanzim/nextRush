@@ -15,6 +15,12 @@ export type { ComposeOptions, ComposedMiddleware } from '@nextrush/shared/execut
 
 export { compileApp } from './compiler/compile-app';
 export type { CompilableApplication } from './compiler/compile-app';
+export {
+  normalizeRouteParityKey,
+  normalizeRoutePattern,
+  routeIdentityKey,
+  type RouteNormalizeOptions,
+} from './compiler/route-path';
 export { classifyStageKind, compileStageExecutor, tagStage } from '@nextrush/shared/executor';
 export type { CompileStageOptions } from '@nextrush/shared/executor';
 

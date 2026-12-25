@@ -28,7 +28,7 @@ import {
 } from '@nextrush/shared/executor';
 import { isMutatingMethod } from '@nextrush/shared/http';
 import { isAuthPolicyPreserved, readCanonicalAuthPolicy } from '@nextrush/shared/metadata';
-import { routeIdentityKey } from '@nextrush/shared/route-path';
+import { routeIdentityKey } from './route-path';
 import { isStandardSchema } from '@nextrush/shared/schema';
 import { NextRushError } from '@nextrush/errors';
 import { irSchemaVersionMismatch } from './ir-schema';

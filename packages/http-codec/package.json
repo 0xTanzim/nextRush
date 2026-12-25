@@ -46,6 +46,11 @@
       "nextrush-source": "./src/metadata.ts",
       "types": "./dist/metadata.d.ts",
       "import": "./dist/metadata.js"
+    },
+    "./symbols": {
+      "nextrush-source": "./src/symbols.ts",
+      "types": "./dist/symbols.d.ts",
+      "import": "./dist/symbols.js"
     }
   },
   "files": [

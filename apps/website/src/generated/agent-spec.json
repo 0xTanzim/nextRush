@@ -220,7 +220,8 @@
       "entrypoints": [
         ".",
         "./capabilities",
-        "./catalog"
+        "./catalog",
+        "./structured"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",
       "public_api": [
@@ -290,6 +291,7 @@
         "./http",
         "./metadata",
         "./net",
+        "./symbols",
         "./text",
         "./thenable",
         "./time"
@@ -416,7 +418,6 @@
         "./http",
         "./metadata",
         "./net",
-        "./route-path",
         "./schema",
         "./settle",
         "./text",

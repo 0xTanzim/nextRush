@@ -6,7 +6,7 @@ import {
 } from '@nextrush/shared/executor';
 import { isMutatingMethod } from '@nextrush/shared/http';
 import { readCanonicalAuthPolicy, readDataProperty } from '@nextrush/shared/metadata';
-import { normalizeRouteParityKey } from '@nextrush/shared/route-path';
+import { normalizeRouteParityKey } from '@nextrush/core';
 import { isStandardSchema } from '@nextrush/shared/schema';
 import {
   SECURITY_PARITY_EFFECTS_MASK,

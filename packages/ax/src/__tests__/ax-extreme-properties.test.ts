@@ -1,4 +1,5 @@
-import { StageKind, type BenchmarkReport, type Context, type Middleware } from '@nextrush/types';
+import { StageKind, type Context, type Middleware } from '@nextrush/types';
+import type { BenchmarkReport } from '../types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';

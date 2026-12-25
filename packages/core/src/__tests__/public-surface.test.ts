@@ -44,6 +44,9 @@ describe('Public API surface (runtime exports)', () => {
       'classifyStageKind',
       'compileApp',
       'compileStageExecutor',
+      'normalizeRouteParityKey',
+      'normalizeRoutePattern',
+      'routeIdentityKey',
       'tagStage',
 
       'BadRequestError',

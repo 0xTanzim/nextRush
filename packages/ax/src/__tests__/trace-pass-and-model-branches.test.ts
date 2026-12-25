@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
 import { createAxTracePass } from '../trace-pass.js';
-import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR, type TraceHop } from '@nextrush/types';
+import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
+import type { TraceHop } from '../types.js';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
 

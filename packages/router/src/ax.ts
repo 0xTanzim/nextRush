@@ -17,9 +17,9 @@ import {
 } from '@nextrush/types';
 import {
   collectCollapsedDuplicatePaths,
-  matchesPatternCaseInsensitive,
   normalizeAxExplainPath,
 } from '@nextrush/shared/text';
+import { matchesPatternCaseInsensitive } from './explain-pattern';
 import type { Router, RouterLedgerSnapshot } from './router';
 
 export interface InspectedRoute {

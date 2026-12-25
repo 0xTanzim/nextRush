@@ -36,23 +36,13 @@ import {
 
 import type {
   AXFragment,
-  AXProvider,
   AdapterContext,
   AdapterContextFactory,
-  ApplicationModel,
   AuditableMiddleware,
   BaseStreamWriter,
-  BatchRunReport,
-  BatchStep,
-  BatchStepResult,
   BodySource,
   BodySourceOptions,
-  CapabilityAccess,
-  CapabilityContract,
   ClassProvider,
-  CliEnvelope,
-  CliFailureEnvelope,
-  CliSuccessEnvelope,
   CommonHttpMethod,
   Constructor,
   Container,
@@ -63,7 +53,6 @@ import type {
   DiagnosticEvidence,
   DoctorCheck,
   DoctorReport,
-  EpistemicState,
   ErrorChainEntry,
   ErrorSeverity,
   Extension,
@@ -86,7 +75,6 @@ import type {
   MetadataContribution,
   Middleware,
   MiddlewareIdentity,
-  ModelHashes,
   NDJSONStreamWriter,
   Next,
   NextRushDiagnosticError,
@@ -100,12 +88,9 @@ import type {
   Provider,
   QueryParams,
   RawHttp,
-  ReceiptCheckEntry,
-  ReceiptStatus,
   RegisterOptions,
   ReplayabilityLevel,
   ReproStub,
-  RequestTraceReport,
   ResponseBody,
   ResponseHeaders,
   ResponseOptions,
@@ -150,30 +135,12 @@ import type {
   TelemetryObserver,
   TextStreamWriter,
   Token,
-  TraceHop,
-  TrustSurface,
   UniversalFetchHandler,
   ValueProvider,
-  VerificationReceipt,
   WebStreamLike,
   AllowedMethodsResult,
   AppSource,
-  BenchmarkComparabilityKey,
-  BenchmarkConfidence,
-  BenchmarkDiffReport,
-  BenchmarkEnvironment,
-  BenchmarkExecutionMode,
-  BenchmarkFilteredStats,
-  BenchmarkMemoryStats,
-  BenchmarkReport,
-  BenchmarkRouteDiff,
-  BenchmarkRouteQuality,
-  BenchmarkRouteResult,
-  BenchmarkSampleWindow,
-  BenchmarkVerdict,
   BodyReaderCarrier,
-  CliNextAction,
-  CliNextActionSafety,
   CompiledApp,
   CompiledAppIR,
   CompiledMatcher,
@@ -194,16 +161,11 @@ import type {
   AnalyzeIrPass,
   TransformIrPass,
   IrPassAnalysisResult,
-  LatencyPercentiles,
-  LatencyQuality,
-  MemoryProbe,
-  MemoryProbeSample,
   ParamConstraintIR,
   ParamConstraintKind,
   ParamDescriptorIR,
   ParsedCookies,
   PlatformId,
-  ProcessRunRecord,
   ProxyTrust,
   RouteCapsMask,
   RouteAuthPolicy,
@@ -217,7 +179,6 @@ import type {
   StageKindValue,
   StageStartOptions,
   StreamOptions,
-  WorkspaceProjectModel,
 } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
@@ -329,22 +290,12 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       FetchAdapter<object>,
       AdapterContextFactory<readonly unknown[]>,
       AXFragment,
-      AXProvider,
       AdapterContext,
-      ApplicationModel,
       AuditableMiddleware,
       BaseStreamWriter,
-      BatchRunReport,
-      BatchStep,
-      BatchStepResult,
       BodySource,
       BodySourceOptions,
-      CapabilityAccess,
-      CapabilityContract,
       ClassProvider<object>,
-      CliEnvelope,
-      CliFailureEnvelope,
-      CliSuccessEnvelope,
       CommonHttpMethod,
       Constructor,
       Container,
@@ -355,7 +306,6 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       DiagnosticEvidence,
       DoctorCheck,
       DoctorReport,
-      EpistemicState,
       ErrorChainEntry,
       ErrorSeverity,
       Extension,
@@ -376,7 +326,6 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       MetadataContribution,
       Middleware,
       MiddlewareIdentity,
-      ModelHashes,
       NDJSONStreamWriter,
       Next,
       NextRushDiagnosticError,
@@ -390,12 +339,9 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       Provider<object>,
       QueryParams,
       RawHttp,
-      ReceiptCheckEntry,
-      ReceiptStatus,
       RegisterOptions,
       ReplayabilityLevel,
       ReproStub,
-      RequestTraceReport,
       ResponseBody,
       ResponseHeaders,
       ResponseOptions,
@@ -440,30 +386,12 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       GlobalStackStages,
       TextStreamWriter,
       Token,
-      TraceHop,
-      TrustSurface,
       UniversalFetchHandler,
       ValueProvider<object>,
-      VerificationReceipt,
       WebStreamLike,
       AllowedMethodsResult,
       AppSource,
-      BenchmarkComparabilityKey,
-      BenchmarkConfidence,
-      BenchmarkDiffReport,
-      BenchmarkEnvironment,
-      BenchmarkExecutionMode,
-      BenchmarkFilteredStats,
-      BenchmarkMemoryStats,
-      BenchmarkReport,
-      BenchmarkRouteDiff,
-      BenchmarkRouteQuality,
-      BenchmarkRouteResult,
-      BenchmarkSampleWindow,
-      BenchmarkVerdict,
       BodyReaderCarrier,
-      CliNextAction,
-      CliNextActionSafety,
       CompiledApp,
       CompiledAppIR,
       CompiledMatcher,
@@ -484,16 +412,11 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       AnalyzeIrPass,
       TransformIrPass,
       IrPassAnalysisResult,
-      LatencyPercentiles,
-      LatencyQuality,
-      MemoryProbe,
-      MemoryProbeSample,
       ParamConstraintIR,
       ParamConstraintKind,
       ParamDescriptorIR,
       ParsedCookies,
       PlatformId,
-      ProcessRunRecord,
       ProxyTrust,
       RouteCapsMask,
       RouteAuthPolicy,
@@ -507,75 +430,26 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       StageKindValue,
       StageStartOptions,
       StreamOptions,
-      WorkspaceProjectModel,
     ];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });
 
 describe('Public API surface (AX model and compiler diagnostics)', () => {
-  it('publishes closed security-profile and epistemic-state vocabularies', () => {
+  it('publishes closed security-profile vocabulary', () => {
     expectTypeOf<SecurityProfile>().toEqualTypeOf<
       'strict-api' | 'public-webhook' | 'internal-service'
     >();
-    expectTypeOf<EpistemicState>().toEqualTypeOf<'enforced' | 'declared' | 'opaque'>();
 
     const profile: SecurityProfile = 'strict-api';
-    const epistemic: EpistemicState = 'enforced';
     expect(profile).toBe('strict-api');
-    expect(epistemic).toBe('enforced');
 
     // @ts-expect-error security profile is a closed union
     const badProfile: SecurityProfile = 'open';
     expect(badProfile).toBe('open');
-    // @ts-expect-error epistemic state is a closed union
-    const badEpistemic: EpistemicState = 'assumed';
-    expect(badEpistemic).toBe('assumed');
   });
 
-  it('requires the algorithm and full digest set on ModelHashes', () => {
-    expectTypeOf<ModelHashes['hashAlgorithm']>().toEqualTypeOf<'sha256'>();
-    expectTypeOf<ModelHashes['semanticHash']>().toEqualTypeOf<string>();
-    expectTypeOf<ModelHashes['planHash']>().toEqualTypeOf<string>();
-
-    const hashes: ModelHashes = {
-      hashAlgorithm: 'sha256',
-      semanticHash: 'semantic',
-      planHash: 'plan',
-      apiHash: 'api',
-      topologyHash: 'topology',
-      securityHash: 'security',
-      modelHash: 'model',
-    };
-    expect(hashes.hashAlgorithm).toBe('sha256');
-    expect(hashes.semanticHash).toBe('semantic');
-
-    // @ts-expect-error hashAlgorithm only admits sha256
-    const badAlgorithm: ModelHashes = { ...hashes, hashAlgorithm: 'md5' };
-    expect(badAlgorithm.hashAlgorithm).toBe('md5');
-    // @ts-expect-error semanticHash is required
-    const missingSemantic: ModelHashes = {
-      hashAlgorithm: 'sha256',
-      planHash: 'plan',
-      apiHash: 'api',
-      topologyHash: 'topology',
-      securityHash: 'security',
-      modelHash: 'model',
-    };
-    expect('semanticHash' in missingSemantic).toBe(false);
-    // @ts-expect-error planHash is required
-    const missingPlan: ModelHashes = {
-      hashAlgorithm: 'sha256',
-      semanticHash: 'semantic',
-      apiHash: 'api',
-      topologyHash: 'topology',
-      securityHash: 'security',
-      modelHash: 'model',
-    };
-    expect('planHash' in missingPlan).toBe(false);
-  });
-
-  it('adds optional confidence to DoctorCheck and execution facts to model routes', () => {
+  it('adds optional confidence to DoctorCheck', () => {
     expectTypeOf<DoctorCheck['confidence']>().toEqualTypeOf<'high' | 'medium' | 'low' | undefined>();
     const check: DoctorCheck = {
       id: 'doctor-1',
@@ -591,28 +465,6 @@ describe('Public API surface (AX model and compiler diagnostics)', () => {
     // @ts-expect-error confidence is a closed union
     const badConfidence: DoctorCheck = { ...check, confidence: 'certain' };
     expect(badConfidence.confidence).toBe('certain');
-
-    type RouteModel = ApplicationModel['routes'][number];
-    expectTypeOf<RouteModel['executionTier']>().toEqualTypeOf<ExecutionTier | undefined>();
-    expectTypeOf<RouteModel['authPolicy']>().toEqualTypeOf<RouteAuthPolicy | undefined>();
-    expectTypeOf<RouteModel['effects']>().toEqualTypeOf<number | undefined>();
-    expectTypeOf<RouteModel['params']>().toEqualTypeOf<readonly ParamDescriptorIR[] | undefined>();
-    expectTypeOf<RouteModel['routeSemanticHash']>().toEqualTypeOf<string | undefined>();
-
-    const routeModel: RouteModel = {
-      method: 'GET',
-      path: '/users/:id',
-      state: 'declared',
-      middleware: [],
-      executionTier: 'route-first-lean',
-      authPolicy: 'authenticated',
-      effects: 3,
-      params: [{ name: 'id', segmentIndex: 1 }],
-      routeSemanticHash: 'route-hash',
-    };
-    expect(routeModel.executionTier).toBe('route-first-lean');
-    expect(routeModel.authPolicy).toBe('authenticated');
-    expect(routeModel.params?.[0]?.name).toBe('id');
   });
 
   it('exposes optional diagnostics on CompiledApp', () => {

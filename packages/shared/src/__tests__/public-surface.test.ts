@@ -6,7 +6,6 @@ import * as sharedExecutorApi from '../executor';
 import * as sharedHttpApi from '../http';
 import * as sharedMetadataApi from '../metadata';
 import * as sharedNetApi from '../net';
-import * as sharedRoutePathApi from '../route-path';
 import * as sharedSchemaApi from '../schema';
 import * as sharedSettleApi from '../settle';
 import * as sharedTextApi from '../text';
@@ -82,15 +81,11 @@ describe('Public API surface (runtime exports)', () => {
       'isValidStageEffectsMask',
       'isValidStageKind',
       'isValidUuid',
-      'isWildcardShadowing',
       'markSkipOnBodyless',
-      'matchExplainPattern',
-      'matchesPatternCaseInsensitive',
       'matchesSegmentPrefix',
       'methodToId',
       'monotonicNowMs',
       'normalizeAxExplainPath',
-      'normalizeExplainPath',
       'parseIpv4Int',
       'parseIpv6Groups',
       'parseSizeLimit',
@@ -208,12 +203,8 @@ describe('Public API surface (runtime exports)', () => {
         'isNodeReadable',
         'readStreamBounded',
         'isValidUuid',
-        'isWildcardShadowing',
-        'matchExplainPattern',
-        'matchesPatternCaseInsensitive',
         'matchesSegmentPrefix',
         'normalizeAxExplainPath',
-        'normalizeExplainPath',
         'parseSizeLimit',
         'resolveMountPathEquivalence',
         'safeDecodeURIComponent',
@@ -241,9 +232,6 @@ describe('Public API surface (runtime exports)', () => {
         'readDataProperty',
         'readDescriptorChain',
       ].sort(),
-    );
-    expect(Object.keys(sharedRoutePathApi).sort()).toEqual(
-      ['normalizeRouteParityKey', 'normalizeRoutePattern', 'routeIdentityKey'].sort(),
     );
   });
 });

@@ -272,7 +272,7 @@ Grouped by the module that owns them (all `import type`).
 | **Streaming** (`stream.ts`) | `SSEEvent` · `BaseStreamWriter` · `TextStreamWriter` · `SSEStreamWriter` · `NDJSONStreamWriter` · `StreamSource` · `StreamRun` |
 | **Standard Schema** (`standard-schema.ts`) | `StandardSchemaV1` · `StandardSchemaProps` · `StandardSchemaResult` · `StandardSchemaIssue` · `StandardSchemaPathSegment` · `InferOutput` |
 | **Logger** (`logger.ts`) | `Logger` |
-| **Agent Experience** (`ax.ts`) | `NextRushErrorEnvelope` · `OperatorErrorRecord` · `NextRushDiagnosticError` · `ErrorChainEntry` · `ErrorSeverity` · `ReproStub` · `ReplayabilityLevel` · `KnowledgeState` · `DiagnosticEvidence` · `SourceOrigin` · `MiddlewareIdentity` · `DoctorCheck` · `DoctorReport` · `ModelHashes` · `ApplicationModel` · `WorkspaceProjectModel` · `RouteExplainReport` · `TraceHop` · `RequestTraceReport` · `BatchStep` · `BatchStepResult` · `BatchRunReport` · `ReceiptStatus` · `ReceiptCheckEntry` · `VerificationReceipt` · `TrustSurface` · `CapabilityAccess` · `CapabilityContract` · `AXFragment` · `AXProvider` · `CliSuccessEnvelope` · `CliFailureEnvelope` · `CliEnvelope` |
+| **Agent Experience** (`ax.ts`) | `NextRushErrorEnvelope` · `OperatorErrorRecord` · `NextRushDiagnosticError` · `ErrorChainEntry` · `ErrorSeverity` · `ReproStub` · `ReplayabilityLevel` · `KnowledgeState` · `DiagnosticEvidence` · `SourceOrigin` · `MiddlewareMeta` · `MiddlewareIdentity` · `DoctorCheck` · `DoctorReport` · `RouteExplainReport` · `AXFragment` · `SecurityProfile` (AX model, trace, benchmark, and CLI types live in `@nextrush/ax`) |
 
 ## Options
 

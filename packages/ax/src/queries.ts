@@ -1,7 +1,6 @@
 import {
   HTTP_METHODS,
   INSPECT_PROVIDER,
-  type ApplicationModel,
   type DoctorCheck,
   type DoctorReport,
   type MiddlewareIdentity,
@@ -10,9 +9,10 @@ import {
 } from '@nextrush/types';
 import {
   collectCollapsedDuplicatePaths,
-  matchExplainPattern,
   normalizeAxExplainPath,
 } from '@nextrush/shared/text';
+import { matchExplainPattern } from './explain-pattern';
+import type { ApplicationModel } from './types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
 import {
   buildApplicationModel,

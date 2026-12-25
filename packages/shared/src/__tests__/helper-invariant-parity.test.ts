@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fc from 'fast-check';
 import { describeThrown, toError } from '../error.js';
-import { hasCtlChar, isWildcardShadowing, normalizeExplainPath } from '../text.js';
+import { hasCtlChar } from '../text.js';
 
 const SEED = 0x4e525348;
 
@@ -145,41 +145,5 @@ describe('shared helper invariants (pre-extraction parity locks)', () => {
       }),
       { seed: SEED, numRuns: 150 }
     );
-  });
-
-  it('isWildcardShadowing only shadows when earlier has * and later shares the prefix', async () => {
-    await fc.assert(
-      fc.property(fc.string({ maxLength: 24 }), fc.string({ maxLength: 24 }), (earlier, later) => {
-        const starIdx = earlier.indexOf('*');
-        const expected =
-          earlier !== later && starIdx !== -1 && later.startsWith(earlier.slice(0, starIdx));
-        expect(isWildcardShadowing(earlier, later)).toBe(expected);
-      }),
-      { seed: SEED, numRuns: 200 }
-    );
-  });
-
-  it('normalizeExplainPath strips query and trailing slash except root', async () => {
-    await fc.assert(
-      fc.property(
-        fc.string({ maxLength: 48 }),
-        fc.option(fc.string({ maxLength: 16 }), { nil: undefined }),
-        (path, query) => {
-          const raw = query === undefined ? path : `${path}?${query}`;
-          const normalized = normalizeExplainPath(raw);
-          expect(normalized.includes('?')).toBe(false);
-          if (normalized !== '/') {
-            expect(normalized.endsWith('/')).toBe(false);
-          }
-          expect(normalized.startsWith('/') || normalized === '/').toBe(true);
-        }
-      ),
-      { seed: SEED, numRuns: 150 }
-    );
-
-    expect(normalizeExplainPath('')).toBe('/');
-    expect(normalizeExplainPath('/')).toBe('/');
-    expect(normalizeExplainPath('/api/')).toBe('/api');
-    expect(normalizeExplainPath('api?x=1')).toBe('/api');
   });
 });

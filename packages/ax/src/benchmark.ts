@@ -13,7 +13,7 @@ import type {
   MemoryProbe,
   ModelHashes,
   ProcessRunRecord,
-} from '@nextrush/types';
+} from './types';
 import type { Application } from '@nextrush/core';
 import { buildApplicationModel } from './model';
 import {

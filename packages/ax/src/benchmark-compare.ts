@@ -5,7 +5,7 @@ import type {
   BenchmarkRouteDiff,
   BenchmarkRouteResult,
   BenchmarkVerdict,
-} from '@nextrush/types';
+} from './types';
 import { cvPct, mean, P99_MIN_OBSERVATIONS, welchTTest } from './benchmark-stats';
 import { clampFinite, isFiniteNumber, validateBenchmarkReport } from './benchmark-validate';
 
