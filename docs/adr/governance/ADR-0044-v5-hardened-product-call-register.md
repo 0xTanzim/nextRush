@@ -6,7 +6,7 @@
 | **Primary group** | `governance` |
 | **Secondary tags** | `lifecycle`, `runtime`, `compatibility`, `security`, `release-process`, `testing`, `benchmarking` |
 | **Decision status** | `Accepted — decisions recorded; Wave 3 follow-ups in progress` |
-| **Implementation status** | `In progress` (Call 1, Call 2, Security-default 1, and Security-default 2 implemented; Call 4 ledger expansion, Call 5 v2.0.0 RFC, and Call 6 run-count decision remain) |
+| **Implementation status** | `In progress` (Call 1, Call 2, Call 5 RFC-062, Security-default 1 + changeset, and Security-default 2 implemented; Call 4 ledger expansion, Call 5 v2.0.0 implementation, and Call 6 run-count decision remain) |
 | **Decision date** | `2026-12-25` (maintainer approval of all eight items, recorded as "approve all") |
 | **Last updated** | `2026-12-25` |
 | **Decision owner** | `Project maintainer` |
