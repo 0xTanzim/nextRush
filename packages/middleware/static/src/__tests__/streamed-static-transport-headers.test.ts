@@ -440,4 +440,193 @@ describe('streamed static error responses clear staged Content-Length before end
       expect(resHeaders.has('content-length')).toBe(false);
     }
   });
+
+  it('destroys nodeRes when a stream error or timeout occurs after headersSent', async () => {
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    for (const mode of ['error', 'timeout'] as const) {
+      const destroy = vi.fn();
+      const closeListeners: (() => void)[] = [];
+      const rawRes = {
+        headersSent: true,
+        writableEnded: false,
+        destroyed: false,
+        statusCode: 200,
+        removeHeader: vi.fn(),
+        end: vi.fn(),
+        destroy,
+        on(event: string, fn: () => void) {
+          if (event === 'close') closeListeners.push(fn);
+        },
+        removeListener(event: string, fn: () => void) {
+          if (event !== 'close') return;
+          const index = closeListeners.indexOf(fn);
+          if (index !== -1) closeListeners.splice(index, 1);
+        },
+      };
+
+      const ctx = {
+        method: 'GET',
+        path: '/large.html',
+        url: '/large.html',
+        headers: {},
+        raw: { req: {}, res: rawRes },
+        status: 200,
+        set() {
+          return ctx;
+        },
+        send(body?: unknown) {
+          if (body instanceof Readable) {
+            body.pause();
+            if (mode === 'error') {
+              queueMicrotask(() => body.destroy(new Error('late disk read fault')));
+            }
+          }
+        },
+      };
+
+      await expect(
+        sendFile(ctx as never, filePath, stat, {
+          root,
+          prefix: '',
+          followSymlinks: false,
+          index: 'index.html',
+          dotfiles: 'ignore',
+          etag: false,
+          lastModified: false,
+          maxAge: 0,
+          immutable: false,
+          acceptRanges: true,
+          extensions: [],
+          fallthrough: true,
+          redirect: true,
+          cacheControlValue: '',
+          highWaterMark: 1,
+          streamTimeout: mode === 'timeout' ? 15 : 5000,
+          untrusted: false,
+          xContentTypeOptions: false,
+        })
+      ).rejects.toThrow();
+
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(rawRes.end).not.toHaveBeenCalled();
+    }
+  });
+
+  it('commits Content-Length before send(null) on HEAD requests for full and range responses', async () => {
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    for (const headers of [{}, { range: 'bytes=0-3' }] as Record<string, string>[]) {
+      const staged = new Map<string, string | number>();
+      let frozen = false;
+      let committedBody: unknown = 'unset';
+      const ctx = {
+        method: 'HEAD',
+        path: '/large.html',
+        url: '/large.html',
+        headers,
+        raw: {},
+        status: 200,
+        set(field: string, value: string | number) {
+          if (!frozen) {
+            staged.set(field.toLowerCase(), value);
+          }
+          return ctx;
+        },
+        send(body?: unknown) {
+          committedBody = body;
+          frozen = true;
+        },
+      };
+
+      await sendFile(ctx as never, filePath, stat, {
+        root,
+        prefix: '',
+        followSymlinks: false,
+        index: 'index.html',
+        dotfiles: 'ignore',
+        etag: false,
+        lastModified: false,
+        maxAge: 0,
+        immutable: false,
+        acceptRanges: true,
+        extensions: [],
+        fallthrough: true,
+        redirect: true,
+        cacheControlValue: '',
+        highWaterMark: 1024,
+        streamTimeout: 5000,
+        untrusted: false,
+        xContentTypeOptions: false,
+        setHeaders() {
+          staged.delete('content-length');
+        },
+      });
+
+      const expected = headers.range ? 4 : LARGE_BYTES;
+      expect(staged.get('content-length')).toBe(expected);
+      expect(committedBody).toBeNull();
+    }
+  });
+
+  it('errors aborted web streams with NextRushError code NR_STATIC_STREAM_ABORTED when signal.reason is absent', async () => {
+    const { NextRushError } = await import('@nextrush/errors');
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+    const signal = {
+      aborted: true,
+      reason: undefined,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+
+    let capturedStream: ReadableStream<Uint8Array> | undefined;
+    const ctx = {
+      method: 'GET',
+      path: '/large.html',
+      url: '/large.html',
+      headers: {},
+      raw: {},
+      signal,
+      status: 200,
+      set() {
+        return ctx;
+      },
+      async sendStream(stream: ReadableStream<Uint8Array>) {
+        capturedStream = stream;
+      },
+    };
+
+    await sendFile(ctx as never, filePath, stat, {
+      root,
+      prefix: '',
+      followSymlinks: false,
+      index: 'index.html',
+      dotfiles: 'ignore',
+      etag: false,
+      lastModified: false,
+      maxAge: 0,
+      immutable: false,
+      acceptRanges: true,
+      extensions: [],
+      fallthrough: true,
+      redirect: true,
+      cacheControlValue: '',
+      highWaterMark: 1024,
+      streamTimeout: 5000,
+      untrusted: false,
+      xContentTypeOptions: false,
+    });
+
+    expect(capturedStream).toBeDefined();
+    const reader = capturedStream!.getReader();
+    await expect(reader.read()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof NextRushError &&
+        err.code === 'NR_STATIC_STREAM_ABORTED' &&
+        err.status === 499
+    );
+  });
 });

@@ -54,4 +54,60 @@ describe('Router precedence and parameter constraint safety', () => {
     );
     expect(r.match('GET', '/items/a!b/detail')).toBeNull();
   });
+
+  it('rolls back newly created constrained param nodes when a later segment fails validation', () => {
+    const r = createRouter();
+    r.get('/items/:id<int>/detail', () => {});
+    const root = (r as unknown as { root: TrieNode }).root;
+    const items = root.children.get('items')!;
+    expect(items.constrainedParamChildren).toHaveLength(1);
+
+    expect(() => r.get('/items/:uuid<uuid>/:uuid', () => {})).toThrow(RouterError);
+    expect(() => r.get('/items/:uuid<uuid>/:bad<__missing_constraint__>', () => {})).toThrow(
+      RouterError
+    );
+    expect(() => r.get('/items/:uuid<uuid>/**/tail', () => {})).toThrow(RouterError);
+    expect(() => r.get('/items/:uuid<uuid>/*/tail', () => {})).toThrow(RouterError);
+
+    expect(items.constrainedParamChildren).toHaveLength(1);
+    expect(items.constrainedParamChildren![0]!.paramName).toBe('id');
+    expect(r.match('GET', '/items/550e8400-e29b-41d4-a716-446655440000/anything')).toBeNull();
+
+    expect(() => r.get('/items/:otherName<uuid>/ok', () => {})).not.toThrow();
+    expect(r.match('GET', '/items/550e8400-e29b-41d4-a716-446655440000/ok')?.routePattern).toBe(
+      '/items/:otherName<uuid>/ok'
+    );
+  });
+
+  it('rolls back constrainedParamMap, static, param, wildcard, and depth metadata on failed addRoute', () => {
+    const r = createRouter();
+    const kinds = ['int', 'slug', 'alpha', 'alnum'] as const;
+    for (const kind of kinds) {
+      r.get(`/box/:id<${kind}>/ok`, () => {});
+    }
+    const routerInternals = r as unknown as { root: TrieNode; maxDepth: number };
+    const box = routerInternals.root.children.get('box')!;
+    expect(box.constrainedParamChildren).toHaveLength(4);
+    expect(box.constrainedParamMap).toBeUndefined();
+    const beforeMaxDepth = routerInternals.maxDepth;
+    const beforeBoxMask = box.depthMask;
+
+    expect(() => r.get('/box/:u<uuid>/nested/:u', () => {})).toThrow(RouterError);
+    expect(box.constrainedParamChildren).toHaveLength(4);
+    expect(box.constrainedParamMap).toBeUndefined();
+    expect(box.depthMask).toBe(beforeBoxMask);
+    expect(routerInternals.maxDepth).toBe(beforeMaxDepth);
+
+    expect(() => r.get('/fresh-prefix/:seg/**/bad', () => {})).toThrow(RouterError);
+    expect(routerInternals.root.children.has('fresh-prefix')).toBe(false);
+    expect(routerInternals.maxDepth).toBe(beforeMaxDepth);
+
+    r.get('/dup/:id<int>/ok', () => {});
+    const dupDepthBefore = routerInternals.maxDepth;
+    expect(() => r.get('/dup/:id<int>/ok', () => {})).toThrow(RouterError);
+    expect(routerInternals.maxDepth).toBe(dupDepthBefore);
+
+    expect(() => r.get('/box/:other<uuid>/ok', () => {})).not.toThrow();
+    expect(box.constrainedParamMap?.size).toBe(5);
+  });
 });

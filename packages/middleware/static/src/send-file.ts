@@ -121,8 +121,8 @@ export async function sendFile(
   }
 
   if (ctx.method === 'HEAD') {
-    ctx.send(null);
     ctx.set('Content-Length', range ? range.end - range.start + 1 : stat.size);
+    ctx.send(null);
     return;
   }
 
@@ -196,7 +196,15 @@ async function streamToWebResponse(
   const onAbort = () => {
     void closeHandle();
     try {
-      activeController?.error(signal?.reason ?? new Error('Stream aborted'));
+      activeController?.error(
+        signal?.reason ??
+          new NextRushError('Stream aborted', {
+            code: 'NR_STATIC_STREAM_ABORTED',
+            status: 499,
+            severity: 'error',
+            retryable: false,
+          })
+      );
     } catch {
       return;
     }
@@ -321,6 +329,9 @@ function streamToResponse(
         removeStagedHeader(ctx, 'Content-Length');
         nodeRes.removeHeader('content-length');
         nodeRes.end();
+      } else if (!nodeRes.writableEnded && !nodeRes.destroyed) {
+        // Destroy the socket so post-header stream failures do not leave the client hanging.
+        nodeRes.destroy();
       }
     };
 
