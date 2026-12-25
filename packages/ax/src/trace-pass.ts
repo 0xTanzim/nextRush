@@ -19,9 +19,51 @@ import type { TraceHop } from './types';
 
 type AxPlanObserver = Parameters<Application['addPlanObserver']>[0];
 
+const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
+const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
+
+export function isSensitiveHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower);
+}
+
+export function redactHeaderRecord(
+  headers: Readonly<Record<string, string>>,
+): { redacted: Record<string, string>; secretsRedacted: boolean } {
+  const redacted: Record<string, string> = Object.create(null) as Record<string, string>;
+  let secretsRedacted = false;
+  for (const [key, value] of Object.entries(headers)) {
+    if (isSensitiveHeader(key)) {
+      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
+      secretsRedacted = true;
+    } else {
+      Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return { redacted, secretsRedacted };
+}
+
+export function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
+  const redacted: Record<string, string> = Object.create(null) as Record<string, string>;
+  let secretsRedacted = false;
+  for (const [key, value] of headers) {
+    if (isSensitiveHeader(key)) {
+      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
+      secretsRedacted = true;
+    } else {
+      Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
+    }
+  }
+  return { redacted, secretsRedacted };
+}
+
 export interface TraceHopSink {
   onStageStart?(index: number): void;
   onStageEnd(hop: TraceHop): void;
+}
+
+export interface TracePassOptions {
+  readonly showSecrets?: boolean;
 }
 
 function snapshotResponseHeaders(ctx: Context): Record<string, string> {
@@ -159,7 +201,8 @@ function resolveStageLabel(
   };
 }
 
-export function createAxTracePass(sink: TraceHopSink): AxPlanObserver {
+export function createAxTracePass(sink: TraceHopSink, options?: TracePassOptions): AxPlanObserver {
+  const showSecrets = options?.showSecrets === true;
   let stageCounter = 0;
 
   return {
@@ -201,10 +244,16 @@ export function createAxTracePass(sink: TraceHopSink): AxPlanObserver {
 
           const finish = (err?: unknown): void => {
             const respondedAfter = ctx.responded;
-            const { headersAdded, headersModified } = diffResponseHeaders(
+            const rawDiff = diffResponseHeaders(
               headersBefore,
               snapshotResponseHeaders(ctx)
             );
+            const headersAdded = showSecrets
+              ? rawDiff.headersAdded
+              : redactHeaderRecord(rawDiff.headersAdded).redacted;
+            const headersModified = showSecrets
+              ? rawDiff.headersModified
+              : redactHeaderRecord(rawDiff.headersModified).redacted;
             const hop: TraceHop = {
               index,
               name: label.name,

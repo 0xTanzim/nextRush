@@ -399,26 +399,35 @@ function verifiedCapabilitiesOfStage(stage: StageIR): readonly SecurityCapabilit
   return Array.from(intersected).sort();
 }
 
+function verifiedEffectsOfStage(stage: StageIR): number {
+  if (typeof stage.fn !== 'function') return 0;
+  const fnEffects = classifyStageEffects(stage.fn);
+  if (fnEffects === 0) return 0;
+  const claimed = stage.effects ?? 0;
+  if (!Number.isInteger(claimed) || claimed < 0) return 0;
+  if (claimed === 0) return fnEffects;
+  return claimed & fnEffects;
+}
+
 export function classifyStageEpistemicState(stage: StageIR): EpistemicState {
-  const effects = stage.effects ?? 0;
+  const claimedEffects = stage.effects ?? 0;
+  const verifiedEffects = verifiedEffectsOfStage(stage);
   const verifiedCaps = verifiedCapabilitiesOfStage(stage);
-  if (effects === 0 && verifiedCaps.length === 0) return 'opaque';
-  if (typeof stage.fn === 'function') {
-    const fnEffects = classifyStageEffects(stage.fn);
-    const effectsMatch = effects === 0 || fnEffects === 0 || (effects & ~fnEffects) === 0;
-    if (stage.kind === StageKind.VALIDATE) {
+  if (claimedEffects === 0 && verifiedEffects === 0 && verifiedCaps.length === 0) return 'opaque';
+  if (typeof stage.fn !== 'function') return 'declared';
+  if (!Number.isInteger(claimedEffects) || claimedEffects < 0) return 'declared';
+  const fnEffects = classifyStageEffects(stage.fn);
+  const effectsMatch = claimedEffects === 0 || (claimedEffects & ~fnEffects) === 0;
+  if (stage.kind === StageKind.VALIDATE) {
+    return effectsMatch ? 'enforced' : 'declared';
+  }
+  try {
+    const meta = (stage.fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
+    if (meta !== null && typeof meta === 'object') {
       return effectsMatch ? 'enforced' : 'declared';
     }
-    try {
-      const meta = (stage.fn as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
-      if (meta !== null && typeof meta === 'object') {
-        return effectsMatch ? 'enforced' : 'declared';
-      }
-    } catch {
-      return 'declared';
-    }
-  } else if (stage.kind === StageKind.VALIDATE) {
-    return 'enforced';
+  } catch {
+    return 'declared';
   }
   return 'declared';
 }
@@ -445,7 +454,7 @@ export function readRouteAuthPolicy(value: unknown): RouteAuthPolicy | undefined
 }
 
 export function projectStage(stage: StageIR): SemanticStageProjection {
-  const effects = stage.effects ?? 0;
+  const effects = verifiedEffectsOfStage(stage);
   const origin = readOrigin(stage);
   const verifiedCaps = verifiedCapabilitiesOfStage(stage);
   const securityCapabilities = verifiedCaps.length > 0 ? verifiedCaps : undefined;

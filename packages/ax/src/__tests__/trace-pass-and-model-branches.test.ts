@@ -268,4 +268,87 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(corsStage).toBeDefined();
     expect(hops.length).toBeGreaterThan(0);
   });
+
+  it('redacts sensitive headers in trace hops by default and reveals them only with showSecrets: true', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(async (ctx, next) => {
+      ctx.set('Set-Cookie', 'session=super-secret-token; HttpOnly');
+      ctx.set('Authorization', 'Bearer top-secret');
+      ctx.set('X-Api-Key', 'sk_live_123');
+      ctx.set('X-Request-Id', 'req-1');
+      await next();
+    });
+    app.get('/secret-hops', (ctx) => {
+      ctx.set('X-Api-Key', 'sk_live_rotated');
+      ctx.json({ ok: true });
+    });
+
+    const redacted = await trace(app, '/secret-hops');
+    const serializedRedacted = JSON.stringify(redacted);
+    expect(redacted.secretsRedacted).toBe(true);
+    expect(serializedRedacted).not.toContain('super-secret-token');
+    expect(serializedRedacted).not.toContain('top-secret');
+    expect(serializedRedacted).not.toContain('sk_live_123');
+    expect(serializedRedacted).not.toContain('sk_live_rotated');
+    expect(redacted.hops.some((h) => h.headersAdded['set-cookie'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['authorization'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['x-api-key'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersModified['x-api-key'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['x-request-id'] === 'req-1')).toBe(true);
+
+    const revealed = await trace(app, '/secret-hops', { showSecrets: true });
+    expect(revealed.secretsRedacted).toBe(false);
+    expect(revealed.hops.some((h) => h.headersAdded['set-cookie'] === 'session=super-secret-token; HttpOnly')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['authorization'] === 'Bearer top-secret')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['x-api-key'] === 'sk_live_rotated')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersModified['x-api-key'] === 'sk_live_rotated')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['x-request-id'] === 'req-1')).toBe(true);
+
+    const directHops: TraceHop[] = [];
+    const directPass = createAxTracePass({ onStageEnd: (h) => directHops.push(h) });
+    let directHeaders: Record<string, string> = { authorization: 'Bearer initial-token' };
+    const stage: StageIR = {
+      kind: StageKind.HANDLER,
+      name: 'direct-secret',
+      fn: async () => {
+        directHeaders = {
+          'set-cookie': 'session=s3cr3t-direct-cookie',
+          authorization: 'Bearer direct-token',
+          'x-api-key': 'sk_direct_1',
+          'x-request-id': 'req-direct',
+        };
+      },
+    };
+    let wrapped: Middleware = stage.fn;
+    directPass.observe(
+      {
+        observeAllStages(wrapperFn: (fn: Middleware, s: StageIR, oid: number, route: undefined) => Middleware) {
+          wrapped = wrapperFn(stage.fn, stage, 1, undefined);
+          return this;
+        },
+      } as never,
+      {
+        app: {},
+        stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
+        routeCount: 1,
+      },
+    );
+    await wrapped(
+      {
+        method: 'GET',
+        path: '/direct',
+        status: 200,
+        responded: false,
+        res: { getHeaders: () => directHeaders },
+      } as never,
+      async () => {},
+    );
+    expect(directHops[0]?.headersAdded['set-cookie']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersModified['authorization']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersAdded['x-api-key']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersAdded['x-request-id']).toBe('req-direct');
+    expect(JSON.stringify(directHops)).not.toContain('s3cr3t-direct-cookie');
+    expect(JSON.stringify(directHops)).not.toContain('direct-token');
+    expect(JSON.stringify(directHops)).not.toContain('sk_direct_1');
+  });
 });

@@ -417,7 +417,7 @@ describe('semantic projection helpers', () => {
       kind: StageKind.GUARD,
       name: 'auth',
       effects: StageEffects.ENFORCES_AUTHN,
-      fn: withMeta(makeMiddleware('auth'), { name: 'auth' }),
+      fn: withMeta(tagStageEffects(makeMiddleware('auth'), StageEffects.ENFORCES_AUTHN), { name: 'auth' }),
     });
     expect(classifyStageEpistemicState(taggedMeta)).toBe('enforced');
 
@@ -438,6 +438,7 @@ describe('semantic projection helpers', () => {
           kind: StageKind.VALIDATE,
           name: 'body-validator',
           effects: StageEffects.VALIDATES_INPUT,
+          fn: tagStageEffects(makeMiddleware('body-validator'), StageEffects.VALIDATES_INPUT),
         })
       )
     ).toBe('enforced');
@@ -460,6 +461,7 @@ describe('semantic projection helpers', () => {
       kind: StageKind.GUARD,
       name: 'auth',
       effects: StageEffects.ENFORCES_AUTHN,
+      fn: tagStageEffects(makeMiddleware('auth'), StageEffects.ENFORCES_AUTHN),
       skipOnBodyless: true,
     });
     const projectedStage = projectStage(stage);
@@ -469,6 +471,7 @@ describe('semantic projection helpers', () => {
       name: 'auth',
       effects: StageEffects.ENFORCES_AUTHN,
       effectNames: ['ENFORCES_AUTHN'],
+      securityCapabilities: ['authn'],
       epistemicState: 'declared',
       skipOnBodyless: true,
     });
@@ -832,6 +835,57 @@ describe('semantic, plan, model, and route hashes', () => {
       ),
       { seed: 600301, numRuns: 60 }
     );
+  });
+
+  it('does not trust forged stage.effects or missing fn when projecting stages and classifying epistemicState', () => {
+    const forgedMeta = makeStage({
+      kind: StageKind.GUARD,
+      name: 'forged-meta-auth',
+      effects: StageEffects.ENFORCES_AUTHN,
+      fn: withMeta(makeMiddleware('untagged'), { name: 'forged-meta-auth' }),
+    });
+    const projectedMeta = projectStage(forgedMeta);
+    expect(projectedMeta.effects).toBe(0);
+    expect(projectedMeta.effectNames).toEqual([]);
+    expect(projectedMeta.epistemicState).toBe('declared');
+    expect(classifyStageEpistemicState(forgedMeta)).not.toBe('enforced');
+
+    const forgedValidate = makeStage({
+      kind: StageKind.VALIDATE,
+      name: 'forged-validate-auth',
+      effects: StageEffects.ENFORCES_AUTHN,
+      fn: makeMiddleware('untagged-validate'),
+    });
+    const projectedValidate = projectStage(forgedValidate);
+    expect(projectedValidate.effects).toBe(0);
+    expect(projectedValidate.effectNames).toEqual([]);
+    expect(projectedValidate.epistemicState).toBe('declared');
+    expect(classifyStageEpistemicState(forgedValidate)).not.toBe('enforced');
+
+    const missingFnValidate = {
+      kind: StageKind.VALIDATE,
+      name: 'missing-fn-validate',
+      effects: StageEffects.VALIDATES_INPUT,
+      fn: undefined,
+    } as unknown as StageIR;
+    const projectedMissing = projectStage(missingFnValidate);
+    expect(projectedMissing.effects).toBe(0);
+    expect(projectedMissing.effectNames).toEqual([]);
+    expect(projectedMissing.epistemicState).toBe('declared');
+    expect(classifyStageEpistemicState(missingFnValidate)).not.toBe('enforced');
+
+    const partialFn = makeMiddleware('partial-auth');
+    tagStageEffects(partialFn, StageEffects.ENFORCES_AUTHN);
+    const partialForge = makeStage({
+      kind: StageKind.GUARD,
+      name: 'partial-forge',
+      fn: withMeta(partialFn, { name: 'partial-forge' }),
+      effects: StageEffects.ENFORCES_AUTHN | StageEffects.ENFORCES_AUTHZ,
+    });
+    const projectedPartial = projectStage(partialForge);
+    expect(projectedPartial.effects).toBe(StageEffects.ENFORCES_AUTHN);
+    expect(projectedPartial.effectNames).toEqual(['ENFORCES_AUTHN']);
+    expect(projectedPartial.epistemicState).toBe('declared');
   });
 
   it('does not trust forged stage.securityCapabilities and marks capability-only stages as non-opaque', () => {

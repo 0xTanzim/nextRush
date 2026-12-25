@@ -1,8 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  Body,
   Controller,
   Get,
   Header,
+  Param,
+  Post,
+  Query,
   Validate,
   Validated,
   createParamDecorator,
@@ -160,5 +164,175 @@ describe('Single-param fusion, validated bag shape & lowercase headers', () => {
     const c6 = makeCtx({ headers: { 'x-user': 'ada' } });
     await routes.get('GET /fusion/custom-single')!(c6.ctx);
     expect(c6.out().body).toEqual({ user: 'usr:ada' });
+  });
+
+  it('reads transformed, coerced, and stripped values from @Validate for keyed and bare @Body, @Query, @Param, and @Header', async () => {
+    const bodySchema: StandardSchemaV1<unknown, { email: string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate(input: unknown) {
+          const rec = (input ?? {}) as Record<string, unknown>;
+          if (typeof rec.email !== 'string') {
+            return { issues: [{ message: 'email required', path: ['email'] }] };
+          }
+          return { value: { email: rec.email.trim().toLowerCase() } };
+        },
+      },
+    };
+    const querySchema: StandardSchemaV1<unknown, { page: number }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate(input: unknown) {
+          const rec = (input ?? {}) as Record<string, unknown>;
+          const page = Number(rec.page);
+          if (!Number.isInteger(page) || page < 1) {
+            return { issues: [{ message: 'invalid page', path: ['page'] }] };
+          }
+          return { value: { page } };
+        },
+      },
+    };
+    const paramsSchema: StandardSchemaV1<unknown, { id: number }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate(input: unknown) {
+          const rec = (input ?? {}) as Record<string, unknown>;
+          const id = Number(rec.id);
+          if (!Number.isInteger(id)) {
+            return { issues: [{ message: 'invalid id', path: ['id'] }] };
+          }
+          return { value: { id } };
+        },
+      },
+    };
+    const headersSchema: StandardSchemaV1<unknown, { 'x-tenant': string }> = {
+      '~standard': {
+        version: 1,
+        vendor: 'test',
+        validate(input: unknown) {
+          const rec = (input ?? {}) as Record<string, unknown>;
+          if (typeof rec['x-tenant'] !== 'string') {
+            return { issues: [{ message: 'x-tenant required', path: ['x-tenant'] }] };
+          }
+          return { value: { 'x-tenant': rec['x-tenant'].trim().toLowerCase() } };
+        },
+      },
+    };
+
+    @Controller('/validated-params')
+    class ValidatedParamsController {
+      @Post('/:id')
+      @Validate({ body: bodySchema, query: querySchema, params: paramsSchema, headers: headersSchema })
+      keyed(
+        @Body('email') email: string,
+        @Body('isAdmin') isAdmin: unknown,
+        @Query('page') page: number,
+        @Param('id') id: number,
+        @Header('X-Tenant') tenant: string,
+      ) {
+        return { email, isAdmin, page, pageType: typeof page, id, idType: typeof id, tenant };
+      }
+
+      @Post('/:id/bare')
+      @Validate({ body: bodySchema, query: querySchema, params: paramsSchema, headers: headersSchema })
+      bare(
+        @Body() body: { email: string },
+        @Query() query: { page: number },
+        @Param() params: { id: number },
+        @Header() headers: { 'x-tenant': string },
+      ) {
+        return { body, query, params, headers };
+      }
+
+      @Get('/:id/query-only')
+      @Validate({ query: querySchema })
+      queryOnly(
+        @Query('page') page: number,
+        @Param('id') id: string,
+        @Header('X-Tenant') tenant: string,
+      ) {
+        return { page, pageType: typeof page, id, idType: typeof id, tenant };
+      }
+
+      @Post('/:id/proto')
+      @Validate({ body: bodySchema, query: querySchema, params: paramsSchema, headers: headersSchema })
+      protoGuard(
+        @Body('__proto__') bProto: unknown,
+        @Query('constructor') qCtor: unknown,
+        @Param('toString') pToString: unknown,
+        @Header('__proto__') hProto: unknown,
+      ) {
+        return { bProto, qCtor, pToString, hProto };
+      }
+    }
+
+    const { app, routes } = makeApp();
+    registerControllers(app, [ValidatedParamsController]);
+
+    const keyedCtx = makeCtx({
+      method: 'POST',
+      body: { email: '  ADA@EXAMPLE.COM  ', isAdmin: true },
+      query: { page: '42', extra: 'drop-me' },
+      params: { id: '7', extra: 'drop-me' },
+      headers: { 'X-Tenant': '  ACME  ', 'X-Extra': 'drop-me' },
+    });
+    await routes.get('POST /validated-params/:id')!(keyedCtx.ctx);
+    expect(keyedCtx.out().body).toEqual({
+      email: 'ada@example.com',
+      isAdmin: undefined,
+      page: 42,
+      pageType: 'number',
+      id: 7,
+      idType: 'number',
+      tenant: 'acme',
+    });
+
+    const bareCtx = makeCtx({
+      method: 'POST',
+      body: { email: '  GRACE@EXAMPLE.COM  ', isAdmin: true },
+      query: { page: '3', extra: 'drop-me' },
+      params: { id: '9', extra: 'drop-me' },
+      headers: { 'X-Tenant': '  BETA  ', 'X-Extra': 'drop-me' },
+    });
+    await routes.get('POST /validated-params/:id/bare')!(bareCtx.ctx);
+    expect(bareCtx.out().body).toEqual({
+      body: { email: 'grace@example.com' },
+      query: { page: 3 },
+      params: { id: 9 },
+      headers: { 'x-tenant': 'beta' },
+    });
+
+    const partialCtx = makeCtx({
+      method: 'GET',
+      query: { page: '5' },
+      params: { id: '7' },
+      headers: { 'X-Tenant': '  RAW  ' },
+    });
+    await routes.get('GET /validated-params/:id/query-only')!(partialCtx.ctx);
+    expect(partialCtx.out().body).toEqual({
+      page: 5,
+      pageType: 'number',
+      id: '7',
+      idType: 'string',
+      tenant: '  RAW  ',
+    });
+
+    const protoCtx = makeCtx({
+      method: 'POST',
+      body: { email: 'ada@example.com' },
+      query: { page: '1' },
+      params: { id: '1' },
+      headers: { 'x-tenant': 'acme' },
+    });
+    await routes.get('POST /validated-params/:id/proto')!(protoCtx.ctx);
+    expect(protoCtx.out().body).toEqual({
+      bProto: undefined,
+      qCtor: undefined,
+      pToString: undefined,
+      hProto: undefined,
+    });
   });
 });

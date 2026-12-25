@@ -18,15 +18,13 @@ import {
   type ApplicationPipelineState,
   type CompilableApplication,
 } from '@nextrush/core';
-import { createAxTracePass } from './trace-pass';
+import { createAxTracePass, isSensitiveHeader, redactHeaders } from './trace-pass';
 import { buildApplicationModel, buildApplicationModelInternal } from './model';
 import { CookieJar } from './cookie-jar';
 import { doctor, doctorFromBuildResult, explain } from './queries';
 import { canonicalJson } from './semantic-projection';
 
 const OVERRIDES_MARKER = AX_OVERRIDES_USED_KEY;
-const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
-const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
 
 export interface AppOverrides {
   readonly headers?: Readonly<Record<string, string>>;
@@ -130,25 +128,6 @@ export function withOverrides(app: Application, overrides: AppOverrides = {}): A
   });
 }
 
-function isSensitiveHeader(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower);
-}
-
-function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
-  const redacted: Record<string, string> = Object.create(null) as Record<string, string>;
-  let secretsRedacted = false;
-  for (const [key, value] of headers) {
-    if (isSensitiveHeader(key)) {
-      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
-      secretsRedacted = true;
-    } else {
-      Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
-    }
-  }
-  return { redacted, secretsRedacted };
-}
-
 function parseBody(raw: string, contentType: string | null): unknown {
   if (contentType?.includes('application/json') === true) {
     try {
@@ -235,6 +214,7 @@ async function executeTracedRequest(
   pathOrUrl: string,
   init: RequestInit,
   hops: TraceHop[],
+  showSecrets: boolean,
 ): Promise<Response> {
   const appInternal = app as unknown as Partial<CompilableApplication> & {
     ready?: () => Promise<unknown>;
@@ -270,7 +250,7 @@ async function executeTracedRequest(
             orderedHops.push(hop);
           }
         },
-      }),
+      }, { showSecrets }),
     ],
   });
 
@@ -353,6 +333,7 @@ async function traceInternal(
       pathOrUrl,
       { method, headers: reqHeaders, body: bodyInit, ...(controller !== undefined ? { signal: controller.signal } : {}) },
       hops,
+      showSecrets,
     );
     if (controller !== undefined && opts.timeoutMs !== undefined) {
       const timeoutError = new Error(`Trace timed out after ${String(opts.timeoutMs)}ms`);
@@ -474,6 +455,14 @@ async function traceInternal(
     };
   }
 
+  const hopSecretsRedacted =
+    !showSecrets &&
+    hops.some(
+      (h) =>
+        Object.keys(h.headersAdded).some(isSensitiveHeader) ||
+        Object.keys(h.headersModified).some(isSensitiveHeader),
+    );
+
   return {
     rawHeaders: res.headers,
     report: {
@@ -488,7 +477,7 @@ async function traceInternal(
       streaming,
       ...(streaming ? { ttfbMs, eventsCaptured } : {}),
       overridesUsed,
-      secretsRedacted: reqSecretsRedacted || resSecretsRedacted,
+      secretsRedacted: reqSecretsRedacted || resSecretsRedacted || hopSecretsRedacted,
       hops,
       logs: [],
       ...(attribution !== undefined ? { attribution } : {}),

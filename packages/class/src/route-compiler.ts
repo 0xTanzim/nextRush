@@ -10,7 +10,13 @@ import { compileObservedClassRoute } from './telemetry-stages.js';
 import { normalizePath } from './decorators.js';
 import { ClassError } from './errors.js';
 import { EMPTY_METADATA_MAP } from './guard-context.js';
-import { buildFusedAction, buildMethodInvoker, type MethodFn } from './param-invoker.js';
+import {
+  buildFusedAction,
+  buildMethodInvoker,
+  createValidatedFieldReader,
+  type MethodFn,
+  type ValidatedParamTarget,
+} from './param-invoker.js';
 import {
   GuardForbiddenError,
   compileFilters,
@@ -133,13 +139,27 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   }
 
   const hasValidatedBody = route.validations.some((v) => v.spec.body !== undefined);
+  const hasValidatedQuery = route.validations.some((v) => v.spec.query !== undefined);
+  const hasValidatedParams = route.validations.some((v) => v.spec.params !== undefined);
+  const hasValidatedHeaders = route.validations.some((v) => v.spec.headers !== undefined);
   let effectiveParams = route.params;
-  if (hasValidatedBody && route.params.some((p) => p.source === 'body' && p.key === undefined)) {
-    effectiveParams = route.params.map((p): ParamDescriptor =>
-      p.source === 'body' && p.key === undefined
-        ? { index: p.index, source: 'validated', key: 'body' }
-        : p,
-    );
+  if (hasValidatedBody || hasValidatedQuery || hasValidatedParams || hasValidatedHeaders) {
+    effectiveParams = route.params.map((p): ParamDescriptor => {
+      let target: ValidatedParamTarget | undefined;
+      if (hasValidatedBody && p.source === 'body') target = 'body';
+      else if (hasValidatedQuery && p.source === 'query') target = 'query';
+      else if (hasValidatedParams && p.source === 'param') target = 'params';
+      else if (hasValidatedHeaders && p.source === 'header') target = 'headers';
+      if (target === undefined) return p;
+      return p.key === undefined
+        ? { index: p.index, source: 'validated', key: target }
+        : {
+            index: p.index,
+            source: 'custom',
+            key: p.key,
+            customFn: createValidatedFieldReader(target, p.key),
+          };
+    });
   }
 
   const invokeMethod = buildMethodInvoker(protoMethod, effectiveParams);
