@@ -1,5 +1,6 @@
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
+import { drainTrackedWaitUntils, ServerlessWaitTracker } from './adapter';
 import {
   collectResponseHeaders,
   readV2PlatformSourceIp,
@@ -54,80 +55,79 @@ export function createLambdaStreamingHandler(
     if (context && typeof context === 'object') {
       (context as { callbackWaitsForEmptyEventLoop?: boolean }).callbackWaitsForEmptyEventLoop = false;
     }
-    let trackedTasks: Promise<unknown>[] | undefined;
-    const executionContext = {
-      waitUntil(promise: Promise<unknown>): void {
-        (trackedTasks ??= []).push(promise);
-      },
-    };
-    const response = await engine(
-      v2ToRequest(event),
-      executionContext,
-      readV2PlatformSourceIp(event)
-    );
-    if (trackedTasks !== undefined && trackedTasks.length > 0) {
-      await Promise.allSettled(trackedTasks);
-    }
+    const tracker = new ServerlessWaitTracker();
+    try {
+      const response = await engine(
+        v2ToRequest(event),
+        tracker,
+        readV2PlatformSourceIp(event)
+      );
 
-    const { headers, cookies } = collectResponseHeaders(response);
-    const metadata: LambdaStreamMetadata = {
-      statusCode: response.status,
-      headers,
-      ...(cookies.length > 0 ? { cookies } : {}),
-    };
-
-    const aws = getAwsLambda();
-    const out = aws !== undefined ? aws.HttpResponseStream.from(responseStream, metadata) : responseStream;
-
-    if (response.body !== null) {
-      const reader = response.body.getReader();
-      const streamState = { failed: false, closed: false };
-      const onClosed = (): void => {
-        streamState.closed = true;
-        void reader.cancel().catch((): undefined => undefined);
+      const { headers, cookies } = collectResponseHeaders(response);
+      const metadata: LambdaStreamMetadata = {
+        statusCode: response.status,
+        headers,
+        ...(cookies.length > 0 ? { cookies } : {}),
       };
-      out.once?.('close', onClosed);
-      out.once?.('error', onClosed);
-      try {
-        for (;;) {
-          if (streamState.closed) break;
-          const { done, value } = await reader.read();
-          if (done) break;
-          const canContinue = out.write(value);
-          if (canContinue === false && typeof out.once === 'function') {
-            await new Promise<void>((resolve) => {
-              let settled = false;
-              const finish = (): void => {
-                if (settled) return;
-                settled = true;
-                out.off?.('drain', finish);
-                out.off?.('close', onAbort);
-                out.off?.('error', onAbort);
-                resolve();
-              };
-              const onAbort = (): void => {
-                streamState.closed = true;
-                finish();
-              };
-              out.once?.('drain', finish);
-              out.once?.('close', onAbort);
-              out.once?.('error', onAbort);
-            });
+
+      const aws = getAwsLambda();
+      const out = aws !== undefined ? aws.HttpResponseStream.from(responseStream, metadata) : responseStream;
+
+      if (response.body !== null) {
+        const reader = response.body.getReader();
+        const streamState = { failed: false, closed: false };
+        const onClosed = (): void => {
+          streamState.closed = true;
+          void reader.cancel().catch((): undefined => undefined);
+        };
+        out.once?.('close', onClosed);
+        out.once?.('error', onClosed);
+        try {
+          for (;;) {
+            if (streamState.closed) break;
+            const { done, value } = await reader.read();
+            if (done) break;
+            const canContinue = out.write(value);
+            if (canContinue === false && typeof out.once === 'function') {
+              await new Promise<void>((resolve) => {
+                let settled = false;
+                const finish = (): void => {
+                  if (settled) return;
+                  settled = true;
+                  out.off?.('drain', finish);
+                  out.off?.('close', onAbort);
+                  out.off?.('error', onAbort);
+                  resolve();
+                };
+                const onAbort = (): void => {
+                  streamState.closed = true;
+                  finish();
+                };
+                out.once?.('drain', finish);
+                out.once?.('close', onAbort);
+                out.once?.('error', onAbort);
+              });
+            }
           }
+        } catch (err) {
+          streamState.failed = true;
+          throw err;
+        } finally {
+          out.off?.('close', onClosed);
+          out.off?.('error', onClosed);
+          if (streamState.failed || streamState.closed) {
+            await reader.cancel().catch((): undefined => undefined);
+          }
+          reader.releaseLock();
         }
-      } catch (err) {
-        streamState.failed = true;
-        throw err;
-      } finally {
-        out.off?.('close', onClosed);
-        out.off?.('error', onClosed);
-        if (streamState.failed || streamState.closed) {
-          await reader.cancel().catch((): undefined => undefined);
-        }
-        reader.releaseLock();
+      }
+      out.end();
+    } finally {
+      const trackedTasks = tracker.tracked;
+      if (trackedTasks !== undefined && trackedTasks.length > 0) {
+        await drainTrackedWaitUntils(undefined, trackedTasks, context, options.waitUntilTimeout);
       }
     }
-    out.end();
   };
 
   const aws = getAwsLambda();

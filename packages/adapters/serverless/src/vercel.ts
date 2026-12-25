@@ -1,5 +1,5 @@
 import type { Application } from '@nextrush/core';
-import { NextRushError } from '@nextrush/errors';
+import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import {
   jsonErrorResponse,
@@ -315,7 +315,17 @@ export async function listenIfStandalone(
         res.statusCode = 500;
         res.setHeader('Content-Type', 'application/json');
         res.end(
-          '{"schema":"nextrush.error.v1","error":"HttpError","message":"Internal Server Error","code":"INTERNAL_SERVER_ERROR","status":500}'
+          JSON.stringify(
+            toErrorEnvelope(
+              new NextRushError('Internal Server Error', {
+                code: 'INTERNAL_SERVER_ERROR',
+                status: 500,
+                severity: 'error',
+                retryable: false,
+                expose: true,
+              })
+            )
+          )
         );
       } else if (!res.writableEnded) {
         res.end();

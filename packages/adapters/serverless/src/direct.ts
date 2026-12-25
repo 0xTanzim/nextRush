@@ -17,10 +17,11 @@ export async function dispatchToPlatformResponse(
   engine: FetchHandler,
   request: Request,
   platformCtx: unknown,
-  waitUntilTimeoutMs?: number
+  waitUntilTimeoutMs?: number,
+  platformPeerIp = ''
 ): Promise<PlatformResponse> {
   const tracker = new ServerlessWaitTracker();
-  const response = await engine(request, tracker, '');
+  const response = await engine(request, tracker, platformPeerIp);
   const out = await toPlatformResponse(response);
   const tasks = tracker.tracked;
   if (tasks !== undefined && tasks.length > 0) {

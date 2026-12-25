@@ -1,6 +1,13 @@
+import { gzipSync } from 'node:zlib';
+import { createApp } from '@nextrush/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { GcfHttpRequest, GcfHttpResponse } from '../platform-shapes';
-import { toGcfEvent, writeGcfResult } from '../google';
+import {
+  createGcfHandler,
+  createGoogleEventHandler,
+  toGcfEvent,
+  writeGcfResult,
+} from '../google';
 
 function mockRes(): GcfHttpResponse & { calls: string[] } {
   const calls: string[] = [];
@@ -93,6 +100,191 @@ describe('toGcfEvent', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[nextrush/serverless]'));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('rawBody'));
     warn.mockRestore();
+  });
+
+  it.each(['gzip', 'br', 'deflate', 'zstd', 'gzip, br'])(
+    'base64-encodes compressed application/json and text/plain rawBody when content-encoding is %j',
+    (encoding) => {
+      const gz = new Uint8Array(gzipSync(Buffer.from('{"ok":true,"emoji":"🚀"}', 'utf8')));
+      for (const contentType of ['application/json; charset=utf-8', 'text/plain; charset=utf-8']) {
+        const event = toGcfEvent({
+          method: 'POST',
+          path: '/compressed',
+          headers: { 'content-type': contentType, 'content-encoding': encoding },
+          rawBody: gz,
+        });
+        expect(event.isBase64Encoded).toBe(true);
+        expect(Buffer.from(event.body ?? '', 'base64').equals(gz)).toBe(true);
+      }
+    }
+  );
+
+  it('detects mixed-case Content-Encoding and multi-value encoding arrays without corrupting bytes', () => {
+    const raw = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xfe, 0xff, 0x80, 0xc0]);
+    const mixedCase = toGcfEvent({
+      method: 'POST',
+      path: '/mixed',
+      headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
+      rawBody: raw,
+    });
+    expect(mixedCase.isBase64Encoded).toBe(true);
+    expect(Buffer.from(mixedCase.body ?? '', 'base64').equals(raw)).toBe(true);
+
+    const multiVal = toGcfEvent({
+      method: 'POST',
+      path: '/multi',
+      headers: { 'content-type': 'application/json', 'content-encoding': ['identity', 'gzip'] },
+      rawBody: raw,
+    });
+    expect(multiVal.isBase64Encoded).toBe(true);
+    expect(Buffer.from(multiVal.body ?? '', 'base64').equals(raw)).toBe(true);
+  });
+
+  it('decodes plain UTF-8 JSON rawBody as text when content-encoding is absent or identity', () => {
+    const jsonText = '{"ok":true,"emoji":"🚀"}';
+    const raw = new TextEncoder().encode(jsonText);
+    for (const headers of [
+      { 'content-type': 'application/json' },
+      { 'content-type': 'application/json', 'content-encoding': 'identity' },
+    ] as Record<string, string>[]) {
+      const event = toGcfEvent({ method: 'POST', path: '/plain', headers, rawBody: raw });
+      expect(event.isBase64Encoded).toBe(false);
+      expect(event.body).toBe(jsonText);
+    }
+  });
+
+  it('preserves exact gzip bytes end-to-end through toGcfEvent + createGoogleEventHandler and createGcfHandler', async () => {
+    const gz = new Uint8Array(gzipSync(Buffer.from('{"hello":"world","bin":"🚀"}', 'utf8')));
+    expect(gz[0]).toBe(0x1f);
+    expect(gz[1]).toBe(0x8b);
+
+    let eventBody: Uint8Array | undefined;
+    const eventApp = createApp();
+    eventApp.use(async (ctx) => {
+      eventBody = new Uint8Array(await ctx.bodySource.buffer());
+      ctx.json({ bytes: eventBody.length });
+    });
+    const eventHandler = createGoogleEventHandler(eventApp);
+    const eventRes = await eventHandler(
+      toGcfEvent({
+        method: 'POST',
+        path: '/gz',
+        headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+        rawBody: gz,
+      })
+    );
+    expect(eventRes.statusCode).toBe(200);
+    expect(eventBody).toBeDefined();
+    expect(Buffer.from(eventBody!).equals(gz)).toBe(true);
+
+    const dupMixedKeys = toGcfEvent({
+      method: 'POST',
+      path: '/gz',
+      headers: {
+        'content-type': 'application/json',
+        'content-encoding': 'identity',
+        'Content-Encoding': 'gzip',
+      },
+      rawBody: gz,
+    });
+    expect(dupMixedKeys.isBase64Encoded).toBe(true);
+    expect(Buffer.from(dupMixedKeys.body ?? '', 'base64').equals(gz)).toBe(true);
+
+    let directBody: Uint8Array | undefined;
+    const directApp = createApp();
+    directApp.use(async (ctx) => {
+      directBody = new Uint8Array(await ctx.bodySource.buffer());
+      ctx.json({ bytes: directBody.length });
+    });
+    const res = mockRes();
+    await createGcfHandler(directApp)(
+      {
+        method: 'POST',
+        path: '/gz',
+        headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+        rawBody: gz,
+      },
+      res
+    );
+    expect(res.calls[0]).toBe('status:200');
+    expect(directBody).toBeDefined();
+    expect(Buffer.from(directBody!).equals(gz)).toBe(true);
+  });
+
+  it('threads validated req.socket.remoteAddress through GCF without trusting spoofed headers or req.ip', async () => {
+    const SPOOFED = '203.0.113.9';
+    const PEER = '198.51.100.42';
+    const UPSTREAM = '192.0.2.50';
+
+    const event = toGcfEvent({
+      method: 'GET',
+      path: '/ip',
+      headers: {
+        'x-forwarded-for': SPOOFED,
+        'cf-connecting-ip': SPOOFED,
+        'x-real-ip': SPOOFED,
+      },
+      socket: { remoteAddress: PEER },
+    });
+    expect(event.sourceIp).toBe(PEER);
+
+    const resolveWith = async (proxy: false | 1 | 2, req: GcfHttpRequest) => {
+      let directIp = '<unset>';
+      let eventIp = '<unset>';
+      const directApp = createApp({ proxy });
+      directApp.use((ctx) => {
+        directIp = ctx.ip;
+        ctx.json({ ip: ctx.ip });
+      });
+      await createGcfHandler(directApp)(req, mockRes());
+
+      const eventApp = createApp({ proxy });
+      eventApp.use((ctx) => {
+        eventIp = ctx.ip;
+        ctx.json({ ip: ctx.ip });
+      });
+      await createGoogleEventHandler(eventApp)(toGcfEvent(req));
+      return { directIp, eventIp };
+    };
+
+    const spoofedReq: GcfHttpRequest = {
+      method: 'GET',
+      path: '/ip',
+      headers: {
+        'x-forwarded-for': SPOOFED,
+        'cf-connecting-ip': SPOOFED,
+        'x-real-ip': SPOOFED,
+      },
+      socket: { remoteAddress: PEER },
+    };
+    expect(await resolveWith(false, spoofedReq)).toEqual({ directIp: PEER, eventIp: PEER });
+    expect(await resolveWith(1, spoofedReq)).toEqual({ directIp: PEER, eventIp: PEER });
+
+    const twoHopReq: GcfHttpRequest = {
+      method: 'GET',
+      path: '/ip',
+      headers: { 'x-forwarded-for': UPSTREAM },
+      socket: { remoteAddress: PEER },
+    };
+    expect(await resolveWith(2, twoHopReq)).toEqual({ directIp: UPSTREAM, eventIp: UPSTREAM });
+
+    const malformedSocketReq: GcfHttpRequest = {
+      method: 'GET',
+      path: '/ip',
+      headers: { 'x-forwarded-for': SPOOFED },
+      socket: { remoteAddress: '<invalid>' },
+    };
+    expect(toGcfEvent(malformedSocketReq).sourceIp).toBeUndefined();
+    expect(await resolveWith(1, malformedSocketReq)).toEqual({ directIp: '', eventIp: '' });
+
+    const expressIpOnlyReq = {
+      method: 'GET',
+      path: '/ip',
+      headers: { 'x-forwarded-for': SPOOFED },
+      ip: SPOOFED,
+    } as unknown as GcfHttpRequest;
+    expect(toGcfEvent(expressIpOnlyReq).sourceIp).toBeUndefined();
+    expect(await resolveWith(1, expressIpOnlyReq)).toEqual({ directIp: '', eventIp: '' });
   });
 });
 

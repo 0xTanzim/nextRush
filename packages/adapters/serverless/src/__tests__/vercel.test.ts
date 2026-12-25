@@ -5,6 +5,7 @@ import {
   createVercelHandler,
   isServerlessEnvironment,
   isStandaloneEnvironment,
+  listenIfStandalone,
   toVercelWebRequest,
   writeVercelWebResponse,
 } from '../vercel';
@@ -491,5 +492,54 @@ describe('Standalone vs Serverless Environment Detection', () => {
     await expect(handler(badUrlReq, badRes)).resolves.toBeUndefined();
     expect(badRes.statusCode).toBe(400);
     expect(badRes.ended).toBe(true);
+  });
+
+  it('listenIfStandalone returns a canonical nextrush.error.v1 envelope from toErrorEnvelope on handler rejection', async () => {
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.NOW_REGION;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.LAMBDA_TASK_ROOT;
+    delete process.env.K_SERVICE;
+    delete process.env.FUNCTION_TARGET;
+    delete process.env.FUNCTIONS_WORKER_RUNTIME;
+
+    const savedBun = (globalThis as { Bun?: unknown }).Bun;
+    const savedDeno = (globalThis as { Deno?: unknown }).Deno;
+    Object.defineProperty(globalThis, 'Bun', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'Deno', { value: undefined, configurable: true, writable: true });
+
+    const failingHandler = Object.assign(
+      async () => {
+        throw new Error('unexpected crash');
+      },
+      { fetch: async () => new Response('ok') }
+    ) as unknown as Parameters<typeof listenIfStandalone>[0];
+
+    const server = (await listenIfStandalone(failingHandler, {
+      port: 0,
+      host: '127.0.0.1',
+    })) as { address(): { port: number }; close(cb: () => void): void };
+
+    try {
+      const { port } = server.address();
+      const response = await fetch(`http://127.0.0.1:${port}/boom`);
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toContain('application/json');
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'NextRushError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+        severity: 'error',
+        retryable: false,
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(resolve));
+      Object.defineProperty(globalThis, 'Bun', { value: savedBun, configurable: true, writable: true });
+      Object.defineProperty(globalThis, 'Deno', { value: savedDeno, configurable: true, writable: true });
+    }
   });
 });

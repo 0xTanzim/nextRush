@@ -5,14 +5,33 @@ import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse } from './direct';
 import { azure, type AzureEvent, type AzureResult } from './mappers/azure';
-import { buildServerlessHeaders, buildServerlessRequest, normalizeAzureUrl } from './mappers/_shared';
-import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
+import {
+  buildServerlessHeaders,
+  buildServerlessRequest,
+  isCompressedContentEncoding,
+  isTextualContentType,
+  normalizeAzureUrl,
+} from './mappers/_shared';
+import { base64ToBytes, bytesToBase64 } from './mappers/_v2';
 import type { AzureCookieLike, AzureHttpRequestLike, AzureHttpResponseLike } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
 export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEvent> {
   const headers = Object.create(null) as Record<string, string | undefined>;
-  for (const [name, value] of req.headers) headers[name] = value;
+  let contentType = '';
+  let contentEncoding: string | undefined;
+  for (const [name, value] of req.headers) {
+    const lower = name.toLowerCase();
+    if (lower === 'content-type') {
+      headers[name] = value;
+      contentType = value;
+    } else if (lower === 'content-encoding') {
+      contentEncoding = contentEncoding === undefined ? value : `${contentEncoding},${value}`;
+      headers['content-encoding'] = contentEncoding;
+    } else {
+      headers[name] = value;
+    }
+  }
 
   const method = req.method;
   const bodilessMethod = method.toUpperCase() === 'GET' || method.toUpperCase() === 'HEAD';
@@ -23,8 +42,8 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
   if (!bodilessMethod) {
     const bytes = new Uint8Array(await req.arrayBuffer());
     if (bytes.length > 0) {
-      const contentType = headers['content-type'] ?? '';
-      const isText = TEXT_CONTENT_TYPE.test(contentType);
+      const isText =
+        isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding ?? null);
       body = isText ? decodeTextBytes(bytes) : bytesToBase64(bytes);
       isBase64Encoded = !isText;
     }

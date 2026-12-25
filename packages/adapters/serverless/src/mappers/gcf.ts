@@ -8,6 +8,7 @@ import {
   readResponsePayload,
   validateServerlessUrl,
 } from './_shared';
+import { appendPlatformHop, readPlatformSourceIp } from './_v2';
 
 export interface GcfEvent {
   method: string;
@@ -16,6 +17,7 @@ export interface GcfEvent {
   headers?: Record<string, string | string[] | undefined>;
   body?: string;
   isBase64Encoded?: boolean;
+  sourceIp?: string;
 }
 
 export interface GcfResult {
@@ -58,6 +60,7 @@ function toRequest(event: GcfEvent): Request {
   const url = gcfUrl(event.path ?? '/', event.query);
 
   const headers = buildServerlessHeaders('gcf', event.headers);
+  appendPlatformHop(headers, event.sourceIp);
 
   const method = event.method.toUpperCase();
   const bodilessMethod = method === 'GET' || method === 'HEAD';
@@ -86,5 +89,5 @@ export const gcf: EventMapper<GcfEvent, GcfResult> = {
   name: 'gcf',
   toRequest,
   fromResponse,
-  platformSourceIp: () => '',
+  platformSourceIp: (event) => readPlatformSourceIp(event.sourceIp),
 };

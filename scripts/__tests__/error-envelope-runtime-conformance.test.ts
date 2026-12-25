@@ -417,9 +417,23 @@ describe('Parsed OpenAPI NextRushError schema oracle (runtime conformance)', () 
     const vercelSrc = readFileSync(join(REPO_ROOT, 'packages/adapters/serverless/src/vercel.ts'), 'utf8');
     expect(vercelSrc).not.toContain("res.end('Internal Server Error')");
     expect(vercelSrc).toContain("res.setHeader('Content-Type', 'application/json')");
-    const vercelMatch = /res\.end\(\s*'(\{"schema":"nextrush\.error\.v1"[^']+\})'\s*\)/.exec(vercelSrc);
-    expect(vercelMatch?.[1]).toBeDefined();
-    const parsedVercel = JSON.parse(vercelMatch![1]!) as Record<string, unknown>;
-    expect(validateAgainstOpenApiErrorSchema(schema, parsedVercel, 500)).toEqual([]);
+    expect(vercelSrc).toContain('JSON.stringify(');
+    expect(vercelSrc).toContain('toErrorEnvelope(');
+    const vercelEnvelope = toErrorEnvelope(
+      new NextRushError('Internal Server Error', {
+        code: 'INTERNAL_SERVER_ERROR',
+        status: 500,
+        severity: 'error',
+        retryable: false,
+        expose: true,
+      })
+    );
+    expect(
+      validateAgainstOpenApiErrorSchema(
+        schema,
+        vercelEnvelope as unknown as Record<string, unknown>,
+        500
+      )
+    ).toEqual([]);
   });
 });

@@ -6,10 +6,49 @@ import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
 import { dispatchToPlatformResponse, type PlatformResponse } from './direct';
 import { gcf, gcfUrl, type GcfEvent, type GcfResult } from './mappers/gcf';
-import { buildServerlessHeaders, buildServerlessRequest, firstHeaderValue } from './mappers/_shared';
-import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
+import {
+  buildServerlessHeaders,
+  buildServerlessRequest,
+  firstHeaderValue,
+  isCompressedContentEncoding,
+  isTextualContentType,
+} from './mappers/_shared';
+import {
+  appendPlatformHop,
+  base64ToBytes,
+  bytesToBase64,
+  readPlatformSourceIp,
+} from './mappers/_v2';
 import type { GcfHttpRequest, GcfHttpResponse } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
+
+function readHeaderCaseInsensitive(
+  headers: Record<string, string | string[] | undefined>,
+  targetLower: string,
+  joinArrays = false
+): string | undefined {
+  if (!joinArrays) {
+    const direct = headers[targetLower];
+    if (direct !== undefined) return firstHeaderValue(direct);
+    for (const key in headers) {
+      if (Object.hasOwn(headers, key) && key.toLowerCase() === targetLower) {
+        const value = headers[key];
+        if (value !== undefined) return firstHeaderValue(value);
+      }
+    }
+    return undefined;
+  }
+  let joined: string | undefined;
+  for (const key in headers) {
+    if (Object.hasOwn(headers, key) && key.toLowerCase() === targetLower) {
+      const value = headers[key];
+      if (value === undefined) continue;
+      const part = Array.isArray(value) ? value.join(',') : value;
+      joined = joined === undefined ? part : `${joined},${part}`;
+    }
+  }
+  return joined;
+}
 
 export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
   const method = req.method;
@@ -22,8 +61,11 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
 
   if (!bodilessMethod) {
     if (req.rawBody !== undefined) {
-      const contentType = firstHeaderValue(headers['content-type']) ?? '';
-      const isText = req.rawBody.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
+      const contentType = readHeaderCaseInsensitive(headers, 'content-type') ?? '';
+      const contentEncoding = readHeaderCaseInsensitive(headers, 'content-encoding', true) ?? null;
+      const isText =
+        req.rawBody.length === 0 ||
+        (isTextualContentType(contentType) && !isCompressedContentEncoding(contentEncoding));
       body = isText ? decodeTextBytes(req.rawBody) : bytesToBase64(req.rawBody);
       isBase64Encoded = !isText;
     } else if (typeof req.body === 'string') {
@@ -33,12 +75,16 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
     }
   }
 
+  // Only read socket.remoteAddress; Express req.ip honors trust proxy and may reflect spoofed headers.
+  const sourceIp = readPlatformSourceIp(req.socket?.remoteAddress);
+
   return {
     method,
     path,
     ...(req.query !== undefined ? { query: req.query } : {}),
     headers,
     ...(body !== undefined ? { body, isBase64Encoded } : {}),
+    ...(sourceIp !== '' ? { sourceIp } : {}),
   };
 }
 
@@ -89,10 +135,17 @@ export function createGoogleHandler(
     ...(options.onError !== undefined ? { onError: options.onError } : {}),
   });
   return async (req: GcfHttpRequest, res: GcfHttpResponse): Promise<void> => {
-    const request = toGcfRequest(req);
+    const platformPeerIp = readPlatformSourceIp(req.socket?.remoteAddress);
+    const request = toGcfRequest(req, platformPeerIp);
     let out: PlatformResponse;
     try {
-      out = await dispatchToPlatformResponse(engine, request, undefined, options.waitUntilTimeout);
+      out = await dispatchToPlatformResponse(
+        engine,
+        request,
+        undefined,
+        options.waitUntilTimeout,
+        platformPeerIp
+      );
     } catch (err) {
       console.error('[nextrush/serverless] Unhandled error in Google Cloud Function handler:', err);
       if (!res.headersSent) {
@@ -112,7 +165,7 @@ export function createGoogleHandler(
   };
 }
 
-function toGcfRequest(req: GcfHttpRequest): Request {
+function toGcfRequest(req: GcfHttpRequest, platformPeerIp: string): Request {
   if (typeof req.method !== 'string') {
     throw new NextRushError(
       '[nextrush/serverless] The gcf mapper received an event with no method. This usually means the ' +
@@ -126,6 +179,7 @@ function toGcfRequest(req: GcfHttpRequest): Request {
     'gcf',
     req.headers as Record<string, string | string[] | undefined> | null | undefined
   );
+  appendPlatformHop(headers, platformPeerIp);
 
   const method = req.method.toUpperCase();
   const bodilessMethod = method === 'GET' || method === 'HEAD';
