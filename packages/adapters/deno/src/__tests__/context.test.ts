@@ -210,5 +210,61 @@ describe('DenoContext', () => {
       expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('x-h-7')).toBeUndefined();
       expect((carrier[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('x-h-14')).toBe('v14');
     });
+
+    it('updates _fastHdrIdx inside _setFastBatch so subsequent ctx.set overwrites instead of duplicating', async () => {
+      const { GET_RESPONSE_HEADER_KEY, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
+      const { hdrBit } = await import('@nextrush/http-codec/http');
+      const { DenoContextCtor } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      for (let i = 0; i < 10; i++) {
+        ctx.set(`X-Init-${i}`, `init-${i}`);
+      }
+      const batchNames = ['X-Batch-Alpha', 'X-Batch-Beta', 'X-Batch-Gamma'];
+      const batchValues = ['a1', 'b1', 'c1'];
+      const mask = hdrBit('X-Batch-Alpha') | hdrBit('X-Batch-Beta') | hdrBit('X-Batch-Gamma');
+      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown> & {
+        _cold: unknown[];
+      };
+      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[], m: number) => void)(
+        batchNames,
+        batchValues,
+        mask
+      );
+      ctx.set('x-batch-beta', 'b2');
+
+      expect((ctxAny[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('X-Batch-Beta')).toBe('b2');
+      const pairs = ctxAny._cold[13] as [string, string][];
+      const betaEntries = pairs.filter(([k]) => k.toLowerCase() === 'x-batch-beta');
+      expect(betaEntries).toHaveLength(1);
+      expect(betaEntries[0]![1]).toBe('b2');
+      expect(ctx.getResponse().headers.get('x-batch-beta')).toBe('b2');
+    });
+
+    it('builds _fastHdrIdx when _setFastBatch pushes header count past 8 so subsequent overwrites stay deduplicated', async () => {
+      const { GET_RESPONSE_HEADER_KEY, SET_TRUSTED_HEADERS } = await import('@nextrush/http-codec/symbols');
+      const { hdrBit } = await import('@nextrush/http-codec/http');
+      const { DenoContextCtor } = await loadDenoContextModule();
+      const ctx = new DenoContextCtor(createMockRequest('http://localhost/'));
+      for (let i = 0; i < 5; i++) {
+        ctx.set(`X-Pre-${i}`, `p-${i}`);
+      }
+      const batchNames = ['X-Cross-0', 'X-Cross-1', 'X-Cross-2', 'X-Cross-3', 'X-Cross-4'];
+      const batchValues = ['v0', 'v1', 'v2', 'v3', 'v4'];
+      let mask = 0;
+      for (const n of batchNames) mask |= hdrBit(n);
+      const ctxAny = ctx as unknown as Record<symbol, (...args: unknown[]) => unknown> & {
+        _cold: unknown[];
+      };
+      (ctxAny[SET_TRUSTED_HEADERS] as (n: readonly string[], v: readonly string[], m: number) => void)(
+        batchNames,
+        batchValues,
+        mask
+      );
+      ctx.set('x-cross-2', 'updated');
+
+      expect((ctxAny[GET_RESPONSE_HEADER_KEY] as (n: string) => string | undefined)('X-Cross-2')).toBe('updated');
+      const pairs = ctxAny._cold[13] as [string, string][];
+      expect(pairs.filter(([k]) => k.toLowerCase() === 'x-cross-2')).toHaveLength(1);
+    });
   });
 });

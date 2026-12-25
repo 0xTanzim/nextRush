@@ -36,6 +36,7 @@ import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
 import { closeHttp2AfterResponseFinish, createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
+import { getStreamProgressMs } from './stream-pump';
 import {
   createNodeServer,
   safeCloseConnections,
@@ -242,7 +243,12 @@ function handleNodeAsyncError(
   }
 }
 
-function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logger: Logger) {
+function createNodeSettler(
+  app: Application,
+  deadlines: DeadlineScheduler,
+  logger: Logger,
+  timeoutMs: number
+) {
   const finalizeTelemetry = (ctx: NodeContext, status: number, error?: unknown): void => {
     try {
       app.finalizeTelemetry(ctx, status, error);
@@ -261,7 +267,45 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
   const onNodeTimeout = (ctx: NodeContext): void => {
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
     if (res.headersSent) {
-      ctx._settleDeadlineId = 0;
+      if (!res.writableEnded && !res.destroyed && timeoutMs > 0) {
+        const lastWrite = getStreamProgressMs(res);
+        if (lastWrite > 0) {
+          const elapsed = monotonicNowMs() - lastWrite;
+          if (elapsed < timeoutMs) {
+            const nextId = deadlines.tryRegisterArg(timeoutMs - elapsed, onNodeTimeout, ctx);
+            if (nextId > 0) {
+              ctx._settleDeadlineId = nextId;
+              return;
+            }
+          }
+        }
+      }
+      const timeoutError = new HttpError(504, 'Gateway Timeout', { expose: true });
+      // Settle adapter-owned telemetry before aborting ctx.signal so close listeners do not preempt status with 499.
+      if (claimSettle(ctx)) {
+        finalizeTelemetry(ctx, res.statusCode || 504, timeoutError);
+      } else {
+        ctx._settleDeadlineId = 0;
+      }
+      if (!res.writableEnded && !res.destroyed) {
+        ctx.triggerTimeout(timeoutError);
+        const stream = (
+          res as unknown as {
+            stream?: { closed?: boolean; destroyed?: boolean; close?: (code?: number) => void };
+          }
+        ).stream;
+        if (
+          stream !== undefined &&
+          stream.closed !== true &&
+          stream.destroyed !== true &&
+          typeof stream.close === 'function'
+        ) {
+          // NGHTTP2_CANCEL resets only the timed-out stream without tearing down the session.
+          stream.close(8);
+        } else {
+          res.destroy();
+        }
+      }
       return;
     }
     ctx.triggerTimeout();
@@ -352,8 +396,8 @@ function createNodeHandler(
   const logger = options.logger ?? app.logger;
   const maxBodySize =
     assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
-  const settleAsync = createNodeSettler(app, deadlines, logger);
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+  const settleAsync = createNodeSettler(app, deadlines, logger, timeout);
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
 
   const contextOptions: NodeContextOptions = Object.freeze(

@@ -107,8 +107,20 @@ export class DenoContext extends WebContextBase {
   ): void {
     if ((this._fastHdrMask & mask) === 0 && mask !== -1) {
       const pairs = (cold[13] ??= []) as [string, string][];
+      const idxMap = this._fastHdrIdx;
       this._fastHdrMask |= mask;
-      for (let i = 0; i < names.length; i++) pairs.push([names[i]!, values[i]!]);
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]!;
+        if (idxMap !== undefined) idxMap.set(name.toLowerCase(), pairs.length);
+        pairs.push([name, values[i]!]);
+      }
+      if (idxMap === undefined && pairs.length > 8) {
+        const map = new Map<string, number>();
+        for (let i = 0; i < pairs.length; i++) {
+          map.set(pairs[i]![0].toLowerCase(), i);
+        }
+        this._fastHdrIdx = map;
+      }
       return;
     }
     for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
@@ -154,7 +166,13 @@ export class DenoContext extends WebContextBase {
 
   protected override _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
     const pairs = fastHeaders as [string, string][];
-    for (const pair of pairs) merged.set(pair[0], pair[1]);
+    for (const pair of pairs) {
+      if (sameHeaderName(pair[0], 'set-cookie')) {
+        merged.append(pair[0], pair[1]);
+      } else {
+        merged.set(pair[0], pair[1]);
+      }
+    }
   }
 
   protected override _buildFastResponse(

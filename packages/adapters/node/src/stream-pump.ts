@@ -1,6 +1,19 @@
 import { toError } from '@nextrush/errors';
 import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
 import type { ServerResponse } from 'node:http';
+
+const streamProgressMs = new WeakMap<ServerResponse, number>();
+
+/** @internal */
+export function recordStreamProgress(res: ServerResponse): void {
+  streamProgressMs.set(res, monotonicNowMs());
+}
+
+/** @internal */
+export function getStreamProgressMs(res: ServerResponse): number {
+  return streamProgressMs.get(res) ?? 0;
+}
 
 function createStreamAbortedError(): Error {
   const err = new Error('Cannot write to stream: client has disconnected.');
@@ -64,6 +77,7 @@ export function createNodeStreamSink(
       return Promise.reject(createStreamAbortedError());
     }
     ensureHead();
+    recordStreamProgress(res);
     return res.write(chunk) ? RESOLVED_PROMISE : waitForDrainOrDisconnect(res);
   };
 
@@ -128,6 +142,7 @@ export async function pumpWebStreamToRes(
         if (!isClosed()) res.end();
         return;
       }
+      recordStreamProgress(res);
       if (!res.write(value)) {
         await waitForDrainOrDisconnect(res);
       }

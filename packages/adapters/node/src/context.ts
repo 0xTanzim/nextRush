@@ -49,7 +49,7 @@ import type { AdapterContext, BaseStreamWriter, BodySource, ContextState, Cookie
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource as createNodeEmptyBodySource, NodeBodySource } from './body-source';
-import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
+import { createNodeStreamSink, pumpWebStreamToRes, recordStreamProgress, type NodeStreamSink } from './stream-pump';
 
 let cachedNodeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
 const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> => {
@@ -735,8 +735,48 @@ export class NodeContext implements AdapterContext {
     return promise;
   }
 
-  _adoptWebResponse(): boolean {
-    return false;
+  _adoptWebResponse(response: Response): boolean {
+    if (this.responded || this._res.headersSent) {
+      void response.body?.cancel().catch((): undefined => undefined);
+      return true;
+    }
+
+    this.status = response.status;
+    const headers = response.headers;
+    const hasGetSetCookie = typeof headers.getSetCookie === 'function';
+    if (hasGetSetCookie) {
+      const cookies = headers.getSetCookie();
+      for (const cookie of cookies) {
+        this.set('set-cookie', cookie);
+      }
+    }
+    headers.forEach((value, name) => {
+      const lower = name.toLowerCase();
+      if (lower === 'set-cookie') {
+        if (!hasGetSetCookie) this.set('set-cookie', value);
+        return;
+      }
+      if (
+        lower === 'content-encoding' ||
+        lower === 'content-length' ||
+        lower === 'transfer-encoding'
+      ) {
+        return;
+      }
+      this.set(name, value);
+    });
+
+    const body = response.body;
+    if (body === null || isBodylessResponse(this._method, response.status)) {
+      if (body !== null) {
+        void body.cancel().catch((): undefined => undefined);
+      }
+      this.send(null);
+      return true;
+    }
+
+    this.send(body);
+    return true;
   }
 
   private getClientIp(req: IncomingMessage, proxy: ProxyTrust): string {
@@ -1055,11 +1095,35 @@ export class NodeContext implements AdapterContext {
       if (n > 0) {
         const names = record.extraHeaderNames();
         const values = record.extraHeaderValues();
-        for (let i = 0; i < n; i++) {
-          const name = names[i];
-          const val = values[i];
-          if (name !== undefined && val !== undefined && !res.hasHeader(name)) {
-            res.setHeader(name, val);
+        if (!record.hasMultiHeaders()) {
+          for (let i = 0; i < n; i++) {
+            const name = names[i];
+            const val = values[i];
+            if (name !== undefined && val !== undefined && !res.hasHeader(name)) {
+              res.setHeader(name, val);
+            }
+          }
+        } else {
+          let addedFromRecord: Set<string> | undefined;
+          for (let i = 0; i < n; i++) {
+            const name = names[i];
+            const val = values[i];
+            if (name === undefined || val === undefined) continue;
+            if (
+              name.length === 10 &&
+              (name.charCodeAt(0) | 0x20) === 0x73 &&
+              sameHeaderName(name, 'set-cookie')
+            ) {
+              res.appendHeader(name, val);
+              continue;
+            }
+            const lower = name.toLowerCase();
+            if (!res.hasHeader(name)) {
+              res.setHeader(name, val);
+              (addedFromRecord ??= new Set()).add(lower);
+            } else if (addedFromRecord?.has(lower)) {
+              res.appendHeader(name, val);
+            }
           }
         }
       }
@@ -1118,7 +1182,17 @@ export class NodeContext implements AdapterContext {
     }
     const res = this._res;
     this.prepareStreamOut(hasContentType);
+    recordStreamProgress(res);
+    const onData = (): void => {
+      recordStreamProgress(res);
+    };
+    stream.on('data', onData);
     pipeline(stream, res, (err) => {
+      if (typeof (stream as { off?: unknown }).off === 'function') {
+        (stream as unknown as { off(ev: string, fn: () => void): void }).off('data', onData);
+      } else if (typeof (stream as { removeListener?: unknown }).removeListener === 'function') {
+        (stream as unknown as { removeListener(ev: string, fn: () => void): void }).removeListener('data', onData);
+      }
       if (err && err.name !== 'AbortError' && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
         this.writeStreamError(res, err);
       }

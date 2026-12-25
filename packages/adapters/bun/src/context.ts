@@ -147,7 +147,6 @@ export class BunContext extends WebContextBase {
         const rs = new ReadableStream({
           type: 'direct',
           async pull(directCtrl: BunDirectController) {
-            ctrl = directCtrl;
             while (pendingHead < pendingChunks.length) {
               const chunk = pendingChunks[pendingHead++]!;
               pendingBytes -= chunk.byteLength;
@@ -155,6 +154,11 @@ export class BunContext extends WebContextBase {
                 await directCtrl.write(chunk);
               } catch (err) {
                 failStream(err);
+                try {
+                  directCtrl.close(err);
+                } catch {
+                  void 0;
+                }
                 return;
               }
             }
@@ -162,12 +166,6 @@ export class BunContext extends WebContextBase {
               pendingChunks.length = 0;
               pendingHead = 0;
               pendingBytes = 0;
-            }
-            if (waiterResolves.length > 0) {
-              const resolves = waiterResolves;
-              waiterResolves = [];
-              waiterRejects = [];
-              for (const resolve of resolves) resolve();
             }
             if (closed) {
               try {
@@ -177,6 +175,14 @@ export class BunContext extends WebContextBase {
               }
               resolveFinish?.();
               return;
+            }
+            // Expose directCtrl only after pendingChunks drains so concurrent writes stay strictly FIFO.
+            ctrl = directCtrl;
+            if (waiterResolves.length > 0) {
+              const resolves = waiterResolves;
+              waiterResolves = [];
+              waiterRejects = [];
+              for (const resolve of resolves) resolve();
             }
             return finishPromise;
           },
