@@ -5,6 +5,7 @@ import {
   classifySecurityCapabilities,
   classifyStageEffects,
   CURRENT_IR_SCHEMA_VERSION,
+  recordWrappedStageOrigins,
   registerClassLoweredPreStages,
   ROUTE_METADATA,
   RouteCaps,
@@ -27,6 +28,7 @@ import {
   type PlanObserver,
 } from '../compiler/plan-builder';
 import { buildAppManifest, projectCompiledManifest } from '../manifest';
+import { verifyIR } from '../compiler/verify-ir';
 import { telemetryPlanObserver } from '../compiler/telemetry-plan-observer';
 import * as coreRoot from '../index';
 import { createCompilableTestRouter } from './_shared/compilable-test-router';
@@ -1585,5 +1587,94 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     expect(sealed.ir.routes[0]!.executionTier).toBe('tier1-direct');
     await sealed.ir.routes[0]!.handler({} as never, () => RESOLVED_PROMISE);
     expect(events).toEqual(['mw-before', 'handler', 'mw-after']);
+
+    const classSecMw = tagSecurityCapabilities(
+      tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.ENFORCES_AUTHN),
+      ['authn']
+    );
+    const classSecHandler: Middleware = async () => {};
+    registerClassLoweredPreStages(classSecHandler, [classSecMw]);
+    const classSecRoute = makeRoute({
+      caps: RouteCaps.HAS_ONION_WRAPPER,
+      executionTier: 'tier1-onion',
+      stages: [
+        {
+          kind: StageKind.ONION,
+          name: 'classSecMw',
+          fn: classSecMw,
+          effects: StageEffects.ENFORCES_AUTHN,
+          securityCapabilities: ['authn'],
+        },
+        { kind: StageKind.HANDLER, name: 'h', fn: classSecHandler },
+      ],
+      handler: classSecHandler,
+    });
+
+    const validFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
+    Object.defineProperty(validFused, CLASS_OBSERVED_KEY, { value: true });
+    recordWrappedStageOrigins(validFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+    const validRoute = makeRoute({
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'h',
+          fn: validFused,
+          effects: StageEffects.ENFORCES_AUTHN,
+          securityCapabilities: ['authn'],
+        },
+      ],
+      handler: validFused,
+    });
+    expect(() => verifyIR(makeIr([validRoute]), { prevIr: makeIr([classSecRoute]) })).not.toThrow();
+
+    const getterFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
+    Object.defineProperty(getterFused, CLASS_OBSERVED_KEY, { get: () => true });
+    recordWrappedStageOrigins(getterFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+    const getterRoute = makeRoute({
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'h',
+          fn: getterFused,
+          effects: StageEffects.ENFORCES_AUTHN,
+          securityCapabilities: ['authn'],
+        },
+      ],
+      handler: getterFused,
+    });
+    const getterErr = expectErrorCode(
+      () => verifyIR(makeIr([getterRoute]), { prevIr: makeIr([classSecRoute]) }),
+      'NR_IR_INVARIANT_VIOLATION'
+    );
+    expect(getterErr.message).toContain('IR-INV-08');
+
+    const inheritedProto = Object.create(Function.prototype) as Record<PropertyKey, unknown>;
+    inheritedProto[CLASS_OBSERVED_KEY] = true;
+    const inheritedFused: Middleware = async (ctx, next) => classSecMw(ctx, async () => { await classSecHandler(ctx, next); });
+    Object.setPrototypeOf(inheritedFused, inheritedProto);
+    recordWrappedStageOrigins(inheritedFused, [classSecHandler, classSecMw], StageEffects.ENFORCES_AUTHN, ['authn']);
+    const inheritedRoute = makeRoute({
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'h',
+          fn: inheritedFused,
+          effects: StageEffects.ENFORCES_AUTHN,
+          securityCapabilities: ['authn'],
+        },
+      ],
+      handler: inheritedFused,
+    });
+    const inheritedErr = expectErrorCode(
+      () => verifyIR(makeIr([inheritedRoute]), { prevIr: makeIr([classSecRoute]) }),
+      'NR_IR_INVARIANT_VIOLATION'
+    );
+    expect(inheritedErr.message).toContain('IR-INV-08');
   });
 });

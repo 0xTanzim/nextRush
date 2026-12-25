@@ -284,9 +284,9 @@ function effectsOf(route: CompiledRouteIR): number {
 }
 
 function isClassObservedFn(fn: unknown): boolean {
-  if (typeof fn !== 'function') return false;
   try {
-    return (fn as unknown as Partial<Record<symbol, unknown>>)[CLASS_OBSERVED_KEY] === true;
+    const d = typeof fn === 'function' ? Object.getOwnPropertyDescriptor(fn, CLASS_OBSERVED_KEY) : undefined;
+    return d !== undefined && !d.get && !d.set && d.value === true;
   } catch {
     return false;
   }

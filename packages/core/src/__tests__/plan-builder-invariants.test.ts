@@ -423,11 +423,11 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
       'NR_IR_INVARIANT_VIOLATION',
       'IR-INV-04'
     );
-    const normalizedMount = createPlanBuilder(
+    const trailingSlashMount = createPlanBuilder(
       makeIr([makeRoute({ pattern: '/api/v1/items', mountPrefix: '/api/v1///' })]),
       EMPTY_STACK
     ).seal();
-    expect(normalizedMount.ir.routes[0]!.mountPrefix).toBe('/api/v1///');
+    expect(trailingSlashMount.ir.routes[0]!.mountPrefix).toBe('/api/v1///');
 
     const sharedDup = { kind: StageKind.BEFORE, name: 'dup', fn: tagStage(async (_c, next) => next(), StageKind.BEFORE) } as StageIR;
     expectCode(
