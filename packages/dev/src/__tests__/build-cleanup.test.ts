@@ -90,4 +90,70 @@ describe('cleanDirectory safety guards (C2)', () => {
       spy.mockRestore();
     }
   });
+
+  it('refuses to follow a symlink target pointing outside the workspace', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const victimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextrush-victim-target-'));
+    try {
+      const sentinel = path.join(victimDir, 'keep.txt');
+      await fs.writeFile(sentinel, 'do-not-delete');
+
+      const linkPath = path.join(testDir, 'dist');
+      await fs.symlink(victimDir, linkPath, 'dir');
+
+      await expect(cleanDirectory('dist', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+      expect(await fs.readFile(sentinel, 'utf8')).toBe('do-not-delete');
+    } finally {
+      await fs.rm(victimDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to clean a nested path through a symlink ancestor pointing outside the workspace', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const victimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextrush-victim-ancestor-'));
+    try {
+      const nestedVictim = path.join(victimDir, 'nested');
+      await fs.mkdir(nestedVictim, { recursive: true });
+      const sentinel = path.join(nestedVictim, 'keep.txt');
+      await fs.writeFile(sentinel, 'still-here');
+
+      await fs.symlink(victimDir, path.join(testDir, 'sub'), 'dir');
+
+      await expect(cleanDirectory('sub/nested', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+      expect(await fs.readFile(sentinel, 'utf8')).toBe('still-here');
+
+      await expect(cleanDirectory('sub/missing-child', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+    } finally {
+      await fs.rm(victimDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to clean a dangling symlink target', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const missingTarget = path.join(os.tmpdir(), `nextrush-missing-${Date.now()}`);
+    await fs.symlink(missingTarget, path.join(testDir, 'dist'), 'dir');
+
+    await expect(cleanDirectory('dist', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+    });
+  });
+
+  it('succeeds as a no-op when target directory does not exist inside workspace', async () => {
+    await expect(cleanDirectory('nonexistent-dist', testDir)).resolves.toBeUndefined();
+  });
 });

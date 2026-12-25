@@ -61,11 +61,42 @@ function sendAxError(
   );
 }
 
+function extractTraceRequestTarget(ctx: Context): {
+  readonly host?: string;
+  readonly protocol?: string;
+} {
+  const hostHeader = ctx.get('host')?.trim();
+  const rawReqUrl = (ctx.raw as { readonly req?: { readonly url?: string } } | undefined)?.req?.url;
+  const candidateUrl =
+    typeof rawReqUrl === 'string' && (rawReqUrl.startsWith('http://') || rawReqUrl.startsWith('https://'))
+      ? rawReqUrl
+      : typeof ctx.url === 'string' && (ctx.url.startsWith('http://') || ctx.url.startsWith('https://'))
+        ? ctx.url
+        : undefined;
+  let urlHost: string | undefined;
+  let urlProtocol: string | undefined;
+  if (candidateUrl !== undefined) {
+    try {
+      const parsed = new URL(candidateUrl);
+      urlHost = parsed.host;
+      urlProtocol = parsed.protocol;
+    } catch {
+      urlHost = undefined;
+      urlProtocol = undefined;
+    }
+  }
+  const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
+  const ctxProto = (ctx as { readonly protocol?: string }).protocol;
+  const protocol =
+    urlProtocol ?? (ctxProto === 'http' || ctxProto === 'https' ? `${ctxProto}:` : undefined);
+  return { host, protocol };
+}
+
 function enforceTraceEndpointSecurity(ctx: Context): boolean {
   ctx.set('X-Content-Type-Options', 'nosniff');
 
-  const secFetchSite = ctx.get('sec-fetch-site')?.toLowerCase();
-  if (secFetchSite === 'cross-site') {
+  const secFetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite !== undefined && secFetchSite !== '' && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
     sendAxError(
       ctx,
       403,
@@ -77,16 +108,31 @@ function enforceTraceEndpointSecurity(ctx: Context): boolean {
     return false;
   }
 
-  const origin = ctx.get('origin');
+  const origin = ctx.get('origin')?.trim();
   if (origin !== undefined && origin.length > 0) {
-    const host = ctx.get('host');
-    let originHost: string | undefined;
+    const { host: expectedHost, protocol: expectedProtocol } = extractTraceRequestTarget(ctx);
+    let parsedOrigin: URL | undefined;
     try {
-      originHost = new URL(origin).host;
+      const candidate = new URL(origin);
+      if (
+        (candidate.protocol === 'http:' || candidate.protocol === 'https:') &&
+        candidate.origin === origin
+      ) {
+        parsedOrigin = candidate;
+      }
     } catch {
-      originHost = undefined;
+      parsedOrigin = undefined;
     }
-    if (originHost === undefined || (host !== undefined && host.length > 0 && originHost !== host)) {
+    const hostMismatch =
+      expectedHost === undefined ||
+      expectedHost.length === 0 ||
+      parsedOrigin === undefined ||
+      parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase();
+    const protocolMismatch =
+      parsedOrigin !== undefined &&
+      expectedProtocol !== undefined &&
+      parsedOrigin.protocol !== expectedProtocol;
+    if (hostMismatch || protocolMismatch) {
       sendAxError(
         ctx,
         403,

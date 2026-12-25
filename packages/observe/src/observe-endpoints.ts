@@ -41,6 +41,143 @@ export interface ObserveEndpointAttachInput {
   readonly setControlRevertTimer: (timer: ReturnType<typeof setTimeout> | undefined) => void;
 }
 
+function extractRequestTarget(ctx: import('@nextrush/types').Context): {
+  readonly host?: string;
+  readonly protocol?: string;
+} {
+  const hostHeader = ctx.get('host')?.trim();
+  const rawReqUrl = (ctx.raw as { readonly req?: { readonly url?: string } } | undefined)?.req?.url;
+  const candidateUrl =
+    typeof rawReqUrl === 'string' && (rawReqUrl.startsWith('http://') || rawReqUrl.startsWith('https://'))
+      ? rawReqUrl
+      : typeof ctx.url === 'string' && (ctx.url.startsWith('http://') || ctx.url.startsWith('https://'))
+        ? ctx.url
+        : undefined;
+  let urlHost: string | undefined;
+  let urlProtocol: string | undefined;
+  if (candidateUrl !== undefined) {
+    try {
+      const parsed = new URL(candidateUrl);
+      urlHost = parsed.host;
+      urlProtocol = parsed.protocol;
+    } catch {
+      urlHost = undefined;
+      urlProtocol = undefined;
+    }
+  }
+  const host = hostHeader !== undefined && hostHeader.length > 0 ? hostHeader : urlHost;
+  const ctxProto = (ctx as { readonly protocol?: string }).protocol;
+  const protocol =
+    urlProtocol ?? (ctxProto === 'http' || ctxProto === 'https' ? `${ctxProto}:` : undefined);
+  return { host, protocol };
+}
+
+function enforceObserveEndpointSecurity(ctx: import('@nextrush/types').Context): boolean {
+  ctx.set('X-Content-Type-Options', 'nosniff');
+
+  const secFetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite !== undefined && secFetchSite !== '' && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    ctx.status = 403;
+    ctx.json(
+      toErrorEnvelope(
+        new NextRushError('Cross-site requests to telemetry endpoints are rejected.', {
+          code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
+          status: 403,
+          fix: 'Access telemetry endpoints from the same origin or via an authenticated server-side proxy.',
+          severity: 'error',
+          retryable: false,
+        }),
+      ),
+      403,
+    );
+    return false;
+  }
+
+  const origin = ctx.get('origin')?.trim();
+  if (origin !== undefined && origin.length > 0) {
+    const { host: expectedHost, protocol: expectedProtocol } = extractRequestTarget(ctx);
+    let parsedOrigin: URL | undefined;
+    try {
+      const candidate = new URL(origin);
+      if (
+        (candidate.protocol === 'http:' || candidate.protocol === 'https:') &&
+        candidate.origin === origin
+      ) {
+        parsedOrigin = candidate;
+      }
+    } catch {
+      parsedOrigin = undefined;
+    }
+    const hostMismatch =
+      expectedHost === undefined ||
+      expectedHost.length === 0 ||
+      parsedOrigin === undefined ||
+      parsedOrigin.host.toLowerCase() !== expectedHost.toLowerCase();
+    const protocolMismatch =
+      parsedOrigin !== undefined &&
+      expectedProtocol !== undefined &&
+      parsedOrigin.protocol !== expectedProtocol;
+    if (hostMismatch || protocolMismatch) {
+      ctx.status = 403;
+      ctx.json(
+        toErrorEnvelope(
+          new NextRushError('Origin header does not match target host.', {
+            code: 'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
+            status: 403,
+            fix: 'Send requests from a matching same-origin Origin or omit Origin for non-browser clients.',
+            severity: 'error',
+            retryable: false,
+          }),
+        ),
+        403,
+      );
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function sendUnsupportedMediaType(
+  ctx: import('@nextrush/types').Context,
+  endpoint = 'POST /_nextrush/control',
+): void {
+  ctx.status = 415;
+  ctx.json(
+    toErrorEnvelope(
+      new NextRushError(`${endpoint} requires Content-Type: application/json.`, {
+        code: 'TELEMETRY_UNSUPPORTED_MEDIA_TYPE',
+        status: 415,
+        fix: 'Set the Content-Type header to application/json and send a JSON object body.',
+        severity: 'error',
+        retryable: false,
+      }),
+    ),
+    415,
+  );
+}
+
+function checkJsonPostContentType(
+  ctx: import('@nextrush/types').Context,
+  endpoint: string,
+): boolean {
+  const rawContentType = ctx.get('content-type') ?? '';
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (mediaType !== '' && mediaType !== 'application/json') {
+    sendUnsupportedMediaType(ctx, endpoint);
+    return false;
+  }
+  const contentLengthHeader = ctx.get('content-length')?.trim();
+  const hasDeclaredBody =
+    (contentLengthHeader !== undefined && contentLengthHeader !== '' && contentLengthHeader !== '0') ||
+    (ctx.get('transfer-encoding')?.trim().length ?? 0) > 0;
+  if (mediaType === '' && (hasDeclaredBody || ctx.body !== undefined)) {
+    sendUnsupportedMediaType(ctx, endpoint);
+    return false;
+  }
+  return true;
+}
+
 export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void {
   const {
     endpointsOpt,
@@ -86,6 +223,7 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
           ctx: import('@nextrush/types').Context,
           guard?: (c: import('@nextrush/types').Context) => boolean | Promise<boolean>,
         ): Promise<boolean> => {
+          if (!enforceObserveEndpointSecurity(ctx)) return false;
           const fn = guard ?? authOpts.authorize;
           if (fn === undefined) return true;
           const allowed = await fn(ctx);
@@ -109,7 +247,11 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
         };
 
         if (mountMetrics) {
-          app.get('/_nextrush/metrics', tel.metricsHandler(authOpts));
+          const metricsHandler = tel.metricsHandler(authOpts);
+          app.get('/_nextrush/metrics', (ctx, next) => {
+            if (!enforceObserveEndpointSecurity(ctx)) return;
+            return metricsHandler(ctx, next);
+          });
           mountedPaths.push('/_nextrush/metrics');
         }
         if (mountTraces) {
@@ -266,6 +408,20 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               );
               return;
             }
+            const rawContentType = ctx.get('content-type') ?? '';
+            const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+            if (mediaType !== '' && mediaType !== 'application/json') {
+              sendUnsupportedMediaType(ctx);
+              return;
+            }
+            const contentLengthHeader = ctx.get('content-length')?.trim();
+            const hasDeclaredBody =
+              (contentLengthHeader !== undefined && contentLengthHeader !== '' && contentLengthHeader !== '0') ||
+              (ctx.get('transfer-encoding')?.trim().length ?? 0) > 0;
+            if (mediaType === '' && (hasDeclaredBody || ctx.body !== undefined)) {
+              sendUnsupportedMediaType(ctx);
+              return;
+            }
             let rawBody: unknown = ctx.body;
             if (rawBody === undefined && typeof ctx.readBody === 'function') {
               try {
@@ -280,6 +436,10 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               } catch {
                 rawBody = undefined;
               }
+            }
+            if (mediaType === '' && rawBody !== undefined && !(typeof rawBody === 'string' && rawBody.trim().length === 0)) {
+              sendUnsupportedMediaType(ctx);
+              return;
             }
             let bodyObj: Record<string, unknown> | undefined;
             if (Array.isArray(rawBody)) {
@@ -391,8 +551,13 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
         }
 
         if (typeof opts.profiler?.handler === 'function') {
-          const profileHandler = opts.profiler.handler(authOpts);
+          const profilerAuthOpts =
+            isProd && typeof authOpts.authorize === 'function'
+              ? { ...authOpts, environment, allowInProduction: true }
+              : authOpts;
+          const profileHandler = opts.profiler.handler(profilerAuthOpts);
           app.get('/_nextrush/profile', (ctx) => {
+            if (!enforceObserveEndpointSecurity(ctx)) return;
             ctx.set('Allow', 'POST');
             ctx.status = 405;
             ctx.json(
@@ -409,7 +574,11 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             );
           });
           if (typeof app.post === 'function') {
-            app.post('/_nextrush/profile', profileHandler);
+            app.post('/_nextrush/profile', (ctx, next) => {
+              if (!enforceObserveEndpointSecurity(ctx)) return;
+              if (!checkJsonPostContentType(ctx, 'POST /_nextrush/profile')) return;
+              return profileHandler(ctx, next);
+            });
             mountedPaths.push('/_nextrush/profile');
           }
         }

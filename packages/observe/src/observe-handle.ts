@@ -95,7 +95,7 @@ export type TraceServicesConfig =
     };
 
 export interface ProfilerLike {
-  handler?: (opts?: EndpointAuthOptions) => RouteHandler;
+  handler?: (opts?: EndpointAuthOptions & { readonly allowInProduction?: boolean }) => RouteHandler;
   shutdown?: () => Promise<void> | void;
 }
 
@@ -118,6 +118,7 @@ export interface ObserveOptions {
   readonly tracesUrl?: string;
   readonly metricsUrl?: string;
   readonly logsUrl?: string;
+  readonly allowPrivateTargets?: boolean;
   readonly headers?: Readonly<Record<string, string>>;
   readonly protocol?: 'auto' | 'http/protobuf' | 'http/json';
   readonly sample?: number;
@@ -553,6 +554,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
           tracesUrl: opts.tracesUrl ?? env.tracesUrl,
           metricsUrl: opts.metricsUrl ?? env.metricsUrl,
           logsUrl: opts.logsUrl ?? env.logsUrl,
+          allowPrivateTargets: opts.allowPrivateTargets === true,
           headers: Object.keys(mergedHeaders).length > 0 ? mergedHeaders : undefined,
           protocol: opts.protocol ?? env.protocol ?? 'auto',
           compression: env.compression,
