@@ -103,6 +103,7 @@ export class Connection implements WSConnection {
   private readonly isEdgeSocket: boolean;
   private readonly listenerMap = new Map<string, Map<RawListener, RawListener[]>>();
   private readonly socketSupportsOff: boolean;
+  private closed = false;
   private readonly maxBufferedAmount: number;
   private readonly onBackpressureDrop?: (
     connection: WSConnection,
@@ -147,10 +148,31 @@ export class Connection implements WSConnection {
   }
 
   private readonly handleSocketClosed = (): void => {
+    if (this.closed) return;
+    this.closed = true;
     this.roomManager.leaveAll(this);
+    this.detachListenersExceptClose();
+    // WHATWG EventTarget skips listeners removed during dispatch, so defer close detachment until after this turn.
+    queueMicrotask(this.finalizeClosedListeners);
+  };
+
+  private readonly finalizeClosedListeners = (): void => {
     this.detachAllListeners();
+    this.detachRawListener('close', this.handleSocketClosed);
     this.listenerMap.clear();
   };
+
+  private detachListenersExceptClose(): void {
+    for (const [event, byHandler] of this.listenerMap) {
+      if (event === 'close') continue;
+      for (const wrappers of byHandler.values()) {
+        for (const listener of wrappers) {
+          this.detachRawListener(event, listener);
+        }
+      }
+      this.listenerMap.delete(event);
+    }
+  }
 
   private detachAllListeners(): void {
     for (const [event, byHandler] of this.listenerMap) {
@@ -299,6 +321,10 @@ export class Connection implements WSConnection {
     event: 'message' | 'close' | 'error' | 'ping' | 'pong',
     handler: MessageHandler | CloseHandler | ErrorHandler | PingPongHandler,
   ): void {
+    if (this.closed) {
+      return;
+    }
+
     const binder: Binder = (listener: RawListener): void => {
       this.bindRawListener(event, handler as RawListener, listener);
     };
@@ -314,7 +340,10 @@ export class Connection implements WSConnection {
           break;
         }
         case 'close': {
+          let called = false;
           binder((ev: unknown): void => {
+            if (called) return;
+            called = true;
             const closeEv = ev as { code?: unknown; reason?: unknown } | undefined;
             const code = typeof closeEv?.code === 'number' ? closeEv.code : 1000;
             const reason = typeof closeEv?.reason === 'string' ? closeEv.reason : '';
@@ -344,12 +373,16 @@ export class Connection implements WSConnection {
         });
         break;
 
-      case 'close':
+      case 'close': {
+        let called = false;
         binder((code: unknown, reason: unknown): void => {
+          if (called) return;
+          called = true;
           const reasonStr = reason === undefined || reason === null ? '' : decodeText(reason);
           (handler as CloseHandler)(typeof code === 'number' ? code : 1000, reasonStr);
         });
         break;
+      }
 
       case 'error':
         binder((error: unknown): void => {

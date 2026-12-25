@@ -4,6 +4,10 @@ export const MAX_ROOM_NAME_LENGTH = 256;
 
 export const DEFAULT_MAX_ROOMS_PER_CONNECTION = 100;
 
+export const DEFAULT_MAX_CONNECTIONS = 10_000;
+
+export const DEFAULT_MAX_ROOMS = 10_000;
+
 export const DEFAULT_MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
 
 export const WS_READY_STATE_OPEN = 1;
@@ -102,9 +106,15 @@ export interface WebSocketOptions {
 
   /**
    * Maximum number of connections (0 for unlimited)
-   * @default 0
+   * @default 10000
    */
   maxConnections?: number;
+
+  /**
+   * Maximum total distinct rooms across all connections (0 for unlimited)
+   * @default 10000
+   */
+  maxRooms?: number;
 
   /**
    * Maximum rooms a single connection can join (0 for unlimited)
@@ -185,8 +195,9 @@ export const DEFAULT_WS_OPTIONS: Required<
   maxPayload: 1048576,
   heartbeatInterval: 30000,
   clientTimeout: 60000,
-  maxConnections: 0,
-  maxRoomsPerConnection: 100,
+  maxConnections: DEFAULT_MAX_CONNECTIONS,
+  maxRooms: DEFAULT_MAX_ROOMS,
+  maxRoomsPerConnection: DEFAULT_MAX_ROOMS_PER_CONNECTION,
   maxBufferedAmount: DEFAULT_MAX_BUFFERED_AMOUNT,
   allowedOrigins: [],
   perMessageDeflate: false,

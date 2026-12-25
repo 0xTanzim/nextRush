@@ -117,6 +117,20 @@ export class WebSocketServer {
       maxBufferedAmount: options.maxBufferedAmount ?? DEFAULT_WS_OPTIONS.maxBufferedAmount,
     };
     if (
+      typeof this.resolvedOptions.maxConnections !== 'number' ||
+      !Number.isSafeInteger(this.resolvedOptions.maxConnections) ||
+      this.resolvedOptions.maxConnections < 0
+    ) {
+      throw new NextRushError(
+        `Invalid WebSocket maxConnections: expected a non-negative safe integer (0 for unlimited), received ${String(this.resolvedOptions.maxConnections)}`,
+        {
+          status: 400,
+          code: 'WS_INVALID_OPTIONS',
+          fix: 'Pass a non-negative safe integer for maxConnections (e.g. maxConnections: 10000, or 0 for unlimited).',
+        },
+      );
+    }
+    if (
       typeof this.resolvedOptions.clientTimeout !== 'number' ||
       !Number.isFinite(this.resolvedOptions.clientTimeout) ||
       this.resolvedOptions.clientTimeout <= 0
@@ -148,6 +162,7 @@ export class WebSocketServer {
       (err, conn) => {
         this.reportError(conn, err);
       },
+      this.resolvedOptions.maxRooms,
     );
   }
 
@@ -232,23 +247,44 @@ export class WebSocketServer {
     const verifyResult = this.upgradeGate.evaluateVerifyClient(decision.request);
     if (verifyResult instanceof Promise) {
       this.pendingConnections++;
-      void verifyResult.then((outcome) => {
-        this.pendingConnections--;
-        if (!outcome.ok) {
-          if (outcome.error !== undefined) this.reportError(undefined, outcome.error);
-          ws.close(outcome.wsCloseCode, outcome.reason);
-          return;
-        }
-        if (
-          this.resolvedOptions.maxConnections > 0 &&
-          this.connections.size >= this.resolvedOptions.maxConnections
-        ) {
-          ws.close(1013, 'Service Unavailable');
-          return;
-        }
-        ws.accept?.();
-        this.onConnection(ws, decision.request, decision.path);
-      });
+      let socketClosed = ws.readyState === 2 || ws.readyState === 3;
+      const onClose = (): void => {
+        socketClosed = true;
+      };
+      const releasePending = (): void => {
+        ws.removeEventListener('close', onClose);
+        this.pendingConnections = Math.max(0, this.pendingConnections - 1);
+      };
+      ws.addEventListener('close', onClose);
+      void verifyResult.then(
+        (outcome) => {
+          releasePending();
+          if (socketClosed || ws.readyState === 2 || ws.readyState === 3) {
+            return;
+          }
+          if (!outcome.ok) {
+            if (outcome.error !== undefined) this.reportError(undefined, outcome.error);
+            ws.close(outcome.wsCloseCode, outcome.reason);
+            return;
+          }
+          if (
+            this.resolvedOptions.maxConnections > 0 &&
+            this.connections.size >= this.resolvedOptions.maxConnections
+          ) {
+            ws.close(1013, 'Service Unavailable');
+            return;
+          }
+          ws.accept?.();
+          this.onConnection(ws, decision.request, decision.path);
+        },
+        (err: unknown) => {
+          releasePending();
+          this.reportError(undefined, err);
+          if (!socketClosed && ws.readyState !== 2 && ws.readyState !== 3) {
+            ws.close(1011, 'Internal Server Error');
+          }
+        },
+      );
       return;
     }
 
