@@ -108,6 +108,7 @@ export interface EngineOptions {
   root?: string;
   ext?: string;
   cache?: boolean;
+  maxCacheEntries?: number;
   layout?: string;
   partialsDir?: string;
   helpers?: Record<string, HelperFn | ValueHelper>;
@@ -119,6 +120,7 @@ export interface NormalizedEngineOptions {
   root: string;
   ext: string;
   cache: boolean;
+  maxCacheEntries: number;
   layout: string | null;
   partialsDir: string | null;
   helpers: Map<string, HelperFn | ValueHelper>;

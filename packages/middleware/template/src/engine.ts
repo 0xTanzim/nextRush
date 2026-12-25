@@ -1,5 +1,11 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import {
+  assertRealTemplatePath,
+  MAX_ADAPTER_CACHE_SIZE,
+  resolveSafeTemplatePath,
+  setBoundedTemplateCache,
+} from './adapters/safe-path';
 import { compile } from './compiler';
 import { TemplateError } from './errors';
 import { builtinHelpers } from './helpers';
@@ -111,19 +117,20 @@ export class TemplateEngine {
   private async getTemplate(name: string): Promise<CompiledTemplate> {
     const cacheKey = name;
 
-    if (this.options.cache && this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey)!;
+    if (this.options.cache && this.options.maxCacheEntries > 0) {
+      const cached = this.cache.get(cacheKey);
+      if (cached !== undefined) {
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, cached);
+        return cached;
+      }
     }
 
     const source = await this.loadTemplate(name);
     const template = compile(source, this.options.compile);
 
     if (this.options.cache) {
-      if (this.cache.size >= 512) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest !== undefined) this.cache.delete(oldest);
-      }
-      this.cache.set(cacheKey, template);
+      setBoundedTemplateCache(this.cache, cacheKey, template, this.options.maxCacheEntries);
     }
 
     return template;
@@ -299,6 +306,10 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
     : `.${options.ext && options.ext.length > 0 ? options.ext : 'html'}`;
   const proc = typeof process !== 'undefined' ? process : undefined;
   const cache = options.cache ?? proc?.env.NODE_ENV === 'production';
+  const maxCacheEntries =
+    typeof options.maxCacheEntries === 'number' && Number.isFinite(options.maxCacheEntries)
+      ? Math.max(0, Math.floor(options.maxCacheEntries))
+      : MAX_ADAPTER_CACHE_SIZE;
   const layout = options.layout ?? null;
   const partialsDir = options.partialsDir ?? null;
 
@@ -329,6 +340,7 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
     root,
     ext,
     cache,
+    maxCacheEntries,
     layout,
     partialsDir,
     helpers,
@@ -358,16 +370,26 @@ export function createViewEngine(
   ): void => {
     void (async () => {
       try {
-        let template: CompiledTemplate;
+        // Confine filepath to realpath(opts.root) before caching or reading to block traversal and symlink escapes.
+        const resolvedPath = resolveSafeTemplatePath(opts.root, opts.ext, filepath);
+        const realTarget = await assertRealTemplatePath(opts.root, resolvedPath, filepath);
+        let template: CompiledTemplate | undefined;
 
-        if (opts.cache && cache.has(filepath)) {
-          template = cache.get(filepath)!;
-        } else {
-          const source = await readFile(filepath, 'utf-8');
+        if (opts.cache && opts.maxCacheEntries > 0) {
+          const cached = cache.get(realTarget);
+          if (cached !== undefined) {
+            cache.delete(realTarget);
+            cache.set(realTarget, cached);
+            template = cached;
+          }
+        }
+
+        if (template === undefined) {
+          const source = await readFile(realTarget, 'utf-8');
           template = compile(source, opts.compile);
 
           if (opts.cache) {
-            cache.set(filepath, template);
+            setBoundedTemplateCache(cache, realTarget, template, opts.maxCacheEntries);
           }
         }
 
@@ -384,8 +406,10 @@ export function createViewEngine(
         let result = await template.renderAsync(data, { helpers, partials });
 
         if (opts.layout) {
-          const layoutPath = resolve(dirname(filepath), `${opts.layout}${opts.ext}`);
-          const layoutSource = await readFile(layoutPath, 'utf-8');
+          const layoutBaseDir = dirname(realTarget);
+          const layoutPath = resolveSafeTemplatePath(layoutBaseDir, opts.ext, opts.layout);
+          const realLayout = await assertRealTemplatePath(opts.root, layoutPath, opts.layout);
+          const layoutSource = await readFile(realLayout, 'utf-8');
           const layoutTemplate = compile(layoutSource, opts.compile);
           result = await layoutTemplate.renderAsync(
             { ...data, body: result },

@@ -81,7 +81,10 @@ export function setBoundedTemplateCache<K, V>(
   value: V,
   maxSize = MAX_ADAPTER_CACHE_SIZE
 ): void {
-  if (cache.size >= maxSize) {
+  if (maxSize <= 0) return;
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxSize) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }

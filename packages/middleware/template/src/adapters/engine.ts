@@ -6,7 +6,7 @@ import {
   resolveSafeTemplatePath,
   setBoundedTemplateCache,
 } from './safe-path';
-import type { AdapterConfig, AdapterRenderOptions } from './types';
+import type { AdapterConfig, AdapterRenderOptions, TemplateData } from './types';
 
 const DEFAULT_ROOT = './views';
 
@@ -88,6 +88,18 @@ export function resolveLayoutName(
   config: AdapterConfig
 ): string | undefined {
   return options.layout ?? config.layout;
+}
+
+export function sanitizeTemplateData(
+  data: TemplateData,
+  reservedKeys: ReadonlySet<string>
+): Record<string, unknown> {
+  const safe = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(data)) {
+    if (reservedKeys.has(key)) continue;
+    safe[key] = data[key];
+  }
+  return safe;
 }
 
 export interface CompiledTemplateLoader<T> {
