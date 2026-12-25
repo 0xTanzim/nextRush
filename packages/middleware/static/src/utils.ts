@@ -124,6 +124,36 @@ export function isFresh(ctx: Context, stat: StatsLike, etag: string): boolean {
   return false;
 }
 
+export function shouldIgnoreRange(rangeHeader: string): boolean {
+  if (!rangeHeader.startsWith('bytes=')) {
+    return true;
+  }
+  return rangeHeader.slice(6).includes(',');
+}
+
+export function isIfRangeSatisfied(ctx: Context, stat: StatsLike, etag: string): boolean {
+  const ifRange = ctx.headers['if-range'];
+  if (typeof ifRange !== 'string') {
+    return true;
+  }
+  const trimmed = ifRange.trim();
+  if (trimmed === '') {
+    return true;
+  }
+  if (trimmed.startsWith('"') || trimmed.startsWith('W/"')) {
+    if (trimmed.startsWith('W/') || etag === '' || etag.startsWith('W/')) {
+      return false;
+    }
+    return trimmed === etag;
+  }
+  const since = Date.parse(trimmed);
+  if (Number.isNaN(since)) {
+    return false;
+  }
+  const mtimeSecMs = Math.floor(stat.mtime.getTime() / 1000) * 1000;
+  return mtimeSecMs === since;
+}
+
 export function parseRange(
   rangeHeader: string,
   size: number

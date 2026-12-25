@@ -56,6 +56,12 @@ export interface BodySource {
   /** `limit` overrides the construction-time limit for both Content-Length pre-check and streaming check. */
   buffer(limit?: number): Promise<Uint8Array>;
   json<T = unknown>(): Promise<T>;
+  /**
+   * Stream the request body. When the incoming byte count exceeds the configured
+   * body limit, the stream errors mid-flight with `BodyTooLargeError` (status 413,
+   * code `BODY_TOO_LARGE`) and the adapter tears down the connection; handlers
+   * consuming `stream()` MUST handle stream errors before answering 200.
+   */
   stream(): NodeStreamLike | WebStreamLike;
   readonly consumed: boolean;
   readonly contentLength: number | undefined;

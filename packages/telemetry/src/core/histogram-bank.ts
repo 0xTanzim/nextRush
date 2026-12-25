@@ -137,11 +137,14 @@ export class HistogramBank {
     }
     const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
 
-    const bucketIdx = u32Base + bucket;
-    this.u32[bucketIdx] = (this.u32[bucketIdx]! + 1) >>> 0;
-    if (bucket !== 23) {
-      const countIdx = u32Base + 23;
-      this.u32[countIdx] = (this.u32[countIdx]! + 1) >>> 0;
+    const countIdx = u32Base + 23;
+    const curCount = this.u32[countIdx]!;
+    if (curCount < 0xffffffff) {
+      this.u32[countIdx] = curCount + 1;
+      if (bucket !== 23) {
+        const bucketIdx = u32Base + bucket;
+        this.u32[bucketIdx] = this.u32[bucketIdx]! + 1;
+      }
     }
 
     const f64Base = slot * 16 + 12;

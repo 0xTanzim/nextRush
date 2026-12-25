@@ -256,6 +256,10 @@ export function compressBufferSyncIfFast(
   return compressed;
 }
 
+export function computeCompressionRatio(originalSize: number, compressedSize: number): number {
+  return originalSize > 0 ? compressedSize / originalSize : 1;
+}
+
 export function compressSyncIfAvailable(
   data: Uint8Array,
   encoding: CompressionEncoding,
@@ -272,7 +276,7 @@ export function compressSyncIfAvailable(
       encoding,
       originalSize,
       compressedSize,
-      ratio: originalSize > 0 ? compressedSize / originalSize : 1,
+      ratio: computeCompressionRatio(originalSize, compressedSize),
       duration: performance.now() - startTime,
     },
   };
@@ -447,7 +451,7 @@ export async function compress(
 
   const compressedSize = compressed.length;
   const bombRatio = compressedSize > 0 ? originalSize / compressedSize : 0;
-  const ratio = originalSize > 0 ? compressedSize / originalSize : 1;
+  const ratio = computeCompressionRatio(originalSize, compressedSize);
   const duration = performance.now() - startTime;
 
   if (bombRatio > MAX_COMPRESSION_RATIO) {

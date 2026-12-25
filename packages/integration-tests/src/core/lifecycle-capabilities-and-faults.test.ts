@@ -567,4 +567,26 @@ describe('symmetric boot-time baked mount restore across reboots', () => {
     expect((await app.fetch(new Request('http://localhost/api/boot-only'))).status).toBe(404);
     await app.close();
   });
+
+  it('preserves a caller explicit sub.seal() across app.ready() and app.close() (SEC-RES-11)', async () => {
+    const preSealedStage = createRouter();
+    preSealedStage.get('/stage-locked', (ctx) => ctx.json({ locked: true }));
+    preSealedStage.seal();
+
+    const sub = createRouter();
+    sub.get('/locked', (ctx) => ctx.json({ locked: true }));
+
+    const app = createApp({ router: createRouter() });
+    app.use(preSealedStage.routes());
+    app.route('/sub', sub);
+    sub.seal();
+
+    await app.ready();
+    expect((await app.fetch(new Request('http://localhost/stage-locked'))).status).toBe(200);
+    expect((await app.fetch(new Request('http://localhost/sub/locked'))).status).toBe(200);
+    await app.close();
+
+    expect(() => preSealedStage.get('/after-close', (ctx) => ctx.json({ nope: true }))).toThrow();
+    expect(() => sub.get('/after-close', (ctx) => ctx.json({ nope: true }))).toThrow();
+  });
 });

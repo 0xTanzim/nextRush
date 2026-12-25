@@ -5,6 +5,7 @@ import type { Context, Middleware } from '@nextrush/types';
 import {
   compress,
   compressBufferSyncIfFast,
+  computeCompressionRatio,
   detectCapabilities,
   ensureCapabilitiesLoaded,
   isEncodingSupported,
@@ -142,7 +143,10 @@ function applyBreachMitigation(ctx: Context): void {
 
 export function compression(options: CompressionOptions = {}): CompressionMiddlewareFn {
   const opts = resolveOptions(options);
-  const noBrotliOpts = { gzip: opts.gzip, deflate: opts.deflate, brotli: false };
+  const negotiationOpts = opts.breachMitigation
+    ? { gzip: opts.gzip, deflate: false, brotli: false }
+    : { gzip: opts.gzip, deflate: opts.deflate, brotli: opts.brotli };
+  const noBrotliOpts = { gzip: negotiationOpts.gzip, deflate: negotiationOpts.deflate, brotli: false };
 
   function applyCompressedBytes(
     ctx: Context,
@@ -181,7 +185,7 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       encoding,
       originalSize,
       compressedSize,
-      ratio: originalSize > 0 ? compressedSize / originalSize : 1,
+      ratio: computeCompressionRatio(originalSize, compressedSize),
       duration,
     };
   }
@@ -212,10 +216,10 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       if (actualEncoding !== targetEncoding) {
         const enabled =
           actualEncoding === 'gzip'
-            ? opts.gzip
+            ? negotiationOpts.gzip
             : actualEncoding === 'deflate'
-              ? opts.deflate
-              : opts.brotli;
+              ? negotiationOpts.deflate
+              : negotiationOpts.brotli;
         if (!enabled || !isEncodingAccepted(acceptEncoding, actualEncoding)) {
           return;
         }
@@ -298,7 +302,7 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     }
 
     const acceptEncoding = ctx.get('accept-encoding');
-    let encoding = selectEncoding(acceptEncoding, opts);
+    let encoding = selectEncoding(acceptEncoding, negotiationOpts);
     if (encoding === 'br' && !isEncodingSupported('br')) {
       encoding = selectEncoding(acceptEncoding, noBrotliOpts);
     }

@@ -286,6 +286,45 @@ describe('a streamed range request reaches the wire with its status', () => {
     expect(res.headers['content-range']).toBeUndefined();
     expect(res.body.byteLength).toBe(LARGE_BYTES);
   });
+
+  it('ignores unknown range units, multi-range requests, and stale If-Range validators with 200 (RT-ASSETS-5)', async () => {
+    const unknownUnit = await request(plain.port, '/small.txt', {
+      headers: { range: 'items=0-3' },
+    });
+    expect(unknownUnit.status).toBe(200);
+    expect(unknownUnit.headers['content-range']).toBeUndefined();
+    expect(unknownUnit.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const multiRange = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-1,3-4' },
+    });
+    expect(multiRange.status).toBe(200);
+    expect(multiRange.headers['content-range']).toBeUndefined();
+    expect(multiRange.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const staleIfRangeEtag = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': '"stale-etag"' },
+    });
+    expect(staleIfRangeEtag.status).toBe(200);
+    expect(staleIfRangeEtag.headers['content-range']).toBeUndefined();
+    expect(staleIfRangeEtag.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const staleIfRangeDate = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT' },
+    });
+    expect(staleIfRangeDate.status).toBe(200);
+    expect(staleIfRangeDate.headers['content-range']).toBeUndefined();
+    expect(staleIfRangeDate.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const full = await request(plain.port, '/small.txt');
+    const lastMod = full.headers['last-modified'];
+    expect(typeof lastMod).toBe('string');
+    const matchingIfRangeDate = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': lastMod! },
+    });
+    expect(matchingIfRangeDate.status).toBe(206);
+    expect(matchingIfRangeDate.body.toString('utf8')).toBe(SMALL_BODY.slice(0, 4));
+  });
 });
 
 describe('a streamed HEAD response reaches the wire with the GET headers', () => {

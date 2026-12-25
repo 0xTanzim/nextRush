@@ -74,6 +74,27 @@ describe('template property resolution security', () => {
       expect(out).toBe('');
     }
   });
+
+  it('does not allow the get helper to read inherited getters or prototype properties (RT-ASSETS-4)', () => {
+    let getterInvoked = 0;
+    class Base {
+      get secret(): string {
+        getterInvoked += 1;
+        return 'INHERITED-GETTER-VALUE';
+      }
+    }
+    class User extends Base {
+      safe = 'ok';
+      get ownTrap(): string {
+        getterInvoked += 1;
+        return 'OWN-GETTER-VALUE';
+      }
+    }
+    const user = new User();
+    const out = compile('{{user | get "safe" "fallback"}}|{{user | get "secret" "fallback"}}|{{user | get "ownTrap" "fallback"}}|{{user | get "toString" "fallback"}}').render({ user });
+    expect(out).toBe('ok|fallback|fallback|fallback');
+    expect(getterInvoked).toBe(0);
+  });
 });
 
 describe('template unquoted attribute escaping', () => {

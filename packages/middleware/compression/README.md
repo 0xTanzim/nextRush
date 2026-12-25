@@ -132,7 +132,7 @@ listen(app, 8080);
 - A compression-ratio ceiling (1000x) throws if exceeded, as a decompression-bomb sanity check on the *compression* side
 - A response carrying `Cache-Control: no-transform` is never compressed -- that directive is an explicit instruction that no intermediary may transform the entity body, and compression is exactly such a transform
 - An optional `skip` predicate lets a specific response opt out per-request, independent of `filter`
-- Optional `breachMitigation` adds a random-length `X-Pad` header, mitigating BREACH-style compression-oracle attacks on responses that reflect user input alongside secrets
+- Optional `breachMitigation` restricts negotiation to `gzip` and appends a randomized trailing RFC 1952 gzip member (plus a random-length `X-Pad` header), mitigating BREACH-style compression-oracle attacks on responses that reflect user input alongside secrets without falling back to unpadded `br`/`deflate`
 
 > [!WARNING]
 > **BREACH and CSRF tokens.** BREACH is a compression-oracle attack: if a response body contains
@@ -261,7 +261,7 @@ Every default below is read directly from `src/constants.ts`'s `DEFAULT_OPTIONS`
 | `exclude` | `readonly string[]` | No | `DEFAULT_EXCLUDED_TYPES` | No | Checked before `contentTypes` -- an exclusion always wins over an inclusion. |
 | `filter` | `(ctx: Context) => boolean` | No | `undefined` (no extra filter) | No | Runs after every other check; returning `false` skips compression for that response. Typically encodes a route/type-shaped policy decided once at construction. |
 | `skip` | `(ctx: Context) => boolean` | No | `undefined` (no skip predicate) | Yes | Checked independently of `filter` -- returning `true` skips compression for that response. Intended for opting out a specific response carrying a secret (e.g. a CSRF token) whose body also reflects attacker-influenced input; see the BREACH note below. Either `filter` returning `false` or `skip` returning `true` is sufficient to skip. |
-| `breachMitigation` | `boolean` | No | `false` | Yes | Adds a random-length `X-Pad` header (1-256 `x` characters) as defense-in-depth against BREACH-style compression-oracle attacks. |
+| `breachMitigation` | `boolean` | No | `false` | Yes | Restricts negotiation to `gzip` (disabling unpadded `br`/`deflate`), appends randomized RFC 1952 gzip padding bytes to the body, and adds a random-length `X-Pad` header (1-256 `x` characters) as defense-in-depth against BREACH-style compression-oracle attacks. |
 
 ## Performance
 

@@ -5,7 +5,7 @@ import { NextRushError } from '@nextrush/errors';
 import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import { getCachedFileMetadata } from './metadata-cache';
 import type { NodeContext, NormalizedStaticOptions, StatsLike } from './static.types';
-import { isFresh, isScriptCapable, parseRange } from './utils';
+import { isFresh, isIfRangeSatisfied, isScriptCapable, parseRange, shouldIgnoreRange } from './utils';
 
 interface RemovableHeaders {
   [REMOVE_RESPONSE_HEADER_KEY]?: (field: string) => void;
@@ -106,7 +106,12 @@ export async function sendFile(
 
   const rangeHeader = ctx.headers.range;
   let range: { start: number; end: number } | null | undefined;
-  if (options.acceptRanges && typeof rangeHeader === 'string') {
+  if (
+    options.acceptRanges &&
+    typeof rangeHeader === 'string' &&
+    !shouldIgnoreRange(rangeHeader) &&
+    isIfRangeSatisfied(ctx, stat, etag)
+  ) {
     range = parseRange(rangeHeader, stat.size);
     if (!range) {
       ctx.status = 416;

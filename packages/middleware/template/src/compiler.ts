@@ -1,5 +1,6 @@
 import { TemplateError } from './errors';
 import { createHelperRegistry } from './helpers';
+import { readOwnDataProperty } from './own-property';
 import { parse } from './parser';
 import type {
     ASTNode,
@@ -146,27 +147,6 @@ function collectUnquotedAttrNodes(
     }
   }
   return state;
-}
-
-const BLOCKED_PROPERTIES = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-  '__defineGetter__',
-  '__defineSetter__',
-  '__lookupGetter__',
-  '__lookupSetter__',
-]);
-
-function isSafeProperty(name: string): boolean {
-  return !BLOCKED_PROPERTIES.has(name);
-}
-
-function readOwnDataProperty(obj: unknown, key: string): unknown {
-  if (!obj || typeof obj !== 'object') return undefined;
-  if (!isSafeProperty(key)) return undefined;
-  const desc = Object.getOwnPropertyDescriptor(obj, key);
-  return desc !== undefined && 'value' in desc ? desc.value : undefined;
 }
 
 function getNestedValue(obj: unknown, path: string): unknown {

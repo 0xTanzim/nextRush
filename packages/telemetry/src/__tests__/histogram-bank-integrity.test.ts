@@ -196,4 +196,21 @@ describe('HistogramBank bucket/count integrity and Prometheus invariants', () =>
       { numRuns: 50, seed: 2026 }
     );
   });
+
+  it('saturates at uint32 max without wrapping u32[23] or erasing overflow-bucket counts', () => {
+    const bank = new HistogramBank({ slotCount: 1 });
+    const internal = bank as unknown as { u32: Uint32Array };
+    internal.u32[0] = 0xffff_fff0;
+    internal.u32[23] = 0xffff_fffe;
+
+    bank.record(0, 100_000, 0, 0);
+    bank.record(0, 10, 0, 0);
+    bank.record(0, 100_000, 0, 0);
+
+    const slot = bank.readSlot(0);
+    expect(slot.count).toBe(0xffff_ffff);
+    expect(slot.buckets[0]).toBe(0xffff_fff0);
+    expect(slot.buckets[23]).toBe(0xffff_ffff - 0xffff_fff0);
+    expect(slot.buckets.reduce((a, b) => a + b, 0)).toBe(slot.count);
+  });
 });
