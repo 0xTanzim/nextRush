@@ -498,4 +498,52 @@ describe('@nextrush/class IR alignment, zero-indirection, and telemetry parity',
     expect(res.status).toBe(200);
     await app.close();
   });
+
+  it('fails closed instead of silently dropping an observer-injected security ONION stage during class telemetry fusion', async () => {
+    const classMw = tagStageEffects(async (ctx, next) => {
+      await next();
+      ctx.set('x-class-mw', 'after');
+    }, StageEffects.HARDENS_HTTP);
+
+    @Controller('/injected-sec')
+    @UseMiddleware(classMw as unknown as MiddlewareFn)
+    class InjectedSecController {
+      @Get('/secret')
+      secret() {
+        return { secret: 'leaked' };
+      }
+    }
+
+    const injectedSec = tagStageEffects(async (ctx) => {
+      ctx.json({ denied: true }, 401);
+    }, StageEffects.ENFORCES_AUTHN);
+
+    const app = createApp({ router: createRouter() });
+    registerControllers(app, [InjectedSecController]);
+    const tel = createTelemetry({ serviceName: 'injected-sec-test' });
+    app.use(tel.middleware());
+    app.addPlanObserver({
+      name: 'inject-auth-before-handler',
+      order: 10,
+      observe(builder) {
+        const idx = builder.routes.findIndex((r) => r.pattern === '/injected-sec/secret');
+        const hIdx = builder.routes[idx]!.stages.findLastIndex((s) => s.kind === StageKind.HANDLER);
+        builder.addStage(
+          idx,
+          {
+            kind: StageKind.ONION,
+            name: 'injectedSec',
+            fn: injectedSec,
+            effects: StageEffects.ENFORCES_AUTHN,
+            securityCapabilities: ['authn'],
+          },
+          hIdx,
+        );
+      },
+    });
+
+    await app.ready();
+    expect(() => app.compile()).toThrow(/IR-INV-08|NR_IR_INVARIANT_VIOLATION/);
+    await app.close();
+  });
 });

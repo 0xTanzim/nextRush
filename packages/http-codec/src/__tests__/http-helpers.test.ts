@@ -107,7 +107,11 @@ describe('isCookieOws and isHttpToken', () => {
     expect(isCookieOws(0x09)).toBe(true);
     expect(isCookieOws(0x0a)).toBe(false);
     expect(isCookieOws(0x0d)).toBe(false);
+    expect(isCookieOws(0x1f)).toBe(false);
+    expect(isCookieOws(0x21)).toBe(false);
     expect(isCookieOws(0x41)).toBe(false);
+    expect(isCookieOws(0x7f)).toBe(false);
+    expect(isCookieOws(0x80)).toBe(false);
   });
 
   it('validates HTTP token names against the tchar grammar', () => {
@@ -117,5 +121,8 @@ describe('isCookieOws and isHttpToken', () => {
     expect(isHttpToken('Bad Header')).toBe(false);
     expect(isHttpToken('Bad:Header')).toBe(false);
     expect(isHttpToken('Bad\r\nHeader')).toBe(false);
+    expect(isHttpToken('Bad\x1fHeader')).toBe(false);
+    expect(isHttpToken('Bad\x7fHeader')).toBe(false);
+    expect(isHttpToken('Bad\x80Header')).toBe(false);
   });
 });

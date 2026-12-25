@@ -136,9 +136,12 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
         201: JSON.parse('{"__proto__":{"description":"evil"},"constructor":{"description":"evil2"}}'),
       },
     } as never);
-    expect(closed?.schemas?.responseHeaders?.[200]?.schemaOnly?.schema).toBeDefined();
+    const schemaOnly = closed?.schemas?.responseHeaders?.[200]?.schemaOnly?.schema;
+    const bothSchema = closed?.schemas?.responseHeaders?.[200]?.both?.schema;
+    expect(schemaOnly?.['~standard'].validate('v')).toEqual({ value: 'v' });
     expect(closed?.schemas?.responseHeaders?.[200]?.both?.description).toBe('ok');
-    expect(closed?.schemas?.responseHeaders?.[200]?.both?.schema).toBeDefined();
+    expect(bothSchema?.['~standard'].validate('w')).toEqual({ value: 'w' });
+    expect(Object.isFrozen(schemaOnly)).toBe(true);
     expect(closed?.schemas?.responseHeaders?.[200]?.bad).toBeUndefined();
     expect(closed?.schemas?.responseHeaders?.[200]?.empty).toBeUndefined();
     expect(closed?.schemas?.responseHeaders?.[201]).toBeUndefined();
@@ -229,9 +232,17 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
       'IR-INV-11'
     );
 
-    const nonCyclic = { arr: [1, 2], m: new Map([['k', 'v']]), s: new Set(['x']) };
+    const sharedNode = { id: 1 };
+    const nonCyclic = {
+      a: sharedNode,
+      b: sharedNode,
+      arr: [sharedNode, sharedNode],
+      m: new Map([[sharedNode, sharedNode]]),
+      s: new Set([sharedNode]),
+    };
     const sealed = createPlanBuilder(makeIr([makeRoute({ metadata: nonCyclic as never })]), EMPTY_STACK).seal();
     expect(sealed.ir.routes).toHaveLength(1);
+    expect(sealed.ir.routes[0]!.metadata).toEqual(nonCyclic);
 
     const accAuth: Record<string, unknown> = {};
     Object.defineProperty(accAuth, 'authPolicy', {
@@ -349,6 +360,7 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
     b.observeAllStages((fn) => tagStage(async (c, n) => fn(c, n), StageKind.BEFORE));
     const sealed = b.seal();
     expect(sealed.stackStages.guardPreStages[1]![1]!.fn).not.toBe(g1Add.fn);
+    expect(stageWrapsOrigin(sealed.stackStages.guardPreStages[1]![1]!.fn, g1Add.fn)).toBe(true);
 
     const noHandlerRoute = makeRoute({ stages: [r0] });
     const bNoH = createPlanBuilder(makeIr([noHandlerRoute]), EMPTY_STACK);
@@ -411,9 +423,11 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
       'NR_IR_INVARIANT_VIOLATION',
       'IR-INV-04'
     );
-    expect(() =>
-      createPlanBuilder(makeIr([makeRoute({ pattern: '/api/v1/items', mountPrefix: '/api/v1///' })]), EMPTY_STACK).seal()
-    ).not.toThrow();
+    const normalizedMount = createPlanBuilder(
+      makeIr([makeRoute({ pattern: '/api/v1/items', mountPrefix: '/api/v1///' })]),
+      EMPTY_STACK
+    ).seal();
+    expect(normalizedMount.ir.routes[0]!.mountPrefix).toBe('/api/v1///');
 
     const sharedDup = { kind: StageKind.BEFORE, name: 'dup', fn: tagStage(async (_c, next) => next(), StageKind.BEFORE) } as StageIR;
     expectCode(
@@ -484,7 +498,9 @@ describe('PlanBuilder mutator and invariant enforcement', () => {
       phase: 'analyze',
       observe(b) {
         expect(b.getRoutePreStageCount(0)).toBe(0);
-        expect(Number.isInteger(b.getOriginStageId(0, 0))).toBe(true);
+        const id0 = b.getOriginStageId(0, 0);
+        expect(id0).toBeGreaterThanOrEqual(0);
+        expect(b.getOriginStageId(0, 0)).toBe(id0);
         expect(b.getRouteMeta(0)).toBeUndefined();
       },
     };

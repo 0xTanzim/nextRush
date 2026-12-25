@@ -25,6 +25,7 @@ import {
   isValidRouteCapsMask,
   isValidStageEffectsMask,
   isValidStageKind,
+  readClassLoweredPreStages,
   stageWrapsOrigin,
 } from '@nextrush/stage-meta';
 import { verifyRouteSecurityPolicy } from '@nextrush/stage/exec';
@@ -344,7 +345,9 @@ function verifyPreservedStages(
   label: string,
   allowClassObserved: boolean,
   passName?: string,
+  prevHandler?: unknown,
 ): void {
+  const classLowered = allowClassObserved ? readClassLoweredPreStages(prevHandler) : undefined;
   let prevMatchedIdx = -1;
   let prevFirstBodyIdx = -1;
   for (let i = 0; i < prevStages.length; i++) {
@@ -388,12 +391,15 @@ function verifyPreservedStages(
       const hasCaps =
         nextCaps === undefined || priorSecCaps.every((cap) => nextCaps.has(cap));
       const directMatch =
+        (prior.kind === StageKind.HANDLER || stage.kind !== StageKind.HANDLER) &&
         (isSec
           ? ((stage.effects ?? 0) & priorSecBits) === priorSecBits && hasCaps
           : stage.kind === StageKind.GUARD) &&
         stageWrapsOrigin(stage.fn, prior.fn);
       const fusedMatch =
         allowClassObserved &&
+        classLowered !== undefined &&
+        classLowered.includes(prior.fn) &&
         stage.kind === StageKind.HANDLER &&
         isClassObservedFn(stage.fn) &&
         stageWrapsOrigin(stage.fn, prior.fn) &&
@@ -517,7 +523,7 @@ function verifyEffectAndPolicyPreservation(ir: CompiledAppIR, prevIr: CompiledAp
           failInvariant('IR-INV-08', `${label} lost security capability "${cap}".`, FIX_PRESERVE_SEC, passName);
         }
       }
-      verifyPreservedStages(before.stages, after.stages, label, true, passName);
+      verifyPreservedStages(before.stages, after.stages, label, true, passName, routeHandlerStageFn(before));
 
       const prevPolicy = readVerifiedAuthPolicy(
         before.metadata,

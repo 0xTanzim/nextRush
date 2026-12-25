@@ -3,6 +3,7 @@ import {
   CLASS_OBSERVED_KEY,
   CURRENT_IR_SCHEMA_VERSION,
   MIDDLEWARE_META,
+  registerClassLoweredPreStages,
   RouteCaps,
   STAGE_EFFECTS,
   StageEffects,
@@ -335,7 +336,6 @@ describe('IR security adversarial closure (Batch 2)', () => {
     };
     expect(() => runIrPasses(baseIr, [legitWrapPass], { app: {} as never, stackStages: EMPTY_STACK })).not.toThrow();
 
-    // Legitimate class-fused handler wrapping the security stage also passes.
     const fusedHandler = taggedMw('classFused', StageEffects.ENFORCES_AUTHN);
     Object.defineProperty(fusedHandler, CLASS_OBSERVED_KEY, { value: true, enumerable: false });
     Object.defineProperty(fusedHandler, WRAPPED_STAGE_ORIGINS_KEY, {
@@ -359,6 +359,9 @@ describe('IR security adversarial closure (Batch 2)', () => {
         },
       }),
     };
+    expect(() => runIrPasses(baseIr, [legitClassPass], { app: {} as never, stackStages: EMPTY_STACK })).toThrow(/IR-INV-08/);
+
+    registerClassLoweredPreStages(handler, [realAuth]);
     expect(() => runIrPasses(baseIr, [legitClassPass], { app: {} as never, stackStages: EMPTY_STACK })).not.toThrow();
   });
 

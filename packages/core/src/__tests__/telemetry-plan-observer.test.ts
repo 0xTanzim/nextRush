@@ -38,13 +38,17 @@ function makeIr(routes: readonly CompiledRouteIR[], fallbackStages: readonly Sta
   };
 }
 
-function expectCode(fn: () => unknown, code: string): NextRushError {
+function expectCode(fn: () => unknown, code: string, invariant?: string): NextRushError {
   try {
     fn();
   } catch (err) {
     expect(err).toBeInstanceOf(NextRushError);
-    expect((err as NextRushError).code).toBe(code);
-    return err as NextRushError;
+    const nr = err as NextRushError;
+    expect(nr.code).toBe(code);
+    if (invariant !== undefined) {
+      expect((nr.details as { invariant?: string } | undefined)?.invariant).toBe(invariant);
+    }
+    return nr;
   }
   throw new Error(`Expected NextRushError ${code}`);
 }
@@ -268,7 +272,9 @@ describe('telemetryPlanObserver', () => {
     expect(sealed.ir.routes[0]!.executionTier).toBe('tier1-direct');
     expect(sealed.ir.routes[0]!.handler).toBe(hWrap);
     expect(sealed.ir.routes[1]!.metadata?.trace).toBe(false);
+    expect(sealed.ir.routes[1]!.caps & RouteCaps.HAS_TELEMETRY).toBe(0);
     expect(sealed.ir.routes[2]!.metadata?.trace).toBe(false);
+    expect(sealed.ir.routes[2]!.caps & RouteCaps.HAS_TELEMETRY).toBe(0);
   });
 
   it('deduplicates global pre-stage wrapping across routes and leaves non-pre handler wraps route-local', () => {

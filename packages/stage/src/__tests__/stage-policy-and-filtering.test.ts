@@ -284,6 +284,7 @@ describe('stage executor edge branches without setNext and with hostile returns'
     );
     await returnValExec(returnValCtx);
     expect(returnValCtx.responded).toBe(true);
+    expect(returnValCtx.body).toBe('returned');
 
     const hostileReturn = {
       get then() {
@@ -334,6 +335,12 @@ describe('stage executor edge branches without setNext and with hostile returns'
     );
     expect(hasAfter).toBe(true);
     expect(target).toHaveLength(2);
+    const afterCtx = createBareCtx();
+    await target[0]!(afterCtx, async () => {
+      await target[1]!(afterCtx, () => RESOLVED_PROMISE);
+    });
+    expect(afterCtx.body).toBe('early');
+    expect(afterCtx.state.afterRan).toBe(true);
 
     const hostileReturn = {
       get then() {

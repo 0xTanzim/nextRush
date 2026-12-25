@@ -15,6 +15,7 @@ import {
   isValidStageEffectsMask,
   isValidStageKind,
   readCanonicalAuthPolicy,
+  readClassLoweredPreStages,
   recordWrappedStageOrigins,
   RouteCaps,
   SECURITY_CORE_EFFECTS_MASK,
@@ -83,7 +84,7 @@ export type StageWrapperFn = (
 
 export interface WrapHandlerOptions {
   readonly name?: string;
-  readonly subsumedPreStageCount?: number;
+  readonly subsumedPreStages?: readonly Middleware[];
 }
 
 export interface PlanObserverContext {
@@ -166,8 +167,7 @@ const isAz = (e: number, c: readonly SecurityCapability[]) => (e & StageEffects.
 
 function isClassObs(fn: unknown): boolean {
   try {
-    if (typeof fn !== 'function') return false;
-    const d = gopd(fn, CLASS_OBSERVED_KEY);
+    const d = typeof fn === 'function' ? gopd(fn, CLASS_OBSERVED_KEY) : undefined;
     return d !== undefined && !d.get && !d.set && d.value === true;
   } catch {
     return false;
@@ -495,6 +495,10 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
   const postIds = post.map(assignG);
   const fallbackIds = fallback.map(assignG);
   const routeIds = new Array<number[] | undefined>(routes.length);
+  const routeAddedIds = new Array<Set<number> | undefined>(routes.length);
+  const classLoweredPre: (readonly Middleware[] | undefined)[] = routes.map((r) =>
+    readClassLoweredPreStages(r.handler)
+  );
 
   const model = options?.stackModel;
   const hasAnyGuardPre = guardPre.some((g) => g.length > 0);
@@ -732,21 +736,21 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
       const r = rAt(ri), st = mutS(ri), ids = idsOf(ri);
       const hIdx = st.findLastIndex((s) => s.kind === StageKind.HANDLER);
       if (hIdx === -1) failIrInv(1);
-      const sub = opts?.subsumedPreStageCount ?? 0, start = hIdx - sub;
-      if (!Number.isInteger(sub) || sub < 0 || start < preCounts[ri]!) failIrInv(8);
+      const subStages = opts?.subsumedPreStages;
+      const sub = subStages === undefined ? 0 : Array.isArray(subStages) ? subStages.length : failIrInv(8);
+      const start = hIdx - sub;
+      if (start < preCounts[ri]!) failIrInv(8);
       const h = st[hIdx]!, hOid = ids[hIdx]!;
       const wrapped = fn(h.fn, freezeStage(h), hOid, getRouteView(ri));
       if (typeof wrapped !== 'function') failIrInv(1);
       if (sub > 0) {
-        if (!isClassObs(wrapped) || wrapped === h.fn) failIrInv(8);
+        const reg = classLoweredPre[ri], added = routeAddedIds[ri];
+        if (!isClassObs(wrapped) || wrapped === h.fn || reg?.length !== sub) failIrInv(8);
         for (let i = start; i < hIdx; i++) {
-          const stStage = st[i]!, sk = stStage.kind;
-          if (
-            sk === StageKind.BODY ||
-            sk >= StageKind.HANDLER ||
-            ((stStage.effects ?? 0) & StageEffects.READS_BODY) !== 0
-          ) failIrInv(8);
+          const s = st[i]!, sk = s.kind, exp = reg[i - start]!;
+          if (sk === StageKind.BODY || sk >= StageKind.HANDLER || ((s.effects ?? 0) & StageEffects.READS_BODY) !== 0 || added?.has(ids[i]!) || subStages![i - start] !== exp || s.fn !== exp) failIrInv(8);
         }
+        classLoweredPre[ri] = undefined;
       } else if (wrapped === h.fn) {
         if (opts?.name !== undefined && opts.name !== h.name) {
           st[hIdx] = { ...h, name: opts.name };
@@ -793,8 +797,10 @@ function createPlanBuilderInternal(initialIr: CompiledAppIR, initialStack: Globa
         for (let i = preLen; i < st.length; i++) if (st[i]!.kind > stage.kind) { idx = i; break; }
       } else if (!Number.isInteger(idx) || idx < preLen || idx > st.length) failIrInv(1, label);
       checkOrder(st, stage, effects, caps, idx, label);
+      const newOid = nextOid++;
       st.splice(idx, 0, stage);
-      ids.splice(idx, 0, nextOid++);
+      ids.splice(idx, 0, newOid);
+      (routeAddedIds[ri] ??= new Set()).add(newOid);
       promoteR(ri, st, r, stage.kind === StageKind.ONION);
       return b;
     },
@@ -1033,7 +1039,7 @@ export function runPlanObservers(
   const b = internal.builder;
   const obsList: PlanObserver[] = [], analyzeList: PlanObserver[] = [];
   for (const o of observers) (o.phase === 'analyze' ? analyzeList : obsList).push(o);
-  const sort = (l: PlanObserver[]) => (l.length < 2 ? l : l.map((o, i) => ({ o, i })).sort((a, b) => a.o.order - b.o.order || a.i - b.i).map((e) => e.o));
+  const sort = (l: PlanObserver[]) => (l.length < 2 ? l : l.sort((a, b) => a.order - b.order));
   const run = (o: PlanObserver, target: PlanBuilder) => {
     try {
       o.observe(target, { app: context.app, stackStages: target.stackStages, routeCount: internal.routeCount });
@@ -1049,16 +1055,9 @@ export function runPlanObservers(
     const view = facade as unknown as PlanBuilder;
     for (const k of Object.keys(b)) {
       const d = gopd(b, k);
-      if (k === 'addDiagnostic') {
-        facade[k] = (d2: IrDiagnostic) => { b.addDiagnostic(d2); return view; };
-      } else if (d?.get !== undefined) {
-        Object.defineProperty(facade, k, { enumerable: true, get: () => (b as unknown as Record<string, unknown>)[k] });
-      } else if (k.startsWith('get') && typeof d?.value === 'function') {
-        const fn = d.value as (...x: unknown[]) => unknown;
-        facade[k] = (...a: unknown[]) => fn(...a);
-      } else {
-        facade[k] = reject;
-      }
+      if (k === 'addDiagnostic') facade[k] = (d2: IrDiagnostic) => { b.addDiagnostic(d2); return view; };
+      else if (d?.get) Object.defineProperty(facade, k, { enumerable: true, get: () => (b as unknown as Record<string, unknown>)[k] });
+      else facade[k] = k.startsWith('get') && typeof d?.value === 'function' ? d.value : reject;
     }
     F(facade);
     for (const o of sort(analyzeList)) run(o, view);

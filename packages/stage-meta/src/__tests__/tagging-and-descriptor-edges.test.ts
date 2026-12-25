@@ -14,7 +14,9 @@ import {
   StageKind,
   classifySecurityCapabilities,
   markSkipOnBodyless,
+  readClassLoweredPreStages,
   recordWrappedStageOrigins,
+  registerClassLoweredPreStages,
   stageWrapsOrigin,
   tagSecurityCapabilities,
   tagStage,
@@ -274,6 +276,21 @@ describe('defineMiddleware validation, descriptor guards, and rollback', () => {
     expect((base as unknown as Record<symbol, unknown>)[STAGE_KIND]).toBe(StageKind.BEFORE);
     expect((base as unknown as Record<symbol, unknown>)[STAGE_EFFECTS]).toBeUndefined();
     expect((base as unknown as Record<symbol, unknown>)[STAGE_SECURITY_CAPABILITIES]).toBeUndefined();
+    expect(Object.getOwnPropertyDescriptor(base, MIDDLEWARE_META)?.configurable).toBe(false);
+    expect(typeof (base as unknown as Record<symbol, unknown>)[SECURITY_AUDIT]).toBe('function');
+
+    const leaf = noop();
+    const s1 = noop();
+    const s2 = noop();
+    expect(readClassLoweredPreStages(leaf)).toBeUndefined();
+    expect(readClassLoweredPreStages(null)).toBeUndefined();
+    registerClassLoweredPreStages(leaf, []);
+    expect(readClassLoweredPreStages(leaf)).toBeUndefined();
+    registerClassLoweredPreStages(leaf, [s1]);
+    registerClassLoweredPreStages(leaf, [s2]);
+    const lowered = readClassLoweredPreStages(leaf);
+    expect(lowered).toEqual([s1]);
+    expect(Object.isFrozen(lowered)).toBe(true);
   });
 
   it('rejects malformed frozen descriptors in readStageDescriptor across every validation guard', () => {

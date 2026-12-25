@@ -227,3 +227,21 @@ export function toStageIR(fn: Middleware, index = 0): StageIR {
     ...(hasCaps ? { securityCapabilities } : {}),
   };
 }
+
+const CLASS_PRE = /* @__PURE__ */ new WeakMap<
+  (...args: never[]) => unknown,
+  readonly Middleware[]
+>();
+
+export function registerClassLoweredPreStages(
+  handler: Middleware,
+  preStages: readonly Middleware[]
+): void {
+  if (typeof handler === 'function' && preStages.length > 0 && !CLASS_PRE.has(handler)) {
+    CLASS_PRE.set(handler, Object.freeze(preStages.slice()));
+  }
+}
+
+export function readClassLoweredPreStages(handler: unknown): readonly Middleware[] | undefined {
+  return typeof handler === 'function' ? CLASS_PRE.get(handler as (...args: never[]) => unknown) : undefined;
+}

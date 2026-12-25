@@ -104,6 +104,9 @@ describe('Manifest projection', () => {
     expect(manifest.strict).toBe(true);
     expect(manifest.caseSensitive).toBe(true);
     expect(manifest.segments).toBeUndefined();
+    expect(manifest.routes[0]!.metadata?.summary).toBe('Update item');
+    expect(manifest.routes[0]!.metadata?.tags).toEqual(['items']);
+    expect(Object.isFrozen(manifest.routes[0]!.metadata?.tags)).toBe(true);
 
     const mFb = manifest.fallbackStages[0]!;
     expect(mFb.effects).toBe(StageEffects.HARDENS_HTTP);

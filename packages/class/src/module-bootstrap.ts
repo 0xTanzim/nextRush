@@ -743,7 +743,7 @@ function finalizeRegistration<TApp extends AppLike>(
   const compiledRoutes: CompiledRoute[] = [];
   const pendingRebinds: {
     readonly leafHandler: RouteHandler;
-    readonly preStageCount: number;
+    readonly preStages: readonly MiddlewareFn[] | undefined;
     readonly compileInput: Omit<Parameters<typeof compileRoute>[0], 'telemetryObserver' | 'isCompilableHost'>;
   }[] = [];
 
@@ -795,7 +795,7 @@ function finalizeRegistration<TApp extends AppLike>(
       if (app.telemetryObserver === undefined && isCompilableHost) {
         pendingRebinds.push({
           leafHandler: compiledRoute.handler,
-          preStageCount: compiledRoute.preStages?.length ?? 0,
+          preStages: compiledRoute.preStages,
           compileInput,
         });
       }
@@ -853,7 +853,7 @@ function finalizeRegistration<TApp extends AppLike>(
               wrapperFn: (fn: CoreMiddleware) => CoreMiddleware,
               options?: {
                 readonly name?: string;
-                readonly subsumedPreStageCount?: number;
+                readonly subsumedPreStages?: readonly CoreMiddleware[];
               },
             ): unknown;
           },
@@ -904,7 +904,9 @@ function finalizeRegistration<TApp extends AppLike>(
               () => observed as unknown as CoreMiddleware,
               {
                 name: observed.name || 'classHandler',
-                subsumedPreStageCount: entry.preStageCount,
+                ...(entry.preStages !== undefined && entry.preStages.length > 0
+                  ? { subsumedPreStages: entry.preStages as unknown as readonly CoreMiddleware[] }
+                  : {}),
               },
             );
           }

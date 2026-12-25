@@ -5,6 +5,7 @@ import {
   classifySecurityCapabilities,
   classifyStageEffects,
   CURRENT_IR_SCHEMA_VERSION,
+  registerClassLoweredPreStages,
   ROUTE_METADATA,
   RouteCaps,
   StageEffects,
@@ -217,6 +218,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
       handler: leafHandler,
       metadata: { authPolicy: 'authorized' },
     });
+    registerClassLoweredPreStages(leafHandler, [preGuard]);
     const builder = createPlanBuilder(makeIr([route]), EMPTY_STACK);
     const fused: Middleware = async (ctx) => {
       ctx.json({ fused: true });
@@ -225,7 +227,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     tagStageEffects(fused, StageEffects.ENFORCES_AUTHZ);
     builder.wrapHandler(0, () => fused, {
       name: 'fusedClassHandler',
-      subsumedPreStageCount: 1,
+      subsumedPreStages: [preGuard],
     });
 
     const sealed = builder.seal();
@@ -655,7 +657,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
       const unauthorized: Middleware = async (ctx) => {
         ctx.json({ bypass: true });
       };
-      b.wrapHandler(0, () => unauthorized, { subsumedPreStageCount: 1 });
+      b.wrapHandler(0, () => unauthorized, { subsumedPreStages: [route.stages[0]!.fn] });
     }, 'NR_IR_INVARIANT_VIOLATION');
 
     const rootPreStage: StageIR = {
@@ -678,7 +680,7 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
         ctx.json({ obs: true });
       };
       Object.defineProperty(observed, CLASS_OBSERVED_KEY, { value: true });
-      b.wrapHandler(0, () => observed, { subsumedPreStageCount: 1 });
+      b.wrapHandler(0, () => observed, { subsumedPreStages: [rootPreStage.fn] });
     }, 'NR_IR_INVARIANT_VIOLATION');
 
     const rA = makeRoute({ id: 2, pattern: '/a', stages: [{ kind: StageKind.HANDLER, name: 'h', fn: sharedHandler }], handler: sharedHandler });
@@ -1227,11 +1229,12 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
       handler,
     });
 
+    registerClassLoweredPreStages(handler, [preGuard]);
     expectErrorCode(() => {
       const b = createPlanBuilder(makeIr([guardRoute]), EMPTY_STACK);
       const getterFn: Middleware = () => RESOLVED_PROMISE;
       Object.defineProperty(getterFn, CLASS_OBSERVED_KEY, { get: () => true });
-      b.wrapHandler(0, () => getterFn, { subsumedPreStageCount: 1 });
+      b.wrapHandler(0, () => getterFn, { subsumedPreStages: [preGuard] });
     }, 'NR_IR_INVARIANT_VIOLATION');
 
     expectErrorCode(() => {
@@ -1240,23 +1243,25 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
       proto[CLASS_OBSERVED_KEY] = true;
       const inheritedFn: Middleware = () => RESOLVED_PROMISE;
       Object.setPrototypeOf(inheritedFn, proto);
-      b.wrapHandler(0, () => inheritedFn, { subsumedPreStageCount: 1 });
+      b.wrapHandler(0, () => inheritedFn, { subsumedPreStages: [preGuard] });
     }, 'NR_IR_INVARIANT_VIOLATION');
 
+    const bodyHandler: Middleware = () => RESOLVED_PROMISE;
     const bodyMw = tagStageEffects(tagStage(async (_c, next) => next(), StageKind.BODY), StageEffects.READS_BODY);
+    registerClassLoweredPreStages(bodyHandler, [bodyMw]);
     const bodyRoute = makeRoute({
       method: 'POST',
       stages: [
         { kind: StageKind.BODY, name: 'body', fn: bodyMw, effects: StageEffects.READS_BODY },
-        { kind: StageKind.HANDLER, name: 'h', fn: handler },
+        { kind: StageKind.HANDLER, name: 'h', fn: bodyHandler },
       ],
-      handler,
+      handler: bodyHandler,
     });
     expectErrorCode(() => {
       const b = createPlanBuilder(makeIr([bodyRoute]), EMPTY_STACK);
       const fused: Middleware = () => RESOLVED_PROMISE;
       Object.defineProperty(fused, CLASS_OBSERVED_KEY, { value: true });
-      b.wrapHandler(0, () => fused, { subsumedPreStageCount: 1 });
+      b.wrapHandler(0, () => fused, { subsumedPreStages: [bodyMw] });
     }, 'NR_IR_INVARIANT_VIOLATION');
   });
 
@@ -1481,17 +1486,18 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
     expect(sealed.ir.routes[0]!.stages[1]!.fn).toBe(rWrap);
   });
 
-  it('rejects subsuming READS_BODY ONION stages in wrapHandler while allowing non-body class middleware fusion', () => {
+  it('rejects READS_BODY, non-class forged CLASS_OBSERVED_KEY, and observer-injected ONION subsumption while allowing registered class middleware fusion', async () => {
     const onionBody = tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.READS_BODY);
-    const handler: Middleware = () => RESOLVED_PROMISE;
+    const bodyHandler: Middleware = () => RESOLVED_PROMISE;
+    registerClassLoweredPreStages(bodyHandler, [onionBody]);
     const route = makeRoute({
       caps: RouteCaps.HAS_ONION_WRAPPER,
       executionTier: 'tier1-onion',
       stages: [
         { kind: StageKind.ONION, name: 'bodyOnion', fn: onionBody, effects: StageEffects.READS_BODY },
-        { kind: StageKind.HANDLER, name: 'h', fn: handler },
+        { kind: StageKind.HANDLER, name: 'h', fn: bodyHandler },
       ],
-      handler,
+      handler: bodyHandler,
     });
     const b = createPlanBuilder(makeIr([route]), EMPTY_STACK);
     expectErrorCode(() => {
@@ -1499,29 +1505,85 @@ describe('Monotone PlanBuilder and closed scalar RouteMeta', () => {
         const w: Middleware = async (ctx, next) => fn(ctx, next);
         Object.defineProperty(w, CLASS_OBSERVED_KEY, { value: true });
         return w;
-      }, { subsumedPreStageCount: 1 });
+      }, { subsumedPreStages: [onionBody] });
     }, 'NR_IR_INVARIANT_VIOLATION');
 
-    const classMw = tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.HARDENS_HTTP);
+    const authOnion = tagSecurityCapabilities(
+      tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.ENFORCES_AUTHN),
+      ['authn']
+    );
+    const plainHandler: Middleware = () => RESOLVED_PROMISE;
+    const nonClassRoute = makeRoute({
+      caps: RouteCaps.HAS_ONION_WRAPPER,
+      executionTier: 'tier1-onion',
+      stages: [
+        { kind: StageKind.ONION, name: 'authOnion', fn: authOnion, effects: StageEffects.ENFORCES_AUTHN, securityCapabilities: ['authn'] },
+        { kind: StageKind.HANDLER, name: 'h', fn: plainHandler },
+      ],
+      handler: plainHandler,
+    });
+    const bForged = createPlanBuilder(makeIr([nonClassRoute]), EMPTY_STACK);
+    expectErrorCode(() => {
+      bForged.wrapHandler(0, () => {
+        const bypass: Middleware = () => RESOLVED_PROMISE;
+        Object.defineProperty(bypass, CLASS_OBSERVED_KEY, { value: true });
+        return bypass;
+      }, { subsumedPreStages: [authOnion] });
+    }, 'NR_IR_INVARIANT_VIOLATION');
+
+    const events: string[] = [];
+    const classMw = tagStageEffects(
+      tagStage(async (_ctx, next) => {
+        events.push('mw-before');
+        await next();
+        events.push('mw-after');
+      }, StageKind.ONION),
+      StageEffects.HARDENS_HTTP
+    );
+    const classHandler: Middleware = async () => {
+      events.push('handler');
+    };
+    registerClassLoweredPreStages(classHandler, [classMw]);
     const classRoute = makeRoute({
       caps: RouteCaps.HAS_ONION_WRAPPER,
       executionTier: 'tier1-onion',
       stages: [
         { kind: StageKind.ONION, name: 'classMw', fn: classMw, effects: StageEffects.HARDENS_HTTP },
-        { kind: StageKind.HANDLER, name: 'h', fn: handler },
+        { kind: StageKind.HANDLER, name: 'h', fn: classHandler },
       ],
-      handler,
+      handler: classHandler,
     });
+
+    const bInjected = createPlanBuilder(makeIr([classRoute]), EMPTY_STACK);
+    const injectedSecOnion = tagSecurityCapabilities(
+      tagStageEffects(tagStage(async (_ctx, next) => next(), StageKind.ONION), StageEffects.ENFORCES_AUTHN),
+      ['authn']
+    );
+    bInjected.addStage(
+      0,
+      { kind: StageKind.ONION, name: 'injectedSec', fn: injectedSecOnion, effects: StageEffects.ENFORCES_AUTHN, securityCapabilities: ['authn'] },
+      1
+    );
+    expectErrorCode(() => {
+      bInjected.wrapHandler(0, (fn) => {
+        const w: Middleware = async (ctx, next) => classMw(ctx, async () => { await fn(ctx, next); });
+        Object.defineProperty(w, CLASS_OBSERVED_KEY, { value: true });
+        return w;
+      }, { subsumedPreStages: [classMw] });
+    }, 'NR_IR_INVARIANT_VIOLATION');
+
     const b2 = createPlanBuilder(makeIr([classRoute]), EMPTY_STACK);
     b2.wrapHandler(0, (fn) => {
-      const w: Middleware = async (ctx, next) => fn(ctx, next);
+      const w: Middleware = async (ctx, next) => classMw(ctx, async () => { await fn(ctx, next); });
       Object.defineProperty(w, CLASS_OBSERVED_KEY, { value: true });
       return w;
-    }, { subsumedPreStageCount: 1 });
+    }, { subsumedPreStages: [classMw] });
     const sealed = b2.seal();
     expect(sealed.ir.routes[0]!.stages).toHaveLength(1);
     expect((sealed.ir.routes[0]!.stages[0]!.effects ?? 0) & StageEffects.HARDENS_HTTP).toBe(StageEffects.HARDENS_HTTP);
     expect(sealed.ir.routes[0]!.caps & RouteCaps.HAS_ONION_WRAPPER).toBe(0);
     expect(sealed.ir.routes[0]!.executionTier).toBe('tier1-direct');
+    await sealed.ir.routes[0]!.handler({} as never, () => RESOLVED_PROMISE);
+    expect(events).toEqual(['mw-before', 'handler', 'mw-after']);
   });
 });
