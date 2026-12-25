@@ -218,14 +218,16 @@ export async function runExtensionTeardown(
   }
 }
 
-export function bootResidueError(): NextRushError {
-  return new NextRushError(
-    'Application boot was rolled back after baked mounts were applied to its router; the router still holds routes whose pipeline segments were discarded.',
-    {
-      code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE',
-      fix: 'Create a new application instance and re-register middleware and routers.',
-    }
-  );
+export function assertNotPoisoned(target: { readonly _bootResiduePoisoned?: boolean }): void {
+  if (target._bootResiduePoisoned === true) {
+    throw new NextRushError(
+      'Application boot was rolled back after baked mounts were applied to its router; the router still holds routes whose pipeline segments were discarded.',
+      {
+        code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE',
+        fix: 'Create a new application instance and re-register middleware and routers.',
+      }
+    );
+  }
 }
 
 function applyPendingBakedMounts(target: ApplicationBootTarget): void {
@@ -266,7 +268,7 @@ function applyPendingBakedMounts(target: ApplicationBootTarget): void {
 }
 
 function finalizeApplicationBoot(target: ApplicationBootTarget): number {
-  if (target._bootResiduePoisoned === true) throw bootResidueError();
+  assertNotPoisoned(target);
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[
     CLASS_REBIND_KEY
   ];
@@ -952,6 +954,7 @@ export async function runApplicationShutdown(
     target.extensions.length = 0;
     target.extensionNames.clear();
     target.teardownRegistrations.length = 0;
+    extensionLifecycleStates.delete(target);
     target._telemetryShutdownRegistered = false;
     target._telemetryObserver = undefined;
     target._detachObserveCapabilities?.();

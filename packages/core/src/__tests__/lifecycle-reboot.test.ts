@@ -684,4 +684,58 @@ describe('mounted child router sealing from pipeline segments', () => {
     expect(afterReboot.status).toBe(200);
     await app.close();
   });
+
+  it('rejects configuration mutations and callback compilation on a boot-residue poisoned app', async () => {
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.extend({
+      name: 'late-route-poison',
+      setup: async ({ app: host }) => {
+        await gate;
+        (host as unknown as Application).get('/secret', (ctx) => ctx.json({ secret: true }));
+      },
+    });
+
+    const boot = app.ready();
+    await new Promise((r) => setImmediate(r));
+    const closing = app.close();
+    releaseGate();
+
+    await closing;
+    await expect(boot).rejects.toMatchObject({ code: 'APP_CLOSED_DURING_BOOT' });
+
+    expect(() => app.use(async (_ctx, next) => next())).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    expect(() => app.callback()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+    expect(() => app.compileRunnerCallback()).toThrow(
+      expect.objectContaining({ code: 'NR_CORE_BOOT_ROLLBACK_RESIDUE' })
+    );
+  });
+
+  it('runs destroy() when the same extension is re-registered after close() and closed before ready()', async () => {
+    const app = createApp();
+    let destroyCount = 0;
+    const ext = {
+      name: 'reusable-ext',
+      setup: () => {},
+      destroy: () => {
+        destroyCount += 1;
+      },
+    };
+
+    app.extend(ext);
+    await app.ready();
+    await app.close();
+    expect(destroyCount).toBe(1);
+
+    app.extend(ext);
+    await app.close();
+    expect(destroyCount).toBe(2);
+  });
 });

@@ -21,7 +21,7 @@ import type { PlanObserver } from './compiler/plan-builder';
 import { assertCompilableRouter, matchingOptionsOf } from './compiler/router-options';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
-  bootResidueError,
+  assertNotPoisoned,
   getOrCreateFetchRunner,
   runApplicationBoot,
   runApplicationShutdown,
@@ -314,6 +314,7 @@ export class Application {
 
   private assertConfigurable(method: string): void {
     this._compiledApp = undefined;
+    assertNotPoisoned(this);
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
         `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
@@ -603,7 +604,7 @@ export class Application {
       }
     }
     if ((this._flags & FLAG_READY) !== 0) return this;
-    if (this._bootResiduePoisoned) throw bootResidueError();
+    assertNotPoisoned(this);
     if (this._readyPromise !== null) return this._readyPromise;
     let resolveReady!: (value: this) => void;
     let rejectReady!: (reason: unknown) => void;
@@ -723,7 +724,7 @@ export class Application {
    * router are included.
    */
   compile(): CompiledApp {
-    if (this._bootResiduePoisoned) throw bootResidueError();
+    assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0 && this.router) {
       throw new NextRushError(
         'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
@@ -763,6 +764,7 @@ export class Application {
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {
+    assertNotPoisoned(this);
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
         throw new NextRushError(
