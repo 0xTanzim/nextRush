@@ -165,7 +165,15 @@ export const PROBES = [
     desc: 'unknown route -> 404 JSON',
     run: async (_ctx, port) => {
       const r = await rawRequest(port, { target: '/nope' });
-      return [r.status === 404 && parseJson(r)?.error === 'Not Found', `status=${r.status}`];
+      const body = parseJson(r);
+      return [
+        r.status === 404 &&
+          body?.schema === 'nextrush.error.v1' &&
+          body?.code === 'NOT_FOUND' &&
+          body?.message === 'Not Found' &&
+          body?.status === 404,
+        `status=${r.status} schema=${body?.schema} code=${body?.code}`,
+      ];
     },
   },
 ];
