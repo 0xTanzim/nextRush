@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { DesignSystemPreview } from './design-system-preview';
 
 export const metadata: Metadata = {
-  title: 'Design System v6.0 · Visual Learning Engine Preview',
+  title: 'Design System v7.0 · NextRush Docs Primitives',
   description:
-    'NextRush docs v2 Design System v6.0: OKLCH + P3 tokens, brain-friendly Dual-Coding VisualStage storyboards (Segment Trie, Middleware Onion, DI Scopes, SSE), Zed-style workbench, and 12-role typography specimen.',
+    'NextRush docs Design System v7.0: OKLCH + P3 tokens, interactive runtime visualizers, PipelineStepper, strict OKLCH Mermaid DiagramFrame, and 2027 documentation primitives.',
 };
 
 export default function DesignSystemPage() {

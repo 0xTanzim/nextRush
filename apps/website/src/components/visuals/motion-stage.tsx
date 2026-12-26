@@ -117,7 +117,7 @@ function buildStages(runtime: RuntimeMeta, blockAuth: boolean): readonly StageDe
             ['user', 'ada'],
           ],
       summary: blockAuth
-        ? 'Auth returns 401 immediately — packet arcs around Trie & Handler straight to response.'
+        ? 'Auth returns 401 immediately. Request bypasses Trie and Handler straight to response.'
         : 'Outer layers attach request ID, verify token, and call await next().',
     },
     {
@@ -156,7 +156,7 @@ function buildStages(runtime: RuntimeMeta, blockAuth: boolean): readonly StageDe
             ['db-calls', '1 query'],
           ],
       summary: blockAuth
-        ? 'Protected handler never executes — zero wasted DB or model calls.'
+        ? 'Protected handler never executes, avoiding database and model calls.'
         : 'Validates JSON payload and streams chunks with AbortSignal cleanup.',
       shortCircuit: blockAuth,
     },
@@ -221,10 +221,17 @@ export function MotionStage() {
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0.26);
+  const progressRef = useRef(0.26);
   const [reducedMotion, setReducedMotion] = useState(false);
   const rafRef = useRef<number | null>(null);
   const lastTsRef = useRef<number | null>(null);
   const stageRef = useRef<HTMLElement>(null);
+
+  const setProgressSynced = useCallback((value: number) => {
+    const clamped = Math.max(0, Math.min(1, value));
+    progressRef.current = clamped;
+    setProgress(clamped);
+  }, []);
 
   const runtime = RUNTIMES.find((r) => r.id === runtimeId) ?? RUNTIMES[0];
   const stages = useMemo(() => buildStages(runtime, blockAuth), [runtime, blockAuth]);
@@ -270,14 +277,15 @@ export function MotionStage() {
       const dt = ts - lastTsRef.current;
       lastTsRef.current = ts;
 
-      setProgress((prev) => {
-        const next = prev + (dt * speed) / totalAnimMs;
-        if (next >= 1) {
-          setPlaying(false);
-          return 1;
-        }
-        return next;
-      });
+      const next = progressRef.current + (dt * speed) / totalAnimMs;
+      if (next >= 1) {
+        progressRef.current = 1;
+        setProgress(1);
+        setPlaying(false);
+        return;
+      }
+      progressRef.current = next;
+      setProgress(next);
       rafRef.current = requestAnimationFrame(tick);
     };
 
@@ -291,13 +299,25 @@ export function MotionStage() {
     (index: number) => {
       const clamped = Math.max(0, Math.min(stages.length - 1, index));
       setPlaying(false);
-      if (blockAuth && clamped >= 2 && clamped <= 3) {
-        setProgress(0.9);
+      if (blockAuth) {
+        if (clamped === 0) {
+          setProgressSynced(0.05);
+          return;
+        }
+        if (clamped === 1) {
+          setProgressSynced(0.35);
+          return;
+        }
+        if (clamped >= 4) {
+          setProgressSynced(0.9);
+          return;
+        }
+        setProgressSynced(activeIndex >= 4 ? 0.35 : 0.9);
         return;
       }
-      setProgress((clamped + 0.1) / stages.length);
+      setProgressSynced((clamped + 0.1) / stages.length);
     },
-    [blockAuth, stages.length],
+    [activeIndex, blockAuth, setProgressSynced, stages.length],
   );
 
   const togglePlay = useCallback(() => {
@@ -305,18 +325,18 @@ export function MotionStage() {
       jumpToStage((activeIndex + 1) % stages.length);
       return;
     }
-    if (progress >= 0.995) setProgress(0);
+    if (progress >= 0.995) setProgressSynced(0);
     setPlaying((p) => !p);
-  }, [activeIndex, jumpToStage, progress, reducedMotion, stages.length]);
+  }, [activeIndex, jumpToStage, progress, reducedMotion, setProgressSynced, stages.length]);
 
   const replay = useCallback(() => {
-    setProgress(blockAuth && reducedMotion ? 0.35 : 0);
+    setProgressSynced(blockAuth && reducedMotion ? 0.35 : 0);
     if (reducedMotion) {
       setPlaying(false);
       return;
     }
     setPlaying(true);
-  }, [blockAuth, reducedMotion]);
+  }, [blockAuth, reducedMotion, setProgressSynced]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -379,7 +399,7 @@ export function MotionStage() {
               aria-hidden="true"
             />
             <span className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ds-fg)]">
-              MotionStage · 3D Optical Flight
+              Request pipeline stage
             </span>
             <span className="rounded-md border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-2 py-0.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
               Illustrative timeline
@@ -421,12 +441,10 @@ export function MotionStage() {
               type="button"
               aria-pressed={blockAuth}
               onClick={() => {
-                setBlockAuth((prev) => {
-                  const next = !prev;
-                  setProgress(next && reducedMotion ? 0.35 : 0);
-                  setPlaying(!reducedMotion);
-                  return next;
-                });
+                const next = !blockAuth;
+                setBlockAuth(next);
+                setProgressSynced(next && reducedMotion ? 0.35 : 0);
+                setPlaying(!reducedMotion);
               }}
               className="ds-focus inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors"
               style={{
@@ -520,7 +538,7 @@ export function MotionStage() {
                   }}
                 />
                 <span
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-[var(--ds-card)]"
                   style={{
                     left: `${packet.xPx}px`,
                     top: `${packet.yPct}%`,
@@ -549,12 +567,10 @@ export function MotionStage() {
                       style={{
                         transform:
                           isActive && !reducedMotion
-                            ? 'translateZ(24px) translateX(4px)'
+                            ? 'translateX(4px)'
                             : skipped && !reducedMotion
-                              ? 'translateZ(-12px) scale(0.985)'
-                              : isPast
-                                ? 'translateZ(6px)'
-                                : 'translateZ(0px)',
+                              ? 'scale(0.99)'
+                              : 'none',
                         opacity: skipped ? 0.56 : isActive || isPast ? 1 : 0.78,
                         borderColor: isActive
                           ? stage.accentVar
@@ -695,7 +711,7 @@ export function MotionStage() {
                     ) : null}
                   </div>
                   <span className="w-10 shrink-0 text-right tabular-nums text-[var(--ds-fg-subtle)]">
-                    {stage.shortCircuit ? '—' : `${stage.durationMs.toFixed(1)}`}
+                    {stage.shortCircuit ? '--' : `${stage.durationMs.toFixed(1)}`}
                   </span>
                 </div>
               ))}
@@ -784,7 +800,7 @@ export function MotionStage() {
               value={Math.round(progress * 1000)}
               onChange={(e) => {
                 setPlaying(false);
-                setProgress(Number(e.target.value) / 1000);
+                setProgressSynced(Number(e.target.value) / 1000);
               }}
               className="ds-range ds-focus w-full"
               style={{ ['--ds-pct' as string]: `${Math.round(progress * 100)}%` }}

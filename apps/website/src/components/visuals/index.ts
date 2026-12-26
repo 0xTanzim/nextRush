@@ -1,28 +1,34 @@
+export { AnatomyCanvas } from './anatomy-canvas';
+export type { AnatomyCallout } from './anatomy-canvas';
+export { ApiTable } from './api-table';
+export type { ApiMemberRow } from './api-table';
 export { ClassPipelineVisualizer } from './class-pipeline-visualizer';
 export { CodeWorkbench } from './code-workbench';
 export { ContextAnatomyVisualizer } from './context-anatomy-visualizer';
+export { ContractStrip } from './contract-strip';
 export { DiScopeVisualizer } from './di-scope-visualizer';
+export { DiagramFrame } from './diagram-frame';
+export type { DiagramLegendItem, DiagramZoom } from './diagram-frame';
 export { ErrorShieldVisualizer } from './error-shield-visualizer';
 export { InstallPill } from './install-pill';
+export { LookupTraceCompare } from './lookup-trace-compare';
+export type { RouteScanRow, RouteScanStatus } from './lookup-trace-compare';
 export { MiddlewareOnionVisualizer } from './middleware-onion-visualizer';
 export { MotionStage, MotionStage as RequestFlightVisualizer } from './motion-stage';
+export { PatternCompare } from './pattern-compare';
+export type { PatternPane } from './pattern-compare';
+export { PipelineStepper } from './pipeline-stepper';
+export type { PipelineDetour, PipelineStepItem, StepState } from './pipeline-stepper';
+export { ProjectExplorer } from './project-explorer';
+export type { ExplorerFileNode } from './project-explorer';
+export { ProseSpecimen } from './prose-specimen';
 export { RuntimeAdapterVisualizer } from './runtime-adapter-visualizer';
+export { RuntimeDiffStrip } from './runtime-diff-strip';
+export { SearchPreview } from './search-preview';
 export { SegmentTrieVisualizer } from './segment-trie-visualizer';
 export { SseStreamVisualizer } from './sse-stream-visualizer';
 export { HighlightedBlock, HighlightedLine } from './syntax-tokens';
 export { TerminalPreview } from './terminal-preview';
 export { ValidationGateVisualizer } from './validation-gate-visualizer';
-export {
-  CONCEPT_LIST,
-  ConceptMasteryBar,
-  PredictChallenge,
-  VisualStage,
-  useConceptMastery,
-} from './visual-stage';
-export type {
-  ConceptId,
-  ConceptMeta,
-  PredictChallengeConfig,
-  PredictOption,
-  StageCodeLine,
-} from './visual-stage';
+export { VisualStage } from './visual-stage';
+export type { StageCodeLine, StageTone, TraceTelemetryField } from './visual-stage';

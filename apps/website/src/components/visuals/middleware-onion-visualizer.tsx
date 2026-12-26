@@ -1,13 +1,8 @@
 'use client';
 
 import { ArrowLeftRight, Bug, ShieldAlert, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  type PredictChallengeConfig,
-  type StageCodeLine,
-  VisualStage,
-  useConceptMastery,
-} from './visual-stage';
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type StageCodeLine, type TraceTelemetryField, VisualStage } from './visual-stage';
 
 type OnionMode = 'ok' | '401' | 'hang';
 type OuterOrder = 'logger-first' | 'auth-first';
@@ -20,17 +15,17 @@ interface OnionStep {
   readonly caption: string;
   readonly statusPill: string;
   readonly statusTone: 'ok' | 'err' | 'warn' | 'bun';
+  readonly telemetry: readonly TraceTelemetryField[];
   readonly codeLines: readonly number[];
-  readonly logged401?: boolean;
 }
 
 function buildOnionCode(order: OuterOrder, mode: OnionMode): readonly StageCodeLine[] {
   const first = order === 'logger-first' ? 'logger' : 'requireAuth';
   const second = order === 'logger-first' ? 'requireAuth' : 'logger';
   return [
-    { n: 1, text: `app.use(${first});   // Outer Ring 1` },
-    { n: 2, text: `app.use(${second});  // Middle Ring 2` },
-    { n: 3, text: 'app.use(rateLimit);   // Inner Ring 3' },
+    { n: 1, text: `app.use(${first});` },
+    { n: 2, text: `app.use(${second});` },
+    { n: 3, text: 'app.use(rateLimit);' },
     { n: 4, text: 'async function requireAuth(ctx, next) {' },
     {
       n: 5,
@@ -38,10 +33,10 @@ function buildOnionCode(order: OuterOrder, mode: OnionMode): readonly StageCodeL
         mode === '401'
           ? "  if (!ctx.get('authorization')) return ctx.status(401).json({ code: 'UNAUTHORIZED' });"
           : mode === 'hang'
-            ? '  // BUG: forgot to call await next() or return a Response!'
+            ? '  // Missing await next() and missing return Response'
             : "  ctx.state.user = verifyToken(ctx.get('authorization'));",
     },
-    { n: 6, text: mode === 'hang' ? '  // Request stalls here forever' : '  await next(); // hand control inward' },
+    { n: 6, text: mode === 'hang' ? '  // Execution stops here' : '  await next();' },
     { n: 7, text: '}' },
   ];
 }
@@ -56,79 +51,112 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
         ring: 0,
         orbX: 56,
         orbY: 135,
-        title: `${ring1} · runs BEFORE await next()`,
-        caption:
-          ring1 === 'Logger'
-            ? 'Logger starts a timer and attaches x-request-id, then calls await next() to pass control inward.'
-            : 'Auth verifies the Bearer token first, attaches ctx.state.user, then calls await next().',
+        title: `${ring1} enters before await next()`,
+        caption: `${ring1} runs its inbound phase and passes control to ring 2.`,
         statusPill: 'INWARD · RING 1',
         statusTone: 'bun',
+        telemetry: [
+          { label: 'Ring 1', value: ring1 },
+          { label: 'Direction', value: 'Inward' },
+          { label: 'Response', value: 'pending' },
+          { label: 'Logged', value: order === 'logger-first' ? 'started' : 'not yet' },
+        ],
         codeLines: [1, 6],
       },
       {
         ring: 1,
         orbX: 96,
         orbY: 135,
-        title: `${ring2} · runs BEFORE await next()`,
-        caption:
-          ring2 === 'Auth'
-            ? 'Auth validates the Bearer token, attaches ctx.state.user, and passes the packet inward.'
-            : 'Logger starts timing here — notice Auth already ran outside of it.',
+        title: `${ring2} enters before await next()`,
+        caption: `${ring2} validates input state and calls await next().`,
         statusPill: 'INWARD · RING 2',
         statusTone: 'bun',
+        telemetry: [
+          { label: 'Ring 2', value: ring2 },
+          { label: 'Direction', value: 'Inward' },
+          { label: 'Response', value: 'pending' },
+          { label: 'Logged', value: 'started' },
+        ],
         codeLines: [2, 5, 6],
       },
       {
         ring: 2,
         orbX: 136,
         orbY: 135,
-        title: 'RateLimit · checks token bucket',
-        caption: '98/100 tokens remaining for this IP — RateLimit calls await next() to enter the route handler.',
+        title: 'RateLimit checks token bucket',
+        caption: 'Quota allows request (98/100 left) and invokes handler.',
         statusPill: 'INWARD · RING 3',
         statusTone: 'bun',
+        telemetry: [
+          { label: 'Ring 3', value: 'RateLimit' },
+          { label: 'Remaining', value: '98 / 100', tone: 'ok' },
+          { label: 'Response', value: 'pending' },
+          { label: 'Logged', value: 'started' },
+        ],
         codeLines: [3],
       },
       {
         ring: 3,
         orbX: 180,
         orbY: 135,
-        title: 'Handler · builds 200 OK JSON',
-        caption: 'Core handler runs once and returns ctx.json({ ok: true }). Now the response unwinds back OUT!',
-        statusPill: 'CORE · 200 OK',
+        title: 'Handler returns 200 OK JSON',
+        caption: 'Core handler resolves Response; rings now unwind outward.',
+        statusPill: 'CORE · 200',
         statusTone: 'ok',
+        telemetry: [
+          { label: 'Stage', value: 'Handler', tone: 'ok' },
+          { label: 'Status', value: '200 OK', tone: 'ok' },
+          { label: 'Direction', value: 'Turnaround' },
+          { label: 'Logged', value: 'pending unwind' },
+        ],
         codeLines: [6],
       },
       {
         ring: 2,
         orbX: 224,
         orbY: 135,
-        title: 'RateLimit · runs AFTER await next()',
-        caption: 'On the way back out, RateLimit stamps X-RateLimit-Remaining: 98 onto the Response.',
+        title: 'RateLimit stamps quota header',
+        caption: 'Adds X-RateLimit-Remaining: 98 on the way outward.',
         statusPill: 'OUTWARD · RING 3',
         statusTone: 'ok',
+        telemetry: [
+          { label: 'Ring 3', value: 'RateLimit' },
+          { label: 'Header', value: 'X-RateLimit: 98' },
+          { label: 'Direction', value: 'Outward' },
+          { label: 'Status', value: '200 OK', tone: 'ok' },
+        ],
         codeLines: [3],
       },
       {
         ring: 1,
         orbX: 264,
         orbY: 135,
-        title: `${ring2} · unwinds outward`,
-        caption: `${ring2} finishes any code placed below await next() and passes the Response outward.`,
+        title: `${ring2} unwinds after await next()`,
+        caption: `${ring2} completes post-handler logic and returns control outward.`,
         statusPill: 'OUTWARD · RING 2',
         statusTone: 'ok',
+        telemetry: [
+          { label: 'Ring 2', value: ring2 },
+          { label: 'Direction', value: 'Outward' },
+          { label: 'Status', value: '200 OK', tone: 'ok' },
+          { label: 'Logged', value: order === 'auth-first' ? 'recorded' : 'next' },
+        ],
         codeLines: [2, 6],
       },
       {
         ring: 0,
         orbX: 304,
         orbY: 135,
-        title: `${ring1} · flushes final 200 OK`,
-        caption:
-          ring1 === 'Logger'
-            ? 'Logger records total elapsed time (2.1ms) and sends the completed 200 OK to the client.'
-            : 'Auth finishes unwinding and returns the completed 200 OK to the client.',
-        statusPill: 'DONE · 200 OK',
+        title: `${ring1} flushes final 200 OK`,
+        caption: 'Outer ring finishes and writes the 200 response to the socket.',
+        statusPill: '200 COMPLETE',
         statusTone: 'ok',
+        telemetry: [
+          { label: 'Ring 1', value: ring1 },
+          { label: 'Status', value: '200 OK', tone: 'ok' },
+          { label: 'Duration', value: '2.1ms', tone: 'bun' },
+          { label: 'Logged', value: 'recorded', tone: 'ok' },
+        ],
         codeLines: [1],
       },
     ];
@@ -141,32 +169,49 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
           ring: 0,
           orbX: 56,
           orbY: 135,
-          title: 'Logger · starts timer (Ring 1)',
-          caption: 'Because Logger is outermost, it sees EVERY incoming request — including requests that will fail Auth.',
+          title: 'Logger starts timer at Ring 1',
+          caption: 'Outermost Logger records every request before Auth runs.',
           statusPill: 'INWARD · RING 1',
           statusTone: 'bun',
+          telemetry: [
+            { label: 'Ring 1', value: 'Logger' },
+            { label: 'Ring 2', value: 'Auth' },
+            { label: 'Status', value: 'pending' },
+            { label: 'Logged', value: 'started' },
+          ],
           codeLines: [1],
         },
         {
           ring: 1,
           orbX: 96,
           orbY: 135,
-          title: 'Auth · SHORT-CIRCUIT 401!',
-          caption: 'No Authorization header! Auth returns 401 directly without calling next() — RateLimit and Handler never run.',
+          title: 'Auth returns 401 without calling next()',
+          caption: 'Missing token short-circuits RateLimit and Handler completely.',
           statusPill: '401 SHORT-CIRCUIT',
           statusTone: 'err',
+          telemetry: [
+            { label: 'Stopped at', value: 'Auth (Ring 2)', tone: 'err' },
+            { label: 'Bypassed', value: 'RateLimit, Handler' },
+            { label: 'Status', value: '401', tone: 'err' },
+            { label: 'Logged', value: 'unwinding to Ring 1' },
+          ],
           codeLines: [4, 5],
         },
         {
           ring: 0,
           orbX: 304,
           orbY: 135,
-          title: 'Logger · still logs the 401!',
-          caption: 'The 401 unwinds back out through Logger, so your observability logs capture every unauthorized attempt.',
-          statusPill: '401 LOGGED ✓',
+          title: 'Logger unwinds and records 401',
+          caption: 'Because Logger wrapped Auth, the 401 response is logged cleanly.',
+          statusPill: '401 LOGGED',
           statusTone: 'err',
+          telemetry: [
+            { label: 'Order', value: 'Logger -> Auth', tone: 'ok' },
+            { label: 'Status', value: '401', tone: 'err' },
+            { label: 'Bypassed', value: 'RateLimit, Handler' },
+            { label: 'Logged', value: 'yes (401)', tone: 'ok' },
+          ],
           codeLines: [1],
-          logged401: true,
         },
       ];
     }
@@ -176,22 +221,33 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
         ring: 0,
         orbX: 56,
         orbY: 135,
-        title: 'Auth · SHORT-CIRCUIT 401 at Ring 1!',
-        caption: 'Auth is outermost and rejects immediately. Logger (Ring 2), RateLimit, and Handler NEVER execute!',
-        statusPill: '401 · LOGGER SKIPPED',
+        title: 'Auth returns 401 at Ring 1',
+        caption: 'Auth rejects before Logger enters. Ring 2 never runs.',
+        statusPill: '401 AT RING 1',
         statusTone: 'err',
+        telemetry: [
+          { label: 'Stopped at', value: 'Auth (Ring 1)', tone: 'err' },
+          { label: 'Bypassed', value: 'Logger, RateLimit, Handler' },
+          { label: 'Status', value: '401', tone: 'err' },
+          { label: 'Logged', value: 'no', tone: 'warn' },
+        ],
         codeLines: [1, 4, 5],
       },
       {
         ring: 0,
         orbX: 304,
         orbY: 135,
-        title: '401 returned — invisible in logs!',
-        caption: 'Because Logger sat INSIDE Auth, this 401 was never logged. Swap Logger back to Ring 1 to fix it!',
-        statusPill: 'UNLOGGED 401',
+        title: '401 returned without running Logger',
+        caption: 'Logger sat inside Auth, so this 401 never appeared in logs.',
+        statusPill: '401 UNLOGGED',
         statusTone: 'warn',
+        telemetry: [
+          { label: 'Order', value: 'Auth -> Logger', tone: 'warn' },
+          { label: 'Status', value: '401', tone: 'err' },
+          { label: 'Logger ran', value: 'no (skipped)', tone: 'warn' },
+          { label: 'Fix', value: 'Mount Logger first' },
+        ],
         codeLines: [1, 2],
-        logged401: false,
       },
     ];
   }
@@ -205,10 +261,16 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
             ring: 0,
             orbX: 56,
             orbY: 135,
-            title: 'Logger · enters Ring 1',
-            caption: 'Logger calls await next() and waits for Auth to finish.',
+            title: 'Logger awaits next()',
+            caption: 'Logger enters Ring 1 and waits for Auth to resolve.',
             statusPill: 'INWARD · RING 1',
             statusTone: 'bun' as const,
+            telemetry: [
+              { label: 'Ring 1', value: 'Logger' },
+              { label: 'Waiting on', value: 'Auth' },
+              { label: 'Status', value: 'pending' },
+              { label: 'Handler', value: 'not reached' },
+            ],
             codeLines: [1],
           },
         ]
@@ -217,38 +279,30 @@ function buildOnionSteps(order: OuterOrder, mode: OnionMode): readonly OnionStep
       ring: authRing,
       orbX: authX,
       orbY: 135,
-      title: 'STALLED inside Auth — forgot await next()!',
-      caption:
-        'Auth neither called await next() nor returned a Response. Control never reaches Handler and outer rings never unwind!',
-      statusPill: 'BUG · CHAIN HALTED',
+      title: 'Auth stalled without next() or Response',
+      caption: 'Omitting both await next() and return Response halts the chain.',
+      statusPill: 'CHAIN HALTED',
       statusTone: 'warn',
+      telemetry: [
+        { label: 'Stalled at', value: 'Auth', tone: 'warn' },
+        { label: 'Handler', value: 'never runs', tone: 'err' },
+        { label: 'Unwind', value: 'blocked', tone: 'warn' },
+        { label: 'Fix', value: 'Call await next()' },
+      ],
       codeLines: [4, 5, 6],
     },
   ];
 }
 
-export function MiddlewareOnionVisualizer({
-  solved: solvedProp,
-  onSolved: onSolvedProp,
-}: {
-  readonly solved?: boolean;
-  readonly onSolved?: () => void;
-}) {
-  const mastery = useConceptMastery();
-  const solved = solvedProp ?? mastery.mastered.includes('onion');
-  const onSolved = useCallback(() => {
-    if (onSolvedProp) onSolvedProp();
-    else mastery.unlock('onion');
-  }, [onSolvedProp, mastery]);
-
+export function MiddlewareOnionVisualizer() {
   const [order, setOrder] = useState<OuterOrder>('logger-first');
   const [mode, setMode] = useState<OnionMode>('ok');
-  const [stepIdx, setStepIdx] = useState(0);
+  const steps = useMemo(() => buildOnionSteps(order, mode), [order, mode]);
+  const codeLines = useMemo(() => buildOnionCode(order, mode), [order, mode]);
+  const [stepIdx, setStepIdx] = useState(() => steps.length - 1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
 
-  const steps = useMemo(() => buildOnionSteps(order, mode), [order, mode]);
-  const codeLines = useMemo(() => buildOnionCode(order, mode), [order, mode]);
   const safeIdx = Math.min(stepIdx, steps.length - 1);
   const current = steps[safeIdx] ?? steps[0];
 
@@ -274,29 +328,23 @@ export function MiddlewareOnionVisualizer({
 
   useEffect(() => {
     if (!playing) return;
-    const ms = Math.round(1100 / speed);
-    const id = window.setInterval(() => {
-      setStepIdx((prev) => {
-        if (prev >= steps.length - 1) {
-          setPlaying(false);
-          onSolved();
-          return prev;
-        }
-        return prev + 1;
-      });
+    if (safeIdx >= steps.length - 1) {
+      const stopId = window.setTimeout(() => setPlaying(false), 0);
+      return () => window.clearTimeout(stopId);
+    }
+    const ms = Math.round(900 / speed);
+    const id = window.setTimeout(() => {
+      setStepIdx((prev) => Math.min(steps.length - 1, prev + 1));
     }, ms);
-    return () => window.clearInterval(id);
-  }, [playing, speed, steps.length, onSolved]);
+    return () => window.clearTimeout(id);
+  }, [playing, speed, order, mode, safeIdx, steps.length]);
 
-  const applyConfig = useCallback((nextOrder: OuterOrder, nextMode: OnionMode, autoPlay: boolean) => {
+  const applyConfig = useCallback((nextOrder: OuterOrder, nextMode: OnionMode) => {
+    const nextSteps = buildOnionSteps(nextOrder, nextMode);
+    setPlaying(false);
     setOrder(nextOrder);
     setMode(nextMode);
-    setStepIdx(0);
-    if (autoPlay && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setPlaying(true);
-    } else {
-      setPlaying(false);
-    }
+    setStepIdx(nextSteps.length - 1);
   }, []);
 
   const jumpToRing = (ringIdx: number) => {
@@ -304,6 +352,14 @@ export function MiddlewareOnionVisualizer({
     if (match >= 0) {
       setPlaying(false);
       setStepIdx(match);
+    }
+  };
+
+  const handleRingKey = (event: KeyboardEvent<SVGGElement>, ringIdx: number, bypassed: boolean) => {
+    if (bypassed) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      jumpToRing(ringIdx);
     }
   };
 
@@ -316,33 +372,9 @@ export function MiddlewareOnionVisualizer({
           ? 'var(--ds-ok)'
           : 'var(--ds-bun)';
 
-  const predictConfig: PredictChallengeConfig = useMemo(
-    () => ({
-      prompt:
-        'If Auth is mounted BEFORE Logger (Ring 1 = Auth, Ring 2 = Logger) and rejects with 401, does Logger record that 401?',
-      options: [
-        {
-          id: 'no',
-          label: 'No — Logger never even runs!',
-          feedback:
-            'Because Auth returns early at Ring 1 without calling next(), Ring 2 (Logger) is completely skipped. Always put Logger outermost!',
-        },
-        {
-          id: 'yes',
-          label: 'Yes — Logger always runs on responses',
-          feedback:
-            'Only middleware already entered on the way IN gets to unwind on the way OUT. Put Logger outside Auth to catch 401s.',
-        },
-      ],
-      correctId: 'no',
-      onRevealProof: () => applyConfig('auth-first', '401', true),
-    }),
-    [applyConfig],
-  );
-
   return (
     <VisualStage
-      analogy="Think of Middleware like airport security gates — requests walk IN before await next(), and responses walk back OUT in reverse order."
+      ruleSummary="Middleware executes inward before await next() and unwinds outward in reverse order. Registration order decides which layers observe 401 short-circuits."
       trackLabel="ƒ Functional · Middleware"
       trackTone="fn"
       stepIndex={safeIdx}
@@ -351,6 +383,7 @@ export function MiddlewareOnionVisualizer({
       stepCaption={current.caption}
       statusPill={current.statusPill}
       statusTone={current.statusTone}
+      telemetry={current.telemetry}
       playing={playing}
       speed={speed}
       onPrev={() => {
@@ -359,17 +392,19 @@ export function MiddlewareOnionVisualizer({
       }}
       onNext={() => {
         setPlaying(false);
-        const next = Math.min(steps.length - 1, safeIdx + 1);
-        setStepIdx(next);
-        if (next === steps.length - 1) onSolved();
+        setStepIdx(Math.min(steps.length - 1, safeIdx + 1));
       }}
       onTogglePlay={() => {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           setStepIdx((prev) => (prev + 1) % steps.length);
           return;
         }
-        if (safeIdx >= steps.length - 1) setStepIdx(0);
-        setPlaying((p) => !p);
+        if (playing) {
+          setPlaying(false);
+          return;
+        }
+        setStepIdx(0);
+        setPlaying(true);
       }}
       onReset={() => {
         setPlaying(false);
@@ -383,9 +418,9 @@ export function MiddlewareOnionVisualizer({
       codeFile="src/middleware/pipeline.ts"
       codeLines={codeLines}
       activeCodeLines={current.codeLines}
-      predict={predictConfig}
-      solved={solved}
-      onSolved={onSolved}
+      invariantText="Only rings entered on the way in unwind on the way out. Mount Logger outermost so 401 responses are recorded."
+      invariantActionLabel="Test Auth -> Logger 401"
+      onInvariantAction={() => applyConfig('auth-first', '401')}
       controls={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0">
@@ -393,7 +428,7 @@ export function MiddlewareOnionVisualizer({
             <button
               type="button"
               aria-pressed={mode === 'ok'}
-              onClick={() => applyConfig(order, 'ok', true)}
+              onClick={() => applyConfig(order, 'ok')}
               className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold"
               style={{
                 borderColor: mode === 'ok' ? 'var(--ds-ok)' : 'var(--ds-line)',
@@ -402,12 +437,12 @@ export function MiddlewareOnionVisualizer({
               }}
             >
               <Sparkles className="size-3.5" aria-hidden="true" />
-              200 Happy Path
+              200 path
             </button>
             <button
               type="button"
               aria-pressed={mode === '401'}
-              onClick={() => applyConfig(order, '401', true)}
+              onClick={() => applyConfig(order, '401')}
               className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold"
               style={{
                 borderColor: mode === '401' ? 'var(--ds-err)' : 'var(--ds-line)',
@@ -416,12 +451,12 @@ export function MiddlewareOnionVisualizer({
               }}
             >
               <ShieldAlert className="size-3.5" aria-hidden="true" />
-              401 Short-Circuit
+              401 short-circuit
             </button>
             <button
               type="button"
               aria-pressed={mode === 'hang'}
-              onClick={() => applyConfig(order, 'hang', true)}
+              onClick={() => applyConfig(order, 'hang')}
               className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold"
               style={{
                 borderColor: mode === 'hang' ? 'var(--ds-warn)' : 'var(--ds-line)',
@@ -430,54 +465,33 @@ export function MiddlewareOnionVisualizer({
               }}
             >
               <Bug className="size-3.5" aria-hidden="true" />
-              Bug: Forgot await next()
+              Missing await next()
             </button>
           </fieldset>
 
           <button
             type="button"
             onClick={() =>
-              applyConfig(order === 'logger-first' ? 'auth-first' : 'logger-first', mode, true)
+              applyConfig(order === 'logger-first' ? 'auth-first' : 'logger-first', mode)
             }
             className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--ds-cls-border)] bg-[var(--ds-cls-wash)] px-3 font-mono text-xs font-semibold text-[var(--ds-cls-text)] hover:brightness-105"
           >
             <ArrowLeftRight className="size-3.5" aria-hidden="true" />
-            Order: {order === 'logger-first' ? 'Logger → Auth' : 'Auth → Logger'}
+            Order: {order === 'logger-first' ? 'Logger -> Auth' : 'Auth -> Logger'}
           </button>
-        </div>
-      }
-      inspectorExtra={
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-          <span className="rounded bg-[var(--ds-card)] px-2 py-0.5 text-[var(--ds-fg-muted)]">
-            Ring 1: {order === 'logger-first' ? 'Logger' : 'Auth'}
-          </span>
-          <span className="rounded bg-[var(--ds-card)] px-2 py-0.5 text-[var(--ds-fg-muted)]">
-            Ring 2: {order === 'logger-first' ? 'Auth' : 'Logger'}
-          </span>
-          {current.logged401 !== undefined ? (
-            <span
-              className="rounded px-2 py-0.5 font-semibold"
-              style={{
-                backgroundColor: current.logged401 ? 'var(--ds-ok-wash)' : 'var(--ds-warn-wash)',
-                color: current.logged401 ? 'var(--ds-ok-text)' : 'var(--ds-warn-text)',
-              }}
-            >
-              {current.logged401 ? 'Logger saw 401 ✓' : 'Logger MISSED 401!'}
-            </span>
-          ) : null}
         </div>
       }
       canvas={
         <div className="flex flex-col items-center gap-2 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3">
           <div className="flex w-full items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-            <span>REQ IN → (before next)</span>
-            <span>(after next) → RES OUT</span>
+            <span>Request in (before next)</span>
+            <span>Response out (after next)</span>
           </div>
           <svg
             viewBox="0 0 360 264"
-            className="block h-auto w-full max-w-[420px]"
+            className="block h-auto w-full max-w-[440px]"
             role="img"
-            aria-label={`Middleware onion diagram currently at ${current.title}`}
+            aria-label={`Middleware onion diagram at ${current.title}`}
           >
             <line
               x1="12"
@@ -497,8 +511,12 @@ export function MiddlewareOnionVisualizer({
               return (
                 <g
                   key={ring.label}
+                  role={bypassed ? undefined : 'button'}
+                  tabIndex={bypassed ? undefined : 0}
+                  aria-label={bypassed ? undefined : `Inspect ${ring.label}`}
                   onClick={() => !bypassed && jumpToRing(idx)}
-                  className={bypassed ? '' : 'cursor-pointer'}
+                  onKeyDown={(e) => handleRingKey(e, idx, bypassed)}
+                  className={bypassed ? '' : 'ds-focus cursor-pointer'}
                 >
                   <ellipse
                     cx="180"
@@ -530,9 +548,9 @@ export function MiddlewareOnionVisualizer({
                   />
                   <text
                     x="180"
-                    y={135 - ring.ry + 16}
+                    y={135 - ring.ry + 17}
                     textAnchor="middle"
-                    fontSize="11"
+                    fontSize="12"
                     fontWeight={isActive ? 700 : 500}
                     fontFamily="var(--ds-font-mono)"
                     fill={
@@ -556,8 +574,8 @@ export function MiddlewareOnionVisualizer({
               <path
                 d={
                   order === 'logger-first'
-                    ? 'M 96 135 C 96 52, 304 52, 304 135'
-                    : 'M 56 135 C 56 26, 304 26, 304 135'
+                    ? 'M 96 135 C 96 226, 304 226, 304 135'
+                    : 'M 56 135 C 56 244, 304 244, 304 135'
                 }
                 fill="none"
                 stroke="var(--ds-err)"
@@ -569,7 +587,7 @@ export function MiddlewareOnionVisualizer({
             <g
               style={{
                 transform: `translate(${current.orbX}px, ${current.orbY}px)`,
-                transition: 'transform 360ms cubic-bezier(0.32, 1.28, 0.54, 1)',
+                transition: 'transform 340ms cubic-bezier(0.32, 1.28, 0.54, 1)',
               }}
             >
               <circle cx={0} cy={0} r={11} fill={orbColor} opacity={0.25} />

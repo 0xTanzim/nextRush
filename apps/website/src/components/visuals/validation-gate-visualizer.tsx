@@ -1,15 +1,10 @@
 'use client';
 
 import { Check, ShieldAlert } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { HighlightedBlock } from './syntax-tokens';
-import { PredictChallenge, type PredictChallengeConfig, useConceptMastery } from './visual-stage';
 
 export function ValidationGateVisualizer() {
-  const mastery = useConceptMastery();
-  const solved = mastery.mastered.includes('validation');
-  const onSolved = useCallback(() => mastery.unlock('validation'), [mastery]);
-
   const [email, setEmail] = useState('ada@nextrush.dev');
   const [seats, setSeats] = useState('4');
 
@@ -38,40 +33,11 @@ export function ValidationGateVisualizer() {
         2,
       );
 
-  const predictConfig: PredictChallengeConfig = useMemo(
-    () => ({
-      prompt: 'If a client sends { "email": "not-an-email", "seats": -5 }, does your route handler execute?',
-      options: [
-        {
-          id: 'blocked',
-          label: 'No — the Validation Gate returns 400 VALIDATION_ERROR before handler runs',
-          feedback:
-            'Your handler only ever receives verified, type-narrowed data — zero defensive "if (typeof x)" checks inside business logic.',
-        },
-        {
-          id: 'runs',
-          label: 'Yes — the handler runs and throws a 500 error on DB insert',
-          feedback:
-            'Validation runs at the boundary before your handler so malformed inputs become deterministic 400s, never 500 crashes.',
-        },
-      ],
-      correctId: 'blocked',
-      onRevealProof: () => {
-        setEmail('not-an-email');
-        setSeats('-5');
-      },
-    }),
-    [],
-  );
-
   return (
-    <div className="not-prose my-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-3.5 py-2.5">
+    <div className="not-prose my-4 space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
-          <span className="mr-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ds-link)]">
-            Mental Model
-          </span>
-          Think of Standard Schema validation like a customs gate — raw untrusted JSON is inspected at the border and either narrowed to safe types or bounced with exact field pointers.
+          Validation runs before the handler and returns HTTP 400 VALIDATION_ERROR with exact field paths on invalid input.
         </p>
         <span className="shrink-0 rounded-full border border-[var(--ds-bun-border)] bg-[var(--ds-bun-wash)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--ds-bun-text)]">
           Standard Schema · Zod / Valibot
@@ -80,58 +46,51 @@ export function ValidationGateVisualizer() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3 rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-xs font-semibold text-[var(--ds-fg)]">
-              1. Untrusted JSON Input (Edit to break!)
+              1. Untrusted JSON input
             </span>
             <button
               type="button"
               onClick={() => {
                 setEmail(allValid ? 'not-an-email' : 'ada@nextrush.dev');
                 setSeats(allValid ? '999' : '4');
-                onSolved();
               }}
               className="ds-focus min-h-8 cursor-pointer rounded-md border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 font-mono text-[11px] font-semibold text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
             >
-              {allValid ? 'Break Payload' : 'Restore Valid'}
+              {allValid ? 'Break payload' : 'Restore valid'}
             </button>
           </div>
 
           <div className="space-y-2.5">
             <div className="space-y-1">
               <div className="flex items-center justify-between font-mono text-xs text-[var(--ds-fg-muted)]">
-                <label htmlFor="vg-email">email (string · email)</label>
+                <label htmlFor="vg-email">email (string, email)</label>
                 <span style={{ color: emailOk ? 'var(--ds-ok-text)' : 'var(--ds-err-text)' }}>
-                  {emailOk ? '✓ valid' : '✕ invalid'}
+                  {emailOk ? 'valid' : 'invalid'}
                 </span>
               </div>
               <input
                 id="vg-email"
                 type="text"
                 value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  onSolved();
-                }}
+                onChange={(e) => setEmail(e.target.value)}
                 className="ds-focus min-h-9 w-full rounded-lg border border-[var(--ds-line)] bg-[var(--ds-code)] px-3 font-mono text-xs text-[var(--ds-fg)]"
               />
             </div>
 
             <div className="space-y-1">
               <div className="flex items-center justify-between font-mono text-xs text-[var(--ds-fg-muted)]">
-                <label htmlFor="vg-seats">seats (int · 1..100)</label>
+                <label htmlFor="vg-seats">seats (int, 1 to 100)</label>
                 <span style={{ color: seatsOk ? 'var(--ds-ok-text)' : 'var(--ds-err-text)' }}>
-                  {seatsOk ? '✓ valid' : '✕ out of range'}
+                  {seatsOk ? 'valid' : 'out of range'}
                 </span>
               </div>
               <input
                 id="vg-seats"
                 type="text"
                 value={seats}
-                onChange={(e) => {
-                  setSeats(e.target.value);
-                  onSolved();
-                }}
+                onChange={(e) => setSeats(e.target.value)}
                 className="ds-focus min-h-9 w-full rounded-lg border border-[var(--ds-line)] bg-[var(--ds-code)] px-3 font-mono text-xs text-[var(--ds-fg)]"
               />
             </div>
@@ -150,7 +109,7 @@ export function ValidationGateVisualizer() {
               ) : (
                 <ShieldAlert className="size-4 text-[var(--ds-err-text)]" aria-hidden="true" />
               )}
-              2. Gate Verdict
+              2. Gate verdict
             </span>
             <span
               className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
@@ -172,8 +131,6 @@ export function ValidationGateVisualizer() {
           </pre>
         </div>
       </div>
-
-      <PredictChallenge config={predictConfig} solved={solved} onSolved={onSolved} />
     </div>
   );
 }

@@ -4596,12 +4596,24 @@ a.doc-hero__cta--secondary:focus-visible {
   -webkit-box-decoration-break: clone;
 }
 
-.ds-api {
+.ds-api,
+.ds-inline-code {
   font-family: var(--ds-font-mono);
   font-size: 0.84em;
   color: var(--ds-fg);
   background: var(--ds-code);
   border: 1px solid var(--ds-line-subtle);
+  border-radius: 5px;
+  padding: 0.08rem 0.36rem;
+}
+
+.ds-inline-code-key {
+  font-family: var(--ds-font-mono);
+  font-size: 0.84em;
+  font-weight: 600;
+  color: var(--ds-fn-text);
+  background: var(--ds-fn-wash);
+  border: 1px solid var(--ds-fn-border);
   border-radius: 5px;
   padding: 0.08rem 0.36rem;
 }

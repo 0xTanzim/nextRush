@@ -6,16 +6,25 @@ import {
   Bot,
   Check,
   ChevronDown,
-  Copy,
+  ExternalLink,
   FileText,
   Info,
   Lightbulb,
+  Minus,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { HighlightedBlock } from '@/components/visuals';
+import { useState } from 'react';
+import {
+  type ApiMemberRow,
+  ApiTable,
+  DiagramFrame,
+  HighlightedBlock,
+  InstallPill,
+  type PipelineStepItem,
+  PipelineStepper,
+  RuntimeDiffStrip,
+} from '@/components/visuals';
 
 interface RuntimeChipInfo {
   readonly id: 'bun' | 'node' | 'edge' | 'lambda' | 'deno';
@@ -65,19 +74,19 @@ const RUNTIME_CHIPS: readonly RuntimeChipInfo[] = [
     washVar: 'var(--ds-info-wash)',
     borderVar: 'var(--ds-info-border)',
     adapter: '@nextrush/adapter-edge',
-    caveat: 'Zero node:* imports in L1 core. Disk uploads require Node/Bun.',
+    caveat: 'Zero node:* imports in L1 core. Disk uploads require Node or Bun.',
   },
   {
     id: 'lambda',
     rank: '#4',
-    monogram: 'λ',
+    monogram: 'Lm',
     label: 'Lambda',
     toneVar: 'var(--ds-warn)',
     textVar: 'var(--ds-warn-text)',
     washVar: 'var(--ds-warn-wash)',
     borderVar: 'var(--ds-warn-border)',
     adapter: '@nextrush/adapter-serverless',
-    caveat: 'Wraps API Gateway events into Web Request/Response objects.',
+    caveat: 'Wraps API Gateway events into standard Web Request and Response objects.',
   },
   {
     id: 'deno',
@@ -92,18 +101,6 @@ const RUNTIME_CHIPS: readonly RuntimeChipInfo[] = [
     caveat: 'Listed last by runtime priority. Uses pure Web Standards fetch.',
   },
 ] as const;
-
-type PmId = 'bun' | 'pnpm' | 'npm' | 'yarn';
-type InstallMode = 'add' | 'create';
-
-const PM_COMMANDS: Record<PmId, Record<InstallMode, string>> = {
-  bun: { add: 'bun add nextrush', create: 'bun create nextrush@latest' },
-  pnpm: { add: 'pnpm add nextrush', create: 'pnpm create nextrush@latest' },
-  npm: { add: 'npm install nextrush', create: 'npm create nextrush@latest' },
-  yarn: { add: 'yarn add nextrush', create: 'yarn create nextrush' },
-};
-
-const PM_ORDER: readonly PmId[] = ['bun', 'pnpm', 'npm', 'yarn'] as const;
 
 interface TypeRole {
   readonly id: string;
@@ -121,7 +118,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'Display',
     token: '--ds-text-display',
     meta: 'clamp(2.35rem,5vw,3.75rem) / 1.05',
-    sample: 'Zero magic, total clarity.',
+    sample: 'Explicit contracts across runtimes.',
     className: 'font-semibold text-[var(--ds-fg)]',
     style: {
       fontSize: 'var(--ds-text-display)',
@@ -147,7 +144,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'H2',
     token: '--ds-text-h2',
     meta: 'clamp(1.45rem,2.4vw,1.9rem) / 1.18',
-    sample: 'Routing & constraints',
+    sample: 'Routing and parameter constraints',
     className: 'font-semibold text-[var(--ds-fg)]',
     style: {
       fontSize: 'var(--ds-text-h2)',
@@ -187,7 +184,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'Small',
     token: '--ds-text-sm',
     meta: '0.8125rem (13px) / 1.55',
-    sample: 'Verified against packages/nextrush@4.4.0 on Node >= 24 and Bun.',
+    sample: 'Verified against packages/nextrush@4.4.0 on Bun and Node >= 24.',
     className: 'text-[var(--ds-fg-muted)]',
     style: { fontSize: 'var(--ds-text-sm)', lineHeight: 1.55 },
   },
@@ -196,7 +193,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'Eyebrow',
     token: '--ds-text-eyebrow',
     meta: '0.72rem / +0.14em / mono',
-    sample: '06 · CHIPS, TYPE & DOCS PRIMITIVES',
+    sample: '06 · DIAGRAMS, API TABLES AND UI PRIMITIVES',
     className: 'font-mono font-semibold uppercase text-[var(--ds-link)]',
     style: { fontSize: 'var(--ds-text-eyebrow)', letterSpacing: 'var(--ds-track-eyebrow)' },
   },
@@ -223,7 +220,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'Quote',
     token: '.ds-quote',
     meta: 'Dashed baseline underline',
-    sample: 'Errors teach without leaking internal paths or secrets.',
+    sample: 'Errors explain what failed without leaking internal paths or secrets.',
     className: 'ds-quote text-sm',
     style: {},
   },
@@ -232,7 +229,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     role: 'Kbd',
     token: '--ds-text-kbd',
     meta: '0.72rem / keycap bezel',
-    sample: '⌘K',
+    sample: 'Cmd+K',
     className: 'ds-kbd',
     style: {},
   },
@@ -243,7 +240,7 @@ const CALLOUTS = [
     id: 'info',
     title: 'Info',
     icon: Info,
-    body: 'ctx.next() remains supported as an alias; teach (ctx, next) => await next() as the canonical pattern.',
+    body: 'ctx.next() remains supported as an alias; use (ctx, next) => await next() as the canonical pattern.',
     wash: 'var(--ds-info-wash)',
     border: 'var(--ds-info-border)',
     text: 'var(--ds-info-text)',
@@ -261,7 +258,7 @@ const CALLOUTS = [
     id: 'gotcha',
     title: 'Gotcha',
     icon: AlertTriangle,
-    body: 'Class decorators require experimentalDecorators: true — zero reflect-metadata dependency is required.',
+    body: 'Class decorators require experimentalDecorators: true. Zero reflect-metadata dependency is required.',
     wash: 'var(--ds-warn-wash)',
     border: 'var(--ds-warn-border)',
     text: 'var(--ds-warn-text)',
@@ -302,38 +299,142 @@ const ACCORDION_ITEMS = [
   {
     id: 'why-bun-first',
     q: 'Why is Bun #1 instead of Node.js?',
-    a: 'Framework docs follow priority order: Bun → Node → Edge → Lambda → Deno. All core APIs remain pure Web Standards so switching entrypoints takes one line.',
+    a: 'Framework docs follow priority order: Bun -> Node -> Edge -> Lambda -> Deno. All core APIs remain pure Web Standards so switching entrypoints takes one line.',
   },
   {
     id: 'why-no-migrate',
-    q: 'What happened to migrate/ docs?',
-    a: 'Removed for v2. Until v5 stabilizes, keeping legacy v3 migration pages inflates cognitive load and misleads AI search results.',
+    q: 'What happened to legacy migrate/ docs?',
+    a: 'Removed for v2. Until v5 stabilizes, keeping legacy v3 migration pages inflates cognitive load and misleads search results.',
   },
 ] as const;
 
+const SETUP_STEPS: readonly PipelineStepItem[] = [
+  {
+    id: 'scaffold',
+    label: 'Scaffold a track-pure project',
+    sub: 'Bun primary',
+    state: 'done',
+    command: 'bun create nextrush@latest my-api',
+    verifyLabel: 'Template ready',
+    detail: 'Pick either pure Functional (nextrush) or pure Class-Based (nextrush/class) during init.',
+  },
+  {
+    id: 'dev',
+    label: 'Start the hot-reload server',
+    sub: 'Native Bun.serve',
+    state: 'active',
+    command: 'bun run dev',
+    verifyLabel: 'Port 8080',
+    detail: 'Boots app.fetch directly on Bun with zero adapter wrapper and sub-50ms restarts.',
+  },
+  {
+    id: 'verify',
+    label: 'Inspect mounted routes',
+    sub: 'Human or JSON',
+    state: 'pending',
+    command: 'nextrush routes --plain',
+    verifyLabel: 'Exit 0',
+    detail: 'Prints deterministic method, path, and handler rows without starting a network listener.',
+  },
+];
+
+const ARCH_MERMAID_CHART = `flowchart LR
+  subgraph L2["L2 Runtime Adapters"]
+    BUN["Bun.serve (#1)"]
+    NODE["Node >= 24 (#2)"]
+    EDGE["Edge / Workers (#3)"]
+    LAMBDA["AWS Lambda (#4)"]
+  end
+  subgraph L1["L1 Portable Core (Zero node:* imports)"]
+    APP["createApp()"]
+    TRIE["Segment Trie Router"]
+    MW["Middleware Pipeline"]
+    ERR["toErrorEnvelope()"]
+  end
+  BUN --> APP
+  NODE --> APP
+  EDGE --> APP
+  LAMBDA --> APP
+  APP --> TRIE --> MW --> ERR`;
+
+const ARCH_AX_FALLBACK = `NextRush L2 -> L1 request boundary:
+1. L2 Runtime Adapters (Bun.serve #1, Node >= 24 #2, Edge #3, AWS Lambda #4) normalize incoming events to Web Request.
+2. L1 Portable Core (zero node:* imports) executes createApp() -> Segment Trie Router -> Middleware Pipeline -> toErrorEnvelope().
+3. Core returns a Web Response back to the active runtime adapter.`;
+
+const CREATE_APP_API_ROWS: readonly ApiMemberRow[] = [
+  {
+    name: 'basePath',
+    type: 'string',
+    defaultValue: "'/'",
+    behavior: 'Mounts every route and nested router under a normalized URL prefix.',
+    anchor: 'api-basePath',
+  },
+  {
+    name: 'caseSensitive',
+    type: 'boolean',
+    defaultValue: 'false',
+    behavior: 'Matches literal path segments with exact ASCII case when enabled.',
+    anchor: 'api-caseSensitive',
+  },
+  {
+    name: 'strictTrailingSlash',
+    type: 'boolean',
+    defaultValue: 'false',
+    behavior: 'Treats /users and /users/ as distinct routes instead of normalizing.',
+    anchor: 'api-strictTrailingSlash',
+  },
+  {
+    name: 'bodyLimit',
+    type: 'number',
+    defaultValue: '1_048_576',
+    behavior: 'Maximum request payload size in bytes enforced by readStreamBounded().',
+    anchor: 'api-bodyLimit',
+  },
+  {
+    name: 'trustProxy',
+    type: 'boolean | number',
+    defaultValue: 'false',
+    behavior: 'Controls whether Forwarded and X-Forwarded-* headers resolve client IP and proto.',
+    anchor: 'api-trustProxy',
+  },
+  {
+    name: 'debug',
+    type: 'boolean',
+    defaultValue: 'false',
+    behavior: 'Includes fix hints and diagnostic fields in nextrush.error.v1; never enable in prod.',
+    anchor: 'api-debug',
+  },
+  {
+    name: 'onError',
+    type: '(err: unknown, ctx: Context) => Response | Promise<Response>',
+    required: false,
+    behavior: 'Overrides default error serialization while keeping traceId correlation intact.',
+    anchor: 'api-onError',
+  },
+  {
+    name: 'notFound',
+    type: '(ctx: Context) => Response | Promise<Response>',
+    required: false,
+    behavior: 'Custom handler invoked when Segment Trie finds no matching route.',
+    anchor: 'api-notFound',
+  },
+];
+
 const STATUS_ERROR_JSON = `{\n  "schema": "nextrush.error.v1",\n  "code": "RATE_LIMITED",\n  "status": 429,\n  "retryAfterMs": 1200,\n  "traceId": "tr_4b81f"\n}`;
+
+const VALIDATION_ERROR_JSON = `{\n  "schema": "nextrush.error.v1",\n  "code": "NR_VALIDATION_FAILED",\n  "status": 422,\n  "issues": [\n    { "path": "email", "message": "Invalid email format" }\n  ]\n}`;
 
 export function ComponentLibrary() {
   const [selectedRuntime, setSelectedRuntime] = useState<RuntimeChipInfo['id']>('bun');
-  const [pm, setPm] = useState<PmId>('bun');
-  const [installMode, setInstallMode] = useState<InstallMode>('add');
   const [copyStatus, setCopyStatus] = useState<string>('');
   const [customSample, setCustomSample] = useState('');
   const [tabularNums, setTabularNums] = useState(true);
   const [openFaq, setOpenFaq] = useState<string>('why-separate');
-  const [stateView, setStateView] = useState<'loading' | 'empty' | 'error'>('error');
+  const [stateView, setStateView] = useState<'loading' | 'empty' | 'validation' | 'error'>('error');
 
   const activeRuntime =
     RUNTIME_CHIPS.find((r) => r.id === selectedRuntime) ?? RUNTIME_CHIPS[0];
-  const installCmd = PM_COMMANDS[pm][installMode];
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedRuntime('bun');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -355,10 +456,10 @@ export function ComponentLibrary() {
         >
           <div>
             <h3 className="text-base font-semibold text-[var(--ds-fg)]">
-              Runtime Priority Chips (Bun → Deno)
+              Runtime priority chips (Bun to Deno)
             </h3>
             <p className="mt-1 text-xs text-[var(--ds-fg-muted)]">
-              Hover, focus, or click a chip to inspect adapter &amp; caveat. Press <kbd className="ds-kbd">Esc</kbd> to reset.
+              Hover, focus, or click a chip to inspect adapter and caveat. Press <kbd className="ds-kbd">Esc</kbd> to reset.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -372,6 +473,9 @@ export function ComponentLibrary() {
                   onMouseEnter={() => setSelectedRuntime(rt.id)}
                   onFocus={() => setSelectedRuntime(rt.id)}
                   onClick={() => setSelectedRuntime(rt.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') setSelectedRuntime('bun');
+                  }}
                   className="ds-focus inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition-all"
                   style={{
                     borderColor: active ? rt.toneVar : rt.borderVar,
@@ -381,10 +485,11 @@ export function ComponentLibrary() {
                   }}
                 >
                   <span
-                    className="inline-flex size-5 items-center justify-center rounded font-mono text-[10px] font-bold"
+                    className="inline-flex size-5 items-center justify-center rounded border font-mono text-[10px] font-bold"
                     style={{
-                      backgroundColor: rt.toneVar,
-                      color: rt.id === 'deno' ? 'var(--ds-page)' : 'white',
+                      backgroundColor: rt.washVar,
+                      borderColor: rt.borderVar,
+                      color: rt.textVar,
                     }}
                     aria-hidden="true"
                   >
@@ -421,112 +526,58 @@ export function ComponentLibrary() {
           className="flex min-w-0 flex-col gap-4 rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
           style={{ boxShadow: 'var(--ds-shadow-l3)' }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-base font-semibold text-[var(--ds-fg)]">
-                Package Manager Install Pill
-              </h3>
-              <p className="mt-0.5 text-xs text-[var(--ds-fg-muted)]">
-                Priority order: bun → pnpm → npm → yarn
-              </p>
-            </div>
-            <fieldset className="m-0 flex rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] p-0.5">
-              <legend className="sr-only">Install mode</legend>
-              {(['add', 'create'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={installMode === m}
-                  onClick={() => setInstallMode(m)}
-                  className="ds-focus min-h-7 cursor-pointer rounded-md px-2.5 font-mono text-[11px] font-medium"
-                  style={{
-                    backgroundColor: installMode === m ? 'var(--ds-elevated)' : 'transparent',
-                    color: installMode === m ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
-                  }}
-                >
-                  {m === 'add' ? 'Add' : 'Create'}
-                </button>
-              ))}
-            </fieldset>
+          <div>
+            <h3 className="text-base font-semibold text-[var(--ds-fg)]">
+              Canonical install pill and AX actions
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--ds-fg-muted)]">
+              Uses the single shared InstallPill component plus honest clipboard and external links.
+            </p>
           </div>
 
-          <div
-            className="overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-            style={{ boxShadow: 'var(--ds-inner-well)' }}
-          >
-            <div className="flex flex-wrap items-center gap-1 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-2 py-1.5">
-              {PM_ORDER.map((id) => {
-                const active = pm === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setPm(id)}
-                    className="ds-focus min-h-7 cursor-pointer rounded-md px-2.5 font-mono text-xs font-semibold transition-colors"
-                    style={{
-                      backgroundColor: active
-                        ? id === 'bun'
-                          ? 'var(--ds-bun-wash)'
-                          : 'var(--ds-elevated)'
-                        : 'transparent',
-                      color: active
-                        ? id === 'bun'
-                          ? 'var(--ds-bun-text)'
-                          : 'var(--ds-fg)'
-                        : 'var(--ds-fg-muted)',
-                    }}
-                  >
-                    {id}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex items-center justify-between gap-3 px-4 py-3.5 font-mono text-sm">
-              <code className="ds-thin-scroll overflow-x-auto whitespace-nowrap text-[var(--ds-fg)]">
-                <span className="mr-2 select-none text-[var(--ds-bun-text)]">$</span>
-                {installCmd}
-              </code>
-              <button
-                type="button"
-                onClick={() => copyText(installCmd, installCmd)}
-                aria-label={`Copy ${installCmd}`}
-                className="ds-focus inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2.5 text-xs font-medium text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
-              >
-                {copyStatus === `Copied ${installCmd}` ? (
-                  <Check className="size-3.5 text-[var(--ds-ok-text)]" aria-hidden="true" />
-                ) : (
-                  <Copy className="size-3.5" aria-hidden="true" />
-                )}
-                {copyStatus === `Copied ${installCmd}` ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-          </div>
+          <InstallPill pkg="nextrush" />
 
           <div className="mt-auto space-y-2">
             <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              AX Action Bar (Track-Pure)
+              AX action bar (track-pure)
             </div>
             <div className="flex flex-wrap gap-2">
-              {[
-                { label: 'Copy .md', icon: FileText, payload: '# NextRush Getting Started\n\nBun-first quickstart...' },
-                { label: 'Copy for AI', icon: Bot, payload: '/llms-functional.txt' },
-                { label: 'Open in Claude', icon: Sparkles, payload: 'https://claude.ai/new?q=Read%20nextrush%20llms-functional.txt' },
-                { label: 'Open in ChatGPT', icon: Sparkles, payload: 'https://chatgpt.com/?q=Read%20nextrush%20llms-functional.txt' },
-              ].map((action) => {
-                const Icon = action.icon;
-                return (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={() => copyText(action.payload, action.label)}
-                    className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
-                  >
-                    <Icon className="size-3.5" aria-hidden="true" />
-                    {action.label}
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() =>
+                  copyText('# NextRush Getting Started\n\nBun-first quickstart...', 'Markdown')
+                }
+                className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+              >
+                <FileText className="size-3.5" aria-hidden="true" />
+                Copy .md
+              </button>
+              <button
+                type="button"
+                onClick={() => copyText('/llms-functional.txt', '/llms-functional.txt')}
+                className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+              >
+                <Bot className="size-3.5" aria-hidden="true" />
+                Copy AI URL
+              </button>
+              <a
+                href="https://claude.ai/new?q=Read%20https%3A%2F%2Fnextrush.dev%2Fllms-functional.txt%20and%20help%20me%20build%20a%20NextRush%20API"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ds-focus inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+              >
+                <span>Open in Claude</span>
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
+              <a
+                href="https://chatgpt.com/?q=Read%20https%3A%2F%2Fnextrush.dev%2Fllms-functional.txt%20and%20help%20me%20build%20a%20NextRush%20API"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ds-focus inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] px-2.5 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+              >
+                <span>Open in ChatGPT</span>
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
             </div>
           </div>
         </div>
@@ -536,17 +587,40 @@ export function ComponentLibrary() {
         {copyStatus}
       </span>
 
+      <RuntimeDiffStrip />
+
+      <DiagramFrame
+        title="NextRush L2 adapters to L1 portable core"
+        mode="mermaid"
+        track="shared"
+        chart={ARCH_MERMAID_CHART}
+        axFallback={ARCH_AX_FALLBACK}
+        legend={[
+          { label: 'L1 Portable Core', tone: 'brand' },
+          { label: 'Bun Primary', tone: 'ok' },
+          { label: 'Web Standards Boundary', tone: 'muted' },
+        ]}
+        caption="Mermaid renders with strict securityLevel and live OKLCH-to-hex token bridging."
+      />
+
+      <ApiTable
+        title="createApp(options?: AppOptions)"
+        track="shared"
+        caption="Configuration options accepted by createApp()"
+        rows={CREATE_APP_API_ROWS}
+      />
+
       <div
         className="rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
         style={{ boxShadow: 'var(--ds-shadow-l3)' }}
       >
         <h3 className="mb-3 text-base font-semibold text-[var(--ds-fg)]">
-          Semantic Contract Chips
+          Semantic contract chips
         </h3>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3">
             <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              HTTP Methods
+              HTTP methods
             </div>
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -570,7 +644,7 @@ export function ComponentLibrary() {
 
           <div className="rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3">
             <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              Status &amp; Error Codes
+              Status and error codes
             </div>
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -597,7 +671,7 @@ export function ComponentLibrary() {
 
           <div className="rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3 md:col-span-2 lg:col-span-1">
             <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              Stability &amp; Guarantees
+              Stability and guarantees
             </div>
             <div className="flex flex-wrap gap-1.5">
               <code className="ds-chip border border-[var(--ds-line)] bg-[var(--ds-card)] font-semibold text-[var(--ds-fg)]">
@@ -636,10 +710,10 @@ export function ComponentLibrary() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-[var(--ds-fg)]">
-              12-Role Typography Scale Specimen
+              12-role typography scale specimen
             </h3>
             <p className="mt-0.5 text-xs text-[var(--ds-fg-muted)]">
-              Geist + Geist Mono only — zero extra font bytes. Every row binds directly to CSS tokens.
+              Geist and Geist Mono only. Every row binds directly to CSS tokens.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -704,7 +778,7 @@ export function ComponentLibrary() {
           style={{ boxShadow: 'var(--ds-shadow-l3)' }}
         >
           <h3 className="mb-3 text-base font-semibold text-[var(--ds-fg)]">
-            5 Semantic Callouts
+            5 semantic callouts
           </h3>
           {CALLOUTS.map((item) => {
             const Icon = item.icon;
@@ -739,25 +813,13 @@ export function ComponentLibrary() {
             style={{ boxShadow: 'var(--ds-shadow-l3)' }}
           >
             <h3 className="mb-3 text-base font-semibold text-[var(--ds-fg)]">
-              3-Step Bun Quickstart Rail
+              3-step Bun quickstart (PipelineStepper setup variant)
             </h3>
-            <ol className="space-y-3">
-              {[
-                ['1', 'bun create nextrush@latest my-api', 'Scaffold pure Functional or Class track.'],
-                ['2', 'bun run dev', 'Starts native Bun.serve with hot reload.'],
-                ['3', 'nextrush routes --plain', 'Verify mounted routes for humans & AI.'],
-              ].map(([n, cmd, desc]) => (
-                <li key={n} className="flex items-start gap-3">
-                  <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--ds-bun-wash)] font-mono text-xs font-bold tabular-nums text-[var(--ds-bun-text)]">
-                    {n}
-                  </span>
-                  <div className="min-w-0">
-                    <code className="ds-api">{cmd}</code>
-                    <p className="mt-1 text-xs text-[var(--ds-fg-muted)]">{desc}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <PipelineStepper
+              variant="setup"
+              steps={SETUP_STEPS}
+              label="Bun quickstart setup workflow"
+            />
           </div>
 
           <div
@@ -765,7 +827,7 @@ export function ComponentLibrary() {
             style={{ boxShadow: 'var(--ds-shadow-l3)' }}
           >
             <h3 className="mb-3 text-base font-semibold text-[var(--ds-fg)]">
-              Smooth CSS-Grid Disclosures
+              Smooth CSS-grid disclosures
             </h3>
             <div className="divide-y divide-[var(--ds-line-subtle)]">
               {ACCORDION_ITEMS.map((faq) => {
@@ -806,10 +868,10 @@ export function ComponentLibrary() {
           style={{ boxShadow: 'var(--ds-shadow-l3)' }}
         >
           <h3 className="mb-1 text-base font-semibold text-[var(--ds-fg)]">
-            Borderless Comparison Matrix
+            Borderless comparison matrix
           </h3>
           <p className="mb-3 text-xs text-[var(--ds-fg-muted)]">
-            Illustrative capability matrix — non-color icons carry meaning cleanly.
+            Illustrative capability matrix using non-color icons to mark support.
           </p>
           <div className="ds-thin-scroll w-full max-w-full overflow-x-auto">
             <table className="w-full min-w-[440px] border-collapse text-left text-xs">
@@ -834,8 +896,9 @@ export function ComponentLibrary() {
                             <span className="sr-only">Yes</span>
                           </span>
                         ) : (
-                          <span className="font-mono text-[var(--ds-fg-subtle)]">
-                            —<span className="sr-only">No</span>
+                          <span className="inline-flex size-5 items-center justify-center text-[var(--ds-fg-subtle)]">
+                            <Minus className="size-3" aria-hidden="true" />
+                            <span className="sr-only">No</span>
                           </span>
                         )}
                       </td>
@@ -852,10 +915,10 @@ export function ComponentLibrary() {
           style={{ boxShadow: 'var(--ds-shadow-l3)' }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-[var(--ds-fg)]">Feedback States</h3>
-            <fieldset className="m-0 flex rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] p-0.5">
+            <h3 className="text-base font-semibold text-[var(--ds-fg)]">Feedback states</h3>
+            <fieldset className="m-0 flex flex-wrap rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] p-0.5">
               <legend className="sr-only">Preview UI feedback state</legend>
-              {(['loading', 'empty', 'error'] as const).map((st) => (
+              {(['loading', 'empty', 'validation', 'error'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -899,6 +962,12 @@ export function ComponentLibrary() {
                   Reload preview
                 </button>
               </div>
+            ) : stateView === 'validation' ? (
+              <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-warn-border)] bg-[var(--ds-code)] p-3 font-mono text-[11.5px] leading-relaxed">
+                <code>
+                  <HighlightedBlock code={VALIDATION_ERROR_JSON} mode="json" />
+                </code>
+              </pre>
             ) : (
               <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-err-border)] bg-[var(--ds-code)] p-3 font-mono text-[11.5px] leading-relaxed">
                 <code>

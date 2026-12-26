@@ -10,23 +10,27 @@ import {
   Code2,
   Compass,
   Copy,
-  Eye,
-  EyeOff,
   Layers,
   LifeBuoy,
   Moon,
-  Play,
-  Shield,
   Sun,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import Link from 'next/link';
 import { useState, useSyncExternalStore } from 'react';
 import {
+  type AnatomyCallout,
+  AnatomyCanvas,
+  ClassPipelineVisualizer,
   CodeWorkbench,
+  ContractStrip,
+  ErrorShieldVisualizer,
   HighlightedBlock,
-  HighlightedLine,
   MotionStage,
+  PatternCompare,
+  ProjectExplorer,
+  ProseSpecimen,
+  SearchPreview,
   TerminalPreview,
 } from '@/components/visuals';
 import { ComponentLibrary } from './component-library';
@@ -41,22 +45,29 @@ function useIsMounted() {
 }
 
 const SURFACES = [
-  { name: '--ds-code', light: 'oklch(0.950 0.004 62)', dark: 'oklch(0.130 0.004 62)', tick: 'Well', role: 'Recessed code & CLI cavity', shadow: 'var(--ds-inner-well)' },
+  { name: '--ds-code', light: 'oklch(0.950 0.004 62)', dark: 'oklch(0.130 0.004 62)', tick: 'Well', role: 'Recessed code and CLI cavity', shadow: 'var(--ds-inner-well)' },
   { name: '--ds-sidebar', light: 'oklch(0.964 0.004 64)', dark: 'oklch(0.188 0.005 62)', tick: '+2px', role: '5-section navigation rail', shadow: 'var(--ds-shadow-l2)' },
-  { name: '--ds-page', light: 'oklch(0.986 0.003 66)', dark: 'oklch(0.156 0.004 62)', tick: 'Base', role: 'Warm stone / carbon canvas', shadow: 'none' },
+  { name: '--ds-page', light: 'oklch(0.986 0.003 66)', dark: 'oklch(0.156 0.004 62)', tick: 'Base', role: 'Warm stone or carbon canvas', shadow: 'none' },
   { name: '--ds-card', light: 'oklch(1 0 0)', dark: 'oklch(0.218 0.005 62)', tick: '+6px', role: 'Primary reading plane', shadow: 'var(--ds-shadow-l3)' },
-  { name: '--ds-elevated', light: 'oklch(0.996 0.002 66)', dark: 'oklch(0.260 0.006 62)', tick: '+16px', role: 'Active tab & lifted popover', shadow: 'var(--ds-shadow-l4)' },
+  { name: '--ds-elevated', light: 'oklch(0.996 0.002 66)', dark: 'oklch(0.260 0.006 62)', tick: '+16px', role: 'Active tab and lifted popover', shadow: 'var(--ds-shadow-l4)' },
 ] as const;
 
 const SWATCHES = [
-  { token: '--ds-brand-oklch', label: 'Brand Logo', note: 'Exact #F16913 (h=45°)' },
-  { token: '--ds-brand-solid', label: 'Primary CTA', note: 'Espresso ink on Dark!' },
-  { token: '--ds-fn', label: 'ƒ Functional', note: 'Signal Ember (h=46°)' },
-  { token: '--ds-cls', label: '@ Class-Based', note: 'Editorial Iris (h=286°)' },
-  { token: '--ds-bun', label: '#1 Bun Priority', note: 'Jade-Teal (h=176°)' },
-  { token: '--ds-ok', label: 'Success 2xx', note: 'Clear Green (h=146°)' },
-  { token: '--ds-warn', label: 'Warning', note: 'Ochre Gold (h=74°)' },
-  { token: '--ds-err', label: 'Error / 401', note: 'Vermilion (h=22°)' },
+  { token: '--ds-brand-oklch', label: 'Brand Logo', note: 'Canonical h=45 deg' },
+  { token: '--ds-brand-solid', label: 'Primary CTA', note: 'High-contrast fill' },
+  { token: '--ds-fn', label: 'ƒ Functional', note: 'Signal Ember (h=46 deg)' },
+  { token: '--ds-cls', label: '@ Class-Based', note: 'Editorial Iris (h=286 deg)' },
+  { token: '--ds-bun', label: '#1 Bun Priority', note: 'Jade-Teal (h=176 deg)' },
+  { token: '--ds-ok', label: 'Success 2xx', note: 'Clear Green (h=146 deg)' },
+  { token: '--ds-warn', label: 'Warning', note: 'Ochre Gold (h=74 deg)' },
+  { token: '--ds-err', label: 'Error / 401', note: 'Vermilion (h=22 deg)' },
+] as const;
+
+const BORDER_FOCUS_TOKENS = [
+  { token: '--ds-line-subtle', label: 'Hairline divider', note: 'Row and header separators' },
+  { token: '--ds-line', label: 'Default border', note: 'Card, panel, and input frames' },
+  { token: '--ds-line-strong', label: 'Interactive border', note: 'Hover and selected states' },
+  { token: '--ds-focus', label: 'Focus outline', note: '2px keyboard focus ring' },
 ] as const;
 
 const HUE_STRIP = [
@@ -69,108 +80,12 @@ const HUE_STRIP = [
   { label: 'Class', h: '286°', color: 'var(--ds-cls)' },
 ] as const;
 
-const CODE_RUNTIMES = [
-  {
-    id: 'bun',
-    label: 'Bun (#1)',
-    file: 'src/index.ts',
-    latency: '0.4ms',
-    response: '{\n  "ok": true,\n  "runtime": "bun",\n  "status": 200\n}',
-    lines: [
-      { n: 1, text: "import { createApp, createRouter } from 'nextrush';", tag: 1 },
-      { n: 2, text: 'const app = createApp();', tag: 0 },
-      { n: 3, text: 'const api = createRouter();', tag: 0 },
-      { n: 4, text: "api.get('/health', (ctx) => ctx.json({ ok: true }));", tag: 2 },
-      { n: 5, text: "app.route('/api', api);", tag: 0 },
-      { n: 6, text: 'export default { port: 8080, fetch: app.fetch };', tag: 3 },
-    ],
-    legend: [
-      'Pure Web-Standard core — zero third-party runtime deps.',
-      'Explicit route registration with segment-trie matching.',
-      'Native Bun server export — zero adapter overhead.',
-    ],
-  },
-  {
-    id: 'node',
-    label: 'Node (#2)',
-    file: 'src/index.ts',
-    latency: '0.9ms',
-    response: '{\n  "ok": true,\n  "runtime": "node",\n  "status": 200\n}',
-    lines: [
-      { n: 1, text: "import { createApp, createRouter, serve } from 'nextrush';", tag: 1 },
-      { n: 2, text: 'const app = createApp();', tag: 0 },
-      { n: 3, text: 'const api = createRouter();', tag: 0 },
-      { n: 4, text: "api.get('/health', (ctx) => ctx.json({ ok: true }));", tag: 2 },
-      { n: 5, text: "app.route('/api', api);", tag: 0 },
-      { n: 6, text: 'await serve(app, { port: 8080 });', tag: 3 },
-    ],
-    legend: [
-      'Bundled Node 24+ adapter directly in the main entry.',
-      'Identical handler & router code across every runtime.',
-      'Graceful SIGTERM drain managed by serve().',
-    ],
-  },
-  {
-    id: 'edge',
-    label: 'Edge (#3)',
-    file: 'src/worker.ts',
-    latency: '0.5ms',
-    response: '{\n  "ok": true,\n  "runtime": "edge",\n  "status": 200\n}',
-    lines: [
-      { n: 1, text: "import { createApp, createRouter } from '@nextrush/core';", tag: 1 },
-      { n: 2, text: 'const app = createApp();', tag: 0 },
-      { n: 3, text: 'const api = createRouter();', tag: 0 },
-      { n: 4, text: "api.get('/health', (ctx) => ctx.json({ ok: true }));", tag: 2 },
-      { n: 5, text: "app.route('/api', api);", tag: 0 },
-      { n: 6, text: 'export default { fetch: app.fetch };', tag: 3 },
-    ],
-    legend: [
-      'Zero node:* imports enforced in CI for edge portability.',
-      'Same Request/Response contract without Node polyfills.',
-      'Deploys directly to Cloudflare Workers & Vercel Edge.',
-    ],
-  },
-  {
-    id: 'lambda',
-    label: 'Lambda (#4)',
-    file: 'src/handler.ts',
-    latency: '1.4ms',
-    response: '{\n  "ok": true,\n  "runtime": "lambda",\n  "status": 200\n}',
-    lines: [
-      { n: 1, text: "import { createLambdaHandler } from '@nextrush/adapter-serverless';", tag: 1 },
-      { n: 2, text: "import { app } from './app';", tag: 2 },
-      { n: 3, text: 'export const handler = createLambdaHandler(app);', tag: 3 },
-    ],
-    legend: [
-      'Thin serverless wrapper maps API Gateway events to Request.',
-      'Your app.ts stays untouched and testable locally in Bun.',
-      'Cold-start friendly with zero DI required.',
-    ],
-  },
-  {
-    id: 'deno',
-    label: 'Deno (#5)',
-    file: 'main.ts',
-    latency: '0.8ms',
-    response: '{\n  "ok": true,\n  "runtime": "deno",\n  "status": 200\n}',
-    lines: [
-      { n: 1, text: "import { app } from './app.ts';", tag: 1 },
-      { n: 2, text: 'Deno.serve({ port: 8080 }, app.fetch);', tag: 3 },
-    ],
-    legend: [
-      'Pure Web Standards mean Deno works with one line.',
-      'Listed last by framework runtime priority order.',
-      'Same error envelope and middleware behavior.',
-    ],
-  },
-] as const;
-
 const FUNCTIONAL_SNIPPET = `import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const users = createRouter();
 
-users.get('/:id', (ctx) => {
+users.get('/:id<int>', (ctx) => {
   return ctx.json({ id: ctx.params.id });
 });
 
@@ -180,37 +95,159 @@ const CLASS_SNIPPET = `import { Controller, Get, Param } from 'nextrush/class';
 
 @Controller('/users')
 export class UsersController {
-  @Get('/:id')
+  @Get('/:id<int>')
   findOne(@Param('id') id: string) {
-    return { id }; // auto-JSON
+    return { id };
   }
 }`;
 
+const ANATOMY_LINES = [
+  "import { createApp } from 'nextrush';",
+  '',
+  'const app = createApp({ bodyLimit: 512_000 });',
+  "app.get('/api/users/:id<int>', (ctx) => {",
+  "  const reqId = ctx.get('x-request-id') ?? 'anon';",
+  '  return ctx.status(200).json({ id: Number(ctx.params.id), reqId });',
+  '});',
+  'export default { port: 3000, fetch: app.fetch };',
+] as const;
+
+const ANATOMY_CALLOUTS: readonly AnatomyCallout[] = [
+  {
+    id: 'an-1',
+    pin: 1,
+    line: 3,
+    title: 'Bounded body limit at app creation',
+    badge: 'Security',
+    detail: 'Caps payload reads inside readStreamBounded() before route handlers execute.',
+  },
+  {
+    id: 'an-2',
+    pin: 2,
+    line: 4,
+    title: 'Typed integer route gate',
+    badge: 'Router',
+    detail: 'Non-digit segments reject with HTTP 404 inside the Segment Trie.',
+  },
+  {
+    id: 'an-3',
+    pin: 3,
+    line: 5,
+    title: 'Case-insensitive header accessor',
+    badge: 'Context',
+    detail: 'Reads request headers via ctx.get(name) instead of raw plain-object lookups.',
+  },
+  {
+    id: 'an-4',
+    pin: 4,
+    line: 6,
+    title: 'Explicit Web Response return',
+    badge: 'Handler',
+    detail: 'Sets status and Content-Type deterministically without hidden mutation.',
+  },
+  {
+    id: 'an-5',
+    pin: 5,
+    line: 8,
+    title: 'Native Bun fetch export',
+    badge: 'Bun #1',
+    detail: 'Exports standard Web fetch handler with zero adapter wrapper on Bun.',
+  },
+];
+
 const FRAMEWORKS = [
   { name: 'Next.js', status: 'Ready', note: 'App Router route.ts adapter', active: true },
-  { name: 'Remix / RR7', status: 'Slot ready', note: 'Drop-in loader/action guide', active: false },
+  { name: 'Remix / RR7', status: 'Slot ready', note: 'Drop-in loader and action guide', active: false },
   { name: 'Astro', status: 'Slot ready', note: 'API endpoint integration slot', active: false },
   { name: 'SvelteKit', status: 'Slot ready', note: '+server.ts Web Request bridge', active: false },
   { name: 'TanStack Start', status: 'Slot ready', note: 'Server route handler slot', active: false },
 ] as const;
 
-const GETTING_STARTED_PAGES = [
-  { n: '01', title: 'Overview', desc: 'NextRush in one visual map — 3D flight, style picker, runtimes, and AX architecture.', wide: true },
-  { n: '02', title: 'Installation', desc: 'Bun-first setup with pnpm, npm, and yarn right beside it.', wide: false },
-  { n: '03', title: 'Quick Start', desc: '30-second working API + real error envelope check.', wide: false },
-  { n: '04', title: 'Runtimes', desc: 'What Bun, Node, Edge, Lambda, and Deno each actually do.', wide: false },
-  { n: '05', title: 'Frameworks', desc: 'Pluggable Next.js today — Remix, Astro, SvelteKit ready.', wide: false },
-  { n: '06', title: 'CLI Showcase', desc: 'Interactive terminal: human --plain vs agent JSON output.', wide: false },
-  { n: '07', title: 'Compare', desc: 'Honest matrix + real benchmark data from this repo.', wide: false },
-] as const;
+const SECTION_PAGES: Record<
+  'getting-started' | 'functional' | 'class' | 'examples' | 'reference',
+  readonly { readonly n: string; readonly title: string; readonly desc: string; readonly wide: boolean }[]
+> = {
+  'getting-started': [
+    { n: '01', title: 'Overview', desc: 'Request flight, track separation, runtime priority, and AX contract map.', wide: true },
+    { n: '02', title: 'Installation', desc: 'Bun-first install with pnpm, npm, and yarn right beside it.', wide: false },
+    { n: '03', title: 'Quick Start', desc: 'Working API and nextrush.error.v1 check in three steps.', wide: false },
+    { n: '04', title: 'Runtimes', desc: 'Exact boot entrypoint and capability limits for Bun, Node, Edge, Lambda, Deno.', wide: false },
+    { n: '05', title: 'Frameworks', desc: 'Next.js App Router today, plus slots for Remix, Astro, and SvelteKit.', wide: false },
+    { n: '06', title: 'CLI Showcase', desc: 'Human --plain output paired with deterministic Agent JSON schemas.', wide: false },
+    { n: '07', title: 'Compare', desc: 'Capability matrix and reproducible benchmark results from this repo.', wide: false },
+  ],
+  functional: [
+    { n: '01', title: 'App and context', desc: 'createApp(), ctx.get(), bounded ctx.body(), and Web Response returns.', wide: true },
+    { n: '02', title: 'Segment Trie routing', desc: 'Static > :param<int> > * priority with zero regex backtracking.', wide: false },
+    { n: '03', title: 'Middleware onion', desc: 'Explicit (ctx, next) inbound/outbound flow and 401 short-circuits.', wide: false },
+    { n: '04', title: 'Validation gate', desc: 'Standard Schema validation with 422 field pointers before handlers.', wide: false },
+    { n: '05', title: 'Error envelopes', desc: 'Unified nextrush.error.v1 dev hints and automatic prod redaction.', wide: false },
+    { n: '06', title: 'SSE and streaming', desc: 'Chunked ctx.sse() with AbortSignal cleanup and Last-Event-ID.', wide: false },
+  ],
+  class: [
+    { n: '01', title: 'Controllers and routing', desc: 'Pure nextrush/class decorators with @Controller, @Get, and @Param.', wide: true },
+    { n: '02', title: 'Static inject DI', desc: 'Zero reflect-metadata dependency injection via static readonly inject.', wide: false },
+    { n: '03', title: 'DI lifetimes', desc: 'Singleton, Request, and Transient scopes with automatic onDispose().', wide: false },
+    { n: '04', title: 'Guards and 403 detours', desc: '@UseGuards execution order before interceptors and handlers.', wide: false },
+    { n: '05', title: 'Interceptors and filters', desc: 'Wrap handler return values and catch throws with @UseFilters.', wide: false },
+    { n: '06', title: 'Testing modules', desc: 'createTestModule() overrides for fast isolated unit and integration runs.', wide: false },
+  ],
+  examples: [
+    { n: '01', title: 'REST CRUD (Functional)', desc: 'Pure Functional users and tasks API running on Bun and Node >= 24.', wide: true },
+    { n: '02', title: 'Auth + RBAC (Functional)', desc: 'JWT middleware, refresh rotation, and 401/403 envelope tests.', wide: false },
+    { n: '03', title: 'AI SSE chat (Functional)', desc: 'Token streaming with client disconnect cleanup via AbortSignal.', wide: false },
+    { n: '04', title: 'REST CRUD (Class-Based)', desc: 'Pure nextrush/class controllers, injectable services, and guards.', wide: false },
+    { n: '05', title: 'Edge Workers API', desc: 'Zero node:* L1 bundle deployed to Cloudflare Workers.', wide: false },
+  ],
+  reference: [
+    { n: '01', title: 'createApp() API table', desc: 'Every option, type, default, and runtime boundary behavior.', wide: true },
+    { n: '02', title: 'Context and Router API', desc: 'Exact signatures for ctx, createRouter, and subpath exports.', wide: false },
+    { n: '03', title: 'CLI JSON schemas', desc: 'nextrush.dev.v1, routes.v1, diff.v1, and exit code contracts.', wide: false },
+    { n: '04', title: 'NR_* error registry', desc: 'Searchable HTTP status, machine code, and one-shot fix table.', wide: false },
+  ],
+};
 
 const SIDEBAR_SECTIONS = [
-  { icon: Compass, label: 'Getting Started', count: '7', tint: 'var(--ds-bun-text)' },
-  { icon: BookOpen, label: 'Learn · ƒ Functional', count: '6', tint: 'var(--ds-fn-text)' },
-  { icon: Layers, label: 'Learn · @ Class-Based', count: '8', tint: 'var(--ds-cls-text)' },
-  { icon: Code2, label: 'Examples (Pure Tracks)', count: '16', tint: 'var(--ds-info-text)' },
-  { icon: Boxes, label: 'Reference & Errors', count: '41', tint: 'var(--ds-fg-muted)' },
-  { icon: LifeBuoy, label: 'Support', count: '3', tint: 'var(--ds-fg-muted)' },
+  {
+    id: 'getting-started',
+    icon: Compass,
+    label: 'Getting Started',
+    count: '7',
+    tint: 'var(--ds-bun-text)',
+    summary: 'Overview, Bun-first installation, 3-step quickstart, runtimes, frameworks, CLI, and compare.',
+  },
+  {
+    id: 'functional',
+    icon: BookOpen,
+    label: 'Learn · ƒ Functional',
+    count: '6',
+    tint: 'var(--ds-fn-text)',
+    summary: 'Track-pure guides covering createApp, Segment Trie routing, middleware, validation, errors, and SSE.',
+  },
+  {
+    id: 'class',
+    icon: Layers,
+    label: 'Learn · @ Class-Based',
+    count: '8',
+    tint: 'var(--ds-cls-text)',
+    summary: 'Track-pure nextrush/class controllers, static inject DI, guards, interceptors, filters, and testing.',
+  },
+  {
+    id: 'examples',
+    icon: Code2,
+    label: 'Examples (Pure Tracks)',
+    count: '16',
+    tint: 'var(--ds-info-text)',
+    summary: 'End-to-end runnable services separated cleanly by Functional and Class-Based tracks.',
+  },
+  {
+    id: 'reference',
+    icon: Boxes,
+    label: 'Reference & Errors',
+    count: '41',
+    tint: 'var(--ds-fg-muted)',
+    summary: 'Generated API signature tables, CLI schemas, and every NR_* error code with exact fixes.',
+  },
 ] as const;
 
 export function DesignSystemPreview() {
@@ -219,13 +256,9 @@ export function DesignSystemPreview() {
   const isDark = mounted && resolvedTheme === 'dark';
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [activeRuntimeTab, setActiveRuntimeTab] = useState('bun');
-  const [activeLegend, setActiveLegend] = useState<number>(1);
-  const [runPulse, setRunPulse] = useState(0);
-  const [errorMode, setErrorMode] = useState<'dev' | 'prod'>('dev');
-  const [shutterKey, setShutterKey] = useState(0);
+  const [activeIaId, setActiveIaId] = useState<(typeof SIDEBAR_SECTIONS)[number]['id']>('getting-started');
 
-  const selectedCode = CODE_RUNTIMES.find((r) => r.id === activeRuntimeTab) ?? CODE_RUNTIMES[0];
+  const activeIa = SIDEBAR_SECTIONS.find((s) => s.id === activeIaId) ?? SIDEBAR_SECTIONS[0];
 
   const copyText = async (value: string, key: string) => {
     try {
@@ -235,11 +268,6 @@ export function DesignSystemPreview() {
     } catch {
       setCopiedKey(null);
     }
-  };
-
-  const toggleErrorMode = () => {
-    setErrorMode((m) => (m === 'dev' ? 'prod' : 'dev'));
-    setShutterKey((k) => k + 1);
   };
 
   return (
@@ -261,19 +289,19 @@ export function DesignSystemPreview() {
               <span>NextRush</span>
             </Link>
             <span className="hidden rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--ds-fg-muted)] sm:inline-flex">
-              Design System v6.0 · Visual Learning
+              Design System v7.0
             </span>
           </div>
 
           <nav aria-label="Preview sections" className="hidden items-center gap-1 lg:flex">
             {[
               ['#tokens', 'Tokens'],
-              ['#motion', 'Flight'],
-              ['#simulations', 'Simulations'],
-              ['#tracks', 'Fn vs Class'],
+              ['#motion', 'Pipeline'],
+              ['#simulations', 'Visualizers'],
+              ['#tracks', 'Tracks'],
               ['#code', 'Workbench'],
-              ['#components', 'Components'],
-              ['#architecture', 'IA & CLI'],
+              ['#components', 'Primitives'],
+              ['#architecture', 'IA & Search'],
             ].map(([href, label]) => (
               <a
                 key={href}
@@ -299,95 +327,101 @@ export function DesignSystemPreview() {
               className="ds-focus hidden min-h-9 items-center gap-1.5 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 text-xs font-medium text-[var(--ds-fg-secondary)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)] sm:inline-flex"
             >
               <ArrowLeft className="size-3.5" aria-hidden="true" />
-              Current Docs
+              Docs
             </Link>
           </div>
         </div>
       </header>
 
       <main className="relative">
-        <section className="relative overflow-hidden border-b border-[var(--ds-line-subtle)]">
-          <div className="ds-v4-hero-glow pointer-events-none absolute inset-0" aria-hidden="true" />
-          <div className="ds-v4-grid-bg pointer-events-none absolute inset-0 opacity-65" aria-hidden="true" />
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 600 420"
-            className="pointer-events-none absolute right-[-60px] top-0 hidden h-full w-[520px] opacity-35 lg:block"
-          >
-            <defs>
-              <linearGradient id="ds-hero-arc" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="var(--ds-brand-oklch)" stopOpacity="0.65" />
-                <stop offset="55%" stopColor="var(--ds-cls)" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="var(--ds-bun)" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d="M120 -40 C260 120, 420 140, 580 390" fill="none" stroke="url(#ds-hero-arc)" strokeWidth="1.5" />
-            <path d="M60 10 C220 170, 390 190, 560 440" fill="none" stroke="url(#ds-hero-arc)" strokeWidth="1" opacity="0.65" />
-            <path d="M190 -50 C310 90, 460 110, 610 340" fill="none" stroke="url(#ds-hero-arc)" strokeWidth="1" opacity="0.45" />
-          </svg>
-
-          <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-            <div className="mb-5 flex flex-wrap items-center gap-2">
+        <section className="relative border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)]">
+          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--ds-bun-border)] bg-[var(--ds-bun-wash)] px-3 py-1 font-mono text-xs font-medium text-[var(--ds-bun-text)]">
                 <span className="size-1.5 rounded-full bg-[var(--ds-bun)]" aria-hidden="true" />
-                Bun-first · Node · Edge · Lambda · Deno
+                Bun -&gt; Node &gt;= 24 -&gt; Edge -&gt; Lambda -&gt; Deno
               </span>
               <span className="rounded-full border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 py-1 font-mono text-xs text-[var(--ds-fg-muted)]">
-                Whisper-warm stone &amp; carbon · P3 gamut
+                v7.0 specification · 8 sections
               </span>
             </div>
 
-            <h1 className="max-w-3xl text-4xl font-semibold tracking-[-0.032em] text-[var(--ds-fg)] sm:text-5xl lg:text-[3.6rem] lg:leading-[1.05]">
-              Calm precision,{' '}
-              <span style={{ color: 'var(--ds-fn-text)' }}>alive</span> in motion.
+            <h1 className="max-w-3xl text-3xl font-semibold tracking-[-0.03em] text-[var(--ds-fg)] sm:text-5xl lg:leading-[1.08]">
+              NextRush docs design system v7.0
             </h1>
 
-            <p className="mt-5 max-w-[62ch] text-base leading-[1.7] text-[var(--ds-fg-secondary)] sm:text-lg">
-              Optical OKLCH baseline pairing whisper-warm graphite with the canonical{' '}
-              <span className="ds-swatch-inline">#F16913</span> mark — shipping{' '}
-              <span className="ds-concept">native light code wells</span>, separating{' '}
-              <span className="ds-chip border border-[var(--ds-fn-border)] bg-[var(--ds-fn-wash)] font-semibold text-[var(--ds-fn-text)]">
-                ƒ Functional
-              </span>{' '}
-              and{' '}
-              <span className="ds-chip border border-[var(--ds-cls-border)] bg-[var(--ds-cls-wash)] font-semibold text-[var(--ds-cls-text)]">
-                @ Class-Based
-              </span>{' '}
-              tracks, and replacing static walls with{' '}
-              <span className="ds-quote">&ldquo;deterministic motion&rdquo;</span>.
+            <p className="mt-4 max-w-[64ch] text-sm leading-relaxed text-[var(--ds-fg-secondary)] sm:text-base">
+              Token ladder, deterministic runtime visualizers, pipeline steppers, strict OKLCH
+              Mermaid framing, and track-pure code primitives built for low cognitive load and
+              machine-readable AX extraction.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <dl className="mt-7 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] px-3.5 py-3">
+                <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                  Cognitive budget
+                </dt>
+                <dd className="mt-1 font-mono text-xs font-semibold text-[var(--ds-fg)]">
+                  &lt;= 3 bordered groups / viewport
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] px-3.5 py-3">
+                <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                  Runtime priority
+                </dt>
+                <dd className="mt-1 font-mono text-xs font-semibold text-[var(--ds-bun-text)]">
+                  Bun, Node, Edge, Lambda, Deno
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] px-3.5 py-3">
+                <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                  Track isolation
+                </dt>
+                <dd className="mt-1 font-mono text-xs font-semibold text-[var(--ds-fg)]">
+                  ƒ Functional | @ Class-Based
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] px-3.5 py-3">
+                <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                  Color &amp; accessibility
+                </dt>
+                <dd className="mt-1 font-mono text-xs font-semibold text-[var(--ds-ok-text)]">
+                  OKLCH + P3 · WCAG 2.2 AA
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               <a
-                href="#motion"
-                className="ds-focus ds-btn-primary inline-flex min-h-11 items-center gap-2 rounded-lg px-5 text-sm font-semibold"
+                href="#simulations"
+                className="ds-focus ds-btn-primary inline-flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold"
               >
-                Try 3D Optical Flight
+                Inspect Segment Trie &amp; Visualizers
                 <ArrowRight className="size-4" aria-hidden="true" />
               </a>
               <button
                 type="button"
                 onClick={() => setTheme(isDark ? 'light' : 'dark')}
-                className="ds-focus inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--ds-line-interactive)] bg-[var(--ds-card)] px-5 text-sm font-medium text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
+                className="ds-focus inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-[var(--ds-line-interactive)] bg-[var(--ds-card)] px-4 text-sm font-medium text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
               >
-                {!mounted ? 'Switch Theme' : isDark ? 'Inspect Light Mode' : 'Inspect Dark Mode'}
+                {!mounted ? 'Switch Theme' : isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               </button>
             </div>
           </div>
         </section>
 
-        <section id="tokens" className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <section id="tokens" className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
-                01 · Monotonic OKLCH + P3 Tokens
+              <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
+                01 · Color, elevation, border, and focus tokens
               </p>
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                True elevation ladder — zero mud, zero inversions
+                Monotonic OKLCH surface ladder and semantic hues
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                Unified <code className="ds-api">h=58–66°</code> stone/carbon neutrals harmonize directly with{' '}
-                <span className="ds-swatch-inline">#F16913</span> so ember never turns muddy brown.
+                Warm stone and carbon neutrals at <code className="ds-api">h=62..66 deg</code>{' '}
+                keep surfaces consistent in light and dark modes with zero raw hex in components.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 py-2">
@@ -409,13 +443,13 @@ export function DesignSystemPreview() {
             {SURFACES.map((surface, idx) => (
               <div
                 key={surface.name}
-                className="flex flex-col rounded-xl border border-[var(--ds-line)] p-4 transition-transform duration-200 hover:-translate-y-0.5"
+                className="flex flex-col rounded-xl border border-[var(--ds-line)] p-4"
                 style={{
                   backgroundColor: `var(${surface.name})`,
                   boxShadow: surface.shadow,
                 }}
               >
-                <div className="mb-8 flex items-center justify-between">
+                <div className="mb-6 flex items-center justify-between">
                   <span className="rounded bg-[var(--ds-line-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--ds-fg-secondary)]">
                     L{idx + 1} · {surface.tick}
                   </span>
@@ -447,7 +481,7 @@ export function DesignSystemPreview() {
             ))}
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {SWATCHES.map((swatch) => (
               <button
                 key={swatch.token}
@@ -458,11 +492,8 @@ export function DesignSystemPreview() {
                 style={{ boxShadow: 'var(--ds-shadow-l2)' }}
               >
                 <span
-                  className="size-10 shrink-0 rounded-lg border border-[var(--ds-line-strong)]"
-                  style={{
-                    backgroundColor: `var(${swatch.token})`,
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
-                  }}
+                  className="size-9 shrink-0 rounded-lg border border-[var(--ds-line-strong)]"
+                  style={{ backgroundColor: `var(${swatch.token})` }}
                   aria-hidden="true"
                 />
                 <span className="min-w-0 flex-1">
@@ -470,7 +501,7 @@ export function DesignSystemPreview() {
                     {swatch.label}
                   </span>
                   <code className="block truncate font-mono text-[11px] text-[var(--ds-fg-muted)]">
-                    {copiedKey === swatch.token ? 'Copied!' : swatch.token}
+                    {copiedKey === swatch.token ? 'Copied' : swatch.token}
                   </code>
                   <span className="block truncate text-[11px] text-[var(--ds-fg-subtle)]">
                     {swatch.note}
@@ -480,560 +511,295 @@ export function DesignSystemPreview() {
             ))}
           </div>
 
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5" style={{ boxShadow: 'var(--ds-shadow-l3)' }}>
-              <p className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                Typography · Geist + Geist Mono
-              </p>
-              <p className="text-3xl font-semibold tracking-[-0.025em] text-[var(--ds-fg)]">
-                Explicit control, zero magic.
-              </p>
-              <p className="mt-3 max-w-[60ch] text-sm leading-[1.7] text-[var(--ds-fg-secondary)]">
-                Highlight <span className="ds-concept">key concepts</span> on the baseline, mark{' '}
-                <span className="ds-quote">&ldquo;quoted guarantees&rdquo;</span> cleanly, keep{' '}
-                <code className="ds-api">ctx.json()</code> quiet, and press <kbd className="ds-kbd">⌘K</kbd> anywhere.
-              </p>
-            </div>
-            <div className="flex flex-col justify-between rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5" style={{ boxShadow: 'var(--ds-shadow-l3)' }}>
-              <p className="mb-3 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                Disciplined Inline Code Grammar
-              </p>
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <code className="ds-chip border border-[var(--ds-info)]/25 bg-[var(--ds-info-wash)] font-semibold text-[var(--ds-info-text)]">GET</code>
-                <code className="ds-chip border border-[var(--ds-ok)]/25 bg-[var(--ds-ok-wash)] font-semibold text-[var(--ds-ok-text)]">POST</code>
-                <code className="ds-chip border border-[var(--ds-err)]/25 bg-[var(--ds-err-wash)] font-semibold text-[var(--ds-err-text)]">DELETE</code>
-                <code className="ds-api">/users/:id</code>
-                <code className="ds-chip border border-[var(--ds-cls-border)] bg-[var(--ds-cls-wash)] font-medium text-[var(--ds-cls-text)]">@nextrush/class</code>
-                <code className="ds-chip border border-[var(--ds-fn-border)] bg-[var(--ds-fn-wash)] font-medium text-[var(--ds-fn-text)]">nextrush</code>
-                <code className="ds-chip border border-[var(--ds-err)]/25 bg-[var(--ds-err-wash)] font-semibold text-[var(--ds-err-text)]">404 NOT_FOUND</code>
-                <code className="ds-chip border border-[var(--ds-bun-border)] bg-[var(--ds-bun-wash)] font-semibold text-[var(--ds-bun-text)]">Bun #1</code>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {BORDER_FOCUS_TOKENS.map((item) => (
+              <div
+                key={item.token}
+                className="flex items-center gap-3 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] p-3"
+              >
+                <span
+                  className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--ds-page)]"
+                  style={{
+                    border:
+                      item.token === '--ds-focus'
+                        ? '2px solid var(--ds-focus)'
+                        : `2px solid var(${item.token})`,
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-[var(--ds-fg)]">
+                    {item.label}
+                  </div>
+                  <code className="block truncate font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
+                    {item.token}
+                  </code>
+                  <div className="truncate text-[10.5px] text-[var(--ds-fg-subtle)]">
+                    {item.note}
+                  </div>
+                </div>
               </div>
-              <p className="mt-4 text-xs text-[var(--ds-fg-subtle)]">
-                Notice: neutral identifiers stay calm while color marks HTTP verbs, tracks, and runtime status only.
-              </p>
-            </div>
+            ))}
           </div>
         </section>
 
-        <section id="motion" className="ds-section-seam bg-[var(--ds-sidebar)] py-14 sm:py-16">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mb-8 max-w-2xl">
-              <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-bun-text)]">
-                02 · Deterministic Optical Motion
+        <section id="motion" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">
+          <div className="mx-auto max-w-6xl space-y-8 px-4 sm:px-6">
+            <div className="max-w-2xl">
+              <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-bun-text)]">
+                02 · Request lifecycle and PipelineStepper
               </p>
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                Watch every packet fly, peel, and short-circuit live
+                Deterministic request flight and decorator detour arcs
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                Hit <kbd className="ds-kbd">Space</kbd> to play, <kbd className="ds-kbd">←</kbd>{' '}
-                <kbd className="ds-kbd">→</kbd> to step, or <kbd className="ds-kbd">R</kbd> to replay. Toggle{' '}
-                <span className="ds-concept">Simulate 401</span> to see the bypass arc dodge Trie &amp; Handler.
+                Step with <kbd className="ds-kbd">Space</kbd>, <kbd className="ds-kbd">Left</kbd>,{' '}
+                <kbd className="ds-kbd">Right</kbd>, or <kbd className="ds-kbd">R</kbd>. Switch
+                scenarios to verify 401 and 403 short-circuit detours.
               </p>
             </div>
+
             <MotionStage />
+
+            <div className="rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5">
+              <div className="mb-3">
+                <h3 className="text-base font-semibold text-[var(--ds-fg)]">
+                  Class controller PipelineStepper (Guard 403 and Throw 500 detours)
+                </h3>
+                <p className="mt-0.5 text-xs text-[var(--ds-fg-muted)]">
+                  Desktop renders ResizeObserver-measured SVG detour arcs; mobile collapses into a left-gutter detour rail.
+                </p>
+              </div>
+              <ClassPipelineVisualizer />
+            </div>
           </div>
         </section>
 
-        <section id="simulations" className="ds-section-seam mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="mb-8 max-w-2xl">
-            <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-fn-text)]">
-              03 · Visual-First Learning Lab (v6.0)
+        <section id="simulations" className="ds-section-seam mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+          <div className="mb-7 max-w-2xl">
+            <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-fn-text)]">
+              03 · Interactive runtime visualizers (VisualStage v7)
             </p>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              Watch, step, poke &amp; predict — zero walls of text
+              Direct edge-case inspection with synced source lines
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-              Built around Dual Coding &amp; Prediction-Error learning: every concept pairs a live animated visual with plain-English step captions, synced code lines, and an optional 5-second Predict check.
+              Every preset lands on its decisive frame immediately. Click any SVG node, preset, or
+              code line to trace exact Segment Trie, Middleware Onion, DI Scope, or SSE behavior.
             </p>
           </div>
           <SimulationLab />
         </section>
 
-        <section id="tracks" className="ds-section-seam bg-[var(--ds-sidebar)] py-14 sm:py-16">
+        <section id="tracks" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="mb-8 max-w-2xl">
-            <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-cls-text)]">
-              04 · Separated Track Identity
-            </p>
-            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              Two pure worlds — syntax-colored, zero clutter
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-              Humans and AI agents get separate static pages and separate{' '}
-              <code className="ds-api">/llms-*.txt</code> bundles — never mixed snippets in one file.
-            </p>
-          </div>
-
-          <div className="grid gap-5 md:grid-cols-2">
-            <article
-              className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
-              style={{
-                borderColor: 'var(--ds-fn-border)',
-                boxShadow: 'var(--ds-shadow-l3)',
-                backgroundImage:
-                  'radial-gradient(ellipse 65% 45% at 100% 0%, var(--ds-glow-fn), transparent 70%)',
-              }}
-            >
-              <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-fn)' }} aria-hidden="true" />
-              <div className="flex flex-1 flex-col p-5 sm:p-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <span
-                    className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--ds-fn-wash)',
-                      borderColor: 'var(--ds-fn-border)',
-                      color: 'var(--ds-fn-text)',
-                    }}
-                  >
-                    ƒ Functional Track
-                  </span>
-                  <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/functional/*</code>
-                </div>
-                <h3 className="text-xl font-semibold tracking-tight">Direct, explicit, zero DI</h3>
-                <p className="mt-2 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                  Pure functions with <code className="ds-api">createApp</code>, <code className="ds-api">createRouter</code>, and{' '}
-                  <code className="ds-api">(ctx, next)</code>. Paired with{' '}
-                  <code className="ds-chip bg-[var(--ds-fn-wash)] text-[var(--ds-fn-text)]">/llms-functional.txt</code>.
-                </p>
-                <div
-                  className="mt-5 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-                  style={{ boxShadow: 'var(--ds-inner-well)' }}
-                >
-                  <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
-                    <span>src/routes/users.ts</span>
-                    <button
-                      type="button"
-                      onClick={() => copyText(FUNCTIONAL_SNIPPET, 'fn-track')}
-                      aria-label="Copy functional snippet"
-                      className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
-                    >
-                      {copiedKey === 'fn-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
-                      {copiedKey === 'fn-track' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
-                    <code>
-                      <HighlightedBlock code={FUNCTIONAL_SNIPPET} />
-                    </code>
-                  </pre>
-                </div>
-              </div>
-            </article>
-
-            <article
-              className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
-              style={{
-                borderColor: 'var(--ds-cls-border)',
-                boxShadow: 'var(--ds-shadow-l3)',
-                backgroundImage:
-                  'radial-gradient(ellipse 65% 45% at 100% 0%, var(--ds-glow-cls), transparent 70%)',
-              }}
-            >
-              <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-cls)' }} aria-hidden="true" />
-              <div className="flex flex-1 flex-col p-5 sm:p-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                  <span
-                    className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--ds-cls-wash)',
-                      borderColor: 'var(--ds-cls-border)',
-                      color: 'var(--ds-cls-text)',
-                    }}
-                  >
-                    @ Class-Based Track
-                  </span>
-                  <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/class/*</code>
-                </div>
-                <h3 className="text-xl font-semibold tracking-tight">Structured modules &amp; DI</h3>
-                <p className="mt-2 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                  Pure <code className="ds-api">nextrush/class</code> controllers with{' '}
-                  <code className="ds-api">static readonly inject</code> first. Paired with{' '}
-                  <code className="ds-chip bg-[var(--ds-cls-wash)] text-[var(--ds-cls-text)]">/llms-class.txt</code>.
-                </p>
-                <div
-                  className="mt-5 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-                  style={{ boxShadow: 'var(--ds-inner-well)' }}
-                >
-                  <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
-                    <span>src/users.controller.ts</span>
-                    <button
-                      type="button"
-                      onClick={() => copyText(CLASS_SNIPPET, 'cls-track')}
-                      aria-label="Copy class snippet"
-                      className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
-                    >
-                      {copiedKey === 'cls-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
-                      {copiedKey === 'cls-track' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
-                    <code>
-                      <HighlightedBlock code={CLASS_SNIPPET} />
-                    </code>
-                  </pre>
-                </div>
-              </div>
-            </article>
-          </div>
-          </div>
-        </section>
-
-        <section id="code" className="ds-section-seam mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="max-w-6xl">
-            <div className="mb-8 max-w-2xl">
-              <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
-                05 · Multi-File Code Workbench &amp; Error Shield
+            <div className="mb-7 max-w-2xl">
+              <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-cls-text)]">
+                04 · Separated track identity and ProjectExplorer
               </p>
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                Zed-inspired editor, Twoslash type peeks &amp; 3D redaction
+                Track-pure guides and project trees
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                Real syntax highlighting, diff gutters with screen-reader labels, zero fake macOS traffic dots, and an accessible 3D production redaction shield.
+                Humans and AI agents get separate static pages and separate{' '}
+                <code className="ds-api">/llms-*.txt</code> bundles so Functional and Class-Based
+                code never mix in one file.
               </p>
             </div>
 
-            <div className="mb-6">
-              <CodeWorkbench />
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.32fr)_minmax(0,0.78fr)]">
-              <div className="ds-bezel min-w-0">
-                <div className="ds-bezel-inner overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-2">
-                    <div
-                      className="flex flex-wrap items-center gap-1"
-                      role="tablist"
-                      tabIndex={-1}
-                      aria-label="Runtime entrypoint code"
-                      onKeyDown={(e) => {
-                        const idx = CODE_RUNTIMES.findIndex((r) => r.id === activeRuntimeTab);
-                        if (e.key === 'ArrowRight') {
-                          e.preventDefault();
-                          setActiveRuntimeTab(CODE_RUNTIMES[(idx + 1) % CODE_RUNTIMES.length].id);
-                          setActiveLegend(1);
-                        } else if (e.key === 'ArrowLeft') {
-                          e.preventDefault();
-                          setActiveRuntimeTab(
-                            CODE_RUNTIMES[(idx - 1 + CODE_RUNTIMES.length) % CODE_RUNTIMES.length].id,
-                          );
-                          setActiveLegend(1);
-                        }
+            <div className="grid gap-5 md:grid-cols-2">
+              <article
+                className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
+                style={{
+                  borderColor: 'var(--ds-fn-border)',
+                  boxShadow: 'var(--ds-shadow-l3)',
+                }}
+              >
+                <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-fn)' }} aria-hidden="true" />
+                <div className="flex flex-1 flex-col p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--ds-fn-wash)',
+                        borderColor: 'var(--ds-fn-border)',
+                        color: 'var(--ds-fn-text)',
                       }}
                     >
-                      {CODE_RUNTIMES.map((rt) => {
-                        const active = rt.id === activeRuntimeTab;
-                        return (
-                          <button
-                            key={rt.id}
-                            id={`rt-tab-${rt.id}`}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            aria-controls={`rt-panel-${rt.id}`}
-                            tabIndex={active ? 0 : -1}
-                            onClick={() => {
-                              setActiveRuntimeTab(rt.id);
-                              setActiveLegend(1);
-                            }}
-                            className="ds-focus min-h-8 cursor-pointer rounded-md px-2.5 font-mono text-xs font-medium transition-colors"
-                            style={{
-                              backgroundColor: active ? 'var(--ds-elevated)' : 'transparent',
-                              color: active ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
-                              boxShadow: active ? 'var(--ds-shadow-l2)' : 'none',
-                            }}
-                          >
-                            {rt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <span className="hidden rounded bg-[var(--ds-page)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--ds-fg-muted)] sm:inline">
-                        TS
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setRunPulse((p) => p + 1)}
-                        className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md bg-[var(--ds-bun-wash)] px-2.5 font-mono text-[11px] font-semibold text-[var(--ds-bun-text)] hover:brightness-105"
-                      >
-                        <Play className="size-3" aria-hidden="true" />
-                        Run
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyText(
-                            selectedCode.lines.map((l) => l.text).join('\n'),
-                            `code-${selectedCode.id}`,
-                          )
-                        }
-                        aria-label="Copy runtime snippet"
-                        className="ds-focus inline-flex size-8 cursor-pointer items-center justify-center rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] text-[var(--ds-fg-muted)] hover:text-[var(--ds-fg)]"
-                      >
-                        {copiedKey === `code-${selectedCode.id}` ? (
-                          <Check className="size-3.5 text-[var(--ds-ok-text)]" aria-hidden="true" />
-                        ) : (
-                          <Copy className="size-3.5" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
+                      ƒ Functional track
+                    </span>
+                    <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/functional/*</code>
                   </div>
-
+                  <h3 className="text-lg font-semibold tracking-tight">Direct handlers, zero DI</h3>
+                  <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                    Pure functions with <code className="ds-api">createApp</code>,{' '}
+                    <code className="ds-api">createRouter</code>, and{' '}
+                    <code className="ds-api">(ctx, next)</code>. Paired with{' '}
+                    <code className="ds-chip bg-[var(--ds-fn-wash)] text-[var(--ds-fn-text)]">
+                      /llms-functional.txt
+                    </code>
+                    .
+                  </p>
                   <div
-                    id={`rt-panel-${selectedCode.id}`}
-                    role="tabpanel"
-                    aria-labelledby={`rt-tab-${selectedCode.id}`}
-                    className="bg-[var(--ds-code)]"
+                    className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
                     style={{ boxShadow: 'var(--ds-inner-well)' }}
                   >
-                    <div className="py-3 font-mono text-[12px] leading-7">
-                      {selectedCode.lines.map((line) => {
-                        const highlighted = line.tag > 0 && activeLegend === line.tag;
-                        return (
-                          <div
-                            key={`${selectedCode.id}-${line.n}`}
-                            onMouseEnter={() => line.tag > 0 && setActiveLegend(line.tag)}
-                            className={`flex items-center gap-2 px-3 transition-colors ${highlighted ? 'ds-code-line-active' : ''}`}
-                          >
-                            <span className="w-4 shrink-0 select-none text-right text-[11px] tabular-nums text-[var(--ds-fg-subtle)]">
-                              {line.n}
-                            </span>
-                            <code className="ds-thin-scroll min-w-0 flex-1 overflow-x-auto whitespace-pre">
-                              <HighlightedLine text={line.text} />
-                            </code>
-                            {line.tag > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => setActiveLegend(line.tag)}
-                                aria-label={`Highlight explanation ${line.tag}`}
-                                className="ds-focus inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full font-mono text-[10px] font-bold"
-                                style={{
-                                  backgroundColor: highlighted ? 'var(--ds-brand-solid)' : 'var(--ds-elevated)',
-                                  color: highlighted ? 'var(--ds-on-brand)' : 'var(--ds-fg-muted)',
-                                }}
-                              >
-                                {line.tag}
-                              </button>
-                            ) : (
-                              <span className="size-6 shrink-0" aria-hidden="true" />
-                            )}
-                          </div>
-                        );
-                      })}
+                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                      <span>src/routes/users.ts</span>
+                      <button
+                        type="button"
+                        onClick={() => copyText(FUNCTIONAL_SNIPPET, 'fn-track')}
+                        aria-label="Copy functional snippet"
+                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                      >
+                        {copiedKey === 'fn-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
+                        {copiedKey === 'fn-track' ? 'Copied' : 'Copy'}
+                      </button>
                     </div>
-
-                    <div
-                      key={`${selectedCode.id}-${runPulse}`}
-                      className="ds-run-flash grid gap-3 border-t border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-                      aria-live="polite"
-                    >
-                      <div className="min-w-0">
-                        <div className="mb-1.5 flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                          <span className="inline-flex items-center gap-1 rounded bg-[var(--ds-ok-wash)] px-1.5 py-0.5 font-semibold text-[var(--ds-ok-text)]">
-                            <span className="size-1.5 rounded-full bg-[var(--ds-ok)]" aria-hidden="true" />
-                            200 OK
-                          </span>
-                          <span className="tabular-nums text-[var(--ds-fg-muted)]">{selectedCode.latency}</span>
-                          <span className="text-[var(--ds-fg-subtle)]">
-                            GET /api/health · simulated{runPulse > 0 ? ` · run #${runPulse}` : ''}
-                          </span>
-                        </div>
-                        <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] px-3 py-2 font-mono text-[11.5px] leading-relaxed">
-                          <code>
-                            <HighlightedBlock code={selectedCode.response} mode="json" />
-                          </code>
-                        </pre>
-                      </div>
-                    </div>
+                    <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
+                      <code>
+                        <HighlightedBlock code={FUNCTIONAL_SNIPPET} />
+                      </code>
+                    </pre>
                   </div>
-
-                  <ol className="space-y-1 border-t border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-3.5 py-3 text-xs">
-                    {selectedCode.legend.map((item, idx) => {
-                      const num = idx + 1;
-                      const active = activeLegend === num;
-                      return (
-                        <li key={item}>
-                          <button
-                            type="button"
-                            onClick={() => setActiveLegend(num)}
-                            className="ds-focus flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--ds-elevated)]"
-                            style={{
-                              color: active ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
-                              backgroundColor: active ? 'var(--ds-page)' : 'transparent',
-                            }}
-                          >
-                            <span
-                              className="inline-flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold"
-                              style={{
-                                backgroundColor: active ? 'var(--ds-brand-solid)' : 'var(--ds-elevated)',
-                                color: active ? 'var(--ds-on-brand)' : 'var(--ds-fg-muted)',
-                              }}
-                            >
-                              {num}
-                            </span>
-                            <span>{item}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ol>
                 </div>
-              </div>
+              </article>
 
-              <div className="flex min-w-0 flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--ds-fg)]">
-                    <Shield className="size-4 text-[var(--ds-err)]" aria-hidden="true" />
-                    Error Shield · 3D Redaction
-                  </span>
-                  <button
-                    type="button"
-                    aria-pressed={errorMode === 'prod'}
-                    onClick={toggleErrorMode}
-                    className="ds-focus inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 text-xs font-semibold text-[var(--ds-fg)] hover:bg-[var(--ds-elevated)]"
+              <article
+                className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-[var(--ds-card)]"
+                style={{
+                  borderColor: 'var(--ds-cls-border)',
+                  boxShadow: 'var(--ds-shadow-l3)',
+                }}
+              >
+                <div className="h-[3px] w-full" style={{ backgroundColor: 'var(--ds-cls)' }} aria-hidden="true" />
+                <div className="flex flex-1 flex-col p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs font-semibold"
+                      style={{
+                        backgroundColor: 'var(--ds-cls-wash)',
+                        borderColor: 'var(--ds-cls-border)',
+                        color: 'var(--ds-cls-text)',
+                      }}
+                    >
+                      @ Class-Based track
+                    </span>
+                    <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/class/*</code>
+                  </div>
+                  <h3 className="text-lg font-semibold tracking-tight">Structured controllers and DI</h3>
+                  <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                    Pure <code className="ds-api">nextrush/class</code> controllers with{' '}
+                    <code className="ds-api">static readonly inject</code>. Paired with{' '}
+                    <code className="ds-chip bg-[var(--ds-cls-wash)] text-[var(--ds-cls-text)]">
+                      /llms-class.txt
+                    </code>
+                    .
+                  </p>
+                  <div
+                    className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
+                    style={{ boxShadow: 'var(--ds-inner-well)' }}
                   >
-                    {errorMode === 'dev' ? (
-                      <>
-                        <EyeOff className="size-3.5" aria-hidden="true" />
-                        Flip to Prod
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="size-3.5" aria-hidden="true" />
-                        Flip to Dev
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <span className="sr-only" aria-live="polite">
-                  {errorMode === 'dev'
-                    ? 'Showing development error envelope with full diagnostics.'
-                    : 'Showing production redacted error envelope without internal hostnames or fix hints.'}
-                </span>
-
-                <div className="ds-flip-scene flex-1">
-                  <div className="ds-flip-card h-full" data-flipped={errorMode === 'prod'}>
-                    <div
-                      aria-hidden={errorMode !== 'dev'}
-                      inert={errorMode !== 'dev' ? true : undefined}
-                      className="ds-flip-face relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
-                      style={{ boxShadow: 'var(--ds-shadow-l3)' }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-[2px]"
-                        style={{ backgroundColor: 'var(--ds-warn)' }}
-                      />
-                      <div>
-                        <span className="rounded-md bg-[var(--ds-warn-wash)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--ds-warn-text)]">
-                          DEVELOPMENT · Full diagnostics
-                        </span>
-                        <div
-                          className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3.5 font-mono text-[11.5px] leading-relaxed"
-                          style={{ boxShadow: 'var(--ds-inner-well)' }}
-                        >
-                          <div className="opacity-90"><HighlightedLine text="{" mode="json" /></div>
-                          <div><HighlightedLine text='  "schema": "nextrush.error.v1",' mode="json" /></div>
-                          <div><HighlightedLine text='  "code": "INTERNAL_ERROR",' mode="json" /></div>
-                          <div><HighlightedLine text='  "status": 500,' mode="json" /></div>
-                          <div className="-mx-2 rounded bg-[var(--ds-warn-wash)] px-2">
-                            <HighlightedLine text='  "message": "ECONNREFUSED db:5432",' mode="json" />
-                          </div>
-                          <div className="-mx-2 rounded bg-[var(--ds-err-wash)] px-2">
-                            <HighlightedLine text='  "fix": "Check DATABASE_URL pool",' mode="json" />
-                          </div>
-                          <div><HighlightedLine text='  "traceId": "tr_8f1c0e"' mode="json" /></div>
-                          <div><HighlightedLine text="}" mode="json" /></div>
-                        </div>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-1.5 font-mono text-[10px]">
-                        <span className="rounded bg-[var(--ds-warn-wash)] px-2 py-0.5 text-[var(--ds-warn-text)]">message: will redact</span>
-                        <span className="rounded bg-[var(--ds-err-wash)] px-2 py-0.5 text-[var(--ds-err-text)]">fix: stripped in prod</span>
-                      </div>
+                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                      <span>src/users.controller.ts</span>
+                      <button
+                        type="button"
+                        onClick={() => copyText(CLASS_SNIPPET, 'cls-track')}
+                        aria-label="Copy class snippet"
+                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                      >
+                        {copiedKey === 'cls-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
+                        {copiedKey === 'cls-track' ? 'Copied' : 'Copy'}
+                      </button>
                     </div>
-
-                    <div
-                      aria-hidden={errorMode !== 'prod'}
-                      inert={errorMode !== 'prod' ? true : undefined}
-                      className="ds-flip-face ds-flip-back relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
-                      style={{ boxShadow: 'var(--ds-shadow-l3)' }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-[2px]"
-                        style={{ backgroundColor: 'var(--ds-ok)' }}
-                      />
-                      {shutterKey > 0 ? (
-                        <span
-                          key={shutterKey}
-                          aria-hidden="true"
-                          className="ds-shutter-sweep pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-[var(--ds-ok)]"
-                        />
-                      ) : null}
-                      <div>
-                        <span className="rounded-md bg-[var(--ds-ok-wash)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--ds-ok-text)]">
-                          PRODUCTION · Redacted &amp; safe
-                        </span>
-                        <div
-                          className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3.5 font-mono text-[11.5px] leading-relaxed"
-                          style={{ boxShadow: 'var(--ds-inner-well)' }}
-                        >
-                          <div><HighlightedLine text="{" mode="json" /></div>
-                          <div><HighlightedLine text='  "schema": "nextrush.error.v1",' mode="json" /></div>
-                          <div><HighlightedLine text='  "code": "INTERNAL_ERROR",' mode="json" /></div>
-                          <div><HighlightedLine text='  "status": 500,' mode="json" /></div>
-                          <div className="-mx-2 flex items-center justify-between gap-2 rounded bg-[var(--ds-ok-wash)] px-2">
-                            <span className="whitespace-pre">
-                              <HighlightedLine text='  "message": "Internal error",' mode="json" />
-                            </span>
-                            <span className="shrink-0 font-mono text-[9px] font-bold uppercase text-[var(--ds-ok-text)]">
-                              Redacted
-                            </span>
-                          </div>
-                          <div><HighlightedLine text='  "traceId": "tr_8f1c0e"' mode="json" /></div>
-                          <div><HighlightedLine text="}" mode="json" /></div>
-                        </div>
-                        <p className="mt-2 rounded-md border border-dashed border-[var(--ds-line)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-                          Key omitted in production: <code className="text-[var(--ds-fg)]">fix</code> (valid JSON payload above)
-                        </p>
-                      </div>
-                      <p className="mt-4 text-xs text-[var(--ds-ok-text)]">
-                        Internal hostnames, secrets, and stack traces never leak to clients.
-                      </p>
-                    </div>
+                    <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
+                      <code>
+                        <HighlightedBlock code={CLASS_SNIPPET} />
+                      </code>
+                    </pre>
                   </div>
                 </div>
-              </div>
+              </article>
+            </div>
+
+            <div className="mt-6">
+              <ProjectExplorer />
             </div>
           </div>
         </section>
 
-        <section id="components" className="ds-section-seam bg-[var(--ds-sidebar)] py-14 sm:py-16">
+        <section id="code" className="ds-section-seam mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+          <div className="mb-7 max-w-2xl">
+            <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
+              05 · CodeWorkbench, AnatomyCanvas, ErrorShield, PatternCompare, and ContractStrip
+            </p>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              Single canonical code, anatomy, redaction, and contract tools
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+              Duplicate runtime editors and inline error copies are removed. Each pattern has one
+              canonical component exported to MDX.
+            </p>
+          </div>
+
+          <CodeWorkbench />
+
+          <AnatomyCanvas
+            title="Annotated route handler anatomy"
+            filename="src/index.ts"
+            track="fn"
+            lines={ANATOMY_LINES}
+            callouts={ANATOMY_CALLOUTS}
+          />
+
+          <ErrorShieldVisualizer />
+
+          <PatternCompare
+            title="Bounded body parsing in L1 handlers"
+            track="fn"
+            avoid={{
+              label: 'Unbounded request.arrayBuffer()',
+              filename: 'src/upload.ts',
+              code: `app.post('/upload', async (ctx) => {\n  const buf = await ctx.req.arrayBuffer();\n  return ctx.json({ bytes: buf.byteLength });\n});`,
+              consequence: 'Bypasses bodyLimit and allows an attacker to exhaust runtime memory.',
+            }}
+            use={{
+              label: 'Streamed limit via ctx.body()',
+              filename: 'src/upload.ts',
+              code: `app.post('/upload', async (ctx) => {\n  const data = await ctx.body();\n  return ctx.json({ ok: true, size: data.size });\n});`,
+              consequence: 'Enforces app bodyLimit via readStreamBounded() and returns HTTP 413 cleanly.',
+            }}
+          />
+
+          <ContractStrip />
+        </section>
+
+        <section id="components" className="ds-section-seam bg-[var(--ds-sidebar)] py-12 sm:py-14">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="mb-8 max-w-2xl">
-              <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-bun-text)]">
-                06 · Chips, Type Scale &amp; Docs Primitives
+            <div className="mb-7 max-w-2xl">
+              <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-bun-text)]">
+                06 · Diagrams, API tables, typography, and core UI primitives
               </p>
               <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                Every reusable token, badge, callout &amp; state in one place
+                Reusable documentation building blocks
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
-                Runtime chips with caveats, Bun-first install pill, 12-role fluid typography specimen, 5 semantic callouts, AX action bar, borderless comparison matrix, disclosures, and feedback states.
+                Runtime chips, shared InstallPill, RuntimeDiffStrip, strict OKLCH Mermaid
+                DiagramFrame, ApiTable, 12-role type scale, callouts, setup stepper, and 4 feedback
+                states.
               </p>
             </div>
             <ComponentLibrary />
           </div>
         </section>
 
-        <section id="architecture" className="ds-section-seam mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-          <div className="mb-8 max-w-2xl">
-            <p className="mb-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
-              07 · Calm 5-Section IA, Tactile CLI &amp; Framework Slots
+        <section id="architecture" className="ds-section-seam mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
+          <div className="mb-7 max-w-2xl">
+            <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
+              07 · 5-Section IA, Cmd+K SearchPreview, CLI, and ProseSpecimen
             </p>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              Built so humans read effortlessly &amp; AI agents never guess
+              Navigation structure, command search, and copy discipline
             </h2>
           </div>
 
@@ -1043,39 +809,45 @@ export function DesignSystemPreview() {
               style={{ boxShadow: 'var(--ds-shadow-l2)' }}
             >
               <p className="mb-3 px-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                Future Sidebar (No migrate/)
+                5-Section Docs Sidebar
               </p>
-              <ul className="space-y-1">
-                {SIDEBAR_SECTIONS.map((sec, idx) => {
+              <ul className="m-0 list-none space-y-1 p-0">
+                {SIDEBAR_SECTIONS.map((sec) => {
                   const Icon = sec.icon;
+                  const active = sec.id === activeIa.id;
                   return (
-                    <li
-                      key={sec.label}
-                      className="relative flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm"
-                      style={{
-                        backgroundColor: idx === 0 ? 'var(--ds-card)' : 'transparent',
-                        fontWeight: idx === 0 ? 600 : 500,
-                        boxShadow: idx === 0 ? 'var(--ds-shadow-l2)' : 'none',
-                      }}
-                    >
-                      {idx === 0 ? (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-[var(--ds-bun)]"
-                        />
-                      ) : null}
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon className="size-4 shrink-0" style={{ color: sec.tint }} aria-hidden="true" />
-                        <span className="truncate text-[var(--ds-fg)]">{sec.label}</span>
-                      </span>
-                      <span className="font-mono text-[11px] tabular-nums text-[var(--ds-fg-subtle)]">
-                        {sec.count}
-                      </span>
+                    <li key={sec.id}>
+                      <button
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveIaId(sec.id)}
+                        className="ds-focus relative flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-[var(--ds-card)]"
+                        style={{
+                          backgroundColor: active ? 'var(--ds-card)' : 'transparent',
+                          fontWeight: active ? 600 : 500,
+                          boxShadow: active ? 'var(--ds-shadow-l2)' : 'none',
+                        }}
+                      >
+                        {active ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-1.5 left-0 w-[2.5px] rounded-full bg-[var(--ds-bun)]"
+                          />
+                        ) : null}
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon className="size-4 shrink-0" style={{ color: sec.tint }} aria-hidden="true" />
+                          <span className="truncate text-[var(--ds-fg)]">{sec.label}</span>
+                        </span>
+                        <span className="font-mono text-[11px] tabular-nums text-[var(--ds-fg-subtle)]">
+                          {sec.count}
+                        </span>
+                      </button>
                     </li>
                   );
                 })}
               </ul>
-              <div className="mt-4 border-t border-[var(--ds-line)] pt-3">
+
+              <div className="mt-4 space-y-2 border-t border-[var(--ds-line)] pt-3">
                 <div className="flex items-center justify-between rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-2.5 py-2 font-mono text-xs text-[var(--ds-fg-muted)]">
                   <span>Primary runtime</span>
                   <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ds-bun-text)]">
@@ -1083,17 +855,35 @@ export function DesignSystemPreview() {
                     Bun
                   </span>
                 </div>
+                <div className="flex items-center justify-between px-2 py-1 text-xs text-[var(--ds-fg-muted)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <LifeBuoy className="size-3.5" aria-hidden="true" />
+                    Support &amp; GitHub
+                  </span>
+                  <span className="font-mono text-[10px]">Footer</span>
+                </div>
               </div>
             </aside>
 
             <div className="flex min-w-0 flex-col gap-6">
-              <div className="rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5" style={{ boxShadow: 'var(--ds-shadow-l3)' }}>
-                <div className="mb-4 flex items-center justify-between">
-                  <h3 className="text-base font-semibold">Getting Started (7 Crisp Pages)</h3>
-                  <span className="font-mono text-[11px] text-[var(--ds-fg-subtle)]">1+6 Bento (Zero Orphan)</span>
+              <div
+                className="rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
+                style={{ boxShadow: 'var(--ds-shadow-l3)' }}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold text-[var(--ds-fg)]">
+                    Active section: {activeIa.label}
+                  </h3>
+                  <span className="font-mono text-[11px] text-[var(--ds-fg-subtle)]">
+                    {activeIa.count} pages
+                  </span>
                 </div>
+                <p className="mb-4 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
+                  {activeIa.summary}
+                </p>
+
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  {GETTING_STARTED_PAGES.map((page) => (
+                  {SECTION_PAGES[activeIa.id].map((page) => (
                     <div
                       key={page.n}
                       className={`flex items-start gap-3 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3.5 transition-colors hover:border-[var(--ds-line-strong)] ${page.wide ? 'sm:col-span-2' : ''}`}
@@ -1110,10 +900,14 @@ export function DesignSystemPreview() {
                 </div>
               </div>
 
+              <SearchPreview />
+
               <TerminalPreview />
 
+              <ProseSpecimen />
+
               <div className="rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5" style={{ boxShadow: 'var(--ds-shadow-l3)' }}>
-                <h3 className="mb-3 text-base font-semibold">Future-Proof Framework Integrations</h3>
+                <h3 className="mb-3 text-base font-semibold">Framework integration slots</h3>
                 <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
                   {FRAMEWORKS.map((fw) => (
                     <div
@@ -1145,11 +939,10 @@ export function DesignSystemPreview() {
       <footer className="border-t border-[var(--ds-line-subtle)] bg-[var(--ds-sidebar)] py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-[var(--ds-fg-muted)] sm:px-6">
           <span>
-            NextRush Design System v6.0 · Visual Learning Engine preview at{' '}
-            <code className="ds-api">/design-system</code> (zero existing pages modified)
+            NextRush Design System v7.0 preview at <code className="ds-api">/design-system</code>
           </span>
           <Link href="/" className="ds-focus font-medium text-[var(--ds-link)] hover:underline">
-            Return to current Home →
+            Return to home
           </Link>
         </div>
       </footer>

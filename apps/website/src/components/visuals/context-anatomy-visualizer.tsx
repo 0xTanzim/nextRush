@@ -1,12 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  type PredictChallengeConfig,
-  type StageCodeLine,
-  VisualStage,
-  useConceptMastery,
-} from './visual-stage';
+import { useEffect, useState } from 'react';
+import { type StageCodeLine, type TraceTelemetryField, VisualStage } from './visual-stage';
 
 interface ContextPart {
   readonly id: string;
@@ -17,68 +12,94 @@ interface ContextPart {
   readonly title: string;
   readonly caption: string;
   readonly statusPill: string;
+  readonly telemetry: readonly TraceTelemetryField[];
   readonly codeLines: readonly number[];
 }
 
 const CONTEXT_PARTS: readonly ContextPart[] = [
   {
     id: 'params',
-    rawLabel: 'Path Param',
+    rawLabel: 'Path param',
     rawValue: 'POST /api/orders/42',
     ctxProp: 'ctx.params.id',
     ctxValue: '"42"',
-    title: 'URL parameters land directly on ctx.params',
-    caption:
-      'The Segment Trie extracts ":id" from "/api/orders/42" before your handler runs — zero manual string splitting.',
-    statusPill: 'PARAMS · TYPED',
+    title: 'Route parameters bind to ctx.params',
+    caption: 'The Segment Trie extracts :id before your handler runs.',
+    statusPill: 'PARAMS',
+    telemetry: [
+      { label: 'Property', value: 'ctx.params.id', tone: 'bun' },
+      { label: 'Value', value: '"42"' },
+      { label: 'Parsed', value: 'during match' },
+      { label: 'Type', value: 'string' },
+    ],
     codeLines: [2],
   },
   {
     id: 'query',
-    rawLabel: 'Query String',
+    rawLabel: 'Query string',
     rawValue: '?currency=USD&dryRun=true',
     ctxProp: 'ctx.query',
     ctxValue: '{ currency: "USD", dryRun: "true" }',
     title: 'Query strings parse lazily on ctx.query',
-    caption:
-      'NextRush only parses the query string when your handler actually touches ctx.query — zero wasted work on routes that ignore queries.',
+    caption: 'Skipped completely on routes that never read query fields.',
     statusPill: 'QUERY · LAZY',
+    telemetry: [
+      { label: 'Property', value: 'ctx.query', tone: 'bun' },
+      { label: 'currency', value: '"USD"' },
+      { label: 'dryRun', value: '"true"' },
+      { label: 'Cost', value: 'lazy parse' },
+    ],
     codeLines: [3],
   },
   {
     id: 'header',
-    rawLabel: 'HTTP Header',
+    rawLabel: 'HTTP header',
     rawValue: 'x-request-id: req_88a1',
     ctxProp: "ctx.get('x-request-id')",
     ctxValue: '"req_88a1"',
     title: 'Read headers case-insensitively with ctx.get()',
-    caption:
-      'Use ctx.get(name) instead of raw object indexing so "X-Request-Id" and "x-request-id" resolve identically across Bun, Node, and Edge.',
-    statusPill: 'HEADER · SAFE',
+    caption: 'ctx.headers is a plain record; always call ctx.get(name).',
+    statusPill: 'HEADER',
+    telemetry: [
+      { label: 'Method', value: "ctx.get('x-request-id')", tone: 'bun' },
+      { label: 'Value', value: '"req_88a1"' },
+      { label: 'Case', value: 'normalized' },
+      { label: 'Avoid', value: 'ctx.headers.get()', tone: 'err' },
+    ],
     codeLines: [4],
   },
   {
     id: 'body',
-    rawLabel: 'JSON Body',
+    rawLabel: 'JSON body',
     rawValue: '{ "sku": "PRO-1", "qty": 2 }',
     ctxProp: 'await ctx.jsonBody()',
     ctxValue: '{ sku: "PRO-1", qty: 2 }',
-    title: 'Bounded body reading protects memory limits',
-    caption:
-      'NextRush reads the request stream with a strict byte ceiling so an oversized payload gets rejected with 413 instead of crashing your process.',
+    title: 'Bounded body reads enforce byte ceilings',
+    caption: 'Oversized streams reject with 413 instead of exhausting RAM.',
     statusPill: 'BODY · BOUNDED',
+    telemetry: [
+      { label: 'Method', value: 'await ctx.jsonBody()', tone: 'bun' },
+      { label: 'Payload', value: 'PRO-1 (qty: 2)' },
+      { label: 'Guard', value: 'readStreamBounded' },
+      { label: 'Overflow', value: '413 Payload Too Large' },
+    ],
     codeLines: [5],
   },
   {
     id: 'response',
-    rawLabel: 'Response Helper',
+    rawLabel: 'Response helper',
     rawValue: 'HTTP 201 Created · JSON',
     ctxProp: 'ctx.status(201).json(...)',
     ctxValue: 'Web Response (201)',
-    title: 'Return a standard Response in one clean line',
-    caption:
-      'ctx.status(201).json(...) sets Content-Type, serializes JSON, and returns a Web-Standard Response that every runtime understands.',
+    title: 'Return a standard Web Response',
+    caption: 'Sets Content-Type and serializes JSON across every runtime.',
     statusPill: '201 CREATED',
+    telemetry: [
+      { label: 'Helper', value: 'ctx.status(201).json', tone: 'ok' },
+      { label: 'Status', value: '201 Created', tone: 'ok' },
+      { label: 'Type', value: 'Web Response' },
+      { label: 'Portable', value: 'all 5 runtimes', tone: 'bun' },
+    ],
     codeLines: [6],
   },
 ] as const;
@@ -94,10 +115,6 @@ const CTX_CODE: readonly StageCodeLine[] = [
 ] as const;
 
 export function ContextAnatomyVisualizer() {
-  const mastery = useConceptMastery();
-  const solved = mastery.mastered.includes('context');
-  const onSolved = useCallback(() => mastery.unlock('context'), [mastery]);
-
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
@@ -106,49 +123,20 @@ export function ContextAnatomyVisualizer() {
 
   useEffect(() => {
     if (!playing) return;
-    const ms = Math.round(1250 / speed);
-    const id = window.setInterval(() => {
-      setStepIdx((prev) => {
-        if (prev >= CONTEXT_PARTS.length - 1) {
-          setPlaying(false);
-          onSolved();
-          return prev;
-        }
-        return prev + 1;
-      });
+    if (stepIdx >= CONTEXT_PARTS.length - 1) {
+      const stopId = window.setTimeout(() => setPlaying(false), 0);
+      return () => window.clearTimeout(stopId);
+    }
+    const ms = Math.round(1050 / speed);
+    const id = window.setTimeout(() => {
+      setStepIdx((prev) => Math.min(CONTEXT_PARTS.length - 1, prev + 1));
     }, ms);
-    return () => window.clearInterval(id);
-  }, [playing, speed, onSolved]);
-
-  const predictConfig: PredictChallengeConfig = useMemo(
-    () => ({
-      prompt: 'How should you read an incoming request header inside a NextRush handler?',
-      options: [
-        {
-          id: 'get',
-          label: "ctx.get('authorization') — case-insensitive & portable",
-          feedback:
-            "Correct! ctx.get(name) normalizes header casing and works across plain-record and Web Headers adapters alike.",
-        },
-        {
-          id: 'headers-get',
-          label: "ctx.headers.get('authorization')",
-          feedback:
-            "Watch out! ctx.headers is a plain record, not a Web Headers map — always call ctx.get('authorization').",
-        },
-      ],
-      correctId: 'get',
-      onRevealProof: () => {
-        setPlaying(false);
-        setStepIdx(2);
-      },
-    }),
-    [],
-  );
+    return () => window.clearTimeout(id);
+  }, [playing, speed, stepIdx]);
 
   return (
     <VisualStage
-      analogy="Think of Context (ctx) like an airplane tray table — everything from the raw HTTP Request is neatly unpacked in front of you, and you return one Response."
+      ruleSummary="Context exposes route params, lazy query parsing, normalized header lookups via ctx.get(), bounded JSON reading, and Web Response builders."
       trackLabel="ƒ Functional · Context"
       trackTone="fn"
       stepIndex={stepIdx}
@@ -157,6 +145,7 @@ export function ContextAnatomyVisualizer() {
       stepCaption={current.caption}
       statusPill={current.statusPill}
       statusTone={stepIdx === CONTEXT_PARTS.length - 1 ? 'ok' : 'bun'}
+      telemetry={current.telemetry}
       playing={playing}
       speed={speed}
       onPrev={() => {
@@ -165,17 +154,19 @@ export function ContextAnatomyVisualizer() {
       }}
       onNext={() => {
         setPlaying(false);
-        const next = Math.min(CONTEXT_PARTS.length - 1, stepIdx + 1);
-        setStepIdx(next);
-        if (next === CONTEXT_PARTS.length - 1) onSolved();
+        setStepIdx(Math.min(CONTEXT_PARTS.length - 1, stepIdx + 1));
       }}
       onTogglePlay={() => {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           setStepIdx((prev) => (prev + 1) % CONTEXT_PARTS.length);
           return;
         }
-        if (stepIdx >= CONTEXT_PARTS.length - 1) setStepIdx(0);
-        setPlaying((p) => !p);
+        if (playing) {
+          setPlaying(false);
+          return;
+        }
+        setStepIdx(0);
+        setPlaying(true);
       }}
       onReset={() => {
         setPlaying(false);
@@ -189,14 +180,17 @@ export function ContextAnatomyVisualizer() {
       codeFile="src/routes/orders.ts"
       codeLines={CTX_CODE}
       activeCodeLines={current.codeLines}
-      predict={predictConfig}
-      solved={solved}
-      onSolved={onSolved}
+      invariantText="Call ctx.get(name) for headers instead of ctx.headers.get(name). ctx.headers is a plain record."
+      invariantActionLabel="Inspect ctx.get()"
+      onInvariantAction={() => {
+        setPlaying(false);
+        setStepIdx(2);
+      }}
       canvas={
-        <div className="space-y-3">
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-            <span>Raw HTTP Packet (Click any slice)</span>
-            <span>Mapped Context Property</span>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+            <span>HTTP input (click any row)</span>
+            <span>Context property</span>
           </div>
           <div className="space-y-2">
             {CONTEXT_PARTS.map((part, idx) => {
@@ -229,7 +223,7 @@ export function ContextAnatomyVisualizer() {
                     style={{ color: active ? 'var(--ds-fn-text)' : 'var(--ds-fg-subtle)' }}
                     aria-hidden="true"
                   >
-                    →
+                    -&gt;
                   </span>
                   <div className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] px-2.5 py-1.5 font-mono text-[11px]">
                     <span className="block font-semibold text-[var(--ds-bun-text)]">{part.ctxProp}</span>

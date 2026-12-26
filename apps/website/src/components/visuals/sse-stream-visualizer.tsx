@@ -3,12 +3,7 @@
 import { Radio, Unplug } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HighlightedBlock, HighlightedLine } from './syntax-tokens';
-import {
-  PredictChallenge,
-  type PredictChallengeConfig,
-  type StageCodeLine,
-  useConceptMastery,
-} from './visual-stage';
+import type { StageCodeLine } from './visual-stage';
 
 const SSE_CHUNKS = [
   'NextRush ',
@@ -29,27 +24,14 @@ const SSE_CODE: readonly StageCodeLine[] = [
   { n: 2, text: "  const resumeFrom = Number(ctx.get('last-event-id') ?? 0);" },
   { n: 3, text: '  return ctx.sse(async (stream) => {' },
   { n: 4, text: '    for await (const tok of model.stream(resumeFrom, { signal: ctx.request.signal })) {' },
-  { n: 5, text: "      if (ctx.request.signal.aborted) break; // stops upstream work" },
+  { n: 5, text: '      if (ctx.request.signal.aborted) break;' },
   { n: 6, text: "      await stream.send({ id: tok.id, event: 'token', data: tok });" },
   { n: 7, text: '    }' },
   { n: 8, text: '  });' },
   { n: 9, text: '});' },
 ] as const;
 
-export function SseStreamVisualizer({
-  solved: solvedProp,
-  onSolved: onSolvedProp,
-}: {
-  readonly solved?: boolean;
-  readonly onSolved?: () => void;
-}) {
-  const mastery = useConceptMastery();
-  const solved = solvedProp ?? mastery.mastered.includes('sse');
-  const onSolved = useCallback(() => {
-    if (onSolvedProp) onSolvedProp();
-    else mastery.unlock('sse');
-  }, [onSolvedProp, mastery]);
-
+export function SseStreamVisualizer() {
   const [chunks, setChunks] = useState<string[]>(['NextRush ', 'streams ', 'AI ']);
   const [status, setStatus] = useState<'idle' | 'streaming' | 'aborted' | 'done'>('idle');
   const [cursor, setCursor] = useState(3);
@@ -83,34 +65,33 @@ export function SseStreamVisualizer({
         setChunks([...SSE_CHUNKS]);
         setCursor(SSE_CHUNKS.length);
         setStatus('done');
-        onSolved();
         return;
       }
 
       timerRef.current = window.setInterval(() => {
         if (ctrl.signal.aborted || nextIdx >= SSE_CHUNKS.length) {
           cleanup();
-          if (!ctrl.signal.aborted) {
-            setStatus('done');
-            onSolved();
-          }
+          if (!ctrl.signal.aborted) setStatus('done');
           return;
         }
         const token = SSE_CHUNKS[nextIdx];
         nextIdx += 1;
         setChunks((prev) => [...prev, token]);
         setCursor(nextIdx);
-      }, 260);
+        if (nextIdx >= SSE_CHUNKS.length) {
+          cleanup();
+          setStatus('done');
+        }
+      }, 240);
     },
-    [cleanup, cursor, onSolved],
+    [cleanup, cursor],
   );
 
   const disconnect = useCallback(() => {
     abortRef.current?.abort();
     cleanup();
     setStatus('aborted');
-    onSolved();
-  }, [cleanup, onSolved]);
+  }, [cleanup]);
 
   const wirePreview = chunks.length
     ? chunks
@@ -131,38 +112,11 @@ export function SseStreamVisualizer({
           ? [6, 8]
           : [2, 3];
 
-  const predictConfig: PredictChallengeConfig = useMemo(
-    () => ({
-      prompt:
-        'A user closes their browser tab mid-AI response. How does NextRush avoid burning GPU/LLM tokens forever?',
-      options: [
-        {
-          id: 'abort',
-          label: 'Fires ctx.request.signal (AbortSignal) immediately to stop upstream work',
-          feedback:
-            'Click Start SSE Stream then Disconnect Client — AbortSignal flips to true with 0 leaked timers, and Last-Event-ID lets them resume cleanly.',
-        },
-        {
-          id: 'timeout',
-          label: 'Waits 60 seconds for an HTTP idle timeout before canceling',
-          feedback:
-            'Waiting for a timeout wastes compute! NextRush propagates standard AbortSignal immediately on client disconnect.',
-        },
-      ],
-      correctId: 'abort',
-      onRevealProof: () => startStream(false),
-    }),
-    [startStream],
-  );
-
   return (
-    <div className="not-prose my-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-3.5 py-2.5">
+    <div className="not-prose my-4 space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
-          <span className="mr-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ds-link)]">
-            Mental Model
-          </span>
-          Think of SSE like a live conveyor belt — tokens flow one chunk at a time, AbortSignal hits the emergency stop, and Last-Event-ID picks up right where you left off.
+          SSE streams chunks over one HTTP response, cancels upstream work on AbortSignal, and resumes from Last-Event-ID.
         </p>
         <span className="shrink-0 rounded-full border border-[var(--ds-bun-border)] bg-[var(--ds-bun-wash)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--ds-bun-text)]">
           Web-Standard · SSE
@@ -177,7 +131,7 @@ export function SseStreamVisualizer({
             className="ds-focus ds-btn-primary inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold"
           >
             <Radio className="size-3.5" aria-hidden="true" />
-            {status === 'streaming' ? 'Restart Stream' : 'Start SSE Stream'}
+            {status === 'streaming' ? 'Restart stream' : 'Start SSE stream'}
           </button>
           <button
             type="button"
@@ -191,7 +145,7 @@ export function SseStreamVisualizer({
             }}
           >
             <Unplug className="size-3.5" aria-hidden="true" />
-            Disconnect Client
+            Disconnect client
           </button>
           {status === 'aborted' && cursor < SSE_CHUNKS.length ? (
             <button
@@ -235,55 +189,58 @@ export function SseStreamVisualizer({
         </div>
       </div>
 
-      <div className="rounded-xl border border-[var(--ds-line)] bg-[var(--ds-page)] p-3">
-        <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-          <span>Token Conveyor Belt</span>
-          <span>AbortSignal: {status === 'aborted' ? 'TRUE (Stopped)' : 'false'}</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {SSE_CHUNKS.map((tok, i) => {
-            const sent = i < chunks.length;
-            const head = i === chunks.length - 1 && status === 'streaming';
-            return (
-              <span
-                key={`tok-${i}`}
-                className="rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-200"
-                style={{
-                  borderColor: head
-                    ? 'var(--ds-bun)'
-                    : sent
-                      ? 'var(--ds-ok-border)'
-                      : 'var(--ds-line-subtle)',
-                  backgroundColor: head
-                    ? 'var(--ds-bun-wash)'
-                    : sent
-                      ? 'var(--ds-ok-wash)'
-                      : 'var(--ds-card)',
-                  color: head
-                    ? 'var(--ds-bun-text)'
-                    : sent
-                      ? 'var(--ds-ok-text)'
-                      : 'var(--ds-fg-subtle)',
-                  opacity: sent ? 1 : 0.45,
-                }}
-              >
-                #{i + 1} {tok.trim()}
-              </span>
-            );
-          })}
-        </div>
-      </div>
+      <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]">
+        <div
+          className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-3.5"
+          style={{ boxShadow: 'var(--ds-inner-well)' }}
+        >
+          <div>
+            <div className="mb-1.5 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              <span>Chunk frames</span>
+              <span>AbortSignal: {status === 'aborted' ? 'aborted' : 'active'}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SSE_CHUNKS.map((tok, i) => {
+                const sent = i < chunks.length;
+                const head = i === chunks.length - 1 && status === 'streaming';
+                return (
+                  <span
+                    key={`tok-${i}`}
+                    className="rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-200"
+                    style={{
+                      borderColor: head
+                        ? 'var(--ds-bun)'
+                        : sent
+                          ? 'var(--ds-ok-border)'
+                          : 'var(--ds-line-subtle)',
+                      backgroundColor: head
+                        ? 'var(--ds-bun-wash)'
+                        : sent
+                          ? 'var(--ds-ok-wash)'
+                          : 'var(--ds-card)',
+                      color: head
+                        ? 'var(--ds-bun-text)'
+                        : sent
+                          ? 'var(--ds-ok-text)'
+                          : 'var(--ds-fg-subtle)',
+                      opacity: sent ? 1 : 0.45,
+                    }}
+                  >
+                    #{i + 1} {tok.trim()}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-3">
           <div
-            className="min-w-0 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-page)] p-4"
+            className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3"
             aria-live="polite"
           >
-            <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              Client Stream Output
+            <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              Client output
             </div>
-            <p className="min-h-[3.5rem] text-sm leading-relaxed text-[var(--ds-fg)]">
+            <p className="min-h-[2.75rem] text-sm leading-relaxed text-[var(--ds-fg)]">
               {chunks.join('')}
               {status === 'streaming' ? (
                 <span
@@ -293,52 +250,61 @@ export function SseStreamVisualizer({
               ) : null}
             </p>
           </div>
+        </div>
 
+        <div className="flex min-w-0 flex-col gap-3">
           <div
-            className="min-w-0 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-4"
-            style={{ boxShadow: 'var(--ds-inner-well)' }}
+            className="min-w-0 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-elevated)] p-3"
+            style={{ boxShadow: 'var(--ds-shadow-l2)' }}
           >
-            <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              Raw SSE Wire Frames
+            <div className="mb-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              SSE wire frames
             </div>
-            <pre className="ds-thin-scroll overflow-x-auto font-mono text-[11px] leading-relaxed text-[var(--ds-fg)]">
+            <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--ds-fg)]">
               <code>
                 <HighlightedBlock code={wirePreview} />
               </code>
             </pre>
           </div>
-        </div>
 
-        <div
-          className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-          style={{ boxShadow: 'var(--ds-inner-well)' }}
-        >
-          <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-            <span>src/routes/chat.ts</span>
-            <span>Synced with stream</span>
-          </div>
-          <div className="ds-thin-scroll max-w-full overflow-x-auto py-2.5 font-mono text-[11.5px] leading-6">
-            {SSE_CODE.map((line) => {
-              const active = activeLines.includes(line.n);
-              return (
-                <div
-                  key={`sse-${line.n}`}
-                  className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
-                >
-                  <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
-                    {line.n}
-                  </span>
-                  <code className="whitespace-pre pr-3">
-                    <HighlightedLine text={line.text} />
-                  </code>
-                </div>
-              );
-            })}
+          <div
+            className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
+            style={{ boxShadow: 'var(--ds-inner-well)' }}
+          >
+            <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
+              <span>src/routes/chat.ts</span>
+              <span>Synced source</span>
+            </div>
+            <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
+              {SSE_CODE.map((line) => {
+                const active = activeLines.includes(line.n);
+                return (
+                  <div
+                    key={`sse-${line.n}`}
+                    className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
+                  >
+                    <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                      {line.n}
+                    </span>
+                    <code className="whitespace-pre pr-3">
+                      <HighlightedLine text={line.text} />
+                    </code>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      <PredictChallenge config={predictConfig} solved={solved} onSolved={onSolved} />
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-3 py-2 text-xs">
+        <span className="text-[var(--ds-fg-secondary)]">
+          <strong className="mr-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg)]">
+            Invariant.
+          </strong>
+          Client disconnect aborts ctx.request.signal immediately so upstream loops exit with zero leaked timers.
+        </span>
+      </div>
     </div>
   );
 }

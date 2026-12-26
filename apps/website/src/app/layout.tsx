@@ -127,9 +127,11 @@ export default function Layout({ children }: LayoutProps<'/'>) {
       suppressHydrationWarning
     >
       <body className="flex flex-col min-h-screen font-sans antialiased">
-        <Script id="structured-data" type="application/ld+json" strategy="beforeInteractive">
-          {JSON.stringify(structuredData)}
-        </Script>
+        <script
+          id="structured-data"
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        />
         <Provider>{children}</Provider>
         <Script src="/webmcp.js" strategy="afterInteractive" />
       </body>

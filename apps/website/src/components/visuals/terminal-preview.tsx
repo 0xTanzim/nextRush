@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertCircle, Check, Copy, RotateCcw, Terminal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HighlightedLine } from './syntax-tokens';
 
 interface PlainRow {
@@ -101,21 +101,22 @@ export function TerminalPreview() {
   const [activeCmd, setActiveCmd] = useState('routes');
   const [mode, setMode] = useState<'plain' | 'json' | 'split'>('split');
   const [replayKey, setReplayKey] = useState(0);
+  const [replayMaxLines, setReplayMaxLines] = useState(0);
   const [visibleCount, setVisibleCount] = useState(99);
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'err'>('idle');
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const demo = CLI_DEMOS.find((d) => d.cmd === activeCmd) ?? CLI_DEMOS[0];
   const jsonLines = demo.json.split('\n');
   const tailArgs = demo.promptArgs.startsWith(demo.title)
     ? demo.promptArgs.slice(demo.title.length).trim()
     : demo.promptArgs;
-
-  const activeLineCount =
-    mode === 'plain'
-      ? demo.plainRows.length
-      : mode === 'json'
-        ? jsonLines.length
-        : Math.max(demo.plainRows.length, jsonLines.length);
 
   const triggerReplay = (nextCmd?: string) => {
     const targetCmd = nextCmd ?? activeCmd;
@@ -125,36 +126,34 @@ export function TerminalPreview() {
       setVisibleCount(99);
       return;
     }
-    const targetCount =
-      mode === 'plain'
-        ? targetDemo.plainRows.length
-        : mode === 'json'
-          ? targetDemo.json.split('\n').length
-          : Math.max(targetDemo.plainRows.length, targetDemo.json.split('\n').length);
+    const targetCount = Math.max(targetDemo.plainRows.length, targetDemo.json.split('\n').length);
     setVisibleCount(0);
+    setReplayMaxLines(targetCount);
     setReplayKey((k) => k + 1);
     if (targetCount <= 0) setVisibleCount(99);
   };
 
   useEffect(() => {
-    if (replayKey === 0) return;
+    if (replayKey === 0 || replayMaxLines <= 0) return;
     let step = 0;
     const id = window.setInterval(() => {
       step += 1;
-      setVisibleCount(step);
-      if (step >= activeLineCount) window.clearInterval(id);
+      setVisibleCount(step >= replayMaxLines ? 99 : step);
+      if (step >= replayMaxLines) window.clearInterval(id);
     }, 75);
     return () => window.clearInterval(id);
-  }, [replayKey, activeLineCount]);
+  }, [replayKey, replayMaxLines]);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(`nextrush ${demo.promptArgs}`);
       setCopyState('ok');
-      window.setTimeout(() => setCopyState('idle'), 1500);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopyState('idle'), 1500);
     } catch {
       setCopyState('err');
-      window.setTimeout(() => setCopyState('idle'), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopyState('idle'), 2000);
     }
   };
 
@@ -212,7 +211,7 @@ export function TerminalPreview() {
                 copyState === 'ok'
                   ? 'CLI command copied'
                   : copyState === 'err'
-                    ? 'Copy failed — clipboard unavailable'
+                    ? 'Copy failed: clipboard unavailable'
                     : 'Copy CLI command'
               }
               className="ds-focus inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] text-[var(--ds-fg-muted)] hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
@@ -232,7 +231,7 @@ export function TerminalPreview() {
           {copyState === 'ok'
             ? `Copied nextrush ${demo.promptArgs}`
             : copyState === 'err'
-              ? 'Clipboard unavailable — select command text to copy.'
+              ? 'Clipboard unavailable. Select command text to copy.'
               : ''}
         </span>
 

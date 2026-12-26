@@ -165,9 +165,71 @@ const VISUAL_LLM_SPECS: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /<CodeWorkbench\b[^>]*\/>/g,
-    '> **Pure Track Contract:** Choose either `ƒ Functional` (`createApp`, `createRouter`, `(ctx, next)`) or `@ Class-Based` (`nextrush/class`, `@Controller`, `static readonly inject`) — keep each project on one pure track.',
+    '> **Pure Track Contract:** Choose either `ƒ Functional` (`createApp`, `createRouter`, `(ctx, next)`) or `@ Class-Based` (`nextrush/class`, `@Controller`, `static readonly inject`). Keep each project on one pure track.',
+  ],
+  [
+    /<DiagramFrame\b[\s\S]*?\/>/g,
+    '> **Diagram Contract:** Architecture diagram framed with strict Mermaid rendering, explicit zoom controls, and plain-text AX fallback.',
+  ],
+  [
+    /<PipelineStepper\b[\s\S]*?\/>/g,
+    '> **Pipeline Stepper Contract:** Ordered execution stages with non-color state indicators (`pending`, `active`, `done`, `bypassed`, `error`) and short-circuit detour routing.',
+  ],
+  [
+    /<PatternCompare\b[\s\S]*?\/>/g,
+    '> **Pattern Comparison Contract:** Side-by-side Avoid vs Use guidance detailing exact failure modes and recommended NextRush API usage.',
+  ],
+  [
+    /<ApiTable\b[\s\S]*?\/>/g,
+    '> **API Reference Table Contract:** Structured Member, Type, Default, and Behavior signatures for the documented NextRush surface.',
+  ],
+  [
+    /<AnatomyCanvas\b[\s\S]*?\/>/g,
+    '> **Code Anatomy Contract:** Numbered callouts linking each handler line to its runtime, security, or routing responsibility.',
+  ],
+  [
+    /<ProjectExplorer\b[\s\S]*?\/>/g,
+    '> **Project Structure Contract:** Track-pure file layout showing module ownership and import direction for Functional (`nextrush`) vs Class-Based (`nextrush/class`).',
+  ],
+  [
+    /<SearchPreview\b[\s\S]*?\/>/g,
+    '> **Documentation Search Contract:** Scoped Cmd+K search across Functional, Class-Based, Reference, and `NR_*` error codes.',
+  ],
+  [
+    /<ProseSpecimen\b[\s\S]*?\/>/g,
+    '> **Editorial Copy Contract:** 64ch reading measure, sentence-case headings, two-tier inline code, and zero filler prose.',
+  ],
+  [
+    /<ContractStrip\b[\s\S]*?\/>/g,
+    '> **HTTP Wire Contract:** Synchronized Wire Request -> NextRush Handler -> Wire Response mapping for path params, headers, status, and JSON payloads.',
+  ],
+  [
+    /<RuntimeDiffStrip\b[\s\S]*?\/>/g,
+    '> **Runtime Boot Delta Contract:** Single-line entrypoint switching across Bun (#1), Node >= 24 (#2), Edge (#3), Lambda (#4), and Deno (#5) with identical handlers.',
+  ],
+  [
+    /<LookupTraceCompare\b[\s\S]*?\/>/g,
+    '> **Route Lookup Comparison Contract:** Compares O(depth) Segment Trie hops against linear flat-scan checks across mounted routes.',
   ],
 ];
+
+function extractDiagramFallbacks(rawMarkdown: string): string[] {
+  const results: string[] = [];
+  const tagRe = /<DiagramFrame\b([\s\S]*?)(?:\/>|<\/DiagramFrame>)/g;
+  let match: RegExpExecArray | null;
+  while ((match = tagRe.exec(rawMarkdown)) !== null) {
+    const attrs = match[1] ?? '';
+    const title = attrs.match(/\btitle="([^"]+)"/)?.[1];
+    const fallback = attrs.match(/\baxFallback=(?:"([^"]+)"|\{`([\s\S]*?)`\})/)?.[1]
+      ?? attrs.match(/\baxFallback=\{`([\s\S]*?)`\}/)?.[1];
+    if (fallback) {
+      results.push(
+        `> **Diagram Fallback${title ? ` (${title})` : ''}:** ${fallback.replace(/\s+/g, ' ').trim()}`,
+      );
+    }
+  }
+  return results;
+}
 
 function sanitizeLLMMarkdown(markdown: string): string {
   const segments = markdown.split(/(```[\s\S]*?```)/g);
@@ -184,7 +246,8 @@ function sanitizeLLMMarkdown(markdown: string): string {
 
     return next
       .replace(/<Mermaid[\s\S]*?\/>/g, '')
-      .replace(/^\s*<\/?[A-Z][A-Za-z0-9]*(?:\s+[^>]*)?>\s*$/gm, '')
+      .replace(/^\s*<[A-Z][A-Za-z0-9]*(?:\s[\s\S]*?)?\/?>\s*$/gm, '')
+      .replace(/^\s*<\/[A-Z][A-Za-z0-9]*>\s*$/gm, '')
       .replace(/^\s*(import|export)\s.+$/gm, '');
   });
 
@@ -197,6 +260,12 @@ function sanitizeLLMMarkdown(markdown: string): string {
 function extractVisualContracts(rawMarkdown: string): string {
   const matched: string[] = [];
   const seen = new Set<string>();
+  for (const fallback of extractDiagramFallbacks(rawMarkdown)) {
+    if (!seen.has(fallback)) {
+      seen.add(fallback);
+      matched.push(fallback);
+    }
+  }
   for (const [pattern, replacement] of VISUAL_LLM_SPECS) {
     pattern.lastIndex = 0;
     if (pattern.test(rawMarkdown) && !seen.has(replacement)) {
