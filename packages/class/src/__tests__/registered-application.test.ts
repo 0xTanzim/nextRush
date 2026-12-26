@@ -38,7 +38,7 @@ describe('RegisteredApplication.application', () => {
     expect([...routes.keys()]).toContain('GET /health');
   });
 
-  it('accepts CoreContainer-shaped app.container without compile() and preserves concrete app type', async () => {
+  it('accepts container without compile() at runtime and preserves concrete app type', async () => {
     const routes = new Map<string, RouteHandler>();
     const coreLikeApp: AppLike & { customProbe(): string } = {
       container: {
@@ -53,7 +53,7 @@ describe('RegisteredApplication.application', () => {
         createChild() {
           return this;
         },
-      },
+      } as unknown as NonNullable<AppLike['container']>,
       route(method: string, path: string, handler: RouteHandler) {
         routes.set(`${method} ${path}`, handler);
       },

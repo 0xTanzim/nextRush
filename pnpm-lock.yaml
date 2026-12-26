@@ -2130,9 +2130,6 @@ importers:
       '@nextrush/router':
         specifier: workspace:*
         version: link:../router
-      '@nextrush/types':
-        specifier: workspace:*
-        version: link:../types
     devDependencies:
       tsdown:
         specifier: catalog:tooling

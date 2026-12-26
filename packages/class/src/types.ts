@@ -12,7 +12,6 @@ import type {
 import { BODY_READER } from '@nextrush/http-codec/symbols';
 import { ROUTE_METADATA } from '@nextrush/stage-meta';
 import type {
-  Container as CoreContainer,
   HttpMethod as CoreHttpMethod,
   RouteMetadata as CoreRouteMetadata,
   StandardSchemaIssue,
@@ -106,7 +105,7 @@ export interface ExtensionLike {
 }
 
 export interface AppLike {
-  readonly container?: Container | CoreContainer;
+  readonly container?: Container;
   readonly telemetryObserver?: TelemetryObserver;
   /** Per-app capability registry used by `registerModule` to resolve observe handles (`OBSERVE_HANDLE_KEY`). */
   readonly capabilities?: {

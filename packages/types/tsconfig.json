@@ -4,6 +4,7 @@
   "compilerOptions": {
     "outDir": "./dist",
     "rootDir": "./src",
+    "lib": ["ES2025", "DOM", "DOM.Iterable", "ESNext.Disposable"],
     "types": []
   },
   "include": ["src/**/*.ts"],

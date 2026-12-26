@@ -8,7 +8,7 @@
 | --- | --- |
 | **Package** | `@nextrush/testing` |
 | **Layer** | tooling (sits above `core`/`router`/`di`/`class`, consumed only by test files) |
-| **Depends on** | `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types` |
+| **Depends on** | `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class` |
 | **Depended on by** | nothing in the framework — a leaf package imported only from `*.test.ts` files in application code |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 1 file (`test-module.ts`) · ~230 LOC |
@@ -72,7 +72,7 @@ block-beta
 > `@nextrush/testing` imports downward only, from `body-parser`, `core`, `router`, `di`, `class`, and `types`. Nothing in the framework imports `@nextrush/testing` back — it is a leaf, consumed exclusively by application test files.
 
 **Dependency rules:**
-- **Allowed:** `@nextrush/testing → @nextrush/body-parser`, `→ @nextrush/core`, `→ @nextrush/router`, `→ @nextrush/di`, `→ @nextrush/class`, `→ @nextrush/types`
+- **Allowed:** `@nextrush/testing → @nextrush/body-parser`, `→ @nextrush/core`, `→ @nextrush/router`, `→ @nextrush/di`, `→ @nextrush/class`
 - **Forbidden:** any framework package importing `@nextrush/testing`
 
 ---

@@ -1,189 +1,75 @@
 import type {
+  AbstractConstructor,
+  ClassProvider,
+  CompileOptions,
+  CompiledContainer,
+  CompiledRoutePlan,
+  ConfigOptions,
+  Constructor,
+  Container,
+  ContainerInspection,
+  DelayedToken,
+  DependencySpec,
+  FactoryProvider,
+  InjectionDescriptor,
+  InstanceDecoratorMeta,
+  InstanceVisitor,
+  ModuleVisibilityNode,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  Provider,
+  ProviderInspection,
+  RegisterOptions,
+  RequestScope,
+  RouteAllocationPlan,
+  RoutePlanOptions,
+  RouteScopedResolver,
   Scope,
+  ServiceKind,
   ServiceOptions,
+  ShutdownOptions,
+  StaticInjectableConstructor,
+  Token,
   ValueProvider,
 } from '@nextrush/types';
 
-export type { Scope, ServiceOptions, ValueProvider };
-
-export type Constructor<T = unknown> = new (...args: never[]) => T;
-
-export type AbstractConstructor<T = unknown> = abstract new (...args: never[]) => T;
-
-export type Token<T = unknown> = Constructor<T> | AbstractConstructor<T> | string | symbol;
-
-export type ServiceKind = 'service' | 'repository' | 'config' | 'injectable';
-
-export interface ConfigOptions {
-  readonly prefix?: string;
-  readonly scope?: Scope;
-}
-
-export interface ClassProvider<T = unknown> {
-  readonly useClass: Constructor<T>;
-}
+export type {
+  AbstractConstructor,
+  ClassProvider,
+  CompileOptions,
+  CompiledContainer,
+  CompiledRoutePlan,
+  ConfigOptions,
+  Constructor,
+  Container,
+  ContainerInspection,
+  DelayedToken,
+  DependencySpec,
+  FactoryProvider,
+  InjectionDescriptor,
+  InstanceDecoratorMeta,
+  InstanceVisitor,
+  ModuleVisibilityNode,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  Provider,
+  ProviderInspection,
+  RegisterOptions,
+  RequestScope,
+  RouteAllocationPlan,
+  RoutePlanOptions,
+  RouteScopedResolver,
+  Scope,
+  ServiceKind,
+  ServiceOptions,
+  ShutdownOptions,
+  StaticInjectableConstructor,
+  Token,
+  ValueProvider,
+};
 
 export const CONTAINER: Token<Container> = Symbol.for(
   '@nextrush/di/CONTAINER',
 );
-
-export interface FactoryProvider<T = unknown> {
-  readonly useFactory: (...deps: unknown[]) => T | Promise<T>;
-  readonly inject?: readonly DependencySpec[];
-}
-
-export type Provider<T = unknown> =
-  | ClassProvider<T>
-  | ValueProvider<T>
-  | FactoryProvider<T>;
-
-export interface RegisterOptions {
-  readonly scope?: Scope;
-  readonly multi?: boolean;
-}
-
-export interface DelayedToken<T = unknown> {
-  readonly __nextrushDelay: true;
-  readonly forwardRef: () => Constructor<T>;
-}
-
-export interface InjectionDescriptor<T = unknown> {
-  readonly token: Token<T> | DelayedToken<T>;
-  readonly optional?: boolean;
-}
-
-export type DependencySpec =
-  | Token
-  | DelayedToken
-  | InjectionDescriptor;
-
-export interface StaticInjectableConstructor<T = object> extends Constructor<T> {
-  readonly inject?: readonly DependencySpec[];
-}
-
-export interface OnInit {
-  onInit(): void | Promise<void>;
-}
-
-export interface OnShutdown {
-  onShutdown(): void | Promise<void>;
-}
-
-export interface OnRequestEnd {
-  onRequestEnd(): void | Promise<void>;
-}
-
-export interface ShutdownOptions {
-  readonly timeout?: number;
-}
-
-export interface ModuleVisibilityNode {
-  readonly name: string;
-  readonly global?: boolean;
-  readonly imports?: readonly ModuleVisibilityNode[];
-  readonly providers?: readonly Token[];
-  readonly exports?: readonly Token[];
-  readonly controllers?: readonly Token[];
-}
-
-export interface ProviderInspection {
-  readonly token: string;
-  readonly declaredScope: Scope;
-  readonly effectiveScope: Scope;
-  readonly bubbled: boolean;
-  readonly bubbledFrom?: string;
-  readonly dependencies: readonly string[];
-  readonly hasInit: boolean;
-  readonly hasShutdown: boolean;
-  readonly hasRequestEnd: boolean;
-}
-
-export interface ContainerInspection {
-  readonly requestSlotCount: number;
-  readonly hasLifecycleHooks: boolean;
-  readonly hasRequestDisposers: boolean;
-  readonly providers: readonly ProviderInspection[];
-}
-
-export interface InstanceDecoratorMeta {
-  readonly token: Token;
-  readonly scope: Scope;
-  readonly providerKind: 'class' | 'factory' | 'value';
-  readonly target?: Constructor;
-}
-
-export interface InstanceVisitor {
-  readonly match?: (meta: InstanceDecoratorMeta) => boolean;
-  visit<T>(instance: T, meta: InstanceDecoratorMeta): T;
-}
-
-export interface CompileOptions {
-  readonly modules?: readonly ModuleVisibilityNode[];
-  readonly strictScopes?: 'bubble' | 'error';
-  readonly entryTokens?: readonly Token[];
-  readonly onDisposalError?: (error: Error) => void;
-  readonly instanceVisitor?: InstanceVisitor;
-}
-
-export interface RequestScope {
-  readonly slots: unknown[];
-  get(slotId: number): unknown;
-  set(slotId: number, value: unknown): void;
-  has(slotId: number): boolean;
-  [Symbol.dispose](): void;
-  [Symbol.asyncDispose](): Promise<void>;
-}
-
-export type RouteAllocationPlan = 'none' | 'tree' | 'compact' | 'full';
-
-export interface RoutePlanOptions {
-  readonly contextToken?: Token;
-}
-
-export type RouteScopedResolver<T = unknown> = (slots?: unknown[], ctxValue?: unknown) => T;
-
-export interface CompiledRoutePlan {
-  readonly mode: RouteAllocationPlan;
-  readonly slotCount: number;
-  readonly hasDisposers: boolean;
-  readonly usesContextToken: boolean;
-  readonly contextSlotId: number | undefined;
-  readonly createSlots: () => unknown[];
-  getResolver<T>(token: Token<T>): RouteScopedResolver<T>;
-  readonly disposeSlots: (slots: unknown[]) => void | Promise<void>;
-}
-
-export interface CompiledContainer {
-  readonly requestSlotCount: number;
-  readonly hasLifecycleHooks: boolean;
-  readonly hasRequestDisposers: boolean;
-  has(token: Token): boolean;
-  effectiveScopeOf(token: Token): Scope;
-  usesRequestScopeOf(token: Token): boolean;
-  getSlotId(token: Token): number | undefined;
-  getSingleton<T>(token: Token<T>): T;
-  createRequestScope(): RequestScope;
-  createRawSlots(): unknown[];
-  resolveInRequest<T>(token: Token<T>, scope: RequestScope): T;
-  disposeRequestScope(scope: RequestScope): void | Promise<void>;
-  getResolver<T>(token: Token<T>): (scope?: RequestScope) => T;
-  getRawResolver<T>(token: Token<T>): (slots?: unknown[]) => T;
-  compileRoutePlan(rootTokens: readonly Token[], options?: RoutePlanOptions): CompiledRoutePlan;
-  inspect(): ContainerInspection;
-  init(): Promise<void>;
-  shutdown(options?: ShutdownOptions): Promise<Error[]>;
-  [Symbol.asyncDispose](): Promise<void>;
-}
-
-export interface Container {
-  register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): this;
-  resolve<T>(token: Token<T>): T;
-  resolveAsync<T>(token: Token<T>): Promise<T>;
-  resolveAll<T>(token: Token<T>): T[];
-  isRegistered(token: Token): boolean;
-  clearInstances(): void;
-  reset(): void;
-  createChild(): Container;
-  bootstrap(): Promise<void>;
-  compile(options?: CompileOptions): CompiledContainer;
-}

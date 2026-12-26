@@ -25,7 +25,7 @@
 
 - Zero runtime dependencies (`vitest` and `reflect-metadata` are NOT required; works in any ESM test runner)
 - Supports flat `ModuleProviderInput` (`{ provide, useValue | useClass | useFactory, inject?, scope? }`) and typed `createToken<T>()` tokens
-- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`; depends on `@nextrush/body-parser` for opt-in `bodyParser: true | BodyParserOptions` (off by default to match production `createApp()`, per RFC-062)
+- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`; depends on `@nextrush/body-parser` for opt-in `bodyParser: true | BodyParserOptions` (off by default to match production `createApp()`, per RFC-062)
 - ESM-only, fully typed, zero `any`
 - Each `.compile()` call produces a brand-new container and router -- no shared singletons across tests
 
@@ -240,7 +240,7 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 | Bun / Deno / Edge | Not applicable | This package is a test harness, not an app runtime target; test the code your app runs on those runtimes through the normal cross-adapter conformance suite instead |
 
 **Integration**
-- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
+- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`
 - **Works with:** any test runner that can `await` a Promise (Vitest, in this repo's own test suite)
 - **Incompatible with:** none
 

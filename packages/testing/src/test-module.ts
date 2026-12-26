@@ -12,7 +12,6 @@ import type {
   ModuleProviderInput,
   RegisteredApplication,
 } from '@nextrush/class';
-import type { Container as CoreContainer } from '@nextrush/types';
 
 type FactoryFn = (...args: unknown[]) => unknown;
 
@@ -189,7 +188,7 @@ export class TestModuleBuilder {
     await container.bootstrap();
 
     const router = new Router();
-    const app = new Application({ router, container: container as unknown as CoreContainer });
+    const app = new Application({ router, container });
 
     if (this.config.bodyParser === true) {
       app.use(bodyParser());

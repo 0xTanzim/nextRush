@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as typesApi from '../index';
 
 import type {
+  AbstractConstructor,
   AXFragment,
   AdapterContext,
   AdapterContextFactory,
@@ -17,14 +18,19 @@ import type {
   BodySourceOptions,
   ClassProvider,
   CommonHttpMethod,
+  CompileOptions,
   CompiledApp,
   CompiledAppIR,
+  CompiledContainer,
   CompiledMatcher,
   CompiledRouteIR,
   CompiledRouteMatch,
+  CompiledRoutePlan,
   CompiledSlot,
+  ConfigOptions,
   Constructor,
   Container,
+  ContainerInspection,
   ContentTypeValue,
   Context,
   ContextOptions,
@@ -34,6 +40,8 @@ import type {
   CookiePriority,
   DISPATCH_SETTLED_SYNC,
   DeferredBodyReader,
+  DelayedToken,
+  DependencySpec,
   DiagnosticEvidence,
   DirectStaticGetTable,
   DispatchMarkerCarrier,
@@ -57,7 +65,10 @@ import type {
   IncomingHeaders,
   InferInput,
   InferOutput,
+  InjectionDescriptor,
   InlineRouteContract,
+  InstanceDecoratorMeta,
+  InstanceVisitor,
   IrDiagnostic,
   IrPass,
   IrPassAnalysisResult,
@@ -69,6 +80,7 @@ import type {
   Middleware,
   MiddlewareIdentity,
   MiddlewareMeta,
+  ModuleVisibilityNode,
   NDJSONStreamWriter,
   NEXTRUSH_ERROR_BRAND,
   Next,
@@ -76,6 +88,9 @@ import type {
   NextRushErrorEnvelope,
   NodeStreamLike,
   OUTGOING_RESPONSE,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
   OperatorErrorRecord,
   OutgoingHeaders,
   OutgoingResponseHandle,
@@ -87,6 +102,7 @@ import type {
   PipelineStage,
   PlatformId,
   Provider,
+  ProviderInspection,
   ProxyTrust,
   QueryParams,
   ROUTE_METADATA,
@@ -94,10 +110,12 @@ import type {
   RegisterOptions,
   ReplayabilityLevel,
   ReproStub,
+  RequestScope,
   ResponseBody,
   ResponseHeaders,
   ResponseOptions,
   Route,
+  RouteAllocationPlan,
   RouteAuthPolicy,
   RouteCapsMask,
   RouteEntry,
@@ -109,6 +127,8 @@ import type {
   RouteParam,
   RouteParams,
   RoutePattern,
+  RoutePlanOptions,
+  RouteScopedResolver,
   RouteTelemetryMeta,
   Router,
   RouterOptions,
@@ -130,13 +150,16 @@ import type {
   ServerAdapter,
   ServerAddress,
   ServerHandle,
+  ServiceKind,
   ServiceOptions,
+  ShutdownOptions,
   SignedCookieCapability,
   SourceOrigin,
   StageEffectsMask,
   StageIR,
   StageKindValue,
   StageStartOptions,
+  StaticInjectableConstructor,
   StandardJSONSchemaConverter,
   StandardJSONSchemaOptions,
   StandardJSONSchemaProps,
@@ -219,7 +242,9 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ContextOptions,
       ContextState,
       ContentTypeValue,
-      DiagnosticEvidence,
+      DelayedToken,
+  DependencySpec,
+  DiagnosticEvidence,
       DirectStaticGetTable,
       DoctorCheck,
       DoctorReport,
@@ -245,12 +270,16 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       Middleware,
       MiddlewareIdentity,
       MiddlewareMeta,
-      NDJSONStreamWriter,
+      ModuleVisibilityNode,
+  NDJSONStreamWriter,
       Next,
       NextRushDiagnosticError,
       NextRushErrorEnvelope,
       NodeStreamLike,
-      OperatorErrorRecord,
+      OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  OperatorErrorRecord,
       OutgoingHeaders,
       OutgoingResponseHandle,
       ParsedBody,
@@ -327,7 +356,10 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       DeferredBodyReader,
       DispatchMarkerCarrier,
       ExecutionTier,
-      InlineRouteContract,
+      InjectionDescriptor,
+  InlineRouteContract,
+  InstanceDecoratorMeta,
+  InstanceVisitor,
       IrDiagnostic,
       IrPass,
       IrPassContext,
@@ -340,7 +372,9 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ParamDescriptorIR,
       ParsedCookies,
       PlatformId,
-      ProxyTrust,
+      Provider,
+  ProviderInspection,
+  ProxyTrust,
       RouteCapsMask,
       RouteAuthPolicy,
       SecurityCapability,
@@ -400,5 +434,45 @@ describe('Public API surface (AX model and compiler diagnostics)', () => {
     expect(withDiagnostics.diagnostics?.[0]?.code).toBe('NR_DIAG');
     const withoutDiagnostics: Pick<CompiledApp, 'diagnostics'> = {};
     expect(withoutDiagnostics.diagnostics).toBeUndefined();
+  });
+
+  it('aligns DI container types with @nextrush/di as a single source of truth', () => {
+    expectTypeOf<Constructor<object>>().toEqualTypeOf<new (...args: never[]) => object>();
+    expectTypeOf<AbstractConstructor<object>>().toExtend<Token<object>>();
+    expectTypeOf<RegisterOptions['multi']>().toEqualTypeOf<boolean | undefined>();
+    expectTypeOf<ReturnType<Container['register']>>().toEqualTypeOf<Container>();
+    expectTypeOf<Container['compile']>().toBeFunction();
+    expectTypeOf<ReturnType<Container['compile']>>().toEqualTypeOf<CompiledContainer>();
+    expectTypeOf<Container['isRegistered']>().toEqualTypeOf<(token: Token) => boolean>();
+    expectTypeOf<ClassProvider<object>>().toEqualTypeOf<{
+      readonly useClass: Constructor<object>;
+    }>();
+    expectTypeOf<FactoryProvider<object>>().toEqualTypeOf<{
+      readonly useFactory: (...deps: unknown[]) => object | Promise<object>;
+      readonly inject?: readonly DependencySpec[];
+    }>();
+    type ExtraDiSurface = [
+      ConfigOptions,
+      ContainerInspection,
+      DelayedToken,
+      InjectionDescriptor,
+      InstanceDecoratorMeta,
+      InstanceVisitor,
+      ModuleVisibilityNode,
+      OnInit,
+      OnRequestEnd,
+      OnShutdown,
+      ProviderInspection,
+      RequestScope,
+      RouteAllocationPlan,
+      RoutePlanOptions,
+      RouteScopedResolver,
+      CompiledRoutePlan,
+      ServiceKind,
+      ShutdownOptions,
+      StaticInjectableConstructor,
+      CompileOptions,
+    ];
+    expectTypeOf<ExtraDiSurface>().not.toBeNever();
   });
 });
