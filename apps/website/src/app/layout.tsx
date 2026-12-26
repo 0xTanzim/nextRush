@@ -1,18 +1,18 @@
 import { Provider } from '@/components/provider';
 import { appConfig } from '@/config/appConfig';
 import type { Metadata, Viewport } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Geist, Geist_Mono } from 'next/font/google';
 import Script from 'next/script';
 import './global.css';
 
-const inter = Inter({
+const geist = Geist({
   subsets: ['latin'],
-  variable: '--font-inter',
+  variable: '--font-geist',
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
-  variable: '--font-jetbrains',
+  variable: '--font-geist-mono',
 });
 
 export const metadata: Metadata = {
@@ -123,7 +123,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable}`}
+      className={`${geist.variable} ${geistMono.variable}`}
       suppressHydrationWarning
     >
       <body className="flex flex-col min-h-screen font-sans antialiased">
@@ -131,7 +131,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
           {JSON.stringify(structuredData)}
         </Script>
         <Provider>{children}</Provider>
-        <script src="/webmcp.js" defer />
+        <Script src="/webmcp.js" strategy="afterInteractive" />
       </body>
     </html>
   );

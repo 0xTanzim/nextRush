@@ -114,6 +114,61 @@ export const blogSource = loader({
   source: blogCollection.toFumadocsSource(),
 });
 
+const VISUAL_LLM_SPECS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /<(RequestFlightVisualizer|MotionStage)\b[^>]*\/>/g,
+    '> **Visual Contract (Request Flight):** Incoming Request flows through Runtime Ingress (Bun #1 -> Node #2 -> Edge #3 -> Lambda #4 -> Deno #5) -> Middleware Onion (in) -> Segment Trie Router O(depth) -> Handler & Validation -> Middleware Onion (out). Early 401/403 short-circuits bypass Trie and Handler.',
+  ],
+  [
+    /<SegmentTrieVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Segment Trie Router):** Splits URL into slash-separated segments and walks a branching trie in O(depth). Priority order is always Static (#1) > Parameter with optional `<int>`/`<uuid>` constraint (#2) > Wildcard `*` (#3). Constraint rejections return 404 before any handler executes.',
+  ],
+  [
+    /<MiddlewareOnionVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Middleware Onion):** Each middleware executes code before `await next()` on the way IN and after `await next()` on the way OUT in reverse order. Mount logging outermost so 401/403 short-circuits still unwind through it. Omitting `await next()` and returning nothing halts the pipeline.',
+  ],
+  [
+    /<DiScopeVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Class-Based DI Scopes):** Controllers declare `static readonly inject = [Service] as const` (zero `reflect-metadata`). Singleton services share one warm instance across requests; Request-scoped services allocate one isolated instance per request and invoke `onDispose()` on response completion.',
+  ],
+  [
+    /<SseStreamVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (SSE & AbortSignal):** `ctx.sse()` streams chunked `text/event-stream` frames. Client disconnects abort `ctx.request.signal` immediately to stop upstream work with zero timer leaks; clients reconnect using `Last-Event-ID`.',
+  ],
+  [
+    /<ContextAnatomyVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Context Anatomy):** Raw HTTP Request maps to `ctx.params`, lazy `ctx.query`, case-insensitive `ctx.get(header)` (never `ctx.headers.get()`), bounded `await ctx.jsonBody()`, and standard Web `Response` helpers such as `ctx.status(201).json(data)`.',
+  ],
+  [
+    /<ErrorShieldVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Error Envelope `nextrush.error.v1`):** Unified error boundary catches middleware and handler throws. Development includes actionable `fix` hints; Production strips `fix`, stack traces, and internal hostnames while preserving `schema`, `code`, `status`, and `traceId`.',
+  ],
+  [
+    /<ValidationGateVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Standard Schema Validation):** Untrusted JSON is validated before the handler runs using Zod/Valibot Standard Schema. Invalid payloads return HTTP 400 `VALIDATION_ERROR` with exact field pointers; valid payloads pass narrowed TypeScript types to the handler.',
+  ],
+  [
+    /<ClassPipelineVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Class-Based Execution Order):** Exact pipeline order is Middleware -> `@UseGuards` -> `@UseInterceptors` (before) -> Controller Handler -> `@UseInterceptors` (after) -> `@UseFilters` (`@Catch`). Guard 403 rejections skip Interceptors and jump directly to Exception Filters.',
+  ],
+  [
+    /<RuntimeAdapterVisualizer\b[^>]*\/>/g,
+    '> **Visual Contract (Multi-Runtime Adapters):** One portable `app.fetch` core runs across Bun (#1 native `Bun.serve`), Node >= 24 (`serve(app)`), Edge Workers (`export default { fetch: app.fetch }`), AWS Lambda (`createLambdaHandler(app)`), and Deno (#5 `Deno.serve`). L1 core packages contain zero `node:*` imports.',
+  ],
+  [
+    /<InstallPill\b[^>]*\/>/g,
+    '```bash\nbun add nextrush   # or: pnpm add nextrush | npm install nextrush | yarn add nextrush\n```',
+  ],
+  [
+    /<TerminalPreview\b[^>]*\/>/g,
+    '> **CLI Contract:** NextRush CLI supports human-readable `--plain` tables and deterministic JSON output (`nextrush.dev.v1`, `nextrush.routes.v1`, `nextrush.error.v1`, `nextrush.diff.v1`) with real non-zero exit codes on errors.',
+  ],
+  [
+    /<CodeWorkbench\b[^>]*\/>/g,
+    '> **Pure Track Contract:** Choose either `ƒ Functional` (`createApp`, `createRouter`, `(ctx, next)`) or `@ Class-Based` (`nextrush/class`, `@Controller`, `static readonly inject`) — keep each project on one pure track.',
+  ],
+];
+
 function sanitizeLLMMarkdown(markdown: string): string {
   const segments = markdown.split(/(```[\s\S]*?```)/g);
 
@@ -122,7 +177,12 @@ function sanitizeLLMMarkdown(markdown: string): string {
       return segment;
     }
 
-    return segment
+    let next = segment;
+    for (const [pattern, replacement] of VISUAL_LLM_SPECS) {
+      next = next.replace(pattern, `\n\n${replacement}\n\n`);
+    }
+
+    return next
       .replace(/<Mermaid[\s\S]*?\/>/g, '')
       .replace(/^\s*<\/?[A-Z][A-Za-z0-9]*(?:\s+[^>]*)?>\s*$/gm, '')
       .replace(/^\s*(import|export)\s.+$/gm, '');
@@ -134,16 +194,35 @@ function sanitizeLLMMarkdown(markdown: string): string {
     .trim();
 }
 
+function extractVisualContracts(rawMarkdown: string): string {
+  const matched: string[] = [];
+  const seen = new Set<string>();
+  for (const [pattern, replacement] of VISUAL_LLM_SPECS) {
+    pattern.lastIndex = 0;
+    if (pattern.test(rawMarkdown) && !seen.has(replacement)) {
+      seen.add(replacement);
+      matched.push(replacement);
+    }
+  }
+  return matched.join('\n\n');
+}
+
 export async function getLLMText(page: InferPageType<typeof source>) {
   let processed = await page.data.getText('processed');
+  const raw = await page.data.getText('raw');
 
   if (!processed.trim()) {
-    processed = await page.data.getText('raw');
+    processed = raw;
   }
 
   const cleaned = sanitizeLLMMarkdown(processed);
+  const contracts = extractVisualContracts(raw);
+  const contractSection =
+    contracts && !cleaned.includes('Visual Contract (')
+      ? `\n\n## Interactive Visual Contracts\n\n${contracts}`
+      : '';
 
   return `# ${page.data.title}
 
-${cleaned}`;
+${cleaned}${contractSection}`;
 }

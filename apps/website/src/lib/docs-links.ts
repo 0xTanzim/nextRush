@@ -19,5 +19,4 @@ export const DOCS_GUIDES_VALIDATION = '/docs/guides/api-development/validation' 
 export const DOCS_GUIDES_ERROR_HANDLING = '/docs/guides/api-development/error-handling' as const;
 
 export const DOCS_REFERENCE = '/docs/reference' as const;
-export const DOCS_MIGRATE = '/docs/migrate' as const;
 export const DOCS_ARCHITECTURE = '/docs/architecture' as const;

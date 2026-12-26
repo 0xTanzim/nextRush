@@ -86,3 +86,19 @@ export { PitfallCard } from './doc-page';
 export { PitfallCards } from './doc-page';
 export { Takeaway } from './doc-page';
 export { Takeaways } from './doc-page';
+export {
+  ClassPipelineVisualizer,
+  CodeWorkbench,
+  ContextAnatomyVisualizer,
+  DiScopeVisualizer,
+  ErrorShieldVisualizer,
+  InstallPill,
+  MiddlewareOnionVisualizer,
+  MotionStage,
+  RequestFlightVisualizer,
+  RuntimeAdapterVisualizer,
+  SegmentTrieVisualizer,
+  SseStreamVisualizer,
+  TerminalPreview,
+  ValidationGateVisualizer,
+} from '../visuals';

@@ -101,6 +101,11 @@ export async function GET() {
   }
 
   lines.push(
+    '## Track-Pure Agent Bundles',
+    '',
+    `- [Functional Track Only](${appEndpoints.llmsFunctionalTxt}): Pure Functional routes, middleware, streaming, and error contracts (zero @Controller/@Injectable noise)`,
+    `- [Class-Based Track Only](${appEndpoints.llmsClassTxt}): Pure nextrush/class controllers, modules, static readonly inject DI, guards, interceptors, and filters`,
+    '',
     '## Optional',
     '',
     `- [Full Documentation](${appEndpoints.llmsFullTxt}): Complete concatenated documentation for all pages`,
