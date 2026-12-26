@@ -483,7 +483,7 @@ function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object
 function resolveDiContainer(explicit: Container | undefined, appContainer: AppLike['container']): Container {
   if (explicit !== undefined) return explicit;
   if (appContainer !== undefined && typeof (appContainer as Partial<Container>).compile === 'function') {
-    return appContainer as Container;
+    return appContainer;
   }
   return createContainer();
 }
