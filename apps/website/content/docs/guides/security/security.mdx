@@ -274,7 +274,7 @@ See the [Validation guide](/docs/guides/api-development/validation) for complete
 
 A path ACL is only as good as the path it reads. NextRush publishes one canonical path per request — `ctx.path` — with the case folded, repeated slashes collapsed, and **any dot segment rejected with `400`** before your first middleware runs. No target that spells `/files/../admin` reaches a handler registered at `/files/admin`, so a guard cannot be bypassed by re-spelling the path it was meant to protect.
 
-Rejecting the segment rather than resolving it is deliberate. Resolving it locally would answer a *different* question than the layer in front of the application already answered, and the two can disagree about which route was requested. See [breaking changes](/docs/migrate/breaking-changes) for the behavior note.
+Rejecting the segment rather than resolving it is deliberate. Resolving it locally would answer a *different* question than the layer in front of the application already answered, and the two can disagree about which route was requested.
 
 ### The platform decides first
 

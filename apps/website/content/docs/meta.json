@@ -1,7 +1,7 @@
 {
   "title": "Documentation",
   "root": true,
-  "description": "NextRush framework documentation \u2014 concepts, guides, and API reference.",
+  "description": "NextRush framework documentation — visual-first concepts, pure Functional and Class-Based tracks, and API reference.",
   "pages": [
     "index",
     "getting-started",
@@ -16,7 +16,6 @@
     "reference",
     "errors",
     "---Support---",
-    "migrate",
     "community",
     "help"
   ]

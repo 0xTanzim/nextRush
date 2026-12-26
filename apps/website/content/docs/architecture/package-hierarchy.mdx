@@ -238,8 +238,8 @@ import { validate } from '@nextrush/validation';
 ### Class Runtime, Extensions & Registrars Layer
 
 `@nextrush/class` is the unified class-based API — it consolidates the former
-**@nextrush/decorators** and **@nextrush/controllers** split (both packages have been removed — see
-[Deprecations](/docs/migrate/deprecations)), and re-exports `@nextrush/di`. Beyond that, the
+**@nextrush/decorators** and **@nextrush/controllers** split (both removed in favor of
+`nextrush/class`), and re-exports `@nextrush/di`. Beyond that, the
 remaining extensions layer is mostly middleware, plus one registrar and one Extension:
 
 | Package               | Responsibility                                                      | Dependencies                |
@@ -261,9 +261,8 @@ import { serveStatic } from '@nextrush/static';
 
 <Callout type="info" title="Decorators/controllers shims removed — import from nextrush/class">
   `@nextrush/decorators` and `@nextrush/controllers` — the pre-consolidation split — have been
-  removed from the workspace. Import everything from `nextrush/class` directly; see
-  [Deprecations](/docs/migrate/deprecations) for the exact old-import → new-import map and the
-  automated codemod.
+  removed from the workspace. Import everything from `nextrush/class` directly; see the
+  [`@nextrush/class` reference](/docs/reference/class) for the full export list.
 </Callout>
 
 ### Dev Tools
@@ -548,7 +547,7 @@ diagram, since a hand-arranged diagram can hide exactly this kind of detail:
   really is declared as a runtime dependency there.
 - **`nextrush` (the meta package) no longer depends on `@nextrush/decorators` or
   `@nextrush/controllers`** — both were removed from its `dependencies` when the two shim
-  packages were deleted from the workspace (see [Deprecations](/docs/migrate/deprecations)). Its
+  packages were deleted from the workspace. Its
   runtime dependencies are `@nextrush/adapter-node`, `@nextrush/core`, `@nextrush/errors`,
   `@nextrush/router`, and `@nextrush/types`; `@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, `@nextrush/telemetry`, and
   `@nextrush/adapter-nextjs` are declared as optional peers for the `nextrush/class` and
