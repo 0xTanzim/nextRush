@@ -1,45 +1,215 @@
 ---
-title: Segment Trie Routing
-description: Interactive branching tree visualizer explaining O(depth) URL matching, Static > Param > Wildcard priority, and <int>/<uuid> parameter constraints.
-keywords: [routing, segment trie, params, constraints, nextrush]
+title: Routing
+description: How NextRush matches URLs using static hash maps and a segment trie, deterministic priority rules, vetted zero-ReDoS constraints, 405 handling, and path safety.
+keywords: [routing, segment trie, params, constraints, allowedMethods, nextrush]
 ---
 
-NextRush matches URLs using a **Segment Trie** (a folder-style branching tree) instead of looping through a flat array of regular expressions. Lookup cost depends on **URL depth**, not how many routes your app registers.
+Most naive routers store routes in an array and loop through regular expressions on every request. At twenty routes, nobody notices. At two thousand routes, every incoming request pays a linear scan before your handler runs, registration order quietly decides which route wins, and an unanchored regex can trigger catastrophic backtracking under crafted input.
 
-## Watch the Segment Trie route requests live
+NextRush separates exact matches from dynamic ones. Static routes resolve through a per-method `Map` in constant time, and dynamic routes walk a segment trie where lookup work tracks URL segment depth rather than total route count.
 
-Click any node directly on the tree, pick `/api/users/abc` to watch the `<int>` constraint gate slam shut, or take the 5-second Predict check below:
+## Watch the segment trie route live
+
+Click any node on the tree, test `/api/users/me` against `/api/users/:id<int>`, or enter `/api/users/abc` to see the `<int>` constraint gate reject the request before a handler runs.
 
 <SegmentTrieVisualizer />
 
-## Three routing rules to remember
+## How matching works
 
-1. **Deterministic priority (`Static #1 → :param #2 → * #3`):** `/api/users/me` always wins over `/api/users/:id`, regardless of which line you registered first.
-2. **Inline parameter constraints:** Add `<int>` or `<uuid>` (e.g. `/:id<int>`) to reject malformed IDs inside the router before your handler or database code runs.
-3. **Composable sub-routers:** Group related endpoints with `createRouter()` and mount them under a prefix with `app.route('/api/users', usersRouter)`.
+NextRush splits incoming path matching into two stages and enforces a fixed precedence order that never depends on which line ran first.
 
-## Pure Functional code
+### 1. Deterministic priority
+
+At each segment position, the router assigns a numeric rank and resolves conflicts deterministically:
+
+1. **Static segment (rank 0):** Exact text such as `/api/users/me`.
+2. **Constrained parameter (rank 1):** Typed segment such as `/api/users/:id<int>`.
+3. **Unconstrained parameter (rank 2):** Named segment such as `/api/users/:id`.
+4. **Terminal wildcard (rank 3):** Catch-all `*`, capturing the remaining path into `ctx.params['*']`.
+
+Registering `/api/users/:id` before `/api/users/me` produces the same result as registering them in reverse. Two *different* rank-1 constraints at the same segment (such as `:id<int>` and `:slug<slug>`) are checked in registration order when an input satisfies both, so register the narrower constraint (`<int>`) before the broader one (`<slug>`). Wildcards must sit at the end of a pattern; mid-path `*` and double-star `**` throw `NR_RTR_INVALID_WILDCARD` at startup. Registering the same method and normalized path twice throws `NR_RTR_ROUTE_CONFLICT`.
+
+<DiagramFrame
+  title="Route lookup and priority decision flow"
+  mode="mermaid"
+  track="fn"
+  caption="Static routes skip the trie walk; dynamic routes resolve by segment rank before falling back to 404 or opt-in 405."
+  legend={[
+    { label: 'Input / check', tone: 'muted' },
+    { label: 'Match hit', tone: 'ok' },
+    { label: 'Constraint / priority', tone: 'fn' },
+    { label: 'Reject / miss', tone: 'err' },
+  ]}
+  chart={`flowchart LR
+    Req["Method\n+ path"] --> Gate{"Dot seg /\nStatic Map"}
+    Gate -- Dot --> R400["400\nReject"]
+    Gate -- Hit --> Hit["Dispatch\nhandler"]
+    Gate -- Miss --> Walk["Trie walk\n0 static -> 1 constrained\n2 param -> 3 wildcard *"]
+    Walk -- Match --> Hit
+    Walk -- Miss --> Miss["404 / opt-in\n405 + Allow"]`}
+  axFallback={`1. Incoming method + raw path.
+2. If the path contains dot-segment traversal (., .., or encoded equivalents), reject with HTTP 400.
+3. Canonicalize path: collapse duplicate slashes, strip trailing slash when strict is false, lowercase lookup key when caseSensitive is false.
+4. Probe per-method static Map (O(1)). On hit, dispatch with empty params.
+5. Otherwise walk the segment trie by URL depth, evaluating each segment in fixed rank order:
+   - Rank 0: static child
+   - Rank 1: constrained parameter (int, uuid, slug, alpha, alnum, or literal enum)
+   - Rank 2: unconstrained parameter
+   - Rank 3: terminal wildcard (*)
+6. On miss, set status 404. If router.allowedMethods() middleware is mounted and another method matches the path, respond 405 with Allow (or 200 with empty body for OPTIONS).`}
+/>
+
+### 2. Vetted inline parameter constraints
+
+Arbitrary regex constraints such as `:id(\d+)` throw `NR_RTR_INVALID_CONSTRAINT` at registration time so untrusted URLs cannot trigger regex backtracking. NextRush ships six linear-time constraints checked during traversal:
+
+| Constraint | Accepted input | Example pattern |
+| --- | --- | --- |
+| `<int>` | 1 to 20 ASCII digits (`0-9`) | `/users/:id<int>` |
+| `<uuid>` | 36-char hyphenated hex (`8-4-4-4-12`) | `/orders/:id<uuid>` |
+| `<slug>` | Non-empty lowercase `a-z`, `0-9`, `-` | `/posts/:slug<slug>` |
+| `<alpha>` | Non-empty ASCII letters (`a-z`, `A-Z`) | `/lang/:code<alpha>` |
+| `<alnum>` | Non-empty ASCII letters and digits | `/keys/:token<alnum>` |
+| `<a\|b>` | Pipe-separated literal enum (no `/`) | `/env/:stage<prod\|staging\|dev>` |
+
+Constraints verify shape only. They do not enforce numeric ranges, UUID version bits, or authorization. Check business invariants in your handler or with `@nextrush/validation`.
+
+### 3. Path normalization and safety
+
+Before matching, `canonicalizePath()` normalizes request paths consistently across static and dynamic lookups:
+
+- **Duplicate slashes:** `//api//users` collapses to `/api/users`.
+- **Trailing slashes:** When `strict` is `false` (default), `/users/` matches `/users`.
+- **Case folding:** When `caseSensitive` is `false` (default), the lookup key is lowercased while captured parameter values keep their original casing.
+- **Traversal rejection:** Raw paths containing dot segments (`.`, `..`, and encoded variants such as `%2e%2e`) are rejected with `400` inside router dispatch instead of reaching handlers. Standard Web `Request` and `URL` objects resolve dot segments before `app.fetch()` receives them.
+- **Control characters:** Route patterns containing ASCII/C1 control characters (`0x00`-`0x1f`, `0x7f`-`0x9f`) throw `NR_RTR_INVALID_PATH` at startup.
+- **HEAD derivation:** Registering `GET` automatically derives a `HEAD` handler unless you define an explicit `HEAD` route.
+
+### 4. `app.route()` vs `app.router` and `405` responses
+
+`createApp()` wires a default router accessible through `app.router`, and convenience helpers like `app.get()` register directly on it. To keep feature routes isolated, create a sub-router with `createRouter()` and mount it with `app.route(prefix, router)`.
+
+When parent and child routers share matching options (and the parent has no `prefix`), `app.route()` bakes the child's routes into the parent trie eagerly and seals the child router so later registrations throw `NR_APP_SEALED` instead of disappearing silently. If options differ, `app.route()` mounts the child as a prefixed middleware that preserves the child's own matching rules.
+
+Unmatched methods return `404` by default. `createApp()` does not attach `405` handling automatically. Mount `router.allowedMethods()` when you want unmatched methods on a known path to return `405 Method Not Allowed` with an `Allow` header (`200` with an empty body for `OPTIONS`, plus `Accept-Query` when a `QUERY` route defines metadata).
+
+## Complete Bun-first example
+
+Save this as `server.ts` and run `bun run server.ts`. It mounts a feature router with static priority, inline constraints, a terminal wildcard, and opt-in `405` / `Allow` handling using pure Functional TypeScript.
 
 ```ts
 import { createApp, createRouter } from 'nextrush';
 
-const app = createApp();
+const router = createRouter();
+
 const users = createRouter();
+users.get('/me', (ctx) => ctx.json({ route: 'static-rank-0' }));
+users.get('/:id<int>', (ctx) => ctx.json({ id: Number(ctx.params.id) }));
+users.get('/:id<int>/posts', (ctx) =>
+  ctx.json({ userId: Number(ctx.params.id), posts: [] }),
+);
+users.get('/:slug<slug>', (ctx) => ctx.json({ slug: ctx.params.slug }));
 
-users.get('/me', (ctx) => ctx.json({ route: 'static-priority-1' }));
-users.get('/:id<int>', (ctx) => ctx.json({ id: ctx.params.id }));
-users.get('/:id<int>/posts', (ctx) => ctx.json({ userId: ctx.params.id, posts: [] }));
+const files = createRouter();
+files.get('/*', (ctx) => ctx.json({ filePath: ctx.params['*'] }));
 
+const app = createApp({ router });
+app.use(router.allowedMethods());
 app.route('/api/users', users);
+app.route('/assets', files);
+
+Bun.serve({ port: 3000, fetch: app.fetch });
 ```
+
+Test the priority and constraint gates:
+
+- `GET /api/users/me` hits the static handler (`rank 0`).
+- `GET /api/users/42` hits `:id<int>` (`rank 1`).
+- `GET /api/users/jane-doe` fails `<int>` and hits `:slug<slug>` (`rank 1`).
+- `DELETE /api/users/42` returns `405` with `Allow: GET, HEAD`.
+- `GET /assets/img/logo.svg` sets `ctx.params['*']` to `'img/logo.svg'`.
+
+## Router options
+
+`createRouter(options)` accepts five optional fields from `RouterOptions`:
+
+<ApiTable
+  title="createRouter(options?: RouterOptions)"
+  track="fn"
+  caption="Real options and defaults accepted by createRouter() in @nextrush/router"
+  rows={[
+    {
+      name: 'prefix',
+      type: 'string',
+      defaultValue: "''",
+      behavior: 'Prepended to every route registered on this router during normalization.',
+    },
+    {
+      name: 'caseSensitive',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Matches path segments case-sensitively when true. Captured param values always preserve original casing.',
+    },
+    {
+      name: 'strict',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Distinguishes trailing slashes (/users vs /users/) when true.',
+    },
+    {
+      name: 'decode',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Runs decodeURIComponent on captured parameter values. Malformed encodings pass through unchanged.',
+    },
+    {
+      name: 'captureOrigins',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Captures call-site file, line, and column for router inspection snapshots.',
+    },
+  ]}
+/>
+
+## Constraints vs manual handler checks
+
+<PatternCompare
+  title="Validate parameter shapes inside the router"
+  track="fn"
+  avoid={{
+    label: 'Manual regex check inside the handler',
+    filename: 'src/users.ts',
+    code: `users.get('/:id', (ctx) => {\n  if (!/^\\d+$/.test(ctx.params.id)) {\n    ctx.status = 404;\n    return ctx.json({ error: 'Not found' });\n  }\n  return ctx.json({ id: Number(ctx.params.id) });\n});`,
+    consequence: 'Matches malformed paths like /api/users/not-a-number as valid route hits, runs every route middleware before rejecting them, and mixes URL shape checks with handler logic.',
+  }}
+  use={{
+    label: 'Vetted inline constraint',
+    filename: 'src/users.ts',
+    code: `users.get('/:id<int>', (ctx) => {\n  return ctx.json({ id: Number(ctx.params.id) });\n});\nusers.get('/:slug<slug>', (ctx) => {\n  return ctx.json({ slug: ctx.params.slug });\n});`,
+    consequence: 'Rejects non-digits in linear time during trie traversal and lets /:slug<slug> match cleanly at the same depth with zero regex backtracking risk.',
+  }}
+/>
+
+## Honest trade-offs
+
+- **No arbitrary regex patterns:** Express-style inline regexes let you express unusual shapes in one string, but risk ReDoS and ambiguous ordering. NextRush trades that freedom for guaranteed linear-time matching and startup conflict checks.
+- **Eager mount sealing:** Baking sub-routers into the parent trie avoids per-request prefix stripping overhead when options match, but prevents mutating a child router after `app.route()`.
+- **Opt-in `405` detection:** Leaving `allowedMethods()` off by default avoids an extra trie walk on genuine `404` responses. Turn it on when REST clients depend on `405` and `Allow`.
+- **Two params, same constraint:** Two routes cannot use different parameter names with the same constraint at the same segment (such as `/users/:id<int>` and `/users/:userId<int>`). The router throws `NR_RTR_PARAM_CONFLICT` at startup.
 
 ## Continue learning
 
 <Cards>
-  <Card title="Middleware Onion" href="/docs/concepts/middleware">
-    See how outer middleware wraps matched routes before and after `await next()`.
+  <Card title="Middleware" href="/docs/concepts/middleware">
+    See how outer and route-scoped middleware wrap matched handlers before and after `await next()`.
   </Card>
-  <Card title="Context Anatomy" href="/docs/concepts/context">
-    Inspect how matched `ctx.params` and `ctx.query` reach your handler.
+  <Card title="Context" href="/docs/concepts/context">
+    Inspect how matched `ctx.params`, `ctx.query`, and `ctx.path` reach your handler.
+  </Card>
+  <Card title="Mounting and grouping routes" href="/docs/guides/api-development/mounting-and-grouping-routes">
+    Structure feature routers, shared group middleware, and prefix mounting in real apps.
+  </Card>
+  <Card title="@nextrush/router reference" href="/docs/reference/router">
+    Look up the complete router API surface, methods, and error codes.
   </Card>
 </Cards>

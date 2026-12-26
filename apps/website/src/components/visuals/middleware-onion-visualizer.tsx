@@ -31,7 +31,7 @@ function buildOnionCode(order: OuterOrder, mode: OnionMode): readonly StageCodeL
       n: 5,
       text:
         mode === '401'
-          ? "  if (!ctx.get('authorization')) return ctx.status(401).json({ code: 'UNAUTHORIZED' });"
+          ? "  if (!ctx.get('authorization')) return ctx.json({ code: 'UNAUTHORIZED' }, 401);"
           : mode === 'hang'
             ? '  // Missing await next() and missing return Response'
             : "  ctx.state.user = verifyToken(ctx.get('authorization'));",

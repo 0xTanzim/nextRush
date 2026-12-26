@@ -23,9 +23,9 @@ const SSE_CODE: readonly StageCodeLine[] = [
   { n: 1, text: "app.get('/api/chat', (ctx) => {" },
   { n: 2, text: "  const resumeFrom = Number(ctx.get('last-event-id') ?? 0);" },
   { n: 3, text: '  return ctx.sse(async (stream) => {' },
-  { n: 4, text: '    for await (const tok of model.stream(resumeFrom, { signal: ctx.request.signal })) {' },
-  { n: 5, text: '      if (ctx.request.signal.aborted) break;' },
-  { n: 6, text: "      await stream.send({ id: tok.id, event: 'token', data: tok });" },
+  { n: 4, text: '    for await (const tok of model.stream(resumeFrom, { signal: stream.signal })) {' },
+  { n: 5, text: '      if (stream.signal.aborted) break;' },
+  { n: 6, text: "      await stream.write({ id: tok.id, event: 'token', data: tok });" },
   { n: 7, text: '    }' },
   { n: 8, text: '  });' },
   { n: 9, text: '});' },
@@ -302,7 +302,7 @@ export function SseStreamVisualizer() {
           <strong className="mr-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg)]">
             Invariant.
           </strong>
-          Client disconnect aborts ctx.request.signal immediately so upstream loops exit with zero leaked timers.
+          Client disconnect aborts stream.signal immediately so upstream loops exit with zero leaked timers.
         </span>
       </div>
     </div>

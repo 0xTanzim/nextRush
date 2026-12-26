@@ -1,53 +1,228 @@
 ---
-title: Middleware Onion
-description: Interactive concentric-ring visualizer showing how NextRush middleware runs before and after await next(), why ring order matters, and how 401 short-circuits unwind.
-keywords: [middleware, onion model, next, auth, logging, nextrush]
+title: Middleware
+description: How NextRush runs requests through a Koa-style onion of async middleware, handles short-circuits and errors, and scopes layers across global and route pipelines.
+keywords: [middleware, onion model, compose, next, auth, logging, error propagation, nextrush]
 ---
 
-Middleware wraps your route handlers like concentric rings. Every request walks **inward** through code above `await next()`, reaches the matched handler at the core, and walks **outward** in reverse order through code below `await next()`.
+Authentication, request IDs, timing, CORS, and access logs apply across many routes at once. Put that preamble inside every handler and you copy it dozens of times. Miss it on one new endpoint and a security check disappears without a compiler error or a test failure.
 
-## Poke the Middleware Onion live
+NextRush solves cross-cutting work in **middleware**: async functions wrapped around your route handlers in concentric layers. Each function runs once on the way in (before `await next()`) and once on the way out (after `await next()`). One layer can start a timer, invoke the rest of the pipeline, and stamp `x-response-time` before the response leaves.
 
-Swap **Order (`Logger → Auth` vs `Auth → Logger`)** with **401 Short-Circuit** enabled to see why mounting logging outermost is critical — or trigger **Bug: Forgot `await next()`** to watch a stalled chain:
+## Trace the middleware onion
+
+Toggle **Order: Logger -> Auth** against **Auth -> Logger** with **401 short-circuit** active to see why logging belongs outside authentication. Switch to **Missing await next()** to see what happens when a layer exits without handing control downstream:
 
 <MiddlewareOnionVisualizer />
 
-## Canonical middleware pattern
+## How onion execution works
 
-Standardize on `(ctx, next) => await next()` (`ctx.next()` remains available as an alias):
+A NextRush middleware matches `Middleware = (ctx: Context, next: Next) => void | Promise<void>`. NextRush wires the same continuation to both the `next` parameter and `ctx.next()`, so `(ctx, next) => await next()` and `(ctx) => await ctx.next()` call the same dispatch function. Pick one convention per codebase and stick with it; `(ctx, next)` keeps dependencies explicit in code reviews and tests.
 
-```ts
-import { createApp } from 'nextrush';
+Every layer executes in two phases around `await next()`:
+
+1. **Inbound phase (registration order):** Code above `await next()` runs from outermost layer to innermost layer until the matched handler runs.
+2. **Outbound phase (reverse order):** When the handler resolves, control returns from `await next()` in LIFO order. The outermost middleware finishes last.
+
+With `logger` registered before `auth`, a normal request runs `logger (in) -> auth (in) -> handler -> auth (out) -> logger (out)`.
+
+<DiagramFrame
+  mode="mermaid"
+  track="fn"
+  title="Middleware round-trip and 401 short-circuit"
+  caption="Outermost observability stays active when an inner auth guard returns early."
+  legend={[
+    { label: 'Inbound / active', tone: 'fn' },
+    { label: 'Short-circuit', tone: 'err' },
+    { label: 'Outbound unwind', tone: 'ok' },
+  ]}
+  chart={`sequenceDiagram
+    actor Client
+    participant Logger as Logger middleware
+    participant Auth as Auth middleware
+    participant Handler as Route handler
+    Client->>Logger: Incoming HTTP request
+    activate Logger
+    Logger->>Auth: await next()
+    activate Auth
+    alt Authorization header present
+      Auth->>Handler: await next()
+      activate Handler
+      Handler-->>Auth: ctx.json(data, 200)
+      deactivate Handler
+      Auth-->>Logger: Unwind auth
+      Logger-->>Client: 200 response with timing header
+    else Missing or invalid token
+      Auth-->>Logger: ctx.json(err, 401) and return
+      Logger-->>Client: 401 response still logged and timed
+    end
+    deactivate Auth
+    deactivate Logger`}
+  axFallback={`Normal request: Client -> Logger (in) -> Auth (in) -> Handler (200) -> Auth (out) -> Logger (out, adds timing header) -> Client.
+401 short-circuit: Client -> Logger (in) -> Auth (in, rejects without calling next()) -> Logger (out, logs 401 and adds timing header) -> Client. The route handler never executes.`}
+/>
+
+### Ordering rules and failure modes
+
+- **Put observability outermost:** Mount request ID, timing, and logging before CORS, rate limiting, and auth so `401` and `403` rejections unwind through them and appear in your logs.
+- **Mount security before routes:** A layer only guards what runs inside it. Register global guards on `app.use()` before mounting routers with `app.route()`. Calling `app.use()` after `ready()` or `listen()` throws a `NextRushError` with code `APP_FROZEN`, and passing a non-function throws a `TypeError`.
+- **Short-circuit explicitly:** To stop a request early, write the response and return without calling `next()`. In NextRush, `ctx.status` is a mutable property (`ctx.status = 401`), not a method, or you can pass the status directly to `ctx.json(body, 401)`. Inner layers and the route handler are skipped; outer layers still unwind.
+- **Never exit silently:** Omitting `next()` without writing a response stops the chain before the handler runs. On Web runtimes, an unresponded `ctx.status === 404` becomes a 404 JSON error envelope, while any other status returns an unresponded response (status 200 with an empty body by default).
+- **Never call `next()` twice:** Calling `next()` or `ctx.next()` more than once in the same middleware rejects with a `StructuredError` (`code: 'MIDDLEWARE_MULTIPLE_NEXT'`, message `'next() called multiple times'`) on both unrolled fast paths (0 to 4 layers) and cursor dispatch (5 or more layers).
+- **Always `await next()`:** Skipping `await` lets your outbound code execute while downstream async work is still running. Timing logs become wrong, headers race response finalization, and errors thrown downstream miss a surrounding `try/catch`.
+- **Error propagation:** Synchronous throws and rejected promises unwind back up through every outer `try/catch` until `app.setErrorHandler()` handles them or the default formatter writes an error envelope. If the response was already committed or flushed (for example during streaming), NextRush logs the post-commit error as a warning instead of overwriting the body.
+
+## Runnable Bun example
+
+This example combines global timing and request ID middleware, a reusable auth guard, `compose()` for bundling layers, route-scoped middleware via `router.group()`, and `app.setErrorHandler()` as the outer error boundary:
+
+```ts title="server.ts"
+import { compose, createApp, createRouter, type Middleware } from 'nextrush';
 
 const app = createApp();
 
-app.use(async (ctx, next) => {
+const requestId: Middleware = async (ctx, next) => {
+  const id = ctx.get('x-request-id') ?? crypto.randomUUID();
+  ctx.state.requestId = id;
+  ctx.set('x-request-id', id);
+  await next();
+};
+
+const timing: Middleware = async (ctx, next) => {
   const started = performance.now();
   await next();
   ctx.set('x-response-time', `${(performance.now() - started).toFixed(1)}ms`);
-});
+  console.log(`${ctx.method} ${ctx.path} -> ${ctx.status} (${String(ctx.state.requestId)})`);
+};
 
-app.use(async (ctx, next) => {
-  if (!ctx.get('authorization')) {
-    return ctx.status(401).json({ code: 'UNAUTHORIZED' });
+const requireAuth: Middleware = async (ctx, next) => {
+  const header = ctx.get('authorization');
+  if (!header?.startsWith('Bearer ')) {
+    ctx.json({ code: 'UNAUTHORIZED', message: 'Missing bearer token' }, 401);
+    return;
+  }
+  const token = header.slice('Bearer '.length).trim();
+  if (token !== 'dev-token') {
+    ctx.json({ code: 'FORBIDDEN', message: 'Invalid token' }, 403);
+    return;
+  }
+  ctx.state.user = { id: 'usr_demo' };
+  await next();
+};
+
+const requireRole = (role: string): Middleware => async (ctx, next) => {
+  const current = ctx.get('x-role');
+  if (current !== role) {
+    ctx.json({ code: 'FORBIDDEN', message: `Requires ${role} role` }, 403);
+    return;
   }
   await next();
+};
+
+app.setErrorHandler((err, ctx) => {
+  if (ctx.responded) return;
+  console.error('Unhandled error:', err.message);
+  ctx.json({ code: 'INTERNAL_ERROR', requestId: ctx.state.requestId }, 500);
 });
+
+// compose() snapshots the array at setup time and rejects non-function items.
+app.use(compose([requestId, timing]));
+
+const api = createRouter();
+api.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
+
+// Scope auth to private routes so /health stays public.
+api.group('/v1', [requireAuth], (v1) => {
+  v1.get('/me', (ctx) => {
+    ctx.json({ user: ctx.state.user, requestId: ctx.state.requestId });
+  });
+
+  // Per-route middleware runs only for this endpoint.
+  v1.delete('/cache', requireRole('admin'), (ctx) => {
+    ctx.json({ cleared: true });
+  });
+});
+
+app.route('/api', api);
+
+export default {
+  port: 3000,
+  fetch: app.fetch,
+};
 ```
 
-## Three invariants that prevent production bugs
+Run it with `bun server.ts`. Notice how `/api/health` bypasses `requireAuth` while still receiving `x-request-id` and `x-response-time`, and `/api/v1/me` rejects missing tokens with `401` before the handler runs while `timing` still logs the status.
 
-- **Always mount observability outermost:** Putting `logger` outside `auth` guarantees `401` and `403` rejections still unwind through your logger.
-- **Short-circuit explicitly:** Returning `ctx.status(401).json(...)` without calling `await next()` skips inner rings and the route handler completely.
-- **Never exit silently:** Every middleware must either call `await next()` or return a `Response`.
+`compose(middleware, options?)` accepts `{ warnDoubleResponse: true }` when you want a console warning if a middleware calls `next()` after `ctx.responded` is already `true`. Because `compose()` copies the array when called, mutating the source array later has no effect.
+
+## Common pitfall: dropped awaits and post-flush mutations
+
+<PatternCompare
+  title="Handling outbound work around await next()"
+  track="fn"
+  avoid={{
+    label: 'Unawaited next() and post-commit writes',
+    filename: 'bad-middleware.ts',
+    code: `app.use(async (ctx, next) => {
+  const start = performance.now();
+  next(); // missing await: outbound code races downstream
+  ctx.set('x-response-time', \`\${performance.now() - start}ms\`);
+  if (ctx.responded) {
+    ctx.json({ ok: true }); // ignored once committed
+  }
+});`,
+    consequence: 'Timing finishes before async handlers resolve, headers can miss the finalized response, and downstream errors escape try/catch.',
+  }}
+  use={{
+    label: 'Explicit inbound and outbound flow',
+    filename: 'good-middleware.ts',
+    code: `app.use(async (ctx, next) => {
+  const start = performance.now();
+  await next();
+  ctx.set('x-response-time', \`\${(performance.now() - start).toFixed(1)}ms\`);
+  if (!ctx.responded) {
+    ctx.json({ code: 'NOT_FOUND' }, 404);
+  }
+});`,
+    consequence: 'Outbound work runs strictly after downstream handlers finish, headers merge cleanly before finalization, and bodies are written only when uncommitted.',
+  }}
+/>
+
+On Web runtimes, calling `ctx.set()` after `await next()` works as long as the response has not flushed yet (for example, before a stream begins). NextRush merges queued headers when constructing the final `Response`.
+
+## Trade-offs: where logic belongs
+
+The onion model keeps paired start/stop work (timers, tracing spans, error boundaries) in one function instead of splitting them across separate before/after hooks. The price is nested control flow and registration-order sensitivity: every layer adds one call frame and runs for every route inside its scope.
+
+| Location | Best for | Trade-off |
+| --- | --- | --- |
+| Global (`app.use()`) | Request ID, logging, timing, CORS, security headers, global error handling | Runs on every request, including health checks and static assets. Keep hot-path code lean and precompute config at startup. |
+| Router or group (`router.use()`, `router.group()`) | Auth, role checks, tenant loading, rate limits for a subsystem | Keeps public routes fast and clear, but requires keeping route mounts organized so protected endpoints cannot sit outside the group. |
+| Route entry (`v1.delete(path, mw, handler)`) | One-off preconditions shared by two or three endpoints | Explicit at the route declaration, though developers can forget to attach it across a larger surface area. |
+| Pure helper function | Formatting, domain calculations, or logic used by one handler | Zero pipeline overhead and unit-testable without a `Context`, but cannot intercept other handlers or short-circuit globally. |
+
+Validate request-derived data before attaching it to `ctx.state`, because downstream layers inherit that mutable bag as trusted input. Move CPU-heavy work (image processing, PDF generation, large batch exports) off middleware and onto background queues or workers.
 
 ## Continue learning
 
 <Cards>
-  <Card title="Context Anatomy" href="/docs/concepts/context">
-    See how middleware attaches request data and reads headers with `ctx.get()`.
+  <Card title="Context anatomy" href="/docs/concepts/context">
+    Inspect `ctx.get()`, `ctx.set()`, `ctx.state`, and `ctx.status` across runtimes.
   </Card>
-  <Card title="Error Shield" href="/docs/concepts/errors">
-    Watch what happens when middleware throws an error in Dev vs Prod.
+  <Card title="Routing" href="/docs/concepts/routing">
+    Scope middleware with `router.group()`, `router.use()`, and `app.route()`.
+  </Card>
+  <Card title="Errors" href="/docs/concepts/errors">
+    See how thrown middleware errors become redacted production error envelopes.
+  </Card>
+  <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
+    Follow a request from runtime adapter through middleware to response finalization.
+  </Card>
+  <Card title="Custom middleware guide" href="/docs/guides/api-development/custom-middleware">
+    Build typed middleware factories and share configuration across routes.
+  </Card>
+  <Card title="Middleware internals" href="/docs/architecture/middleware-internals">
+    Read how `compose()` unrolls 0 to 4 layers and falls back to cursor dispatch.
   </Card>
 </Cards>

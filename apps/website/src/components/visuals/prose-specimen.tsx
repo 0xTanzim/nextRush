@@ -63,7 +63,7 @@ export function ProseSpecimen() {
                 <code className="ds-inline-code">/api/users/abc</code> against{' '}
                 <code className="ds-inline-code-key">:id&lt;int&gt;</code>), the router stops
                 before calling the handler and emits HTTP 404 with{' '}
-                <code className="ds-inline-code">NR_ROUTE_NOT_FOUND</code>.
+                <code className="ds-inline-code">NOT_FOUND</code>.
               </p>
             </>
           ) : (

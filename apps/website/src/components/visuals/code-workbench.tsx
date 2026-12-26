@@ -98,7 +98,7 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
             },
           },
           { n: 6, text: "app.route('/api/users', usersRouter);" },
-          { n: 7, text: 'app.onError(onAppError);', diff: 'add' },
+          { n: 7, text: 'app.setErrorHandler(onAppError);', diff: 'add' },
           { n: 8, text: '' },
           { n: 9, text: 'export default { port: 8080, fetch: app.fetch };' },
         ],
@@ -129,7 +129,7 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
         path: 'src/errors.ts',
         label: 'errors.ts',
         lines: [
-          { n: 1, text: "import { toErrorEnvelope } from '@nextrush/core';" },
+          { n: 1, text: "import { toErrorEnvelope } from '@nextrush/errors';" },
           { n: 2, text: '' },
           {
             n: 3,
@@ -141,7 +141,7 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
             },
           },
           { n: 4, text: '  const payload = toErrorEnvelope(err);' },
-          { n: 5, text: '  return ctx.status(payload.status).json(payload);' },
+          { n: 5, text: '  return ctx.json(payload, payload.status);' },
           { n: 6, text: '}' },
         ],
       },

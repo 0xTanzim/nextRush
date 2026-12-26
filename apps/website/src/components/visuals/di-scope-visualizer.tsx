@@ -33,7 +33,7 @@ function buildDiCode(scope: ScopeMode): readonly StageCodeLine[] {
       text:
         scope === 'singleton'
           ? '  readonly pool = createDbPool();'
-          : '  onDispose() { this.auditBuffer.flush(); }',
+          : '  onRequestEnd() { this.auditBuffer.flush(); }',
     },
     { n: 5, text: '}' },
     { n: 6, text: "@Controller('/users')" },
@@ -173,7 +173,7 @@ function buildDiSteps(scope: ScopeMode): readonly DiStep[] {
     },
     {
       phase: 'dispose',
-      title: 'onDispose() frees all 3 instances',
+      title: 'onRequestEnd() frees all 3 instances',
       caption: 'Each scoped container flushes resources when its response ends.',
       statusPill: 'DISPOSED · 0 LEAKS',
       statusTone: 'ok',
@@ -182,7 +182,7 @@ function buildDiSteps(scope: ScopeMode): readonly DiStep[] {
         { label: 'Active reqs', value: '0' },
         { label: 'Instances', value: '0 remaining' },
         { label: 'Disposed', value: '3 / 3 freed', tone: 'ok' },
-        { label: 'Hook', value: 'onDispose()', tone: 'ok' },
+        { label: 'Hook', value: 'onRequestEnd()', tone: 'ok' },
       ],
       codeLines: [4],
     },
@@ -231,7 +231,7 @@ export function DiScopeVisualizer() {
 
   return (
     <VisualStage
-      ruleSummary="Singleton creates one shared instance at boot. Request scope creates one isolated instance per HTTP request and calls onDispose() at response end."
+      ruleSummary="Singleton creates one shared instance at boot. Request scope creates one isolated instance per HTTP request and calls onRequestEnd() at response end."
       trackLabel="@ Class-Based · DI"
       trackTone="cls"
       stepIndex={safeIdx}
@@ -564,7 +564,7 @@ export function DiScopeVisualizer() {
                       fill="var(--ds-fg-muted)"
                     >
                       {disposed
-                        ? 'onDispose() freed'
+                        ? 'onRequestEnd() freed'
                         : active
                           ? `Isolated (${req.user})`
                           : 'Not allocated'}

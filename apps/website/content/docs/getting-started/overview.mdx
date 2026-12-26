@@ -1,46 +1,199 @@
 ---
-title: NextRush in One Page
-description: Visual map of the entire NextRush framework — 3D request flight, Segment Trie routing, runtime sockets, and separated Functional vs Class-Based tracks.
-keywords: [overview, architecture, mental model, nextrush, bun]
+title: NextRush in one page
+description: Visual map of NextRush covering the request flight, L2 adapters to L1 core architecture, runtime priority from Bun to Deno, and separated Functional vs Class-Based tracks.
+keywords: [overview, architecture, mental model, nextrush, bun, web standards, functional, class-based]
 ---
 
-Every NextRush application shares the same compact pipeline: **Runtime → Middleware Onion → Segment Trie → Handler → Error Shield**. Use the three interactive visuals below to build the complete mental model in under two minutes.
+Express asks you to wire body parsing, types, and error shapes by hand on every project. Fastify solves throughput but binds your app to Node.js. NestJS gives you structure, yet forces decorators, modules, and container ceremony before your first route answers.
 
-## 1. Watch a request fly through every layer
+NextRush takes a different path. One small Web-Standard core handles routing, middleware, and structured errors across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom and you see every layer a request touches.
 
-Step through the timeline or click **Simulate 401** to see how an auth rejection short-circuits the router and handler without wasting database work:
+## Follow one request through every layer
 
-<RequestFlightVisualizer />
+Step through the live pipeline below on Bun, Node, Edge, Lambda, or Deno. Toggle the 401 auth rejection to watch the middleware layer return early and skip both the Segment Trie router and route handler.
 
-## 2. See why Segment Trie routing scales cleanly
+<MotionStage />
 
-Click any node on the tree or test `/api/users/abc` to watch the `<int>` constraint gate reject malformed IDs before your handler runs:
+That pipeline stays identical whether an app has five routes or five hundred:
 
-<SegmentTrieVisualizer />
+1. The runtime adapter converts native socket or event input into a Web `Request`.
+2. Global middleware runs inbound logic (`requestId`, auth, rate limits) before calling `await next()`.
+3. The Segment Trie router matches the HTTP method and path segments in URL-depth steps.
+4. Your route handler validates input, runs domain logic, and writes a response or throws a `NextRushError`.
+5. Outbound middleware unwinds in reverse order to set timing headers or format `nextrush.error.v1` JSON.
 
-## 3. Plug one core into five runtimes
+## How the architecture separates runtimes from core logic
 
-Your `app.ts` never imports `node:*`. Click each runtime socket below to see the exact 3-line entrypoint and platform capabilities (ordered **Bun → Node → Edge → Lambda → Deno**):
+NextRush draws a hard import boundary between runtime adapters (L2) and the portable core (L1). Packages inside L1 (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) never import `node:*`, `process`, `Buffer`, `Deno`, or `Bun`. Only L2 adapters talk to platform APIs.
 
-<RuntimeAdapterVisualizer />
+<DiagramFrame
+  title="L2 runtime adapters feeding the L1 portable core"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+  subgraph L2[L2 Runtime Adapters]
+    BUN[Bun.serve primary]
+    NODE[Node 24+ adapter-node]
+    EDGE[Edge adapter-edge]
+    LAMBDA[Lambda adapter-serverless]
+    DENO[Deno.serve last]
+  end
+  subgraph L1[L1 Portable Core]
+    APP[createApp]
+    MW[Middleware onion]
+    TRIE[Segment Trie router]
+    HANDLER[Route handler]
+    ERR[errorHandler]
+  end
+  BUN --> APP
+  NODE --> APP
+  EDGE --> APP
+  LAMBDA --> APP
+  DENO --> APP
+  APP --> MW --> TRIE --> HANDLER --> ERR`}
+  axFallback={`NextRush architecture: L2 runtime adapters to L1 portable core.
 
-## Pick one pure track for your project
+L2 Runtime Adapters (strict priority order):
+1. Bun: Bun.serve via app.fetch or @nextrush/adapter-bun
+2. Node >= 24: @nextrush/adapter-node (bundled by nextrush for serve and listen)
+3. Edge: @nextrush/adapter-edge (Cloudflare Workers, Vercel Edge, Netlify Edge)
+4. Lambda / Serverless: @nextrush/adapter-serverless (AWS Lambda, GCF, Azure Functions)
+5. Deno: Deno.serve via app.fetch or @nextrush/adapter-deno
 
-| Need | Track | Entrypoint | AI Context File |
-|---|---|---|---|
-| Smallest API, zero decorators, explicit wiring | **`ƒ Functional`** | `import { createApp, createRouter } from 'nextrush'` | `/llms-functional.txt` |
-| Modular controllers, DI scopes, Guards & Filters | **`@ Class-Based`** | `import { Controller, Get } from 'nextrush/class'` | `/llms-class.txt` |
+L1 Portable Core (zero node:*, process, Buffer, Deno, or Bun imports):
+createApp() -> Middleware onion -> Segment Trie router -> Route handler -> errorHandler() (nextrush.error.v1)`}
+  legend={[
+    { label: 'L2 runtime adapters', tone: 'muted' },
+    { label: 'L1 portable core', tone: 'brand' },
+    { label: 'Shared boundary', tone: 'ok' },
+  ]}
+  caption="Swap the L2 entrypoint to move runtimes; L1 handlers and middleware stay unchanged."
+/>
 
-## Next stops
+That split keeps cold starts small and stops accidental lock-in. Edge bundles never pull in Node filesystem code. Unit tests run directly against `app.fetch(new Request(...))` without opening a TCP port.
+
+## Run one core across five runtimes
+
+Runtime priority across these docs follows one fixed order: **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**. Click each target below to compare the 3-line boot entrypoint and platform capabilities.
+
+<RuntimeDiffStrip />
+
+One detail matters when reading package imports: the top-level `nextrush` meta-package re-exports `serve`, `listen`, and `createHandler` from `@nextrush/adapter-node` for Node >= 24 convenience. On Bun, export `{ port, fetch: app.fetch }` directly (or install `@nextrush/adapter-bun` for graceful shutdown helpers). On Edge and Lambda, import the dedicated adapter entrypoint so bundlers drop unused platform code.
+
+## Pick one pure programming track
+
+NextRush supports two first-class ways to organize routes and business logic. Both mount onto the same `createApp()` pipeline and emit the same `nextrush.error.v1` error envelope, so you can stay on one track or mix them intentionally inside a single process.
+
+| Need | Track | Entrypoint | AI context bundle |
+| --- | --- | --- | --- |
+| Minimal API, zero decorators, explicit wiring | **`ƒ Functional`** | `nextrush` | `/llms-functional.txt` |
+| Controllers, DI scopes, guards, and filters | **`@ Class-Based`** | `nextrush/class` | `/llms-class.txt` |
+
+The functional track imports zero DI or decorator code. Class-based features live behind optional peer packages (`@nextrush/class` and `@nextrush/di`) inside `nextrush/class`, so functional apps never pay for abstractions they do not use.
+
+Explore how each pure project layout organizes files, ownership, and imports:
+
+<ProjectExplorer initialTrack="fn" />
+
+### ƒ Functional track (Bun primary)
+
+Pure functional code uses `createApp`, `createRouter`, `errorHandler`, and explicit `(ctx, next)` middleware. Run this file directly with `bun run src/index.ts`.
+
+```ts title="src/index.ts (ƒ Functional)"
+import { createApp, createRouter, errorHandler, NotFoundError } from 'nextrush';
+
+const users = createRouter().get('/:id<int>', (ctx) => {
+  const id = Number(ctx.params.id);
+  if (id === 0) throw new NotFoundError('User not found');
+  ctx.json({ id, track: 'functional' });
+});
+
+const app = createApp();
+app.use(errorHandler());
+app.use(async (ctx, next) => {
+  const start = performance.now();
+  await next();
+  ctx.set('x-response-time', `${(performance.now() - start).toFixed(2)}ms`);
+});
+app.route('/api/users', users);
+
+export default {
+  port: 3000,
+  fetch: app.fetch,
+};
+```
+
+Register `errorHandler()` before every other middleware so it catches errors thrown downstream. The `<int>` constraint rejects `/api/users/abc` inside the router before your handler executes.
+
+### @ Class-Based track (Bun primary)
+
+The class track groups routes into controllers and injects dependencies with `static readonly inject`. NextRush does not require `reflect-metadata` or `emitDecoratorMetadata`.
+
+```ts title="src/main.ts (@ Class-Based)"
+import { createApp, errorHandler } from 'nextrush';
+import {
+  Controller,
+  Get,
+  Param,
+  registerControllers,
+  Service,
+} from 'nextrush/class';
+
+@Service()
+class UsersService {
+  findById(id: number) {
+    return { id, track: 'class' };
+  }
+}
+
+@Controller('/api/users')
+class UsersController {
+  static readonly inject = [UsersService] as const;
+  constructor(private readonly users: UsersService) {}
+
+  @Get('/:id<int>')
+  getById(@Param('id') id: string) {
+    return this.users.findById(Number(id));
+  }
+}
+
+const app = createApp();
+app.use(errorHandler());
+registerControllers(app, [UsersController], { providers: [UsersService] });
+
+export default {
+  port: 3000,
+  fetch: app.fetch,
+};
+```
+
+Parameter decorators (`@Param`, `@Body`, `@Query`, `@Header`, `@Ctx`) require `"experimentalDecorators": true` in `tsconfig.json`. If you want zero-config TypeScript execution on Stage 3 decorators or Bun strip-types, register the same controller with `defineController()` from `nextrush/class`.
+
+## Honest boundaries and trade-offs
+
+NextRush focuses on the HTTP core, routing, middleware composition, DI, and runtime adapters. It does not ship an ORM, a managed auth server, or a built-in session store. Pair it with Drizzle or Prisma for databases, and with Standard Schema validators such as Zod or Valibot for request payloads.
+
+If you need one single-file micro-router with zero optional subsystems, a smaller edge-only library can cut a few kilobytes. If you want an opinionated full-stack platform with queues and cron built in, pick one. NextRush pays off when you want strict TypeScript boundaries, predictable runtime portability from Bun to Deno, and clear control over every byte on the hot path.
+
+## Where to go next
 
 <Cards>
   <Card title="Installation" href="/docs/getting-started/installation">
-    Add NextRush with Bun, pnpm, npm, or yarn.
+    Install NextRush on Bun first, with pnpm, npm, and yarn commands alongside optional class peers.
   </Card>
-  <Card title="60-Second Quick Start" href="/docs/getting-started/quick-start">
-    Write and run your first endpoint with structured error handling.
+  <Card title="Quick start" href="/docs/getting-started/quick-start">
+    Build and call your first endpoint with structured error handling in under a minute.
   </Card>
-  <Card title="Core Visual Concepts" href="/docs/concepts">
-    Deep interactive labs for Middleware, Context, Errors, DI Scopes, and SSE.
+  <Card title="Routing" href="/docs/concepts/routing">
+    Explore Segment Trie matching priority, inline constraints, and 405 handling.
+  </Card>
+  <Card title="Middleware" href="/docs/concepts/middleware">
+    Trace inbound and outbound execution order, early returns, and error propagation.
+  </Card>
+  <Card title="Errors" href="/docs/concepts/errors">
+    Inspect the nextrush.error.v1 envelope, NextRushError, and automatic production redaction.
+  </Card>
+  <Card title="Modules and DI" href="/docs/concepts/modules">
+    Organize class-based apps with @Module boundaries, provider scopes, and lifecycle hooks.
   </Card>
 </Cards>

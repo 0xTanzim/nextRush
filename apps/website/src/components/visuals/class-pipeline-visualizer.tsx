@@ -37,7 +37,7 @@ const STAGES = [
   },
   {
     id: 'guard',
-    label: '@UseGuards',
+    label: '@UseGuard',
     sub: 'canActivate()',
     detail: 'Authorization gate runs before interceptors and controller handlers.',
   },
@@ -69,9 +69,9 @@ const STAGES = [
 
 const PIPELINE_CODE: readonly StageCodeLine[] = [
   { n: 1, text: "@Controller('/admin')" },
-  { n: 2, text: '@UseGuards(RoleGuard)', clickable: true },
-  { n: 3, text: '@UseInterceptors(TimingInterceptor)', clickable: true },
-  { n: 4, text: '@UseFilters(AppExceptionFilter)', clickable: true },
+  { n: 2, text: '@UseGuard(RoleGuard)', clickable: true },
+  { n: 3, text: '@UseInterceptor(TimingInterceptor)', clickable: true },
+  { n: 4, text: '@UseFilter(AppExceptionFilter)', clickable: true },
   { n: 5, text: 'export class AdminController {' },
   { n: 6, text: "  @Get('/metrics')", clickable: true },
   { n: 7, text: '  metrics() { return this.stats.snapshot(); }', clickable: true },
@@ -99,7 +99,7 @@ function buildPipeSteps(mode: PipelineScenario): readonly PipeStep[] {
         statusPill: 'GUARD ALLOW',
         statusTone: 'ok',
         codeLines: [2],
-        branch: '@UseGuards',
+        branch: '@UseGuard',
         gate: 'ALLOW',
         handler: 'pending',
       },
@@ -159,7 +159,7 @@ function buildPipeSteps(mode: PipelineScenario): readonly PipeStep[] {
         statusPill: '403 GUARD DENY',
         statusTone: 'err',
         codeLines: [2],
-        branch: '@UseGuards',
+        branch: '@UseGuard',
         gate: '403 DENY',
         handler: 'bypassed',
       },
@@ -196,7 +196,7 @@ function buildPipeSteps(mode: PipelineScenario): readonly PipeStep[] {
       statusPill: 'GUARD ALLOW',
       statusTone: 'ok',
       codeLines: [2],
-      branch: '@UseGuards',
+      branch: '@UseGuard',
       gate: 'ALLOW',
       handler: 'pending',
     },
@@ -343,7 +343,7 @@ export function ClassPipelineVisualizer() {
 
   return (
     <VisualStage
-      ruleSummary="Fixed decorator order: Middleware -> @UseGuards -> Interceptor (in) -> Handler -> Interceptor (out), with direct detour to @Catch Filter on denial or throw."
+      ruleSummary="Fixed decorator order: Middleware -> @UseGuard -> Interceptor (in) -> Handler -> Interceptor (out), with direct detour to @Catch Filter on denial or throw."
       trackLabel="@ Class-Based · Pipeline"
       trackTone="cls"
       stepIndex={safeIdx}
@@ -388,7 +388,7 @@ export function ClassPipelineVisualizer() {
       codeLines={PIPELINE_CODE}
       activeCodeLines={current.codeLines}
       onCodeLineSelect={handleCodeLineSelect}
-      invariantText="A denied @UseGuards check skips every @UseInterceptors hook and jumps straight to @UseFilters."
+      invariantText="A denied @UseGuard check skips every @UseInterceptor hook and jumps straight to @UseFilter."
       invariantActionLabel="Run 403 guard deny"
       onInvariantAction={() => switchMode('guard-403')}
       controls={

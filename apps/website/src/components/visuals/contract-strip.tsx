@@ -111,7 +111,7 @@ export function ContractStrip() {
               {'  '}const reqId = {mark('header', 'bun', "ctx.get('x-request-id')")};
             </div>
             <div>
-              {'  '}return {mark('status', 'ok', 'ctx.status(200).json')}({mark('body', 'cls', '{ id: Number(ctx.params.id), reqId }')});
+              {'  '}return {mark('status', 'ok', 'ctx.json')}({mark('body', 'cls', '{ id: Number(ctx.params.id), reqId }')}, {mark('status', 'ok', '200')});
             </div>
             <div>{'}'});</div>
           </div>
