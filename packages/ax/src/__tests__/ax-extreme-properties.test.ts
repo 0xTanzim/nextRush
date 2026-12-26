@@ -1,4 +1,6 @@
-import { StageKind, type BenchmarkReport, type Context, type Middleware } from '@nextrush/types';
+import { StageKind } from '@nextrush/stage-meta';
+import type { Context, Middleware } from '@nextrush/types';
+import type { BenchmarkReport } from '../types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { withCompileContract } from './_shared/compilable-test-router';
@@ -113,7 +115,15 @@ function makeValidReport(overrides?: Partial<BenchmarkReport>): BenchmarkReport 
       },
       runtimeVersion: '26.12.1',
       revision: {
-        modelHashes: { apiHash: 'a', topologyHash: 'b', securityHash: 'c', modelHash: 'd' },
+        modelHashes: {
+          hashAlgorithm: 'sha256',
+          semanticHash: 's',
+          planHash: 'p',
+          apiHash: 'a',
+          topologyHash: 'b',
+          securityHash: 'c',
+          modelHash: 'd',
+        },
       },
     },
     config: {
@@ -256,7 +266,7 @@ describe('Extreme Adversarial & Property Suite — @nextrush/ax', () => {
 
   describe('2. Baseline validation & tamper-resistance properties (EXT-03, EXT-04, EXT-05)', () => {
     it('EXT-03: validateBenchmarkReport rejects tampered errorRate > 1, non-monotonic latency, duplicate routes, and invalid quickMode/releaseGateEligible', () => {
-      const badCases: Array<(r: Record<string, unknown>) => void> = [
+      const badCases: ((r: Record<string, unknown>) => void)[] = [
         (r) => { (r.routes as Record<string, unknown>[])[0]!.errorRate = 1.5; },
         (r) => {
           const lat = (r.routes as Record<string, unknown>[])[0]!.latency as Record<string, number>;
@@ -530,11 +540,13 @@ describe('Extreme Adversarial & Property Suite — @nextrush/ax', () => {
           },
         ],
       };
-      const fakeApp = {
-        ...app,
-        router: fakeRouter,
-        introspect: () => ({ ...app.introspect(), router: fakeRouter }),
-      };
+      const fakeApp = new Proxy(app, {
+        get(target, prop, receiver) {
+          if (prop === 'router') return fakeRouter;
+          if (prop === 'introspect') return () => ({ ...target.introspect(), router: fakeRouter });
+          return Reflect.get(target, prop, receiver);
+        },
+      });
       const exp = explain(fakeApp as unknown as ReturnType<typeof createApp>, 'GET', '/items/polluted');
       expect(exp.matched).toBe(true);
       expect(Object.prototype.hasOwnProperty.call(exp.matchedRoute?.params ?? {}, '__proto__')).toBe(true);

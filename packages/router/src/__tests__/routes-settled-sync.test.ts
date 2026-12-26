@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier } from '@nextrush/types';
 import { createCompiledRoutesMiddleware } from '../dispatch';
 import { createNode, type StaticRouteMap } from '../segment-trie';
 import { createRouterState, resolveRouterOptions } from '../state';
@@ -11,7 +12,6 @@ function createMissMiddleware() {
     createNode(''),
     resolveRouterOptions({}),
     staticRoutes,
-    [],
     []
   );
   return createCompiledRoutesMiddleware(state);
@@ -35,7 +35,7 @@ describe('routes middleware — synchronous settlement on miss / 400', () => {
     const mw = createMissMiddleware();
     const ctx = makeContext();
 
-    await mw(ctx);
+    await (mw as (ctx: Context) => void | Promise<void>)(ctx);
 
     expect(ctx.status).toBe(404);
     expect(ctx[DISPATCH_SETTLED_SYNC]).toBe(true);
@@ -55,7 +55,7 @@ describe('routes middleware — synchronous settlement on miss / 400', () => {
   it('marks DISPATCH_SETTLED_SYNC when a miss occurs and next() returns void', async () => {
     const mw = createMissMiddleware();
     const ctx = makeContext();
-    const next = (() => undefined) as () => Promise<void>;
+    const next = (() => undefined) as unknown as () => Promise<void>;
 
     await mw(ctx, next);
 
@@ -80,7 +80,7 @@ describe('routes middleware — synchronous settlement on miss / 400', () => {
     const mw = createMissMiddleware();
     const ctx = makeContext('/files/../admin');
 
-    await mw(ctx);
+    await (mw as (ctx: Context) => void | Promise<void>)(ctx);
 
     expect(ctx.status).toBe(400);
     expect(ctx[DISPATCH_SETTLED_SYNC]).toBe(true);

@@ -8,8 +8,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./disk": {
+      "nextrush-source": "./src/disk.ts",
+      "types": "./dist/disk.d.ts",
+      "import": "./dist/disk.js"
     }
   },
   "files": [
@@ -23,13 +29,14 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
-    "typecheck": "bun check --no-script -p tsconfig.build.json",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:^",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

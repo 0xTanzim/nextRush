@@ -1,5 +1,5 @@
 import type { Context, RouteHandler } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_PARAMS } from '../constants';
 import { DOD_FALLBACK } from '../dod-table';
@@ -11,7 +11,7 @@ import { createRouterState, resolveRouterOptions } from '../state';
 import { matchNodeIndexedPooled } from '../walk-pool';
 
 const makeHandler = (label: string): RouteHandler => {
-  const fn: RouteHandler = () => label;
+  const fn: RouteHandler = () => {};
   Object.defineProperty(fn, 'name', { value: label });
   return fn;
 };
@@ -53,6 +53,26 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
     expect(hit).toBe(DOD_FALLBACK);
   });
 
+  it('keeps unambiguous prefix-wildcard fast path active even when a root /* wildcard is registered', () => {
+    const root: TrieNode = createNode('');
+    const opts = resolveRouterOptions({});
+    const state = createRouterState(root, opts, new Map(), []);
+    const rootWc = makeHandler('rootWc');
+    const assetsWc = makeHandler('assetsWc');
+
+    addRoute('GET', '/*', [rootWc], [], state);
+    addRoute('GET', '/assets/*', [assetsWc], [], state);
+
+    const ctx = { params: EMPTY_PARAMS } as Context;
+    const lookupPath = '/assets/css/app.min.css';
+    const hit = probeDodDispatch(state, 'GET', lookupPath, lookupPath, 3, 0, ctx);
+
+    expect(hit).toBeDefined();
+    expect(hit).not.toBe(DOD_FALLBACK);
+    expect(hit?.handler).toBe(assetsWc);
+    expect(ctx.params).toEqual({ '*': 'css/app.min.css' });
+  });
+
   it('rejects empty wildcard remainder in strict mode across compiled matcher, match(), and routes()', () => {
     const strictRouter = createRouter({ strict: true });
     strictRouter.route('GET', '/assets/*', makeHandler('assets'));
@@ -71,7 +91,7 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
     expect(nonStrictMatcher.match('GET', '/assets/')).toBeNull();
   });
 
-  it('preserves exact match and param parity between compileMatcher and pure walk-pool across generated routes', () => {
+  it('preserves exact match and param parity between compileMatcher and pure walk-pool across generated routes', async () => {
     const methods = ['GET', 'POST'] as const;
     const routeArb = fc.array(
       fc.record({
@@ -93,7 +113,7 @@ describe('DOD unambiguous prefix-wildcard fast path and walk-pool parity', () =>
       strict: fc.boolean(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(routeArb, pathArb, (specs, req) => {
         const router = createRouter({
           caseSensitive: req.caseSensitive,

@@ -25,7 +25,7 @@ function context(overrides: Partial<Context> = {}): Context {
 
 function capturing(entries: LogEntry[], minLevel?: 'debug' | 'warn') {
   return logger({
-    environment: 'test',
+    environment: 'development',
     ...(minLevel !== undefined ? { minLevel } : { minLevel: 'debug' }),
     transports: [
       (entry) => {
@@ -50,7 +50,7 @@ describe('hostile query objects', () => {
         big: 10n,
         [Symbol('hidden')]: 'ignored',
         ...polluted,
-      },
+      } as never,
     });
 
     await expect(mw(ctx, async () => undefined)).resolves.toBeUndefined();
@@ -64,7 +64,7 @@ describe('hostile query objects', () => {
     const entries: LogEntry[] = [];
     const mw = capturing(entries);
 
-    const ctx = context({ query: { password: { nested: 'leak-me' } } });
+    const ctx = context({ query: { password: { nested: 'leak-me' } } as never });
     await mw(ctx, async () => undefined);
 
     expect(JSON.stringify(entries)).not.toContain('leak-me');

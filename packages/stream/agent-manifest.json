@@ -5,10 +5,13 @@
   "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
   "source": "packages/stream",
   "entrypoints": [
-    "."
+    ".",
+    "./symbols"
   ],
   "dependencies": {
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

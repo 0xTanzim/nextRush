@@ -73,6 +73,7 @@ export default defineConfig({
   },
   deps: {
     neverBundle: [
+    'node:async_hooks',
     'node:fs',
     'node:fs/promises',
     'node:path',

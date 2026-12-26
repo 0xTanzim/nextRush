@@ -1,6 +1,7 @@
 import type { Context, RouteHandler } from '@nextrush/types';
 
-import { assertEndpointAuth } from './endpoints';
+import { assertEndpointAuth, enforceEndpointOriginSecurity } from './endpoints';
+import { TelemetryEndpointError } from './errors';
 import type { Redactor } from './redactor';
 import type { EndpointAuthOptions, SpanExportRecord, TraceTimelineFrame } from './types';
 
@@ -55,59 +56,13 @@ function sendAxError(
 ): void {
   ctx.status = status;
   ctx.json(
-    {
-      schema: 'nextrush.error.v1',
-      code,
-      error,
-      message,
-      fix,
-      severity: 'error',
-      retryable,
-      ...extra,
-    },
+    new TelemetryEndpointError(status, code, error, message, { fix, retryable, extra }).toJSON(),
     status,
   );
 }
 
 function enforceTraceEndpointSecurity(ctx: Context): boolean {
-  ctx.set('X-Content-Type-Options', 'nosniff');
-
-  const secFetchSite = ctx.get('sec-fetch-site')?.toLowerCase();
-  if (secFetchSite === 'cross-site') {
-    sendAxError(
-      ctx,
-      403,
-      'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-      'Forbidden',
-      'Cross-site requests to trace endpoints are rejected.',
-      'Access trace endpoints from the same origin or via an authenticated server-side proxy.',
-    );
-    return false;
-  }
-
-  const origin = ctx.get('origin');
-  if (origin !== undefined && origin.length > 0) {
-    const host = ctx.get('x-forwarded-host') ?? ctx.get('host');
-    let originHost: string | undefined;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      originHost = undefined;
-    }
-    if (originHost === undefined || (host !== undefined && host.length > 0 && originHost !== host)) {
-      sendAxError(
-        ctx,
-        403,
-        'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
-        'Forbidden',
-        'Origin header does not match target host.',
-        'Send requests from a matching same-origin Origin or omit Origin for non-browser clients.',
-      );
-      return false;
-    }
-  }
-
-  return true;
+  return enforceEndpointOriginSecurity(ctx, 'trace');
 }
 
 export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStreamHub {
@@ -177,8 +132,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     clients.delete(client);
     try {
       client.controller.close();
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
   };
 
@@ -291,21 +246,28 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }
 
         if (clients.size >= maxClients) {
-          ctx.status = 429;
-          ctx.json(
-            {
-              error: 'Too Many Trace Stream Clients',
-              code: 'TELEMETRY_TRACE_STREAM_LIMIT',
-              maxClients,
-            },
+          sendAxError(
+            ctx,
             429,
+            'TELEMETRY_TRACE_STREAM_LIMIT',
+            'Too Many Trace Stream Clients',
+            `Trace stream client limit (${String(maxClients)}) reached.`,
+            'Close an existing trace stream connection or increase maxClients.',
+            true,
+            { maxClients },
           );
           return;
         }
@@ -367,7 +329,6 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         ctx.status = 200;
         ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
         ctx.set('Cache-Control', 'no-cache, no-transform');
-        ctx.set('Connection', 'keep-alive');
         await ctx.sendStream(stream);
       };
     },
@@ -380,13 +341,20 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }
         const limitRaw = Array.isArray(ctx.query.limit) ? ctx.query.limit[0] : ctx.query.limit;
-        const limit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) || replayBufferSize : replayBufferSize;
+        const parsedLimit = limitRaw !== undefined ? Number.parseInt(limitRaw, 10) : Number.NaN;
+        const limit = Number.isFinite(parsedLimit) && parsedLimit >= 0 ? parsedLimit : replayBufferSize;
         ctx.json({ traces: this.getRecentTraces(limit) }, 200);
       };
     },
@@ -399,8 +367,14 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
-            ctx.status = 403;
-            ctx.json({ error: 'Forbidden' }, 403);
+            sendAxError(
+              ctx,
+              403,
+              'FORBIDDEN',
+              'Forbidden',
+              'Authorization denied for this trace endpoint.',
+              'Provide valid credentials accepted by the endpoint authorize(ctx) guard.',
+            );
             return;
           }
         }
@@ -424,7 +398,7 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     },
 
     closeAll(): void {
-      for (const client of Array.from(clients)) {
+      for (const client of clients) {
         removeClient(client);
       }
     },

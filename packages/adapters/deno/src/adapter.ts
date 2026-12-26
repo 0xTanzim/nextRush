@@ -2,26 +2,28 @@ import type { Application, Logger } from '@nextrush/core';
 import {
   assertValidMaxBodySize,
   createLoadShedder,
-  createServiceUnavailableResponse,
+  createServerErrorHandler,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
-  jsonErrorResponse,
+  drainAndCloseServer,
+  getActiveAxCapture,
   normalizeStartupError,
   ServerStartError,
   wireGracefulShutdown,
+  wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  AX_CAPTURE,
-  type AdapterContextFactory,
-  type HandlerOptions,
-  type ProxyTrust,
-  type ServerAdapter,
+import type {
+  AdapterContextFactory,
+  HandlerOptions,
+  ProxyTrust,
+  ServerAdapter,
 } from '@nextrush/types';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';
+import type {} from './deno';
 
 export interface ServeOptions {
   port?: number;
@@ -70,41 +72,11 @@ export function createHandler(
   });
 }
 
-async function drainAndClose(
-  abortController: AbortController,
-  server: DenoServer,
-  app: Application,
-  shutdownTimeout: number,
-  stopShedder?: () => void
-): Promise<void> {
-  stopShedder?.();
-
-  const timeoutState = { fired: false };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      server.shutdown(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          timeoutState.fired = true;
-          resolve();
-        }, shutdownTimeout);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-  if (timeoutState.fired) {
-    abortController.abort();
-  }
-  await app.close({ timeout: shutdownTimeout });
-}
-
 export async function serve(
   app: Application,
   options: ServeOptions = {}
 ): Promise<ServerInstance> {
-  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+  const axCapture = getActiveAxCapture() as
     | ((target: Application) => ServerInstance | Promise<ServerInstance>)
     | undefined;
   if (typeof axCapture === 'function') {
@@ -141,19 +113,13 @@ export async function serve(
     logger: options.logger,
     maxBodySize: app.options.maxBodySize,
   });
+  const disposeBaseHandler = (): void => {
+    (baseHandler as typeof baseHandler & { dispose?: () => void }).dispose?.();
+  };
   const shedder = options.loadShedding
     ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
     : undefined;
-  const handler = shedder
-    ? (req: Request, info?: DenoServeHandlerInfo) => {
-        const u = req.url;
-        const slash = u.indexOf('/', u.indexOf('://') + 3);
-        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
-          return createServiceUnavailableResponse();
-        }
-        return baseHandler(req, info);
-      }
-    : baseHandler;
+  const handler = wrapWithLoadShedder(baseHandler, shedder);
 
   const abortController = new AbortController();
 
@@ -164,21 +130,17 @@ export async function serve(
     handler,
     ...(options.reusePort !== undefined ? { reusePort: options.reusePort } : {}),
     onListen: (params) => {
-      app.start();
-
-      if (onListen) {
-        onListen({ port: params.port, host: params.hostname, hostname: params.hostname });
+      try {
+        app.start();
+        onListen?.({ port: params.port, host: params.hostname, hostname: params.hostname });
+      } catch (error: unknown) {
+        shedder?.stop();
+        disposeBaseHandler();
+        abortController.abort();
+        throw error;
       }
     },
-    onError: (error) => {
-      if (onError) {
-        onError(error as Error);
-      } else {
-        app.logger.error('Server error:', error);
-      }
-
-      return jsonErrorResponse(500, 'Internal Server Error');
-    },
+    onError: createServerErrorHandler(app.logger, onError),
   };
 
   if (effectiveCert && effectiveKey) {
@@ -190,6 +152,9 @@ export async function serve(
   try {
     server = Deno.serve(denoOptions);
   } catch (error: unknown) {
+    shedder?.stop();
+    disposeBaseHandler();
+    abortController.abort();
     throw normalizeStartupError(error, { port, host });
   }
 
@@ -202,9 +167,24 @@ export async function serve(
       host: server.addr.hostname,
       hostname: server.addr.hostname,
     }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndClose(abortController, server, app, effectiveTimeout, shedder ? () => { shedder.stop(); } : undefined)
-    ),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
+      try {
+        await drainAndCloseServer(
+          (force) => {
+            if (force) {
+              abortController.abort();
+              return Promise.resolve();
+            }
+            return server.shutdown();
+          },
+          () => app.close({ timeout: effectiveTimeout }),
+          effectiveTimeout,
+          shedder ? () => { shedder.stop(); } : undefined
+        );
+      } finally {
+        disposeBaseHandler();
+      }
+    }),
     finished: server.finished,
   };
 }
@@ -222,10 +202,10 @@ const _denoConformance: ServerAdapter<Application, ServeOptions, ServerInstance>
   serve,
   createHandler,
 };
-void _denoConformance;
+void Object(_denoConformance);
 
 const _denoContextFactory: AdapterContextFactory<
   [Request, { remoteAddr?: { hostname: string } }?, ProxyTrust?],
   DenoContext
 > = createDenoContext;
-void _denoContextFactory;
+void Object(_denoContextFactory);

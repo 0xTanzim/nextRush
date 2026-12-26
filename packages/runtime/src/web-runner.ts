@@ -1,10 +1,15 @@
-import { toError } from '@nextrush/errors';
-import type { FetchContext, Logger } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type DispatchMarkerCarrier } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { monotonicNowMs } from '@nextrush/shared/time';
+import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
+import type { DispatchMarkerCarrier, FetchContext, Logger } from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
+import { DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY } from '@nextrush/stage-meta';
 import { createBootGate, type BootableApp } from './boot-gate';
-import { DeadlineScheduler } from './deadline-scheduler';
+import {
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
+  DeadlineScheduler,
+  deferMicrotasks,
+} from './deadline-scheduler';
+import { createServiceUnavailableResponse } from './load-shedder';
 import { jsonErrorResponse } from './response-builder';
 
 function stampIngress(ctx: WebRunnerContext): void {
@@ -135,7 +140,7 @@ function finalizeWebResponse(ctx: WebRunnerContext): Response {
     if (commitNotFound !== undefined) {
       commitNotFound.call(ctx);
     } else {
-      ctx.json({ error: 'Not Found' });
+      ctx.json(toErrorEnvelope(new HttpError(404, 'Not Found', { expose: true })));
     }
   }
   return ctx.getResponse();
@@ -155,14 +160,68 @@ function captureSettleResolve(resolve: (res: Response | PromiseLike<Response>) =
   capturedSettleResolve = resolve;
 }
 
+type DeadlineSettler<TCtx extends WebRunnerContext> = (
+  (ctx: TCtx, dispatch: Dispatch) => Promise<Response>
+) & {
+  dispose(): void;
+  retire(): boolean;
+};
+
 function createDeadlineSettler<TCtx extends WebRunnerContext>(
   timeoutMs: number,
   handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
   onTimeoutUnanswered: (ctx: TCtx) => Response,
   finishCtx: (ctx: TCtx) => Response | Promise<Response>,
-  settleTelemetry: (ctx: TCtx, statusCode: number, error?: unknown) => void
-): (ctx: TCtx, dispatch: Dispatch) => Promise<Response> {
-  const deadlines = new DeadlineScheduler();
+  settleTelemetry: (ctx: TCtx, statusCode: number, error?: unknown) => void,
+  logger: Logger
+): DeadlineSettler<TCtx> {
+  const deadlines = new DeadlineScheduler({
+    onError: (err) => {
+      logger.error('Deadline callback threw:', err);
+    },
+  });
+
+  function settleFinal(s: WebSettleState<TCtx>, response: Response, error?: unknown): void {
+    if (s.d) return;
+    s.d = true;
+    if (s.id !== 0) deadlines.cancelId(s.id);
+    settleTelemetry(s.c, response.status, error);
+    s.r(response);
+  }
+
+  function failFatal(s: WebSettleState<TCtx>, fatal: unknown, alreadySettled: boolean): void {
+    logger.error('Error handler threw:', fatal);
+    const fallback = jsonErrorResponse(500, 'Internal Server Error');
+    if (alreadySettled) {
+      settleTelemetry(s.c, fallback.status, fatal);
+      s.r(fallback);
+      return;
+    }
+    settleFinal(s, fallback, fatal);
+  }
+
+  function resolveError(s: WebSettleState<TCtx>, error: unknown, alreadySettled = false): void {
+    let failed: Response | Promise<Response>;
+    try {
+      failed = handleError(error, s.c);
+    } catch (fatal: unknown) {
+      failFatal(s, fatal, alreadySettled);
+      return;
+    }
+    Promise.resolve(failed).then(
+      (value) => {
+        if (alreadySettled) {
+          settleTelemetry(s.c, value.status, error);
+          s.r(value);
+          return;
+        }
+        settleFinal(s, value, error);
+      },
+      (fatal: unknown) => {
+        failFatal(s, fatal, alreadySettled);
+      }
+    );
+  }
 
   function onDeadline(s: WebSettleState<TCtx>): void {
     if (s.d) return;
@@ -174,81 +233,40 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
       settleTelemetry(c, response.status);
       s.r(response);
     } catch (error: unknown) {
-      const failed = handleError(error, c);
-      Promise.resolve(failed).then(
-        (value) => {
-          settleTelemetry(c, value.status, error);
-          s.r(value);
-        },
-        (fatal: unknown) => {
-          const fallback = jsonErrorResponse(500, 'Internal Server Error');
-          settleTelemetry(c, fallback.status, fatal);
-          s.r(fallback);
-        }
-      );
+      resolveError(s, error, true);
     }
   }
 
   function end(s: WebSettleState<TCtx>, ok: boolean, error?: unknown): void {
     if (s.d) return;
     if (ok) {
-      s.d = true;
-      if (s.id !== 0) deadlines.cancelId(s.id);
-      const finished = finishCtx(s.c);
-      Promise.resolve(finished).then(
+      let finished: Response | Promise<Response>;
+      try {
+        finished = finishCtx(s.c);
+      } catch (fatal: unknown) {
+        resolveError(s, fatal);
+        return;
+      }
+      if (!(finished instanceof Promise)) {
+        settleFinal(s, finished);
+        return;
+      }
+      finished.then(
         (value) => {
-          settleTelemetry(s.c, value.status);
-          s.r(value);
+          settleFinal(s, value);
         },
         (fatal: unknown) => {
-          const failed = handleError(fatal, s.c);
-          Promise.resolve(failed).then(
-            (value) => {
-              settleTelemetry(s.c, value.status, fatal);
-              s.r(value);
-            },
-            (inner: unknown) => {
-              const fallback = jsonErrorResponse(500, 'Internal Server Error');
-              settleTelemetry(s.c, fallback.status, inner);
-              s.r(fallback);
-            }
-          );
+          resolveError(s, fatal);
         }
       );
       return;
     }
-    const res = handleError(error, s.c);
-    Promise.resolve(res).then(
-      (value) => {
-        if (s.d) return;
-        s.d = true;
-        if (s.id !== 0) deadlines.cancelId(s.id);
-        settleTelemetry(s.c, value.status, error);
-        s.r(value);
-      },
-      (fatal: unknown) => {
-        if (s.d) return;
-        s.d = true;
-        if (s.id !== 0) deadlines.cancelId(s.id);
-        const failed = handleError(fatal, s.c);
-        Promise.resolve(failed).then(
-          (value) => {
-            settleTelemetry(s.c, value.status, fatal);
-            s.r(value);
-          },
-          (inner: unknown) => {
-            const fallback = jsonErrorResponse(500, 'Internal Server Error');
-            settleTelemetry(s.c, fallback.status, inner);
-            s.r(fallback);
-          }
-        );
-      }
-    );
+    resolveError(s, error);
   }
 
-  return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
+  const settle = function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
-    let turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
+    const turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
     const promise = new Promise<Response>(captureSettleResolve);
     const resolve = capturedSettleResolve;
     capturedSettleResolve = NOOP_SETTLE_RESOLVE;
@@ -261,22 +279,36 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
         end(state, false, error);
       }
     );
-    if (turns === 0) {
-      state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
-      return promise;
-    }
-    const step = (): void => {
-      if (state.d) return;
-      if (--turns > 0) {
-        queueMicrotask(step);
+    const registerOrShed = (): void => {
+      const id = deadlines.tryRegisterArg(timeoutMs, onDeadline, state);
+      if (id === -1) {
+        if (!state.d) {
+          state.d = true;
+          logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
+          settleTelemetry(ctx, 503);
+          state.r(createServiceUnavailableResponse());
+        }
         return;
       }
-      state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
+      state.id = id;
     };
-    queueMicrotask(step);
+    deferMicrotasks(turns, () => state.d, registerOrShed);
     return promise;
   };
+  return Object.assign(settle, {
+    dispose: (): void => {
+      deadlines.dispose();
+    },
+    retire: (): boolean => deadlines.retire(),
+  });
 }
+
+type WebRunnerHandler<TExtra> = (
+  (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response>
+) & {
+  dispose(): void;
+  retire(): boolean;
+};
 
 /**
  * Build the per-request runner for one Web adapter entry point.
@@ -305,7 +337,7 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
 export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefined>(
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
-): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
+): WebRunnerHandler<TExtra> {
   const boot = createBootGate(app, {
     label: options.label,
     markRunning: options.markRunning,
@@ -368,13 +400,17 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     let formatted: void | Promise<void>;
     try {
       formatted = app.formatDispatchError(error, ctx);
-    } catch {
+    } catch (fmtErr: unknown) {
+      logger.error('Error handler threw:', fmtErr);
       return handleError(error, ctx);
     }
     const done = (): Response | Promise<Response> =>
       ctx.responded ? finishCtx(ctx) : handleError(error, ctx);
     if (formatted !== undefined && typeof formatted.then === 'function') {
-      return formatted.then(done, () => handleError(error, ctx));
+      return formatted.then(done, (fmtErr: unknown) => {
+        logger.error('Error handler threw:', fmtErr);
+        return handleError(error, ctx);
+      });
     }
     return done();
   }
@@ -404,7 +440,8 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
           handleDispatchError,
           onTimeoutUnanswered,
           finishCtx,
-          settleTelemetry
+          settleTelemetry,
+          logger
         )
       : undefined;
 
@@ -420,7 +457,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
   async function bootAndAnswer(ctx: TCtx): Promise<Response> {
     try {
-      handler ??= await boot.ensure();
+      handler = await boot.ensure();
       syncDispatchSafe = app.compile?.().syncDispatchSafe === true;
       hasTelemetry = app.telemetryObserver !== undefined;
       return await answer(ctx, handler(ctx));
@@ -429,7 +466,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     }
   }
 
-  return function run(
+  const run = function run(
     request: Request,
     extra: TExtra,
     executionCtx?: unknown
@@ -445,7 +482,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       stampIngress(ctx);
     }
 
-    const ready = handler;
+    const ready = boot.handler;
     if (ready === undefined) return bootAndAnswer(ctx);
 
     try {
@@ -473,4 +510,10 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       return settleAndReturn(ctx, handleError(error, ctx), error);
     }
   };
+  return Object.assign(run, {
+    dispose: (): void => {
+      settleWithTimeout?.dispose();
+    },
+    retire: (): boolean => settleWithTimeout?.retire() ?? true,
+  });
 }

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { cors } from '../../../middleware/cors/dist/index.js';
+import { cors } from '@nextrush/cors';
 import { acceptQuery, createApp, createRouter, serve } from '../index.js';
 import { AcceptQuery, Body, Controller, HttpQuery, Query, registerControllers, type AppLike } from '../class.js';
 

@@ -1,4 +1,5 @@
-import { TELEMETRY_CARRIER_KEY, type Context } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import type { Context } from '@nextrush/types';
 import { createError } from '@nextrush/errors';
 import { describe, expect, it } from 'vitest';
 import { writeDefaultErrorResponse } from '../error-handler';

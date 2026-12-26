@@ -1,34 +1,42 @@
 import { toError } from '@nextrush/errors';
-import { OBSERVE_HANDLE_KEY } from '@nextrush/types/symbols';
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
-import { WS_READY_STATE_OPEN, type EdgeWebSocketLike, type WSConnection } from './types';
+import { getObserveHandle } from './observe-handle';
+import {
+  DEFAULT_MAX_BUFFERED_AMOUNT,
+  WS_READY_STATE_OPEN,
+  type EdgeWebSocketLike,
+  type WebSocketOptions,
+  type WSConnection,
+} from './types';
+
+export { DEFAULT_MAX_BUFFERED_AMOUNT };
 
 const randomUUID = (): string => crypto.randomUUID();
 const HAS_BUFFER = typeof globalThis.Buffer === 'function';
 const TEXT_DECODER = new TextDecoder('utf-8');
 
-interface ObserveTraceHandle {
-  trace?: <R>(
-    name: string,
-    fn: (span: unknown) => R,
-    options?: {
-      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
-      attributes?: Record<string, string | number | boolean>;
-    },
-  ) => R;
-}
-
-function getObserveHandle(): ObserveTraceHandle | undefined {
-  try {
-    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
-    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle;
+export function utf8ByteLength(str: string): number {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
     }
-  } catch {
-    return undefined;
   }
-  return undefined;
+  return bytes;
 }
 
 function toBytes(raw: unknown): Uint8Array {
@@ -57,6 +65,7 @@ function toBinaryPayload(raw: unknown): Buffer {
 
 export interface WsInstance {
   readyState: number;
+  bufferedAmount?: number;
   send(data: string | Buffer): void;
   close(code?: number, reason?: string): void;
   ping?(data?: Buffer): void;
@@ -94,6 +103,14 @@ export class Connection implements WSConnection {
   private readonly isEdgeSocket: boolean;
   private readonly listenerMap = new Map<string, Map<RawListener, RawListener[]>>();
   private readonly socketSupportsOff: boolean;
+  private closed = false;
+  private readonly maxBufferedAmount: number;
+  private readonly onBackpressureDrop?: (
+    connection: WSConnection,
+    droppedBytes: number,
+    bufferedAmount: number,
+  ) => void;
+  private readonly app?: WebSocketOptions['app'];
 
   constructor(
     ws: WsInstance | EdgeWebSocketLike,
@@ -101,6 +118,13 @@ export class Connection implements WSConnection {
     roomManager: RoomManager,
     onError?: (connection: WSConnection, error: Error) => void,
     traceContext?: ConnectionTraceContext,
+    maxBufferedAmount = DEFAULT_MAX_BUFFERED_AMOUNT,
+    onBackpressureDrop?: (
+      connection: WSConnection,
+      droppedBytes: number,
+      bufferedAmount: number,
+    ) => void,
+    app?: WebSocketOptions['app'],
   ) {
     this.id = randomUUID();
     this.url = request.url ?? '/';
@@ -109,6 +133,9 @@ export class Connection implements WSConnection {
     this.roomManager = roomManager;
     this.onErrorCallback = onError;
     this.traceContext = traceContext;
+    this.maxBufferedAmount = maxBufferedAmount;
+    this.onBackpressureDrop = onBackpressureDrop;
+    this.app = app;
     this.isEdgeSocket = typeof this.ws.on !== 'function' && typeof this.ws.addEventListener === 'function';
     this.socketSupportsOff = !this.isEdgeSocket && typeof this.ws.off === 'function';
 
@@ -121,10 +148,31 @@ export class Connection implements WSConnection {
   }
 
   private readonly handleSocketClosed = (): void => {
+    if (this.closed) return;
+    this.closed = true;
     this.roomManager.leaveAll(this);
+    this.detachListenersExceptClose();
+    // WHATWG EventTarget skips listeners removed during dispatch, so defer close detachment until after this turn.
+    queueMicrotask(this.finalizeClosedListeners);
+  };
+
+  private readonly finalizeClosedListeners = (): void => {
     this.detachAllListeners();
+    this.detachRawListener('close', this.handleSocketClosed);
     this.listenerMap.clear();
   };
+
+  private detachListenersExceptClose(): void {
+    for (const [event, byHandler] of this.listenerMap) {
+      if (event === 'close') continue;
+      for (const wrappers of byHandler.values()) {
+        for (const listener of wrappers) {
+          this.detachRawListener(event, listener);
+        }
+      }
+      this.listenerMap.delete(event);
+    }
+  }
 
   private detachAllListeners(): void {
     for (const [event, byHandler] of this.listenerMap) {
@@ -180,6 +228,15 @@ export class Connection implements WSConnection {
 
   send(data: string | Buffer): void {
     if (this.isOpen) {
+      const bufferedAmount = this.ws.bufferedAmount;
+      const dataBytes = typeof data === 'string' ? utf8ByteLength(data) : data.byteLength;
+      if (
+        typeof bufferedAmount === 'number' &&
+        bufferedAmount + dataBytes > this.maxBufferedAmount
+      ) {
+        this.onBackpressureDrop?.(this, dataBytes, bufferedAmount);
+        return;
+      }
       this.ws.send(data);
     }
   }
@@ -194,7 +251,11 @@ export class Connection implements WSConnection {
 
   close(code = 1000, reason = 'Normal closure'): void {
     this.roomManager.leaveAll(this);
-    this.ws.close(code, reason);
+    try {
+      this.ws.close(code, reason);
+    } catch (err) {
+      this.reportError(err);
+    }
   }
 
   join(room: string): void {
@@ -222,7 +283,7 @@ export class Connection implements WSConnection {
   }
 
   private invokeMessageHandler(handler: MessageHandler, payload: string | Buffer): void {
-    const handle = getObserveHandle();
+    const handle = getObserveHandle(this.app);
     const invoke = (): unknown => {
       if (handle?.trace !== undefined) {
         const attrs: Record<string, string | number | boolean> = {
@@ -260,6 +321,10 @@ export class Connection implements WSConnection {
     event: 'message' | 'close' | 'error' | 'ping' | 'pong',
     handler: MessageHandler | CloseHandler | ErrorHandler | PingPongHandler,
   ): void {
+    if (this.closed) {
+      return;
+    }
+
     const binder: Binder = (listener: RawListener): void => {
       this.bindRawListener(event, handler as RawListener, listener);
     };
@@ -275,7 +340,10 @@ export class Connection implements WSConnection {
           break;
         }
         case 'close': {
+          let called = false;
           binder((ev: unknown): void => {
+            if (called) return;
+            called = true;
             const closeEv = ev as { code?: unknown; reason?: unknown } | undefined;
             const code = typeof closeEv?.code === 'number' ? closeEv.code : 1000;
             const reason = typeof closeEv?.reason === 'string' ? closeEv.reason : '';
@@ -305,12 +373,16 @@ export class Connection implements WSConnection {
         });
         break;
 
-      case 'close':
+      case 'close': {
+        let called = false;
         binder((code: unknown, reason: unknown): void => {
+          if (called) return;
+          called = true;
           const reasonStr = reason === undefined || reason === null ? '' : decodeText(reason);
           (handler as CloseHandler)(typeof code === 'number' ? code : 1000, reasonStr);
         });
         break;
+      }
 
       case 'error':
         binder((error: unknown): void => {

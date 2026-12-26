@@ -1,5 +1,6 @@
-import { type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_RAW_KEYS,
@@ -38,10 +39,10 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
 
   const read = (ctx: BodyParserContext): Promise<unknown> => {
     return readBody(ctx, limitBytes).then(async (buffer) => {
-      const body = toRawBody(buffer);
       if (verify) {
-        await verify(ctx, body, 'binary');
+        await verify(ctx, toRawBody(buffer), 'binary');
       }
+      const body = toRawBody(buffer);
       ctx.rawBody = body;
       return body;
     });
@@ -74,7 +75,7 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     return deliver(ctx, next);
   });
 
-  return { middleware, read, deliver };
+  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
 }
 
 export function raw(options: RawOptions = {}): Middleware {

@@ -1,6 +1,14 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { appendPlatformHop, base64ToBytes, collectResponseHeaders, readPlatformSourceIp, readResponsePayload } from './_v2';
+import {
+  appendPlatformHop,
+  base64ToBytes,
+  buildServerlessRequest,
+  collectResponseHeaders,
+  readPlatformSourceIp,
+  readResponsePayload,
+  validateServerlessPath,
+} from './_v2';
 
 export interface ApiGatewayV1Event {
   httpMethod: string;
@@ -45,6 +53,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
     let out = '';
     let fallback = false;
     for (const key in single) {
+      if (!Object.hasOwn(single, key)) continue;
       const value = single[key];
       if (value === undefined) continue;
       if (!isSimpleQueryToken(key) || !isSimpleQueryToken(value)) {
@@ -58,6 +67,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
   const params = new URLSearchParams();
   if (multi) {
     for (const key in multi) {
+      if (!Object.hasOwn(multi, key)) continue;
       const values = multi[key];
       if (values !== undefined) {
         for (const value of values) params.append(key, value);
@@ -65,6 +75,7 @@ function buildQueryString(event: ApiGatewayV1Event): string {
     }
   } else if (single) {
     for (const key in single) {
+      if (!Object.hasOwn(single, key)) continue;
       const value = single[key];
       if (value !== undefined) params.append(key, value);
     }
@@ -93,16 +104,19 @@ function toRequest(event: ApiGatewayV1Event): Request {
     event.httpMethod === 'OPTIONS'
       ? event.httpMethod
       : event.httpMethod.toUpperCase();
-  const url = `http://localhost${event.path ?? '/'}${buildQueryString(event)}`;
+  const path = validateServerlessPath('apigw-v1', event.path);
+  const url = `http://localhost${path}${buildQueryString(event)}`;
 
   const headers = new Headers();
   if (event.multiValueHeaders) {
     for (const name in event.multiValueHeaders) {
+      if (!Object.hasOwn(event.multiValueHeaders, name)) continue;
       const values = event.multiValueHeaders[name];
       if (values !== undefined) for (const value of values) headers.append(name, value);
     }
   } else if (event.headers) {
     for (const name in event.headers) {
+      if (!Object.hasOwn(event.headers, name)) continue;
       const value = event.headers[name];
       if (value !== undefined) headers.set(name, value);
     }
@@ -116,7 +130,7 @@ function toRequest(event: ApiGatewayV1Event): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  return new Request(url, { method, headers, body });
+  return buildServerlessRequest('apigw-v1', url, { method, headers, body });
 }
 
 async function fromResponse(response: Response, event?: ApiGatewayV1Event): Promise<ApiGatewayV1Result> {

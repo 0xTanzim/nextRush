@@ -1,5 +1,11 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import {
+  assertRealTemplatePath,
+  MAX_ADAPTER_CACHE_SIZE,
+  resolveSafeTemplatePath,
+  setBoundedTemplateCache,
+} from './adapters/safe-path';
 import { compile } from './compiler';
 import { TemplateError } from './errors';
 import { builtinHelpers } from './helpers';
@@ -111,19 +117,20 @@ export class TemplateEngine {
   private async getTemplate(name: string): Promise<CompiledTemplate> {
     const cacheKey = name;
 
-    if (this.options.cache && this.cache.has(cacheKey)) {
-      return this.cache.get(cacheKey)!;
+    if (this.options.cache && this.options.maxCacheEntries > 0) {
+      const cached = this.cache.get(cacheKey);
+      if (cached !== undefined) {
+        this.cache.delete(cacheKey);
+        this.cache.set(cacheKey, cached);
+        return cached;
+      }
     }
 
     const source = await this.loadTemplate(name);
     const template = compile(source, this.options.compile);
 
     if (this.options.cache) {
-      if (this.cache.size >= 512) {
-        const oldest = this.cache.keys().next().value;
-        if (oldest !== undefined) this.cache.delete(oldest);
-      }
-      this.cache.set(cacheKey, template);
+      setBoundedTemplateCache(this.cache, cacheKey, template, this.options.maxCacheEntries);
     }
 
     return template;
@@ -144,21 +151,12 @@ export class TemplateEngine {
       );
     }
 
-    let realRoot: string;
     let realTarget: string;
     try {
-      [realRoot, realTarget] = await Promise.all([realpath(root), realpath(filepath)]);
-    } catch {
+      realTarget = await assertRealTemplatePath(root, filepath, name);
+    } catch (err) {
+      if (err instanceof TemplateError) throw err;
       throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${name}`, 404);
-    }
-
-    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
-    if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
-      throw new TemplateError(
-        'TEMPLATE_PATH_TRAVERSAL',
-        `Template path traversal detected: ${name}`,
-        400
-      );
     }
 
     try {
@@ -172,9 +170,10 @@ export class TemplateEngine {
     if (!this.options.partialsDir) return;
 
     const root = resolve(this.options.root);
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
     const partialsPath = resolve(root, normalize(this.options.partialsDir));
 
-    if (partialsPath !== root && !partialsPath.startsWith(root + sep)) {
+    if (partialsPath !== root && !partialsPath.startsWith(rootPrefix)) {
       throw new TemplateError(
         'TEMPLATE_PATH_TRAVERSAL',
         `Partials directory traversal detected: ${this.options.partialsDir}`,
@@ -182,22 +181,56 @@ export class TemplateEngine {
       );
     }
 
+    let realPartialsPath: string;
     try {
-      const { readdir } = await import('node:fs/promises');
-      const files = await readdir(partialsPath);
+      realPartialsPath = await assertRealTemplatePath(root, partialsPath, this.options.partialsDir);
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+
+    const loaded = new Map<string, string>();
+    try {
+      const files = await readdir(realPartialsPath);
 
       for (const file of files) {
-        if (file.endsWith(this.options.ext)) {
-          const name = file.slice(0, -this.options.ext.length);
-          const source = await readFile(join(partialsPath, file), 'utf-8');
-          this.options.partials.set(name, source);
+        if (!file.endsWith(this.options.ext)) continue;
+
+        const candidate = join(realPartialsPath, file);
+        const name = file.slice(0, -this.options.ext.length);
+        let source: string;
+        try {
+          const entryInfo = await lstat(candidate);
+          const realCandidate = await assertRealTemplatePath(root, candidate, file);
+
+          if (entryInfo.isSymbolicLink()) {
+            const targetInfo = await stat(realCandidate);
+            if (!targetInfo.isFile()) continue;
+          } else if (!entryInfo.isFile()) {
+            continue;
+          }
+
+          source = await readFile(realCandidate, 'utf-8');
+        } catch (err) {
+          if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+            continue;
+          }
+          throw err;
         }
+
+        loaded.set(name, source);
       }
     } catch (err) {
       if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
         return;
       }
       throw err;
+    }
+
+    for (const [name, source] of loaded) {
+      this.options.partials.set(name, source);
     }
   }
 
@@ -246,6 +279,10 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
     : `.${options.ext && options.ext.length > 0 ? options.ext : 'html'}`;
   const proc = typeof process !== 'undefined' ? process : undefined;
   const cache = options.cache ?? proc?.env.NODE_ENV === 'production';
+  const maxCacheEntries =
+    typeof options.maxCacheEntries === 'number' && Number.isFinite(options.maxCacheEntries)
+      ? Math.max(0, Math.floor(options.maxCacheEntries))
+      : MAX_ADAPTER_CACHE_SIZE;
   const layout = options.layout ?? null;
   const partialsDir = options.partialsDir ?? null;
 
@@ -276,6 +313,7 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
     root,
     ext,
     cache,
+    maxCacheEntries,
     layout,
     partialsDir,
     helpers,
@@ -305,16 +343,26 @@ export function createViewEngine(
   ): void => {
     void (async () => {
       try {
-        let template: CompiledTemplate;
+        // Confine filepath to realpath(opts.root) before caching or reading to block traversal and symlink escapes.
+        const resolvedPath = resolveSafeTemplatePath(opts.root, opts.ext, filepath);
+        const realTarget = await assertRealTemplatePath(opts.root, resolvedPath, filepath);
+        let template: CompiledTemplate | undefined;
 
-        if (opts.cache && cache.has(filepath)) {
-          template = cache.get(filepath)!;
-        } else {
-          const source = await readFile(filepath, 'utf-8');
+        if (opts.cache && opts.maxCacheEntries > 0) {
+          const cached = cache.get(realTarget);
+          if (cached !== undefined) {
+            cache.delete(realTarget);
+            cache.set(realTarget, cached);
+            template = cached;
+          }
+        }
+
+        if (template === undefined) {
+          const source = await readFile(realTarget, 'utf-8');
           template = compile(source, opts.compile);
 
           if (opts.cache) {
-            cache.set(filepath, template);
+            setBoundedTemplateCache(cache, realTarget, template, opts.maxCacheEntries);
           }
         }
 
@@ -331,8 +379,10 @@ export function createViewEngine(
         let result = await template.renderAsync(data, { helpers, partials });
 
         if (opts.layout) {
-          const layoutPath = resolve(dirname(filepath), `${opts.layout}${opts.ext}`);
-          const layoutSource = await readFile(layoutPath, 'utf-8');
+          const layoutBaseDir = dirname(realTarget);
+          const layoutPath = resolveSafeTemplatePath(layoutBaseDir, opts.ext, opts.layout);
+          const realLayout = await assertRealTemplatePath(opts.root, layoutPath, opts.layout);
+          const layoutSource = await readFile(realLayout, 'utf-8');
           const layoutTemplate = compile(layoutSource, opts.compile);
           result = await layoutTemplate.renderAsync(
             { ...data, body: result },

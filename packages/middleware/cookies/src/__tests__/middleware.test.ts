@@ -1,6 +1,6 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
+import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/errors/capabilities';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware';
 import type { CookieContext } from '../middleware-types';
 import { parseCookies } from '../parser';
@@ -97,7 +97,7 @@ describe('cookies middleware', () => {
   });
 
   describe('parse matrix via get/all', () => {
-    const getCases: Array<[string, string, string | undefined]> = [
+    const getCases: [string, string, string | undefined][] = [
       ['session=abc123', 'session', 'abc123'],
       ['session=abc123', 'missing', undefined],
       ['a=1; a=2; a=3', 'a', '1'],
@@ -118,7 +118,7 @@ describe('cookies middleware', () => {
       expect(api.has(name)).toBe(expected !== undefined);
     });
 
-    const allCases: Array<[string | undefined, Record<string, string>]> = [
+    const allCases: [string | undefined, Record<string, string>][] = [
       ['name=value; session=abc123; token=xyz', { name: 'value', session: 'abc123', token: 'xyz' }],
       [undefined, {}],
       ['a=1; a=2', { a: '1' }],
@@ -161,7 +161,7 @@ describe('cookies middleware', () => {
   });
 
   describe('set serialization matrix', () => {
-    const cases: Array<{ label: string; name?: string; value: string; options?: object; expected: string }> = [
+    const cases: { label: string; name?: string; value: string; options?: object; expected: string }[] = [
       { label: 'default', value: 'abc123', expected: 'session=abc123; Path=/; HttpOnly; SameSite=Lax', name: 'session' },
       { label: 'httpOnly secure maxAge', name: 'session', value: 'abc123', options: { httpOnly: true, secure: true, maxAge: 3600 }, expected: 'session=abc123; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax' },
       { label: 'every attribute in source order', name: 'session', value: 'abc123', options: { domain: 'example.com', path: '/api', expires: new Date('2030-01-02T03:04:05Z'), maxAge: 3600.9, httpOnly: true, secure: true, sameSite: 'strict', priority: 'high', partitioned: true }, expected: 'session=abc123; Domain=example.com; Path=/api; Expires=Wed, 02 Jan 2030 03:04:05 GMT; Max-Age=3600; HttpOnly; Secure; SameSite=Strict; Priority=High; Partitioned' },
@@ -212,7 +212,7 @@ describe('cookies middleware', () => {
   });
 
   describe('set rejections (exact errors, no Set-Cookie emitted)', () => {
-    const cases: Array<{
+    const cases: {
       label: string;
       name: string;
       value: string;
@@ -220,7 +220,7 @@ describe('cookies middleware', () => {
       errorName: string;
       code?: string;
       message: string;
-    }> = [
+    }[] = [
       { label: 'CRLF in name', name: 'bad\r\nname', value: 'v', errorName: 'SecurityError', code: 'INVALID_COOKIE_NAME', message: 'Invalid cookie name: "bad\r\nname". Cookie names must be RFC 6265 tokens.' },
       { label: 'CRLF in priority', name: 's', value: 'v', options: { priority: 'low\r\nX-Injected: evil' }, errorName: 'SecurityError', code: 'INVALID_PRIORITY', message: 'Invalid cookie priority: "low\r\nX-Injected: evil". Priority must not contain control characters or semicolons.' },
       { label: 'semicolon in priority', name: 's', value: 'v', options: { priority: 'low; Path=/evil' }, errorName: 'SecurityError', code: 'INVALID_PRIORITY', message: 'Invalid cookie priority: "low; Path=/evil". Priority must not contain control characters or semicolons.' },
@@ -265,7 +265,7 @@ describe('cookies middleware', () => {
   });
 
   describe('delete matrix', () => {
-    const cases: Array<{ label: string; header?: string; name: string; options?: object; expected: string[] }> = [
+    const cases: { label: string; header?: string; name: string; options?: object; expected: string[] }[] = [
       { label: 'default', header: 'session=abc123', name: 'session', expected: [`session=; Path=/; Expires=${EPOCH}; Max-Age=0`] },
       { label: 'domain and path', header: 'session=abc123', name: 'session', options: { domain: 'example.com', path: '/api' }, expected: [`session=; Domain=example.com; Path=/api; Expires=${EPOCH}; Max-Age=0`] },
       { label: 'absent cookie still emits once', name: 'missing', expected: [`missing=; Path=/; Expires=${EPOCH}; Max-Age=0`] },
@@ -353,9 +353,9 @@ describe('signedCookies middleware', () => {
     expect(readBack).toBe('abc123');
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
     expect(setCookie.length).toBe(1);
-    const segments = (setCookie[0] as string).split('; ');
+    const segments = setCookie[0]!.split('; ');
     expect(segments.slice(1)).toEqual(['Path=/', 'HttpOnly', 'SameSite=Lax']);
-    const parts = (segments[0] as string).slice('session='.length).split('.');
+    const parts = segments[0]!.slice('session='.length).split('.');
     expect(parts.length).toBe(3);
     expect(parts[0]).toBe('abc123');
     expect(parts[1]).toMatch(/^\d{13}$/);
@@ -366,7 +366,7 @@ describe('signedCookies middleware', () => {
     ['tampered signature', 'session=tampered.invalidsignature'],
     ['missing name', undefined],
   ])('get returns undefined exactly for %s', async (_label, header) => {
-    let result: string | undefined | 'unset' = 'unset';
+    let result: string | undefined = 'unset';
     await withSigned(header, async (signed) => {
       result = await signed.get('session');
     });
@@ -377,9 +377,9 @@ describe('signedCookies middleware', () => {
     const ctx = await withSigned(undefined, async (signed) => {
       await signed.set('session', 'abc123');
     });
-    const serialized = (ctx._responseHeaders['set-cookie'] as string[])[0] as string;
+    const serialized = (ctx._responseHeaders['set-cookie'] as string[])[0]!;
     const signedValue = serialized.slice('session='.length, serialized.indexOf(';'));
-    let result: string | undefined | 'unset' = 'unset';
+    let result: string | undefined = 'unset';
     await withSigned(`session=${signedValue.slice(0, -1)}`, async (signed) => {
       result = await signed.get('session');
     });
@@ -440,7 +440,7 @@ describe('CK-9 array Cookie header', () => {
 describe('seeded hostile property: safe serialization or exact SecurityError', () => {
   const HOSTILE = ['\r\n', '\r', '\n', '\x00', '\x1f', '\x7f', ';', '=', ',', ' ', '"', '(', ')', '@', ':', '\\', '/', '%0d%0a', '%0D', '%0a', '%', '%20'];
   const SAFE_CHUNKS = ['a', 'bc', 'xyz', 'session', 'tok', 'Z'];
-  const joined = (arbs: Array<fc.Arbitrary<string>>, min: number, max: number) =>
+  const joined = (arbs: fc.Arbitrary<string>[], min: number, max: number) =>
     fc.array(fc.oneof(...arbs), { minLength: min, maxLength: max }).map((parts) => parts.join(''));
   const nameArb = joined(
     [
@@ -539,9 +539,9 @@ describe('seeded hostile property: safe serialization or exact SecurityError', (
     }
   }
 
-  it('for hostile name/value/path/priority/domain inputs, either exact safe serialization with round-trip or the exact SecurityError', () => {
+  it('for hostile name/value/path/priority/domain inputs, either exact safe serialization with round-trip or the exact SecurityError', async () => {
     const seen = { name: 0, suffix: 0, domain: 0, path: 0, priority: 0, ok: 0 };
-    fc.assert(
+    await fc.assert(
       fc.property(nameArb, valueArb, pathArb, priorityArb, domainArb, (name, value, path, priority, domain) => {
         const options = { secure: true, httpOnly: true, sameSite: 'lax' as const, path, priority: priority as never, domain };
         const error = thrown(() => serializeCookie(name, value, options));

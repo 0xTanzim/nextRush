@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
-import { CanActivate, createToken } from '@nextrush/di';
-import type { GuardContext, OnShutdown } from '@nextrush/class';
+import { createToken } from '@nextrush/di';
+import type { CanActivate, GuardContext, OnShutdown } from '@nextrush/class';
 import { createTestModule } from '../index.js';
 
 @Service()
@@ -45,7 +45,7 @@ class AuthService {
 class AuthGuard implements CanActivate {
   constructor(@inject(AuthService) private authService: AuthService) {}
 
-  canActivate(ctx: GuardContext): boolean {
+  canActivate(_ctx: GuardContext): boolean {
     return this.authService.isAuthorized();
   }
 }
@@ -60,6 +60,14 @@ class ProtectedController {
 }
 
 describe('TestModule', () => {
+  it('compiles a @UseGuard controller with AuthService', async () => {
+    const ref = await createTestModule({
+      providers: [AuthService, AuthGuard],
+      controllers: [ProtectedController],
+    }).compile();
+    expect(ref.get(AuthService).isAuthorized()).toBe(true);
+    await ref.close();
+  });
   describe('(a) get() resolves a provider from the isolated container', () => {
     it('should resolve a service from the container', async () => {
       const testModule = createTestModule({
@@ -77,6 +85,18 @@ describe('TestModule', () => {
   });
 
   describe('(b) .override(Svc).useValue(fake) makes get(Svc) + controller injection return the fake', () => {
+    it('overrides a multi provider with undefined as the sole resolved value', async () => {
+      const token = createToken<unknown>('OVERRIDE_UNDEFINED');
+      const ref = await createTestModule({
+        providers: [{ provide: token, useValue: 'real', multi: true }],
+      }).override(token).useValue(undefined).compile();
+
+      expect(ref.get(token)).toBeUndefined();
+      const container = (ref as unknown as { container: { resolveAll<T>(value: typeof token): T[] } }).container;
+      expect(container.resolveAll(token)).toEqual([undefined]);
+      await ref.close();
+    });
+
     it('should override a service with a fake value', async () => {
       const fakeUserService = {
         getUser: (id: string) => ({ id, name: 'Bob (Fake)' }),
@@ -327,7 +347,72 @@ describe('TestModule', () => {
     });
   });
 
-  describe('(g) production-parity app.fetch(), singleton identity (C-3), and POST/query/validation (C-2)', () => {
+  describe('(g) production-parity app.fetch(), singleton identity (C-3), and explicit bodyParser opt-in (RFC-062)', () => {
+    it('does not auto-parse request bodies when bodyParser is omitted (matches production createApp)', async () => {
+      @Controller('/raw')
+      class RawController {
+        @Post('/echo')
+        submit(@Body() body: unknown) {
+          return { hasBody: body !== undefined };
+        }
+      }
+      const ref = await createTestModule({ controllers: [RawController] }).compile();
+      const response = await ref.request('POST', '/raw/echo', { name: 'alice' });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ hasBody: false });
+      await ref.close();
+    });
+
+    it('parses urlencoded @Body values and keeps repeated fields as arrays when bodyParser: true', async () => {
+      @Controller('/form')
+      class FormController {
+        @Post('/urlencoded')
+        submit(@Body() body: unknown) { return body; }
+      }
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
+      const response = await ref.request('POST', '/form/urlencoded', 'name=alice&tag=a&tag=b', {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ name: 'alice', tag: ['a', 'b'] });
+      await ref.close();
+    });
+
+    it('rejects multipart/form-data with 415 under bodyParser: true, matching production @nextrush/body-parser', async () => {
+      @Controller('/form')
+      class FormController {
+        @Post('/multipart')
+        submit(@Body() body: unknown) { return body; }
+      }
+      const form = new FormData();
+      form.append('name', 'alice');
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
+      const response = await ref.request('POST', '/form/multipart', form);
+      expect(response.status).toBe(415);
+      await ref.close();
+    });
+
+    it('forwards custom BodyParserOptions when bodyParser is an options object', async () => {
+      @Controller('/limited')
+      class LimitedController {
+        @Post('/items')
+        submit(@Body() body: unknown) { return body; }
+      }
+      const ref = await createTestModule({
+        controllers: [LimitedController],
+        bodyParser: { limit: 16 },
+      }).compile();
+      const tooLarge = await ref.request('POST', '/limited/items', { data: '0123456789abcdef0123456789' });
+      expect(tooLarge.status).toBe(413);
+      await ref.close();
+    });
+
     it('shares exact singleton identity between ref.get() and controller and validates real HTTP requests', async () => {
       @Service()
       class CounterSvc {
@@ -364,6 +449,7 @@ describe('TestModule', () => {
       const ref = await createTestModule({
         providers: [CounterSvc],
         controllers: [ParityController],
+        bodyParser: true,
       }).compile();
 
       const singleton = ref.get(CounterSvc);
@@ -410,6 +496,29 @@ describe('TestModule', () => {
       const res = await ref.request<{ greeting: string }>('GET', '/flat/hello');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ greeting: 'hello:staging' });
+      await ref.close();
+    });
+
+    it('rejects urlencoded __proto__ and constructor keys with 400 under bodyParser: true, matching production', async () => {
+      @Controller('/form')
+      class FormController {
+        @Post('/submit')
+        submit(@Body() body: Record<string, unknown>) {
+          return body;
+        }
+      }
+
+      const ref = await createTestModule({
+        controllers: [FormController],
+        bodyParser: true,
+      }).compile();
+      const res = await ref.request(
+        'POST',
+        '/form/submit',
+        '__proto__=a&constructor=val&ok=1',
+        { headers: { 'content-type': 'application/x-www-form-urlencoded' } }
+      );
+      expect(res.status).toBe(400);
       await ref.close();
     });
   });

@@ -57,8 +57,8 @@ export function findEntry(customCwd?: string): string {
         }
       }
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
 
   for (const entry of DEFAULT_ENTRIES) {
@@ -113,8 +113,8 @@ export async function loadConfig(): Promise<NextRushConfig> {
     try {
       const config = (await import(configPath)) as { default?: unknown } & Record<string, unknown>;
       return config.default ?? config;
-    } catch (err) {
-      void err;
+    } catch {
+      void 0;
     }
   }
 
@@ -126,8 +126,8 @@ export async function loadConfig(): Promise<NextRushConfig> {
         return pkg.nextrush;
       }
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
 
   return {};
@@ -182,8 +182,8 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
         'emitDecoratorMetadata requires experimentalDecorators: true to emit design:paramtypes.',
       );
     }
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
 
   if (throwOnMismatch && warnings.length > 0) {

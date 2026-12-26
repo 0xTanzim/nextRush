@@ -1,6 +1,5 @@
-import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
-import { generateConfig, getAppImports } from './shared.js';
+import { generateAppTemplate, generateConfig } from './shared.js';
 
 export function generateClassBased(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
@@ -22,41 +21,16 @@ export function generateClassBased(options: ProjectOptions): FileMap {
 }
 
 function generateApp(options: ProjectOptions): string {
-  const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
-  const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
-
-  const lines: string[] = [];
-
-  lines.push(...getAppImports(['errorHandler']));
-  lines.push("import { registerModule } from 'nextrush/class';");
-  lines.push("import { AppModule } from './app.module.js';");
-
-  if (middlewareImports) {
-    lines.push(middlewareImports);
-  }
-
-  lines.push("import { config } from './config/index.js';");
-  lines.push('');
-  lines.push('const router = createRouter();');
-  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
-  lines.push('');
-  lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push(
-    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
-  );
-  lines.push('');
-
-  if (middlewareSetup) {
-    lines.push('// Middleware');
-    lines.push(middlewareSetup);
-    lines.push('');
-  }
-
-  lines.push('// Wire the root module — registers the whole module graph in one call');
-  lines.push("registerModule(app, AppModule, { prefix: '/api' });");
-  lines.push('');
-
-  return lines.join('\n');
+  return generateAppTemplate(options, {
+    leadingImports: [
+      "import { registerModule } from 'nextrush/class';",
+      "import { AppModule } from './app.module.js';",
+    ],
+    routes: [
+      '// Wire the root module — registers the whole module graph in one call',
+      "registerModule(app, AppModule, { prefix: '/api' });",
+    ],
+  });
 }
 
 function generateAppModule(): string {

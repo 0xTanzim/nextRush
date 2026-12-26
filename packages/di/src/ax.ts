@@ -1,8 +1,8 @@
-import {
-  INSPECT_PROVIDER,
-  type AXFragment,
-  type DoctorCheck,
-  type DoctorReport,
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type {
+  AXFragment,
+  DoctorCheck,
+  DoctorReport,
 } from '@nextrush/types';
 import { DIError } from './errors.js';
 import type {

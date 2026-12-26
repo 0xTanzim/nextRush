@@ -1,4 +1,8 @@
-import { UsageError } from '../core/args.js';
+import { UsageError } from '../core/cli-error.js';
+import {
+  buildEnvironmentFingerprint,
+  diffEnvironmentFingerprints,
+} from '../core/environment-fingerprint.js';
 import { EXIT as SHARED_EXIT } from '../core/exit-codes.js';
 
 export const EXIT = Object.freeze({
@@ -7,17 +11,6 @@ export const EXIT = Object.freeze({
   USAGE: SHARED_EXIT.USAGE,
   ENVIRONMENT_MISMATCH: SHARED_EXIT.ENVIRONMENT,
 });
-
-const THROUGHPUT_FIELDS = [
-  { field: 'tool', required: true },
-  { field: 'platform', required: true },
-  { field: 'arch', required: true },
-  { field: 'cpuModel', required: true },
-  { field: 'cpuCores', required: false },
-  { field: 'nodeVersion', required: true },
-  { field: 'bunVersion', required: false },
-  { field: 'toolVersion', required: true },
-];
 
 const ALLOC_FIELDS = [
   { field: 'node', required: true },
@@ -35,7 +28,7 @@ function fingerprint(source, specs) {
 }
 
 export function throughputFingerprint(report) {
-  return fingerprint({ ...(report.system ?? {}), tool: report.tool }, THROUGHPUT_FIELDS);
+  return buildEnvironmentFingerprint(report);
 }
 
 export function allocFingerprint(report) {
@@ -43,6 +36,9 @@ export function allocFingerprint(report) {
 }
 
 export function diffFingerprints(baseline, latest) {
+  if (baseline?.fingerprintVersion !== undefined || latest?.fingerprintVersion !== undefined) {
+    return diffEnvironmentFingerprints(baseline, latest);
+  }
   const specs = FIELD_SPECS.get(baseline) ?? FIELD_SPECS.get(latest) ?? [];
   const mismatches = [];
   for (const { field, required } of specs) {
@@ -50,7 +46,7 @@ export function diffFingerprints(baseline, latest) {
     const b = latest[field];
     const missing = a === undefined || b === undefined;
     if (missing && !required && a === b) continue;
-    if (missing || String(a) !== String(b)) {
+    if (missing || JSON.stringify(a) !== JSON.stringify(b)) {
       mismatches.push({ field, baseline: a ?? 'not recorded', latest: b ?? 'not recorded' });
     }
   }
@@ -58,7 +54,12 @@ export function diffFingerprints(baseline, latest) {
 }
 
 export function formatMismatches(mismatches) {
-  return mismatches.map((m) => `  ${m.field}: baseline ${m.baseline}, latest ${m.latest}`).join('\n');
+  return mismatches
+    .map(
+      (m) =>
+        `  ${m.field}${m.reason ? ` (${m.reason})` : ''}: baseline ${JSON.stringify(m.baseline)}, latest ${JSON.stringify(m.latest)}`
+    )
+    .join('\n');
 }
 
 export function parseTolerance(raw, fallback) {

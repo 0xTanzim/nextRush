@@ -15,9 +15,6 @@ import { json } from '../support';
 
 let waitUntilScenarioRegistered = false;
 
-/**
- * Observability and telemetry behaviors (RFC-055, scenarios #54-#58).
- */
 export function defineObservabilityConformance(driver: ConformanceDriver): void {
   registerScenario(
     driver,
@@ -26,7 +23,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     async () => {
       const tel = createTelemetry({
         serviceName: 'conformance-54',
-        transport: { mode: 'inline' },
       });
 
       const configure = (app: Application): void => {
@@ -66,7 +62,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     async () => {
       const tel = createTelemetry({
         serviceName: 'conformance-55',
-        transport: { mode: 'inline' },
       });
 
       const res = await driver.dispatch((app) => {
@@ -99,7 +94,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
       const spans: SpanExportRecord[] = [];
       const tel = createTelemetry({
         serviceName: 'conformance-56',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
         sinks: [{ onSpan: (span) => spans.push(span) }],
       });
@@ -149,7 +143,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
 
       const tel = createTelemetry({
         serviceName: 'conformance-57',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
       });
 
@@ -193,8 +186,30 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
     }
   );
 
-  // #58 ignores the driver (it drives the edge handler directly), so registering
-  // it per driver only repeats the identical assertion; register once per process.
+  registerScenario(
+    driver,
+    '#59 telemetry: synchronous throw settles telemetry and resets inFlight === 0',
+    {},
+    async () => {
+      const tel = createTelemetry({
+        serviceName: 'conformance-59',
+      });
+
+      const res = await driver.dispatch((app) => {
+        app.use(tel.middleware());
+        app.use(() => {
+          throw new Error('sync boom');
+        });
+      });
+
+      expect(res.status).toBe(500);
+      expect(tel.snapshot().inFlight).toBe(0);
+      await tel.shutdown();
+    }
+  );
+
+  // #58 drives the edge handler directly, so registering it per driver only
+  // repeats the identical assertion.
   if (waitUntilScenarioRegistered) return;
   waitUntilScenarioRegistered = true;
   registerScenario(
@@ -205,7 +220,6 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
       let flushedCount = 0;
       const tel = createTelemetry({
         serviceName: 'conformance-58',
-        transport: { mode: 'inline' },
         sampling: { ratio: 1.0 },
         sinks: [
           {

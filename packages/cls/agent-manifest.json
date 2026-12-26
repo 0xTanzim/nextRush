@@ -7,7 +7,9 @@
   "entrypoints": [
     "."
   ],
-  "dependencies": {},
+  "dependencies": {
+    "@nextrush/stage-meta": "workspace:*"
+  },
   "peerDependencies": {
     "@nextrush/di": "workspace:*"
   },

@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports; the built-in store uses `setInterval`/`Map` only) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -110,7 +110,7 @@ listen(app, 8080);
 
 **Client identification**
 - Default key generator uses `ctx.ip` (resolved by the app-level `proxy` trust policy in `createApp({ proxy })`)
-- IPv4 and IPv6 normalization, including IPv4-mapped IPv6 addresses and zone-ID stripping
+- IPv4 and IPv6 normalization, including IPv4-mapped IPv6 addresses; IPv6 zone IDs are rejected and invalid or missing IPs use the isolated `rl:unknown` bucket
 - Fully custom `keyGenerator` support (e.g. API key instead of IP)
 
 **Access lists**
@@ -257,14 +257,14 @@ Every default below is read directly from `src/index.ts`'s `DEFAULT_OPTIONS` and
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only |
+| Node.js >=24 | Yes | ESM-only |
 | Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports; the built-in `MemoryStore` uses only `Map` and `setInterval` |
 
 **Integration**
@@ -273,7 +273,7 @@ Every default below is read directly from `src/index.ts`'s `DEFAULT_OPTIONS` and
 - **Incompatible with:** none directly, but the built-in `MemoryStore` does not share state across server instances -- supply a custom `RateLimitStore` for multi-instance deployments.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

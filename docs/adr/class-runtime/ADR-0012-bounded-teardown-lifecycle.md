@@ -23,7 +23,7 @@
 A reliability audit (`report/reliability/reliability-framework-review.md`, commit `6ab26e9`) found
 `Application.close()` tears down extensions with `Promise.allSettled` (correctly isolated across
 extensions) but with **no time bound**, and that the class-runtime `OnShutdown` bridge
-(`packages/class/src/lifecycle/lifecycle.ts`) runs its hooks in a bare sequential `await` loop with
+(`packages/di/src/lifecycle.ts`, re-exported from `@nextrush/class`) runs its hooks in a bare sequential `await` loop with
 **no per-hook error isolation** — so one hung `destroy()` hangs the process past its shutdown
 window, and one throwing `onShutdown()` strands every later service's cleanup. Separately, no
 subsystem outside the extension system (stateful middleware, the WebSocket server) has a lifecycle

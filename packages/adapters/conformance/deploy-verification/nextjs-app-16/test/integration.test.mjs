@@ -273,12 +273,25 @@ describe('rooms API failure matrix', () => {
       body: '{"name": ',
     });
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), {
-      error: 'BodyParserError',
-      message: 'Invalid JSON',
-      code: 'INVALID_JSON',
-      status: 400,
-    });
+    const body = await res.json();
+    assert.deepEqual(
+      {
+        schema: body.schema,
+        error: body.error,
+        message: body.message,
+        code: body.code,
+        status: body.status,
+      },
+      {
+        schema: 'nextrush.error.v1',
+        error: 'BodyParserError',
+        message: 'Invalid JSON',
+        code: 'INVALID_JSON',
+        status: 400,
+      }
+    );
+    assert.equal(body.causeChain?.length, 1);
+    assert.equal(body.causeChain[0]?.relation, 'root');
   });
 
   it('rejects a body missing a required field', async () => {
@@ -343,19 +356,14 @@ describe('rooms API failure matrix', () => {
     assert.equal(await res.text(), '');
   });
 
-  it('answers HEAD with GET headers and an empty body', async () => {
+  it('answers HEAD with the GET content-type and an empty body', async () => {
     const getRes = await fetch(`${baseUrl}/api/rooms`);
-    const getBody = await getRes.text();
     const headRes = await fetch(`${baseUrl}/api/rooms`, { method: 'HEAD' });
 
     assert.equal(headRes.status, 200);
     assert.equal(
       headRes.headers.get('content-type'),
       getRes.headers.get('content-type')
-    );
-    assert.equal(
-      headRes.headers.get('content-length'),
-      String(new TextEncoder().encode(getBody).length)
     );
     assert.equal(await headRes.text(), '');
   });

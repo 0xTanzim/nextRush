@@ -45,7 +45,11 @@ class ContractApp implements WebRunnerApp<(ctx: Ctx) => Promise<void>> {
   isProduction = true;
   logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
 
-  constructor(private readonly dispatch: (ctx: Ctx) => Promise<void>) {}
+  private readonly dispatch: (ctx: Ctx) => Promise<void>;
+
+  constructor(dispatch: (ctx: Ctx) => Promise<void>) {
+    this.dispatch = dispatch;
+  }
 
   ready(): Promise<unknown> {
     this.isReady = true;
@@ -75,7 +79,7 @@ function runWith(
   bodyLength?: number
 ): { run: () => Promise<Response>; contexts: Ctx[] } {
   const contexts: Ctx[] = [];
-  const run = createWebRunner<Ctx, undefined>(new ContractApp(dispatch) as never, {
+  const run = createWebRunner<Ctx>(new ContractApp(dispatch) as never, {
     label: 'test',
     timeout,
     makeContext: () => {
@@ -84,7 +88,7 @@ function runWith(
       return ctx;
     },
   });
-  return { run: () => run(new Request('http://localhost/slow', { method: 'POST' }), undefined), contexts };
+  return { run: () => Promise.resolve(run(new Request('http://localhost/slow', { method: 'POST' }), undefined)), contexts };
 }
 
 async function within<T>(promise: Promise<T>, ms: number, label: string): Promise<T | string> {
@@ -228,5 +232,61 @@ describe('timeout contract — committed response vs settled dispatch', () => {
 
     expect(response.status).toBe(504);
     expect(contexts[0]?.timeoutTriggered).toBe(1);
+  });
+
+  it('logs through app.logger and falls back to 500 when error handling rejects under deadline settler', async () => {
+    const logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const app = new ContractApp(async () => {
+      await Promise.resolve();
+      throw new Error('handler boom');
+    });
+    app.logger = logger;
+    (app as WebRunnerApp<(ctx: Ctx) => Promise<void>>).formatDispatchError = (_err, ctx) => {
+      (ctx as unknown as ContractContext).json({ formatted: true });
+    };
+
+    const run = createWebRunner<Ctx>(app as never, {
+      label: 'test',
+      timeout: 50,
+      makeContext: () => {
+        const ctx = new ContractContext();
+        ctx.getResponse = () => Promise.reject(new Error('response build boom')) as unknown as Response;
+        return ctx as unknown as Ctx;
+      },
+    });
+
+    const response = await run(new Request('http://localhost/boom', { method: 'POST' }), undefined);
+
+    expect(response.status).toBe(500);
+    expect(logger.error).toHaveBeenCalledWith('Error handler threw:', expect.any(Error));
+  });
+
+  it('settles with 500 instead of hanging when response finalization or error formatting throws synchronously under deadline settler', async () => {
+    const logger: Logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+    const app = new ContractApp(async () => {
+      await Promise.resolve();
+      throw new Error('handler boom');
+    });
+    app.logger = logger;
+    (app as WebRunnerApp<(ctx: Ctx) => Promise<void>>).formatDispatchError = () => {
+      throw new Error('sync error formatter boom');
+    };
+
+    const run = createWebRunner<Ctx>(app as never, {
+      label: 'test',
+      timeout: 50,
+      makeContext: () => {
+        const ctx = new ContractContext();
+        ctx.getResponse = () => {
+          throw new Error('sync getResponse boom');
+        };
+        return ctx as unknown as Ctx;
+      },
+    });
+
+    const response = await run(new Request('http://localhost/sync-boom', { method: 'POST' }), undefined);
+
+    expect(response.status).toBe(500);
+    expect(logger.error).toHaveBeenCalledWith('Error handler threw:', expect.any(Error));
   });
 });

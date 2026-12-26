@@ -8,12 +8,16 @@ import { bodyParser } from '@nextrush/body-parser';
 import type { ServerInstance } from '@nextrush/adapter-bun';
 import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
 import {
+  EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   buildConformanceApp,
   defineConformanceSuite,
   scenarioRecords,
   scenarioReport,
 } from '@nextrush/adapter-conformance';
+import { computeConformanceManifestHash } from '../src/scenario';
+import { CONFORMANCE_MANIFEST_HASH, EXPECTED_CONFORMANCE_SCENARIO_IDS } from '../src/suite';
 import type { ConformanceDriver, Configure, DispatchInit, DispatchResult } from '@nextrush/adapter-conformance';
+import { toHeaders, toResult } from '../src/drivers/_shared';
 
 let instance: ServerInstance | undefined;
 
@@ -28,19 +32,6 @@ describe('sanity: runs under the real Bun runtime', () => {
   });
 });
 
-function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
-  if (headers === undefined) return undefined;
-  const built = new Headers();
-  for (const [name, value] of Object.entries(headers)) {
-    if (Array.isArray(value)) {
-      for (const entry of value) built.append(name, entry);
-    } else {
-      built.append(name, value);
-    }
-  }
-  return built;
-}
-
 async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
   return fetch(`http://127.0.0.1:${String(port)}${init?.path ?? '/'}`, {
     method: init?.method ?? 'GET',
@@ -48,15 +39,6 @@ async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
     redirect: 'manual',
     ...(init?.body !== undefined ? { body: init.body } : {}),
   });
-}
-
-function toResult(response: Response, bodyText: string): DispatchResult {
-  return {
-    status: response.status,
-    header: (name) => response.headers.get(name) ?? undefined,
-    setCookies: () => response.headers.getSetCookie(),
-    text: () => bodyText,
-  };
 }
 
 async function verbatimFetch(port: number, init: DispatchInit): Promise<DispatchResult> {
@@ -108,6 +90,9 @@ const realBunDriver: ConformanceDriver = {
     if (init?.beforeBoot === true) {
       const bare = Bun.serve({ port: 0, fetch: createHandler(app) });
       try {
+        if (bare.port === undefined) {
+          throw new Error('Bun.serve did not bind an ephemeral port');
+        }
         const res = await rawFetch(bare.port, init);
         return toResult(res, await res.text());
       } finally {
@@ -203,7 +188,11 @@ describe('bun adapter — full cross-adapter conformance suite on real Bun', () 
     // eslint-disable-next-line no-console -- this runner's report IS the output
     console.log(scenarioReport());
     const records = scenarioRecords();
-    expect(records.length).toBe(91);
+    expect(records.length).toBe(EXPECTED_CONFORMANCE_SCENARIO_COUNT);
+    expect(records.map((record) => record.scenario)).toEqual([...EXPECTED_CONFORMANCE_SCENARIO_IDS]);
+    expect(computeConformanceManifestHash(records.map((record) => record.scenario))).toBe(
+      CONFORMANCE_MANIFEST_HASH
+    );
     expect(records.every((r) => r.satisfied)).toBe(true);
     expect(records.every((r) => r.transport === 'socket')).toBe(true);
   });
@@ -394,11 +383,12 @@ describe('bun direct-stream pull-through', () => {
     try {
       const res = await fetch(`http://127.0.0.1:${String(server.port)}/big-head`, { method: 'HEAD' });
       expect(res.status).toBe(200);
+      const isCleaned = (): boolean => cleaned;
       const deadline = Date.now() + 3000;
-      while (!cleaned && Date.now() < deadline) {
+      while (!isCleaned() && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      expect(cleaned).toBe(true);
+      expect(isCleaned()).toBe(true);
     } finally {
       await server.close();
     }
@@ -460,11 +450,12 @@ describe('bun direct-stream pull-through', () => {
       } catch {
         // expected after abort
       }
+      const isProducerAborted = (): boolean => producerAborted;
       const deadline = Date.now() + 3000;
-      while (!producerAborted && Date.now() < deadline) {
+      while (!isProducerAborted() && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      expect(producerAborted).toBe(true);
+      expect(isProducerAborted()).toBe(true);
     } finally {
       await server.close();
     }
@@ -480,7 +471,7 @@ describe('SEC-001 — Bun native parametric routes fail closed on dot-segment re
       let raw = '';
       socket.setEncoding('utf8');
       socket.on('data', (chunk) => {
-        raw += chunk;
+        raw += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       });
       socket.on('end', () => {
         const sep = raw.indexOf('\r\n\r\n');

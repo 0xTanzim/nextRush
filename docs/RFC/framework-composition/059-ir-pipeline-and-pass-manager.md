@@ -98,7 +98,7 @@ This RFC consolidates Phase 4 (`4A -> 4D`) under one coherent architectural desi
 - `packages/core/src/compiler/compile-app.ts` scans `middlewareStack` via `buildGlobalStackModel()` (`guards.includes(mw)`), retains `isDirectRouterMiddleware()` / `compileUnbakedFallback()`, and imports `structural-matcher.ts` (`405 L`).
 - `packages/types/src/dispatch-marker.ts` exports `ROUTER_DIRECT_DISPATCH` solely for legacy root middleware tagging in `router/dispatch.ts`, `application-boot.ts`, and `compile-app.ts`.
 - `packages/core/src/application.ts` computes `Application.syncDispatchSafe` via `middlewareStack.length === 1 && middlewareStack[0] === _rootRoutesMiddleware`, which `packages/runtime/src/web-runner.ts` reads directly instead of reading compiled plan state.
-- `packages/core/src/route-mount.ts` stamps `_rm = 1`, read by a fallback branch in `packages/core/src/ax/model.ts` and `packages/core/src/ax/runtime.ts`.
+- `packages/core/src/route-mount.ts` stamps `_rm = 1`, read by a fallback branch in `packages/ax/src/model.ts` and `packages/ax/src/runtime.ts`.
 
 ### 3.2 Problems
 
@@ -232,9 +232,9 @@ No circular dependencies are introduced; `PipelineSegment` remains internal to `
 
 - **IR-INV-01 (Stage coverage/order):** Every compiled route contains at least one `HANDLER` stage, its `handler` matches the `HANDLER` stage `fn`, and stage kinds follow the legal order (`ONION`/pre-stage kinds before `HANDLER`; `AFTER`/`FILTER` after). No route carries a duplicated synthetic stage reference.
 - **IR-INV-02 (Param/pattern consistency):** `params.length` equals the number of dynamic segments in `staticSegments`; each `ParamDescriptorIR.name`/`segmentIndex`/constraint matches its segment; `isWildcard` is true iff a wildcard segment exists; `pattern` matches the compiled segments and `mountPrefix`/`mountOrdinal` metadata.
-- **IR-INV-03 (Flags/tier consistency):** `caps` (`NEEDS_PARAMS`, `NEEDS_QUERY`, `NEEDS_HEADERS`, `NEEDS_COOKIES`, `NEEDS_BODY`, `NEEDS_STATE`, `NEEDS_SIGNAL`, `HAS_ONION_WRAPPER`, `HAS_ASYNC_STAGE`, `HAS_TELEMETRY`, `HAS_RESPONSE_SCHEMA`, `IS_CONSTANT_RESPONSE`) and `executionTier` agree with the route's stages and `hasTelemetry`.
+- **IR-INV-03 (Flags/tier consistency):** `caps` (`NEEDS_PARAMS`, `HAS_ONION_WRAPPER`, `HAS_TELEMETRY` — compacted 3-bit `ROUTE_CAPS_ALL_MASK = 0x07`, see RFC-060 v0.3) and `executionTier` (`'route-first-lean' | 'tier1-direct' | 'tier1-onion'`) agree with the route's stages and `hasTelemetry`.
 - **IR-INV-04 (Metadata projection):** Every route has a consistent `RouteDefinition` projection (`key`, `method`, `path`, `metadata`, `isAnyMethod`, `origin`, `groupPrefix` where recorded) equal to the segment/router registration semantics; `router.all()` yields one `isAnyMethod` definition and the expected compiled method routes.
-- **IR-INV-05 (Plan/slot bijection):** `CompiledDispatchPlan` slots cover every compiled route exactly once (and overflow routes map deterministically); `syncDispatchSafe` equals `!hasTelemetry && !hasGlobalFallback && !hasPreStages && !hasUnbakedMounts && app.router !== undefined`.
+- **IR-INV-05 (Plan/slot bijection):** `CompiledDispatchPlan` slots cover every compiled route exactly once (and overflow routes map deterministically). *(Superseded: `Application.syncDispatchSafe` was removed; `CompiledApp.syncDispatchSafe` remains internal in `RFC-060` v0.3.)*
 - **IR-INV-06 (Purity/determinism):** Compiling the same segment sequence twice yields identical IR (modulo object identity), no pass mutates caller-owned inputs, and every validation (dev/test `verifyIR`) fails closed with an actionable `NextRushError` code instead of returning partial IR.
 
 **Gate:** each invariant has a mutation test that injects the violation, observes `verifyIR` RED, and passes after restoration; `verifyIR` is excluded from production bundles (`0 B` growth) and boot `n=1000` regresses `<= 0%`.
@@ -462,7 +462,7 @@ Release freeze across `4A -> 4D`; cut single coordinated `v5.0.0` major release 
 
 ### 15.7 Agent handoff and execution record
 
-Track granular checkboxes in `openspec/changes/ir-single-engine-phase4a-native-pipeline/tasks.md` and engineering milestones in `docs/engineering/journey/`.
+Track granular checkboxes in `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/tasks.md` and engineering milestones in `docs/engineering/journey/`.
 
 ---
 
@@ -515,8 +515,8 @@ Audit revision v0.2 leaves these owner decisions open before `/opsx-propose` for
 
 ### Related engineering records
 - `docs/RFC/framework-composition/058-unified-dispatch-compiled-route-tables.md`
-- `openspec/changes/ir-single-engine-phase4a-native-pipeline/proposal.md`
-- `openspec/changes/ir-single-engine-phase4a-native-pipeline/design.md`
+- `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/proposal.md`
+- `openspec/changes/archive/2026-12-16-ir-single-engine-phase4a-native-pipeline/design.md`
 
 ### External specifications and prior art
 - URL & HTTP request-target normalization specifications (RFC 9110 / WHATWG URL)

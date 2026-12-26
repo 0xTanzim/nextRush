@@ -1,8 +1,8 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { StageKind } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { StageKind } from '@nextrush/stage-meta';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
 import { describe, expect, it, vi } from 'vitest';
-import { compileStageExecutor, composePipeline, MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
+import { compileStageExecutor, composePipeline, MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 
 function slotContext(): { ctx: Context; slotWrites: Next[] } {
@@ -74,7 +74,7 @@ describe('generic dispatcher: slot restore after async settle', () => {
 describe('generic dispatcher: terminalLast', () => {
   it('invokes the terminal step with no next and does not rewrite the slot after it', async () => {
     const { ctx, slotWrites } = slotContext();
-    const received: Array<Next | undefined> = [];
+    const received: (Next | undefined)[] = [];
     const terminal = ((_c: Context, next?: Next) => {
       received.push(next);
     }) as Middleware;
@@ -86,7 +86,7 @@ describe('generic dispatcher: terminalLast', () => {
   it('passes an outer next through when one is supplied (terminalLast is inactive)', async () => {
     const { ctx } = slotContext();
     const outer = vi.fn(() => RESOLVED_PROMISE);
-    const received: Array<Next | undefined> = [];
+    const received: (Next | undefined)[] = [];
     const last = ((_c: Context, next?: Next) => {
       received.push(next);
       return next?.();

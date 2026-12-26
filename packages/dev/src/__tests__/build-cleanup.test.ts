@@ -12,16 +12,13 @@ describe('cleanDirectory safety guards (C2)', () => {
     const fs = await import( NODE_FS_PROMISES);
     const path = await import( NODE_PATH);
 
-    testDir = path.join(cwd, '.nextrush-test-cleanup-' + Date.now());
+    testDir = path.join(cwd, `.nextrush-test-cleanup-${Date.now()}`);
     await fs.mkdir(testDir, { recursive: true });
   });
 
   afterEach(async () => {
     const fs = await import( NODE_FS_PROMISES);
-    try {
-      await fs.rm(testDir, { recursive: true, force: true });
-    } catch {
-    }
+    await fs.rm(testDir, { recursive: true, force: true });
   });
 
   it('should refuse to clean parent directory', async () => {
@@ -92,5 +89,115 @@ describe('cleanDirectory safety guards (C2)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('refuses to follow a symlink target pointing outside the workspace', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const victimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextrush-victim-target-'));
+    try {
+      const sentinel = path.join(victimDir, 'keep.txt');
+      await fs.writeFile(sentinel, 'do-not-delete');
+
+      const linkPath = path.join(testDir, 'dist');
+      await fs.symlink(victimDir, linkPath, 'dir');
+
+      await expect(cleanDirectory('dist', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+      expect(await fs.readFile(sentinel, 'utf8')).toBe('do-not-delete');
+    } finally {
+      await fs.rm(victimDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to clean a nested path through a symlink ancestor pointing outside the workspace', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const victimDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextrush-victim-ancestor-'));
+    try {
+      const nestedVictim = path.join(victimDir, 'nested');
+      await fs.mkdir(nestedVictim, { recursive: true });
+      const sentinel = path.join(nestedVictim, 'keep.txt');
+      await fs.writeFile(sentinel, 'still-here');
+
+      await fs.symlink(victimDir, path.join(testDir, 'sub'), 'dir');
+
+      await expect(cleanDirectory('sub/nested', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+      expect(await fs.readFile(sentinel, 'utf8')).toBe('still-here');
+
+      await expect(cleanDirectory('sub/missing-child', testDir)).rejects.toMatchObject({
+        code: 'DEV_CLEANUP_UNSAFE_PATH',
+      });
+    } finally {
+      await fs.rm(victimDir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to clean a dangling symlink target', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+    const os = await import('node:os');
+
+    const missingTarget = path.join(os.tmpdir(), `nextrush-missing-${Date.now()}`);
+    await fs.symlink(missingTarget, path.join(testDir, 'dist'), 'dir');
+
+    await expect(cleanDirectory('dist', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+    });
+  });
+
+  it('succeeds as a no-op when target directory does not exist inside workspace', async () => {
+    await expect(cleanDirectory('nonexistent-dist', testDir)).resolves.toBeUndefined();
+  });
+
+  it('refuses to delete a regular file target', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const filePath = path.join(testDir, 'important.txt');
+    await fs.writeFile(filePath, 'keep-me');
+
+    await expect(cleanDirectory('important.txt', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
+    expect(await fs.readFile(filePath, 'utf8')).toBe('keep-me');
+  });
+
+  it('rejects circular symlink ancestors with DEV_CLEANUP_UNSAFE_PATH instead of raw ELOOP', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const linkA = path.join(testDir, 'a');
+    const linkB = path.join(testDir, 'b');
+    await fs.symlink(linkB, linkA, 'dir');
+    await fs.symlink(linkA, linkB, 'dir');
+
+    await expect(cleanDirectory('a/sub', testDir)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
+  });
+
+  it('rejects a circular symlink working directory with DEV_CLEANUP_UNSAFE_PATH instead of raw ELOOP', async () => {
+    const fs = await import(NODE_FS_PROMISES);
+    const path = await import(NODE_PATH);
+
+    const linkA = path.join(testDir, 'loop-a');
+    const linkB = path.join(testDir, 'loop-b');
+    await fs.symlink(linkB, linkA, 'dir');
+    await fs.symlink(linkA, linkB, 'dir');
+
+    await expect(cleanDirectory('dist', linkA)).rejects.toMatchObject({
+      code: 'DEV_CLEANUP_UNSAFE_PATH',
+      status: 400,
+    });
   });
 });

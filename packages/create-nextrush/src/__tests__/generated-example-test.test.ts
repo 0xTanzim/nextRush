@@ -23,7 +23,8 @@ function linkCombinedNodeModules(targetNodeModules: string): void {
       const linkPath = join(targetNodeModules, entry);
       try {
         symlinkSync(join(source, entry), linkPath, 'dir');
-      } catch {
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       }
     }
   }

@@ -53,8 +53,11 @@ describe('adapter-bun reusePort & CoDel load shedding', () => {
     expect(ok.status).toBe(200);
 
     const start = performance.now();
+    let spin = 0;
     while (performance.now() - start < 35) {
+      spin++;
     }
+    expect(spin).toBeGreaterThan(0);
 
     const shed = await fetchFn(new Request('http://localhost/api'), stubServer);
     expect(shed.status).toBe(503);

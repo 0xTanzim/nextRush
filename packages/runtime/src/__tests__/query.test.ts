@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseQueryString } from '../query.js';
 
-const OVER_LIMIT = `${'a=1&'.repeat(600)}`;
+const OVER_LIMIT = 'a=1&'.repeat(600);
 
 describe('parseQueryString — prototype-sensitive keys', () => {
   it('never writes __proto__, constructor, or prototype onto the result or Object.prototype', () => {

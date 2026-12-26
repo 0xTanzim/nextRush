@@ -1,5 +1,6 @@
-import { type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_TEXT_KEYS,
@@ -58,14 +59,14 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), encoding);
+      }
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return '';
-      }
-      if (verify) {
-        await verify(ctx, toRawBody(buffer), encoding);
       }
       return bufferToString(buffer, encoding);
     });
@@ -114,7 +115,7 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     return deliver(ctx, contentType, next);
   });
 
-  return { middleware, read, deliver };
+  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
 }
 
 export function text(options: TextOptions = {}): Middleware {

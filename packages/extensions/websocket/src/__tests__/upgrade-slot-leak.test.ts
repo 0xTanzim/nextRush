@@ -301,7 +301,7 @@ describe('WebSocket upgrade slot accounting under malformed handshakes', () => {
 
     const socket = new EventEmitter() as unknown as Socket & EventEmitter;
     socket.write = () => true;
-    socket.destroy = () => {};
+    socket.destroy = () => socket;
 
     const baselineClose = socket.listenerCount('close');
     const baselineError = socket.listenerCount('error');

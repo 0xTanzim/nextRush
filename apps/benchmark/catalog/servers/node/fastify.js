@@ -80,8 +80,9 @@ fastify.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
 
-fastify.setErrorHandler((_error, _req, reply) => {
-  reply.code(500).send(ERROR_BODY);
+fastify.setErrorHandler((error, _req, reply) => {
+  const status = typeof error?.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+  reply.code(status).send(status === 413 ? { error: 'Payload Too Large' } : ERROR_BODY);
 });
 
 const start = async () => {

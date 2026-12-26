@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { NodeContext } from '../context';
 
 let server: Server;
@@ -174,7 +174,8 @@ describe('Node streaming integration', () => {
       socket.destroy();
 
       const deadline = Date.now() + 2000;
-      while (!finallyRan && Date.now() < deadline) {
+      const isDone = () => finallyRan;
+      while (!isDone() && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 10));
       }
 
@@ -198,6 +199,7 @@ describe('Node streaming integration', () => {
         try {
           await ctx.sendStream(readable);
         } catch {
+          void 0;
         } finally {
           settled = true;
           settleMs = Date.now() - start;
@@ -209,7 +211,8 @@ describe('Node streaming integration', () => {
       socket.destroy();
 
       const deadline = Date.now() + 2000;
-      while (!settled && Date.now() < deadline) {
+      const isSettled = () => settled;
+      while (!isSettled() && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 10));
       }
 

@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v3.0.0` |
 
 ## Highlights
@@ -289,7 +289,7 @@ Import from `@nextrush/di/ax` for standalone DI graph inspection without `@nextr
 | ----------- | ------- |
 | NextRush | `4.2.x` |
 | Node.js | `>=24` |
-| TypeScript | `>=5.x` (no `emitDecoratorMetadata` required) |
+| TypeScript | `>=7.x` (no `emitDecoratorMetadata` required) |
 
 **Runtimes**
 
@@ -304,7 +304,7 @@ Import from `@nextrush/di/ax` for standalone DI graph inspection without `@nextr
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CommonJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CommonJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

@@ -8,8 +8,12 @@
     "."
   ],
   "dependencies": {
-    "@nextrush/shared": "workspace:*",
-    "@swc/core": "^1.16.22"
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*",
+    "@swc/core": "^1.16.31"
   },
   "peerDependencies": {},
   "engines": {

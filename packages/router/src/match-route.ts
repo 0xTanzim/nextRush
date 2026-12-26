@@ -42,6 +42,37 @@ function toRouteMatch(
   };
 }
 
+function runPooledMatch(
+  root: TrieNode,
+  walkPath: string,
+  method: HttpMethod,
+  decode: boolean,
+  foldSegments: boolean,
+  walkPool: WalkPool | undefined,
+  segCount: number,
+  strict: boolean,
+  bindNames: string[],
+  bindValues: string[]
+): HandlerEntry | null {
+  if (walkPool) {
+    bindNames.length = 0;
+    bindValues.length = 0;
+  }
+  return matchNodeIndexedPooled(
+    root,
+    walkPath,
+    1,
+    bindNames,
+    bindValues,
+    method,
+    decode,
+    foldSegments,
+    walkPool,
+    segCount,
+    strict
+  );
+}
+
 function resolveFromPoolInto(
   root: TrieNode,
   walkPath: string,
@@ -55,58 +86,21 @@ function resolveFromPoolInto(
 ): HandlerEntry | null {
   const bindNames = walkPool ? walkPool.bindNames : [];
   const bindValues = walkPool ? walkPool.bindValues : [];
-  if (walkPool) {
-    bindNames.length = 0;
-    bindValues.length = 0;
-  }
-  const entry = matchNodeIndexedPooled(
+  const entry = runPooledMatch(
     root,
     walkPath,
-    1,
-    bindNames,
-    bindValues,
     method,
     decode,
     foldSegments,
     walkPool,
     segCount,
-    strict
+    strict,
+    bindNames,
+    bindValues
   );
   if (entry === null) return null;
   ctx.params = buildParams(bindNames, undefined, bindValues);
   return entry;
-}
-
-function resolveFromPool(
-  root: TrieNode,
-  walkPath: string,
-  method: HttpMethod,
-  decode: boolean,
-  foldSegments: boolean,
-  walkPool: WalkPool | undefined,
-  segCount = -1,
-  strict = false
-): { entry: HandlerEntry; params: Record<string, string> } | null {
-  const bindNames = walkPool ? walkPool.bindNames : [];
-  const bindValues = walkPool ? walkPool.bindValues : [];
-  if (walkPool) {
-    bindNames.length = 0;
-    bindValues.length = 0;
-  }
-  const entry = matchNodeIndexedPooled(
-    root,
-    walkPath,
-    1,
-    bindNames,
-    bindValues,
-    method,
-    decode,
-    foldSegments,
-    walkPool,
-    segCount,
-    strict
-  );
-  return entry ? { entry, params: buildParams(bindNames, undefined, bindValues) } : null;
 }
 
 export function matchRoute(
@@ -160,10 +154,23 @@ export function matchRoute(
 
   if (!hasParamRoutes) return null;
 
-  const resolved = resolveFromPool(root, walkPath, method, decode, foldSegments, walkPool, -1, strict);
-  if (!resolved) return null;
+  const bindNames = walkPool ? walkPool.bindNames : [];
+  const bindValues = walkPool ? walkPool.bindValues : [];
+  const entry = runPooledMatch(
+    root,
+    walkPath,
+    method,
+    decode,
+    foldSegments,
+    walkPool,
+    -1,
+    strict,
+    bindNames,
+    bindValues
+  );
+  if (entry === null) return null;
 
-  return toRouteMatch(resolved.entry, resolved.params, routerMiddleware);
+  return toRouteMatch(entry, buildParams(bindNames, undefined, bindValues), routerMiddleware);
 }
 
 function probeDodBucket(

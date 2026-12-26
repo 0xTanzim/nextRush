@@ -1,4 +1,4 @@
-import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/shared/text';
+import { encodeLiteralUriSpecials, hasDotSegment } from '@nextrush/http-codec/text';
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
 export interface CanonicalPaths {
@@ -14,10 +14,18 @@ const DOT = 0x2e;
 const SLASH = 0x2f;
 const PERCENT = 0x25;
 
-export const MAX_FAST_SEGMENTS = 32;
+const MAX_FAST_SEGMENTS = 32;
 
 export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
 export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
+
+export interface ClassifySlot {
+  path: string;
+  packed: number;
+  cs: boolean;
+}
+
+export const CLASSIFY_SLOT: ClassifySlot = { path: '', packed: 0, cs: false };
 
 const FAST_SEG_LUT = new Uint8Array(128);
 for (let c = 0; c < 128; c++) {
@@ -42,9 +50,15 @@ for (let c = 0; c < 128; c++) {
 }
 
 export function classifyAndSplit(path: string, caseSensitive: boolean): number {
+  CLASSIFY_SLOT.path = '';
   const len = path.length;
   if (len === 0 || path.charCodeAt(0) !== SLASH) return 0;
-  if (len === 1) return 1;
+  if (len === 1) {
+    CLASSIFY_SLOT.path = path;
+    CLASSIFY_SLOT.packed = 1;
+    CLASSIFY_SLOT.cs = caseSensitive;
+    return 1;
+  }
   if (path.charCodeAt(len - 1) === SLASH) return 0;
 
   let segCount = 0;
@@ -73,10 +87,15 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   if (segCount >= MAX_FAST_SEGMENTS) return 0;
   SEG_STARTS[segCount] = segStart;
   SEG_ENDS[segCount++] = len;
-  return (segCount << 2) | cls;
+  const packed = (segCount << 2) | cls;
+  CLASSIFY_SLOT.path = path;
+  CLASSIFY_SLOT.packed = packed;
+  CLASSIFY_SLOT.cs = caseSensitive;
+  return packed;
 }
 
 export function splitCanonicalSegments(path: string): number {
+  CLASSIFY_SLOT.path = '';
   const len = path.length;
   if (len <= 1) return len === 1 && path.charCodeAt(0) === SLASH ? 0 : -1;
   let segCount = 0;
@@ -104,7 +123,7 @@ let memoCaseSensitive = false;
 let memoStrict = false;
 let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '/' };
 
-export function safeDecodeSegmentAlias(seg: string): string | undefined {
+function safeDecodeSegmentAlias(seg: string): string | undefined {
   if (!seg.includes('%')) return undefined;
   try {
     const decoded = decodeURIComponent(seg);

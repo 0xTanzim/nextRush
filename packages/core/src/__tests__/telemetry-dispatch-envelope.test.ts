@@ -1,8 +1,27 @@
-import { INGRESS_TIME_KEY, RAW_ABORTED_KEY, RAW_CLOSE_TARGET_KEY, RAW_SIGNAL_KEY, RouteCaps, StageKind, type CompiledMatcher, type CompiledRouteIR, type Context, type HttpMethod, type Middleware, type RouteHandler, type Router, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import { describe, expect, it } from 'vitest';
+import {
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  StageKind,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteHandler,
+  Router,
+  TelemetryObserver,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
-import { inspectCompiledIR } from '../../../ax/src/compiled-ir';
+import {
+  createTelemetryEnvelope,
+  resetPartialObserverWarning,
+} from '../compiler/telemetry-envelope';
 import { createMockContext } from './_shared/create-mock-context';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
@@ -88,6 +107,42 @@ function createCountingObserver(): TelemetryObserver & {
 }
 
 describe('core telemetry dispatch envelope', () => {
+  it('invokes runInContext callback at most once and awaits its promise', async () => {
+    const observer = createCountingObserver();
+    let invocationCount = 0;
+    let resolveInner!: () => void;
+    let settled = false;
+    const innerPromise = new Promise<void>((resolve) => {
+      resolveInner = resolve;
+    });
+    const envelope = createTelemetryEnvelope({
+      observer,
+      isProduction: true,
+      hooks: {
+        runInContext(_token, run) {
+          run();
+          run();
+          return RESOLVED_PROMISE;
+        },
+      },
+    });
+    const wrapped = envelope(() => {
+      invocationCount += 1;
+      return innerPromise;
+    });
+    const result = wrapped(createMockContext({ method: 'GET', path: '/', url: '/' }));
+    void result.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+
+    expect(invocationCount).toBe(1);
+    expect(settled).toBe(false);
+    resolveInner();
+    await result;
+    expect(settled).toBe(true);
+  });
+
   it('invokes bare custom onRequestStart/onRequestEnd exactly once without an IR pass', async () => {
     const observer = createCountingObserver();
     const router = createCompiledRouterDouble([
@@ -165,7 +220,7 @@ describe('core telemetry dispatch envelope', () => {
 
   it('wraps option-differing unbaked mounted sub-routers with the same request envelope', async () => {
     const observer = createCountingObserver();
-    const { INSPECT_PROVIDER } = await import('@nextrush/types');
+    const { INSPECT_PROVIDER } = await import('@nextrush/stage-meta');
     const emptyMatcher = () => ({ match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) });
     const parent: Router = {
       compileRoutes: () => [],
@@ -193,60 +248,6 @@ describe('core telemetry dispatch envelope', () => {
     expect(observer.starts).toBe(1);
     expect(observer.ends).toBe(1);
     await app.close();
-  });
-
-  it('clears route HAS_TELEMETRY deopt and route caps for trace:false vs traced routes', async () => {
-    const pass = (ir: {
-      irSchemaVersion: 1;
-      routes: CompiledRouteIR[];
-      hasTelemetry: boolean;
-    }) => {
-      const routes = ir.routes.map((r) => {
-        const traceDisabled = r.metadata !== undefined && r.metadata.trace === false;
-        if (traceDisabled) {
-          return { ...r, caps: r.caps & ~RouteCaps.HAS_TELEMETRY };
-        }
-        return { ...r, caps: r.caps | RouteCaps.HAS_TELEMETRY };
-      });
-      return {
-        ir: { ...ir, routes, hasTelemetry: true },
-        routeCount: routes.length,
-        tracedRouteCount: routes.filter((r) => (r.caps & RouteCaps.HAS_TELEMETRY) !== 0).length,
-      };
-    };
-
-    const makeApp = async (traceFalse: boolean) => {
-      const observer = Object.assign(createCountingObserver(), {
-        irPass: pass,
-      }) as TelemetryObserver;
-      const router = createCompiledRouterDouble([
-        {
-          id: 2,
-          method: 'GET',
-          pattern: '/traced',
-          staticKey: '/traced',
-          handler: (ctx) => {
-            ctx.status = 200;
-          },
-          ...(traceFalse ? { metadata: { trace: false as const } } : {}),
-        },
-      ]);
-      const app = createApp({ router });
-      app.setTelemetryObserver(observer);
-      await app.ready();
-      return app;
-    };
-
-    const traced = await makeApp(false);
-    const optedOut = await makeApp(true);
-    expect((traced.compile().ir.routes[0]!.caps & RouteCaps.HAS_TELEMETRY) !== 0).toBe(true);
-    expect((optedOut.compile().ir.routes[0]!.caps & RouteCaps.HAS_TELEMETRY) !== 0).toBe(false);
-
-    const diag = inspectCompiledIR(optedOut);
-    expect(diag.hasTelemetry).toBe(true);
-    expect(diag.routes[0]?.deoptReasons).not.toContain('HAS_TELEMETRY');
-
-    await Promise.all([traced.close(), optedOut.close()]);
   });
 
   it('propagates onRequestEnd throws while still detaching the carrier in finally', async () => {
@@ -347,8 +348,29 @@ describe('compiled dispatch keeps RESOLVED_PROMISE identity under telemetry', ()
 });
 
 describe('telemetry envelope carrier lifecycle', () => {
+  it('leaves synchronous errors for runner-managed finalization', () => {
+    const ends: number[] = [];
+    const envelope = createTelemetryEnvelope({
+      observer: {
+        onRequestStart: () => undefined,
+        onRequestEnd(_token, status) {
+          ends.push(status);
+        },
+      },
+      runnerManagedErrors: true,
+    });
+    const ctx = createMockContext();
+    const dispatch = envelope(() => {
+      throw new Error('runner-managed-sync');
+    });
+
+    expect(() => dispatch(ctx)).toThrow('runner-managed-sync');
+    expect(ends).toEqual([]);
+    expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeDefined();
+  });
+
   it('finalizes with 499 when RAW_SIGNAL_KEY aborts before settlement', async () => {
-    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const ends: { status: number; aborted: boolean }[] = [];
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -423,6 +445,49 @@ describe('telemetry envelope carrier lifecycle', () => {
     await app.close();
   });
 
+  it('ignores close events after response finish or runner timeout', async () => {
+    const endStatuses: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/close-finished',
+        handler: async (ctx) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        endStatuses.push(status);
+      },
+    });
+    await app.ready();
+
+    for (const timeout of [false, true]) {
+      let onClose: (() => void) | undefined;
+      const ctx = createMockContext({ method: 'GET', path: '/close-finished', url: '/close-finished' });
+      (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = {
+        writableFinished: !timeout,
+        once(_event: 'close', fn: () => void) {
+          onClose = fn;
+        },
+        off() {
+          onClose = undefined;
+        },
+      };
+      if (timeout) (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.timedOut')] = true;
+      const pending = app.compile().dispatch?.(ctx);
+      onClose?.();
+      await pending;
+      expect(endStatuses.at(-1)).toBe(200);
+    }
+    await app.close();
+  });
+
   it('skips auto-finalize after claimOwnership until the owner settles the carrier', async () => {
     const ends: number[] = [];
     const router = createCompiledRouterDouble([
@@ -464,7 +529,7 @@ describe('telemetry envelope carrier lifecycle', () => {
   });
 
   it('does not emit a late 499 after claimOwnership when the owner settles via onRequestEnd', async () => {
-    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const ends: { status: number; aborted: boolean }[] = [];
     const listeners = new Map<string, Set<() => void>>();
     const closeTarget = {
       once(event: 'close', fn: () => void) {
@@ -479,7 +544,12 @@ describe('telemetry envelope carrier lifecycle', () => {
         listeners.get(event)?.delete(fn);
       },
     };
-    let observer: TelemetryObserver | undefined;
+    const observer: TelemetryObserver = {
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted });
+      },
+    };
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -494,18 +564,12 @@ describe('telemetry envelope carrier lifecycle', () => {
             >
           )[TELEMETRY_CARRIER_KEY];
           carrier?.claimOwnership?.();
-          observer?.onRequestEnd?.(carrier?.token, 200, 0, 12, false);
+          observer.onRequestEnd(carrier?.token, 200, 0, 12, false);
           ctx.status = 200;
         },
       },
     ]);
     const app = createApp({ router });
-    observer = {
-      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
-      onRequestEnd(_token, status, _req, _res, aborted) {
-        ends.push({ status, aborted: aborted === true });
-      },
-    };
     app.setTelemetryObserver(observer);
     await app.ready();
     const ctx = createMockContext({ method: 'GET', path: '/stream-owned', url: '/stream-owned' });
@@ -593,7 +657,7 @@ describe('telemetry envelope carrier lifecycle', () => {
 
   it('honors INGRESS_TIME_KEY and RAW_ABORTED_KEY on sync sampled completion', async () => {
     const starts: number[] = [];
-    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const ends: { status: number; aborted: boolean }[] = [];
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -626,8 +690,13 @@ describe('telemetry envelope carrier lifecycle', () => {
   });
 
   it('does not finalize an owner-settled stream again when the runner later reports an error', async () => {
-    const ends: Array<{ status: number; error: unknown }> = [];
-    let observer: TelemetryObserver | undefined;
+    const ends: { status: number; error: unknown }[] = [];
+    const observer: TelemetryObserver = {
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, _aborted, error) {
+        ends.push({ status, error });
+      },
+    };
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -642,18 +711,12 @@ describe('telemetry envelope carrier lifecycle', () => {
             >
           )[TELEMETRY_CARRIER_KEY];
           carrier?.claimOwnership?.();
-          observer?.onRequestEnd?.(carrier?.token, 200, 0, 12, false);
+          observer.onRequestEnd(carrier?.token, 200, 0, 12, false);
           ctx.status = 200;
         },
       },
     ]);
     const app = createApp({ router });
-    observer = {
-      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
-      onRequestEnd(_token, status, _req, _res, _aborted, error) {
-        ends.push({ status, error });
-      },
-    };
     app.setTelemetryObserver(observer);
     await app.ready();
     const ctx = createMockContext({ method: 'GET', path: '/owner-settled', url: '/owner-settled' });
@@ -664,7 +727,7 @@ describe('telemetry envelope carrier lifecycle', () => {
   });
 
   it('reports the declared request content length as request bytes on settlement', async () => {
-    const seen: Array<{ reqBytes: number; resBytes: number }> = [];
+    const seen: { reqBytes: number; resBytes: number }[] = [];
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -846,5 +909,275 @@ describe('telemetry envelope carrier lifecycle', () => {
     expect(res.status).toBe(500);
     expect(ends).toEqual([500]);
     await app.close();
+  });
+
+  it('restores close-target 499 disconnect tracking after releaseOwnership without double-attaching', async () => {
+    const ends: { status: number; aborted: boolean }[] = [];
+    const listeners = new Set<() => void>();
+    const closeTarget = {
+      writableFinished: false,
+      once(_event: 'close', fn: () => void) {
+        listeners.add(fn);
+      },
+      off(_event: 'close', fn: () => void) {
+        listeners.delete(fn);
+      },
+      removeListener(_event: 'close', fn: () => void) {
+        listeners.delete(fn);
+      },
+    };
+    let resolveHandler: (() => void) | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/release-close',
+        staticKey: '/release-close',
+        handler: async (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership(): void; releaseOwnership(): void } | undefined
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          if (carrier === undefined) throw new Error('missing telemetry carrier');
+          carrier.claimOwnership();
+          expect(listeners.size).toBe(0);
+          carrier.releaseOwnership();
+          expect(listeners.size).toBe(1);
+          carrier.releaseOwnership();
+          expect(listeners.size).toBe(1);
+          await new Promise<void>((resolve) => {
+            resolveHandler = resolve;
+          });
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/release-close', url: '/release-close' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = closeTarget;
+    const pending = app.compile().dispatch?.(ctx);
+    await Promise.resolve();
+    for (const fn of [...listeners]) fn();
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    expect(listeners.size).toBe(0);
+    resolveHandler?.();
+    await pending;
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    await app.close();
+  });
+
+  it('restores AbortSignal 499 tracking after releaseOwnership and skips unsampled requests', async () => {
+    const ends: { status: number; aborted: boolean }[] = [];
+    const controller = new AbortController();
+    let resolveHandler: (() => void) | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/release-abort',
+        staticKey: '/release-abort',
+        handler: async (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership(): void; releaseOwnership(): void } | undefined
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          if (carrier === undefined) throw new Error('missing telemetry carrier');
+          carrier.claimOwnership();
+          carrier.releaseOwnership();
+          await new Promise<void>((resolve) => {
+            resolveHandler = resolve;
+          });
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/release-abort', url: '/release-abort' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = controller.signal;
+    const pending = app.compile().dispatch?.(ctx);
+    await Promise.resolve();
+    controller.abort();
+    expect(ends).toEqual([{ status: 499, aborted: true }]);
+    resolveHandler?.();
+    await pending;
+    await app.close();
+
+    const unsampledEnds: number[] = [];
+    let addSpyCount = 0;
+    const unsampledSignal = {
+      aborted: false,
+      addEventListener() {
+        addSpyCount += 1;
+      },
+      removeEventListener() {},
+    };
+    const unsampledApp = createApp({
+      router: createCompiledRouterDouble([
+        {
+          id: 3,
+          method: 'GET',
+          pattern: '/unsampled-release',
+          staticKey: '/unsampled-release',
+          handler: (c) => {
+            const carrier = (
+              c as unknown as Record<
+                symbol,
+                { claimOwnership(): void; releaseOwnership(): void } | undefined
+              >
+            )[TELEMETRY_CARRIER_KEY];
+            if (carrier === undefined) throw new Error('missing telemetry carrier');
+            carrier.claimOwnership();
+            carrier.releaseOwnership();
+            c.status = 204;
+          },
+        },
+      ]),
+    });
+    unsampledApp.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: false, traceId: '0'.repeat(32), spanId: '0'.repeat(16) } }),
+      irPass: (ir) => ({
+        ir,
+        routeCount: 1,
+        tracedRouteCount: 1,
+        envelopeHooks: { isSampled: () => false },
+      }),
+      onRequestEnd(_token, status) {
+        unsampledEnds.push(status);
+      },
+    });
+    await unsampledApp.ready();
+    const uCtx = createMockContext({ method: 'GET', path: '/unsampled-release', url: '/unsampled-release' });
+    (uCtx as unknown as Record<symbol, unknown>)[RAW_SIGNAL_KEY] = unsampledSignal;
+    await unsampledApp.compile().dispatch?.(uCtx);
+    expect(addSpyCount).toBe(0);
+    expect(unsampledEnds).toEqual([204]);
+    await unsampledApp.close();
+  });
+});
+
+describe('partial telemetry observer non-production warnings', () => {
+  beforeEach(() => {
+    resetPartialObserverWarning();
+  });
+
+  it('warns once in non-production when onRequestStart is missing and names the missing hook', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const partial = { onRequestEnd() {} } as unknown as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0] ?? '')).toContain('onRequestStart');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once in non-production when onRequestEnd is missing and names the missing hook', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const partial = { onRequestStart: () => undefined } as unknown as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: partial, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0] ?? '')).toContain('onRequestEnd');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('warns once in non-production when both hooks are missing and stays silent in production', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const inner = () => RESOLVED_PROMISE;
+      const empty = {} as TelemetryObserver;
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: true })(inner)).toBe(inner);
+      expect(warn).not.toHaveBeenCalled();
+
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: false })(inner)).toBe(inner);
+      expect(createTelemetryEnvelope({ observer: empty, isProduction: false })(inner)).toBe(inner);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const msg = String(warn.mock.calls[0]?.[0] ?? '');
+      expect(msg).toContain('onRequestStart');
+      expect(msg).toContain('onRequestEnd');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('telemetry envelope runInContext async and rejection fidelity', () => {
+  it('awaits async runInContext before finalizing and propagates rejections from the hook', async () => {
+    const events: string[] = [];
+    const observer: TelemetryObserver = {
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: (_token, _status, _reqBytes, _resBytes, _aborted, err) => {
+        events.push(err ? `end:${(err as Error).message}` : 'end:ok');
+      },
+    };
+    const envelope = createTelemetryEnvelope({
+      observer,
+      hooks: {
+        isSampled: () => true,
+        runInContext: (_token, fn) =>
+          Promise.resolve()
+            .then(() => {
+              events.push('hook-before-inner');
+              return fn();
+            })
+            .then(() => {
+              events.push('hook-after-inner');
+            }),
+      },
+    });
+    const wrapped = envelope(async () => {
+      events.push('inner');
+    });
+    const ctx = {
+      method: 'GET',
+      path: '/async-hook',
+      status: 200,
+      headers: {},
+      state: {},
+    } as unknown as Context;
+    await wrapped(ctx);
+    expect(events).toEqual(['hook-before-inner', 'inner', 'hook-after-inner', 'end:ok']);
+
+    const rejectEvents: string[] = [];
+    const rejectEnvelope = createTelemetryEnvelope({
+      observer: {
+        onRequestStart: () => ({ traceCtx: { sampled: true } }),
+        onRequestEnd: (_token, _status, _reqBytes, _resBytes, _aborted, err) => {
+          rejectEvents.push(err ? `end:${(err as Error).message}` : 'end:ok');
+        },
+      },
+      hooks: {
+        isSampled: () => true,
+        runInContext: (_token, fn) =>
+          Promise.resolve(fn()).then(() => {
+            throw new Error('hook-boom');
+          }),
+      },
+    });
+    await expect(rejectEnvelope(async () => {})(ctx)).rejects.toThrow('hook-boom');
+    expect(rejectEvents).toEqual(['end:hook-boom']);
   });
 });

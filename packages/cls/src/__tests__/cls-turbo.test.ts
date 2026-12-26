@@ -9,15 +9,6 @@ import {
   createClsStore,
   type ClsStore,
 } from '../index.js';
-import {
-  Controller,
-  Get,
-  registerControllers,
-  type AppLike,
-  type HttpMethod,
-  type RouteContext,
-  type RouteHandler,
-} from '@nextrush/class';
 
 function mockCtx(headers: Record<string, string> = {}): {
   ctx: { headers: Record<string, string>; get: (k: string) => string | undefined };
@@ -42,8 +33,8 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
         const keys = ['__proto__', 'constructor', 'prototype', 'toString', 'req'] as const;
         const store =
           mode === 'slotted'
-            ? createClsStore<Record<string, unknown>>({ keys })
-            : createClsStore<Record<string, unknown>>();
+            ? createClsStore({ keys })
+            : createClsStore();
 
         const sym = Symbol('secret-sym');
 
@@ -148,7 +139,7 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
   describe('2. Slotted mode: >32 keys, overflow keys, nesting & 60-way concurrency', () => {
     it('supports >32 slotted keys, undeclared overflow keys, and non-Error unwinds', async () => {
       const keys = Array.from({ length: 40 }, (_, i) => `k${i}`);
-      const store = createClsStore<Record<string, unknown>>({ keys });
+      const store = createClsStore({ keys });
       const dynSym = Symbol('dyn');
 
       store.run({ k0: 'outer0', k39: 'outer39' }, () => {
@@ -329,86 +320,8 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
     });
   });
 
-  describe('5. Optional @nextrush/class createClsDecorator(store)', () => {
-    it('extracts typed keys and full snapshots on @Controller methods', async () => {
-      const store = createClsStore<{ requestId: string; tenant: string }>({
-        keys: ['requestId', 'tenant'],
-      });
-      const Cls = createClsDecorator(store);
-
-      @Controller('/cls-demo')
-      class ClsDemoController {
-        @Get('/key')
-        byKey(@Cls('requestId') reqId: string) {
-          return { reqId };
-        }
-
-        @Get('/all')
-        allValues(@Cls() all: { requestId?: string; tenant?: string }) {
-          return all;
-        }
-      }
-
-      const routes = new Map<string, RouteHandler>();
-      const app: AppLike = {
-        route(method: HttpMethod, path: string, handler: RouteHandler) {
-          routes.set(`${method} ${path}`, handler);
-        },
-      };
-      registerControllers(app, [ClsDemoController]);
-
-      const makeCtx = (): { ctx: RouteContext; body: () => unknown } => {
-        let result: unknown;
-        const ctx: RouteContext = {
-          method: 'GET',
-          path: '/cls-demo/key',
-          params: {},
-          query: {},
-          headers: {},
-          state: {},
-          req: {} as RouteContext['req'],
-          res: {} as RouteContext['res'],
-          get: () => undefined,
-          body: async () => undefined,
-          status() {
-            return this;
-          },
-          setHeader() {
-            return this;
-          },
-          json(v: unknown) {
-            result = v;
-            return new Response(JSON.stringify(v));
-          },
-          text(v: string) {
-            result = v;
-            return new Response(v);
-          },
-          send(v: unknown) {
-            result = v;
-            return new Response(String(v));
-          },
-          redirect() {
-            return new Response(null, { status: 302 });
-          },
-        };
-        return { ctx, body: () => result };
-      };
-
-      const h1 = makeCtx();
-      await store.run({ requestId: 'cls-req-1', tenant: 'acme' }, () =>
-        routes.get('GET /cls-demo/key')!(h1.ctx),
-      );
-      expect(h1.body()).toEqual({ reqId: 'cls-req-1' });
-
-      const h2 = makeCtx();
-      await store.run({ requestId: 'cls-req-2', tenant: 'beta' }, () =>
-        routes.get('GET /cls-demo/all')!(h2.ctx),
-      );
-      expect(h2.body()).toEqual({ requestId: 'cls-req-2', tenant: 'beta' });
-    });
-
-    it('throws CLS_CLASS_UNAVAILABLE when @nextrush/class decorator factory is missing and covers view/fallback paths', () => {
+  describe('5. createClsDecorator() missing factory guard and view/fallback paths', () => {
+    it('throws CLS_CLASS_UNAVAILABLE when decorator factory is missing and covers view/fallback paths', () => {
       const store = createClsStore<{ requestId: string; opt?: string }>({
         keys: ['requestId'],
       });
@@ -440,7 +353,7 @@ describe('@nextrush/cls Turbo & Adversarial Suite', () => {
       expect(() => dynAcc.set('x')).toThrow(ClsContextNotActiveError);
 
       let backing: Record<string, unknown> | undefined;
-      const customStore: ClsStore<Record<string, unknown>> = {
+      const customStore: ClsStore = {
         run(init, fn) {
           const prev = backing;
           backing = { ...init };

@@ -1,14 +1,33 @@
-import { DISPATCH_SETTLED_SYNC, DYNAMIC_OVERFLOW_ROUTE_ID, INSPECT_PROVIDER, RouteCaps, STAGE_KIND, StageKind, UNMATCHED_ROUTE_ID, type CompiledMatcher, type CompiledRouteIR, type Context, type DispatchMarkerCarrier, type HttpMethod, type Middleware, type RouteHandler, type Router, type StageIR } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import fc from 'fast-check';
+import {
+  DISPATCH_SETTLED_SYNC,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  INSPECT_PROVIDER,
+  RouteCaps,
+  STAGE_KIND,
+  StageKind,
+  UNMATCHED_ROUTE_ID,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  DispatchMarkerCarrier,
+  HttpMethod,
+  Middleware,
+  RouteHandler,
+  Router,
+  StageIR,
+} from '@nextrush/types';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { SKIP_ON_BODYLESS } from '@nextrush/types';
+import { SKIP_ON_BODYLESS } from '@nextrush/stage-meta';
 import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
-import { compose, composePipeline } from '@nextrush/shared/executor';
-import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/shared/executor';
-import { compileSlotWithPrefix } from '@nextrush/shared/executor';
+import { compose, composePipeline } from '@nextrush/stage/exec';
+import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '@nextrush/stage/exec';
+import { compileSlotWithPrefix } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 import { withCompileContract } from './_shared/compilable-test-router';
 
@@ -150,7 +169,7 @@ function createDispatchRouterDouble(
     },
     mount(prefix: string | readonly string[], sub: Router) {
       const prefixes = Array.isArray(prefix) ? prefix : [prefix];
-      const subRoutes = sub.compileRoutes ? sub.compileRoutes() : [];
+      const subRoutes = sub.compileRoutes();
       for (const p of prefixes) {
         const cleanPrefix = p === '/' ? '' : p;
         for (const sr of subRoutes) {
@@ -163,7 +182,7 @@ function createDispatchRouterDouble(
             id: newId,
             method: sr.method,
             pattern: fullPattern,
-            mountPrefix: cleanPrefix || '/',
+            mountPrefix: cleanPrefix === '' ? '/' : cleanPrefix,
             handler: sr.handler,
             middleware: sr.stages
               .filter((s) => s.kind !== StageKind.HANDLER)
@@ -499,7 +518,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         await next();
       },
       async (ctx, next) => {
-        const delay = (ctx.state.delay as number) ?? 0;
+        const delay = (ctx.state.delay as number | undefined) ?? 0;
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
         if (ctx.state.mode === 'double-shortcircuit') {
           ctx.status = 204;
@@ -540,7 +559,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         await next();
       },
       async (ctx, next) => {
-        const delay = (ctx.state.delay as number) ?? 0;
+        const delay = (ctx.state.delay as number | undefined) ?? 0;
         if (delay > 0) await new Promise((r) => setTimeout(r, delay));
         if (ctx.state.mode === 'double-shortcircuit') {
           ctx.status = 204;
@@ -958,7 +977,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       },
       compileRoutes: () => [],
     } as unknown as Router;
-    expect(() => createApp({ env: 'production', router: noCompileMatcherRouter })).toThrowError(
+    expect(() => createApp({ env: 'production', router: noCompileMatcherRouter })).toThrow(
       expect.objectContaining({ code: 'NR_CORE_UNCOMPILABLE_ROUTER' })
     );
 
@@ -1154,13 +1173,13 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
     let structuralRoutesCalls = 0;
     const structuralEvents: string[] = [];
-    const structuralAdminRoutes: Array<{
+    const structuralAdminRoutes: {
       id: number;
       method: HttpMethod;
       pattern: string;
       mountPrefix?: string;
       handler: RouteHandler;
-    }> = [];
+    }[] = [];
     const structuralMain = {
       routes: () => async (ctx: Context, next: () => Promise<void>) => {
         structuralRoutesCalls++;
@@ -1168,7 +1187,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           (r) => r.method === ctx.method && r.pattern === ctx.path
         );
         if (hit !== undefined) {
-          hit.handler(ctx, next);
+          void hit.handler(ctx, next);
           return;
         }
         await next();
@@ -1176,7 +1195,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       mount(prefix: string | readonly string[], sub: Router) {
         const raw = typeof prefix === 'string' ? prefix : prefix[0]!;
         const norm = raw.endsWith('/') && raw.length > 1 ? raw.slice(0, -1) : raw;
-        for (const r of sub.compileRoutes?.() ?? []) {
+        for (const r of sub.compileRoutes()) {
           structuralAdminRoutes.push({
             id: r.id,
             method: r.method,
@@ -1366,6 +1385,12 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     let matchOnlySpyCount = 0;
     let observedStripPath = '';
     let observedOriginalPath = '';
+    const matchOnlyUsersHandler: Middleware = (ctx: Context) => {
+      observedStripPath = ctx.path;
+      observedOriginalPath = ctx.originalPath ?? '';
+      ctx.status = 200;
+      ctx.body = 'users-ok';
+    };
     const matchOnlyRouter = {
       mount: () => matchOnlyRouter,
       compileRoutes: (): CompiledRouteIR[] => [
@@ -1384,20 +1409,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
             {
               kind: StageKind.HANDLER,
               name: 'users',
-              fn: ((ctx: Context) => {
-                observedStripPath = ctx.path;
-                observedOriginalPath = ctx.originalPath ?? '';
-                ctx.status = 200;
-                ctx.body = 'users-ok';
-              }) as Middleware,
+              fn: matchOnlyUsersHandler,
             },
           ],
-          handler: (ctx: Context) => {
-            observedStripPath = ctx.path;
-            observedOriginalPath = ctx.originalPath ?? '';
-            ctx.status = 200;
-            ctx.body = 'users-ok';
-          },
+          handler: matchOnlyUsersHandler,
           autoHead: false,
         },
       ],
@@ -1476,7 +1491,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
   it('property: stage continuation preserves AFTER, ONION symmetry, and handler suppression across arbitrary GUARD/ONION/AFTER sequences', async () => {
     type StageOp = 'guard-pass' | 'guard-respond' | 'onion' | 'after';
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom<StageOp>('guard-pass', 'guard-respond', 'onion', 'after'), {
           minLength: 1,
           maxLength: 6,
@@ -1609,6 +1624,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
   it('resolveMatchOnly queries original collapsed path before lowercase fallback so case-sensitive matchers and param casing stay intact', async () => {
     const calls: string[] = [];
+    const caseUserHandler: Middleware = (ctx: Context) => {
+      ctx.status = 200;
+      ctx.body = { id: ctx.params['id'], path: ctx.path };
+    };
     const caseSensitiveRoute: CompiledRouteIR = {
       id: 2,
       method: 'GET',
@@ -1623,16 +1642,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'user',
-          fn: ((ctx: Context) => {
-            ctx.status = 200;
-            ctx.body = { id: ctx.params['id'], path: ctx.path };
-          }) as Middleware,
+          fn: caseUserHandler,
         },
       ],
-      handler: (ctx: Context) => {
-        ctx.status = 200;
-        ctx.body = { id: ctx.params['id'], path: ctx.path };
-      },
+      handler: caseUserHandler,
       autoHead: false,
     };
 
@@ -1663,6 +1676,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
   });
 
   it('resolveMatchOnly does not fall back to lowercase when router is caseSensitive: true (SEC-001)', async () => {
+    const adminHandler: Middleware = (ctx: Context) => {
+      ctx.status = 200;
+      ctx.body = 'secret-admin';
+    };
     const adminRoute: CompiledRouteIR = {
       id: 2,
       method: 'GET',
@@ -1677,16 +1694,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'admin',
-          fn: ((ctx: Context) => {
-            ctx.status = 200;
-            ctx.body = 'secret-admin';
-          }) as Middleware,
+          fn: adminHandler,
         },
       ],
-      handler: (ctx: Context) => {
-        ctx.status = 200;
-        ctx.body = 'secret-admin';
-      },
+      handler: adminHandler,
       autoHead: false,
     };
 
@@ -1724,7 +1735,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     let inspectAuthCalls = 0;
     let adminHandlerCalls = 0;
     let overflowHandlerCalls = 0;
-    const observedAtAuth: Array<{ path: string; orig: string | undefined; paramKeys: string[] }> = [];
+    const observedAtAuth: { path: string; orig: string | undefined; paramKeys: string[] }[] = [];
 
     const makeDynamicRoute = (
       id: number,
@@ -1827,7 +1838,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
 
     const mainRouter = {
       mount(_prefix: string | readonly string[], child: Router) {
-        for (const r of child.compileRoutes?.() ?? []) {
+        for (const r of child.compileRoutes()) {
           allRoutes.push(r);
         }
         return mainRouter;
@@ -2010,6 +2021,10 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       makeStaticIr(8, 'GET', '/sub/ping', { mountPrefix: '/sub' }),
     ];
 
+    const dynFallbackHandler: Middleware = (ctx) => {
+      ctx.status = 200;
+      ctx.body = { wrap: ctx.params['slug'] };
+    };
     const dynFallbackRoute: CompiledRouteIR = {
       id: 9,
       method: 'GET',
@@ -2024,21 +2039,15 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         {
           kind: StageKind.HANDLER,
           name: 'handler',
-          fn: (ctx) => {
-            ctx.status = 200;
-            ctx.body = { wrap: ctx.params['slug'] };
-          },
+          fn: dynFallbackHandler,
         },
       ],
-      handler: (ctx) => {
-        ctx.status = 200;
-        ctx.body = { wrap: ctx.params['slug'] };
-      },
+      handler: dynFallbackHandler,
       autoHead: false,
     };
     routes.push(dynFallbackRoute);
 
-    const staticEntries: Array<[HttpMethod, string, number]> = [
+    const staticEntries: [HttpMethod, string, number][] = [
       ['GET', '/', 2],
       ['GET', '/static/bench.txt', 3],
       ['GET', longStatic40, 4],

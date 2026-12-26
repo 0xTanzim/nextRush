@@ -14,9 +14,7 @@ function makeCtx(method: HttpMethod, path: string): Context {
     status: 200,
     body: undefined,
     responded: false,
-    json: (d: unknown) => {
-      void d;
-    },
+    json: (_d: unknown) => {},
     set: () => undefined,
   } as unknown as Context;
 }

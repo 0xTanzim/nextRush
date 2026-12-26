@@ -1,44 +1,12 @@
 import type { Context, Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
-import type { RouteMetadata } from './route-metadata';
+import type { RouteAuthPolicy, RouteMetadata } from './route-metadata';
 import type { SourceOrigin } from './ax';
 import type { StandardSchemaV1 } from './standard-schema';
 
-export const RouteCaps = {
-  NONE: 0,
-  NEEDS_PARAMS: 1 << 0,
-  NEEDS_QUERY: 1 << 1,
-  NEEDS_HEADERS: 1 << 2,
-  NEEDS_COOKIES: 1 << 3,
-  NEEDS_BODY: 1 << 4,
-  NEEDS_STATE: 1 << 5,
-  NEEDS_SIGNAL: 1 << 6,
-  HAS_ONION_WRAPPER: 1 << 7,
-  HAS_ASYNC_STAGE: 1 << 8,
-  HAS_ERROR_BOUNDARY: 1 << 9,
-  HAS_TELEMETRY: 1 << 10,
-  HAS_RESPONSE_SCHEMA: 1 << 11,
-  IS_CONSTANT_RESPONSE: 1 << 12,
-} as const;
-
 export type RouteCapsMask = number;
 
-export const StageKind = {
-  ONION: 0,
-  BEFORE: 1,
-  GUARD: 2,
-  BODY: 3,
-  VALIDATE: 4,
-  HANDLER: 5,
-  AFTER: 6,
-  FILTER: 7,
-} as const;
-
-export type StageKindValue = (typeof StageKind)[keyof typeof StageKind];
-
-export const STAGE_KIND: unique symbol = Symbol.for('nextrush.stageKind');
-
-export const ROUTE_PATH_RESTORE_KEY: unique symbol = Symbol.for('nr.routePathRestore');
+export type StageKindValue = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
 
@@ -56,22 +24,29 @@ export interface ParamDescriptorIR {
   readonly constraint?: ParamConstraintIR;
 }
 
+export type StageEffectsMask = number;
+
+export type SecurityCapability =
+  | 'cors'
+  | 'csrf'
+  | 'authn'
+  | 'authz'
+  | 'webhook-hmac'
+  | 'rate-limit'
+  | 'body-limit';
+
 export interface StageIR {
   readonly kind: StageKindValue;
   readonly name: string;
-  readonly fn: Middleware  ;
+  readonly fn: Middleware;
   readonly category?: string;
   readonly skipOnBodyless?: boolean;
+  readonly effects?: StageEffectsMask;
+  readonly securityCapabilities?: readonly SecurityCapability[];
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-export type ExecutionTier =
-  | 'bun-native'
-  | 'static-template'
-  | 'route-first-lean'
-  | 'tier2-aot'
-  | 'tier1-direct'
-  | 'tier1-onion';
+export type ExecutionTier = 'route-first-lean' | 'tier1-direct' | 'tier1-onion';
 
 export interface InlineRouteContract {
   readonly body?: StandardSchemaV1;
@@ -87,6 +62,7 @@ export interface InlineRouteContract {
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
   readonly trace?: false | string;
+  readonly authPolicy?: RouteAuthPolicy;
 }
 
 export interface CompiledRouteIR {
@@ -112,7 +88,7 @@ export interface CompiledRouteIR {
 }
 
 export interface CompiledAppIR {
-  readonly irSchemaVersion: 1;
+  readonly irSchemaVersion: 2;
   readonly routes: readonly CompiledRouteIR[];
   readonly fallbackStages: readonly StageIR[];
   readonly hasTelemetry: boolean;
@@ -147,6 +123,12 @@ export interface CompiledMatcher {
   findAllowed(path: string): AllowedMethodsResult;
 }
 
+export interface DirectStaticGetTable {
+  readonly maxLen: number;
+  readonly lenMask: number;
+  readonly handlers: ReadonlyMap<string, RouteHandler>;
+}
+
 export interface CompiledApp {
   readonly ir: CompiledAppIR;
   readonly matcher: CompiledMatcher | null;
@@ -154,6 +136,8 @@ export interface CompiledApp {
   readonly hasGlobalFallback: boolean;
   readonly hasTelemetry: boolean;
   readonly slotsById?: readonly (CompiledSlot | undefined)[];
+  readonly directStaticGet?: DirectStaticGetTable;
+  readonly diagnostics?: readonly IrDiagnostic[];
   readonly dispatch?: (ctx: Context) => Promise<void>;
   execute(ctx: Context): Promise<void>;
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
@@ -187,20 +171,41 @@ export interface IrPassContext {
   readonly stackStages: GlobalStackStages;
 }
 
+export interface IrDiagnostic {
+  readonly code: string;
+  readonly severity: 'error' | 'warning' | 'info';
+  readonly message: string;
+  readonly route?: string;
+  readonly stage?: string;
+  readonly fix?: string;
+}
+
 export interface IrPassResult {
   readonly ir: CompiledAppIR;
   readonly stackStages?: GlobalStackStages;
   readonly envelopeHooks?: TelemetryEnvelopeHooks;
+  readonly diagnostics?: readonly IrDiagnostic[];
 }
 
-export const CURRENT_IR_SCHEMA_VERSION = 1 as const;
+export interface IrPassAnalysisResult {
+  readonly diagnostics?: readonly IrDiagnostic[];
+}
 
-export interface IrPass {
+export interface TransformIrPass {
   readonly name: string;
   readonly order: number;
-  readonly phase?: 'analyze' | 'transform';
+  readonly phase?: 'transform';
   apply(ir: CompiledAppIR, context: IrPassContext): IrPassResult;
 }
+
+export interface AnalyzeIrPass {
+  readonly name: string;
+  readonly order: number;
+  readonly phase: 'analyze';
+  apply(ir: CompiledAppIR, context: IrPassContext): IrPassAnalysisResult;
+}
+
+export type IrPass = TransformIrPass | AnalyzeIrPass;
 
 export interface AppIntrospection {
   readonly router?: import('./router').Router;

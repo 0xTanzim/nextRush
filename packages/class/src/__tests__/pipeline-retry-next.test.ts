@@ -1,5 +1,5 @@
-import { createApp } from '../../../core/src/index.js';
-import { createRouter } from '../../../router/src/index.js';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
 import { Controller, Get, Module, UseInterceptor, registerModule } from '../index';
 import type { Interceptor } from '../index';
@@ -47,7 +47,7 @@ describe('class pipeline — interceptor retry next() (real-world case)', () => 
   it('a retrying outer interceptor re-enters the full downstream chain (wrap applied)', async () => {
     attempts = 0;
     const app = createApp({ router: createRouter() });
-    await registerModule(app, RetryModule);
+    registerModule(app, RetryModule);
     await app.ready();
 
     const res = await app.fetch(new Request('http://127.0.0.1/retry/flaky'));

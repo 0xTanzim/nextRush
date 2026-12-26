@@ -219,7 +219,7 @@ describe('ax-sandbox: functional, streaming, security, concurrency & telemetry f
       headers: { 'content-type': 'application/json' },
       body: '{"title":"Safe Task","__proto__":{"polluted":true}}',
     });
-    expect(literalRes.status).toBe(201);
+    expect(literalRes.status).toBe(400);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });

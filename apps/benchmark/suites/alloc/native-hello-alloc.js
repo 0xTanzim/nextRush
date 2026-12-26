@@ -10,7 +10,12 @@ import { parseArgs } from '../../src/core/args.js';
 import { ensureDir, saveResults } from '../../src/core/fsx.js';
 import { timestamp } from '../../src/core/time.js';
 
-const args = parseArgs();
+const ALLOC_FLAGS = {
+  values: ['runs', 'n', 'semi'],
+  booleans: ['trace-gc', 'help'],
+};
+
+const args = parseArgs(process.argv.slice(2), ALLOC_FLAGS);
 const runs = args.runs ? Number.parseInt(String(args.runs), 10) : 5;
 const N = args.n ? Number.parseInt(String(args.n), 10) : 50_000;
 const SEMI = args.semi ? Number.parseInt(String(args.semi), 10) : 256;
@@ -60,7 +65,7 @@ function runOnce(variantId) {
     throw new Error(`native-hello-alloc-child.js failed for ${variantId}: ${result.stderr || result.stdout}`);
   }
   const parsed = parseChildResult(result.stdout);
-  const gcInWindow = TRACE_GC ? countGcBetweenMarkers(result.stderr) : null;
+  const gcInWindow = TRACE_GC ? countGcBetweenMarkers(result.stdout) : null;
   return { bytesPerOp: parsed.bytesPerOp, gcCount: parsed.gcCount, gcInWindow };
 }
 

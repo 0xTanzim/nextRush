@@ -1,15 +1,21 @@
 {
   "name": "@nextrush/stream",
   "version": "1.2.0",
-  "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush \u2014 built for AI/agentic apps",
+  "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./symbols": {
+      "nextrush-source": "./src/symbols.ts",
+      "types": "./dist/symbols.d.ts",
+      "import": "./dist/symbols.js"
     }
   },
   "files": [
@@ -21,15 +27,17 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling"

@@ -62,7 +62,7 @@ IETF RFC 10008 (published June 2026) standardized the HTTP `QUERY` method as a s
 
 ## Compliance / enforcement
 
-- `packages/router/src/__tests__/http-query-method.test.ts` pins DOD dispatch, `Accept-Query`, `415`, `307`/`308` redirects, and non-auto-`HEAD`.
+- `packages/integration-tests/src/router/http-query-method.test.ts` pins DOD dispatch, `Accept-Query`, `415`, `307`/`308` redirects, and non-auto-`HEAD`.
 - `packages/middleware/{cors,csrf,openapi}/src/__tests__/` verify CORS preflights, CSRF exemption/override, and OpenAPI `3.1.0`/`3.2.0` rules.
 - `packages/adapters/conformance` verifies Node, Bun, Deno, and `workerd` real-runtime parity while skipping `nextjs` via `supportsQuery: false`.
 

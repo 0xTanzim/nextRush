@@ -9,7 +9,3 @@ export function warnNoOutgoingBodyOnce(): void {
       'NextRush adapter records one — see the "Response model" section of the package README.'
   );
 }
-
-export function resetNoOutgoingBodyWarning(): void {
-  warned = false;
-}

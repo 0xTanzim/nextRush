@@ -1,35 +1,83 @@
-import type { CompiledAppIR } from '@nextrush/types';
+import { IR_COMPILER_VERSION } from '@nextrush/stage-meta';
+import type { CompiledAppIR, CompiledRouteIR } from '@nextrush/types';
+import { sha256Hex } from './sha256';
+import {
+  canonicalJson,
+  projectRoute,
+  toSemanticProjection,
+  type SemanticAppProjection,
+  type SemanticRouteProjection,
+} from './semantic-projection';
 
-function fnv1aFeed(hash: number, input: string): number {
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash;
+function isSemanticStageProjection(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'kindName' in value &&
+    'effectNames' in value &&
+    'epistemicState' in value
+  );
 }
 
-function fnv1aFeedByte(hash: number, code: number): number {
-  return Math.imul(hash ^ code, 0x01000193) >>> 0;
+function isSemanticRouteProjection(
+  route: CompiledRouteIR | SemanticRouteProjection
+): route is SemanticRouteProjection {
+  if ('handler' in route || 'id' in route) return false;
+  const stages = (route as { readonly stages?: unknown }).stages;
+  if (Array.isArray(stages) && stages.length > 0) {
+    return stages.every(isSemanticStageProjection);
+  }
+  return (
+    Array.isArray(stages) &&
+    'caps' in route &&
+    'autoHead' in route &&
+    typeof (route as { readonly pattern?: unknown }).pattern === 'string'
+  );
+}
+
+export function computeRouteSemanticHash(
+  route: CompiledRouteIR | SemanticRouteProjection
+): string {
+  const projectedRoute = isSemanticRouteProjection(route) ? route : projectRoute(route);
+  return sha256Hex(canonicalJson(projectedRoute));
+}
+
+export function hashSemanticProjection(projection: SemanticAppProjection): string {
+  return sha256Hex(canonicalJson(projection));
+}
+
+export function hashPlanProjection(
+  projection: SemanticAppProjection,
+  compilerVersion: number = IR_COMPILER_VERSION
+): string {
+  return sha256Hex(
+    canonicalJson({
+      compilerVersion,
+      projection: {
+        ...projection,
+        routes: [...projection.staticRoutes, ...projection.dynamicRoutes].map((route) => ({
+          ...route,
+          slotKind: route.stages.length === 1 && route.stages[0]?.kindName === 'HANDLER' ? 'direct-handler' : 'pipeline',
+          hasPreStages: route.stages[0]?.kindName !== 'HANDLER',
+          bodyless: route.autoHead,
+          guardOwnership: route.stages.some((stage) => stage.kindName === 'GUARD'),
+        })),
+      },
+    })
+  );
+}
+
+export function computeSemanticHash(ir: CompiledAppIR): string {
+  return hashSemanticProjection(toSemanticProjection(ir));
+}
+
+export function computePlanHash(
+  ir: CompiledAppIR,
+  compilerVersion: number = IR_COMPILER_VERSION
+): string {
+  return hashPlanProjection(toSemanticProjection(ir), compilerVersion);
 }
 
 export function computeModelHash(ir: CompiledAppIR): string {
-  let hash = 0x811c9dc5;
-  hash = fnv1aFeed(hash, String(ir.irSchemaVersion));
-  hash = fnv1aFeedByte(hash, ir.hasTelemetry ? 0x31 : 0x30);
-  hash = fnv1aFeedByte(hash, ir.strict ? 0x31 : 0x30);
-  hash = fnv1aFeedByte(hash, ir.caseSensitive ? 0x31 : 0x30);
-
-  for (const r of ir.routes) {
-    hash = fnv1aFeedByte(hash, 0x7c);
-    hash = fnv1aFeed(hash, r.method);
-    hash = fnv1aFeedByte(hash, 0x3a);
-    hash = fnv1aFeed(hash, r.pattern);
-    hash = fnv1aFeedByte(hash, 0x3a);
-    hash = fnv1aFeed(hash, String(r.caps));
-    hash = fnv1aFeedByte(hash, 0x3a);
-    hash = fnv1aFeed(hash, r.executionTier);
-    hash = fnv1aFeedByte(hash, r.autoHead ? 0x31 : 0x30);
-  }
-
-  return hash.toString(16).padStart(8, '0');
+  return computeSemanticHash(ir);
 }

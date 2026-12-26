@@ -1,26 +1,33 @@
 #!/usr/bin/env node
-import { execSync, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { LISTEN_HOST } from '../catalog/constants.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { parseArgs } from '../src/core/args.js';
-import { hasBinary } from '../src/core/binary.js';
+import { createSeededRng, pairedBootstrapCI, wilcoxonSignedRank } from '../src/core/paired-stats.js';
 import { REPO_ROOT, ROOT_DIR } from '../src/core/paths.js';
 import { parseDuration } from '../src/core/time.js';
-import { buildOhaArgs, hasOha, parseOhaJson } from '../src/drivers/oha.js';
-import { wrapWithTaskset } from '../src/exec/pinning.js';
-import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
-import { allocateDisjointPins, expandCpuList } from '../src/exec/system.js';
-import { startCpuWindow } from '../src/measure/cpu-busy.js';
+import { hasOha } from '../src/drivers/oha.js';
+import { collectBuildFreshness } from '../src/exec/built-outputs.js';
+import { acquireRunLease } from '../src/exec/run-lease.js';
+import { hostLoadAverage } from '../src/exec/system.js';
+import { VERDICT_MIN_DURATION_SEC, VERDICT_MIN_PAIRS, VERDICT_MIN_WARMUP_SEC } from '../src/gates/evidence-contract.js';
+import { createBufferedRunWriter } from '../src/ledger/ledger.js';
+import { selectQuietestDisjointPins } from '../src/measure/cpu-busy.js';
+import { readGitInfo } from '../src/measure/provenance.js';
+import { parseDevCheckProbeCounts, parseVitestSummary, runOracleChecks, stripAnsi } from './perf-loop/oracle.mjs';
+import { hashOwnedPaths, restoreSnapshot, snapshotFiles, snapshotsAreIdentical } from './perf-loop/snapshot.mjs';
+import { measureOneTrial } from './perf-loop/trial.mjs';
+import { decideVerdict, evaluateEnvironmentHealth } from './perf-loop/verdict.mjs';
 import { buildXrayDiff, renderXrayDiffMarkdown } from './xray-diff.mjs';
 import { runXray } from './xray.mjs';
 
-const MIN_STEADY_SEC = 30;
-const MIN_WARMUP_SEC = 15;
-const PAIR_COUNT_MIN = 5;
+export { decideVerdict, evaluateEnvironmentHealth, parseDevCheckProbeCounts, parseVitestSummary, stripAnsi };
+
+const MIN_STEADY_SEC = VERDICT_MIN_DURATION_SEC;
+const MIN_WARMUP_SEC = VERDICT_MIN_WARMUP_SEC;
+const PAIR_COUNT_MIN = VERDICT_MIN_PAIRS;
 
 function printHelp() {
   console.log(`Usage: node scripts/perf-loop.mjs <init|evaluate|status|rollback> [options]
@@ -47,196 +54,13 @@ Options:
   --pair-duration <dur>    Per-trial interleaved A/B sample duration (default: 6s -> 6s x 10 trials >= 60s total)
   --pairs <n>              Interleaved A/B pairs (default: 5, min: 5)
   --threshold <pct>        Practical improvement threshold % (default: 2.0)
+  --mode <dev|ci>          dev (default: quietest core, warns on sibling/load drift) or ci (strict rejection)
+  --diag-duration <dur>    Diagnostic Pass 2-5 duration forwarded to X-Ray (default: 15s)
   --auto-rollback          Restore snapshots/best automatically on REJECT_* verdicts
 `);
 }
 
-export function stripAnsi(s) {
-  return stripVTControlCharacters(String(s ?? ''));
-}
-
-export function parseVitestSummary(output) {
-  const clean = stripAnsi(output);
-  const testsLine = /Tests\s+([^\n]+)/i.exec(clean);
-  if (!testsLine) return null;
-  const segment = testsLine[1];
-  const passed = Number(/(\d+)\s+passed/i.exec(segment)?.[1] ?? 0);
-  const failed = Number(/(\d+)\s+failed/i.exec(segment)?.[1] ?? 0);
-  const skipped = Number(/(\d+)\s+skipped/i.exec(segment)?.[1] ?? 0);
-  return { passed, failed, skipped, executed: passed + failed };
-}
-
-export function parseDevCheckProbeCounts(output) {
-  const clean = stripAnsi(output);
-  const m = /PASS\s+(\d+)\s+WARN\s+(\d+)\s+KNOWN\s+(\d+)\s+FAIL\s+(\d+)/.exec(clean);
-  if (!m) return null;
-  return {
-    pass: Number(m[1]),
-    warn: Number(m[2]),
-    known: Number(m[3]),
-    fail: Number(m[4]),
-    executed: Number(m[1]) + Number(m[4]),
-  };
-}
-
-export function decideVerdict({
-  oraclePassed,
-  oracleMetaValid,
-  durSec,
-  warmSec,
-  ciLowPct,
-  ciHighPct,
-  medianDiffPct,
-  thresholdPct = 2.0,
-  higherIsBetter = true,
-  guardrailRegressed = false,
-}) {
-  if (!oraclePassed || !oracleMetaValid) return 'REJECT_CORRECTNESS';
-  if (durSec < MIN_STEADY_SEC || warmSec < MIN_WARMUP_SEC) return 'SMOKE_ONLY';
-  if (guardrailRegressed) return 'REJECT_REGRESSION';
-
-  const containsZero = ciLowPct <= 0 && ciHighPct >= 0;
-  if (containsZero) return 'REJECT_NOISE';
-
-  const improved = higherIsBetter ? medianDiffPct >= thresholdPct && ciLowPct > 0 : medianDiffPct <= -thresholdPct && ciHighPct < 0;
-  const regressed = higherIsBetter ? ciHighPct < 0 : ciLowPct > 0;
-  if (regressed) return 'REJECT_REGRESSION';
-  if (improved) return 'ACCEPT';
-  return 'REJECT_BELOW_THRESHOLD';
-}
-
-function snapshotFiles(ownedPaths, snapDir) {
-  rmSync(snapDir, { recursive: true, force: true });
-  mkdirSync(snapDir, { recursive: true });
-  const manifest = [];
-  for (const rel of ownedPaths) {
-    const abs = resolve(REPO_ROOT, rel);
-    const dst = join(snapDir, rel);
-    mkdirSync(dirname(dst), { recursive: true });
-    if (existsSync(abs)) {
-      copyFileSync(abs, dst);
-      manifest.push({ path: rel, existed: true });
-    } else {
-      manifest.push({ path: rel, existed: false });
-    }
-  }
-  writeFileSync(join(snapDir, '.snapshot-manifest.json'), JSON.stringify(manifest, null, 2));
-}
-
-function restoreSnapshot(snapDir) {
-  const manifestPath = join(snapDir, '.snapshot-manifest.json');
-  if (!existsSync(manifestPath)) {
-    throw new Error(`Missing snapshot manifest at ${manifestPath}`);
-  }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  for (const item of manifest) {
-    const abs = resolve(REPO_ROOT, item.path);
-    const src = join(snapDir, item.path);
-    if (item.existed && existsSync(src)) {
-      mkdirSync(dirname(abs), { recursive: true });
-      copyFileSync(src, abs);
-    } else if (!item.existed && existsSync(abs)) {
-      rmSync(abs, { force: true });
-    }
-  }
-}
-
-function runOracleChecks({ pkgFilter, runtimes }) {
-  const results = { passed: true, checks: [], totalExecuted: 0, totalSkipped: 0, failures: [] };
-
-  if (pkgFilter) {
-    const r = spawnSync('pnpm', ['--filter', pkgFilter, 'test'], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 180_000 });
-    const parsed = parseVitestSummary(r.stdout + '\n' + r.stderr);
-    const ok = r.status === 0 && parsed !== null && parsed.executed > 0 && parsed.skipped === 0 && parsed.failed === 0;
-    results.checks.push({ name: `vitest:${pkgFilter}`, status: r.status, parsed });
-    if (parsed) {
-      results.totalExecuted += parsed.executed;
-      results.totalSkipped += parsed.skipped;
-    }
-    if (!ok) {
-      results.passed = false;
-      results.failures.push(`vitest:${pkgFilter} failed or skipped (exit=${r.status}, parsed=${JSON.stringify(parsed)})`);
-    }
-  }
-
-  for (const rt of runtimes) {
-    if (rt !== 'bun' && rt !== 'node') continue;
-    const r = spawnSync('node', [join(ROOT_DIR, 'suites/dev-check/check.mjs'), 'probe', '--rt', rt], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-      timeout: 120_000,
-    });
-    const parsed = parseDevCheckProbeCounts(r.stdout + '\n' + r.stderr);
-    const ok = r.status === 0 && parsed !== null && parsed.fail === 0 && parsed.executed > 0;
-    results.checks.push({ name: `probe:${rt}`, status: r.status, parsed });
-    if (parsed) results.totalExecuted += parsed.executed;
-    if (!ok) {
-      results.passed = false;
-      results.failures.push(`dev-check probe --rt ${rt} failed (exit=${r.status})`);
-    }
-  }
-
-  return results;
-}
-
-async function measureOneTrial({ rt, scenario, entry, serverRel, pairDuration, connections, pins }) {
-  const port = await getFreePort(LISTEN_HOST);
-  let cmd = rt;
-  let args;
-  let tmpOut = null;
-
-  if (entry) {
-    const buildScript = join(ROOT_DIR, 'suites/dev-check/lib/build.ts');
-    const entryPath = join(ROOT_DIR, 'suites/dev-check/entries', `${entry}.ts`);
-    const target = rt === 'node' ? 'node' : 'bun';
-    tmpOut = join(ROOT_DIR, 'suites/dev-check/.out', `loop-${process.pid}-${Date.now()}.${target}.js`);
-    mkdirSync(dirname(tmpOut), { recursive: true });
-    const b = spawnSync('bun', [buildScript, entryPath, tmpOut, target], { encoding: 'utf8', timeout: 30_000 });
-    if (b.status !== 0) throw new Error(`bundle failed: ${b.stderr || b.stdout}`);
-    args = rt === 'deno' ? ['run', '--allow-all', '--quiet', tmpOut] : [tmpOut];
-  } else {
-    const srvFile = resolve(ROOT_DIR, 'catalog/servers', serverRel || (rt === 'bun' ? 'bun/nextrush-bun.js' : 'node/nextrush-v4.js'));
-    args = rt === 'bun' ? ['run', srvFile] : [srvFile];
-  }
-
-  const { command: srvCmd, args: srvArgs } = wrapWithTaskset(cmd, args, pins.serverPin, { label: 'Server' });
-  const child = spawnDetached(srvCmd, srvArgs, {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
-  let stderr = '';
-  child.stderr?.on('data', (d) => { stderr = (stderr + d.toString()).slice(-16_384); });
-
-  try {
-    const url = `http://${LISTEN_HOST}:${port}${scenario.path}`;
-    await raceReady({ child, url: `http://${LISTEN_HOST}:${port}/`, timeoutMs: 10_000, pollIntervalMs: 80, getStderr: () => stderr });
-
-    const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
-    const threads = Math.max(1, clientCpus.length || 2);
-    const driver = hasOha() ? 'oha' : hasBinary('wrk') ? 'wrk' : null;
-    if (!driver) throw new Error('Neither oha nor wrk installed');
-
-    const runDriver = async (dur) => {
-      if (driver === 'oha') {
-        const oArgs = buildOhaArgs({ url, method: scenario.method, headers: scenario.headers ?? {}, body: scenario.body, connections, threads, duration: dur });
-        const { command, args: cArgs } = wrapWithTaskset('oha', oArgs, pins.clientPin, { label: 'Client' });
-        const r = spawnSync(command, cArgs, { encoding: 'utf8', timeout: (parseDuration(dur) + 20) * 1000 });
-        if (r.status !== 0) throw new Error(`oha failed: ${r.stderr}`);
-        return parseOhaJson(r.stdout).rps;
-      }
-      throw new Error('Interleaved wire requires oha');
-    };
-
-    await runDriver('2s');
-    const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
-    const rps = await runDriver(pairDuration);
-    const clientCpu = win?.stop()?.busyPct ?? null;
-    return { rps, clientCpu };
-  } finally {
-    await killProcessGroup(child, 700);
-    if (tmpOut && existsSync(tmpOut)) rmSync(tmpOut, { force: true });
-  }
-}
+const readLoopCommit = () => readGitInfo({ cwd: REPO_ROOT, short: true }).commit;
 
 function appendDeadEndTsv({ commit, engine, hypothesis, result, reason, artifactRef }) {
   const tsvPath = join(ROOT_DIR, 'truth/DEAD-ENDS.tsv');
@@ -254,9 +78,51 @@ function appendDeadEndTsv({ commit, engine, hypothesis, result, reason, artifact
   appendFileSync(tsvPath, row + '\n', 'utf8');
 }
 
+const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+export const METRIC_REGISTRY = Object.freeze({
+  rps: Object.freeze({ unit: 'req/s', higherIsBetter: true, extract: (t) => t.rps }),
+  p99: Object.freeze({ unit: 'ms', higherIsBetter: false, extract: (t) => t.p99Ms }),
+  p999: Object.freeze({ unit: 'ms', higherIsBetter: false, extract: (t) => t.p999Ms }),
+  cyc: Object.freeze({ unit: 'cycles/req', higherIsBetter: false, extract: (t) => t.cyclesPerReq }),
+  insn: Object.freeze({ unit: 'insn/req', higherIsBetter: false, extract: (t) => t.instructionsPerReq }),
+});
+
+function assertSafeId(value, label) {
+  if (typeof value !== 'string' || !SAFE_ID_RE.test(value) || value.includes('..')) {
+    throw new Error(`Invalid ${label} "${String(value)}": expected /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/ without ".."`);
+  }
+  return value;
+}
+
+function resolveLoopMode(raw) {
+  if (raw === undefined || raw === null || raw === '') return 'dev';
+  if (raw === 'ci' || raw === 'dev') return raw;
+  throw new Error(`Invalid --mode "${String(raw)}". Valid: dev, ci`);
+}
+
+function parsePairsArg(raw, mode) {
+  const minPairs = mode === 'ci' ? 8 : PAIR_COUNT_MIN;
+  if (raw === undefined || raw === null || raw === '') return minPairs;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < minPairs) {
+    throw new Error(`Invalid --pairs "${String(raw)}" for mode "${mode}": expected integer >= ${minPairs}`);
+  }
+  return n;
+}
+
+function parseThresholdArg(raw) {
+  if (raw === undefined || raw === null || raw === '') return 2.0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`Invalid --threshold "${String(raw)}": expected finite number >= 0`);
+  }
+  return n;
+}
+
 function readLoopDir(task) {
-  if (!task || typeof task !== 'string') throw new Error('--task <id> is required');
-  return join(REPO_ROOT, '.playbook-work', task);
+  const safeTask = assertSafeId(task, '--task');
+  return join(REPO_ROOT, '.playbook-work', safeTask);
 }
 
 async function cmdInit(args) {
@@ -268,6 +134,14 @@ async function cmdInit(args) {
   const pkgFilter = typeof args.pkg === 'string' ? args.pkg : null;
   const warmup = typeof args.warmup === 'string' ? args.warmup : '15s';
   const duration = typeof args.duration === 'string' ? args.duration : '30s';
+  const diagDuration = typeof args['diag-duration'] === 'string' ? args['diag-duration'] : '15s';
+  const mode = args.mode === 'ci' || args.mode === 'dev' ? args.mode : 'dev';
+  if (parseDuration(duration) < MIN_STEADY_SEC) {
+    console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — use >=30s for reliable verdicts.`);
+  }
+  if (parseDuration(warmup) < MIN_WARMUP_SEC) {
+    console.warn(`WARNING: warmup "${warmup}" < ${MIN_WARMUP_SEC}s — use >=15s so JIT tiers stabilize.`);
+  }
 
   mkdirSync(join(loopDir, 'iterations'), { recursive: true });
   snapshotFiles(owned, join(loopDir, 'snapshots/best'));
@@ -279,16 +153,19 @@ async function cmdInit(args) {
 
   const baseDir = join(loopDir, 'baseline-xray');
   const xrayRes = await runXray({
+    leaseHeld: true,
     rt,
     scenario,
     entry: typeof args.entry === 'string' ? args.entry : null,
     server: typeof args.server === 'string' ? args.server : null,
     warmup,
     duration,
+    'diag-duration': diagDuration,
+    mode,
     out: baseDir,
   });
 
-  const commit = execSync('git rev-parse --short HEAD', { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+  const commit = readLoopCommit();
   const state = {
     schema: 'nextrush-perf-loop/v1',
     task: args.task,
@@ -315,19 +192,45 @@ async function cmdEvaluate(args) {
   if (!existsSync(statePath)) throw new Error(`Loop not initialized: missing ${statePath}`);
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
 
-  const candidateName = typeof args.candidate === 'string' ? args.candidate : `iter-${state.iterations.length + 1}`;
+  const candidateName = assertSafeId(
+    typeof args.candidate === 'string' ? args.candidate : `iter-${state.iterations.length + 1}`,
+    '--candidate'
+  );
   const hypothesis = typeof args.hypothesis === 'string' ? args.hypothesis : 'Unspecified structural hypothesis';
   const warmup = typeof args.warmup === 'string' ? args.warmup : '15s';
   const duration = typeof args.duration === 'string' ? args.duration : '30s';
-  const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : '6s';
-  const pairs = Math.max(PAIR_COUNT_MIN, Number(args.pairs ?? PAIR_COUNT_MIN));
-  const thresholdPct = Number(args.threshold ?? 2.0);
+  const diagDuration = typeof args['diag-duration'] === 'string' ? args['diag-duration'] : '15s';
+  const mode = resolveLoopMode(args.mode);
+  if (parseDuration(duration) < MIN_STEADY_SEC) {
+    console.warn(`WARNING: steady duration "${duration}" < ${MIN_STEADY_SEC}s on a developer host — evaluate will return SMOKE_ONLY.`);
+  }
+  const pairWarmup = typeof args['pair-warmup'] === 'string' ? args['pair-warmup'] : (mode === 'ci' ? '15s' : '3s');
+  const pairDuration = typeof args['pair-duration'] === 'string' ? args['pair-duration'] : (mode === 'ci' ? '30s' : '6s');
+  const pairs = parsePairsArg(args.pairs, mode);
+  const thresholdPct = parseThresholdArg(args.threshold);
   const autoRollback = args['auto-rollback'] === true;
+  const metric = typeof args.metric === 'string' ? args.metric : 'rps';
+  if (!Object.hasOwn(METRIC_REGISTRY, metric)) {
+    throw new Error(`Invalid --metric "${metric}". Valid: ${Object.keys(METRIC_REGISTRY).join(', ')}`);
+  }
+  const metricSpec = METRIC_REGISTRY[metric];
+  const higherIsBetter = metricSpec.higherIsBetter;
+  const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 42;
+  const rebuildCmd = typeof args['rebuild-cmd'] === 'string' ? args['rebuild-cmd'] : null;
 
   const iterDir = join(loopDir, 'iterations', `${String(state.iterations.length + 1).padStart(2, '0')}-${candidateName}`);
   mkdirSync(iterDir, { recursive: true });
   snapshotFiles(state.ownedPaths, join(iterDir, 'candidate-snap'));
+  const isNullAA = snapshotsAreIdentical(state.ownedPaths, join(loopDir, 'snapshots/best'), join(iterDir, 'candidate-snap'));
 
+  if (!state.entry && !rebuildCmd && !isNullAA) {
+    throw new Error('Server mode requires --rebuild-cmd so before/after snapshots rebuild dist/. Prefer --entry source mode.');
+  }
+  if (!hasOha()) {
+    throw new Error('perf-loop evaluate requires oha to be installed');
+  }
+
+  const capturePmu = metric === 'cyc' || metric === 'insn';
   const oracle = runOracleChecks({ pkgFilter: state.pkgFilter, runtimes: ['bun', 'node'] });
   const oracleMetaValid = oracle.totalExecuted >= state.baselineExecutedTests && oracle.totalSkipped === 0;
 
@@ -338,97 +241,200 @@ async function cmdEvaluate(args) {
   if (!oracle.passed || !oracleMetaValid) {
     if (autoRollback) restoreSnapshot(join(loopDir, 'snapshots/best'));
   } else {
-    const pins = allocateDisjointPins();
+    const pins = await selectQuietestDisjointPins({ sampleMs: 500 });
     const scenarioObj = SCENARIOS.find((s) => s.id === state.scenario);
-    const tsvLines = ['workload\tside\ttrial\tvalue'];
+    const rng = createSeededRng(seed);
+    const beforeVals = [];
+    const afterVals = [];
+    const trialRecords = [];
+    const saturatedTrials = [];
+    const noisyTrials = [];
+    const tsvLines = ['workload\tside\ttrial\tvalue\tclientCpu\tsiblingNoise\tserverCpu\teffGhz\tmigrations\ttempC'];
+    const extractValue = metricSpec.extract;
 
     for (let i = 1; i <= pairs; i++) {
-      const candidateFirst = Math.random() < 0.5;
+      const candidateFirst = rng() < 0.5;
       const order = candidateFirst ? ['after', 'before'] : ['before', 'after'];
+      let bVal = null;
+      let aVal = null;
       for (const side of order) {
-        restoreSnapshot(side === 'before' ? join(loopDir, 'snapshots/best') : join(iterDir, 'candidate-snap'));
+        if (!isNullAA) {
+          restoreSnapshot(side === 'before' ? join(loopDir, 'snapshots/best') : join(iterDir, 'candidate-snap'));
+          if (rebuildCmd) {
+            const rb = spawnSync('bash', ['-c', rebuildCmd], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
+            if (rb.status !== 0) throw new Error(`--rebuild-cmd failed for ${side}: ${rb.stderr || rb.stdout}`);
+          }
+        }
+        const sideSourceHash = hashOwnedPaths(state.ownedPaths);
         const trial = await measureOneTrial({
           rt: state.runtime,
           scenario: scenarioObj,
           entry: state.entry,
           serverRel: state.server,
+          pairWarmup,
           pairDuration,
           connections: 64,
           pins,
+          capturePmu,
         });
-        tsvLines.push(`${state.scenario}\t${side}\t${i}\t${trial.rps.toFixed(2)}`);
+        if (trial.invalidResponse) {
+          throw new Error(`Invalid HTTP/transport response in ${side} trial #${i} (errors=${JSON.stringify(trial.errors)})`);
+        }
+        if (trial.saturated) {
+          saturatedTrials.push(`${side}#${i}(client=${trial.clientCpu}%)`);
+        }
+        if (trial.noisy) {
+          noisyTrials.push(`${side}#${i}(sib=${trial.clientSiblingNoisePct}%)`);
+        }
+        const v = extractValue(trial);
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+          throw new Error(`Metric "${metric}" missing in ${side} trial #${i}`);
+        }
+        if (side === 'before') bVal = v;
+        else aVal = v;
+        trialRecords.push({
+          pair_index: i,
+          side,
+          metric,
+          value: v,
+          unit: metric === 'rps' ? 'req/s' : metric === 'cyc' ? 'cycles/req' : metric === 'insn' ? 'insn/req' : 'ms',
+          metadata: {
+            sourceHash: sideSourceHash,
+            pmuMuxValidity: trial.pmuMuxValidity,
+            warmupStartedAt: trial.warmupStartedAt,
+            warmupEndedAt: trial.warmupEndedAt,
+            actualWarmupSec: trial.actualWarmupSec,
+            measureStartedAt: trial.measureStartedAt,
+            measureEndedAt: trial.measureEndedAt,
+            actualMeasureSec: trial.actualMeasureSec,
+            userEffectiveGhz: trial.userEffectiveGhz,
+            cpuMigrations: trial.cpuMigrations,
+            contextSwitches: trial.contextSwitches,
+            pkgTempC: trial.pkgTempC,
+            psiCpuSomePct: trial.psiCpuSomePct,
+            clientCpu: trial.clientCpu,
+            clientMaxSingleCpuPct: trial.clientMaxSingleCpuPct,
+          },
+        });
+        tsvLines.push(
+          `${state.scenario}\t${side}\t${i}\t${v.toFixed(4)}\t${trial.clientCpu ?? ''}\t${trial.clientSiblingNoisePct ?? ''}\t${trial.serverCpuPct ?? ''}\t${trial.userEffectiveGhz ?? ''}\t${trial.cpuMigrations ?? ''}\t${trial.pkgTempC ?? ''}`
+        );
       }
+      beforeVals.push(bVal);
+      afterVals.push(aVal);
     }
 
-    restoreSnapshot(join(iterDir, 'candidate-snap'));
+    if (!isNullAA) {
+      restoreSnapshot(join(iterDir, 'candidate-snap'));
+      if (rebuildCmd) {
+        const rb = spawnSync('bash', ['-c', rebuildCmd], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
+        if (rb.status !== 0) throw new Error(`--rebuild-cmd failed restoring candidate: ${rb.stderr || rb.stdout}`);
+      }
+    }
     const tsvPath = join(iterDir, 'paired-samples.tsv');
     writeFileSync(tsvPath, tsvLines.join('\n') + '\n', 'utf8');
 
-    const py = spawnSync(
-      'python3',
-      [
-        join(REPO_ROOT, '.playbook/bin/analyze_paired_samples.py'),
-        tsvPath,
-        '--metric',
-        'rps',
-        '--direction',
-        'higher',
-        '--min-effect',
-        '0',
-      ],
-      { encoding: 'utf8', timeout: 30_000 }
-    );
-    if (py.status !== 0 && py.status !== 1) {
-      throw new Error(`analyze_paired_samples.py failed: ${py.stderr}`);
+    const ci = pairedBootstrapCI(beforeVals, afterVals, {
+      iterations: 4000,
+      seed,
+      direction: higherIsBetter ? 'higher' : 'lower',
+    });
+    const wilcoxon = wilcoxonSignedRank(beforeVals, afterVals);
+    const medianDiffPct = ci.medianDeltaPct;
+    const ciLowPct = ci.ciLowPct;
+    const ciHighPct = ci.ciHighPct;
+
+    let candXray = null;
+    if (!isNullAA) {
+      const candXrayDir = join(iterDir, 'xray');
+      candXray = await runXray({
+        leaseHeld: true,
+        rt: state.runtime,
+        scenario: state.scenario,
+        entry: state.entry,
+        server: state.server,
+        passes: '1,2,3,4',
+        warmup,
+        duration,
+        'diag-duration': diagDuration,
+        mode,
+        out: candXrayDir,
+        compare: state.bestXrayPath,
+      });
+      const bestXray = JSON.parse(readFileSync(state.bestXrayPath, 'utf8'));
+      xrayDiff = buildXrayDiff(bestXray, candXray.data);
+      writeFileSync(join(iterDir, 'xray-diff.json'), JSON.stringify(xrayDiff, null, 2) + '\n');
+      writeFileSync(join(iterDir, 'xray-diff.md'), renderXrayDiffMarkdown(xrayDiff));
     }
-    statsJson = JSON.parse(py.stdout);
-    const wl = statsJson.results?.[0] || {};
-    const beforeMed = wl.baseline_median || 1;
-    const medianDiff = wl.median_delta_candidate_minus_baseline ?? 0;
-    const medianDiffPct = (medianDiff / beforeMed) * 100;
-    const ciLowPct = ((wl.ci_low ?? 0) / beforeMed) * 100;
-    const ciHighPct = ((wl.ci_high ?? 0) / beforeMed) * 100;
 
-    const candXrayDir = join(iterDir, 'xray');
-    const candXray = await runXray({
-      rt: state.runtime,
-      scenario: state.scenario,
-      entry: state.entry,
-      server: state.server,
-      passes: '1,2,3,4',
-      warmup,
-      duration,
-      out: candXrayDir,
-      compare: state.bestXrayPath,
+    const freshness = state.entry ? { staleCount: 0 } : collectBuildFreshness(REPO_ROOT);
+    const loadNow = hostLoadAverage();
+    const env = evaluateEnvironmentHealth({
+      mode,
+      saturatedTrials,
+      noisyTrials,
+      staleCount: freshness.staleCount,
+      loadNow,
+      logicalCpus: pins.logicalCpus ?? null,
     });
-    const bestXray = JSON.parse(readFileSync(state.bestXrayPath, 'utf8'));
-    xrayDiff = buildXrayDiff(bestXray, candXray.data);
-    writeFileSync(join(iterDir, 'xray-diff.json'), JSON.stringify(xrayDiff, null, 2) + '\n');
-    writeFileSync(join(iterDir, 'xray-diff.md'), renderXrayDiffMarkdown(xrayDiff));
+    statsJson = { metric, mode, seed, isNullAA, loadNow, loadCap: env.loadCap, saturatedTrials, noisyTrials, warnings: env.warnings, wilcoxon, ...ci };
 
-    verdict = decideVerdict({
-      oraclePassed: oracle.passed,
-      oracleMetaValid,
-      durSec: parseDuration(duration),
-      warmSec: parseDuration(warmup),
-      ciLowPct,
-      ciHighPct,
-      medianDiffPct,
-      thresholdPct,
-      higherIsBetter: true,
-    });
+    const actualWarmupSecs = trialRecords.map((t) => t.metadata.actualWarmupSec).filter((v) => typeof v === 'number');
+    const actualMeasureSecs = trialRecords.map((t) => t.metadata.actualMeasureSec).filter((v) => typeof v === 'number');
+    const minActualWarmupSec = actualWarmupSecs.length > 0 ? Math.min(...actualWarmupSecs) : 0;
+    const minActualMeasureSec = actualMeasureSecs.length > 0 ? Math.min(...actualMeasureSecs) : 0;
 
-    if (verdict === 'ACCEPT') {
+    if (env.envInvalid) {
+      verdict = 'INVALID_EXPERIMENT';
+    } else {
+      verdict = decideVerdict({
+        oraclePassed: oracle.passed,
+        oracleMetaValid,
+        durSec: minActualMeasureSec,
+        warmSec: minActualWarmupSec,
+        ciLowPct,
+        ciHighPct,
+        medianDiffPct,
+        thresholdPct,
+        higherIsBetter,
+        guardrailRegressed: xrayDiff?.crossMetricAgreement === 'AGREED_REGRESSION',
+        wilcoxonPValue: wilcoxon.exactPValue,
+        pairCount: pairs,
+        requireFormalWilcoxon: mode === 'ci',
+        mode,
+      });
+    }
+
+    try {
+      const writer = createBufferedRunWriter();
+      writer.setRun({
+        created_at: new Date().toISOString(),
+        source: 'perf-loop',
+        commit_sha: state.commit,
+        runtime: state.runtime,
+        target: state.server || state.entry,
+        scenario: state.scenario,
+        verdict_tier: verdict,
+        artifact_path: tsvPath,
+      });
+      for (const tr of trialRecords) writer.addTrial(tr);
+      writer.addEvent({ kind: 'perf_loop_verdict', payload: { candidate: candidateName, verdict, wilcoxon, ci } });
+      writer.flush();
+    } catch (err) {
+      console.warn(`WARNING: failed to persist perf-loop trial to ledger: ${err?.message ?? err}`);
+    }
+
+    if (verdict === 'ACCEPT' && mode === 'ci' && candXray) {
       snapshotFiles(state.ownedPaths, join(loopDir, 'snapshots/best'));
       state.bestXrayPath = candXray.outJsonPath;
-    } else {
+    } else if (!isNullAA && verdict !== 'DIRECTIONAL_WIN') {
       if (autoRollback) restoreSnapshot(join(loopDir, 'snapshots/best'));
       appendDeadEndTsv({
         commit: state.commit,
         engine: state.runtime,
         hypothesis: `${candidateName}: ${hypothesis}`,
-        result: `${verdict} (median=${medianDiffPct.toFixed(2)}%, CI=[${ciLowPct.toFixed(2)}%, ${ciHighPct.toFixed(2)}%])`,
-        reason: verdict,
+        result: `${verdict} (${metric} median=${medianDiffPct.toFixed(2)}%, CI=[${ciLowPct.toFixed(2)}%, ${ciHighPct.toFixed(2)}%])`,
+        reason: verdict === 'INVALID_EXPERIMENT' ? `mode=${mode}; ${env.reason}` : verdict,
         artifactRef: iterDir,
       });
     }
@@ -442,8 +448,8 @@ async function cmdEvaluate(args) {
     oracleExecuted: oracle.totalExecuted,
     oracleSkipped: oracle.totalSkipped,
     oracleFailures: oracle.failures,
-    stats: statsJson?.results?.[0] ?? null,
-    crossMetricAgreement: xrayDiff?.crossMetricAgreement ?? null,
+    stats: statsJson,
+    crossMetricAgreement: xrayDiff?.comparable === true ? (xrayDiff?.crossMetricAgreement ?? null) : null,
     remainingTopHotspots: xrayDiff?.remainingTopHotspots?.slice(0, 5) ?? [],
     timestamp: new Date().toISOString(),
   };
@@ -452,22 +458,65 @@ async function cmdEvaluate(args) {
   console.log(JSON.stringify(record, null, 2));
 }
 
+const PERF_LOOP_FLAGS = {
+  values: [
+    'task',
+    'rt',
+    'scenario',
+    'entry',
+    'server',
+    'owned',
+    'pkg',
+    'candidate',
+    'hypothesis',
+    'metric',
+    'warmup',
+    'duration',
+    'pair-duration',
+    'pair-warmup',
+    'pairs',
+    'threshold',
+    'mode',
+    'diag-duration',
+    'rebuild-cmd',
+    'seed',
+  ],
+  booleans: ['auto-rollback', 'help'],
+};
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const argv = process.argv.slice(2);
-  const args = parseArgs(argv);
-  const cmd = argv.find((a) => ['init', 'evaluate', 'status', 'rollback'].includes(a));
+  const cmds = new Set(['init', 'evaluate', 'status', 'rollback']);
+  const cmd = argv.find((a) => cmds.has(a));
+  const restArgv = cmd ? argv.filter((a, idx) => idx !== argv.indexOf(cmd)) : argv;
+  const args = parseArgs(restArgv, PERF_LOOP_FLAGS);
   if (args.help || !cmd) {
     printHelp();
     process.exit(args.help ? 0 : 1);
   }
 
   if (cmd === 'init') {
-    await cmdInit(args);
+    const lease = acquireRunLease({ runId: `perf-loop-init-${process.pid}-${Date.now()}`, outputDir: readLoopDir(args.task) });
+    try {
+      await cmdInit(args);
+    } finally {
+      lease.release();
+    }
   } else if (cmd === 'evaluate') {
-    await cmdEvaluate(args);
+    const lease = acquireRunLease({ runId: `perf-loop-eval-${process.pid}-${Date.now()}`, outputDir: readLoopDir(args.task) });
+    try {
+      await cmdEvaluate(args);
+    } finally {
+      lease.release();
+    }
   } else if (cmd === 'rollback') {
     const loopDir = readLoopDir(args.task);
-    restoreSnapshot(join(loopDir, 'snapshots/best'));
+    const lease = acquireRunLease({ runId: `perf-loop-rollback-${process.pid}-${Date.now()}`, outputDir: loopDir });
+    try {
+      restoreSnapshot(join(loopDir, 'snapshots/best'));
+    } finally {
+      lease.release();
+    }
     console.log(`Restored owned_paths cleanly from ${join(loopDir, 'snapshots/best')}`);
   } else if (cmd === 'status') {
     const loopDir = readLoopDir(args.task);

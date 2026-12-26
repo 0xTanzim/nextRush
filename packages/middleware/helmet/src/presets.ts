@@ -9,78 +9,38 @@ import type {
   StrictTransportSecurityOptions,
 } from './types.js';
 
+const ALL_DISABLED: HelmetOptions = {
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  crossOriginOpenerPolicy: false,
+  crossOriginResourcePolicy: false,
+  dnsPrefetchControl: false,
+  hsts: false,
+  noSniff: false,
+  originAgentCluster: false,
+  referrerPolicy: false,
+  xssFilter: false,
+  ieNoOpen: false,
+  permittedCrossDomainPolicies: false,
+  hidePoweredBy: false,
+};
+
 export function contentSecurityPolicy(options: ContentSecurityPolicyOptions = {}): Middleware {
-  return helmet({
-    contentSecurityPolicy: options,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
-    noSniff: false,
-    originAgentCluster: false,
-    referrerPolicy: false,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: false,
-  });
+  return helmet({ ...ALL_DISABLED, contentSecurityPolicy: options });
 }
 
 export function hsts(options: StrictTransportSecurityOptions = {}): Middleware {
-  return helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: options,
-    noSniff: false,
-    originAgentCluster: false,
-    referrerPolicy: false,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: false,
-  });
+  return helmet({ ...ALL_DISABLED, hsts: options });
 }
 
 export function noSniff(): Middleware {
-  return helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
-    noSniff: true,
-    originAgentCluster: false,
-    referrerPolicy: false,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: false,
-  });
+  return helmet({ ...ALL_DISABLED, noSniff: true });
 }
 
 export function referrerPolicy(
   policy: HelmetOptions['referrerPolicy'] = 'no-referrer'
 ): Middleware {
-  return helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
-    noSniff: false,
-    originAgentCluster: false,
-    referrerPolicy: policy,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: false,
-  });
+  return helmet({ ...ALL_DISABLED, referrerPolicy: policy });
 }
 
 export function strictHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
@@ -143,18 +103,10 @@ export function devHelmet(): Middleware {
   }
 
   return helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
+    ...ALL_DISABLED,
     noSniff: true,
-    originAgentCluster: false,
     referrerPolicy: 'no-referrer-when-downgrade',
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
+    hidePoweredBy: true,
   });
 }
 
@@ -192,37 +144,13 @@ export function logoutHelmet(
   clearData: HelmetOptions['clearSiteData'] = ['"cache"', '"cookies"', '"storage"']
 ): Middleware {
   return helmet({
+    ...ALL_DISABLED,
     clearSiteData: clearData,
     noSniff: true,
     referrerPolicy: 'no-referrer',
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
-    originAgentCluster: false,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: false,
   });
 }
 
 export function hidePoweredBy(): Middleware {
-  return helmet({
-    contentSecurityPolicy: false,
-    crossOriginEmbedderPolicy: false,
-    crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: false,
-    dnsPrefetchControl: false,
-    hsts: false,
-    noSniff: false,
-    originAgentCluster: false,
-    referrerPolicy: false,
-    xssFilter: false,
-    ieNoOpen: false,
-    permittedCrossDomainPolicies: false,
-    hidePoweredBy: true,
-  });
+  return helmet({ ...ALL_DISABLED, hidePoweredBy: true });
 }

@@ -1,4 +1,4 @@
-import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/errors/structured';
 
 export class TemplateError extends Error {
   readonly code: string;

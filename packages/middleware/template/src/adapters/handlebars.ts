@@ -1,10 +1,12 @@
 import { readFile } from 'node:fs/promises';
-import { TemplateError } from '../errors';
 import {
-  assertRealTemplatePath,
-  resolveSafeTemplatePath,
-  setBoundedTemplateCache,
-} from './safe-path';
+  assertEngineLoaded,
+  createCompiledTemplateLoader,
+  createEngineLoader,
+  resolveEngineDefaults,
+  resolveLayoutName,
+} from './engine';
+import { resolveSafeTemplatePath } from './safe-path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface HandlebarsConfig extends AdapterConfig {
@@ -25,102 +27,86 @@ interface HandlebarsModule {
   registerHelper: (name: string, fn: (...args: unknown[]) => unknown) => void;
   registerPartial: (name: string, partial: string) => void;
   SafeString: new (str: string) => unknown;
+  create?: () => HandlebarsModule;
 }
 
 const DEFAULT_EXT = '.hbs';
-const DEFAULT_ROOT = './views';
 
-let hbsModule: HandlebarsModule | null = null;
-
-async function loadHandlebars(): Promise<HandlebarsModule> {
-  if (hbsModule) return hbsModule;
-
-  try {
-    const mod = 'handlebars';
-    hbsModule = (await import(mod)) as unknown as HandlebarsModule;
-    return hbsModule;
-  } catch {
-    throw new TemplateError(
-      'TEMPLATE_ADAPTER_NOT_INSTALLED',
-      'Handlebars is not installed. Please install it with: npm install handlebars'
-    );
-  }
-}
+const loadHandlebars = createEngineLoader<HandlebarsModule>('Handlebars', async () => {
+  const mod = 'handlebars';
+  const imported = (await import(mod)) as HandlebarsModule & { default?: HandlebarsModule };
+  return typeof imported.create === 'function' || typeof imported.compile === 'function'
+    ? imported
+    : (imported.default ?? imported);
+});
 
 export function createHandlebarsAdapter(config: HandlebarsConfig = {}): TemplateAdapter {
-  const root = config.root ?? DEFAULT_ROOT;
-  const ext = config.ext ?? DEFAULT_EXT;
-  const proc = typeof process !== 'undefined' ? process : undefined;
-  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
+  const { root, ext, cacheEnabled } = resolveEngineDefaults(config, DEFAULT_EXT);
 
-  const templateCache = new Map<string, CompiledHandlebarsTemplate>();
   const customHelpers = { ...config.helpers };
+  let instance: HandlebarsModule | null = null;
+  let instancePromise: Promise<HandlebarsModule> | null = null;
 
   const compileOptions = {
     strict: config.strict,
     preventIndent: config.preventIndent,
   };
 
-  function resolvePath(filename: string): string {
-    return resolveSafeTemplatePath(root, ext, filename);
-  }
+  const getInstance = (): Promise<HandlebarsModule> => {
+    if (instance) return Promise.resolve(instance);
+    if (instancePromise) return instancePromise;
 
-  async function compileTemplate(source: string): Promise<CompiledHandlebarsTemplate> {
-    const hbs = await loadHandlebars();
+    instancePromise = loadHandlebars()
+      .then((rawHbs) => {
+        // Isolate helpers and partials per adapter so apps never mutate the global singleton.
+        const isolated = typeof rawHbs.create === 'function' ? rawHbs.create() : rawHbs;
 
-    for (const [name, fn] of Object.entries(customHelpers)) {
-      hbs.registerHelper(name, fn);
-    }
+        for (const [name, fn] of Object.entries(customHelpers)) {
+          isolated.registerHelper(name, fn);
+        }
 
-    if (config.partials) {
-      for (const [name, partial] of Object.entries(config.partials)) {
-        hbs.registerPartial(name, partial);
-      }
-    }
+        if (config.partials) {
+          for (const [name, partial] of Object.entries(config.partials)) {
+            isolated.registerPartial(name, partial);
+          }
+        }
 
+        instance = isolated;
+        return isolated;
+      })
+      .finally(() => {
+        instancePromise = null;
+      });
+
+    return instancePromise;
+  };
+
+  const resolvePath = (filename: string): string => resolveSafeTemplatePath(root, ext, filename);
+
+  const compileTemplate = async (source: string): Promise<CompiledHandlebarsTemplate> => {
+    const hbs = await getInstance();
     return hbs.compile(source, compileOptions);
-  }
+  };
 
-  async function loadTemplate(filename: string): Promise<CompiledHandlebarsTemplate> {
-    const filepath = resolvePath(filename);
-    const cacheKey = filepath;
+  const loadTemplate = createCompiledTemplateLoader(
+    cacheEnabled,
+    root,
+    resolvePath,
+    async (realTarget) => compileTemplate(await readFile(realTarget, 'utf8'))
+  );
 
-    if (cacheEnabled) {
-      const cached = templateCache.get(cacheKey);
-      if (cached) return cached;
-    }
-
-    const realTarget = await assertRealTemplatePath(root, filepath, filename);
-    const source = await readFile(realTarget, 'utf8');
-    const compiled = await compileTemplate(source);
-
-    if (cacheEnabled) {
-      setBoundedTemplateCache(templateCache, cacheKey, compiled);
-    }
-
-    return compiled;
-  }
-
-  async function applyLayout(
-    content: string,
-    layoutName: string,
-    data: TemplateData
-  ): Promise<string> {
-    const layoutTemplate = await loadTemplate(layoutName);
-    return layoutTemplate({ ...data, body: content });
-  }
+  const applyLayout = (content: string, layoutName: string, data: TemplateData): Promise<string> =>
+    loadTemplate(layoutName).then((layoutTemplate) => layoutTemplate({ ...data, body: content }));
 
   const adapter: TemplateAdapter = {
     name: 'handlebars',
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
-      if (!hbsModule) {
-        throw new TemplateError(
-          'TEMPLATE_ADAPTER_NOT_LOADED',
-          'Handlebars not loaded. Call renderAsync first or ensure Handlebars is loaded.'
-        );
-      }
-      const compiled = hbsModule.compile(source, compileOptions);
+      const hbs = assertEngineLoaded(
+        instance,
+        'Handlebars not loaded. Call renderAsync first or ensure Handlebars is loaded.'
+      );
+      const compiled = hbs.compile(source, compileOptions);
       return compiled(data);
     },
 
@@ -139,25 +125,21 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
       options: AdapterRenderOptions = {}
     ): Promise<string> {
       const template = await loadTemplate(filename);
-      let html = template(data);
+      const html = template(data);
+      const layoutName = resolveLayoutName(options, config);
 
-      const layoutName = options.layout ?? config.layout;
-      if (layoutName) {
-        html = await applyLayout(html, layoutName, data);
-      }
-
-      return html;
+      return layoutName ? applyLayout(html, layoutName, data) : html;
     },
 
     registerHelper(name: string, fn: (...args: unknown[]) => unknown): void {
       customHelpers[name] = fn;
-      if (hbsModule) {
-        hbsModule.registerHelper(name, fn);
+      if (instance) {
+        instance.registerHelper(name, fn);
       }
     },
 
     clearCache(): void {
-      templateCache.clear();
+      loadTemplate.clearCache();
     },
   };
 

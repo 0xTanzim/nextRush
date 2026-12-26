@@ -14,7 +14,7 @@ echo "==> Deploying ${FUNCTION_NAME} to GCF (project ${PROJECT_ID}, region ${REG
 gcloud functions deploy "${FUNCTION_NAME}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
-  --runtime=nodejs22 \
+  --runtime=nodejs24 \
   --source="${APP_DIR}" \
   --entry-point=api \
   --trigger-http \

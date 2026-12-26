@@ -2,7 +2,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 export interface SecurityHygieneViolation {
-  readonly rule: 'no-unix-which' | 'verify-private-dir-mode' | 'no-shared-tmpdir-write';
+  readonly rule:
+    | 'no-unix-which'
+    | 'verify-private-dir-mode'
+    | 'no-shared-tmpdir-write'
+    | 'no-shared-tmpdir-cache-env'
+    | 'no-bun-deflate-sync'
+    | 'no-unbounded-request-arraybuffer'
+    | 'no-raw-ctx-headers-get'
+    | 'no-disk-write-without-nofollow';
   readonly file: string;
   readonly line: number;
   readonly detail: string;
@@ -323,6 +331,61 @@ export function findSecurityHygieneViolations(root: string): SecurityHygieneViol
         line: lineAt(starts, match.index),
         detail: 'Do not point cache environment variables to a predictable shared tmpdir() path.',
       });
+    }
+
+    if (relFile.startsWith('packages/')) {
+      for (const match of code.matchAll(/\bBun\s*\.\s*deflateSync\b/g)) {
+        violations.push({
+          rule: 'no-bun-deflate-sync',
+          file: relFile,
+          line: lineAt(starts, match.index),
+          detail:
+            'Bun.deflateSync emits raw RFC 1951 DEFLATE; use node:zlib deflateSync/deflate or CompressionStream("deflate") for RFC 1950 HTTP deflate.',
+        });
+      }
+
+      if (
+        relFile.startsWith('packages/runtime/src/') ||
+        /^packages\/adapters\/(?:node|bun|deno|edge|nextjs)\/src\//.test(relFile)
+      ) {
+        for (const match of code.matchAll(/\b(?:req|request|this\.request|this\._request)\s*\.\s*arrayBuffer\s*\(/g)) {
+          const lineNo = lineAt(starts, match.index);
+          const snippet = codeLines.slice(Math.max(0, lineNo - 5), Math.min(codeLines.length, lineNo + 4)).join('\n');
+          const isBoundedFallback =
+            /\breadStreamBounded\b/.test(snippet) && /\bbyteLength\s*>\s*limit\b/.test(snippet);
+          if (!isBoundedFallback) {
+            violations.push({
+              rule: 'no-unbounded-request-arraybuffer',
+              file: relFile,
+              line: lineNo,
+              detail:
+                'Never bypass streaming body limits via request.arrayBuffer(); use readStreamBounded() from packages/runtime/src/body-source.ts.',
+            });
+          }
+        }
+      }
+
+      for (const match of text.matchAll(/\bctx\s*\.\s*headers\s*\.\s*get\s*\(/g)) {
+        violations.push({
+          rule: 'no-raw-ctx-headers-get',
+          file: relFile,
+          line: lineAt(starts, match.index),
+          detail:
+            'NextRush ctx.headers is a plain record, not Web Headers; use ctx.get(headerName) instead of ctx.headers.get(...).',
+        });
+      }
+
+      if (relFile.startsWith('packages/middleware/form-data/src/storage/')) {
+        for (const match of code.matchAll(/(?<!\.)\b(?:writeFile|createWriteStream)\s*\(/g)) {
+          violations.push({
+            rule: 'no-disk-write-without-nofollow',
+            file: relFile,
+            line: lineAt(starts, match.index),
+            detail:
+              'Do not write uploaded files via bare writeFile()/createWriteStream() after lstat(); open with fsConstants.O_NOFOLLOW and write through the returned FileHandle.',
+          });
+        }
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { BodyParserError, Errors, json, type BodyParserContext } from '../index';
 
@@ -24,7 +25,7 @@ function createBodySource(body?: string): BodyParserContext['bodySource'] {
   };
 }
 
-function createMockContext(body: string): BodyParserContext {
+function createMockContext(body: string): Context {
   return {
     method: 'POST',
     path: '/',
@@ -33,7 +34,7 @@ function createMockContext(body: string): BodyParserContext {
       'content-length': String(body.length),
     },
     bodySource: createBodySource(body),
-  };
+  } as unknown as Context;
 }
 
 const ENGINE_TEXT = /position \d|Parse error|Unexpected token|Expected |JSON Parse error/;
@@ -42,7 +43,9 @@ describe('a parser failure exposes a framework constant, never the engine text',
   it('reports a malformed JSON body as exactly "Invalid JSON"', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
 
-    const error = await json()(createMockContext('{bad'), next).catch((err: unknown) => err);
+    const error = await Promise.resolve(json()(createMockContext('{bad'), next)).catch(
+      (err: unknown) => err
+    );
 
     expect(error).toBeInstanceOf(BodyParserError);
     expect((error as BodyParserError).message).toBe('Invalid JSON');

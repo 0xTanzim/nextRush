@@ -11,7 +11,7 @@ status: stable
 
 ## Before you start
 
-- Node.js 18+, Bun 1.0+, or Deno 1.30+
+- Node.js 24+, Bun 1.5+, or Deno 2.9+
 - A `JWT_SECRET` environment variable (32+ characters)
 
 ## Why `jose`?
@@ -127,7 +127,7 @@ const token = await new SignJWT({ sub: '1', email: 'a@example.com' })
 | `jose.JWTExpired` | Token past `exp` | Issue new token |
 | `jose.JWSSignatureVerificationFailed` | Wrong secret | Check `JWT_SECRET` matches signer |
 | `payload.sub as string` returns undefined | Claim not in payload | Add claim when signing |
-| `TextEncoder is not defined` | Old Node version | Use Node 18+ or polyfill |
+| `TextEncoder is not defined` | Old Node version | Use Node.js 24+ or polyfill |
 
 ---
 

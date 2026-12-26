@@ -8,22 +8,27 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./class": {
+      "nextrush-source": "./src/class.ts",
       "types": "./dist/class.d.ts",
       "import": "./dist/class.js"
     },
     "./cls": {
+      "nextrush-source": "./src/cls.ts",
       "types": "./dist/cls.d.ts",
       "import": "./dist/cls.js"
     },
     "./nextjs": {
+      "nextrush-source": "./src/nextjs.ts",
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
     },
     "./ax": {
+      "nextrush-source": "./src/ax.ts",
       "types": "./dist/ax.d.ts",
       "import": "./dist/ax.js"
     }
@@ -47,7 +52,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "keywords": [
     "framework",
@@ -128,6 +133,8 @@
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
+    "@nextrush/openapi": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

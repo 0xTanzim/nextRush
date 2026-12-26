@@ -1,8 +1,8 @@
-import {
-  NEXTRUSH_ERROR_BRAND,
-  type ErrorSeverity,
-  type NextRushDiagnosticError,
-  type NextRushErrorEnvelope,
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import type {
+  ErrorSeverity,
+  NextRushDiagnosticError,
+  NextRushErrorEnvelope,
 } from '@nextrush/types';
 
 export interface RouterErrorOptions {
@@ -39,7 +39,7 @@ function defHidden(target: object, key: PropertyKey, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: false, configurable: true });
 }
 
-export function stampRouterDiagnostic<T extends Error>(
+function stampRouterDiagnostic<T extends Error>(
   err: T,
   options: RouterErrorOptions
 ): T & NextRushDiagnosticError {

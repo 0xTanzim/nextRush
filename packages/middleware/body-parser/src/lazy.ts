@@ -1,5 +1,6 @@
-import { toError } from '@nextrush/shared/error';
-import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
+import { toError } from '@nextrush/errors/structured';
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import type { BodyReaderCarrier, DeferredBodyReader } from '@nextrush/types';
 
 import type { BodyParserContext } from './types.js';
 

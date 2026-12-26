@@ -1,5 +1,5 @@
-import { MIDDLEWARE_META, type Context, type Middleware, type Next } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import type { Context, Middleware, Next } from '@nextrush/types';
+import { RESOLVED_PROMISE, stampMiddlewareMeta } from '@nextrush/stage-meta';
 
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
@@ -10,22 +10,26 @@ import {
   STATUS_ERROR,
   STATUS_OK,
 } from './constants';
+import { HealthHttpError } from './errors';
 import type { CheckFn, HealthInstance, HealthOptions } from './types';
+
+const HTTP_METHOD_NOT_ALLOWED = 405;
+const ALLOW_METHODS = 'GET, HEAD';
 
 async function runCheckWithTimeout(check: CheckFn, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const controller = check.length > 0 ? new AbortController() : undefined;
+  const controller = new AbortController();
 
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
-      controller?.abort();
+      controller.abort();
       resolve(false);
     }, timeoutMs);
   });
 
   const invocation = (async (): Promise<boolean> => {
     try {
-      return await check(controller?.signal);
+      return await check(controller.signal);
     } catch {
       return false;
     }
@@ -42,7 +46,7 @@ async function runAllChecks(
   checks: Map<string, CheckFn>,
   timeoutMs: number
 ): Promise<Record<string, boolean>> {
-  const results: Record<string, boolean> = {};
+  const results: Record<string, boolean> = Object.create(null) as Record<string, boolean>;
   const tasks: Promise<void>[] = [];
   for (const [name, check] of checks) {
     tasks.push(
@@ -68,6 +72,19 @@ export function health(options: HealthOptions = {}): HealthInstance {
     checks.set(name, check);
   }
 
+  function rejectMethodNotAllowed(ctx: Context): void {
+    ctx.set('Allow', ALLOW_METHODS);
+    ctx.status = HTTP_METHOD_NOT_ALLOWED;
+    ctx.json(
+      new HealthHttpError(
+        HTTP_METHOD_NOT_ALLOWED,
+        'METHOD_NOT_ALLOWED',
+        'Method Not Allowed',
+        'Method Not Allowed',
+      ).toJSON(),
+    );
+  }
+
   function respondLive(ctx: Context): void {
     ctx.status = HTTP_OK;
     ctx.json({ status: STATUS_OK });
@@ -86,21 +103,26 @@ export function health(options: HealthOptions = {}): HealthInstance {
 
   const middleware: Middleware = (ctx: Context, next: Next) => {
     if (ctx.path === livezPath) {
+      if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
+        rejectMethodNotAllowed(ctx);
+        return RESOLVED_PROMISE;
+      }
       respondLive(ctx);
       return RESOLVED_PROMISE;
     }
 
     if (ctx.path === readyzPath) {
+      if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
+        rejectMethodNotAllowed(ctx);
+        return RESOLVED_PROMISE;
+      }
       return respondReady(ctx);
     }
 
     return next();
   };
 
-  Object.defineProperty(middleware, MIDDLEWARE_META, {
-    value: { name: 'health', category: 'observability' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(middleware, { name: 'health', category: 'observability' });
 
   return { middleware, registerCheck };
 }

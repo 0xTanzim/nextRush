@@ -137,11 +137,14 @@ export class HistogramBank {
     }
     const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
 
-    const bucketIdx = u32Base + bucket;
-    this.u32[bucketIdx] = (this.u32[bucketIdx]! + 1) >>> 0;
-    if (bucket !== 23) {
-      const countIdx = u32Base + 23;
-      this.u32[countIdx] = (this.u32[countIdx]! + 1) >>> 0;
+    const countIdx = u32Base + 23;
+    const curCount = this.u32[countIdx]!;
+    if (curCount < 0xffffffff) {
+      this.u32[countIdx] = curCount + 1;
+      if (bucket !== 23) {
+        const bucketIdx = u32Base + bucket;
+        this.u32[bucketIdx] = this.u32[bucketIdx]! + 1;
+      }
     }
 
     const f64Base = slot * 16 + 12;
@@ -181,14 +184,55 @@ export class HistogramBank {
     }
     const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
     const buckets = this.u32.slice(u32Base, u32Base + HISTOGRAM_BUCKET_COUNT);
+    const rawCount = buckets[HISTOGRAM_BUCKET_COUNT - 1]!;
+    let finiteSum = 0;
+    for (let i = 0; i < HISTOGRAM_BUCKET_COUNT - 1; i++) {
+      finiteSum += buckets[i]!;
+    }
+    // u32[23] stores total count inside the 128 B slot; expose bucket 23 as disjoint count.
+    const count = rawCount >= finiteSum ? rawCount : finiteSum;
+    buckets[HISTOGRAM_BUCKET_COUNT - 1] = rawCount >= finiteSum ? rawCount - finiteSum : 0;
     const f64Base = slot * 16 + 12;
     return {
       buckets,
-      count: buckets[23]!,
+      count,
       sumMs: this.f64[f64Base]!,
       maxMs: this.f64[f64Base + 1]!,
       reqBytes: this.f64[f64Base + 2]!,
       resBytes: this.f64[f64Base + 3]!,
+    };
+  }
+
+  readSlotSnapshot(slotIndex: number): {
+    count: number;
+    sumMs: number;
+    maxMs: number;
+    reqBytes: number;
+    resBytes: number;
+    buckets: number[];
+  } | null {
+    const slot = slotIndex | 0;
+    if (slot < 0 || slot >= this.slotCount) return null;
+    const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
+    const rawCount = this.u32[u32Base + HISTOGRAM_BUCKET_COUNT - 1]!;
+    if (rawCount === 0) return null;
+    const buckets = new Array<number>(HISTOGRAM_BUCKET_COUNT);
+    let finiteSum = 0;
+    for (let i = 0; i < HISTOGRAM_BUCKET_COUNT - 1; i++) {
+      const value = this.u32[u32Base + i]!;
+      buckets[i] = value;
+      finiteSum += value;
+    }
+    const count = rawCount >= finiteSum ? rawCount : finiteSum;
+    buckets[HISTOGRAM_BUCKET_COUNT - 1] = rawCount >= finiteSum ? rawCount - finiteSum : 0;
+    const f64Base = slot * 16 + 12;
+    return {
+      count,
+      sumMs: this.f64[f64Base]!,
+      maxMs: this.f64[f64Base + 1]!,
+      reqBytes: this.f64[f64Base + 2]!,
+      resBytes: this.f64[f64Base + 3]!,
+      buckets,
     };
   }
 
@@ -208,6 +252,26 @@ export class HistogramBank {
             timestampMs: this.exemplarTimestamps[i]!,
           });
         }
+      }
+    }
+    return out;
+  }
+
+  getAllExemplars(): ExemplarRecord[] {
+    const out: ExemplarRecord[] = [];
+    for (let i = 0; i < this.exemplarCap; i++) {
+      const slot = this.exemplarSlots[i]!;
+      if (slot < 0) continue;
+      const traceId = this.exemplarTraceIds[i];
+      const spanId = this.exemplarSpanIds[i];
+      if (traceId !== undefined && spanId !== undefined) {
+        out.push({
+          slotIndex: slot,
+          traceId,
+          spanId,
+          valueMs: this.exemplarValues[i]!,
+          timestampMs: this.exemplarTimestamps[i]!,
+        });
       }
     }
     return out;

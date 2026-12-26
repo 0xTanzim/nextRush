@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` |
 | **Introduced** | `v3.0.0` |
 
 ## Highlights
@@ -265,7 +265,7 @@ await app.ready();                          // adapters call this automatically
 app.events.emit('user:created', { id: '1' }); // available only AFTER ready()
 ```
 
-`extend()` queues the extension and returns `this & TDecorated`; `setup()` runs once at `ready()` in registration order, and `destroy()` runs at `close()` in reverse. Anything an extension decorates (like `app.events`) exists only after `ready()`.
+`extend()` queues the extension and returns `this & TDecorated`; `setup()` runs once at `ready()` in registration order, and `destroy(ctx)` runs at `close()` in dependency order (with reverse-registration barriers for top-level `onClose()` hooks) under one shared monotonic shutdown budget. Anything an extension decorates (like `app.events`) exists only after `ready()`.
 
 ### Compose middleware standalone
 
@@ -307,7 +307,7 @@ The sealed public surface (ADR-0005).
 | `ready` | `() => Promise<this>` | Boot: run each extension's `setup()`, mount the router last, freeze config. Idempotent. |
 | `callback` | `() => (ctx: Context) => Promise<void>` | The request handler — snapshots the middleware stack and wraps it in the error path. |
 | `start` | `() => void` | Mark the app running (adapters call this after `ready()`). |
-| `close` | `() => Promise<Error[]>` | Graceful shutdown: `destroy()` extensions in reverse order; returns any failures. |
+| `close` | `(options?: CloseOptions) => Promise<Error[]>` | Graceful shutdown: `destroy(ctx)` extensions in dependency order under a shared monotonic deadline; returns collected errors. |
 | `hasDecorator` | `(name: string) => boolean` | Whether a decoration already occupies `name`. |
 | `isReady` / `isRunning` / `isProduction` | `boolean` (getters) | Lifecycle/env state. |
 | `middlewareCount` / `extensionCount` | `number` (getters) | Registration counts. |
@@ -348,14 +348,14 @@ Core is on the request hot path — `callback()` wraps every request and `compos
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=7.x` |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only |
+| Node.js `>=24` | ✅ | ESM-only |
 | Bun / Deno / Edge | ✅ / ✅ / ✅ | Uses only Web-standard JavaScript; no `node:*` API. Parity held by `@nextrush/adapter-*` |
 
 **Integration**
@@ -364,7 +364,7 @@ Core is on the request hot path — `callback()` wraps every request and `compos
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CommonJS consumers
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

@@ -3,26 +3,28 @@ import {
   assertValidMaxBodySize,
   buildNativeRouteTable,
   createLoadShedder,
+  createServerErrorHandler,
   drainAndCloseServer,
-  createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  DeadlineScheduler,
+  getActiveAxCapture,
   jsonErrorResponse,
   normalizeStartupError,
   resolveBodyLimit,
   ServerStartError,
   wireGracefulShutdown,
+  wrapWithLoadShedder,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import {
-  AX_CAPTURE,
-  type AdapterContextFactory,
-  type CompiledApp,
-  type HandlerOptions,
-  type ProxyTrust,
-  type ServerAdapter,
+import type {
+  AdapterContextFactory,
+  CompiledApp,
+  HandlerOptions,
+  ProxyTrust,
+  ServerAdapter,
 } from '@nextrush/types';
 import { createBunContext } from './context';
 import type { BunContext, BunIpState } from './context';
@@ -122,11 +124,11 @@ export function buildBunNativeRoutes(
   options: ServeOptions,
   logger: Logger,
   fallbackFetch?: BunFetchHandler,
-  limitView?: BodyLimitView
-): Record<string, Record<string, BunFetchHandler>> | undefined {
+  limitView?: BodyLimitView,
+  scheduler?: DeadlineScheduler
+): ReturnType<typeof buildNativeRouteTable> {
   if (
     options.loadShedding ||
-    options.timeout !== undefined ||
     compiled.hasTelemetry ||
     compiled.hasGlobalFallback ||
     app.options.fetch?.onError !== undefined
@@ -152,17 +154,17 @@ export function buildBunNativeRoutes(
       fallbackFetch !== undefined
         ? (req, srv) => fallbackFetch(req, srv as ReturnType<typeof Bun.serve> | undefined)
         : undefined,
-    makeContext: (req, srv) => {
+    makeContext: (req, srv, knownMethod, knownPath) => {
       const maxBodySize = readLimit();
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
-        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize);
+        return createBunContext(req, undefined, proxy, undefined, undefined, maxBodySize, knownMethod, knownPath);
       }
       if (server !== cachedServer) {
         cachedServer = server;
         cachedIpState = [proxy, server];
       }
-      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize);
+      return createBunContext(req, undefined, proxy, server, cachedIpState, maxBodySize, knownMethod, knownPath);
     },
     onError: (err, ctx) =>
       compiled.handleError(err, ctx).then(
@@ -172,6 +174,11 @@ export function buildBunNativeRoutes(
           return jsonErrorResponse(500, 'Internal Server Error');
         }
       ),
+    onFormatterError: (formatterErr, originalErr) => {
+      logger.error('Request error formatter failed:', formatterErr, 'Original error:', originalErr);
+    },
+    timeout: options.timeout,
+    scheduler,
   });
 }
 
@@ -179,7 +186,7 @@ export async function serve(
   app: Application,
   options: ServeOptions = {}
 ): Promise<ServerInstance> {
-  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+  const axCapture = getActiveAxCapture() as
     | ((target: Application) => ServerInstance | Promise<ServerInstance>)
     | undefined;
   if (typeof axCapture === 'function') {
@@ -221,26 +228,27 @@ export async function serve(
     );
   }
 
-  const baseHandler = createHandler(
+  let currentTimeout = timeout;
+  let currentLoadShedding = options.loadShedding;
+  let currentBaseHandler = createHandler(
     app,
     {
-      timeout,
+      timeout: currentTimeout,
       logger,
       maxBodySize,
     },
     limitView
   );
-  let shedder: ReturnType<typeof createLoadShedder>;
-  const fetchHandler: BunFetchHandler = options.loadShedding
-    ? (req, srv) => {
-        const u = req.url;
-        const slash = u.indexOf('/', u.indexOf('://') + 3);
-        if (shedder?.sheds(slash === -1 ? '/' : u.slice(slash))) {
-          return createServiceUnavailableResponse();
-        }
-        return baseHandler(req, srv);
-      }
-    : baseHandler;
+  let shedder: ReturnType<typeof createLoadShedder> | undefined;
+  const totalMemBytes = (await import('node:os')).totalmem();
+
+  if (currentLoadShedding) {
+    shedder = createLoadShedder(currentLoadShedding, totalMemBytes);
+  }
+  const fetchHandler: BunFetchHandler = wrapWithLoadShedder(currentBaseHandler, shedder);
+  let currentFetch: BunFetchHandler = fetchHandler;
+  let nativeDeadlines = new DeadlineScheduler();
+  const retiredDisposers = new Set<() => void>();
 
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
     port,
@@ -256,7 +264,8 @@ export async function serve(
       { ...options, maxRequestBodySize: limitView.value },
       logger,
       fetchHandler,
-      limitView
+      limitView,
+      nativeDeadlines
     );
     if (nativeRoutes !== undefined) {
       (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
@@ -279,25 +288,15 @@ export async function serve(
     (bunOptions as unknown as Record<string, unknown>).reusePort = options.reusePort;
   }
 
-  bunOptions.error = (error: Error): Response => {
-    if (onError) {
-      onError(error);
-    } else {
-      app.logger.error('Server error:', error);
-    }
-
-    return jsonErrorResponse(500, 'Internal Server Error');
-  };
-
-  if (options.loadShedding) {
-    shedder = createLoadShedder(options.loadShedding, (await import('node:os')).totalmem());
-  }
+  bunOptions.error = createServerErrorHandler(app.logger, onError);
 
   let server: ReturnType<typeof Bun.serve>;
   try {
     server = Bun.serve(bunOptions);
   } catch (error: unknown) {
     shedder?.stop();
+    nativeDeadlines.dispose();
+    (currentBaseHandler as BunFetchHandler & { dispose?: () => void }).dispose?.();
     throw normalizeStartupError(error, { port, host });
   }
 
@@ -315,12 +314,22 @@ export async function serve(
     port: actualPort,
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
-    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, shedder?.stop)
-    ),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, async (effectiveTimeout) => {
+      try {
+        await drainAndCloseServer(
+          (force) => server.stop(force),
+          () => app.close({ timeout: effectiveTimeout }),
+          effectiveTimeout,
+          () => shedder?.stop()
+        );
+      } finally {
+        nativeDeadlines.dispose();
+        (currentBaseHandler as BunFetchHandler & { dispose?: () => void }).dispose?.();
+        for (const disposeRetired of retiredDisposers) disposeRetired();
+        retiredDisposers.clear();
+      }
+    }),
     reload: (newOptions?: Partial<ServeOptions>) => {
-      const nextFetch = (req: Request, srv: unknown) =>
-        (bunOptions.fetch as (r: Request, s: unknown) => Response | Promise<Response>)(req, srv);
       const reloadBodySize =
         newOptions?.maxRequestBodySize === undefined
           ? undefined
@@ -330,6 +339,35 @@ export async function serve(
               'maxRequestBodySize',
               requestBodySizeCeiling
             );
+      const nextTimeout = newOptions?.timeout ?? currentTimeout;
+      const nextLoadShedding =
+        newOptions !== undefined && 'loadShedding' in newOptions
+          ? newOptions.loadShedding
+          : currentLoadShedding;
+      const rebuiltBase =
+        newOptions?.timeout !== undefined
+          ? createHandler(
+              app,
+              {
+                timeout: nextTimeout,
+                logger,
+                maxBodySize: reloadBodySize ?? limitView.value,
+              },
+              limitView
+            )
+          : currentBaseHandler;
+      let nextShedder = shedder;
+      const loadSheddingChanged =
+        newOptions !== undefined && 'loadShedding' in newOptions;
+      if (loadSheddingChanged) {
+        nextShedder = nextLoadShedding
+          ? createLoadShedder(nextLoadShedding, totalMemBytes)
+          : undefined;
+      }
+      const nextFetch: BunFetchHandler =
+        newOptions?.timeout !== undefined || loadSheddingChanged
+          ? wrapWithLoadShedder(rebuiltBase, nextShedder)
+          : currentFetch;
       const reloadOptions: Record<string, unknown> = {
         ...bunOptions,
         fetch: nextFetch,
@@ -341,10 +379,83 @@ export async function serve(
         ...(newOptions?.tls !== undefined ? { tls: newOptions.tls } : {}),
         ...(newOptions?.reusePort !== undefined ? { reusePort: newOptions.reusePort } : {}),
       };
-      if (newOptions?.loadShedding !== undefined || newOptions?.timeout !== undefined) {
-        delete reloadOptions.routes;
+      let rebuiltNativeDeadlines: DeadlineScheduler | undefined;
+      if (newOptions?.timeout !== undefined || loadSheddingChanged) {
+        if (typeof app.compile === 'function') {
+          const nextNativeDeadlines = new DeadlineScheduler();
+          const rebuiltNative = buildBunNativeRoutes(
+            app,
+            app.compile(),
+            {
+              ...options,
+              timeout: nextTimeout,
+              loadShedding: nextLoadShedding,
+              maxRequestBodySize: reloadBodySize ?? limitView.value,
+            },
+            logger,
+            nextFetch,
+            limitView,
+            nextNativeDeadlines
+          );
+          if (rebuiltNative !== undefined) {
+            reloadOptions.routes = rebuiltNative;
+            rebuiltNativeDeadlines = nextNativeDeadlines;
+          } else {
+            nextNativeDeadlines.dispose();
+            delete reloadOptions.routes;
+          }
+        } else {
+          delete reloadOptions.routes;
+        }
       }
-      server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      try {
+        server.reload(reloadOptions as unknown as Parameters<typeof server.reload>[0]);
+      } catch (error: unknown) {
+        rebuiltNativeDeadlines?.dispose();
+        if (rebuiltBase !== currentBaseHandler) {
+          (rebuiltBase as BunFetchHandler & { dispose?: () => void }).dispose?.();
+        }
+        if (nextShedder !== shedder) nextShedder?.stop();
+        throw error;
+      }
+      if (newOptions?.timeout !== undefined || loadSheddingChanged) {
+        const previousNative = nativeDeadlines;
+        if (!previousNative.retire()) {
+          retiredDisposers.add(() => {
+            previousNative.dispose();
+          });
+        }
+        nativeDeadlines = rebuiltNativeDeadlines ?? new DeadlineScheduler();
+      }
+      if (loadSheddingChanged) {
+        shedder?.stop();
+        shedder = nextShedder;
+        currentLoadShedding = nextLoadShedding;
+      }
+      currentTimeout = nextTimeout;
+      if (rebuiltBase !== currentBaseHandler) {
+        const previousBase = currentBaseHandler as BunFetchHandler & {
+          dispose?: () => void;
+          retire?: () => boolean;
+        };
+        if (typeof previousBase.retire === 'function') {
+          if (!previousBase.retire()) {
+            retiredDisposers.add(() => {
+              previousBase.dispose?.();
+            });
+          }
+        } else {
+          previousBase.dispose?.();
+        }
+      }
+      currentBaseHandler = rebuiltBase;
+      currentFetch = nextFetch;
+      bunOptions.fetch = nextFetch;
+      if (reloadOptions.routes !== undefined) {
+        (bunOptions as unknown as Record<string, unknown>).routes = reloadOptions.routes;
+      } else {
+        delete (bunOptions as unknown as Record<string, unknown>).routes;
+      }
       if (reloadBodySize !== undefined) {
         bunOptions.maxRequestBodySize = reloadBodySize;
         limitView.value = reloadBodySize;
@@ -366,8 +477,8 @@ const _bunConformance: ServerAdapter<Application, ServeOptions, ServerInstance> 
   serve,
   createHandler,
 };
-void _bunConformance;
+void Object(_bunConformance);
 
 const _bunContextFactory: AdapterContextFactory<[Request, string?, ProxyTrust?], BunContext> =
   createBunContext;
-void _bunContextFactory;
+void Object(_bunContextFactory);

@@ -26,12 +26,13 @@ function createNestedRouter(): NestedRouterDouble {
       const prefixList = Array.isArray(prefixes) ? prefixes : [prefixes];
       const childRoutes = child.routes();
       for (const rawPrefix of prefixList) {
-        let norm = rawPrefix.replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
-        if (!norm.startsWith('/')) norm = '/' + norm;
-        if (norm === '/') {
+        const stripped = rawPrefix.replace(/\/+/g, '/').replace(/\/+$/, '');
+        const norm = stripped === '' ? '/' : stripped;
+        const normalizedPrefix = norm.startsWith('/') ? norm : `/${norm}`;
+        if (normalizedPrefix === '/') {
           stack.push(childRoutes);
         } else {
-          stack.push(createPrefixMount(norm, childRoutes, child.matchesMountPrefix?.bind(child)));
+          stack.push(createPrefixMount(normalizedPrefix, childRoutes, child.matchesMountPrefix?.bind(child)));
         }
       }
       return this;
@@ -179,10 +180,10 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
         routes(): Middleware {
           return async (ctx, next) => {
             const match = /^\/users\/([^/]+)$/.exec(ctx.path);
-            if (match && match[1]) {
+            if (match?.[1]) {
               ctx.params = { ...ctx.params, id: match[1] };
               ctx.json({ id: match[1], path: ctx.path });
-            } else if (next) {
+            } else {
               await next();
             }
           };
@@ -216,7 +217,7 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
               const wildcard = ctx.path.slice('/files/'.length);
               ctx.params = { ...ctx.params, '*': wildcard };
               ctx.json({ wildcard, path: ctx.path });
-            } else if (next) {
+            } else {
               await next();
             }
           };

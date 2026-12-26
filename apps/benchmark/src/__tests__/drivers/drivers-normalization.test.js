@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { getDriver } from '../../drivers/index.js';
-import { parseK6Summary } from '../../drivers/k6.js';
 import { parseOhaJson } from '../../drivers/oha.js';
+import { parseWrk2Output } from '../../drivers/wrk2.js';
 
 test('parseOhaJson normalizes RPS, sec->ms latencies, timeouts, and non-2xx counts', () => {
   const out = parseOhaJson({
@@ -19,50 +19,30 @@ test('parseOhaJson normalizes RPS, sec->ms latencies, timeouts, and non-2xx coun
   assert.equal(out.latency.p99, '6.00ms');
   assert.equal(out.errors.total, 4);
   assert.equal(out.errors.timeout, 3);
-  assert.equal(out.errors.timeouts, 3);
+  assert.equal(out.errors.timeout, 3);
   assert.equal(out.errors.nonOk, 10);
 });
 
-test('parseK6Summary normalizes RPS, requests, latencies, and failed counts', () => {
-  const out = parseK6Summary(
-    {
-      metrics: {
-        http_reqs: { values: { rate: 15000.5, count: 150005 } },
-        http_req_duration: { values: { avg: 2.1, med: 1.8, 'p(90)': 3.4, 'p(95)': 4.5, 'p(99)': 7.2, max: 15 } },
-        http_req_failed: { values: { passes: 2 } },
-        data_received: { values: { rate: 204800 } },
-      },
-    },
-    10
-  );
-  assert.equal(out.driver, 'k6');
+test('parseWrk2Output normalizes RPS, requests, and HdrHistogram tail latencies', () => {
+  const out = parseWrk2Output(`Running 10s test @ http://127.0.0.1:8080/
+ 50.000%    1.80ms
+ 90.000%    3.40ms
+ 99.000%    7.20ms
+ 99.900%   11.50ms
+ 99.990%   18.20ms
+  150005 requests in 10.00s, 2.00MB read
+Requests/sec:  15000.50
+Transfer/sec:   204.80KB
+`);
+  assert.equal(out.driver, 'wrk2');
   assert.equal(out.rps, 15000.5);
   assert.equal(out.requests, 150005);
   assert.equal(out.latency.p50, '1.80ms');
   assert.equal(out.latency.p99, '7.20ms');
-  assert.equal(out.errors.nonOk, 2);
+  assert.equal(out.latency.p999, '11.50ms');
+  assert.equal(out.latency.p9999, '18.20ms');
 });
 
 test('getDriver fails loudly with actionable message on unknown driver', () => {
   assert.throws(() => getDriver('nonexistent-driver'), /Unknown driver "nonexistent-driver"/);
-});
-
-test('parseK6Summary reads request_timeouts counter and buildK6Script emits timeout tracking', async () => {
-  const { buildK6Script } = await import('../../drivers/k6.js');
-  const script = buildK6Script({ url: 'http://127.0.0.1:8080/' });
-  assert.match(script, /request_timeouts/);
-  const out = parseK6Summary(
-    {
-      metrics: {
-        http_reqs: { values: { rate: 1000, count: 10000 } },
-        http_req_duration: { values: { avg: 1, med: 1, 'p(90)': 2, 'p(99)': 3, max: 5 } },
-        http_req_failed: { values: { passes: 4 } },
-        request_timeouts: { values: { count: 4 } },
-        data_received: { values: { rate: 1024 } },
-      },
-    },
-    10
-  );
-  assert.equal(out.errors.timeout, 4);
-  assert.equal(out.errors.timeouts, 4);
 });

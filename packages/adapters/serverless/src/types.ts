@@ -16,6 +16,7 @@ export interface ServerlessAdapterOptions<Event, Result, Ctx = unknown> {
   readonly mappers: readonly EventMapper<Event, Result, Ctx>[];
   readonly provider?: string;
   readonly timeout?: number;
+  readonly waitUntilTimeout?: number;
   readonly platform?: PlatformId;
 }
 

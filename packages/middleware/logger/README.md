@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge for the middleware itself (see [Compatibility](#compatibility) for the underlying logger's per-runtime notes) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
@@ -267,14 +267,14 @@ Every default below is read directly from `src/index.ts` (this package) or `@nex
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only |
+| Node.js >=24 | Yes | ESM-only |
 | Bun / Deno | Yes / Yes | `@nextrush/log` detects these runtimes explicitly (`detectRuntime()`) and uses `AsyncLocalStorage`-based context where available |
 | Edge / Cloudflare Workers / browsers | Partial | `@nextrush/log` falls back to a non-`AsyncLocalStorage` context path (per its own runtime detection); correlation-ID propagation through this package's middleware still works, since it does not depend on `AsyncLocalStorage` itself |
 
@@ -285,7 +285,7 @@ Every default below is read directly from `src/index.ts` (this package) or `@nex
 - **Incompatible with:** none directly -- both packages can independently read/write the same `x-request-id`-style header if configured to use the same header name; the last one to run wins on the response header (though `logger()`'s own correlation ID is unaffected either way, since it reads before writing).
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

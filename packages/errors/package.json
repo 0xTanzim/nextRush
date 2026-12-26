@@ -8,12 +8,24 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./catalog": {
+      "nextrush-source": "./src/catalog.ts",
       "types": "./dist/catalog.d.ts",
       "import": "./dist/catalog.js"
+    },
+    "./capabilities": {
+      "nextrush-source": "./src/capabilities.ts",
+      "types": "./dist/capabilities.d.ts",
+      "import": "./dist/capabilities.js"
+    },
+    "./structured": {
+      "nextrush-source": "./src/structured.ts",
+      "types": "./dist/structured.d.ts",
+      "import": "./dist/structured.js"
     }
   },
   "files": [
@@ -29,11 +41,11 @@
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'"
+    "lint": "oxlint src"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",

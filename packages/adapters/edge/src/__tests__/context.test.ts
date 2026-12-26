@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EdgeContext, createEdgeContext, type EdgeExecutionContext } from '../context';
+import { EdgeContext, _resetEdgeWarningsForTesting, createEdgeContext, type EdgeExecutionContext } from '../context';
 
-function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
+function createMockRequest(url = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
 
@@ -17,6 +17,7 @@ describe('EdgeContext', () => {
   let ctx: EdgeContext;
 
   beforeEach(() => {
+    _resetEdgeWarningsForTesting();
     request = createMockRequest('http://localhost/');
     ctx = new EdgeContext(request);
   });
@@ -26,9 +27,10 @@ describe('EdgeContext', () => {
       request = createMockRequest('http://localhost/', {
         headers: { 'cf-connecting-ip': '192.168.1.100' },
       });
-      ctx = new EdgeContext(request, undefined, 1);
+      ctx = new EdgeContext(request, undefined, 1, undefined, true, 'cloudflare-workers');
 
       expect(ctx.ip).toBe('192.168.1.100');
+      expect(new EdgeContext(request, undefined, 1).ip).toBe('');
     });
 
     it('should extract IP from x-forwarded-for header', () => {
@@ -81,6 +83,18 @@ describe('EdgeContext', () => {
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(warnSpy.mock.calls[0]?.[0]).toMatch(/\[nextrush\/edge\].*waitUntil/i);
+      warnSpy.mockRestore();
+    });
+
+    it('warns only once per process across multiple development EdgeContext instances when execution context is missing', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const first = new EdgeContext(request, undefined, false, undefined, false);
+      const second = new EdgeContext(request, undefined, false, undefined, false);
+
+      first.waitUntil(Promise.resolve());
+      second.waitUntil(Promise.resolve());
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
       warnSpy.mockRestore();
     });
 

@@ -29,12 +29,17 @@ export function mockCtx(
 
 export function tracker(): { next: Next; called: () => boolean } {
   let count = 0;
-  return { next: async () => void count++, called: () => count > 0 };
+  return {
+    next: async () => {
+      count++;
+    },
+    called: () => count > 0,
+  };
 }
 
-export async function catchErr(promise: Promise<unknown> | void): Promise<ValidationError> {
+export async function catchErr(promise: unknown): Promise<ValidationError> {
   try {
-    await promise;
+    await Promise.resolve(promise);
     throw new Error('expected the call to throw, but it resolved');
   } catch (err) {
     if (!(err instanceof ValidationError)) throw err;

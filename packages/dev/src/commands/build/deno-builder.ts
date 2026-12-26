@@ -246,6 +246,7 @@ export async function generateDeclarationsWithDeno(
       '--allow-write',
       '--allow-env',
       '--allow-run',
+      '--allow-sys=uid',
       tscPath,
       '--declaration',
       '--emitDeclarationOnly',

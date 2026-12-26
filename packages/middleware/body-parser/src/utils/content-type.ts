@@ -1,5 +1,8 @@
+import { parseContentLength } from '@nextrush/http-codec/http';
 import { PATTERNS, SUPPORTED_CHARSETS } from '../constants.js';
 import type { SupportedCharset } from '../types.js';
+
+export { parseContentLength };
 
 export function getContentType(
   headers: Readonly<Record<string, string | string[] | undefined>>
@@ -16,22 +19,6 @@ export function getContentLength(
 ): number | undefined {
   const cl = headers['content-length'];
   return parseContentLength(Array.isArray(cl) ? cl[0] : cl);
-}
-
-export function parseContentLength(value: string | undefined): number | undefined {
-  if (!value || value.length === 0) {
-    return undefined;
-  }
-
-  let acc = 0;
-  for (let i = 0; i < value.length; i++) {
-    const d = value.charCodeAt(i) - 48;
-    if (d < 0 || d > 9) {
-      return undefined;
-    }
-    acc = acc * 10 + d;
-  }
-  return Number.isSafeInteger(acc) ? acc : undefined;
 }
 
 export function isJsonContentType(contentType: string | undefined): boolean {

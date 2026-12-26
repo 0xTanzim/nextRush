@@ -24,7 +24,7 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | **Full release compare, core suite (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` (about 5 h) | Yes* |
 | **Full release sweep, every scenario (Node)** | `pnpm --filter nextrush-benchmark bench:full:all` | run `--plan` (about 10.6 h) | Yes* |
 | **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
-| **V8 CPU/Heap/ELU profile** | `node apps/benchmark/scripts/profile.js --scenario route-params --duration 15s` | `~25s` | Diagnostic |
+| **5-layer X-Ray profile** | `node apps/benchmark/scripts/xray.mjs --scenario route-params --diag-duration 15s` | `~25s` | Diagnostic |
 | **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:native-hello` | seconds | Micro-gate |
 
 *\*A run is stamped `publishable: true` only when `runs >= 3`, `connections.length >= 2`, `duration >= 10s`, `positionControl === 'rotated'` (for multi-framework runs), parity validated, zero socket timeouts, and 1m host load average `< 1.0` at start.*
@@ -60,7 +60,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
 | `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
-| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6` |
+| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, or `wrk2` (diagnostic-only) |
 | `--port <n>` | `NR_BENCH_PORT` | Server listen/target port (`8080` default; `publishSafe`) |
 | `--rate-sweep` / `--rates <csv>` | — | Isolated post-benchmark open-loop `oha` latency-vs-RPS sweep (`publishSafe`) |
 | `--gc-pass` | — | Isolated post-benchmark GC/RSS saturation pass (Node `--trace-gc`, Bun RSS; `publishSafe`) |
@@ -77,7 +77,12 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--pin <cpus>` / `--client-pin <cpus>` | — | Manual `taskset` CPU lists (auto SMT-disjoint on Linux by default) |
 | `--no-pin` | — | Disable automatic CPU pinning |
 | `--no-validate` | — | Skip parity pre-flight (marks run unvalidated) |
-| `--describe` | — | Output machine-readable JSON schema for AI agents and exit `0` |
+| `--mode <developer\|controlled>` | — | Operating mode: `developer` (default, diagnostic, cooperative weights) or `controlled` (auto-enforced by `--publish`; cannot pass `--mode` with `--publish`) |
+| `--cgroup <auto\|off>` | — | Wrap server/driver in systemd user scopes when available (default `auto`) |
+| `--yield-timeout <dur>` | — | Maximum wait while yielding to desktop contention in `developer` mode (default `180s`) |
+| `--max-cell-retries <n>` | — | Max retries per invalidated cell (default `0`; original attempts are always retained) |
+| `--recover` | — | Run stale benchmark scope/lease recovery check and exit (works even without load drivers) |
+| `--describe` | — | Output machine-readable JSON schema (`nextrush-benchmark/v4`) for AI agents and exit `0` |
 | `--json` | — | Emit machine-readable JSON summary to stdout on completion |
 | `--help` / `-h` | — | Print concise CLI cheatsheet and exit `0` |
 
@@ -86,9 +91,9 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 ## 4. Using Load Drivers & Linux `perf`
 
 - **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `catalog/scenarios.js`.
-- **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
-- **`k6` (`v2.4.0`):** Scriptable Go load engine generating ephemeral run scripts with `--summary-export` percentile telemetry (`avg`, `p50`, `p90`, `p95`, `p99`, `max`).
-- **Linux `perf stat` (`7.3.6`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
+- **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json --stats-success-breakdown` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
+- **`wrk2` (`4.0.0`):** Constant-throughput C/HdrHistogram open-loop driver (replaces retired `k6`).
+- **Linux `perf stat` (`7.3.9`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, `cpuMigrations`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` for `:u` counting (`perf record` is probed independently via `src/exec/perf-capabilities.js`).
 
 ---
 
@@ -146,14 +151,14 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 6. Source Layout & Tests (`src/`)
 
-`src/` has no loose files. Each file lives in one of nine domain folders, and `src/__tests__/` mirrors the same folders. Scripts and suites import the concrete file (`../src/gates/publishable.js`); there are no `index.js` barrels, and `src/drivers/index.js` is the driver registry.
+`src/` has no loose files. Each file lives in one of ten domain folders (including `src/ledger/`), and `src/__tests__/` mirrors the same folders. Scripts and suites import the concrete file (`../src/gates/publishable.js`); there are no `index.js` barrels, and `src/drivers/index.js` is the driver registry.
 
 | I need to change... | Look in | Tests in |
 |---|---|---|
 | Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
 | `--help`, `--describe`, `--plan`, run options, run configuration, profile args | `src/cli/` | `src/__tests__/cli/` |
 | Server spawn, runtimes, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
-| `wrk`, `oha`, `k6` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
+| `wrk`, `oha`, `wrk2` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
 | Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
@@ -181,3 +186,19 @@ cd apps/benchmark && node --test src/__tests__/core/layout.test.js # layout and 
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.
+
+## Two-Speed Trustworthy Workflow (2026-12-20)
+
+| Tier | Command | Typical Time | What It Enforces |
+| --- | --- | --- | --- |
+| Inner edit loop | `pnpm --filter nextrush-benchmark bench:dev:quick` | ~15-20s | `bundle`, `inproc` (with `spread%`), `probe` |
+| Daily dev check | `pnpm --filter nextrush-benchmark bench:dev` | ~35-60s | Above + `cold` + randomized 3s `wire` with HT-sibling noise guard (`HOST_NOISY` / `SATURATED`) |
+| Tail-latency / verdict X-Ray | `pnpm --filter nextrush-benchmark bench:xray -- --tma --extended-pmu --strict` | ~3-5 min | `>=30s` steady / `>=15s` warmup, fresh `dist/`, `minMuxPct >= 90%`, `clientCpu < 70%`, `clientSiblingNoise < 15%`, auto-logged to `results/ledger.sqlite` |
+| Paired A/B tournament | `pnpm --filter nextrush-benchmark bench:loop -- evaluate --metric p99` | ~5-8 min | Seeded randomized `n>=5` pairs, zero-dep JS bootstrap 95% CI (`src/core/paired-stats.js`), G4 cross-metric gate |
+| Run history query | `pnpm --filter nextrush-benchmark bench:history -- --rt node --last 15` | <1s | Queries local `node:sqlite` ledger (`apps/benchmark/results/ledger.sqlite`) |
+| Optional session host prep | `pnpm --filter nextrush-benchmark bench:host-prep` | <1s | Print-only by default; run `--apply` / `--revert` directly in your terminal |
+
+- **Evidence tiers (`src/gates/evidence-contract.js`):** `INVALID` (stale `dist/`, `clientCpu >= 70%`, or HT-sibling noise `>= 15%`), `SMOKE_ONLY` (`< 30s` steady or `< 15s` warmup), `DIAGNOSTIC_ONLY` (no Pass 1 wire, `load > 1.0`, or `minMuxPct < 90%`), `VERDICT_ELIGIBLE`, and `PUBLISHABLE`.
+- **Retired `k6`:** Replaced in the driver registry by `wrk2` (C / HdrHistogram open-loop tail-latency cross-check against Rust `oha`).
+- **Tool inventory & empirical traps:** See `docs/engineering/tools-preference.md`.
+- **Statistical & gate contract:** See `docs/engineering/agent-evidence-and-tooling-guideline.md`.

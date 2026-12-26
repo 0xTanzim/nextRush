@@ -270,7 +270,7 @@ NextRush middleware runs **inside** the NextRush engine, after Next.js has alrea
   </p>
 </div>
 
-This is the same layering every runtime adapter uses — `handle()` doesn't change the order, it just bridges the request into the NextRush engine.
+This is the same layering every runtime adapter uses — `handle()` doesn't change the order, it bridges the request into the NextRush engine.
 
 **The same middleware works everywhere.** NextRush ships `@nextrush/logger` — it runs identically
 under `listen()` and under Next.js. Nothing changes:

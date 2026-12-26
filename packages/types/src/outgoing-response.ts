@@ -1,5 +1,4 @@
-// Symbol.for so identity holds across duplicate package instances.
-export const OUTGOING_RESPONSE: unique symbol = Symbol.for('nextrush.outgoing.response');
+export declare const OUTGOING_RESPONSE: unique symbol;
 
 export interface OutgoingResponseHandle {
   readonly status: number;

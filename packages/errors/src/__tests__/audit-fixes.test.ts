@@ -106,7 +106,7 @@ describe('E-6: error details and validation issues are frozen', () => {
     const error = new BadRequestError('x', { details: { field: 'email' } });
     expect(Object.isFrozen(error.details)).toBe(true);
     expect(() => {
-      (error.details as Record<string, unknown>).field = 'mutated';
+      (error.details! as Record<string, unknown>).field = 'mutated';
     }).toThrow(TypeError);
   });
 

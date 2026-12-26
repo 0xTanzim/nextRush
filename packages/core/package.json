@@ -8,8 +8,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./manifest": {
+      "nextrush-source": "./src/manifest.ts",
+      "types": "./dist/manifest.d.ts",
+      "import": "./dist/manifest.js"
     }
   },
   "files": [
@@ -21,7 +27,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:watch": "vitest --watch",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "typecheck": "bun check --no-script",
@@ -58,10 +64,13 @@
   },
   "dependencies": {
     "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/runtime": "workspace:*",
+    "@nextrush/schema": "workspace:*",
+    "@nextrush/stage": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/stream": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "@nextrush/shared": "workspace:*"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:node",

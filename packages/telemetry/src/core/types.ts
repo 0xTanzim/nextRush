@@ -14,7 +14,7 @@ import {
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
 
 export {
   CLASS_OBSERVED_KEY,
@@ -82,16 +82,6 @@ export interface SamplingOptions {
   readonly captureSampledCpuTime?: boolean;
   readonly readCpuTimeUs?: () => number | undefined;
   readonly trustParentSampling?: boolean;
-}
-
-export interface TransportOptions {
-  readonly mode?: 'auto' | 'inline' | 'worker' | 'shared-worker-pool';
-  readonly maxQueueSize?: number;
-  readonly maxQueueBytes?: number;
-  readonly maxExportBatchSize?: number;
-  readonly scheduleDelayMs?: number;
-  readonly exportTimeoutMs?: number;
-  readonly ringBufferBytes?: number;
 }
 
 export interface SpanEventRecord {
@@ -223,7 +213,6 @@ export interface TelemetryOptions {
   readonly sampling?: SamplingOptions;
   readonly baggage?: BaggagePolicy;
   readonly redaction?: RedactionOptions;
-  readonly transport?: TransportOptions;
   readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly sinks?: readonly TelemetrySink[];
   readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
@@ -324,14 +313,6 @@ export interface SelfTelemetrySnapshot {
     readonly rejectedSpans?: number;
     readonly rejectedMetrics?: number;
     readonly rejectedLogs?: number;
-  };
-  readonly workerStats?: {
-    readonly workerRingDroppedBytes?: number;
-    readonly decodeErrors?: number;
-    readonly workerSinkErrors?: number;
-    readonly degradedToInline?: boolean;
-    readonly lastWorkerError?: string;
-    readonly exitCode?: number;
   };
 }
 

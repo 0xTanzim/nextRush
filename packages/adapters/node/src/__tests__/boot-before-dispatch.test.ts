@@ -65,7 +65,7 @@ describe('node createHandler without an explicit ready()', () => {
     const res = await get(base, '/missing');
 
     expect(res.status).toBe(404);
-    expect(JSON.parse(res.body)).toEqual({ error: 'Not Found' });
+    expect(JSON.parse(res.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Not Found', status: 404 });
   });
 
   it('shares one boot across concurrent first requests', async () => {
@@ -125,7 +125,7 @@ describe('node createHandler without an explicit ready()', () => {
     const second = await get(base);
 
     expect([first.status, second.status]).toEqual([500, 500]);
-    expect(JSON.parse(first.body)).toEqual({ error: 'Internal Server Error' });
+    expect(JSON.parse(first.body)).toMatchObject({ schema: 'nextrush.error.v1', message: 'Internal Server Error', status: 500 });
   });
 
   it('leaves the running state to the server lifecycle', async () => {

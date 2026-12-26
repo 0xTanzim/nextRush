@@ -2,8 +2,8 @@ import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../../catalog/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../../catalog/profiles.js';
 import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalog/scenarios.js';
 import { describeEstimate, estimateRuntime, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
-import { UsageError, unknownNameMessage } from '../core/args.js';
-import { CliError } from '../core/cli-error.js';
+import { unknownNameMessage } from '../core/args.js';
+import { CliError, UsageError } from '../core/cli-error.js';
 import { selectFrameworkIds } from './framework-selection.js';
 import { RUN_OPTIONS } from './run-cli.js';
 import {
@@ -12,8 +12,8 @@ import {
   invocationBlockers,
   publishBlockers,
 } from '../gates/publish-mode.js';
+import { analyzePositionBalance } from '../gates/publishable.js';
 import {
-  getRequestedTool,
   parseConnectionsOverride,
   parseDurationOverride,
   parseRateOverride,
@@ -21,12 +21,15 @@ import {
   resolveToolName,
 } from './run-options.js';
 import { parseRatesList } from '../measure/optional-passes.js';
+import { selectQuietestDisjointPins } from '../measure/cpu-busy.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
 import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
+import { DEFAULT_POLICY_CONFIG, EVIDENCE_TIERS, PLACEMENT_STRENGTH, POLICY_VERSION, RUN_MODES } from '../core/policy.js';
+import { probeCgroupCapabilities } from '../exec/cgroup-v2.js';
 import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from '../exec/system.js';
 
-export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
+export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v2';
 
 export function driverInstalled(id) {
   return DRIVER_REGISTRY[id].isAvailable();
@@ -44,6 +47,20 @@ export function resolvePinning(args, { platform = process.platform } = {}) {
   return { pinCores, clientPinCores, sharesPhysicalCore };
 }
 
+export async function resolvePinningAsync(args, { platform = process.platform, sampleMs = 500 } = {}) {
+  let pinCores = typeof args.pin === 'string' ? args.pin : null;
+  let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+  let coreBusySnapshot = null;
+  if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
+    const autoPins = await selectQuietestDisjointPins({ sampleMs });
+    pinCores = autoPins.serverPin;
+    clientPinCores = autoPins.clientPin;
+    coreBusySnapshot = autoPins.coreBusySnapshot;
+  }
+  const sharesPhysicalCore = Boolean(pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores));
+  return { pinCores, clientPinCores, sharesPhysicalCore, coreBusySnapshot };
+}
+
 export function resolveRunInvocation(args, { driverAvailable = driverInstalled } = {}) {
   const publish = args.publish === true;
   const profileName = args.profile || (publish ? PUBLISH_DEFAULT_PROFILE : DEFAULT_PROFILE);
@@ -59,7 +76,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
   const profile = resolveTimingOverrides(baseProfile, args);
   const perfConfig = resolvePerfConfig(args);
 
-  const requestedTool = getRequestedTool(args);
+  const requestedTool = args.tool;
   let toolName;
   try {
     toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
@@ -130,8 +147,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 
   const connections = connectionsOverride || profile.connections;
   const duration = durationOverride || profile.duration;
-  const baseRuns = runsOverride || profile.runs;
-  const runs = baseRuns;
+  const runs = runsOverride || profile.runs;
   const rotated = frameworkIds.length > 1 && runs > 1 && (args.rotate === true || profile.publishable);
 
   return {
@@ -149,7 +165,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
     rateSweep,
     sweepRates,
     gcPass,
-    baseRuns,
+    baseRuns: runs,
     runs,
     rotated,
     frameworkIds,
@@ -160,10 +176,19 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 
 export function buildRunPlan(invocation, { args, pins, environmentStart, buildFreshness }) {
   const { profileName, baseProfile, profile, scenarios, connections, frameworkIds, runs, rotated, toolName } = invocation;
+  const positionBalance = analyzePositionBalance({ frameworkIds, runs });
   const blockers = [
     ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile, options: RUN_OPTIONS }),
     ...publishBlockers({ toolName, buildFreshness, environmentStart }),
   ];
+  if (frameworkIds.length > 1 && !positionBalance.balanced) {
+    blockers.push({
+      code: 'E_PUBLISH_UNBALANCED_POSITIONS',
+      message: positionBalance.reason,
+      fix: `Pass --runs <multiple of ${frameworkIds.length}> for exact position balance, or drop --publish for an exploratory run.`,
+      exitCode: EXIT.USAGE,
+    });
+  }
   const parityCheck = args['no-validate'] !== true && frameworkIds.length > 1;
   const estimate = describeEstimate(
     estimateRuntime({
@@ -179,7 +204,21 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
   const requested = invocation.publish;
   const wouldExit = requested && blockers.length > 0 ? blockers[0].exitCode : EXIT.PASS;
 
+  const mode = typeof args.mode === 'string' ? args.mode : requested ? RUN_MODES.CONTROLLED : RUN_MODES.DEVELOPER;
+  const cgroupCapabilities = probeCgroupCapabilities();
+  const placementStrengthExpected =
+    cgroupCapabilities.cgroupV2Mounted && cgroupCapabilities.systemdRunAvailable && args.cgroup !== 'off'
+      ? cgroupCapabilities.cpusetDelegated
+        ? PLACEMENT_STRENGTH.ISOLATED_VERIFIED
+        : PLACEMENT_STRENGTH.CGROUP_CONTAINED
+      : pins.pinCores
+        ? PLACEMENT_STRENGTH.AFFINITY_ONLY
+        : PLACEMENT_STRENGTH.UNVERIFIED;
+
   return {
+    mode,
+    policyVersion: POLICY_VERSION,
+    expectedEvidenceTier: mode === RUN_MODES.CONTROLLED ? EVIDENCE_TIERS.PUBLISHABLE : EVIDENCE_TIERS.DIAGNOSTIC_ONLY,
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
     tool: toolName,
@@ -193,8 +232,19 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     scenarios: scenarios.map((scenario) => scenario.id),
     frameworks: frameworkIds,
     positionControl: rotated ? 'rotated' : args.shuffle === true ? 'shuffled' : 'fixed',
+    positionBalance,
     parityCheck,
-    pinning: { server: pins.pinCores, client: pins.clientPinCores },
+    pinning: { server: pins.pinCores, client: pins.clientPinCores, enforcement: 'planned_not_enforced' },
+    placementStrengthExpected,
+    cgroupCapabilities: {
+      cgroupV2Mounted: cgroupCapabilities.cgroupV2Mounted,
+      systemdRunAvailable: cgroupCapabilities.systemdRunAvailable,
+      delegatedControllers: cgroupCapabilities.delegatedControllers,
+      cpusetDelegated: cgroupCapabilities.cpusetDelegated,
+    },
+    cgroupWeights: mode === RUN_MODES.DEVELOPER ? DEFAULT_POLICY_CONFIG.developer.cgroupWeights : DEFAULT_POLICY_CONFIG.controlled.cgroupWeights,
+    yieldPolicy: mode === RUN_MODES.DEVELOPER ? DEFAULT_POLICY_CONFIG.developer.yield : DEFAULT_POLICY_CONFIG.controlled.invalidate,
+    recoveryCommand: 'node scripts/run.js --recover',
     perf: invocation.perfConfig.enabled,
     rateSweep: invocation.rateSweep,
     sweepRates: invocation.rateSweep ? invocation.sweepRates : null,

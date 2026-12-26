@@ -1,4 +1,4 @@
-import type { Context, Middleware } from '@nextrush/types';
+import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -18,25 +18,25 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       parentRouter.use(async (_ctx, next) => {
         executionOrder.push('parent-mw-enter');
-        if (next) await next();
+        await next();
         executionOrder.push('parent-mw-exit');
       });
 
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw1-enter');
-        if (next) await next();
+        await next();
         executionOrder.push('sub-mw1-exit');
       });
 
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw2-enter');
-        if (next) await next();
+        await next();
         executionOrder.push('sub-mw2-exit');
       });
 
       const routeMw: Middleware = async (_ctx, next) => {
         executionOrder.push('route-mw-enter');
-        if (next) await next();
+        await next();
         executionOrder.push('route-mw-exit');
       };
 
@@ -56,7 +56,7 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
         state: {},
       } as unknown as Context;
 
-      await dispatch(ctxApi);
+      await (dispatch as (ctx: Context) => void | Promise<void>)(ctxApi);
 
       expect(executionOrder).toEqual([
         'parent-mw-enter',
@@ -78,7 +78,7 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
         state: {},
       } as unknown as Context;
 
-      await dispatch(ctxV1);
+      await (dispatch as (ctx: Context) => void | Promise<void>)(ctxV1);
 
       expect(executionOrder).toEqual([
         'parent-mw-enter',
@@ -98,7 +98,7 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
     it('accepts frozen arrays and is immune to post-mount caller mutations', () => {
       const prefixes = Object.freeze(['/a', '/b']);
       const subRouter = createRouter();
-      subRouter.get('/test', vi.fn());
+      subRouter.get('/test', vi.fn<RouteHandler>());
 
       router.mount(prefixes, subRouter);
 
@@ -107,7 +107,7 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const mutablePrefixes = ['/x', '/y'];
       const sub2 = createRouter();
-      sub2.get('/test2', vi.fn());
+      sub2.get('/test2', vi.fn<RouteHandler>());
 
       router.mount(mutablePrefixes, sub2);
       mutablePrefixes.push('/z');
@@ -137,8 +137,8 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
   describe('4. High-Volume Match Performance & Allocation Hygiene', () => {
     it('executes 50,000 route matches on multi-prefix mounted router with sub-microsecond latency', () => {
       const sub = createRouter();
-      sub.get('/users/:userId/posts/:postId', vi.fn());
-      sub.get('/categories/:catId/items', vi.fn());
+      sub.get('/users/:userId/posts/:postId', vi.fn<RouteHandler>());
+      sub.get('/categories/:catId/items', vi.fn<RouteHandler>());
 
       router.mount(['/api/v1', '/api/v2', '/internal'], sub);
 

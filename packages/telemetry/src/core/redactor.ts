@@ -256,6 +256,61 @@ function scrubPathPortion(path: string): string {
   return changed ? segments.join('/') : path;
 }
 
+function scrubQueryValue(value: string): string {
+  if (value.length === 0) return value;
+  const scrubbed = scrubSecretString(value);
+  if (scrubbed !== value) return scrubbed;
+  const decoded = safeDecodeUrlSegment(value);
+  if (decoded !== value && isScrubbedSegment(decoded)) return REDACTED_VALUE;
+  return value;
+}
+
+function scrubQueryPortion(query: string): string {
+  if (query.length === 0) return query;
+  const pairs = query.split('&');
+  let changed = false;
+  for (let i = 0; i < pairs.length; i++) {
+    const pair = pairs[i] ?? '';
+    if (pair.length === 0) continue;
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx === -1) {
+      const scrubbed = scrubUrlSegment(pair);
+      if (scrubbed !== pair) {
+        pairs[i] = scrubbed;
+        changed = true;
+      }
+      continue;
+    }
+    const key = pair.slice(0, eqIdx);
+    const val = pair.slice(eqIdx + 1);
+    if (val.length === 0) continue;
+    const lowerKey = safeDecodeUrlSegment(key).toLowerCase();
+    if (isSensitiveAttributeKey(lowerKey)) {
+      pairs[i] = `${key}=${REDACTED_VALUE}`;
+      changed = true;
+      continue;
+    }
+    const scrubbedVal = scrubQueryValue(val);
+    if (scrubbedVal !== val) {
+      pairs[i] = `${key}=${scrubbedVal}`;
+      changed = true;
+    }
+  }
+  return changed ? pairs.join('&') : query;
+}
+
+function scrubTrailingQuery(out: string, pathEnd: number): string {
+  if (pathEnd >= out.length || out.charCodeAt(pathEnd) !== 0x3f) return out;
+  const queryStart = pathEnd + 1;
+  const hashIdx = out.indexOf('#', queryStart);
+  const queryEnd = hashIdx === -1 ? out.length : hashIdx;
+  if (queryEnd <= queryStart) return out;
+  const query = out.slice(queryStart, queryEnd);
+  const scrubbedQuery = scrubQueryPortion(query);
+  if (scrubbedQuery === query) return out;
+  return `${out.slice(0, queryStart)}${scrubbedQuery}${out.slice(queryEnd)}`;
+}
+
 export function scrubUrlCredentials(rawUrl: string): string {
   let out = rawUrl;
 
@@ -276,9 +331,10 @@ export function scrubUrlCredentials(rawUrl: string): string {
       const scrubbedPath = scrubPathPortion(path);
       if (scrubbedPath !== path) {
         out = `${scrubbedPath}${out.slice(pathEnd)}`;
+        pathEnd = scrubbedPath.length;
       }
     }
-    return out;
+    return scrubTrailingQuery(out, pathEnd);
   }
   authorityStart = schemeIdx + 3;
   for (let i = authorityStart; i < out.length; i++) {
@@ -320,10 +376,11 @@ export function scrubUrlCredentials(rawUrl: string): string {
     const scrubbedPath = scrubPathPortion(path);
     if (scrubbedPath !== path) {
       out = `${out.slice(0, authorityEnd)}${scrubbedPath}${out.slice(pathEnd)}`;
+      pathEnd = authorityEnd + scrubbedPath.length;
     }
   }
 
-  return out;
+  return scrubTrailingQuery(out, pathEnd);
 }
 
 function isSensitiveAttributeKey(lowerKey: string): boolean {
@@ -334,6 +391,24 @@ function isSensitiveAttributeKey(lowerKey: string): boolean {
     }
   }
   if (isCredentialIntentKey(lowerKey)) return true;
+  return false;
+}
+
+function hasOpaqueDotSegment(value: string): boolean {
+  let start = 0;
+  const len = value.length;
+  while (start < len) {
+    const dot = value.indexOf('.', start);
+    const end = dot === -1 ? len : dot;
+    if (
+      end - start >= OPAQUE_CREDENTIAL_MIN_LENGTH &&
+      isOpaqueCredentialShaped(value.slice(start, end))
+    ) {
+      return true;
+    }
+    if (dot === -1) break;
+    start = dot + 1;
+  }
   return false;
 }
 
@@ -392,8 +467,13 @@ export function scrubSecretString(value: string, skipOpaqueShape = false): strin
     if (basicIdx > 0) {
       return `${out.slice(0, basicIdx)}Basic ${REDACTED_VALUE}`;
     }
-  } else if (!skipOpaqueShape && (mask & 105) === 0 && isOpaqueCredentialShaped(out)) {
-    return REDACTED_VALUE;
+  } else if (!skipOpaqueShape) {
+    if ((mask & 105) === 0 && isOpaqueCredentialShaped(out)) {
+      return REDACTED_VALUE;
+    }
+    if ((mask & 97) === 0 && (mask & 8) !== 0 && hasOpaqueDotSegment(out)) {
+      return REDACTED_VALUE;
+    }
   }
 
   return out;

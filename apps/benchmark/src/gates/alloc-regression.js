@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 function isMetricLeaf(value) {
-  return value !== null && typeof value === 'object' && typeof value.mean === 'number';
+  return value !== null && typeof value === 'object' && typeof value.mean === 'number' && Number.isFinite(value.mean);
 }
 
 export function compareAllocReports(baseline, latest, { tolerance }) {
@@ -12,6 +12,10 @@ export function compareAllocReports(baseline, latest, { tolerance }) {
   function walk(base, curr, path) {
     if (isMetricLeaf(base) && isMetricLeaf(curr)) {
       compared++;
+      if (base.mean === 0 && curr.mean > 0) {
+        regressions.push(`${path}: ${base.mean} → ${curr.mean} B/op (increased from zero baseline)`);
+        return;
+      }
       const increase = base.mean > 0 ? (curr.mean - base.mean) / base.mean : 0;
       if (increase > tolerance) {
         regressions.push(

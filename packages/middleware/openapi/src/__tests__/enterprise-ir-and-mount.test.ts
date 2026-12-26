@@ -1,17 +1,20 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
 import {
+  CURRENT_IR_SCHEMA_VERSION,
   INSPECT_PROVIDER,
-  NEXTRUSH_ERROR_BRAND,
   StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetadata,
-  type StandardSchemaV1,
+} from '@nextrush/stage-meta';
+import type {
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  Middleware,
+  RouteEntry,
+  RouteMetadata,
+  StandardSchemaV1,
 } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { createRouter, endpoint } from '../../../../router/src/index.js';
+import { createRouter, endpoint } from '@nextrush/router';
 import { z } from 'zod';
 import * as openapiApi from '../index.js';
 import { extractPathParams, generateDocument, toOpenApiPath } from '../generate.js';
@@ -109,12 +112,12 @@ describe('Constrained, wildcard, and optional OpenAPI path conversion', () => {
           pattern: '/orders/:orderId<uuid>/items/:index<int>/slugs/:slug<slug>/alpha/:a<alpha>/alnum/:b<alnum>/env/:stage<prod|dev>',
           staticSegments: ['orders', null, 'items', null, 'slugs', null, 'alpha', null, 'alnum', null, 'env', null],
           params: [
-            { name: 'orderId', segmentIndex: 1, constraint: { kind: 'uuid' } },
-            { name: 'index', segmentIndex: 3, constraint: { kind: 'int' } },
-            { name: 'slug', segmentIndex: 5, constraint: { kind: 'slug' } },
-            { name: 'a', segmentIndex: 7, constraint: { kind: 'alpha' } },
-            { name: 'b', segmentIndex: 9, constraint: { kind: 'alnum' } },
-            { name: 'stage', segmentIndex: 11, constraint: { kind: 'enum', values: ['prod', 'dev'] } },
+            { name: 'orderId', segmentIndex: 1, constraint: { kind: 'uuid', raw: 'uuid' } },
+            { name: 'index', segmentIndex: 3, constraint: { kind: 'int', raw: 'int' } },
+            { name: 'slug', segmentIndex: 5, constraint: { kind: 'slug', raw: 'slug' } },
+            { name: 'a', segmentIndex: 7, constraint: { kind: 'alpha', raw: 'alpha' } },
+            { name: 'b', segmentIndex: 9, constraint: { kind: 'alnum', raw: 'alnum' } },
+            { name: 'stage', segmentIndex: 11, constraint: { kind: 'enum', raw: 'prod|dev', values: ['prod', 'dev'] } },
           ],
         }),
         makeRoute({
@@ -156,7 +159,7 @@ describe('Constrained, wildcard, and optional OpenAPI path conversion', () => {
           method: 'GET',
           pattern: '/users/:id<int>',
           staticSegments: ['users', null],
-          params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int' } }],
+          params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
           metadata: { summary: 'Get by numeric id' },
         }),
         makeRoute({
@@ -164,7 +167,7 @@ describe('Constrained, wildcard, and optional OpenAPI path conversion', () => {
           method: 'GET',
           pattern: '/users/:id<uuid>',
           staticSegments: ['users', null],
-          params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'uuid' } }],
+          params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'uuid', raw: 'uuid' } }],
           metadata: { summary: 'Get by uuid' },
         }),
       ],
@@ -184,12 +187,12 @@ describe('Constrained, wildcard, and optional OpenAPI path conversion', () => {
 
 describe('Schema deduplication, StandardSchema jsonSchema fast-path, and error diagnostics', () => {
   it('deduplicates repeated schemas into components.schemas with $ref, strips nested $schema, and reports schema errors', async () => {
-    const User = z.object({ id: z.string(), email: z.string().email() });
+    const User = z.object({ id: z.string(), email: z.email() });
     const customNativeSchema: StandardSchemaV1 = {
       '~standard': {
         version: 1,
         vendor: 'custom-native',
-        validate: (v) => ({ value: v }),
+        validate: (v: unknown) => ({ value: v }),
         jsonSchema: {
           input: () => ({ $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { ok: { type: 'boolean' } } }),
           output: () => ({ type: 'object', properties: { ok: { type: 'boolean' } } }),
@@ -330,11 +333,11 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
   });
 
   it('mountOpenApi({ app }) registers internal routes across baked and unbaked mounts with ETag/304, Scalar/CSP nonce, and zero overhead when disabled', async () => {
-    const mountOpenApi = (openapiApi as { mountOpenApi?: Function }).mountOpenApi;
+    const mountOpenApi = (openapiApi as { mountOpenApi?: (app: unknown, opts: unknown) => void }).mountOpenApi;
     expect(typeof mountOpenApi).toBe('function');
 
     const registeredRoutes: { method: string; path: string; entries: RouteEntry[] }[] = [];
-    const bakedRoute = makeRoute({ id: 2, method: 'GET', pattern: '/baked/items/:id<int>', params: [{ name: 'id', segmentIndex: 2, constraint: { kind: 'int' } }] });
+    const bakedRoute = makeRoute({ id: 2, method: 'GET', pattern: '/baked/items/:id<int>', params: [{ name: 'id', segmentIndex: 2, constraint: { kind: 'int', raw: 'int' } }] });
     const unbakedChildRoute = makeRoute({ id: 3, method: 'POST', pattern: '/Ping' });
 
     const fakeApp = {
@@ -344,7 +347,7 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       },
       compile: () => ({
         ir: {
-          irSchemaVersion: 1 as const,
+          irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
           routes: [bakedRoute],
           fallbackStages: [],
           hasTelemetry: false,
@@ -378,7 +381,7 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       app: fakeApp,
       ui: 'scalar',
       assetsBaseUrl: '/assets/docs',
-      getNonce: (ctx: Context) => String((ctx.state as { cspNonce?: string }).cspNonce ?? ''),
+      getNonce: (ctx: Context) => (ctx.state as { cspNonce?: string }).cspNonce ?? '',
       info: { title: 'Test App <v5>', version: '5.0.0' },
     });
 
@@ -444,18 +447,20 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       ],
       {
         toJsonSchema: (s) => {
-          if (s === cyclicObj) return cyclicObj;
+          if ((s as unknown) === cyclicObj) return cyclicObj;
           if (s === paramSchema) return { type: 'object', properties: { name: { type: 'string' } } };
           return { title: '__proto__', type: 'object', properties: { ok: { type: 'boolean' } } };
         },
       }
     );
 
-    const op = doc.paths['/a/{toString}']?.post;
+    const paths = doc.paths as Record<string, Record<string, any>>;
+    const components = doc.components as { schemas?: Record<string, any> } | undefined;
+    const op = paths['/a/{toString}']?.post;
     expect(op).toBeDefined();
     expect(op?.parameters?.[0]?.schema).toEqual({ type: 'string' });
     expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
-    expect(Object.prototype.hasOwnProperty.call(doc.components?.schemas ?? {}, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(components?.schemas ?? {}, '__proto__')).toBe(false);
     const bodySchema = op?.requestBody?.content?.['application/json']?.schema as Record<string, unknown>;
     expect(Object.prototype.hasOwnProperty.call(bodySchema, '__proto__')).toBe(false);
   });
@@ -472,7 +477,7 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
         security: [{ bearerAuth: [] }],
         requestMediaType: 'application/vnd.api+json',
         responseMediaType: 'application/vnd.api+json',
-        responseHeaders: { 201: { 'X-Order-Id': { description: 'Order ID', schema: { type: 'string' } } } },
+        responseHeaders: { 201: { 'X-Order-Id': { description: 'Order ID', schema: { type: 'string' } as unknown as StandardSchemaV1 } } },
         request: { body: dagSchema },
         responses: { 201: dagSchema },
       }),
@@ -492,17 +497,19 @@ describe('HTTP QUERY 3.2.0, securitySchemes, and zero-overhead mountOpenApi({ ap
       }
     );
 
-    const op = doc.paths['/orders']?.post;
+    const paths = doc.paths as Record<string, Record<string, any>>;
+    const components = doc.components as { schemas?: Record<string, any> } | undefined;
+    const op = paths['/orders']?.post;
     expect(op?.operationId).toBe('createOrderCustom');
     expect(op?.security).toEqual([{ bearerAuth: [] }]);
     expect(op?.requestBody?.content?.['application/vnd.api+json']).toBeDefined();
     expect(op?.responses?.['201']?.content?.['application/vnd.api+json']).toBeDefined();
     expect(op?.responses?.['201']?.headers?.['X-Order-Id']).toBeDefined();
-    const refPath = (op?.requestBody?.content?.['application/vnd.api+json'] as { schema?: { $ref?: string } })?.schema?.$ref;
+    const refPath = (op?.requestBody?.content?.['application/vnd.api+json'] as { schema?: { $ref?: string } } | undefined)?.schema?.$ref;
     const compName = refPath?.replace('#/components/schemas/', '') ?? '';
-    const resolved = doc.components?.schemas?.[compName] as {
+    const resolved = components?.schemas?.[compName] as {
       properties?: Record<string, unknown>;
-    };
+    } | undefined;
     expect(resolved?.properties?.billingCity).toEqual({ type: 'string', minLength: 2 });
     expect(resolved?.properties?.shippingCity).toEqual({ type: 'string', minLength: 2 });
 

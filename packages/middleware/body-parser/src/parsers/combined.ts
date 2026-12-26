@@ -1,5 +1,6 @@
-import { MIDDLEWARE_META, type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_BODY_PARSER_KEYS,
@@ -182,10 +183,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
 
     return next ? next() : RESOLVED_PROMISE;
   });
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'bodyParser', category: 'parsing' },
-    enumerable: false,
-    configurable: true,
-  });
-  return mw;
+  stampMiddlewareMeta(mw, { name: 'bodyParser', category: 'parsing' }, { configurable: true });
+  return tagStageEffects(mw, StageEffects.READS_BODY);
 }

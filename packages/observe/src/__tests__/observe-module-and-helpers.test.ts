@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   OBSERVE_ASYNC_FACTORY_KEY,
   OBSERVE_MODULE_HANDLE_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
 import {
   ObserveModule,
   captureError,
@@ -106,7 +106,7 @@ describe('@nextrush/observe module and top-level helper fallbacks', () => {
     });
     try {
       const result = trace('outer', () => {
-        setContext({ tenant: 'acme' });
+        setContext({ tenantId: 'acme' });
         expect(logContext()).toBeUndefined();
         emitLog('WARN', 'disk-low', { pct: 90 });
         count('req.total', 1);

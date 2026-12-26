@@ -1,4 +1,4 @@
-import { formatBytes, parseSizeLimit } from '@nextrush/shared/text';
+import { formatBytes, parseSizeLimit } from '@nextrush/http-codec/text';
 
 export function parseLimit(
   limit: number | string | undefined,

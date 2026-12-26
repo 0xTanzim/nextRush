@@ -165,7 +165,7 @@ ${
 ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
 echo "Running pre-flight smoke gate before full benchmark..."
-rm -rf /tmp/nb-smoke && node scripts/run.js --frameworks nextrush-v4 --scenario hello-world --time 2s --runs 1 --connections 16 --no-pin --results-dir /tmp/nb-smoke --json
+rm -rf /tmp/nb-smoke && node scripts/run.js --frameworks nextrush-v4 --scenario hello-world --duration 2s --runs 1 --connections 16 --no-pin --results-dir /tmp/nb-smoke --json
 rm -rf /tmp/nb-smoke`
     : ''
 }
@@ -201,7 +201,7 @@ STAGE="benchmark"`;
       'node scripts/run.js ',
       `TARGET_HOST="${serverHost}" REMOTE_AGENT_URL="${agentUrl}" NB_AGENT_TOKEN="${agentToken}" node scripts/run.js `
     )
-    .replace('finalize() {', `finalize() {\n${shutdownRemote}`);
+    .replace('local rc=$?\n', `local rc=$?\n${shutdownRemote}\n`);
 }
 
 export function buildTwoMachineServerScript({ agentToken = '', runtime = 'node', ttlMinutes = 180, autoShutdown = true } = {}) {
@@ -217,6 +217,6 @@ cd "$HOME/nextrush"
 pnpm install --frozen-lockfile
 pnpm turbo run build --filter="nextrush-benchmark^..."
 cd apps/benchmark
-NB_AGENT_TOKEN="${agentToken}" NB_RUNTIME_LOCK="${runtime}" node scripts/remote-server-agent.js
+NB_AGENT_HOST="0.0.0.0" NB_AGENT_TOKEN="${agentToken}" NB_RUNTIME_LOCK="${runtime}" node scripts/remote-server-agent.js
 `;
 }

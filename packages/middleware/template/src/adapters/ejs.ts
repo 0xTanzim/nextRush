@@ -1,14 +1,12 @@
-import { TemplateError } from '../errors';
 import {
-  assertRealTemplatePath,
-  resolveSafeTemplatePath,
-} from './safe-path';
-import type {
-    AdapterConfig,
-    AdapterRenderOptions,
-    TemplateAdapter,
-    TemplateData,
-} from './types';
+  assertEngineLoaded,
+  createEngineLoader,
+  resolveEngineDefaults,
+  resolveLayoutName,
+  sanitizeTemplateData,
+} from './engine';
+import { assertRealTemplatePath, resolveSafeTemplatePath } from './safe-path';
+import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface EjsConfig extends AdapterConfig {
   root?: string;
@@ -26,35 +24,56 @@ interface EjsModule {
   render: (str: string, data?: object, options?: object) => string;
   renderFile: (path: string, data?: object, options?: object) => Promise<string>;
   compile: (str: string, options?: object) => (data?: object) => string;
+  clearCache?: () => void;
 }
 
 const DEFAULT_EXT = '.ejs';
-const DEFAULT_ROOT = './views';
 
-let ejsModule: EjsModule | null = null;
+// Prevent CVE-2022-29078 style option injection and prototype pollution via caller locals.
+const RESERVED_EJS_DATA_KEYS: ReadonlySet<string> = new Set([
+  'settings',
+  'view options',
+  'outputFunctionName',
+  'escapeFunction',
+  'escape',
+  'client',
+  'compileDebug',
+  'debug',
+  'filename',
+  'root',
+  'views',
+  'cache',
+  'delimiter',
+  'openDelimiter',
+  'closeDelimiter',
+  'localsName',
+  'destructuredLocals',
+  'includer',
+  'legacyInclude',
+  '_with',
+  'strict',
+  'async',
+  'rmWhitespace',
+  'context',
+  'scope',
+  'unsafePrototypeLocals',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
 
-async function loadEjs(): Promise<EjsModule> {
-  if (ejsModule) return ejsModule;
-
-  try {
-    // @ts-expect-error - EJS is an optional peer dependency
-    ejsModule = await import('ejs') as unknown as EjsModule;
-    return ejsModule;
-  } catch {
-    throw new TemplateError(
-      'TEMPLATE_ADAPTER_NOT_INSTALLED',
-      'EJS is not installed. Please install it with: npm install ejs'
-    );
-  }
+function sanitizeEjsData(data: TemplateData): Record<string, unknown> {
+  return sanitizeTemplateData(data, RESERVED_EJS_DATA_KEYS);
 }
 
-export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
-  const root = config.root ?? DEFAULT_ROOT;
-  const ext = config.ext ?? DEFAULT_EXT;
-  const proc = typeof process !== 'undefined' ? process : undefined;
-  const cacheEnabled = config.cache ?? proc?.env.NODE_ENV === 'production';
+const loadEjs = createEngineLoader<EjsModule>('EJS', async () => {
+  // @ts-expect-error - EJS is an optional peer dependency
+  const imported = (await import('ejs')) as EjsModule & { default?: EjsModule };
+  return typeof imported.render === 'function' ? imported : (imported.default ?? imported);
+});
 
-  const compiledCache = new Map<string, (data?: object) => string>();
+export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
+  const { root, ext, cacheEnabled } = resolveEngineDefaults(config, DEFAULT_EXT);
 
   const ejsOptions = {
     cache: cacheEnabled,
@@ -66,32 +85,30 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
     views: [root],
   };
 
-  function resolvePath(filename: string): string {
-    return resolveSafeTemplatePath(root, ext, filename);
-  }
+  const resolvePath = (filename: string): string => resolveSafeTemplatePath(root, ext, filename);
 
-  async function applyLayout(
-      content: string,
-      layoutName: string,
-      data: TemplateData
-    ): Promise<string> {
-      const layoutPath = resolvePath(layoutName);
-      const realLayoutPath = await assertRealTemplatePath(root, layoutPath, layoutName);
-      const ejs = await loadEjs();
-      return ejs.renderFile(realLayoutPath, { ...data, body: content }, ejsOptions);
-    }
+  const applyLayout = async (
+    content: string,
+    layoutName: string,
+    data: TemplateData
+  ): Promise<string> => {
+    const layoutPath = resolvePath(layoutName);
+    const realLayout = await assertRealTemplatePath(root, layoutPath, layoutName);
+    const ejs = await loadEjs();
+    const layoutData = sanitizeEjsData(data);
+    layoutData.body = content;
+    return ejs.renderFile(realLayout, layoutData, { ...ejsOptions, filename: realLayout });
+  };
 
   const adapter: TemplateAdapter = {
     name: 'ejs',
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
-      if (!ejsModule) {
-        throw new TemplateError(
-          'TEMPLATE_ADAPTER_NOT_LOADED',
-          'EJS not loaded. Call renderAsync first or ensure EJS is loaded.'
-        );
-      }
-      return ejsModule.render(source, data, ejsOptions);
+      const ejs = assertEngineLoaded(
+        loadEjs.peek(),
+        'EJS not loaded. Call renderAsync first or ensure EJS is loaded.'
+      );
+      return ejs.render(source, sanitizeEjsData(data), ejsOptions);
     },
 
     async renderAsync(
@@ -100,7 +117,7 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
       _options: AdapterRenderOptions = {}
     ): Promise<string> {
       const ejs = await loadEjs();
-      return ejs.render(source, data, { ...ejsOptions, async: true });
+      return ejs.render(source, sanitizeEjsData(data), { ...ejsOptions, async: true });
     },
 
     async renderFile(
@@ -111,35 +128,21 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
       const filepath = resolvePath(filename);
       const ejs = await loadEjs();
       const realTarget = await assertRealTemplatePath(root, filepath, filename);
+      const layoutName = resolveLayoutName(options, config);
+      const safeData = sanitizeEjsData(data);
 
-      if (cacheEnabled) {
-        const cached = compiledCache.get(filepath);
-        if (cached) {
-          let html = cached(data);
-          const layoutName = options.layout ?? config.layout;
-          if (layoutName) {
-            html = await applyLayout(html, layoutName, data);
-          }
-          return html;
-        }
-      }
+      const html = await ejs.renderFile(realTarget, safeData, { ...ejsOptions, filename: realTarget });
 
-      let html = await ejs.renderFile(realTarget, data, { ...ejsOptions, filename: realTarget });
-
-      const layoutName = options.layout ?? config.layout;
-      if (layoutName) {
-        html = await applyLayout(html, layoutName, data);
-      }
-
-      return html;
+      return layoutName ? applyLayout(html, layoutName, safeData) : html;
     },
 
     registerHelper(name: string, fn: (...args: unknown[]) => unknown): void {
+      if (typeof fn !== 'function' || RESERVED_EJS_DATA_KEYS.has(name)) return;
       (ejsOptions as Record<string, unknown>)[name] = fn;
     },
 
     clearCache(): void {
-      compiledCache.clear();
+      loadEjs.peek()?.clearCache?.();
     },
   };
 

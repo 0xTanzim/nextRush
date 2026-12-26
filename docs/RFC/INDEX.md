@@ -25,13 +25,13 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | Group | Scope | RFCs |
 | --- | --- | ---: |
 | [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
-| [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 11 |
+| [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 12 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 3 |
-| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 4 |
+| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 5 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
 | [`documentation/`](documentation/) | Documentation-site information architecture and content experience | 2 |
-| [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 1 |
+| [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 2 |
 | [`repo-tooling/`](repo-tooling/) | Monorepo engineering tools, linting, formatting, type-checking and CI gates | 1 |
 | [`release-process/`](release-process/) | Versioning, publishing and release strategy | 1 |
 
@@ -103,7 +103,9 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 034 | [`@nextrush/cookies` — first-class `ctx.cookies` context capability](request-data/034-cookies-first-class-context-capability.md) | Accepted |
 | 036 | [`@nextrush/logger` — public surface policy & `@nextrush/log` v0.3 migration](request-data/036-logger-log-v03-surface.md) | Approved (breaking) |
 | 047 | [`@nextrush/body-parser` — opt-in lazy body parsing](request-data/047-lazy-body-parsing.md) | Implemented |
+| 048 | [Response helper status argument](request-data/048-response-helper-status-argument.md) | Implemented |
 | 053 | [`@nextrush/stream` v2 — edge-native delivery, pre-first-byte error semantics & streaming DX](request-data/053-stream-v2-edge-dx-and-semantics.md) | Draft |
+| 061 | [`@nextrush/form-data` — Opt-in Streaming Multipart Parser](request-data/061-opt-in-streaming-multipart.md) | Draft |
 
 ### Class runtime
 
@@ -160,6 +162,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 019 | [`@nextrush/dev` — the dev-tooling capability & verification-first hardening](dev-tooling/019-dev-tooling-capability.md) | Approved — see ADR-0008 |
 | 023 | [`@nextrush/dev` — `nextrush doctor` project health diagnostics](dev-tooling/023-nextrush-doctor.md) | Draft — design-only, not built |
 | 038 | [`@nextrush/dev` — dev runtime loader owned in-repo on `@swc/core`](dev-tooling/038-in-repo-dev-loader.md) | Shipped |
+| 062 | [`@nextrush/testing` v2.0.0 — explicit `@nextrush/body-parser` opt-in](dev-tooling/062-testing-explicit-body-parser.md) | Implemented — ADR-0044 Call 5 |
 
 ### Framework composition
 
@@ -170,7 +173,8 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 020 | [Framework composition integrity — functional/class install boundary, surface naming, manifest discipline](framework-composition/020-framework-composition-integrity.md) | Shipped — see ADR-0009 |
 | 057 | [NextRush AX-First Platform — Package-Native Framework Intelligence](framework-composition/057-ax-first-platform.md) | Approved — M-00 complete, M-01..M-10 in progress (see ADR-0042) |
 | 058 | [Compiled Application IR, Unified Dispatch, and Adapter-Aware Lowering](framework-composition/058-unified-dispatch-compiled-route-tables.md) | In Review (v0.4) — clean-break & contracts folded in (`DEC-02`/`DEC-03`), M-00 starting |
-| 059 | [Native Pipeline Segment Model, Required Router Compile Contract & Minimal IR Pass Manager](framework-composition/059-ir-pipeline-and-pass-manager.md) | In Review — M-4A merged (`15a5c986`); Phase 5 (5A–5F) planned |
+| 059 | [Native Pipeline Segment Model, Required Router Compile Contract & Minimal IR Pass Manager](framework-composition/059-ir-pipeline-and-pass-manager.md) | Implemented (Waves 5A–5E) |
+| 060 | [Core IR Platform Lock — StageEffects, Phase-Strict PassManager, Always-On IR Verification & AX Semantic Intelligence](framework-composition/060-ir-platform-lock.md) | Implemented |
 
 ### Scaffolding
 
@@ -196,6 +200,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | # | RFC | Status |
 | --- | --- | --- |
 | 035 | [Ecosystem interoperability — `@nextrush/express-bridge`](ecosystem-interop/035-express-bridge.md) | Shipped |
+| 035 companion | [Compatibility surface report](ecosystem-interop/035-compatibility-surface-report.md) | P0 complete |
 
 ### Repository tooling
 
@@ -219,9 +224,9 @@ This is a known status mismatch. Reconcile it only by reviewing the RFC's histor
 
 This proposal is intentionally deferred and does not commit the runtime to a radix router. It describes a possible future opt-in package, gated on an unconfirmed performance or migration driver. Preserve the proposal and its rationale; do not treat its presence in the catalogue as a commitment to build it.
 
-### Numbering gap — RFC-048
+### Numbering notes
 
-RFC-048 is not listed in the supplied index. Its absence is preserved here; do not assume it was deleted, skipped intentionally or available for reuse. Check repository history and the target branch before assigning any new RFC number.
+No numbering gap exists at RFC-048 (`request-data/048-response-helper-status-argument.md`, Implemented). Check repository history and the target branch before assigning any new RFC number.
 
 ---
 

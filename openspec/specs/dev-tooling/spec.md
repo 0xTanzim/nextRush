@@ -353,3 +353,16 @@ Subprocess-backed CLI commands SHALL write structured payloads atomically to a d
 - **GIVEN** a `nextrush benchmark --baseline base.json` run that detects a route regression
 - **WHEN** the `nextrush.cli.v1` JSON envelope is inspected
 - **THEN** `next[]` SHALL contain structured `CliNextAction` objects carrying `id`, `argv[]`, `command`, `safety`, `idempotent`, and `requiresConfirmation` without auto-executing any action
+
+### Requirement: `nextrush diff` uses canonical `StageEffects`, flags dropped request-security gates, and drops dead execution tiers
+`@nextrush/dev` SHALL depend directly on `@nextrush/types` (`workspace:*`) and import `StageEffects` from `@nextrush/types` inside `snapshot-diff.ts` instead of maintaining a local copy. `SECURITY_WEAKENED_EFFECTS` MUST include `StageEffects.ENFORCES_REQUEST_SECURITY` so removing `csrf().protect` or `cors()` is flagged as security-weakened, and `TIER_RANK` MUST contain only the three active `ExecutionTier` values (`'route-first-lean'`, `'tier1-direct'`, `'tier1-onion'`).
+
+#### Scenario: Removing `csrf().protect` or `cors()` between snapshots is flagged as `security-weakened`
+- **GIVEN** a baseline snapshot where `POST /submit` has `effects` including `StageEffects.ENFORCES_REQUEST_SECURITY | StageEffects.HARDENS_HTTP` and a candidate snapshot where `POST /submit` retains only `StageEffects.HARDENS_HTTP` (e.g., `helmet()` only)
+- **WHEN** `diffSnapshotFiles()` compares the two snapshots
+- **THEN** the diff reports `ENFORCES_REQUEST_SECURITY` as removed and classifies the route change as `security-weakened`
+
+#### Scenario: `snapshot-diff.ts` carries no duplicate `STAGE_EFFECTS` table or dead tier ranks
+- **GIVEN** `@nextrush/dev` is built and checked in a strict workspace install
+- **WHEN** `validate:architecture-boundaries` runs and `snapshot-diff.ts` compares execution tiers
+- **THEN** `@nextrush/dev/package.json` declares `"@nextrush/types": "workspace:*"` with zero workspace cycles or unused-dep errors, and `TIER_RANK` excludes `'bun-native'` and `'static-template'`

@@ -4,6 +4,12 @@ export const MAX_ROOM_NAME_LENGTH = 256;
 
 export const DEFAULT_MAX_ROOMS_PER_CONNECTION = 100;
 
+export const DEFAULT_MAX_CONNECTIONS = 10_000;
+
+export const DEFAULT_MAX_ROOMS = 10_000;
+
+export const DEFAULT_MAX_BUFFERED_AMOUNT = 16 * 1024 * 1024;
+
 export const WS_READY_STATE_OPEN = 1;
 
 export interface WSConnection {
@@ -66,6 +72,13 @@ export interface WSRoute {
 }
 
 export interface WebSocketOptions {
+  app?: {
+    readonly capabilities?: {
+      // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+      get<T>(key: symbol | string): T | undefined;
+    };
+  };
+
   /**
    * Allowed paths for WebSocket connections
    * @default ['/']
@@ -93,9 +106,15 @@ export interface WebSocketOptions {
 
   /**
    * Maximum number of connections (0 for unlimited)
-   * @default 0
+   * @default 10000
    */
   maxConnections?: number;
+
+  /**
+   * Maximum total distinct rooms across all connections (0 for unlimited)
+   * @default 10000
+   */
+  maxRooms?: number;
 
   /**
    * Maximum rooms a single connection can join (0 for unlimited)
@@ -104,9 +123,18 @@ export interface WebSocketOptions {
   maxRoomsPerConnection?: number;
 
   /**
-   * Allowed origins for CORS (empty array allows all)
-   * When origins are configured, requests without Origin header are denied
-   * Supports wildcards: 'https://*.example.com'
+   * Maximum buffered bytes per connection before outbound frames are dropped
+   * @default 16777216 (16 MiB)
+   */
+  maxBufferedAmount?: number;
+
+  /**
+   * Allowed origins for WebSocket upgrades.
+   * When empty (default), cross-site requests with an Origin header are denied
+   * unless the Origin matches the request Host (same-origin); requests without
+   * an Origin header are allowed for non-browser clients. Pass ['*'] to opt in
+   * to allowing all origins. When origins are configured, requests without an
+   * Origin header are denied. Supports wildcards: 'https://*.example.com'.
    * @default []
    */
   allowedOrigins?: string[];
@@ -137,6 +165,15 @@ export interface WebSocketOptions {
    * Called when an error occurs
    */
   onError?: (connection: WSConnection, error: Error) => void;
+
+  /**
+   * Called when an outbound frame is dropped due to exceeding maxBufferedAmount
+   */
+  onBackpressureDrop?: (
+    connection: WSConnection,
+    droppedBytes: number,
+    bufferedAmount: number,
+  ) => void;
 }
 
 export interface EdgeWebSocketLike {
@@ -149,14 +186,19 @@ export interface EdgeWebSocketLike {
 }
 
 export const DEFAULT_WS_OPTIONS: Required<
-  Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
+  Omit<
+    WebSocketOptions,
+    'verifyClient' | 'onConnection' | 'onClose' | 'onError' | 'onBackpressureDrop' | 'app'
+  >
 > = {
   path: ['/'],
   maxPayload: 1048576,
   heartbeatInterval: 30000,
   clientTimeout: 60000,
-  maxConnections: 0,
-  maxRoomsPerConnection: 100,
+  maxConnections: DEFAULT_MAX_CONNECTIONS,
+  maxRooms: DEFAULT_MAX_ROOMS,
+  maxRoomsPerConnection: DEFAULT_MAX_ROOMS_PER_CONNECTION,
+  maxBufferedAmount: DEFAULT_MAX_BUFFERED_AMOUNT,
   allowedOrigins: [],
   perMessageDeflate: false,
 };

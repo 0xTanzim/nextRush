@@ -2,6 +2,7 @@ import { toError } from '@nextrush/errors';
 import {
   AbstractBodySource,
   BodyTooLargeError,
+  decodeTextBytes,
   EmptyBodySource as RuntimeEmptyBodySource,
   RequestAbortedError,
   resolveBodyLimit,
@@ -27,8 +28,8 @@ function rejectMapped(err: unknown, onReadError?: (err: unknown) => never): Erro
 function chunkToBuffer(raw: unknown): Buffer {
   if (Buffer.isBuffer(raw)) return raw;
   if (typeof raw === 'string') return Buffer.from(raw, 'utf8');
-  if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  if (raw instanceof Uint8Array) return Buffer.from(raw);
+  if (raw instanceof ArrayBuffer) return Buffer.from(new Uint8Array(raw));
   // ax-allow: web-spec
   throw new TypeError('Unexpected body chunk type');
 }
@@ -62,7 +63,7 @@ export class NodeBodySource extends AbstractBodySource {
 
   protected override _oversizedError(limit: number, actual: number): BodyTooLargeError {
     const res = this.res;
-    if (res !== undefined && !res.headersSent) {
+    if (res !== undefined && !res.headersSent && !(this.req.httpVersionMajor >= 2)) {
       res.setHeader('Connection', 'close');
     }
     return new BodyTooLargeError(limit, actual);
@@ -75,7 +76,7 @@ export class NodeBodySource extends AbstractBodySource {
   protected override _decodeBytes(buf: Uint8Array, encoding: string): string {
     return encoding === 'utf-8' || encoding === 'utf8'
       ? (buf as Buffer).toString('utf8')
-      : new TextDecoder(encoding).decode(buf);
+      : decodeTextBytes(buf, encoding);
   }
 
   protected override _buffer(limit: number): Promise<Uint8Array> {

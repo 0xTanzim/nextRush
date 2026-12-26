@@ -8,6 +8,15 @@ const SLASH = 0x2f; // '/'
 const QUERY_MARK = 0x3f; // '?'
 const FRAGMENT_MARK = 0x23; // '#'
 
+const AUTHORITY_LUT = new Uint8Array(128);
+for (let c = 0; c < 128; c++) {
+  if (c === SLASH || c === QUERY_MARK || c === FRAGMENT_MARK) {
+    AUTHORITY_LUT[c] = 1;
+  } else if (c === 0x40 || c === 0x5b || c <= 0x20 || c === 0x5c || c === 0x7f || c === 0x3c || c === 0x3e) {
+    AUTHORITY_LUT[c] = 2;
+  }
+}
+
 /**
  * Scratch target slot populated synchronously by {@link parseTargetInto}.
  * @internal
@@ -75,6 +84,11 @@ function parseTargetSlow(rawUrl: string): number {
 
 export function parseTargetInto(rawUrl: string): number {
   const len = rawUrl.length;
+  if (len === 1 && rawUrl.charCodeAt(0) === SLASH) {
+    TARGET_SLOT.path = '/';
+    TARGET_SLOT.url = '/';
+    return -1;
+  }
   if (rawUrl.charCodeAt(0) === SLASH && !rawUrl.includes('#', 1)) {
     const q = rawUrl.indexOf('?', 1);
     TARGET_SLOT.path = q === -1 ? rawUrl : rawUrl.slice(0, q);
@@ -89,6 +103,30 @@ export function parseTargetInto(rawUrl: string): number {
         ? 8
         : 0;
   if (scanFrom === 0) return parseTargetSlow(rawUrl);
+
+  let validateAuthority = false;
+  for (let i = scanFrom; i < len; i += 1) {
+    const code = rawUrl.charCodeAt(i);
+    if (code < 128) {
+      const cls = AUTHORITY_LUT[code]!;
+      if (cls !== 0) {
+        if (cls === 2) validateAuthority = true;
+        break;
+      }
+    }
+  }
+  if (validateAuthority) {
+    try {
+      const parsed = new URL(rawUrl);
+      TARGET_SLOT.path = parsed.pathname || '/';
+      TARGET_SLOT.url = `${TARGET_SLOT.path}${parsed.search}`;
+      return parsed.search ? TARGET_SLOT.path.length : -1;
+    } catch {
+      TARGET_SLOT.path = '/';
+      TARGET_SLOT.url = '/';
+      return -1;
+    }
+  }
 
   const pathStart = rawUrl.indexOf('/', scanFrom);
   if (pathStart === -1 || rawUrl.includes('#', scanFrom)) return parseTargetSlow(rawUrl);

@@ -12,30 +12,28 @@ import {
 } from '../index';
 
 describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Profiles', () => {
-  const envBackup: Record<string, string | undefined> = {};
+  const envBackup = new Map<string, string | undefined>();
 
   function setEnv(key: string, value: string | undefined): void {
-    if (!(key in envBackup)) {
-      envBackup[key] = process.env[key];
+    if (!envBackup.has(key)) {
+      envBackup.set(key, process.env[key]);
     }
     if (value === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = value;
     }
   }
 
   afterEach(() => {
-    for (const [key, val] of Object.entries(envBackup)) {
+    for (const [key, val] of envBackup) {
       if (val === undefined) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = val;
       }
     }
-    for (const key of Object.keys(envBackup)) {
-      delete envBackup[key];
-    }
+    envBackup.clear();
   });
 
   describe('1. Edge & Gzip (M0.2 + ERR-06)', () => {
@@ -72,7 +70,7 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
         },
       });
       sinkLambda.onSpan?.(span('1111111111111111'));
-      await sinkLambda.shutdown(50);
+      await sinkLambda.shutdown!(50);
       expect(sent).toHaveLength(1);
       expect(sinkLambda.stats().exportedSpans).toBe(1);
 
@@ -89,7 +87,7 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
         },
       });
       sinkVercel.onSpan?.(span('2222222222222222'));
-      await sinkVercel.shutdown(50);
+      await sinkVercel.shutdown!(50);
       expect(sent).toHaveLength(2);
       expect(sinkVercel.stats().exportedSpans).toBe(1);
     });
@@ -143,30 +141,30 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
       const logRecord = {
         timeMs: Date.now(),
         severityNumber: 9,
-        severityText: 'INFO',
+        severityText: 'INFO' as const,
         body: 'hello',
       };
 
-      expect(await sink.exportLogs([logRecord])).toBe(false);
-      expect(sink.stats().circuitState).toBe('closed');
-      expect(sink.stats().lastHttpStatus).toBe(500);
-      expect(sink.stats().lastError).toContain('500');
+      expect(await sink.exportLogs!([logRecord])).toBe(false);
+      expect(sink.stats!().circuitState).toBe('closed');
+      expect(sink.stats!().lastHttpStatus).toBe(500);
+      expect(sink.stats!().lastError).toContain('500');
 
-      expect(await sink.exportLogs([logRecord])).toBe(false);
-      expect(sink.stats().circuitState).toBe('open');
+      expect(await sink.exportLogs!([logRecord])).toBe(false);
+      expect(sink.stats!().circuitState).toBe('open');
 
       const callsBeforeOpen = transportCalls;
-      expect(await sink.exportLogs([logRecord])).toBe(false);
+      expect(await sink.exportLogs!([logRecord])).toBe(false);
       expect(transportCalls).toBe(callsBeforeOpen);
 
       await new Promise((r) => setTimeout(r, 45));
       mode = 'partial';
-      expect(await sink.exportLogs([logRecord])).toBe(true);
-      expect(sink.stats().circuitState).toBe('closed');
-      expect(sink.stats().rejectedLogs).toBe(2);
+      expect(await sink.exportLogs!([logRecord])).toBe(true);
+      expect(sink.stats!().circuitState).toBe('closed');
+      expect(sink.stats!().rejectedLogs).toBe(2);
       expect(errors.length).toBeGreaterThanOrEqual(3);
 
-      await sink.shutdown(50);
+      await sink.shutdown!(50);
     });
   });
 
@@ -202,7 +200,7 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
       const ctx = { headers: {}, params: {}, get: () => undefined, set: () => {} } as never;
 
       const t1 = obs.onRequestStart(ctx, 1_000_000);
-      obs.onRouteMatched(t1, 3, '/orders/:id', 0);
+      obs.onRouteMatched?.(t1, 3, '/orders/:id', 0);
       obs.onRequestEnd(t1, 201, 128, 512, false);
 
       const snap = tel.snapshot();
@@ -260,7 +258,7 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
       const obs = tel.observer;
       const ctx = { headers: {}, params: {}, get: () => undefined, set: () => {} } as never;
       const t1 = obs.onRequestStart(ctx, 1_000_000);
-      obs.onRouteMatched(t1, 1, '/ping', 0);
+      obs.onRouteMatched?.(t1, 1, '/ping', 0);
       obs.onRequestEnd(t1, 200, 0, 0, false);
 
       const batch = mapTelemetrySnapshotToMetricBatchIR(
@@ -276,7 +274,7 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
   });
 
   describe('5. OTel Profiles 4th Pillar (D1)', () => {
-    it('exports a Profiles batch with trace/span sample links via sink.exportProfiles()', async () => {
+    it('exports a Profiles batch with trace/span sample links via sink.exportProfiles!()', async () => {
       const resource = createResourceIR({ serviceName: 'prof-svc' });
       const profile: ProfileBatchIR = {
         resource,
@@ -313,9 +311,9 @@ describe('W2B OTel Hardening: Edge, CircuitBreaker, BIT-06, SemConv v1.31.0 & Pr
           },
         },
       });
-      expect(await sink.exportProfiles(profile)).toBe(true);
+      expect(await sink.exportProfiles!(profile)).toBe(true);
       expect(exportedSignal).toBe('profiles');
-      await sink.shutdown(50);
+      await sink.shutdown!(50);
     });
   });
 });

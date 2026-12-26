@@ -231,6 +231,39 @@ describe('Content Negotiation', () => {
       expect(parseAcceptEncoding('gzip;q=0.001')[0]!.quality).toBe(0.001);
       expect(parseAcceptEncoding('gzip, gzip').filter((e) => e.encoding === 'gzip')).toHaveLength(2);
     });
+
+    it('breaks equal-quality ties by priority, stays prototype-safe, and preserves wildcard exclusions', () => {
+      expect(parseAcceptEncoding('deflate, gzip, br').map((e) => e.encoding)).toEqual(['br', 'gzip', 'deflate']);
+      expect(parseAcceptEncoding('GZIP;q=0.8, BR;q=0.8, DEFLATE;q=0.8').map((e) => e.encoding)).toEqual([
+        'br',
+        'gzip',
+        'deflate',
+      ]);
+      expect(parseAcceptEncoding('zstd, lz4, gzip').map((e) => e.encoding)).toEqual(['gzip', 'zstd', 'lz4']);
+      expect(parseAcceptEncoding('constructor, __proto__, toString, valueOf, br').map((e) => e.encoding)).toEqual([
+        'br',
+        'constructor',
+        '__proto__',
+        'tostring',
+        'valueof',
+      ]);
+      expect(parseAcceptEncoding('constructor, toString, zstd').map((e) => e.encoding)).toEqual([
+        'constructor',
+        'tostring',
+        'zstd',
+      ]);
+      expect(parseAcceptEncoding('br;q=0, gzip;q=0.0, deflate;q=0.5, *;q=0.1')).toEqual([
+        { encoding: 'deflate', quality: 0.5 },
+        { encoding: '*', quality: 0.1 },
+      ]);
+      expect(negotiateEncoding('gzip;q=0, br;q=0, *;q=0.5', { brotli: true, gzip: true, deflate: true }).encoding).toBe(
+        'deflate',
+      );
+      expect(negotiateEncoding('br;q=0.5, gzip;q=0.5, deflate;q=0.5', { brotli: false, gzip: true, deflate: true }).encoding).toBe(
+        'gzip',
+      );
+      expect(negotiateEncoding('zstd, constructor, *', { brotli: true, gzip: true, deflate: true }).encoding).toBe('br');
+    });
   });
 
   describe('negotiateEncoding', () => {
@@ -251,6 +284,13 @@ describe('Content Negotiation', () => {
         { encoding: 'br', quality: 1 },
         { encoding: 'gzip', quality: 1 },
       ]);
+    });
+
+    it('does not let a wildcard override an explicit q=0 encoding while preserving parsed entries', () => {
+      const negotiated = negotiateEncoding('gzip;q=0, *;q=1', { brotli: false, deflate: false });
+      expect(negotiated.encoding).toBeNull();
+      expect(negotiated.accepted).toEqual([{ encoding: '*', quality: 1 }]);
+      expect(parseAcceptEncoding('gzip;q=0, *;q=1')).toEqual([{ encoding: '*', quality: 1 }]);
     });
   });
 
@@ -536,7 +576,7 @@ describe('Middleware', () => {
       const middleware = compression();
       expect(typeof middleware).toBe('function');
       const ctx = createMockContext();
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.wasNextCalled()).toBe(true);
     });
 
@@ -556,7 +596,7 @@ describe('Middleware', () => {
       const middleware = compression();
       const ctx = createMockContext();
       setup(ctx);
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
 
@@ -566,7 +606,7 @@ describe('Middleware', () => {
         const ctx = createMockContext({ headers: { 'accept-encoding': 'gzip' } });
         ctx._test.setBody('a'.repeat(size));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         const compressed = size >= 100;
         expect(ctx._test.getResponseHeaders().has('content-encoding'), `size=${size}`).toBe(compressed);
         if (compressed) {
@@ -581,6 +621,16 @@ describe('Middleware', () => {
       expect(isCompressionBeneficial(100, 100)).toBe(true);
     });
 
+    it('adds Vary: Accept-Encoding when an eligible response is left uncompressed', async () => {
+      const middleware = compression({ threshold: 1024 });
+      const ctx = createMockContext({ headers: { 'accept-encoding': 'gzip' } });
+      ctx._test.setBody('small');
+      ctx._test.getResponseHeaders().set('content-type', 'text/plain');
+      await middleware(ctx, () => ctx.next());
+      expect(ctx._test.getResponseHeaders().get('vary')).toBe('Accept-Encoding');
+      expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
+    });
+
     it('should respect filter option', async () => {
       const middleware = compression({
         filter: (ctx) => !ctx.path.includes('skip'),
@@ -590,7 +640,7 @@ describe('Middleware', () => {
       ctx._test.setBody('a'.repeat(2000));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
@@ -606,7 +656,7 @@ describe('Middleware', () => {
         ctx._test.getResponseHeaders().set('cache-control', cc);
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(want);
       });
     });
@@ -621,17 +671,17 @@ describe('Middleware', () => {
         const ctx = createMockContext();
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(want);
       });
 
       it('skip predicate receives the context and can inspect response state', async () => {
-        const middleware = compression({ skip: (ctx) => ctx.state?.hasSecret === true });
+        const middleware = compression({ skip: (ctx) => ctx.state.hasSecret === true });
         const ctx = createMockContext();
         ctx.state.hasSecret = true;
         ctx._test.setBody('a'.repeat(2000));
         ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-        await middleware(ctx);
+        await middleware(ctx, () => ctx.next());
         expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
       });
     });
@@ -642,7 +692,7 @@ describe('Middleware', () => {
         headers: {},
       });
 
-      await expect(middleware(ctx)).resolves.toBeUndefined();
+      await expect(middleware(ctx, () => ctx.next())).resolves.toBeUndefined();
     });
 
     it('should not double-compress already encoded responses', async () => {
@@ -652,7 +702,7 @@ describe('Middleware', () => {
       ctx._test.setBody('already compressed');
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     });
@@ -664,7 +714,7 @@ describe('Middleware', () => {
       const ctx = createMockContext({ headers: { 'accept-encoding': 'br, gzip' } });
       ctx._test.setBody('test data '.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     });
 
@@ -771,7 +821,7 @@ describe('Integration', () => {
     ctx._test.setBody(responseData);
     ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-    await middleware(ctx);
+    await middleware(ctx, () => ctx.next());
 
     expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('gzip');
     expect(ctx._test.getResponseHeaders().get('vary')).toBe(VARY_HEADER);
@@ -792,7 +842,7 @@ describe('Integration', () => {
     ctx._test.setBody(responseData);
     ctx._test.getResponseHeaders().set('content-type', 'application/json');
 
-    await middleware(ctx);
+    await middleware(ctx, () => ctx.next());
 
     expect(ctx._test.getResponseHeaders().get('content-encoding')).toBe('br');
     expect(ctx._test.getResponseHeaders().get('vary')).toBe('Accept-Encoding');
@@ -815,7 +865,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody(originalData);
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const compressed = ctx._test.getMockRes().body;
       expect(compressed).toBeInstanceOf(Uint8Array);
@@ -845,7 +895,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const xPad = ctx._test.getResponseHeaders().get('x-pad');
       expect(xPad).toMatch(/^x{1,256}$/);
@@ -857,9 +907,6 @@ describe('Production Readiness', () => {
 
   describe('MAX_IN_MEMORY_SIZE enforcement (P1-2)', () => {
     it('should skip compression for responses exceeding MAX_IN_MEMORY_SIZE', async () => {
-      const middleware = compression({ threshold: 0 });
-      const ctx = createMockContext();
-
       expect(MAX_IN_MEMORY_SIZE).toBe(10 * 1024 * 1024);
     });
   });
@@ -873,7 +920,7 @@ describe('Production Readiness', () => {
       const ctx = createMockContext();
       ctx._test.setBody(body);
       ctx._test.getResponseHeaders().set('content-type', type);
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
       expect(ctx._test.getMockRes().body).toBeInstanceOf(Uint8Array);
     });
   });
@@ -914,7 +961,7 @@ describe('Production Readiness', () => {
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      await expect(middleware(ctx)).resolves.toBeUndefined();
+      await expect(middleware(ctx, () => ctx.next())).resolves.toBeUndefined();
     });
   });
 
@@ -927,10 +974,19 @@ describe('Production Readiness', () => {
       ctx._test.setBody(data);
       ctx._test.getResponseHeaders().set('content-type', 'application/json');
 
-      await middleware(ctx);
+      await middleware(ctx, () => ctx.next());
 
       const body = ctx._test.getMockRes().body;
       expect(body).toBeInstanceOf(Uint8Array);
+    });
+  });
+
+  describe('Accept-Encoding q=0 helper parity', () => {
+    it('excludes encodings explicitly rejected with q=0 even when wildcard is present', () => {
+      expect(isEncodingAccepted('gzip;q=0, *', 'gzip')).toBe(false);
+      expect(getEncodingQuality('gzip;q=0, *', 'gzip')).toBe(0);
+      expect(isEncodingAccepted('gzip;q=0, *', 'br')).toBe(true);
+      expect(getEncodingQuality('gzip;q=0, *', 'br')).toBe(1);
     });
   });
 });

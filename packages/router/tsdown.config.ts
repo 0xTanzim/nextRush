@@ -18,6 +18,6 @@ export default defineConfig({
   // package.json declares it — tsdown otherwise emits .mjs/.d.mts.
   outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
   deps: {
-    neverBundle: ['@nextrush/types', '@nextrush/core'],
+    neverBundle: ['@nextrush/types'],
   },
 });

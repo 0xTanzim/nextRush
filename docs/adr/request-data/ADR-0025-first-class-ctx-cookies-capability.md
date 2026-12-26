@@ -76,7 +76,7 @@ deprecated alias with a once-per-process warning, removed next major. The cookie
 - Type contract: `packages/types/src/__tests__/cookies-contract.test.ts` pins `Context.cookies` as
   required and non-optional.
 - Public-surface locks in `@nextrush/errors` and `@nextrush/runtime` pin the new exports.
-- Allocation gate: `apps/benchmark/scripts/alloc/cookie-stub-alloc.js` proves the shared stub
+- Allocation gate: apps/benchmark/scripts/alloc/cookie-stub-alloc.js (removed) proved the shared stub
   allocates strictly less than a per-request store.
 
 ---

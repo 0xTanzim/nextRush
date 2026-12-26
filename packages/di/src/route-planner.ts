@@ -1,7 +1,8 @@
 import { DependencyResolutionError } from './errors.js';
+import { collectReachableForRoute } from './route-planner-reachability.js';
 import type { AnalyzedDependencyGraph } from './graph-analyzer.js';
 import { DISPOSED_SLOT_ARRAYS, compileSlotDisposer } from './lifecycle.js';
-import { isDelayedToken, unwrapDelayedToken } from './metadata.js';
+import { isDelayedToken } from './metadata.js';
 import {
   CTX_RESOLVER,
   REG0_RESOLVER,
@@ -119,90 +120,14 @@ export function compileRoutePlanForGraph(
   }
 
   const contextToken = planOptions.contextToken;
-  const reachable = new Set<Token>();
-  const localTopoOrder: Token[] = [];
-  const localTopoAdded = new Set<Token>();
-  const requestRefCount = new Map<Token, number>();
-  const transientVisits = new Map<Token, number>();
-  const state = {
-    anyUsesRequest: false,
-    hasDynamicContainer: false,
-    hasDelayedRequest: false,
-    hasRouteDisposers: false,
-    hasRouteTransientDisposers: false,
-    usesContextToken: false,
-    requestRootCount: 0,
-    singleRequestRoot: undefined as Token | undefined,
-  };
-
-  const visitReachable = (token: Token): void => {
-    if (!records.has(token)) return;
-    const scope = effectiveScopes.get(token)!;
-    if (usesRequestScope.get(token)) {
-      state.anyUsesRequest = true;
-    }
-    if (contextToken !== undefined && token === contextToken) {
-      state.usesContextToken = true;
-    }
-    if (scope === 'request') {
-      const nextCount = (requestRefCount.get(token) ?? 0) + 1;
-      requestRefCount.set(token, nextCount);
-      if (reachable.has(token)) return;
-      reachable.add(token);
-    } else if (scope === 'transient') {
-      // Re-walk transient nodes up to 2 times so request-scoped descendants under
-      // diamond transient paths accurately receive refCount >= 2.
-      const visits = (transientVisits.get(token) ?? 0) + 1;
-      transientVisits.set(token, visits);
-      reachable.add(token);
-      if (visits > 2) return;
-    } else {
-      if (reachable.has(token)) return;
-      reachable.add(token);
-      if (!localTopoAdded.has(token)) {
-        localTopoAdded.add(token);
-        localTopoOrder.push(token);
-      }
-      return;
-    }
-
-    const record = records.get(token)!;
-    if (scope === 'request' && isTokenPotentiallyDisposable(record)) {
-      state.hasRouteDisposers = true;
-    } else if (scope === 'transient' && isTokenPotentiallyDisposable(record)) {
-      state.hasRouteTransientDisposers = true;
-      state.hasRouteDisposers = true;
-    }
-
-    const deps = depsByToken.get(token) ?? [];
-    for (const dep of deps) {
-      const delayed = isDelayedToken(dep.token);
-      const target = delayed ? unwrapDelayedToken(dep.token) : dep.token;
-      if (target === CONTAINER) {
-        state.hasDynamicContainer = true;
-        state.anyUsesRequest = true;
-        continue;
-      }
-      if (!records.has(target)) continue;
-      if (delayed && effectiveScopes.get(target) !== 'singleton') {
-        state.hasDelayedRequest = true;
-      }
-      visitReachable(target);
-    }
-
-    if (!localTopoAdded.has(token)) {
-      localTopoAdded.add(token);
-      localTopoOrder.push(token);
-    }
-  };
-
-  for (const root of rootTokens) {
-    if (records.has(root) && usesRequestScope.get(root)) {
-      state.requestRootCount++;
-      state.singleRequestRoot = root;
-    }
-    visitReachable(root);
-  }
+  const { state, requestRefCount, localTopoOrder } = collectReachableForRoute(
+    rootTokens,
+    contextToken,
+    records,
+    effectiveScopes,
+    usesRequestScope,
+    depsByToken,
+  );
 
   if (!state.anyUsesRequest && !state.hasRouteTransientDisposers) {
     return Object.freeze<CompiledRoutePlan>({

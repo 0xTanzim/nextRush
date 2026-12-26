@@ -9,16 +9,16 @@ import type {
   ShutdownOptions,
   Token,
 } from '@nextrush/di';
-import {
-  BODY_READER,
-  ROUTE_METADATA,
-  type Container as CoreContainer,
-  type HttpMethod as CoreHttpMethod,
-  type RouteMetadata as CoreRouteMetadata,
-  type StandardSchemaIssue,
-  type TelemetryObserver,
-  type StandardSchemaResult,
-  type StandardSchemaV1,
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA } from '@nextrush/stage-meta';
+import type {
+  HttpMethod as CoreHttpMethod,
+  RouteMetadata as CoreRouteMetadata,
+  StandardSchemaIssue,
+  TeardownContext,
+  TelemetryObserver,
+  StandardSchemaResult,
+  StandardSchemaV1,
 } from '@nextrush/types';
 
 export type HttpMethod = CoreHttpMethod | 'ALL';
@@ -99,13 +99,19 @@ export type MiddlewareFn = (ctx: RouteContext, next: () => unknown) => unknown;
 
 export interface ExtensionLike {
   readonly name: string;
+  readonly needs?: readonly string[];
   setup(): void | Promise<void>;
-  destroy?(options?: ShutdownOptions): void | Promise<void>;
+  destroy?(ctx?: TeardownContext): void | Promise<void>;
 }
 
 export interface AppLike {
-  readonly container?: Container | CoreContainer;
+  readonly container?: Container;
   readonly telemetryObserver?: TelemetryObserver;
+  /** Per-app capability registry used by `registerModule` to resolve observe handles (`OBSERVE_HANDLE_KEY`). */
+  readonly capabilities?: {
+    // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+    get<T>(key: symbol | string): T | undefined;
+  };
   readonly router?: {
     options?: ((path: string, handler: never) => unknown) | object;
   };

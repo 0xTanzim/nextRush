@@ -2,6 +2,7 @@ import { NextRushError } from '@nextrush/errors';
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
+import { createWebSocketExtension } from '../index';
 import { MaxRoomsExceededError, RoomManager } from '../room-manager';
 import { WebSocketServer } from '../server';
 import { validateRoomName } from '../types';
@@ -15,7 +16,7 @@ function makeMockSocket() {
 
 function makeEdgeWebSocketPair() {
   const listeners = new Map<string, Set<(ev: unknown) => void>>();
-  const sent: Array<string | ArrayBuffer | ArrayBufferView> = [];
+  const sent: (string | ArrayBuffer | ArrayBufferView)[] = [];
   let accepted = false;
   let closed = false;
   const ws = {
@@ -89,10 +90,10 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
 
     const asyncBoom = new Error('async message handler failed');
     wss.on('/chat', (conn) => {
-      conn.on('message', async () => {
+      conn.on('message', (async () => {
         await Promise.resolve();
         throw asyncBoom;
-      });
+      }) as () => void);
     });
 
     const edgeWs = makeEdgeWebSocketPair();
@@ -116,51 +117,74 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
-  it('extracts inbound W3C traceparent and emits upgrade + per-message spans when telemetry is active', async () => {
-    const traceCalls: Array<{ name: string; kind?: string; attrs?: Record<string, unknown> }> = [];
+  it('extracts inbound W3C traceparent and emits upgrade + per-message spans per app.capabilities while ignoring globalThis', async () => {
+    const traceCallsA: { name: string; kind?: string; attrs?: Record<string, unknown> }[] = [];
+    const traceCallsGlobal: { name: string }[] = [];
     const g = globalThis as unknown as Record<symbol, unknown>;
     const prev = g[Symbol.for('nr.observeHandle')];
     g[Symbol.for('nr.observeHandle')] = {
+      trace<T>(name: string, fn: (span: unknown) => T): T {
+        traceCallsGlobal.push({ name });
+        return fn({ setAttribute: vi.fn(), setStatus: vi.fn() });
+      },
+    };
+
+    const storeA = new Map<symbol | string, unknown>();
+    storeA.set(Symbol.for('nr.observeHandle'), {
       trace<T>(
         name: string,
         fn: (span: unknown) => T,
         opts?: { kind?: string; attributes?: Record<string, unknown> },
       ): T {
-        traceCalls.push({ name, kind: opts?.kind, attrs: opts?.attributes });
+        traceCallsA.push({ name, kind: opts?.kind, attrs: opts?.attributes });
         return fn({ setAttribute: vi.fn(), setStatus: vi.fn() });
       },
-    };
+    });
+    const appA = { capabilities: { get: (k: symbol | string) => storeA.get(k) } };
+    const appB = { capabilities: { get: () => undefined } };
 
     try {
-      const wss = new WebSocketServer();
-      wss.on('/ws', (conn) => {
+      const wssA = new WebSocketServer({ app: appA as never });
+      wssA.on('/ws', (conn) => {
         conn.on('message', (msg) => {
           conn.send(`echo:${String(msg)}`);
         });
       });
+      const wssB = new WebSocketServer({ app: appB });
+      wssB.on('/ws', (conn) => {
+        conn.on('message', (msg) => {
+          conn.send(`isolated:${String(msg)}`);
+        });
+      });
 
-      const edgeWs = makeEdgeWebSocketPair();
+      const edgeWsA = makeEdgeWebSocketPair();
       const req = new Request('https://example.com/ws', {
         headers: {
           traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
         },
       });
 
-      wss.handleWebSocket(edgeWs, req);
-      edgeWs.dispatchMessage('ping');
+      wssA.handleWebSocket(edgeWsA, req);
+      edgeWsA.dispatchMessage('ping');
+
+      const edgeWsB = makeEdgeWebSocketPair();
+      wssB.handleWebSocket(edgeWsB, req);
+      edgeWsB.dispatchMessage('pong');
       await new Promise((r) => setTimeout(r, 10));
 
-      expect(edgeWs.sent).toEqual(['echo:ping']);
+      expect(edgeWsA.sent).toEqual(['echo:ping']);
+      expect(edgeWsB.sent).toEqual(['isolated:pong']);
+      expect(traceCallsGlobal).toHaveLength(0);
       expect(
-        traceCalls.some(
+        traceCallsA.some(
           (c) =>
             c.name === 'ws.connect' &&
             c.attrs?.['trace.parent_id'] === '4bf92f3577b34da6a3ce929d0e0e4736',
         ),
       ).toBe(true);
-      expect(traceCalls.some((c) => c.name === 'ws.message')).toBe(true);
+      expect(traceCallsA.some((c) => c.name === 'ws.message')).toBe(true);
     } finally {
-      if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
+      if (prev === undefined) Reflect.deleteProperty(g, Symbol.for('nr.observeHandle'));
       else g[Symbol.for('nr.observeHandle')] = prev;
     }
   });
@@ -187,5 +211,72 @@ describe('E3 @nextrush/websocket portability, telemetry, and error containment',
     circular.self = circular;
     rm.broadcastJson('room-1', circular);
     expect(rmError).toHaveBeenCalledTimes(1);
+  });
+
+  it('binds ctx.app capabilities in createWebSocketExtension().setup(ctx), isolates apps, and clears on destroy()', async () => {
+    const traceCallsA: string[] = [];
+    const traceCallsB: string[] = [];
+
+    const makeApp = (calls: string[]) => {
+      const store = new Map<symbol | string, unknown>();
+      store.set(Symbol.for('nr.observeHandle'), {
+        trace<T>(name: string, fn: (span: unknown) => T): T {
+          calls.push(name);
+          return fn({ setAttribute: vi.fn(), setStatus: vi.fn() });
+        },
+      });
+      return {
+        capabilities: { get: (k: symbol | string) => store.get(k) },
+      };
+    };
+
+    const decoratedA: Record<string, unknown> = {};
+    const decoratedB: Record<string, unknown> = {};
+    const extA = createWebSocketExtension();
+    const extB = createWebSocketExtension();
+
+    await extA.setup({
+      app: makeApp(traceCallsA) as never,
+      logger: console as never,
+      env: 'test',
+      name: 'websocket',
+      decorate(name, value) {
+        decoratedA[name] = value;
+      },
+    });
+    await extB.setup({
+      app: makeApp(traceCallsB) as never,
+      logger: console as never,
+      env: 'test',
+      name: 'websocket',
+      decorate(name, value) {
+        decoratedB[name] = value;
+      },
+    });
+
+    const wssA = decoratedA.wss as WebSocketServer;
+    const wssB = decoratedB.wss as WebSocketServer;
+    wssA.on('/ws', (conn) => {
+      conn.on('message', () => undefined);
+    });
+    wssB.on('/ws', (conn) => {
+      conn.on('message', () => undefined);
+    });
+
+    const wsA = makeEdgeWebSocketPair();
+    const wsB = makeEdgeWebSocketPair();
+    wssA.handleWebSocket(wsA, new Request('https://example.com/ws'));
+    wsA.dispatchMessage('a');
+    wssB.handleWebSocket(wsB, new Request('https://example.com/ws'));
+    wsB.dispatchMessage('b');
+
+    expect(traceCallsA).toEqual(['ws.connect', 'ws.message']);
+    expect(traceCallsB).toEqual(['ws.connect', 'ws.message']);
+
+    await extA.destroy?.({} as never);
+    const wsAAfter = makeEdgeWebSocketPair();
+    wssA.handleWebSocket(wsAAfter, new Request('https://example.com/ws'));
+    expect(traceCallsA).toEqual(['ws.connect', 'ws.message']);
+    expect(traceCallsB).toEqual(['ws.connect', 'ws.message']);
   });
 });

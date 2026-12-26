@@ -1,3 +1,4 @@
+import type { Context, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -160,7 +161,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
     it('atomicity check: does not register earlier valid prefixes when a later prefix is invalid', () => {
       const subRouter = createRouter();
-      subRouter.get('/users', vi.fn());
+      subRouter.get('/users', vi.fn<RouteHandler>());
 
       expect(() => {
         router.mount(['/atomic1', '/atomic2', null as unknown as string], subRouter);
@@ -282,7 +283,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
       it('throws synchronous TypeError on ["/api", ""] and maintains atomic integrity', () => {
         const subRouter = createRouter();
-        subRouter.get('/secret', vi.fn());
+        subRouter.get('/secret', vi.fn<RouteHandler>());
 
         expect(() => {
           router.mount(['/api', ''], subRouter);
@@ -297,7 +298,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
         subRouter.use(async (_ctx, next) => {
           mwOrder.push('sub-mw');
-          if (next) await next();
+          await next();
         });
 
         subRouter.get('/profile', async (ctx) => {
@@ -317,7 +318,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
           params: {},
           state: {},
         };
-        await dispatchMw(mockCtx1 as never);
+        await (dispatchMw as (ctx: Context) => void | Promise<void>)(mockCtx1 as never);
         expect(mwOrder).toEqual(['sub-mw', 'handler']);
         expect(mockCtx1.status).toBe(200);
 
@@ -329,7 +330,7 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
           params: {},
           state: {},
         };
-        await dispatchMw(mockCtx2 as never);
+        await (dispatchMw as (ctx: Context) => void | Promise<void>)(mockCtx2 as never);
         expect(mwOrder).toEqual(['sub-mw', 'handler']);
         expect(mockCtx2.status).toBe(200);
       });

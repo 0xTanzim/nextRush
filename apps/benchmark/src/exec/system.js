@@ -98,7 +98,34 @@ export function expandCpuList(spec) {
   return [...cpus].sort((a, b) => a - b);
 }
 
-export function readPhysicalCoreGroups() {
+export function readAllowedCpuSet() {
+  if (process.platform !== 'linux') return null;
+  try {
+    const cgLine = readFileSync('/proc/self/cgroup', 'utf8')
+      .split('\n')
+      .find((line) => line.startsWith('0::'));
+    const cgRel = cgLine ? cgLine.slice(3).trim() : '';
+    const cgPath = `/sys/fs/cgroup${cgRel}/cpuset.cpus.effective`;
+    if (existsSync(cgPath)) {
+      const cpus = expandCpuList(readFileSync(cgPath, 'utf8'));
+      if (cpus.length > 0) return new Set(cpus);
+    }
+  } catch {
+  }
+  try {
+    const statusLine = readFileSync('/proc/self/status', 'utf8')
+      .split('\n')
+      .find((line) => line.startsWith('Cpus_allowed_list:'));
+    if (statusLine) {
+      const cpus = expandCpuList(statusLine.slice('Cpus_allowed_list:'.length));
+      if (cpus.length > 0) return new Set(cpus);
+    }
+  } catch {
+  }
+  return null;
+}
+
+export function readPhysicalCoreGroups({ allowedCpus = readAllowedCpuSet() } = {}) {
   if (process.platform !== 'linux') return [];
   const cpuDir = '/sys/devices/system/cpu';
   if (!existsSync(cpuDir)) return [];
@@ -116,7 +143,8 @@ export function readPhysicalCoreGroups() {
     const sibPath = `${cpuDir}/${entry}/topology/thread_siblings_list`;
     if (!existsSync(sibPath)) continue;
     try {
-      const list = expandCpuList(readFileSync(sibPath, 'utf8'));
+      let list = expandCpuList(readFileSync(sibPath, 'utf8'));
+      if (allowedCpus && allowedCpus.size > 0) list = list.filter((cpu) => allowedCpus.has(cpu));
       if (list.length === 0) continue;
       const key = list.join(',');
       if (!groups.has(key)) groups.set(key, list);
@@ -129,6 +157,14 @@ export function readPhysicalCoreGroups() {
 
 const byNumber = (x, y) => x - y;
 
+export function readBootId() {
+  try {
+    return readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export function allocateDisjointPins({
   serverCount = 1,
   groups = readPhysicalCoreGroups(),
@@ -140,12 +176,22 @@ export function allocateDisjointPins({
     const remaining = groups.slice(0, groups.length - serverCount);
     const reservedGroup = reserveForOs ? remaining[0] : null;
     const clientGroups = reserveForOs ? remaining.slice(1) : remaining;
+    const serverPinCpus = serverGroups.flat().sort(byNumber);
+    const clientPinCpus = clientGroups.map((g) => g[0]);
+    const clientSet = new Set(clientPinCpus);
+    const clientSiblingCpus = clientGroups.flat().filter((c) => !clientSet.has(c)).sort(byNumber);
+    const osCpus = reservedGroup ? [...reservedGroup].sort(byNumber) : [];
+    const allNonServerCpus = [...new Set([...osCpus, ...clientSiblingCpus])].sort(byNumber);
     return {
-      serverPin: serverGroups.flat().sort(byNumber).join(','),
-      clientPin: clientGroups.map((g) => g[0]).join(','),
-      reservedPin: reservedGroup ? [...reservedGroup].sort(byNumber).join(',') : null,
+      serverPin: serverPinCpus.join(','),
+      clientPin: clientPinCpus.join(','),
+      reservedPin: reservedGroup ? osCpus.join(',') : null,
+      clientSiblingCpus,
+      osCpus,
+      allNonServerCpus,
       physicalCores: groups.length,
       logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
+      allocationKind: 'planned_not_enforced',
     };
   }
 
@@ -156,10 +202,18 @@ export function allocateDisjointPins({
       reservedPin: null,
       physicalCores: groups.length || logicalCpus,
       logicalCpus,
+      allocationKind: 'planned_not_enforced',
     };
   }
 
-  return { serverPin: null, clientPin: null, reservedPin: null, physicalCores: logicalCpus, logicalCpus };
+  return {
+    serverPin: null,
+    clientPin: null,
+    reservedPin: null,
+    physicalCores: logicalCpus,
+    logicalCpus,
+    allocationKind: 'planned_not_enforced',
+  };
 }
 
 export function pinsSharePhysicalCore(pinA, pinB, { groups = readPhysicalCoreGroups() } = {}) {
@@ -198,7 +252,7 @@ export function checkCpuGovernorAndTurbo() {
   } catch {
   }
 
-  const governors = [...govSet];
+  const governors = [...govSet].sort((a, b) => a.localeCompare(b));
   const powersave = governors.includes('powersave');
   if (powersave) {
     warnings.push(

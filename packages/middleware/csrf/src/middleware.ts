@@ -1,6 +1,14 @@
-import { MIDDLEWARE_META, NEXTRUSH_ERROR_BRAND as ERROR_BRAND } from '@nextrush/types';
-import type { Context, Middleware } from '@nextrush/types';
-import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { isCookieOws as isTrimSpace } from '@nextrush/http-codec/http';
+import {
+  SECURITY_AUDIT,
+  StageEffects,
+  classifyStageEffects,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, SecurityAuditVerdict } from '@nextrush/types';
+import { ForbiddenError, NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import {
   CSRF_FIELD,
   CSRF_HEADER,
@@ -25,19 +33,16 @@ import type {
 } from './types.js';
 
 
-function isTrimSpace(code: number): boolean {
-  return code === 0x20 || code === 0x09 || code <= 0x1f;
-}
+const MAX_CSRF_COOKIES = 256;
 
-/**
- * Zero-split single-cookie scanner avoiding array allocation and V8 map transitions.
- */
 function parseCookie(cookieHeader: string, name: string): string | undefined {
   const len = cookieHeader.length;
   const nameLen = name.length;
   let pos = 0;
+  let count = 0;
 
-  while (pos < len) {
+  while (pos < len && count < MAX_CSRF_COOKIES) {
+    count++;
     let semi = cookieHeader.indexOf(';', pos);
     if (semi === -1) semi = len;
 
@@ -50,6 +55,14 @@ function parseCookie(cookieHeader: string, name: string): string | undefined {
       let vEnd = semi;
       while (vStart < vEnd && isTrimSpace(cookieHeader.charCodeAt(vStart))) vStart++;
       while (vEnd > vStart && isTrimSpace(cookieHeader.charCodeAt(vEnd - 1))) vEnd--;
+      if (
+        vEnd - vStart >= 2 &&
+        cookieHeader.charCodeAt(vStart) === 0x22 &&
+        cookieHeader.charCodeAt(vEnd - 1) === 0x22
+      ) {
+        vStart++;
+        vEnd--;
+      }
       return cookieHeader.slice(vStart, vEnd);
     }
 
@@ -95,7 +108,7 @@ function defaultTokenExtractor(ctx: Context): string | undefined | Promise<strin
  * it never grants access on its own. A missing `Origin` fails closed.
  */
 function checkOrigin(ctx: Context, allowedOriginsSet: Set<string>): boolean {
-  const fetchSite = ctx.get('sec-fetch-site');
+  const fetchSite = ctx.get('sec-fetch-site')?.trim().toLowerCase();
   if (fetchSite === 'cross-site') return false;
 
   const origin = ctx.get('origin');
@@ -104,29 +117,67 @@ function checkOrigin(ctx: Context, allowedOriginsSet: Set<string>): boolean {
   return allowedOriginsSet.has(origin);
 }
 
+function firstExcludeSegment(path: string): string {
+  if (path.length === 0 || path.charCodeAt(0) !== 0x2f) return '';
+  const slash = path.indexOf('/', 1);
+  return slash === -1 ? path.slice(1) : path.slice(1, slash);
+}
+
 interface CompiledExcludeMatcher {
   exact: Set<string>;
-  singleWildcardPrefixes: string[];
-  doubleWildcardPrefixes: string[];
+  rootSingleWildcard: boolean;
+  rootDoubleWildcard: boolean;
+  singleWildcardByFirstSeg: Map<string, string[]>;
+  doubleWildcardByFirstSeg: Map<string, string[]>;
 }
 
 function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | undefined {
   if (excludePaths.length === 0) return undefined;
   const exact = new Set<string>();
-  const singleWildcardPrefixes: string[] = [];
-  const doubleWildcardPrefixes: string[] = [];
+  let rootSingleWildcard = false;
+  let rootDoubleWildcard = false;
+  const singleWildcardByFirstSeg = new Map<string, string[]>();
+  const doubleWildcardByFirstSeg = new Map<string, string[]>();
 
   for (const pattern of excludePaths) {
     if (pattern.endsWith('/*')) {
-      singleWildcardPrefixes.push(pattern.slice(0, -2));
+      const prefix = pattern.slice(0, -2);
+      if (prefix === '' || prefix === '/') {
+        rootSingleWildcard = true;
+      } else {
+        const seg = firstExcludeSegment(prefix);
+        let list = singleWildcardByFirstSeg.get(seg);
+        if (list === undefined) {
+          list = [];
+          singleWildcardByFirstSeg.set(seg, list);
+        }
+        list.push(prefix);
+      }
     } else if (pattern.endsWith('/**')) {
-      doubleWildcardPrefixes.push(pattern.slice(0, -3));
+      const prefix = pattern.slice(0, -3);
+      if (prefix === '' || prefix === '/') {
+        rootDoubleWildcard = true;
+      } else {
+        const seg = firstExcludeSegment(prefix);
+        let list = doubleWildcardByFirstSeg.get(seg);
+        if (list === undefined) {
+          list = [];
+          doubleWildcardByFirstSeg.set(seg, list);
+        }
+        list.push(prefix);
+      }
     } else {
       exact.add(pattern);
     }
   }
 
-  return { exact, singleWildcardPrefixes, doubleWildcardPrefixes };
+  return {
+    exact,
+    rootSingleWildcard,
+    rootDoubleWildcard,
+    singleWildcardByFirstSeg,
+    doubleWildcardByFirstSeg,
+  };
 }
 
 const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -145,7 +196,16 @@ function hasUnsafePathSegments(path: string): boolean {
     if (seg === '..' || seg === '.') return true;
     if (seg.includes('%')) {
       const lower = seg.toLowerCase();
-      if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) {
+      if (
+        lower.includes('%2e') ||
+        lower.includes('%2f') ||
+        lower.includes('%5c') ||
+        lower.includes('%00') ||
+        lower.includes('%c0') ||
+        lower.includes('%c1') ||
+        lower.includes('%e0%80') ||
+        lower.includes('%f0%80')
+      ) {
         return true;
       }
     }
@@ -156,16 +216,25 @@ function hasUnsafePathSegments(path: string): boolean {
 function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
   if (hasUnsafePathSegments(path)) return false;
   if (matcher.exact.has(path)) return true;
+  if (matcher.rootDoubleWildcard) return true;
+  if (matcher.rootSingleWildcard && path.startsWith('/') && !path.includes('/', 1)) return true;
 
-  for (const prefix of matcher.singleWildcardPrefixes) {
-    if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
-      if (!path.includes('/', prefix.length + 1)) return true;
+  const firstSeg = firstExcludeSegment(path);
+  const singleList = matcher.singleWildcardByFirstSeg.get(firstSeg);
+  if (singleList !== undefined) {
+    for (const prefix of singleList) {
+      if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
+        if (!path.includes('/', prefix.length + 1)) return true;
+      }
     }
   }
 
-  for (const prefix of matcher.doubleWildcardPrefixes) {
-    if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
-      return true;
+  const doubleList = matcher.doubleWildcardByFirstSeg.get(firstSeg);
+  if (doubleList !== undefined) {
+    for (const prefix of doubleList) {
+      if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
+        return true;
+      }
     }
   }
 
@@ -218,26 +287,10 @@ interface ResolvedOptions {
 
 
 
-class CsrfConfigError extends Error {
-  readonly code: string;
-  readonly status: number;
-  readonly [ERROR_BRAND] = true;
-
+class CsrfConfigError extends NextRushError {
   constructor(code: string, message: string, status = 500) {
-    super(message);
+    super(message, { status, code, expose: true });
     this.name = 'CsrfConfigError';
-    this.code = code;
-    this.status = status;
-  }
-
-  toJSON(): Record<string, unknown> {
-    return {
-      schema: 'nextrush.error.v1',
-      error: this.code,
-      code: this.code,
-      message: this.message,
-      status: this.status,
-    };
   }
 }
 
@@ -326,6 +379,13 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
         'Cookies with __Host- prefix must have path: "/"'
       );
     }
+  } else if (cookieName.startsWith('__Secure-')) {
+    if (!cookieOptions.secure) {
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Secure- prefix require secure: true'
+      );
+    }
   }
 
   const ignoredMethods = new Set(
@@ -334,7 +394,9 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   const defaultOnError = (ctx: Context, reason: string): void => {
     ctx.status = 403;
-    ctx.json({ error: 'CSRF validation failed', message: reason });
+    ctx.json(
+      toErrorEnvelope(new ForbiddenError(reason, { code: 'CSRF_VALIDATION_FAILED' })),
+    );
   };
 
   return {
@@ -525,10 +587,19 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     value: auditVerdict,
     enumerable: false,
   });
-  Object.defineProperty(protect, MIDDLEWARE_META, {
-    value: { name: 'csrf', category: 'security' },
-    enumerable: false,
-  });
+  stampMiddlewareMeta(protect, { name: 'csrf', category: 'security' });
+
+  const readsBody =
+    options.getTokenFromRequest === undefined ||
+    (classifyStageEffects(options.getTokenFromRequest as unknown as Middleware) &
+      StageEffects.READS_BODY) !==
+      0;
+  tagStageEffects(
+    protect,
+    StageEffects.HARDENS_HTTP | (readsBody ? StageEffects.READS_BODY : 0)
+  );
+  tagSecurityCapabilities(protect, ['csrf']);
+  tagStageEffects(tokenProvider, StageEffects.HARDENS_HTTP);
 
   return protect as CsrfMiddleware;
 }

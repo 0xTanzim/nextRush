@@ -167,6 +167,7 @@ src/
 ├── index.ts              # Public API barrel (exports only, no implementation)
 ├── types.ts               # UploadedFile, FormDataField, FormDataOptions, StorageStrategy, etc.
 ├── constants.ts           # DEFAULT_MAX_*, FORBIDDEN_KEYS, UNSAFE_FILENAME_CHARS, extractBoundary()
+├── disk.ts                 # @nextrush/form-data/disk — Node-only DiskStorage subpath entrypoint
 ├── errors.ts              # FormDataError class + the Errors factory functions
 ├── scanner.ts              # BoundaryScanner — Boyer-Moore-Horspool byte pattern search
 ├── parser.ts               # parseFormData() — the collect/scan/parse/store pipeline
@@ -591,7 +592,7 @@ always throw, with no `truncated` flag equivalent.
 
 ## Evolution strategy
 
-- **Stable (semver-guarded):** the sealed public surface — `formData`, `parseFormData`, `BoundaryScanner`, `MemoryStorage`, `DiskStorage`, `FormDataError`, every type in `types.ts` (ADR-0005).
+- **Stable (semver-guarded):** the sealed public surface — `formData`, `parseFormData`, `BoundaryScanner`, `MemoryStorage`, `FormDataError`, every type in `types.ts` on `.`, and `DiskStorage` / `DiskStorageOptions` on `./disk` (ADR-0005).
 - **May change without notice:** the internal split of `parser.ts` (a candidate future refactor to bring it under the 300-line cap), the exact wording of `FormDataError` messages, `DiskStorage`'s default filename format.
 - **Changes only via RFC:** the default value of any size/count limit, the `FORBIDDEN_KEYS` blocklist, the collect-then-scan parsing strategy, and `DiskStorage`'s path-containment enforcement mechanism.
 

@@ -50,7 +50,7 @@ describe('Adapter contract negatives', () => {
     // @ts-expect-error - a ServerAdapter missing createHandler must not satisfy the contract
     const missingCreate: ServerAdapter = { serve: (_app: unknown) => Promise.resolve({ address: () => ({ port: 0, host: '' }), close: () => Promise.resolve() }) };
     expect(typeof missingCreate.serve).toBe('function');
-    expectTypeOf<{ serve: (_app: unknown) => Promise<unknown> }>().not.toMatchTypeOf<ServerAdapter>();
+    expectTypeOf<{ serve: (_app: unknown) => Promise<unknown> }>().not.toExtend<ServerAdapter>();
     // prettier-ignore
     // @ts-expect-error - serve must resolve to a ServerHandle, not a bare object
     const badServe: ServerAdapter = { serve: (_app: unknown) => Promise.resolve({ nope: true }), createHandler: (_app: unknown) => () => undefined };

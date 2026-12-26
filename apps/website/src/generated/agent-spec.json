@@ -158,7 +158,8 @@
       "version": "4.4.0",
       "responsibility": "Core functionality for NextRush framework - Application, Context, Middleware",
       "entrypoints": [
-        "."
+        ".",
+        "./manifest"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
       "public_api": [
@@ -219,7 +220,9 @@
       "responsibility": "Standardized error handling for NextRush",
       "entrypoints": [
         ".",
-        "./catalog"
+        "./capabilities",
+        "./catalog",
+        "./structured"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",
       "public_api": [
@@ -257,7 +260,8 @@
       "version": "1.0.2",
       "responsibility": "Streaming multipart/form-data parser and file upload middleware for NextRush",
       "entrypoints": [
-        "."
+        ".",
+        "./disk"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/form-data"
     },
@@ -280,6 +284,23 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/helmet"
     },
     {
+      "name": "@nextrush/http-codec",
+      "version": "1.0.0",
+      "responsibility": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
+      "entrypoints": [
+        ".",
+        "./encoding",
+        "./http",
+        "./metadata",
+        "./net",
+        "./symbols",
+        "./text",
+        "./thenable",
+        "./time"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/http-codec"
+    },
+    {
       "name": "@nextrush/logger",
       "version": "2.0.1",
       "responsibility": "Request logging middleware for NextRush - wraps @nextrush/log",
@@ -297,8 +318,7 @@
         "./cls",
         "./diagnostics",
         "./otel",
-        "./profiler",
-        "./worker"
+        "./profiler"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/observe"
     },
@@ -371,6 +391,15 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
     },
     {
+      "name": "@nextrush/schema",
+      "version": "1.0.0",
+      "responsibility": "Portable Standard Schema v1 runtime validation helpers for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/schema"
+    },
+    {
       "name": "@nextrush/security",
       "version": "1.0.2",
       "responsibility": "Composite secure-by-default preset for NextRush — helmet + strict cookies + CSRF + rate limit in one call",
@@ -380,23 +409,24 @@
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/security"
     },
     {
-      "name": "@nextrush/shared",
+      "name": "@nextrush/stage",
       "version": "1.0.0",
-      "responsibility": "Portable shared runtime helpers for NextRush (tree-shakeable domain subpaths)",
+      "responsibility": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
       "entrypoints": [
         ".",
-        "./encoding",
-        "./error",
-        "./executor",
-        "./http",
-        "./net",
-        "./schema",
-        "./settle",
-        "./text",
-        "./thenable",
-        "./time"
+        "./exec",
+        "./meta"
       ],
-      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/shared"
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage"
+    },
+    {
+      "name": "@nextrush/stage-meta",
+      "version": "1.0.0",
+      "responsibility": "Lightweight stage metadata, security capabilities, canonical auth-policy helpers, and defineMiddleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage-meta"
     },
     {
       "name": "@nextrush/static",
@@ -412,7 +442,8 @@
       "version": "1.2.0",
       "responsibility": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
       "entrypoints": [
-        "."
+        ".",
+        "./symbols"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stream"
     },
@@ -423,8 +454,7 @@
       "entrypoints": [
         ".",
         "./cls",
-        "./diagnostics",
-        "./worker"
+        "./diagnostics"
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/telemetry"
     },
@@ -451,8 +481,7 @@
       "version": "4.4.0",
       "responsibility": "Shared TypeScript types for NextRush framework",
       "entrypoints": [
-        ".",
-        "./symbols"
+        "."
       ],
       "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/types",
       "public_api": [

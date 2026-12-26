@@ -8,12 +8,10 @@ import { MaxRoomsExceededError, RoomManager } from '../room-manager';
 import { WebSocketServer } from '../server';
 import type { WSConnection } from '../types';
 import {
-    DEFAULT_MAX_ROOMS_PER_CONNECTION,
     DEFAULT_WS_OPTIONS,
     escapeRegex,
     MAX_ROOM_NAME_LENGTH,
     validateRoomName,
-    WS_READY_STATE_OPEN,
 } from '../types';
 
 interface WithHeartbeatTimer {
@@ -316,7 +314,9 @@ describe('WebSocketServer options', () => {
       heartbeatInterval: 60000,
       clientTimeout: 60000,
       maxConnections: 1000,
+      maxRooms: 10000,
       maxRoomsPerConnection: 100,
+      maxBufferedAmount: 16 * 1024 * 1024,
       allowedOrigins: [],
       perMessageDeflate: false,
     });
@@ -343,20 +343,25 @@ describe('WebSocketServer options', () => {
     expect(roomManager.getMaxRoomsPerConnection()).toBe(50);
     expect(wss.getRooms()).toEqual([]);
     const internals = wss as unknown as {
-      allowAllOrigins: boolean;
-      exactOrigins: Set<string>;
-      wildcardOriginRegexes: RegExp[];
       resolvedOptions: { allowedOrigins: string[] };
+      upgradeGate: {
+        originPolicy: {
+          allowAllOrigins: boolean;
+          exactOrigins: ReadonlySet<string>;
+          singleWildcardOrigins: readonly [string, string][];
+        };
+        verifyOrigin: (req: unknown) => boolean;
+      };
     };
+    const { originPolicy } = internals.upgradeGate;
     expect(internals.resolvedOptions.allowedOrigins).toEqual(['https://example.com', 'https://*.example.com']);
-    expect([...internals.exactOrigins]).toEqual(['https://example.com']);
-    expect(
-      internals.wildcardOriginRegexes.map((regex) => [
-        regex.test('https://app.example.com'),
-        regex.test('https://evil.example.com.attacker.test'),
-      ]),
-    ).toEqual([[true, false]]);
-    expect(internals.allowAllOrigins).toBe(false);
+    expect([...originPolicy.exactOrigins]).toEqual(['https://example.com']);
+    expect(originPolicy.singleWildcardOrigins).toEqual([['https://', '.example.com']]);
+    expect([
+      internals.upgradeGate.verifyOrigin({ headers: { origin: 'https://app.example.com' } }),
+      internals.upgradeGate.verifyOrigin({ headers: { origin: 'https://evil.example.com.attacker.test' } }),
+    ]).toEqual([true, false]);
+    expect(originPolicy.allowAllOrigins).toBe(false);
   });
 });
 
@@ -390,7 +395,7 @@ describe('WebSocketServer heartbeat unref (F-04a, D4a)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
 
     expect(heartbeatTimer).not.toBeNull();
-    expect(heartbeatTimer?.hasRef?.()).toBe(false);
+    expect(heartbeatTimer?.hasRef()).toBe(false);
 
     wss.close();
   });
@@ -449,7 +454,7 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
     expect(heartbeatTimer).not.toBeNull();
 
-    await ext.destroy?.();
+    await ext.destroy?.({} as never);
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect((wss as unknown as WithHeartbeatTimer).heartbeatTimer).toBeNull();
@@ -486,8 +491,10 @@ describe('Exports', () => {
       maxPayload: 1048576,
       heartbeatInterval: 30000,
       clientTimeout: 60000,
-      maxConnections: 0,
+      maxConnections: 10000,
+      maxRooms: 10000,
       maxRoomsPerConnection: 100,
+      maxBufferedAmount: 16 * 1024 * 1024,
       allowedOrigins: [],
       perMessageDeflate: false,
     });
@@ -586,7 +593,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
 
   const nextMessage = (client: WebSocket): Promise<string> =>
     new Promise((resolve) => {
-      client.once('message', (data) => resolve(data.toString()));
+      client.once('message', (data) => resolve(typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf8')));
     });
   const waitClose = (client: WebSocket): Promise<{ code: number; reason: string }> =>
     new Promise((resolve) => {
@@ -625,7 +632,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
   });
 
   it('closes oversized single and fragmented messages with exact 1009 and no delivery', async () => {
-    const senders: Array<(client: WebSocket) => void> = [
+    const senders: ((client: WebSocket) => void)[] = [
       (client) => client.send('123456789'),
       (client) => {
         const frame = client as unknown as { send(data: string, options: object): void };
@@ -764,7 +771,7 @@ describe('WebSocketServer adversarial exact behaviour', () => {
         const client = await connect(port);
         clientList.push(client);
         client.on('message', (data) => {
-          received[i]!.push(data.toString());
+          received[i]!.push(typeof data === 'string' ? data : Buffer.from(data as ArrayBuffer).toString('utf8'));
         });
         client.once('close', () => {
           closeCounts[i] = closeCounts[i]! + 1;
@@ -812,5 +819,25 @@ describe('WebSocketServer adversarial exact behaviour', () => {
       expect(server.getRooms()).toEqual([]);
       expect(closeCounts).toEqual(Array.from({ length: 50 }, () => 1));
     });
+  });
+
+  it('matches single-wildcard origins without RegExp while blocking delimiter smuggling', () => {
+    const server = new WebSocketServer({
+      allowedOrigins: ['https://*.example.com'],
+    });
+    const verify = (origin: string | undefined) =>
+      (
+        server as unknown as { upgradeGate: { verifyOrigin: (req: unknown) => boolean } }
+      ).upgradeGate.verifyOrigin({
+        headers: origin === undefined ? {} : { origin },
+      });
+
+    expect(verify('https://app.example.com')).toBe(true);
+    expect(verify('https://sub.app.example.com')).toBe(true);
+    expect(verify('https://.example.com')).toBe(false);
+    expect(verify('https://evil.example.com.attacker.com')).toBe(false);
+    expect(verify('https://user@app.example.com')).toBe(false);
+    expect(verify('https://app.example.com:8443')).toBe(false);
+    expect(verify(undefined)).toBe(false);
   });
 });

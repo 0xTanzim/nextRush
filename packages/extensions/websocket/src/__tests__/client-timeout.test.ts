@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { WebSocketServer } from '../server';
 import type { WSConnection } from '../types';
 
@@ -9,7 +9,7 @@ interface FakeSocket {
   readyState: number;
   pings: number;
   closed: { code?: number; reason?: string } | null;
-  listeners: Map<string, Array<(...args: unknown[]) => void>>;
+  listeners: Map<string, ((...args: unknown[]) => void)[]>;
   on(event: string, listener: (...args: unknown[]) => void): this;
   off(event: string, listener: (...args: unknown[]) => void): this;
   removeListener(event: string, listener: (...args: unknown[]) => void): this;
@@ -20,7 +20,7 @@ interface FakeSocket {
 }
 
 function createFakeSocket(options: { autoPong?: boolean; throwOnPing?: boolean } = {}): FakeSocket {
-  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
   const socket: FakeSocket = {
     readyState: 1,
     pings: 0,
@@ -88,7 +88,7 @@ describe('WebSocketServer clientTimeout enforcement', () => {
   afterEach(async () => {
     vi.useRealTimers();
     for (const s of servers.splice(0)) {
-      await s.close();
+      s.close();
     }
     for (const h of httpServers.splice(0)) {
       await new Promise<void>((resolve) => {
@@ -99,16 +99,16 @@ describe('WebSocketServer clientTimeout enforcement', () => {
   });
 
   it('rejects invalid clientTimeout values at construction', () => {
-    expect(() => new WebSocketServer({ clientTimeout: 0 })).toThrowError(
+    expect(() => new WebSocketServer({ clientTimeout: 0 })).toThrow(
       expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
     );
-    expect(() => new WebSocketServer({ clientTimeout: -100 })).toThrowError(
+    expect(() => new WebSocketServer({ clientTimeout: -100 })).toThrow(
       expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
     );
-    expect(() => new WebSocketServer({ clientTimeout: Number.NaN })).toThrowError(
+    expect(() => new WebSocketServer({ clientTimeout: Number.NaN })).toThrow(
       expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
     );
-    expect(() => new WebSocketServer({ clientTimeout: Number.POSITIVE_INFINITY })).toThrowError(
+    expect(() => new WebSocketServer({ clientTimeout: Number.POSITIVE_INFINITY })).toThrow(
       expect.objectContaining({ code: 'WS_INVALID_OPTIONS' }),
     );
     expect(() => new WebSocketServer({ clientTimeout: undefined })).not.toThrow();
@@ -248,7 +248,7 @@ describe('WebSocketServer clientTimeout enforcement', () => {
 
   it('enforces clientTimeout bounds across arbitrary (heartbeatInterval, clientTimeout) pairs', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 10, max: 120 }),
         fc.integer({ min: 10, max: 120 }),
         async (heartbeatInterval, clientTimeout) => {
@@ -272,7 +272,7 @@ describe('WebSocketServer clientTimeout enforcement', () => {
             expect(silent.closed).toEqual({ code: 1001, reason: 'Connection timeout' });
             expect(healthy.closed).toBeNull();
           } finally {
-            await server.close();
+            server.close();
             httpServer.close();
             vi.useRealTimers();
           }

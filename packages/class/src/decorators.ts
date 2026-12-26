@@ -1,6 +1,6 @@
 import type { Constructor } from '@nextrush/di';
 import { acceptQuery } from '@nextrush/router';
-import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/types/symbols';
+import { CLASS_PARAM_DECORATOR_FACTORY_KEY } from '@nextrush/stage-meta';
 import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
 import {
@@ -23,6 +23,7 @@ import {
   type RouteContext,
   type RouteDocMetadata,
   type RouteMetadata,
+  type Stage3DecoratorContextMeta,
   type RouteValidationConfig,
   type StandardSchemaV1,
   type ValidateOptions,
@@ -65,7 +66,7 @@ interface Stage3DecoratorContext {
   readonly metadata?: Record<PropertyKey, unknown>;
 }
 
-function isStage3Context(value: unknown): value is Stage3DecoratorContext {
+export function isStage3Context(value: unknown): value is Stage3DecoratorContext & Stage3DecoratorContextMeta {
   return (
     typeof value === 'object' &&
     value !== null &&

@@ -30,14 +30,14 @@ test('normalizeDurationArg appends seconds to a unitless positive integer and pa
 
 test('publishable gate shares the duration parser: an hour-long run is not rejected as "below the minimum"', () => {
   const outcome = derivePublishable(makePublishableConfig({ duration: '1h' }), {});
-  assert.doesNotMatch(String(outcome.reason), /below the 10s minimum/);
+  assert.doesNotMatch(String(outcome.reason), /below the 30s minimum/);
 });
 
 test('publishable gate understands millisecond durations instead of treating them as unparseable', () => {
   const outcome = derivePublishable(makePublishableConfig({ duration: '500ms' }), {});
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /500ms/);
-  assert.match(outcome.reason, /below the 10s minimum/);
+  assert.match(outcome.reason, /below the 30s minimum/);
 });
 
 test('publishable gate reports an unparseable duration as such instead of a misleading shortfall', () => {
@@ -67,8 +67,8 @@ test('normalizeDurationArg turns a unitless zero into 0s so "--warmup 0" can mea
 test('resolveTimingOverrides rejects a warmup wrk cannot run instead of letting warmup fail silently', async () => {
   const { resolveTimingOverrides } = await import('../../cli/benchmark-config.js');
   const { PROFILES } = await import('../../../catalog/profiles.js');
-  const { UsageError } = await import('../../core/args.js');
-  for (const flag of ['warmup', 'scenario-warmup', 'time']) {
+  const { UsageError } = await import('../../core/cli-error.js');
+  for (const flag of ['warmup', 'scenario-warmup', 'duration']) {
     assert.throws(
       () => resolveTimingOverrides(PROFILES.quick, { [flag]: '1.5s' }, {}),
       (error) => error instanceof UsageError && error.message.includes(`--${flag}`)
@@ -80,7 +80,7 @@ test('resolveTimingOverrides rejects a warmup wrk cannot run instead of letting 
 test('resolveTimingOverrides normalizes unitless values and allows warmup 0', async () => {
   const { resolveTimingOverrides } = await import('../../cli/benchmark-config.js');
   const { PROFILES } = await import('../../../catalog/profiles.js');
-  const profile = resolveTimingOverrides(PROFILES.quick, { time: '7', warmup: '0', 'scenario-warmup': '2' }, {});
+  const profile = resolveTimingOverrides(PROFILES.quick, { duration: '7', warmup: '0', 'scenario-warmup': '2' }, {});
   assert.equal(profile.duration, '7s');
   assert.equal(profile.warmupDuration, '0s');
   assert.equal(profile.scenarioWarmupDuration, '2s');

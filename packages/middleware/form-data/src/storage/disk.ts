@@ -1,5 +1,5 @@
-import { createWriteStream } from 'node:fs';
-import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
+import { lstat, mkdir, open, realpath, unlink } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -17,12 +17,23 @@ export class DiskStorage implements StorageStrategy {
   private readonly dest: string;
   private readonly destPrefix: string;
   private readonly filenameFn: (info: FileInfo) => string;
+  private readonly hasCustomFilename: boolean;
   private dirCreated = false;
 
   constructor(options: DiskStorageOptions) {
     this.dest = resolve(options.dest);
     this.destPrefix = this.dest.endsWith(sep) ? this.dest : `${this.dest}${sep}`;
+    this.hasCustomFilename = options.filename !== undefined;
     this.filenameFn = options.filename ?? ((info) => DiskStorage.defaultFilename(info));
+  }
+
+  private openFlags(): number {
+    return (
+      fsConstants.O_WRONLY |
+      fsConstants.O_CREAT |
+      (fsConstants.O_NOFOLLOW | 0) |
+      (this.hasCustomFilename ? fsConstants.O_TRUNC : fsConstants.O_EXCL)
+    );
   }
 
   private async resolveSafeTargetPath(info: FileInfo): Promise<string> {
@@ -65,12 +76,26 @@ export class DiskStorage implements StorageStrategy {
 
     const resolved = await this.resolveSafeTargetPath(info);
 
+    let fh: Awaited<ReturnType<typeof open>> | undefined;
+    let opened = false;
     try {
-      await writeFile(resolved, data);
+      fh = await open(resolved, this.openFlags(), 0o600);
+      opened = true;
+      await fh.writeFile(data);
     } catch (error: unknown) {
-      await this.removeFile(resolved);
+      if (fh !== undefined) {
+        await fh.close().catch(() => undefined);
+        fh = undefined;
+      }
+      if (opened) {
+        await this.removeFile(resolved);
+      }
       const message = error instanceof Error ? error.message : 'Unknown write error';
       throw Errors.storageError(message);
+    } finally {
+      if (fh !== undefined) {
+        await fh.close().catch(() => undefined);
+      }
     }
 
     return { size: data.byteLength, path: resolved };
@@ -82,12 +107,17 @@ export class DiskStorage implements StorageStrategy {
     const resolved = await this.resolveSafeTargetPath(info);
 
     let size = 0;
+    let fh: Awaited<ReturnType<typeof open>> | undefined;
+    let opened = false;
 
     try {
+      fh = await open(resolved, this.openFlags(), 0o600);
+      opened = true;
       const nodeStream = Readable.fromWeb(
         stream as import('node:stream/web').ReadableStream<Uint8Array>
       );
-      const writeStream = createWriteStream(resolved);
+      const writeStream = fh.createWriteStream({ autoClose: true });
+      fh = undefined;
 
       nodeStream.on('data', (chunk: Buffer | Uint8Array) => {
         size += chunk.length;
@@ -95,7 +125,12 @@ export class DiskStorage implements StorageStrategy {
 
       await pipeline(nodeStream, writeStream);
     } catch (error: unknown) {
-      await this.removeFile(resolved);
+      if (fh !== undefined) {
+        await fh.close().catch(() => undefined);
+      }
+      if (opened) {
+        await this.removeFile(resolved);
+      }
       const message = error instanceof Error ? error.message : 'Unknown write error';
       throw Errors.storageError(message);
     }

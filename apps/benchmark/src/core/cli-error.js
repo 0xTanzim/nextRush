@@ -34,6 +34,6 @@ export function exitWithError(error, { json = false } = {}) {
   const report = toErrorReport(error);
   logError(report.message);
   if (report.fix) process.stderr.write(`  fix: ${report.fix}\n`);
-  if (json) process.stdout.write(`${JSON.stringify({ ok: false, error: report, details: error.details ?? null })}\n`);
+  if (json) process.stdout.write(`${JSON.stringify({ ok: false, error: report, details: error?.details ?? null })}\n`);
   process.exit(error instanceof CliError ? error.exitCode : EXIT.FAILURE);
 }

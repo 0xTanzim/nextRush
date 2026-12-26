@@ -1,5 +1,5 @@
 import express from 'express';
-import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../constants.js';
+import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST, MAX_BODY_BYTES } from '../../constants.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -26,7 +26,7 @@ const PORT = parseInt(process.env.PORT || '8080', 10);
 const app = express();
 app.disable('x-powered-by');
 app.set('etag', false);
-const jsonParser = express.json();
+const jsonParser = express.json({ limit: MAX_BODY_BYTES });
 
 app.get('/', (_req, res) => {
   res.json(HELLO_WORLD);
@@ -92,8 +92,9 @@ app.get('/error', () => {
 });
 
 // eslint-disable-next-line no-unused-vars -- Express identifies error middleware by 4 args.
-app.use((_err, _req, res, _next) => {
-  res.status(500).json(ERROR_BODY);
+app.use((err, _req, res, _next) => {
+  const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json(status === 413 ? { error: 'Payload Too Large' } : ERROR_BODY);
 });
 
 const server = app.listen({ port: PORT, host: LISTEN_HOST, backlog: LISTEN_BACKLOG }, () => {

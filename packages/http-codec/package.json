@@ -1,0 +1,93 @@
+{
+  "name": "@nextrush/http-codec",
+  "version": "1.0.0",
+  "description": "Portable HTTP, wire, network, encoding, stream, and prototype-safe metadata codecs for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./http": {
+      "nextrush-source": "./src/http.ts",
+      "types": "./dist/http.d.ts",
+      "import": "./dist/http.js"
+    },
+    "./net": {
+      "nextrush-source": "./src/net.ts",
+      "types": "./dist/net.d.ts",
+      "import": "./dist/net.js"
+    },
+    "./encoding": {
+      "nextrush-source": "./src/encoding.ts",
+      "types": "./dist/encoding.d.ts",
+      "import": "./dist/encoding.js"
+    },
+    "./time": {
+      "nextrush-source": "./src/time.ts",
+      "types": "./dist/time.d.ts",
+      "import": "./dist/time.js"
+    },
+    "./thenable": {
+      "nextrush-source": "./src/thenable.ts",
+      "types": "./dist/thenable.d.ts",
+      "import": "./dist/thenable.js"
+    },
+    "./text": {
+      "nextrush-source": "./src/text.ts",
+      "types": "./dist/text.d.ts",
+      "import": "./dist/text.js"
+    },
+    "./metadata": {
+      "nextrush-source": "./src/metadata.ts",
+      "types": "./dist/metadata.d.ts",
+      "import": "./dist/metadata.js"
+    },
+    "./symbols": {
+      "nextrush-source": "./src/symbols.ts",
+      "types": "./dist/symbols.d.ts",
+      "import": "./dist/symbols.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "lint": "oxlint src",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/types": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/http-codec"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/http-codec#readme"
+}

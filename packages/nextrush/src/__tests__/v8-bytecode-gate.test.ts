@@ -16,13 +16,14 @@ describe('V8 TurboFan inlining bytecode budget for hot-path functions (<= 100 B)
 
       const r = createRouter();
       r.get('/users/:id', (ctx) => ctx.json({ id: ctx.params.id }));
+      r.post('/users/:id', (ctx) => ctx.json({ id: ctx.params.id }));
       r.get('/hello', (ctx) => ctx.json({ ok: true }));
       r.routes();
       const app = createApp({ router: r });
       const h = createHandler(app, { timeout: 0 });
       for (let i = 0; i < 10; i++) {
         h(
-          { method: 'GET', url: i & 1 ? '/hello' : '/users/42', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+          { method: i % 3 === 2 ? 'POST' : 'GET', url: i & 1 ? '/hello' : '/users/42', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
           Object.assign(new EventEmitter(), { headersSent: false, writeHead() { return this; }, end() {}, setHeader() {}, hasHeader() { return false; } })
         );
       }

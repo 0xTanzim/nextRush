@@ -57,7 +57,7 @@ describe('ValidationError', () => {
 
     it('should work without rule', () => {
       const error = ValidationError.fromField('name', 'Name is required');
-      expect(error.issues[0].rule).toBeUndefined();
+      expect(error.issues[0]?.rule).toBeUndefined();
       expect(error.status).toBe(400);
     });
 
@@ -76,9 +76,9 @@ describe('ValidationError', () => {
       });
 
       expect(error.issues).toHaveLength(3);
-      expect(error.issues[0].path).toBe('email');
-      expect(error.issues[1].path).toBe('name');
-      expect(error.issues[2].path).toBe('age');
+      expect(error.issues[0]?.path).toBe('email');
+      expect(error.issues[1]?.path).toBe('name');
+      expect(error.issues[2]?.path).toBe('age');
       expect(error.status).toBe(400);
     });
 
@@ -111,8 +111,8 @@ describe('ValidationError', () => {
 
       const emailErrors = error.getErrorsFor('email');
       expect(emailErrors).toHaveLength(2);
-      expect(emailErrors[0].message).toBe('Invalid format');
-      expect(emailErrors[1].message).toBe('Already exists');
+      expect(emailErrors[0]?.message).toBe('Invalid format');
+      expect(emailErrors[1]?.message).toBe('Already exists');
     });
 
     it('should return empty array if no errors', () => {
@@ -223,7 +223,7 @@ describe('RangeValidationError', () => {
   it('should create range error with min and max', () => {
     const error = new RangeValidationError('rating', 1, 5);
     expect(error.message).toBe('rating must be at least 1 and at most 5');
-    expect(error.issues[0].expected).toEqual({ min: 1, max: 5 });
+    expect(error.issues[0]?.expected).toEqual({ min: 1, max: 5 });
   });
 });
 
@@ -249,8 +249,8 @@ describe('PatternError', () => {
     const error = new PatternError('phone', '^\\d{10}$');
 
     expect(error.message).toBe('phone does not match required pattern');
-    expect(error.issues[0].expected).toBe('^\\d{10}$');
-    expect(error.issues[0].rule).toBe('pattern');
+    expect(error.issues[0]?.expected).toBe('^\\d{10}$');
+    expect(error.issues[0]?.rule).toBe('pattern');
   });
 
   it('should create pattern error with custom message', () => {
@@ -264,13 +264,13 @@ describe('InvalidEmailError', () => {
     const error = new InvalidEmailError();
 
     expect(error.message).toBe('Invalid email address');
-    expect(error.issues[0].path).toBe('email');
-    expect(error.issues[0].rule).toBe('email');
+    expect(error.issues[0]?.path).toBe('email');
+    expect(error.issues[0]?.rule).toBe('email');
   });
 
   it('should create email error with custom field', () => {
     const error = new InvalidEmailError('contactEmail');
-    expect(error.issues[0].path).toBe('contactEmail');
+    expect(error.issues[0]?.path).toBe('contactEmail');
   });
 
   it('should accept custom status', () => {
@@ -284,13 +284,13 @@ describe('InvalidUrlError', () => {
     const error = new InvalidUrlError();
 
     expect(error.message).toBe('Invalid URL');
-    expect(error.issues[0].path).toBe('url');
-    expect(error.issues[0].rule).toBe('url');
+    expect(error.issues[0]?.path).toBe('url');
+    expect(error.issues[0]?.rule).toBe('url');
   });
 
   it('should create URL error with custom field', () => {
     const error = new InvalidUrlError('website');
-    expect(error.issues[0].path).toBe('website');
+    expect(error.issues[0]?.path).toBe('website');
   });
 
   it('should accept custom status', () => {
@@ -322,7 +322,7 @@ describe('Complex validation scenarios', () => {
       },
     ]);
 
-    expect(error.issues[0].expected).toEqual({ min: 18, max: 120 });
-    expect(error.issues[0].received).toBe(150);
+    expect(error.issues[0]?.expected).toEqual({ min: 18, max: 120 });
+    expect(error.issues[0]?.received).toBe(150);
   });
 });

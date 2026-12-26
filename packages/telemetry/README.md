@@ -117,9 +117,9 @@ In production, endpoints are disabled unless `authorize(ctx)` or `allowUnauthent
 | --- | --- | --- |
 | Level 0 (Default) | `observe('orders-api')` / `ObserveModule.forRoot('orders-api')` | 95% of apps: auto-tracing, metrics, wide events, OTLP env vars |
 | Level 1 (Daily App) | `trace`, `wrap`, `tracedFetch`, `captureError`, `@Span`, `@Metric` | Custom business spans, DB/cache wrappers, outbound trace propagation |
-| Level 2 (Advanced) | `createTelemetry()`, `@nextrush/telemetry/worker`, `/cls`, `/diagnostics` | Custom sinks, SAB SPSC worker offload, custom sampling/redaction |
+| Level 2 (Advanced) | `createTelemetry()`, `/cls`, `/diagnostics` | Inline custom sinks, custom sampling/redaction |
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for internal ring-buffer, SPSC worker, and cardinality design.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for internal ring-buffer and cardinality design.
 
 ## License
 

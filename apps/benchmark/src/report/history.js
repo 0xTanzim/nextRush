@@ -12,6 +12,8 @@ function summarize(report) {
 
   return {
     runId: scoreboard.runId,
+    schemaVersion: report?.schemaVersion ?? null,
+    fingerprintHash: report?.environmentFingerprint?.staticHash ?? null,
     profile: scoreboard.profile,
     publishable: scoreboard.publishable,
     tool: scoreboard.tool,
@@ -29,6 +31,12 @@ function summarize(report) {
 }
 
 function incomparableReason(run, anchor) {
+  if (run.schemaVersion !== anchor.schemaVersion) {
+    return `different schema (${run.schemaVersion ?? 'missing'})`;
+  }
+  if (run.fingerprintHash && anchor.fingerprintHash && run.fingerprintHash !== anchor.fingerprintHash) {
+    return 'different environment fingerprint';
+  }
   if (!run.publishable) return 'not publishable';
   if (run.tool !== anchor.tool) return `different tool (${run.tool})`;
   if (run.frameworkIds.join('+') !== anchor.frameworkIds.join('+')) {
@@ -39,6 +47,9 @@ function incomparableReason(run, anchor) {
   }
   if (run.scenarioIds.join('+') !== anchor.scenarioIds.join('+')) {
     return `different scenario set (${run.scenarioIds.length})`;
+  }
+  if (!run.fingerprintHash || !anchor.fingerprintHash) {
+    return 'missing environment fingerprint';
   }
   return null;
 }

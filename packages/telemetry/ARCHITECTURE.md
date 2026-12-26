@@ -1,6 +1,6 @@
 # `@nextrush/telemetry` — Architecture
 
-> Pure-Web L1 telemetry core (`0` runtime dependencies) with dense typed-array route histograms, fail-closed W3C trace propagation, and optional L2/L3 worker offload over `SharedArrayBuffer` SPSC rings.
+> Pure-Web L1 telemetry core (`0` runtime dependencies) with dense typed-array route histograms and fail-closed W3C trace propagation, running strictly inline. *(Superseded: the former `./worker` `SharedArrayBuffer` offload subpath was purged in `telemetry-worker-surface-purge` — see `ADR-0043`.)*
 
 ## At a glance
 
@@ -8,18 +8,18 @@
 | --- | --- |
 | **Package** | `@nextrush/telemetry` |
 | **Version / maturity** | `1.0.0` (New) |
-| **Architectural layer / boundary** | L1 portable core (`.`); L2/L3 optional subpaths (`./cls`, `./diagnostics`, `./worker`) |
+| **Architectural layer / boundary** | L1 portable core (`.`); L2 optional subpaths (`./cls`, `./diagnostics`) |
 | **Repository path** | `packages/telemetry` |
 | **Direct internal dependencies** | `@nextrush/types` (optional peer: `@nextrush/cls`) |
 | **Important external dependencies** | None (`0` runtime third-party dependencies) |
-| **Public entry points** | `.`, `./cls`, `./diagnostics`, `./worker` |
+| **Public entry points** | `.`, `./cls`, `./diagnostics` |
 | **Runtime / platform** | Node.js `>=24`, Bun, Deno, Cloudflare Workers (`workerd`), Vercel/Netlify Edge, Serverless |
 | **State / resource scope** | Application-scoped `HistogramBank`, bounded queue/ring, `.unref()`'d flush timers |
 | **Primary verification** | `pnpm --filter @nextrush/telemetry test` |
 
 ## 1. Purpose and system context
 
-`@nextrush/telemetry` separates **hot-path request observation** from **wire serialization and export** (`@nextrush/otel`) and **runtime-specific profiling** (`@nextrush/profiler`). The ergonomic `observe()` / `ObserveModule` entrypoint lives in `@nextrush/observe` (meta-package wrapping telemetry + otel + profiler). Keeping the root entrypoint (`.`) 100% free of `node:*` imports allows the same telemetry core to run on bare Web/Edge isolates (`workerd`) while opting into `AsyncLocalStorage`, `node:diagnostics_channel`, or `worker_threads` + `SharedArrayBuffer` only via dedicated subpaths.
+`@nextrush/telemetry` separates **hot-path request observation** from **wire serialization and export** (`@nextrush/otel`) and **runtime-specific profiling** (`@nextrush/profiler`). The ergonomic `observe()` / `ObserveModule` entrypoint lives in `@nextrush/observe` (meta-package wrapping telemetry + otel + profiler). Keeping the root entrypoint (`.`) 100% free of `node:*` imports allows the same telemetry core to run on bare Web/Edge isolates (`workerd`) while opting into `AsyncLocalStorage` or `node:diagnostics_channel` only via dedicated subpaths.
 
 ```mermaid
 flowchart TB
@@ -31,26 +31,20 @@ flowchart TB
         Obs --> W3C
     end
 
-    subgraph L2["L2/L3 Optional Subpaths"]
+    subgraph L2["L2 Optional Subpaths"]
         CLS["./cls (AsyncLocalStorage SlottedView)"]
         Diag["./diagnostics (node:diagnostics_channel)"]
-        Worker["./worker (SPSC SAB Ring + SlabPool + cgroup/PSS + N:1 Hub)"]
     end
 
     Core["@nextrush/core / @nextrush/class / @nextrush/stream"] --> Obs
     W3C -->|"TelemetrySink"| Otel["@nextrush/otel (OTLP JSON/Protobuf)"]
     Obs -.-> CLS
     Obs -.-> Diag
-    W3C -.-> Worker
 ```
 
-## 2. Adaptive transport topologies (`./worker`)
+## 2. Inline execution model
 
-`resolveTransportMode()` selects one of three topologies deterministically from `RuntimeCapabilities` and Linux `cgroup v2` quotas (without spawning unnecessary V8 isolates on constrained containers or `SO_REUSEPORT` multi-process deployments):
-
-1. **`inline`**: Edge/Serverless/constrained containers (`< 512 MiB` or `< 2 vCPU`) or metrics-only setups (`sinks.length === 0`). Plain non-atomic `Uint32Array` writes on the HTTP event loop; flushed via `waitUntil()` or async timer.
-2. **`worker` (1:1)**: Single-process Node/Bun with remote sinks and sufficient `cgroup` headroom. HTTP thread writes to a `SharedArrayBuffer` SPSC ring (`SpscRingBuffer`, power-of-2 capacity, dual item + byte budget) and a dedicated Telemetry Worker drains, redacts, and exports off the event loop.
-3. **`shared-worker-pool` (N:1)**: In-process `worker_threads` HTTP clusters register disjoint SPSC rings with `createSharedTelemetryHub()`, sharing one Telemetry Worker across `N` HTTP threads to cut telemetry PSS by `N`x.
+Telemetry records metrics into flat typed arrays on the HTTP event loop and flushes configured `TelemetrySink` implementations asynchronously (via `waitUntil()` on Edge/Serverless or `.unref()`'d timers on long-running runtimes). *(Superseded: the former off-thread `./worker` subpath and `TransportOptions` modes were purged in `telemetry-worker-surface-purge`; any future off-thread exporter must follow `ADR-0043`.)*
 
 ## 3. Request, streaming, and shutdown lifecycle
 

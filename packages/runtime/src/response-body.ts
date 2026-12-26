@@ -1,5 +1,5 @@
 import type { ResponseBody } from '@nextrush/types';
-import { isNodeReadable } from '@nextrush/shared/text';
+import { isNodeReadable } from '@nextrush/http-codec/text';
 import { utf8ByteLength } from './body-size-guard';
 import { serializeJson } from './serialize-json';
 

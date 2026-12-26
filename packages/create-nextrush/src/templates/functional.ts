@@ -1,6 +1,5 @@
-import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
-import { generateConfig, getAppImports } from './shared.js';
+import { generateAppTemplate, generateConfig } from './shared.js';
 
 export function generateFunctional(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
@@ -22,53 +21,26 @@ export function generateFunctional(options: ProjectOptions): FileMap {
 }
 
 function generateApp(options: ProjectOptions): string {
-  const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
-  const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
-
-  const lines: string[] = [];
-
-  lines.push(...getAppImports(['errorHandler']));
-
-  if (middlewareImports) {
-    lines.push(middlewareImports);
-  }
-
-  lines.push("import { config } from './config/index.js';");
-  lines.push("import { logger } from './middleware/logger.js';");
-  lines.push("import { healthRouter } from './routes/health.routes.js';");
-  lines.push("import { todosRouter } from './routes/todos.routes.js';");
-  lines.push('');
-  lines.push('const router = createRouter();');
-  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
-  lines.push('');
-  lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push(
-    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
-  );
-  lines.push('');
-  lines.push('// Request logging');
-  lines.push('app.use(logger());');
-  lines.push('');
-
-  if (middlewareSetup) {
-    lines.push('// Middleware');
-    lines.push(middlewareSetup);
-    lines.push('');
-  }
-
-  lines.push('// Routes');
-  lines.push("router.get('/', async (ctx, next) => {");
-  lines.push("  ctx.set('x-request-tag', 'scaffold');");
-  lines.push('  await next();');
-  lines.push('}, (ctx) => {');
-  lines.push("  ctx.json({ message: 'Welcome to NextRush!' });");
-  lines.push('});');
-  lines.push('');
-  lines.push("app.route('/health', healthRouter);");
-  lines.push("app.route('/todos', todosRouter);");
-  lines.push('');
-
-  return lines.join('\n');
+  return generateAppTemplate(options, {
+    localImports: [
+      "import { logger } from './middleware/logger.js';",
+      "import { healthRouter } from './routes/health.routes.js';",
+      "import { todosRouter } from './routes/todos.routes.js';",
+    ],
+    beforeMiddleware: ['// Request logging', 'app.use(logger());', ''],
+    routes: [
+      '// Routes',
+      "router.get('/', async (ctx, next) => {",
+      "  ctx.set('x-request-tag', 'scaffold');",
+      '  await next();',
+      '}, (ctx) => {',
+      "  ctx.json({ message: 'Welcome to NextRush!' });",
+      '});',
+      '',
+      "app.route('/health', healthRouter);",
+      "app.route('/todos', todosRouter);",
+    ],
+  });
 }
 
 function generateTypes(): string {

@@ -19,7 +19,7 @@ afterAll(() => {
 function createStaticContext(method: string, path = '/search.json'): Context {
   let status = 200;
   return {
-    method,
+    method: method as Context['method'],
     url: path,
     path,
     query: {},
@@ -42,7 +42,7 @@ function createStaticContext(method: string, path = '/search.json'): Context {
     set: vi.fn(),
     get: () => undefined,
     next: async () => {},
-  };
+  } as unknown as Context;
 }
 
 describe('HTTP QUERY method in @nextrush/static', () => {

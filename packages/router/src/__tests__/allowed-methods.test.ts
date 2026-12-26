@@ -1,4 +1,4 @@
-import type { Context } from '@nextrush/types';
+import type { Context, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -35,8 +35,8 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('sets the Allow header and 200 status on an OPTIONS request to a known static path', async () => {
-    router.get('/r', vi.fn());
-    router.post('/r', vi.fn());
+    router.get('/r', vi.fn<RouteHandler>());
+    router.post('/r', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/r', status: 404 });
     const middleware = router.allowedMethods();
@@ -49,8 +49,8 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('sets 405 and Allow header when the method is not registered for a known path', async () => {
-    router.get('/r', vi.fn());
-    router.post('/r', vi.fn());
+    router.get('/r', vi.fn<RouteHandler>());
+    router.post('/r', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'DELETE', path: '/r', status: 404 });
     const middleware = router.allowedMethods();
@@ -61,7 +61,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('leaves status untouched when the path is completely unknown (findNode returns null)', async () => {
-    router.get('/known', vi.fn());
+    router.get('/known', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'GET', path: '/totally-unknown', status: 404 });
     const middleware = router.allowedMethods();
@@ -72,7 +72,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('resolves a param route via findNode (paramChild branch)', async () => {
-    router.get('/users/:id', vi.fn());
+    router.get('/users/:id', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/users/42', status: 404 });
     const middleware = router.allowedMethods();
@@ -83,7 +83,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('resolves a wildcard route via findNode (wildcardChild branch)', async () => {
-    router.get('/files/*', vi.fn());
+    router.get('/files/*', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/files/a/b/c', status: 404 });
     const middleware = router.allowedMethods();
@@ -94,8 +94,8 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('resolves a static-child branch deeper than one segment (findNode recursion)', async () => {
-    router.get('/api/v1/users', vi.fn());
-    router.post('/api/v1/users', vi.fn());
+    router.get('/api/v1/users', vi.fn<RouteHandler>());
+    router.post('/api/v1/users', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/api/v1/users', status: 404 });
     const middleware = router.allowedMethods();
@@ -107,7 +107,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('does not act when ctx.status is not 404 (route already matched successfully)', async () => {
-    router.get('/r', vi.fn());
+    router.get('/r', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'GET', path: '/r', status: 200 });
     const middleware = router.allowedMethods();
@@ -117,7 +117,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('keeps a matched GET handler 404 instead of rewriting it to 405', async () => {
-    router.get('/rooms/:id', vi.fn());
+    router.get('/rooms/:id', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'GET', path: '/rooms/missing', status: 404 });
     await router.allowedMethods()(ctx, async () => {});
@@ -127,7 +127,7 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('keeps a registered OPTIONS handler 404 instead of answering it itself', async () => {
-    router.options('/r', vi.fn());
+    router.options('/r', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/r', status: 404 });
     await router.allowedMethods()(ctx, async () => {});
@@ -137,8 +137,8 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   });
 
   it('reports allowed methods for a path via the public allowedMethods() middleware (replaces prior direct-private-call test)', async () => {
-    router.get('/r', vi.fn());
-    router.post('/r', vi.fn());
+    router.get('/r', vi.fn<RouteHandler>());
+    router.post('/r', vi.fn<RouteHandler>());
 
     const ctx = createMockContext({ method: 'OPTIONS', path: '/r', status: 404 });
     await router.allowedMethods()(ctx, async () => {});

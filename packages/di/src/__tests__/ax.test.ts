@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  INSPECT_PROVIDER,
-  NEXTRUSH_ERROR_BRAND,
-} from '@nextrush/types';
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
 import {
   CircularDependencyError,
   DIError,

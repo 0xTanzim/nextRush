@@ -24,6 +24,8 @@ export const INFO_CACHE_MAX = 10_000;
 
 export const DEFAULT_KEY_PREFIX = 'rl:';
 
+export const INVALID_IP_BUCKET = 'unknown';
+
 export const PROXY_HEADERS = [
   'cf-connecting-ip',
   'x-real-ip',

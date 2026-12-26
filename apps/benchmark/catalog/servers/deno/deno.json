@@ -1,0 +1,27 @@
+{
+  "imports": {
+    "@nextrush/adapter-deno": "../../../../../packages/adapters/deno/dist/index.js",
+    "@nextrush/body-parser": "../../../../../packages/middleware/body-parser/dist/index.js",
+    "@nextrush/core": "../../../../../packages/core/dist/index.js",
+    "@nextrush/errors": "../../../../../packages/errors/dist/index.js",
+    "@nextrush/errors/structured": "../../../../../packages/errors/dist/structured.js",
+    "@nextrush/http-codec": "../../../../../packages/http-codec/dist/index.js",
+    "@nextrush/http-codec/encoding": "../../../../../packages/http-codec/dist/encoding.js",
+    "@nextrush/http-codec/http": "../../../../../packages/http-codec/dist/http.js",
+    "@nextrush/http-codec/metadata": "../../../../../packages/http-codec/dist/metadata.js",
+    "@nextrush/http-codec/net": "../../../../../packages/http-codec/dist/net.js",
+    "@nextrush/http-codec/symbols": "../../../../../packages/http-codec/dist/symbols.js",
+    "@nextrush/http-codec/text": "../../../../../packages/http-codec/dist/text.js",
+    "@nextrush/http-codec/thenable": "../../../../../packages/http-codec/dist/thenable.js",
+    "@nextrush/http-codec/time": "../../../../../packages/http-codec/dist/time.js",
+    "@nextrush/router": "../../../../../packages/router/dist/index.js",
+    "@nextrush/runtime": "../../../../../packages/runtime/dist/index.js",
+    "@nextrush/schema": "../../../../../packages/schema/dist/index.js",
+    "@nextrush/stage": "../../../../../packages/stage/dist/index.js",
+    "@nextrush/stage/exec": "../../../../../packages/stage/dist/exec.js",
+    "@nextrush/stage/meta": "../../../../../packages/stage/dist/meta.js",
+    "@nextrush/stage-meta": "../../../../../packages/stage-meta/dist/index.js",
+    "@nextrush/stream": "../../../../../packages/stream/dist/index.js",
+    "@nextrush/types": "../../../../../packages/types/dist/index.js"
+  }
+}

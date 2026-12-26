@@ -9,7 +9,9 @@ import {
 } from './metrics.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from './cpu-busy.js';
 import { expandCpuList, resolveClientThreads } from '../exec/system.js';
+import { readCgroupV2Metrics } from '../exec/cgroup-v2.js';
 import { cleanupGeneratedScripts } from '../drivers/wrk.js';
+import { METRIC_STATUS } from '../core/metric-status.js';
 import { logWarn } from '../core/logging.js';
 import { parseDuration, sleep } from '../core/time.js';
 import { warmupConnectionsForScenario } from './scenario-connections.js';
@@ -103,9 +105,18 @@ export function cleanupWrkScripts(runId) {
   cleanupGeneratedScripts(runId);
 }
 
-export function finalizeSessionMetrics(metrics, serverHandle, { warnOnStarved = true } = {}) {
-  const samples = metrics ? metrics.stop() : [];
-  const sampleCoverage = analyzeSampleCoverage(samples, METRICS_INTERVAL_MS);
+export async function finalizeSessionMetrics(
+  metrics,
+  serverHandle,
+  { warnOnStarved = true, windowStartMs = null, windowEndMs = null } = {}
+) {
+  const samples = metrics ? await (metrics.stopAndDrain ? metrics.stopAndDrain() : metrics.stop()) : [];
+  const samplerMeta = metrics?.getMeta?.() ?? null;
+  const sampleCoverage = analyzeSampleCoverage(samples, METRICS_INTERVAL_MS, { windowStartMs, windowEndMs });
+  if (samplerMeta && (samplerMeta.pidReused === true || samplerMeta.status === 'failed' || samplerMeta.status === 'invalid')) {
+    sampleCoverage.starved = true;
+    sampleCoverage.samplerInvalidReason = samplerMeta.pidReused ? 'pid_reused' : `sampler_${samplerMeta.status}`;
+  }
   if (warnOnStarved && sampleCoverage.starved) {
     logWarn(
       `Metrics sampler covered only ${sampleCoverage.coveragePct}% of its window (min ${MIN_SAMPLE_COVERAGE_PCT}%) — ` +
@@ -117,6 +128,13 @@ export function finalizeSessionMetrics(metrics, serverHandle, { warnOnStarved = 
     cpu: analyzeCpuSamples(samples),
     gc: analyzeGcEvents(serverHandle?.gcEvents ?? []),
     sampleCoverage,
+    ...(samplerMeta ? { samplerMeta } : {}),
+    cgroupMemory: serverHandle?.cgroupDir
+      ? readCgroupV2Metrics(serverHandle.cgroupDir)
+      : {
+          status: METRIC_STATUS.UNAVAILABLE,
+          reason: 'no_verified_server_cgroup_dir',
+        },
   };
 }
 

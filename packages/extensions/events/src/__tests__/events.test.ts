@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createEvents, EventEmitter, events, MAX_EVENT_NAME_LENGTH, VALID_PROPERTY_NAME } from '../index';
 
-type TestEvents = {
+interface TestEvents {
   'user:created': { id: string; name: string };
   'user:updated': { id: string; changes: Record<string, unknown> };
   'user:deleted': { id: string };
@@ -104,7 +104,7 @@ describe('EventEmitter', () => {
 
   describe('Error Isolation', () => {
     it('should call onError callback for isolated errors', async () => {
-      const onError = vi.fn();
+      const onError = vi.fn<(err: unknown, eventName?: string) => void>();
       const errorEmitter = new EventEmitter<TestEvents>({ onError });
       const order: string[] = [];
       const successHandler = vi.fn(() => {
@@ -148,7 +148,7 @@ describe('EventEmitter', () => {
     });
 
     it('should handle errors in onError callback', async () => {
-      const onError = vi.fn(() => {
+      const onError = vi.fn<(err: unknown, eventName?: string) => void>(() => {
         throw new Error('Error in error handler');
       });
       const errorEmitter = new EventEmitter<TestEvents>({ onError });
@@ -274,14 +274,14 @@ describe('createEvents()', () => {
     expect(events).toBeInstanceOf(EventEmitter);
   });
 
-  it('should pass options to EventEmitter', () => {
+  it('should pass options to EventEmitter', async () => {
     const onError = vi.fn();
     const events = createEvents<TestEvents>({ onError, maxListeners: 5 });
 
     events.on('user:created', () => {
       throw new Error('test');
     });
-    events.emit('user:created', { id: '1', name: 'Alice' });
+    await events.emit('user:created', { id: '1', name: 'Alice' });
 
     expect(onError).toHaveBeenCalled();
   });
@@ -300,22 +300,22 @@ describe('events() extension', () => {
     expect(typeof ext.destroy).toBe('function');
   });
 
-  it('should decorate the app with the emitter under the default property name', () => {
+  it('should decorate the app with the emitter under the default property name', async () => {
     const { ctx, decorate } = fakeCtx();
-    events().setup(ctx);
+    await events().setup(ctx);
     expect(decorate).toHaveBeenCalledWith('events', expect.any(EventEmitter));
   });
 
-  it('should use a custom property name', () => {
+  it('should use a custom property name', async () => {
     const { ctx, decorate } = fakeCtx();
-    events({ propertyName: 'bus' }).setup(ctx);
+    await events({ propertyName: 'bus' }).setup(ctx);
     expect(decorate).toHaveBeenCalledWith('bus', expect.any(EventEmitter));
   });
 
   it('should pass emitter options through', async () => {
     const onError = vi.fn();
     const { ctx, decorate } = fakeCtx();
-    events<TestEvents>({ onError }).setup(ctx);
+    await events<TestEvents>({ onError }).setup(ctx);
     const emitter = decorate.mock.calls[0]![1] as EventEmitter<TestEvents>;
 
     emitter.on('user:created', () => {
@@ -326,16 +326,21 @@ describe('events() extension', () => {
     expect(onError).toHaveBeenCalled();
   });
 
-  it('should clear listeners on destroy', () => {
+  it('should clear listeners on destroy', async () => {
     const { ctx, decorate } = fakeCtx();
     const ext = events<TestEvents>();
-    ext.setup(ctx);
+    await ext.setup(ctx);
     const emitter = decorate.mock.calls[0]![1] as EventEmitter<TestEvents>;
 
     emitter.on('user:created', vi.fn());
     expect(emitter.listenerCount()).toBe(1);
 
-    ext.destroy?.();
+    await ext.destroy?.({
+      ...ctx,
+      signal: new AbortController().signal,
+      deadlineMs: 1000,
+      remainingMs: () => 1000,
+    });
     expect(emitter.listenerCount()).toBe(0);
   });
 });
@@ -365,13 +370,13 @@ describe('Edge Cases', () => {
     const handler2 = vi.fn((data: { id: string; name: string }) => {
       order.push(`h2:${data.id}`);
     });
-    let unsubscribe2: () => void;
+    const unsubRef: { fn?: () => void } = {};
 
     emitter.on('user:created', (data) => {
       handler1(data);
-      unsubscribe2();
+      unsubRef.fn?.();
     });
-    unsubscribe2 = emitter.on('user:created', (data) => {
+    unsubRef.fn = emitter.on('user:created', (data) => {
       handler2(data);
     });
 
@@ -621,12 +626,12 @@ describe('Once Handler Race Condition Prevention', () => {
 });
 
 describe('Property Name Validation', () => {
-  it('should accept valid property names', () => {
+  it('should accept valid property names', async () => {
     for (const propertyName of ['events', 'myEvents', '_events', '$events', 'events123']) {
       const decorate = vi.fn();
       const ext = events({ propertyName });
 
-      ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
+      await ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
 
       expect(ext.name).toBe('events');
       expect(decorate).toHaveBeenCalledTimes(1);
@@ -642,12 +647,12 @@ describe('Property Name Validation', () => {
     expect(() => events({ propertyName: '' })).toThrow(TypeError);
   });
 
-  it('should accept JavaScript reserved words as valid identifiers', () => {
+  it('should accept JavaScript reserved words as valid identifiers', async () => {
     for (const propertyName of ['constructor', '__proto__', 'prototype']) {
       const decorate = vi.fn();
       const ext = events({ propertyName });
 
-      ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
+      await ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
 
       expect(ext.name).toBe('events');
       expect(decorate).toHaveBeenCalledTimes(1);
@@ -712,7 +717,6 @@ describe('Security and Edge Cases', () => {
   });
 
   it('should handle handler that throws non-Error object', async () => {
-    const emitter = createEvents<TestEvents>();
     const onError = vi.fn();
     const emitterWithHandler = new EventEmitter<TestEvents>({ onError });
 
@@ -748,17 +752,24 @@ describe('Security and Edge Cases', () => {
   it('should handle destroy() being called multiple times', async () => {
     const ext = events<TestEvents>();
     const decorate = vi.fn();
-    ext.setup({ decorate } as unknown as Parameters<typeof ext.setup>[0]);
+    const ctx = { decorate } as unknown as Parameters<typeof ext.setup>[0];
+    await ext.setup(ctx);
     const emitter = decorate.mock.calls[0]![1] as EventEmitter<TestEvents>;
     const handler = vi.fn();
     emitter.on('user:created', handler);
 
-    ext.destroy?.();
+    const teardownCtx = {
+      ...ctx,
+      signal: new AbortController().signal,
+      deadlineMs: 1000,
+      remainingMs: () => 1000,
+    };
+    await ext.destroy?.(teardownCtx);
     expect(emitter.listenerCount()).toBe(0);
     expect(emitter.eventNames()).toEqual([]);
 
-    ext.destroy?.();
-    ext.destroy?.();
+    await ext.destroy?.(teardownCtx);
+    await ext.destroy?.(teardownCtx);
 
     expect(emitter.listenerCount()).toBe(0);
     expect(emitter.eventNames()).toEqual([]);

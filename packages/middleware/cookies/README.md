@@ -18,12 +18,12 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (Web Crypto API only, zero `node:` imports) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v1.0.0 |
 
 ## Highlights
 
-- Zero third-party dependencies -- framework-internal only (`@nextrush/types`, `@nextrush/runtime` for the shared uninitialized stub, `@nextrush/errors` for the capability diagnostic)
+- Zero third-party dependencies -- framework-internal only (`@nextrush/types`, `@nextrush/errors` for the shared uninitialized stub and capability diagnostic, `@nextrush/http-codec` for bounded HMAC-key caching, and `@nextrush/stage-meta` for middleware metadata)
 - ESM-only, tree-shakable, side-effect-free (`sideEffects: false`)
 - Fully typed, strict TypeScript, zero `any`
 - RFC 6265 name/value validation plus `__Secure-`/`__Host-` prefix rule enforcement, CRLF header-injection stripping, and a curated public-suffix-domain guard -- hardened parsing, not bare string splitting
@@ -134,7 +134,7 @@ TypeError. `ctx.state.cookies` remains a deprecated alias for one release cycle.
 - Signing proves the value was not modified since it was signed and was issued for this exact cookie name; it does not hide the value -- a signed cookie's contents remain readable by anyone with cookie access
 
 **Developer experience**
-- Zero third-party dependencies beyond the framework-internal `@nextrush/types`/`@nextrush/runtime`/`@nextrush/errors`
+- Zero third-party dependencies beyond the framework-internal `@nextrush/types`/`@nextrush/errors`/`@nextrush/http-codec`/`@nextrush/stage-meta`
 - `secureOptions()` / `sessionOptions()` helper presets for common attribute combinations
 - Fully typed, zero `any`; edge-safe (no `node:` imports anywhere in the package)
 
@@ -292,14 +292,14 @@ Every default below is read directly from `src/constants.ts` and `src/types.ts`.
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only |
+| Node.js >=24 | Yes | ESM-only |
 | Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports -- signing uses only `crypto.subtle`, `btoa`/`atob`, `TextEncoder` (Web Crypto API + standard globals) |
 
 **Integration**
@@ -308,7 +308,7 @@ Every default below is read directly from `src/constants.ts` and `src/types.ts`.
 - **Incompatible with:** none directly, but `cookies()`'s `set()`/`delete()` write `Set-Cookie` immediately -- if another middleware also writes `Set-Cookie` after this one runs for the same name, both headers are sent (browsers apply the last one for a given name/domain/path).
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
@@ -421,7 +421,7 @@ Yes. The package has zero `node:` imports -- signing uses `crypto.subtle`, and b
                    usually used next    @nextrush/helmet  (general security headers alongside cookie handling)
 ```
 
-- **Depends on:** [`@nextrush/types`](../../types) -- shared `Context`/`Middleware` contracts, types only, erased at build.
+- **Depends on:** [`@nextrush/types`](../../types), [`@nextrush/errors`](../../errors), [`@nextrush/http-codec`](../../http-codec), and [`@nextrush/stage-meta`](../../stage-meta) for framework contracts, the shared uninitialized capability stub, capability diagnostics, bounded HMAC-key caching, and middleware metadata.
 - **Often used with:** [`@nextrush/csrf`](../csrf) -- CSRF protection manages its own double-submit cookie internally; this package is for every other cookie in the app.
 - **Usually used next:** [`@nextrush/helmet`](../helmet) -- general HTTP security headers alongside cookie handling.
 - **Alternative:** none for cookie handling within NextRush -- a full session-store package would sit on top of this one, not replace it.

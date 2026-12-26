@@ -12,7 +12,7 @@
     "@nextrush/csrf": "workspace:^",
     "@nextrush/helmet": "workspace:^",
     "@nextrush/rate-limit": "workspace:^",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

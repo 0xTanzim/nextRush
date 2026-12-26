@@ -15,9 +15,7 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'framework', type: 'value', metavar: 'id', publishSafe: true, group: 'selection', description: 'Single target id; same as --frameworks with one id.' },
   { name: 'compare', type: 'boolean', publishSafe: true, group: 'selection', description: 'Use the default comparison set of targets.' },
   { name: 'tool', type: 'value', metavar: choices(driverIds), publishSafe: true, group: 'driver', description: 'Load generator. Defaults to the highest-ranked installed driver (wrk when installed).' },
-  { name: 'tools', type: 'value', metavar: 'name', publishSafe: true, group: 'driver', description: 'Alias of --tool.' },
-  { name: 'time', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
-  { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Alias of --time; --time wins if both are given.' },
+  { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
   { name: 'runs', type: 'value', metavar: 'N', group: 'timing', description: 'Measured repetitions per configuration.' },
   { name: 'connections', type: 'value', metavar: '64,256', group: 'timing', description: 'Comma-separated concurrency levels.' },
   { name: 'warmup', type: 'value', metavar: '2s', group: 'timing', description: 'Per-framework warmup duration; 0 turns it off.' },
@@ -39,6 +37,11 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'trace-gc', type: 'boolean', group: 'diagnostics', description: 'Record garbage-collection traces for the server.' },
   { name: 'gc-pass', type: 'boolean', publishSafe: true, group: 'diagnostics', description: 'Run an isolated post-benchmark GC/RSS saturation pass (Node --trace-gc, Bun RSS) without polluting headline RPS.' },
   { name: 'diagnostic-saturation', type: 'boolean', group: 'diagnostics', description: 'Diagnostic run at saturating load; the run is never publishable.' },
+  { name: 'mode', type: 'value', metavar: 'developer|controlled', group: 'fairness', description: 'Operating mode: developer (default, diagnostic) or controlled (automatically enforced by --publish).' },
+  { name: 'cgroup', type: 'value', metavar: 'auto|off', group: 'fairness', description: 'Wrap server/driver in systemd user scopes when available (default auto).' },
+  { name: 'yield-timeout', type: 'value', metavar: 'dur', group: 'timing', description: 'Maximum wait duration while yielding to desktop contention (default 180s).' },
+  { name: 'max-cell-retries', type: 'value', metavar: 'N', group: 'timing', description: 'Maximum retries per invalidated cell (default 0; original attempt is always retained).' },
+  { name: 'recover', type: 'boolean', group: 'diagnostics', description: 'Run stale benchmark scope/lease recovery check and exit.' },
   { name: 'results-dir', type: 'value', metavar: 'path', publishSafe: true, group: 'output', description: 'Write results here instead of the package results directory.' },
   { name: 'json', type: 'boolean', publishSafe: true, group: 'output', description: 'Machine mode: stdout carries exactly one JSON document, all human output goes to stderr.' },
   { name: 'plan', type: 'boolean', publishSafe: true, group: 'output', description: 'Resolve everything a run would do, print it as JSON, start nothing, exit 0.' },
@@ -98,8 +101,8 @@ ${exits}
 Examples:
   node scripts/run.js --plan --profile modern --suite core
   node scripts/run.js --publish --suite core --rotate
-  node scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64
-  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --time 5s --runs 1 --connections 64 --json
+  node scripts/run.js --frameworks nextrush-v4,hono --suite core --duration 5s --runs 1 --connections 64
+  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --duration 5s --runs 1 --connections 64 --json
 
 Related commands (pnpm --filter nextrush-benchmark <script>):
   describe, smoke-test, bench:validate, bench:validate:bun, bench:modern, bench:modern:bun

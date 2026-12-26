@@ -1,3 +1,4 @@
+import type { RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -27,7 +28,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
     it('preserves route parameters across all mounted prefixes', () => {
       const subRouter = createRouter();
-      subRouter.get('/users/:userId/posts/:postId', vi.fn());
+      subRouter.get('/users/:userId/posts/:postId', vi.fn<RouteHandler>());
 
       router.mount(['/api', '/v1'], subRouter);
 
@@ -63,10 +64,10 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
     it('supports chaining mount calls', () => {
       const sub1 = createRouter();
-      sub1.get('/foo', vi.fn());
+      sub1.get('/foo', vi.fn<RouteHandler>());
 
       const sub2 = createRouter();
-      sub2.get('/bar', vi.fn());
+      sub2.get('/bar', vi.fn<RouteHandler>());
 
       router
         .mount(['/a', '/b'], sub1)
@@ -81,7 +82,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
     it('supports readonly string arrays', () => {
       const prefixes: readonly string[] = Object.freeze(['/v1', '/v2'] as const);
       const subRouter = createRouter();
-      subRouter.get('/ping', vi.fn());
+      subRouter.get('/ping', vi.fn<RouteHandler>());
 
       router.mount(prefixes, subRouter);
 
@@ -96,12 +97,12 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       expect(() => {
         router.mount([], subRouter);
-      }).toThrowError('router.mount() requires at least one path prefix when an array is provided');
+      }).toThrow('router.mount() requires at least one path prefix when an array is provided');
     });
 
     it('does not register any routes when empty array throws', () => {
       const subRouter = createRouter();
-      subRouter.get('/test', vi.fn());
+      subRouter.get('/test', vi.fn<RouteHandler>());
 
       expect(() => router.mount([], subRouter)).toThrow();
       expect(router.compileRoutes().length).toBe(0);
@@ -139,7 +140,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
   describe('Feature 4: Prefix normalization & root mount in array', () => {
     it('normalizes prefixes with trailing slashes and lacking leading slashes', () => {
       const subRouter = createRouter();
-      subRouter.get('/health', vi.fn());
+      subRouter.get('/health', vi.fn<RouteHandler>());
 
       router.mount(['api/', 'v1/'], subRouter);
 
@@ -208,7 +209,7 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
   describe('Feature 6: Segment boundary isolation', () => {
     it('does not match prefix substring on segment boundary collision (/api vs /apigateway)', () => {
       const subRouter = createRouter();
-      subRouter.get('/users', vi.fn());
+      subRouter.get('/users', vi.fn<RouteHandler>());
 
       router.mount(['/api', '/v1'], subRouter);
 
@@ -233,15 +234,15 @@ describe('Multi-Prefix Sub-Router Mounting (router.mount)', () => {
     it('throws error when router.use(prefixes) is called without second Router argument', () => {
       expect(() => {
         router.use(['/api', '/v1']);
-      }).toThrowError(/router.use\(prefixes, ...\) requires a Router instance as the second argument/);
+      }).toThrow(/router.use\(prefixes, ...\) requires a Router instance as the second argument/);
     });
   });
 
   describe('Route introspection across multi-prefix', () => {
     it('registers introspection rows under each mounted prefix', () => {
       const subRouter = createRouter();
-      subRouter.get('/a', vi.fn());
-      subRouter.post('/b', vi.fn());
+      subRouter.get('/a', vi.fn<RouteHandler>());
+      subRouter.post('/b', vi.fn<RouteHandler>());
 
       router.mount(['/api', '/v1'], subRouter);
 

@@ -87,7 +87,7 @@ describe('generateDocument', () => {
         },
       },
     });
-    expect(Object.keys(doc.paths)).toEqual(['/users/{id}']);
+    expect(Object.keys(doc.paths as object)).toEqual(['/users/{id}']);
   });
 
   it('emits requestBody from request.body', async () => {
@@ -172,7 +172,7 @@ describe('generateDocument', () => {
         get: { operationId: 'get_public', responses: { default: { description: 'Response' } } },
       },
     });
-    expect(Object.keys(doc.paths)).toEqual(['/public']);
+    expect(Object.keys(doc.paths as object)).toEqual(['/public']);
   });
 
   it('expands an isAnyMethod route into an operation for every standard HTTP method (T016)', async () => {

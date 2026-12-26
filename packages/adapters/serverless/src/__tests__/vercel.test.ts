@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from '../platform-shapes';
 import {
@@ -55,7 +55,7 @@ interface MockVercelRes extends VercelServerResponseLike {
   eventListeners: Record<string, ((...args: unknown[]) => void)[]>;
   emit(event: string, ...args: unknown[]): void;
   bodyText(): string;
-  bodyJson<T = unknown>(): T;
+  bodyJson(): unknown;
 }
 
 function createMockRes(options?: {
@@ -111,7 +111,7 @@ function createMockRes(options?: {
     emit(event: string, ...args: unknown[]) {
       const listeners = eventListeners[event];
       if (listeners) {
-        delete eventListeners[event];
+        Reflect.deleteProperty(eventListeners, event);
         for (const listener of listeners) {
           listener(...args);
         }
@@ -127,8 +127,8 @@ function createMockRes(options?: {
       }
       return new TextDecoder().decode(merged);
     },
-    bodyJson<T = unknown>(): T {
-      return JSON.parse(res.bodyText()) as T;
+    bodyJson(): unknown {
+      return JSON.parse(res.bodyText());
     },
   };
 
@@ -146,7 +146,7 @@ describe('toVercelWebRequest', () => {
       },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     expect(webReq.url).toBe('https://my-vercel-app.vercel.app/api/items?limit=10');
     expect(webReq.method).toBe('GET');
   });
@@ -159,7 +159,7 @@ describe('toVercelWebRequest', () => {
       },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     expect(webReq.headers.get('accept')).toContain('application/json');
     expect(webReq.headers.get('accept')).toContain('text/plain');
     expect(webReq.headers.get('x-custom')).toBe('val1');
@@ -182,7 +182,7 @@ describe('toVercelWebRequest', () => {
       headers: { 'content-type': 'application/json' },
     });
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual({ message: 'hello from vercel' });
   });
@@ -196,7 +196,7 @@ describe('toVercelWebRequest', () => {
       body: parsedPayload,
     };
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual(parsedPayload);
   });
@@ -210,7 +210,7 @@ describe('toVercelWebRequest', () => {
       body: rawBuffer,
     };
 
-    const webReq = toVercelWebRequest(req);
+    const webReq = toVercelWebRequest(req, 1);
     const text = await webReq.text();
     expect(JSON.parse(text)).toEqual({ fromBuffer: true });
   });
@@ -353,6 +353,7 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
     expect(res.statusCode).toBe(200);
     const setCookie = res.headers['set-cookie'];
     expect(Array.isArray(setCookie)).toBe(true);
+    if (!Array.isArray(setCookie)) throw new Error('expected set-cookie array');
     expect(setCookie).toHaveLength(2);
     expect(setCookie[0]).toContain('session=xyz123');
     expect(setCookie[1]).toContain('theme=dark');
@@ -391,7 +392,7 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
 
     const handler = createVercelHandler(app);
 
-    const { GET, POST, fetch: webFetch } = handler;
+    const { GET, fetch: webFetch } = handler;
 
     const fetchRes = await webFetch(new Request('https://api.luna.space/health'));
     expect(await fetchRes.json()).toEqual({ ok: true, platform: 'vercel' });
@@ -491,5 +492,54 @@ describe('Standalone vs Serverless Environment Detection', () => {
     await expect(handler(badUrlReq, badRes)).resolves.toBeUndefined();
     expect(badRes.statusCode).toBe(400);
     expect(badRes.ended).toBe(true);
+  });
+
+  it('listenIfStandalone returns a canonical nextrush.error.v1 envelope from toErrorEnvelope on handler rejection', async () => {
+    delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
+    delete process.env.NOW_REGION;
+    delete process.env.AWS_LAMBDA_FUNCTION_NAME;
+    delete process.env.LAMBDA_TASK_ROOT;
+    delete process.env.K_SERVICE;
+    delete process.env.FUNCTION_TARGET;
+    delete process.env.FUNCTIONS_WORKER_RUNTIME;
+
+    const savedBun = (globalThis as { Bun?: unknown }).Bun;
+    const savedDeno = (globalThis as { Deno?: unknown }).Deno;
+    Object.defineProperty(globalThis, 'Bun', { value: undefined, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'Deno', { value: undefined, configurable: true, writable: true });
+
+    const failingHandler = Object.assign(
+      async () => {
+        throw new Error('unexpected crash');
+      },
+      { fetch: async () => new Response('ok') }
+    ) as unknown as Parameters<typeof listenIfStandalone>[0];
+
+    const server = (await listenIfStandalone(failingHandler, {
+      port: 0,
+      host: '127.0.0.1',
+    })) as { address(): { port: number }; close(cb: () => void): void };
+
+    try {
+      const { port } = server.address();
+      const response = await fetch(`http://127.0.0.1:${port}/boom`);
+      expect(response.status).toBe(500);
+      expect(response.headers.get('content-type')).toContain('application/json');
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'NextRushError',
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'Internal Server Error',
+        status: 500,
+        severity: 'error',
+        retryable: false,
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(resolve));
+      Object.defineProperty(globalThis, 'Bun', { value: savedBun, configurable: true, writable: true });
+      Object.defineProperty(globalThis, 'Deno', { value: savedDeno, configurable: true, writable: true });
+    }
   });
 });

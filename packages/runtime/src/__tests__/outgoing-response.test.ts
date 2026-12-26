@@ -43,7 +43,7 @@ describe('OutgoingResponse header recording', () => {
 
     expect(captured).toHaveLength(1);
     expect(capturedHeader(captured, 'x-early')).toEqual(['X-Early', 'before']);
-    expect(captured[0].contentType).toBe('application/json; charset=utf-8');
+    expect(captured[0]!.contentType).toBe('application/json; charset=utf-8');
   });
 
   it('lands a header set after the response is committed but before the flush', () => {
@@ -184,7 +184,7 @@ describe('OutgoingResponse content type', () => {
     const record = new OutgoingResponse();
     record.setBody('{"ok":true}', 'application/json');
 
-    expect(recordFlush(record)[0].contentType).toBe('application/json');
+    expect(recordFlush(record)[0]!.contentType).toBe('application/json');
   });
 
   it('keeps an explicitly recorded content type over the body method default', () => {
@@ -193,7 +193,7 @@ describe('OutgoingResponse content type', () => {
 
     record.setBody('{"ok":true}', 'application/json');
 
-    expect(recordFlush(record)[0].contentType).toBe('application/vnd.api+json');
+    expect(recordFlush(record)[0]!.contentType).toBe('application/vnd.api+json');
   });
 
   it('keeps an explicit content type across a body replacement', () => {
@@ -203,7 +203,7 @@ describe('OutgoingResponse content type', () => {
     record.set('Content-Type', 'text/plain');
     record.setBody('replaced');
 
-    expect(recordFlush(record)[0].contentType).toBe('text/plain');
+    expect(recordFlush(record)[0]!.contentType).toBe('text/plain');
   });
 });
 

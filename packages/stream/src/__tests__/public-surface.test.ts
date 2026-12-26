@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as streamApi from '../index';
+import * as streamSymbolsApi from '../symbols';
 import type {
   BaseStreamWriter,
   NDJSONStreamWriter,
@@ -19,6 +20,7 @@ describe('Public API surface (runtime exports)', () => {
     const actualExports = Object.keys(streamApi).sort();
 
     const expectedRuntime = [
+      'STREAM_SINK_KEY',
       'StreamAbortedError',
       'formatSSE',
       'formatSSEComment',
@@ -33,6 +35,10 @@ describe('Public API surface (runtime exports)', () => {
 
     expect(actualExports).toEqual(expectedRuntime);
   });
+
+  it('exports exactly STREAM_SINK_KEY from @nextrush/stream/symbols', () => {
+    expect(Object.keys(streamSymbolsApi).sort()).toEqual(['STREAM_SINK_KEY']);
+  });
 });
 
 describe('Public API surface (type-only exports)', () => {
@@ -46,8 +52,8 @@ describe('Public API surface (type-only exports)', () => {
       SSEStreamOptions,
       SSEStreamWriter,
       StreamOptions,
-      StreamRun,
-      StreamSource,
+      StreamRun<BaseStreamWriter>,
+      StreamSource<unknown>,
       TextStreamWriter,
     ];
     expectTypeOf<Surface>().not.toBeNever();

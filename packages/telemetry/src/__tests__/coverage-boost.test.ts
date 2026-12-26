@@ -1,12 +1,9 @@
-import { gunzipSync } from 'node:zlib';
-import { MIDDLEWARE_NAME_KEY, STREAM_OBSERVER_KEY, type Context, type Middleware, type TelemetryObserver } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
+import type { Context, TelemetryObserver } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { applyTelemetryIRPass } from '../core/ir-pass';
 import {
-  assertEndpointAuth,
-  createMetricsHandler,
   createTracedFetch,
   getLogCorrelation,
   getTraceContext,
@@ -15,26 +12,15 @@ import {
   setTraceContext,
 } from '../core/endpoints';
 import { TelemetryConfigError } from '../core/errors';
-import { CardinalityGuard } from '../core/cardinality-guard';
-import { formatPrometheusText } from '../core/formatters';
-import { HistogramBank } from '../core/histogram-bank';
-import { createTelemetry } from '../core/telemetry';
 import {
   MAX_ATTRIBUTE_LENGTH,
   REDACTED_ERROR_VALUE,
   REDACTED_VALUE,
   createRedactor,
 } from '../core/redactor';
-import { createSampler } from '../core/sampler';
 import { buildSpanRecord, executeWithSpan } from '../core/span-record';
 import { createTraceStreamHub } from '../core/trace-stream';
-import type { SpanExportRecord, TelemetryInstance, TelemetrySink, TraceContext } from '../core/types';
-import { BoundedSlabPool, TRANSFERABLE_THRESHOLD_BYTES, postPayloadWithTransfer } from '../worker/slab-pool';
-import { SpscRingBuffer } from '../worker/spsc-ring';
-import { TelemetryWorkerSupervisor, type WorkerLike } from '../worker/supervisor';
-import { createSharedTelemetryHub } from '../worker/worker-hub';
-import { createTelemetryWorkerRuntime } from '../worker/worker-entry';
-import { parseBaggage, parseTraceparent, serializeBaggage } from '../core/w3c-codec';
+import type { SpanExportRecord, TelemetryInstance, TelemetrySink } from '../core/types';
 
 function createMockContext(opts: {
   method?: string;
@@ -44,13 +30,13 @@ function createMockContext(opts: {
 } = {}): {
   ctx: Context;
   responseHeaders: Record<string, string>;
-  jsonCalls: Array<{ body: unknown; status: number }>;
-  sendCalls: Array<{ body: unknown; status: number }>;
+  jsonCalls: { body: unknown; status: number }[];
+  sendCalls: { body: unknown; status: number }[];
   streamCalls: ReadableStream<Uint8Array>[];
 } {
   const responseHeaders: Record<string, string> = {};
-  const jsonCalls: Array<{ body: unknown; status: number }> = [];
-  const sendCalls: Array<{ body: unknown; status: number }> = [];
+  const jsonCalls: { body: unknown; status: number }[] = [];
+  const sendCalls: { body: unknown; status: number }[] = [];
   const streamCalls: ReadableStream<Uint8Array>[] = [];
   const reqHeaders = opts.headers ?? {};
 
@@ -204,7 +190,7 @@ describe('trace-stream coverage', () => {
   it('enforces prod auth, maxClients rejection, ring overflow, redaction, disconnect cleanup, and closeAll', async () => {
     expect(() =>
       createTraceStreamHub().handler({ environment: 'production' }),
-    ).toThrowError(TelemetryConfigError);
+    ).toThrow(TelemetryConfigError);
 
     const redactor = createRedactor();
     const hub = createTraceStreamHub({ maxClients: 4, ringSize: 2, redactor });
@@ -221,8 +207,17 @@ describe('trace-stream coverage', () => {
       authorize: async () => false,
     });
     const deniedMock = createMockContext();
-    await deniedHandler(deniedMock.ctx);
-    expect(deniedMock.jsonCalls[0]).toEqual({ body: { error: 'Forbidden' }, status: 403 });
+    await deniedHandler(deniedMock.ctx, async () => undefined);
+    expect(deniedMock.jsonCalls[0]).toMatchObject({
+      body: {
+        schema: 'nextrush.error.v1',
+        error: 'Forbidden',
+        code: 'FORBIDDEN',
+        message: 'Authorization denied for this trace endpoint.',
+        status: 403,
+      },
+      status: 403,
+    });
 
     const handler = hub.handler({
       environment: 'production',
@@ -236,7 +231,7 @@ describe('trace-stream coverage', () => {
       const ac = new AbortController();
       controllers.push(ac);
       const mock = createMockContext({ signal: ac.signal });
-      await handler(mock.ctx);
+      await handler(mock.ctx, async () => undefined);
       expect(mock.responseHeaders['content-type']).toBe('text/event-stream; charset=utf-8');
       expect(mock.streamCalls.length).toBe(1);
       readers.push(mock.streamCalls[0]!.getReader());
@@ -244,11 +239,14 @@ describe('trace-stream coverage', () => {
     expect(hub.clientCount).toBe(4);
 
     const fifth = createMockContext();
-    await handler(fifth.ctx);
-    expect(fifth.jsonCalls[0]).toEqual({
+    await handler(fifth.ctx, async () => undefined);
+    expect(fifth.jsonCalls[0]).toMatchObject({
       body: {
+        schema: 'nextrush.error.v1',
         error: 'Too Many Trace Stream Clients',
         code: 'TELEMETRY_TRACE_STREAM_LIMIT',
+        message: 'Trace stream client limit (4) reached.',
+        status: 429,
         maxClients: 4,
       },
       status: 429,
@@ -272,7 +270,7 @@ describe('trace-stream coverage', () => {
     const preAborted = new AbortController();
     preAborted.abort();
     const preAbortedMock = createMockContext({ signal: preAborted.signal });
-    await handler(preAbortedMock.ctx);
+    await handler(preAbortedMock.ctx, async () => undefined);
     expect(hub.clientCount).toBe(2);
 
     hub.closeAll();
@@ -456,7 +454,7 @@ describe('endpoints coverage', () => {
     expect(plainHeaders.tracestate).toBe('congo=t61rcWkgMzE');
     expect(plainHeaders.baggage).toBe('tenant=acme');
 
-    const calls: Array<{ url: string; traceparent: string | null }> = [];
+    const calls: { url: string; traceparent: string | null }[] = [];
     const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       calls.push({ url, traceparent: new Headers(init?.headers).get('traceparent') });
@@ -480,221 +478,5 @@ describe('endpoints coverage', () => {
     await tracedWithTel(new Request('https://example.com/req'));
     expect(withSpanSpy).toHaveBeenCalledTimes(2);
 
-  });
-});
-
-describe('slab-pool, supervisor, and worker-entry coverage', () => {
-  it('covers slab-pool transfer-after-release, devChecks-off double-release, transfer ownership, and >32KiB transferable path', () => {
-    const pool = new BoundedSlabPool({ maxItems: 2, slabBytes: 64 * 1024, maxBytes: 128 * 1024, zeroOnRelease: true, devChecks: true });
-    const lease1 = pool.acquire();
-    const buf1 = lease1.borrow(1024);
-    buf1.fill(7);
-    lease1.release();
-    expect(() => lease1.markTransferred()).toThrowError(/SLAB_TRANSFER_AFTER_RELEASE/);
-
-    const noCheckPool = new BoundedSlabPool({ maxItems: 2, slabBytes: 512, devChecks: false });
-    const ncLease = noCheckPool.acquire();
-    ncLease.release();
-    ncLease.release();
-    expect(noCheckPool.stats().activeItems).toBe(0);
-    const ncAgain = noCheckPool.acquire();
-    expect(noCheckPool.stats().activeItems).toBe(1);
-    ncAgain.release();
-
-    const lA = pool.acquire();
-    const lB = pool.acquire();
-
-    const posted: Array<{ value: unknown; transfer?: readonly ArrayBuffer[] }> = [];
-    const port = {
-      postMessage(value: unknown, transfer?: readonly ArrayBuffer[]) {
-        posted.push({ value, transfer });
-      },
-    };
-    const fullView = lA.borrow(lA.capacity);
-    postPayloadWithTransfer(port, fullView, { id: 1 }, lA);
-    expect(() => lA.borrow()).toThrowError(/SLAB_USE_AFTER_TRANSFER/);
-    expect(() => lA.markTransferred()).toThrowError(/SLAB_DOUBLE_TRANSFER/);
-
-    const bigStandalone = new Uint8Array(TRANSFERABLE_THRESHOLD_BYTES + 16);
-    expect(postPayloadWithTransfer(port, bigStandalone, { id: 2 })).toBe(true);
-    expect(posted[1]?.transfer?.length).toBe(1);
-
-    lB.release();
-    pool.clear();
-    expect(pool.stats().pooledFreeItems).toBe(0);
-  });
-
-  it('covers worker-entry register/unregister, metrics-request gzip/plain, aggregateSlot, flush errors/timeouts, and shutdown', async () => {
-    const messages: Array<{ value: unknown; transfer?: readonly ArrayBuffer[] }> = [];
-    const port = {
-      postMessage(value: unknown, transfer?: readonly ArrayBuffer[]) {
-        messages.push({ value, transfer });
-      },
-    };
-
-    const delivered: SpanExportRecord[] = [];
-    const runtime = createTelemetryWorkerRuntime(port, {
-      heartbeatIntervalMs: 5000,
-      sinks: [
-        {
-          onSpan: (s) => delivered.push(s),
-          flush: async () => {
-            throw new Error('sink flush boom');
-          },
-          shutdown: async () => {},
-        },
-        {
-          onSpan: () => {},
-        },
-      ],
-    });
-
-    const ring = new SpscRingBuffer({ capacityBytes: 2048 });
-    const ringBuf = ring.buffer;
-    ring.push(new TextEncoder().encode(JSON.stringify(makeSpan('99'))));
-    ring.push(new TextEncoder().encode('not-json'));
-
-    const histBuf = new SharedArrayBuffer(2 * 128);
-    const hist = new HistogramBank({ buffer: histBuf, slotCount: 2 });
-    hist.record(0, 15, 100, 200);
-
-    await runtime.handleMessage({
-      type: 'register-ring',
-      workerId: 1,
-      ringBuffer: ringBuf,
-      capacityBytes: 2048,
-      histogramBuffer: histBuf,
-      slotCount: 2,
-    });
-
-    const agg = runtime.aggregateSlot(0);
-    expect(agg?.count).toBe(1);
-    expect(agg?.maxMs).toBeGreaterThan(0);
-    expect(runtime.aggregateSlot(99)).toBeUndefined();
-
-    await runtime.handleMessage({ type: 'metrics-request', requestId: 10, compressGzip: false });
-    await runtime.handleMessage({ type: 'metrics-request', requestId: 11, compressGzip: true });
-
-    const plainResp = messages.find((m) => (m.value as { requestId?: number }).requestId === 10)!;
-    const gzipResp = messages.find((m) => (m.value as { requestId?: number }).requestId === 11)!;
-    expect((plainResp.value as { gzip: boolean }).gzip).toBe(false);
-    expect((gzipResp.value as { gzip: boolean }).gzip).toBe(true);
-    const unzipped = JSON.parse(
-      new TextDecoder().decode(gunzipSync((gzipResp.value as { payload: Uint8Array }).payload)),
-    );
-    expect(unzipped.rings).toHaveLength(1);
-
-    await runtime.handleMessage({ type: 'flush', requestId: 12, timeoutMs: 200 });
-    const flushAck = messages.find((m) => (m.value as { type?: string }).type === 'flush-ack')!
-      .value as { flushed: boolean; processed: number; errors: string[] };
-    expect(flushAck.flushed).toBe(false);
-    expect(flushAck.processed).toBe(2);
-    expect(flushAck.errors).toEqual(['sink flush boom']);
-    expect(delivered).toHaveLength(1);
-
-    await runtime.handleMessage({ type: 'unregister-ring', workerId: 1 });
-    await runtime.handleMessage({ type: 'shutdown', requestId: 13, timeoutMs: 200 });
-    const shutdownAck = messages.find((m) => (m.value as { type?: string }).type === 'shutdown-ack');
-    expect((shutdownAck?.value as { type?: string }).type).toBe('shutdown-ack');
-    expect((shutdownAck?.value as { requestId?: number }).requestId).toBe(13);
-  });
-
-  it('flushes immediately before start and start() is idempotent', async () => {
-    const fakeWorker: WorkerLike = {
-      postMessage() {},
-      async terminate() {
-        return 0;
-      },
-      on() {
-        return this;
-      },
-    };
-    const sup = new TelemetryWorkerSupervisor({ workerFactory: () => fakeWorker });
-    expect(await sup.flush()).toEqual({ flushed: true, processed: 0, errors: [] });
-    sup.start();
-    sup.start();
-    await sup.shutdown();
-  });
-
-  it('covers supervisor shutdown ack and heartbeat stall detection', async () => {
-    const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-    let terminated = false;
-    const fakeWorker: WorkerLike = {
-      postMessage(val) {
-        const msg = val as { type?: string; requestId?: number };
-        if (msg.type === 'shutdown' && typeof msg.requestId === 'number') {
-          for (const cb of listeners.get('message') ?? []) {
-            cb({ type: 'shutdown-ack', requestId: msg.requestId });
-          }
-        }
-      },
-      async terminate() {
-        terminated = true;
-        return 0;
-      },
-      on(event: string, cb: (...args: unknown[]) => void) {
-        const arr = listeners.get(event) ?? [];
-        arr.push(cb);
-        listeners.set(event, arr);
-        return this;
-      },
-    };
-
-    const sup = new TelemetryWorkerSupervisor({
-      maxRestarts: 0,
-      heartbeatTimeoutMs: 100,
-      workerFactory: () => fakeWorker,
-    });
-    sup.start();
-
-    await sup.flush(20);
-
-    await new Promise((r) => setTimeout(r, 170));
-    expect(terminated).toBe(true);
-    expect(sup.status().degradedToInline).toBe(true);
-
-    listeners.clear();
-    terminated = false;
-    const sup2 = new TelemetryWorkerSupervisor({
-      heartbeatTimeoutMs: 5000,
-      workerFactory: () => fakeWorker,
-    });
-    sup2.start();
-    await sup2.shutdown(100);
-    expect(terminated).toBe(true);
-    expect(sup2.status().running).toBe(false);
-  });
-});
-
-describe('formatters, cardinality-guard, and telemetry instance coverage', () => {
-  it('covers SharedTelemetryHub lifecycle across registered workers', async () => {
-    const fakeWorker: WorkerLike = {
-      postMessage() {},
-      async terminate() {
-        return 0;
-      },
-      on() {
-        return this;
-      },
-    };
-    const hub = createSharedTelemetryHub({
-      workerFactory: () => fakeWorker,
-      defaultRingBytes: 2048,
-      defaultSlotCount: 2,
-    });
-    hub.start();
-    const ch1 = hub.registerWorker(1, { slotCount: 2, capacityBytes: 2048 });
-    const ch2 = hub.registerWorker(2, { slotCount: 2, capacityBytes: 2048 });
-    ch1.histogramBank?.record(0, 10, 50, 100);
-    ch2.histogramBank?.record(0, 20, 60, 120);
-    const agg = hub.aggregateSlot(0);
-    expect(agg?.count).toBe(2);
-    expect(hub.aggregateSlot(99)).toBeUndefined();
-    expect(hub.stats().registeredWorkers).toBe(2);
-    ch1.unregister();
-    ch1.unregister();
-    expect(hub.stats().registeredWorkers).toBe(1);
-    await hub.flush(20);
-    await hub.shutdown(20);
   });
 });

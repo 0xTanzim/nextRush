@@ -1,4 +1,5 @@
 import type { ResponseBody } from '@nextrush/types';
+import { HttpError, toErrorEnvelope } from '@nextrush/errors';
 import { isBodylessResponse } from './header-guards';
 import { OutgoingResponse } from './outgoing-response';
 import { prepareBody } from './response-body';
@@ -25,7 +26,8 @@ const getH = (i: number): HeadersInit =>
   (_h[i] ??= new Headers({ 'Content-Type': CT[i] ?? JSON_CONTENT_TYPE }));
 const _init200: ResponseInit[] = [];
 
-export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
+export const STATIC_JSON_404_BODY =
+  '{"schema":"nextrush.error.v1","error":"HttpError","message":"Not Found","code":"NOT_FOUND","status":404}';
 const STATIC_204_INIT: ResponseInit = { status: 204 };
 
 export function staticKindInit(status: number, kind: number): ResponseInit {
@@ -35,7 +37,7 @@ export function staticKindInit(status: number, kind: number): ResponseInit {
     : { status, headers: getH(idx) };
 }
 
-export function staticJsonInit(status: number): ResponseInit {
+function staticJsonInit(status: number): ResponseInit {
   return staticKindInit(status, 0);
 }
 
@@ -326,16 +328,16 @@ function buildResponse(
  * @remarks
  * The Web adapters (Bun/Deno/Edge) and the serverless engine construct their
  * `404`/`500`/`504` responses through this single helper so the media type
- * cannot drift per adapter. The body shape is `{ error: <message> }`, matching
- * the adapters' existing error payloads.
+ * cannot drift per adapter. The body uses the canonical framework error envelope.
  *
  * @param status - The HTTP status code.
- * @param message - The human-readable error message placed under `error`.
+ * @param message - The human-readable error message placed under `message`.
  * @returns A Web `Response` with `Content-Type: application/json`.
  */
 export function jsonErrorResponse(status: number, message: string): Response {
   if (status === 404 && message === 'Not Found') {
     return new Response(STATIC_JSON_404_BODY, staticJsonInit(404));
   }
-  return new Response(JSON.stringify({ error: message }), staticJsonInit(status));
+  const error = new HttpError(status, message, { expose: true });
+  return new Response(JSON.stringify(toErrorEnvelope(error)), staticJsonInit(status));
 }

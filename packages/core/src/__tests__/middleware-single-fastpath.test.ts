@@ -1,6 +1,6 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { compose } from '@nextrush/shared/executor';
+import { compose } from '@nextrush/stage/exec';
 import { createMockContext } from './_shared/create-mock-context';
 
 const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
@@ -16,7 +16,7 @@ function nextAwareContext(overrides: Partial<Context> = {}): Context {
   });
 }
 
-const passthrough: Middleware = (_ctx, next) => (next ? next() : Promise.resolve());
+const passthrough: Middleware = (_ctx, next) => next();
 
 describe('compose: single-middleware fast path — §2 next() call-count', () => {
   it('2.1 next() called once advances the tail and preserves onion ordering', async () => {
@@ -213,8 +213,8 @@ describe('compose: single-middleware fast path — §3 surface, errors, warning'
     };
     const composed = compose([mw]);
 
-    await expect(composed(nextAwareContext())).rejects.toThrowError(
-      expect.objectContaining({ message: String(thrown) })
+    await expect(composed(nextAwareContext())).rejects.toThrow(
+      expect.objectContaining({ message: thrown === null || thrown === undefined ? String(thrown) : typeof thrown === 'object' ? Object.prototype.toString.call(thrown) : String(thrown as string | number) })
     );
     await expect(composed(nextAwareContext())).rejects.toBeInstanceOf(Error);
   });

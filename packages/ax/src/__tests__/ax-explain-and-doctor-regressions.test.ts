@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { errorHandler } from '@nextrush/errors';
-import { INSPECT_PROVIDER, MIDDLEWARE_META, type Context, type Next } from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Context, Next } from '@nextrush/types';
 import type { Routable } from '@nextrush/core';
 import { createApp } from '@nextrush/core';
 import { batch, doctor, explain, inspect, trace } from '../index';
@@ -48,8 +49,8 @@ describe('@nextrush/ax explain() and doctor() regressions', () => {
     badApp.use(errorHandler());
 
     const badDoctor = doctor(badApp);
-    expect(badDoctor.status).toBe('degraded');
-    expect(badDoctor.checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
+    expect(badDoctor.status).toBe('unhealthy');
+    expect(badDoctor.checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES' && c.severity === 'error')).toBe(true);
 
     const goodApp = createApp();
     goodApp.use(errorHandler());

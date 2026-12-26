@@ -20,7 +20,7 @@ export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 export const BIT_WILDCARD = 1 << 28;
 export const BIT_DEEP = 1 << 29;
 
-export { methodToId } from '@nextrush/shared/http';
+export { methodToId } from '@nextrush/http-codec/http';
 
 export interface TrieNode {
   segment: string;
@@ -36,6 +36,7 @@ export interface TrieNode {
   wildcardChild?: TrieNode;
   paramChild?: TrieNode;
   constrainedParamChildren?: TrieNode[];
+  constrainedParamMap?: Map<string, TrieNode>;
   depthMask?: number;
 }
 
@@ -86,6 +87,7 @@ export function clearNode(node: TrieNode): void {
   node.postEntry = undefined;
   node.paramChild = undefined;
   node.constrainedParamChildren = undefined;
+  node.constrainedParamMap = undefined;
   node.wildcardChild = undefined;
   node.depthMask = -1;
 }

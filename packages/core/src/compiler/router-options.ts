@@ -1,11 +1,7 @@
 import { NextRushError } from '@nextrush/errors';
-import {
-  INSPECT_PROVIDER,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Router,
-} from '@nextrush/types';
-import { hasDotSegment as hasUnsafeDotSeg } from '@nextrush/shared/text';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type { CompiledMatcher, CompiledRouteIR, Router } from '@nextrush/types';
+import { hasDotSegment as hasUnsafeDotSeg } from '@nextrush/http-codec/text';
 
 export interface RouterMatchingOptions {
   readonly prefix?: string;

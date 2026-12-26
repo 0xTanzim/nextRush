@@ -29,6 +29,14 @@ export function printSummaryTable(allResults) {
     const result = scenario.concurrencyResults[highest];
     if (!result) continue;
 
+    if (!result.stats || typeof result.stats.mean !== 'number') {
+      log(
+        `  ${(fw.framework || fwId).padEnd(20)} ${'INVALID'.padStart(10)}     @${highest}c    ` +
+          `Memory: ${fw.memory?.rssPeak || 'N/A'}`
+      );
+      continue;
+    }
+
     const rps = Math.round(result.stats.mean).toLocaleString('en-US');
     log(
       `  ${fw.framework.padEnd(20)} ${rps.padStart(10)} RPS @${highest}c    ` +

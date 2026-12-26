@@ -1,6 +1,6 @@
 import type { HttpMethod } from '@nextrush/types';
 import { hasDotSegment } from './canonicalize';
-import { collapseAndStrip, decodeParam, mayHaveDotSegment, normalizePathForMatch, segmentAt } from './matching';
+import { collapseAndStrip, decodeParam, isProvablyLowerAscii, mayHaveDotSegment, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
 import { comparePrecedenceKeys, precedenceOf, type PrecedenceKey } from './walk-pool';
 
@@ -93,6 +93,23 @@ export interface AllowedRouteInfo {
 
 const EMPTY_ALLOWED_INFO: AllowedRouteInfo = { allowed: [], acceptQuery: undefined };
 
+function splitNonEmptySegments(collapsed: string): string[] {
+  if (collapsed === '/' || collapsed.length === 0) return [];
+  const segs: string[] = [];
+  let start = collapsed.charCodeAt(0) === 0x2f ? 1 : 0;
+  const len = collapsed.length;
+  while (start < len) {
+    const slash = collapsed.indexOf('/', start);
+    if (slash === -1) {
+      segs.push(collapsed.slice(start));
+      break;
+    }
+    if (slash > start) segs.push(collapsed.slice(start, slash));
+    start = slash + 1;
+  }
+  return segs;
+}
+
 export function findAllowedRouteInfo(
   path: string,
   root: TrieNode,
@@ -101,9 +118,9 @@ export function findAllowedRouteInfo(
   decode = true
 ): AllowedRouteInfo {
   if (mayHaveDotSegment(path) && hasDotSegment(path)) return EMPTY_ALLOWED_INFO;
-  const normalized = normalizePathForMatch(path, caseSensitive, strict);
   const collapsed = collapseAndStrip(path, strict);
-  const valueSegs = collapsed === '/' ? [] : collapsed.split('/').filter(Boolean);
+  const normalized =
+    caseSensitive || isProvablyLowerAscii(collapsed) ? collapsed : collapsed.toLowerCase();
 
   if (
     root.paramChild === undefined &&
@@ -113,22 +130,25 @@ export function findAllowedRouteInfo(
     const slashIdx = normalized.indexOf('/', 1);
     const firstSeg = slashIdx === -1 ? normalized.slice(1) : normalized.slice(1, slashIdx);
     if (firstSeg === '') {
+      if (root.handlers.size === 0) return EMPTY_ALLOWED_INFO;
+      const rootAllowed: HttpMethod[] = [];
+      for (const method of root.handlers.keys()) rootAllowed.push(method);
       return {
-        allowed: Array.from(root.handlers.keys()),
+        allowed: rootAllowed,
         acceptQuery: root.handlers.get('QUERY')?.metadata?.acceptQuery,
       };
     }
     if (!root.children.has(firstSeg)) return EMPTY_ALLOWED_INFO;
   }
 
+  const valueSegs = splitNonEmptySegments(collapsed);
   const allowed: HttpMethod[] = [];
   const seen = new Set<HttpMethod>();
   let acceptQuery: readonly string[] | undefined;
   let bestAcceptKey: PrecedenceKey | null = null;
   const requestTrailing = normalized.length > 1 && normalized.endsWith('/');
   const collect = (node: TrieNode): void => {
-    for (const method of node.handlers.keys()) {
-      const entry = node.handlers.get(method)!;
+    for (const [method, entry] of node.handlers) {
       if (
         strict &&
         entry.isWildcard !== true &&

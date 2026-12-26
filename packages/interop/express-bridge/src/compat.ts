@@ -4,7 +4,7 @@ import { ExpressBridgeArityError, ExpressBridgeCapabilityError } from './errors'
 import { isNodeShapedRaw } from './gate';
 import { createRequestProxy } from './request-proxy';
 import { createResponseProxy } from './response-proxy';
-import type { ExpressMiddleware } from './types';
+import type { ExpressCompatOptions, ExpressMiddleware } from './types';
 
 interface MarkableContext extends Context {
   markResponded?: () => void;
@@ -20,7 +20,7 @@ interface MarkableContext extends Context {
  * @throws {ExpressBridgeArityError} for an array or a 4+-arity function.
  * @throws {TypeError} for a non-function value.
  */
-export function compat(fn: ExpressMiddleware): Middleware {
+export function compat(fn: ExpressMiddleware, options?: ExpressCompatOptions): Middleware {
   if (typeof fn !== 'function') {
     throw new ExpressBridgeArityError('not-a-function');
   }
@@ -48,7 +48,7 @@ export function compat(fn: ExpressMiddleware): Middleware {
       rawRes,
     });
 
-    const req = createRequestProxy(ctx, rawReq);
+    const req = createRequestProxy(ctx, rawReq, options);
     const res = createResponseProxy({
       ctx,
       rawRes,

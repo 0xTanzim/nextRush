@@ -39,7 +39,7 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
       nextCalled = true;
     },
     ...overrides,
-  };
+  } as Context;
 
   Object.defineProperty(ctx, 'status', {
     get: () => statusCode,
@@ -103,7 +103,7 @@ describe('async consume concurrency (NR-RT-014)', () => {
       keyGenerator: () => 'same-client',
     });
 
-    const allowed = await countAllowed((ctx) => middleware(ctx), 20);
+    const allowed = await countAllowed(async (ctx) => middleware(ctx, ctx.next), 20);
     expect(allowed).toBe(5);
 
     await middleware.shutdown();
@@ -117,7 +117,7 @@ describe('async consume concurrency (NR-RT-014)', () => {
       keyGenerator: () => 'same-client',
     });
 
-    const allowed = await countAllowed((ctx) => middleware(ctx), 20);
+    const allowed = await countAllowed(async (ctx) => middleware(ctx, ctx.next), 20);
     expect(allowed).toBe(5);
 
     await middleware.shutdown();
@@ -133,7 +133,7 @@ describe('async consume concurrency (NR-RT-014)', () => {
       keyGenerator: () => 'same-client',
     });
 
-    const allowed = await countAllowed((ctx) => middleware(ctx), 20);
+    const allowed = await countAllowed(async (ctx) => middleware(ctx, ctx.next), 20);
     expect(allowed).toBe(5);
 
     await middleware.shutdown();

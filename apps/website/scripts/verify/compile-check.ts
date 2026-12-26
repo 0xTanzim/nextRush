@@ -75,7 +75,7 @@ function runTsc(projectDir: string): RawDiagnostic[] {
     if (e.signal !== undefined && e.signal !== null) {
       throw new Error(`tsc killed by signal ${String(e.signal)}: ${String(e.stderr ?? '').slice(0, 2000)}`);
     }
-    if (e.status !== undefined && e.status !== 0 && e.status !== 1) {
+    if (e.status !== undefined && e.status !== 0 && e.status !== 1 && e.status !== 2) {
       throw new Error(`tsc exited with status ${String(e.status)}: ${String(e.stderr ?? e.stdout ?? '').slice(0, 2000)}`);
     }
     if (typeof e.stdout === 'string') output = e.stdout;

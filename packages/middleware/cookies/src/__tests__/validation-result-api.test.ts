@@ -75,7 +75,7 @@ describe('validateDomain (ValidationResult form)', () => {
   it('flags an invalid domain format', () => {
     const result = validateDomain('-bad-.com');
     expect(result.valid).toBe(false);
-    expect(result.errors.some((e) => /invalid format/.test(e))).toBe(true);
+    expect(result.errors.some((e) => e.includes('invalid format'))).toBe(true);
   });
 
   it('flags the domain itself when it equals an injected publicSuffixList entry', () => {
@@ -259,7 +259,7 @@ describe('validateCookie (whole-cookie aggregator)', () => {
   it('flags a cookie whose serialized size would exceed the size limit', () => {
     const result = validateCookie('name', 'x'.repeat(4090));
     expect(result.valid).toBe(false);
-    expect(result.errors.some((e) => /exceeds maximum size/.test(e))).toBe(true);
+    expect(result.errors.some((e) => e.includes('exceeds maximum size'))).toBe(true);
   });
 });
 

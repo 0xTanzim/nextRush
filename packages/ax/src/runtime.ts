@@ -1,31 +1,30 @@
 import { describeThrown, NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
+import type { Context, SecurityProfile } from '@nextrush/types';
 import type {
   BatchRunReport,
   BatchStep,
   BatchStepResult,
-  Context,
   ModelHashes,
   ReceiptCheckEntry,
   RequestTraceReport,
   TraceHop,
   VerificationReceipt,
-} from '@nextrush/types';
-import { APP_PIPELINE_SEGMENTS_KEY, AX_OVERRIDES_USED_KEY } from '@nextrush/types/symbols';
+} from './types';
+import { AX_OVERRIDES_USED_KEY } from './symbols';
 import {
   compileApp,
   type Application,
   type ApplicationPipelineState,
   type CompilableApplication,
 } from '@nextrush/core';
-import { createAxTracePass } from './trace-pass';
-import { buildApplicationModel } from './model';
+import { createAxTracePass, isSensitiveHeader, redactHeaders } from './trace-pass';
+import { buildApplicationModel, buildApplicationModelInternal } from './model';
 import { CookieJar } from './cookie-jar';
-import { doctor, explain } from './queries';
+import { doctor, doctorFromBuildResult, explain } from './queries';
+import { canonicalJson } from './semantic-projection';
 
 const OVERRIDES_MARKER = AX_OVERRIDES_USED_KEY;
-const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
-const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
 
 export interface AppOverrides {
   readonly headers?: Readonly<Record<string, string>>;
@@ -54,6 +53,7 @@ export interface BatchOptions {
 export interface SnapshotOptions {
   readonly probeGet?: boolean;
   readonly maxProbes?: number;
+  readonly profile?: SecurityProfile;
 }
 
 export interface SnapshotStarterStub {
@@ -100,7 +100,7 @@ function wrapContainerWithDiOverrides(container: unknown, di: Readonly<Record<st
         const orig = Reflect.get(target, prop, receiver);
         return (token: unknown, ...rest: unknown[]) => {
           const key = typeof token === 'string' ? token : typeof token === 'function' ? token.name : undefined;
-          if (key !== undefined && Object.prototype.hasOwnProperty.call(di, key)) {
+          if (key !== undefined && Object.hasOwn(di, key)) {
             return di[key];
           }
           return typeof orig === 'function' ? (orig as (...a: unknown[]) => unknown).apply(target, [token, ...rest]) : undefined;
@@ -128,25 +128,6 @@ export function withOverrides(app: Application, overrides: AppOverrides = {}): A
   });
 }
 
-function isSensitiveHeader(name: string): boolean {
-  const lower = name.toLowerCase();
-  return SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower);
-}
-
-function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
-  const redacted: Record<string, string> = Object.create(null) as Record<string, string>;
-  let secretsRedacted = false;
-  for (const [key, value] of headers) {
-    if (isSensitiveHeader(key)) {
-      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
-      secretsRedacted = true;
-    } else {
-      Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
-    }
-  }
-  return { redacted, secretsRedacted };
-}
-
 function parseBody(raw: string, contentType: string | null): unknown {
   if (contentType?.includes('application/json') === true) {
     try {
@@ -161,12 +142,20 @@ function parseBody(raw: string, contentType: string | null): unknown {
 let cachedStreamRunners: Promise<WebStreamRunners> | undefined;
 
 function loadTraceStreams(): Promise<WebStreamRunners> {
-  cachedStreamRunners ??= import('@nextrush/stream').then((m) => ({
-    runTextStream: m.runTextStream,
-    runSSEStream: m.runSSEStream,
-    runNDJSONStream: m.runNDJSONStream,
-  }));
-  return cachedStreamRunners;
+  if (cachedStreamRunners !== undefined) return cachedStreamRunners;
+  const current = import('@nextrush/stream').then(
+    (m) => ({
+      runTextStream: m.runTextStream,
+      runSSEStream: m.runSSEStream,
+      runNDJSONStream: m.runNDJSONStream,
+    }),
+    (err: unknown) => {
+      if (cachedStreamRunners === current) cachedStreamRunners = undefined;
+      throw err;
+    }
+  );
+  cachedStreamRunners = current;
+  return current;
 }
 
 async function readBoundedBody(
@@ -225,6 +214,7 @@ async function executeTracedRequest(
   pathOrUrl: string,
   init: RequestInit,
   hops: TraceHop[],
+  showSecrets: boolean,
 ): Promise<Response> {
   const appInternal = app as unknown as Partial<CompilableApplication> & {
     ready?: () => Promise<unknown>;
@@ -232,9 +222,7 @@ async function executeTracedRequest(
   if (typeof appInternal.ready === 'function') {
     await appInternal.ready();
   }
-  const symbolSegments = (appInternal as Partial<Record<symbol, unknown>>)[APP_PIPELINE_SEGMENTS_KEY];
-  const segments = Array.isArray(symbolSegments) ? symbolSegments : appInternal._segments;
-  if (!Array.isArray(segments)) {
+  if (!Array.isArray(appInternal._segments)) {
     return await app.request(pathOrUrl, init);
   }
 
@@ -248,7 +236,7 @@ async function executeTracedRequest(
   const orderedHops: (TraceHop | undefined)[] = [];
   const compiled = compileApp(appInternal as CompilableApplication, {
     runnerManagedErrors: true,
-    extraPasses: [
+    extraObservers: [
       createAxTracePass({
         onStageStart(index) {
           entrySlots.set(index, orderedHops.length);
@@ -262,7 +250,7 @@ async function executeTracedRequest(
             orderedHops.push(hop);
           }
         },
-      }),
+      }, { showSecrets }),
     ],
   });
 
@@ -345,6 +333,7 @@ async function traceInternal(
       pathOrUrl,
       { method, headers: reqHeaders, body: bodyInit, ...(controller !== undefined ? { signal: controller.signal } : {}) },
       hops,
+      showSecrets,
     );
     if (controller !== undefined && opts.timeoutMs !== undefined) {
       const timeoutError = new Error(`Trace timed out after ${String(opts.timeoutMs)}ms`);
@@ -466,6 +455,14 @@ async function traceInternal(
     };
   }
 
+  const hopSecretsRedacted =
+    !showSecrets &&
+    hops.some(
+      (h) =>
+        Object.keys(h.headersAdded).some(isSensitiveHeader) ||
+        Object.keys(h.headersModified).some(isSensitiveHeader),
+    );
+
   return {
     rawHeaders: res.headers,
     report: {
@@ -480,7 +477,7 @@ async function traceInternal(
       streaming,
       ...(streaming ? { ttfbMs, eventsCaptured } : {}),
       overridesUsed,
-      secretsRedacted: reqSecretsRedacted || resSecretsRedacted,
+      secretsRedacted: reqSecretsRedacted || resSecretsRedacted || hopSecretsRedacted,
       hops,
       logs: [],
       ...(attribution !== undefined ? { attribution } : {}),
@@ -497,7 +494,7 @@ function formatVar(value: unknown): string {
 
 function interpolate(template: string, vars: Record<string, unknown>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) =>
-    Object.prototype.hasOwnProperty.call(vars, key) ? formatVar(vars[key]) : '',
+    Object.hasOwn(vars, key) ? formatVar(vars[key]) : '',
   );
 }
 
@@ -505,7 +502,7 @@ function readPath(obj: unknown, dotPath: string): unknown {
   let cur: unknown = obj;
   for (const part of dotPath.split('.')) {
     if (cur === null || typeof cur !== 'object') return undefined;
-    if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined;
+    if (!Object.hasOwn(cur, part)) return undefined;
     cur = (cur as Record<string, unknown>)[part];
   }
   return cur;
@@ -549,42 +546,6 @@ function interpolateValue(
       });
     }
     return out;
-  } finally {
-    seen.delete(value);
-  }
-}
-
-function canonicalJson(value: unknown, seen = new WeakSet<object>(), depth = 0): string {
-  if (value === undefined) return 'null';
-  if (typeof value === 'bigint') return JSON.stringify(`${String(value)}n`);
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (depth > MAX_BATCH_DEPTH) return '"[MAX_DEPTH]"';
-  if (seen.has(value)) return '"[CIRCULAR]"';
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item, seen, depth + 1))).join(',')}]`;
-    }
-    const rec = value as Record<string, unknown>;
-    let keys: string[];
-    try {
-      keys = Object.keys(rec).sort();
-    } catch {
-      return '"[UNSERIALIZABLE]"';
-    }
-    const entries: string[] = [];
-    for (const k of keys) {
-      let v: unknown;
-      try {
-        v = rec[k];
-      } catch {
-        entries.push(`${JSON.stringify(k)}:"[UNSERIALIZABLE]"`);
-        continue;
-      }
-      if (v === undefined) continue;
-      entries.push(`${JSON.stringify(k)}:${canonicalJson(v, seen, depth + 1)}`);
-    }
-    return `{${entries.join(',')}}`;
   } finally {
     seen.delete(value);
   }
@@ -822,8 +783,9 @@ export async function batch(
 }
 
 export async function snapshot(app: Application, opts: SnapshotOptions = {}): Promise<SnapshotReport> {
-  const model = buildApplicationModel(app);
-  const doc = doctor(app);
+  const built = buildApplicationModelInternal(app);
+  const model = built.model;
+  const doc = doctorFromBuildResult(built, opts.profile !== undefined ? { profile: opts.profile } : undefined);
   const starterStubs: SnapshotStarterStub[] = model.routes
     .filter((r) => r.method === 'POST' || r.method === 'PUT' || r.method === 'PATCH')
     .map((r) => ({

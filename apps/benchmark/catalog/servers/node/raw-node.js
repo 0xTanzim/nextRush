@@ -57,7 +57,10 @@ function runChain(chain, req, res, done) {
 }
 
 const server = createServer((req, res) => {
-  const url = req.url;
+  const rawUrl = req.url || '/';
+  const qIdx = rawUrl.indexOf('?');
+  const url = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  const query = qIdx === -1 ? '' : rawUrl.slice(qIdx + 1);
   const method = req.method;
 
   if (method === 'GET') {
@@ -85,7 +88,13 @@ const server = createServer((req, res) => {
 
     const unicodePrefix = '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/';
     if (url.startsWith(unicodePrefix)) {
-      return void sendJson(res, 200, userById(decodeURIComponent(url.slice(unicodePrefix.length))));
+      let decodedId;
+      try {
+        decodedId = decodeURIComponent(url.slice(unicodePrefix.length));
+      } catch {
+        return void sendJson(res, 400, { error: 'Bad Request' });
+      }
+      return void sendJson(res, 200, userById(decodedId));
     }
 
     if (url.startsWith('/hp/')) {
@@ -114,18 +123,15 @@ const server = createServer((req, res) => {
       return;
     }
 
-    if (url.startsWith('/search')) {
-      const qIdx = url.indexOf('?');
-      const params = qIdx !== -1 ? new URLSearchParams(url.slice(qIdx + 1)) : new URLSearchParams();
+    if (url === '/search') {
+      const params = query ? new URLSearchParams(query) : new URLSearchParams();
       return void sendJson(res, 200, searchResponse(params.get('q'), params.get('limit')));
     }
 
     if (url.startsWith('/api/v1/tenants/')) {
-      const qIdx = url.indexOf('?');
-      const pathPart = qIdx === -1 ? url : url.slice(0, qIdx);
-      const parts = pathPart.split('/');
+      const parts = url.split('/');
       if (parts.length === 7 && parts[5] === 'orders') {
-        const params = qIdx !== -1 ? new URLSearchParams(url.slice(qIdx + 1)) : new URLSearchParams();
+        const params = query ? new URLSearchParams(query) : new URLSearchParams();
         runChain(realisticChain, req, res, () =>
           sendJson(
             res,

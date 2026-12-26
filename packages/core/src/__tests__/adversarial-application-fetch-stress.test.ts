@@ -45,7 +45,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const CONCURRENT_REQUESTS = 150;
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
-        app.fetch(req(`/stress-cold?reqId=${i}`))
+        Promise.resolve(app.fetch(req(`/stress-cold?reqId=${i}`)))
       );
 
       const responses = await Promise.all(requests);
@@ -76,7 +76,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const CONCURRENT_REQUESTS = 250;
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) =>
-        app.fetch(req(`/fast-cold?seq=${i}`))
+        Promise.resolve(app.fetch(req(`/fast-cold?seq=${i}`)))
       );
 
       const responses = await Promise.all(requests);
@@ -114,7 +114,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const requests = Array.from({ length: CONCURRENT_REQUESTS }, (_, i) => {
         const verb = verbs[i % verbs.length];
-        return app.fetch(req('/resource', { method: verb }));
+        return Promise.resolve(app.fetch(req('/resource', { method: verb })));
       });
 
       const responses = await Promise.all(requests);
@@ -144,7 +144,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         return { id: `tenant-${index}`, app: a, fetch: a.fetch };
       });
 
-      const taskList: Array<{ expectedId: string; promise: Promise<Response> }> = [];
+      const taskList: { expectedId: string; promise: Promise<Response> }[] = [];
 
       for (let reqIndex = 0; reqIndex < REQS_PER_APP; reqIndex++) {
         for (const tenant of apps) {
@@ -276,7 +276,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       app.get('/batch-target', (ctx) => ctx.send('recovered'));
 
       const failedBatch = await Promise.all(
-        Array.from({ length: 50 }, () => app.fetch(req('/batch-target')))
+        Array.from({ length: 50 }, () => Promise.resolve(app.fetch(req('/batch-target'))))
       );
 
       expect(failedBatch.length).toBe(50);
@@ -288,7 +288,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       shouldFail = false;
       const recoveredBatch = await Promise.all(
-        Array.from({ length: 10 }, () => app.fetch(req('/batch-target')))
+        Array.from({ length: 10 }, () => Promise.resolve(app.fetch(req('/batch-target'))))
       );
 
       for (const res of recoveredBatch) {

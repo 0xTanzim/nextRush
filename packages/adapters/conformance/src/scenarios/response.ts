@@ -150,9 +150,8 @@ export function defineResponseConformance(
     const body = json<{ error: string; message: string }>(unknown);
     expect(body.message).toBe('Internal Server Error');
     expect(unknown.text()).not.toContain('secret-leak-123');
-    // F-05: framework-generated error responses carry one media type on every
-    // adapter. JSON has no `charset` parameter (RFC 8259 §8.1), and the bare
-    // value is what Deno's static-response fast path accepts.
+    // JSON has no `charset` parameter (RFC 8259 §8.1), and the bare value is what
+    // Deno's static-response fast path accepts.
     expect(unknown.header('content-type')).toBe('application/json');
   });
 
@@ -284,7 +283,20 @@ export function defineResponseConformance(
 
     expect(res.status).toBe(503);
     expect(res.header('content-type')).toBe('application/json');
-    expect(json<{ error: string }>(res).error).toBe('Service Unavailable');
+    const body = json<{
+      schema: string;
+      error: string;
+      code: string;
+      message: string;
+      status: number;
+    }>(res);
+    expect(body).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service Unavailable',
+      status: 503,
+    });
   });
 
   registerScenario(driver, '#12 a success status that nothing wrote stays the documented empty response', {}, async () => {
@@ -330,7 +342,20 @@ export function defineResponseConformance(
       );
 
       expect(res.status).toBe(404);
-      expect(json<{ error: string }>(res).error).toBe('Not Found');
+      const body = json<{
+        schema: string;
+        error: string;
+        code: string;
+        message: string;
+        status: number;
+      }>(res);
+      expect(body).toEqual({
+        schema: 'nextrush.error.v1',
+        error: 'HttpError',
+        code: 'NOT_FOUND',
+        message: 'Not Found',
+        status: 404,
+      });
     }
   );
 
@@ -345,7 +370,20 @@ export function defineResponseConformance(
 
     expect(res.status).toBe(404);
     expect(res.header('content-type')).toBe('application/json');
-    expect(JSON.parse(res.text())).toEqual({ error: 'Not Found' });
+    const body = JSON.parse(res.text()) as {
+      schema: string;
+      error: string;
+      code: string;
+      message: string;
+      status: number;
+    };
+    expect(body).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'HttpError',
+      code: 'NOT_FOUND',
+      message: 'Not Found',
+      status: 404,
+    });
   });
 
   registerScenario(
@@ -432,11 +470,9 @@ export function defineResponseConformance(
     }
   );
 
-  // The two response models diverge on exactly this: writing a header after the
-  // handler has responded. The expectation comes from the driver's declared
-  // capability, not from a table kept here, so an adapter that changes under the
-  // framework fails this scenario instead of silently flipping — the same shape
-  // as the dot-segment scenario above.
+  // The two response models diverge exactly here: a header written after the
+  // handler responded. The expectation comes from the declared capability, not a
+  // table kept here.
   registerScenario(
     driver,
     '#29 middleware: a header written after the handler responds reaches the client',
@@ -445,9 +481,8 @@ export function defineResponseConformance(
       const res = await driver.dispatch((app) => {
         app.use(async (ctx, next) => {
           await next();
-          // Every adapter records the response and flushes it once the chain
-          // unwinds, so this write must land — and must not throw (RFC-041
-          // §3.1.1: a discarded write is reported, never thrown).
+          // The write must land and must not throw (RFC-041 §3.1.1: a discarded
+          // write is reported, never thrown).
           ctx.set('X-Late-Header', 'written-after-handler');
         });
         app.use((ctx) => {

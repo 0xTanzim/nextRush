@@ -28,5 +28,6 @@ export function createLambdaHandler(
     mappers: lambdaMappers,
     platform: 'lambda',
     ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.waitUntilTimeout !== undefined ? { waitUntilTimeout: options.waitUntilTimeout } : {}),
   }).createHandler(app);
 }

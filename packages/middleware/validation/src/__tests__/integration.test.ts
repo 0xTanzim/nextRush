@@ -4,7 +4,7 @@ import { ValidationError } from '@nextrush/errors';
 import { createValidate, validate, validated } from '../validate.js';
 import { catchErr, mockCtx, tracker } from './_helpers.js';
 
-const User = z.object({ name: z.string().min(1), email: z.string().email() });
+const User = z.object({ name: z.string().min(1), email: z.email() });
 
 describe('integration: real Zod', () => {
   it('validates and coerces a real Zod body', async () => {
@@ -31,7 +31,7 @@ describe('integration: real Zod', () => {
       code: 'VALIDATION_ERROR',
       status: 400,
     });
-    const issues = json['issues'] as Array<Record<string, unknown>>;
+    const issues = json['issues'] as Record<string, unknown>[];
     expect(Array.isArray(issues)).toBe(true);
     expect(issues[0]).toHaveProperty('path');
     expect(issues[0]).toHaveProperty('message');
@@ -50,13 +50,13 @@ describe('integration: real Zod', () => {
       params: { id: '123e4567-e89b-12d3-a456-426614174000' },
     });
     const t = tracker();
-    await validate({ body: User, params: z.object({ id: z.string().uuid() }) })(ctx, t.next);
+    await validate({ body: User, params: z.object({ id: z.uuid() }) })(ctx, t.next);
     expect(ctx.body).toEqual({ name: 'Ada', email: 'ada@example.com' });
     expect(t.called()).toBe(true);
   });
 
   it('does not leak the raw invalid value for a real Zod failure', async () => {
-    const Login = z.object({ email: z.string().email(), password: z.string().min(8) });
+    const Login = z.object({ email: z.email(), password: z.string().min(8) });
     const ctx = mockCtx({ body: { email: 'bad', password: 'secret-password-123' } });
     const err = await catchErr(validate(Login)(ctx, tracker().next));
     expect(JSON.stringify(err.toJSON())).not.toContain('secret-password-123');

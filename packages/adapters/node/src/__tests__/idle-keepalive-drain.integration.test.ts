@@ -35,7 +35,7 @@ describe('drainAndClose() — idle keep-alive release (F-05)', () => {
     expect(response.status).toBe(200);
     await response.text();
 
-    const closeIdleConnectionsSpy = vi.spyOn(server.server, 'closeIdleConnections');
+    const closeIdleConnectionsSpy = vi.spyOn(server.server as import('node:http').Server, 'closeIdleConnections');
 
     await server.close();
 

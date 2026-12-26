@@ -1,5 +1,6 @@
-import { SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 import { COMPARE_SCHEMA } from '../../gates/compare-runs.js';
 import { EXIT } from '../../core/exit-codes.js';
 import { ROOT_DIR } from '../../core/paths.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 
 const root = mkdtempSync(join(tmpdir(), 'nextrush-compare-cli-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -19,10 +20,32 @@ function writeRun(id, values) {
   writeFileSync(
     join(dir, 'results.json'),
     JSON.stringify({
+      schemaVersion: STORED_REPORT_SCHEMA,
       runId: id,
+      profile: 'standard',
       tool: 'wrk',
-      system: {},
-      configuration: {},
+      system: {
+        platform: 'linux',
+        arch: 'x64',
+        kernelVersion: '6.17.0',
+        cpuModel: 'Test CPU',
+        cpuCores: 8,
+        nodeVersion: 'v26.12.1',
+        toolVersion: 'wrk 4.2.0',
+        physicalCoreGroups: [[0, 1], [2, 3]],
+        allowedCpuSet: [0, 1, 2, 3],
+      },
+      configuration: {
+        duration: '10s',
+        connections: [64],
+        threads: 2,
+        pinCores: '0,1',
+        clientPinCores: '2,3',
+        placementStrength: 'cgroup_contained',
+        environmentStart: { governors: ['performance'], turboDisabled: false },
+        buildFreshness: { fingerprint: 'dist-fp' },
+        suiteManifest: { suiteHash: 'suite-hash' },
+      },
       results: {
         fastify: {
           framework: 'Fastify',

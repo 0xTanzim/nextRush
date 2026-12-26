@@ -82,6 +82,7 @@ describe('Public API surface (runtime exports)', () => {
       'createTraceStreamHub',
       'createTracedFetch',
       'defaultTimeGetter',
+      'enforceEndpointOriginSecurity',
       'executeWithSpan',
       'extractTraceContextFromHeaders',
       'formatPrometheusText',

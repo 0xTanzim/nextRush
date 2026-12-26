@@ -304,6 +304,6 @@ function toHeaderValue(value: string | number | string[]): string | string[] {
  * checks are constant-time, so no case fold runs for any other field.
  * @internal
  */
-export function isContentTypeField(field: string): boolean {
+function isContentTypeField(field: string): boolean {
   return isHeaderField(field, CONTENT_TYPE, LOWERCASE_C);
 }

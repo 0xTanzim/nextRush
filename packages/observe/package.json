@@ -8,44 +8,49 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "nextrush-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
     "./otel": {
       "workerd": {
+        "nextrush-source": "./src/otel.ts",
         "types": "./dist/otel.d.ts",
         "import": "./dist/otel.js"
       },
       "edge-light": {
+        "nextrush-source": "./src/otel.ts",
         "types": "./dist/otel.d.ts",
         "import": "./dist/otel.js"
       },
+      "nextrush-source": "./src/otel.ts",
       "types": "./dist/otel.d.ts",
       "import": "./dist/otel.js"
     },
     "./profiler": {
       "workerd": {
+        "nextrush-source": "./src/profiler.ts",
         "types": "./dist/profiler.d.ts",
         "import": "./dist/profiler.js"
       },
       "edge-light": {
+        "nextrush-source": "./src/profiler.ts",
         "types": "./dist/profiler.d.ts",
         "import": "./dist/profiler.js"
       },
+      "nextrush-source": "./src/profiler.ts",
       "types": "./dist/profiler.d.ts",
       "import": "./dist/profiler.js"
     },
     "./cls": {
+      "nextrush-source": "./src/cls.ts",
       "types": "./dist/cls.d.ts",
       "import": "./dist/cls.js"
     },
     "./diagnostics": {
+      "nextrush-source": "./src/diagnostics.ts",
       "types": "./dist/diagnostics.d.ts",
       "import": "./dist/diagnostics.js"
-    },
-    "./worker": {
-      "types": "./dist/worker.d.ts",
-      "import": "./dist/worker.js"
     }
   },
   "files": [
@@ -57,16 +62,18 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "lint": "oxlint src",
     "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
     "@nextrush/otel": "workspace:*",
     "@nextrush/profiler": "workspace:*",
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/telemetry": "workspace:*",
     "@nextrush/types": "workspace:*"
   },

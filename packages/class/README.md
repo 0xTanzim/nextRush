@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal for the decorator + request pipeline · filesystem discovery is Node-only (see [Compatibility](#compatibility)) |
-| **Requires** | Node `>=24` · ESM-only · TypeScript `>=5.x` (works with Stage 3 or `experimentalDecorators`; no `emitDecoratorMetadata` or `reflect-metadata` required) |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=7.x` (works with Stage 3 or `experimentalDecorators`; no `emitDecoratorMetadata` or `reflect-metadata` required) |
 | **Introduced** | `v3.0.0` (consolidated into `@nextrush/class` in `v3.1.0`) |
 
 ## Highlights
@@ -395,7 +395,7 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 | ----------- | ------- |
 | NextRush | `4.2.x` |
 | Node.js | `>=24` |
-| TypeScript | `>=5.x` (Stage 3 or `experimentalDecorators`, zero `emitDecoratorMetadata` needed) |
+| TypeScript | `>=7.x` (Stage 3 or `experimentalDecorators`, zero `emitDecoratorMetadata` needed) |
 
 **Runtimes**
 
@@ -410,7 +410,7 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 - **Incompatible with:** the deprecated `@nextrush/decorators` and `@nextrush/controllers` shims — this package supersedes both; do not mix.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=22`, CommonJS consumers can
+> NextRush is **ESM-only, permanently** — no CommonJS build. On Node `>=24`, CommonJS consumers can
 > `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

@@ -56,7 +56,7 @@ Because a ratio without its runtime scope is not a gate, `budgets.json` carries
 
 ## Compliance / enforcement
 
-`apps/benchmark/scripts/dev-check/lib/__tests__/budget-rules.test.mjs` covers runtime rejection,
+apps/benchmark/scripts/dev-check/lib/__tests__/budget-rules.test.mjs (removed) covered runtime rejection,
 unknown runtimes, empty runtime lists, uncovered rules and stage selection. `check.mjs` prints the
 finalizer result, and any uncovered applicable rule makes the run fail.
 

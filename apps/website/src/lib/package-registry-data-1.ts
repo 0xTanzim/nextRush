@@ -35,12 +35,39 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '3.1.0',
   },
   {
-    name: '@nextrush/shared',
+    name: '@nextrush/http-codec',
     category: 'Core',
     type: 'Core',
     status: 'New',
     summary:
-      'Portable shared runtime helpers (executor, HTTP, settle, encoding) used by core and leaf packages.',
+      'Portable HTTP token, text, network, encoding, time, and thenable codecs shared across layers.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/stage-meta',
+    category: 'Core',
+    type: 'Core',
+    status: 'New',
+    summary:
+      'Stage and middleware metadata symbols, classification masks, and policy tagging helpers.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/schema',
+    category: 'Core',
+    type: 'Core',
+    status: 'New',
+    summary:
+      'Standard Schema detection, wrapper freezing, issue formatting, and sync/async runner utilities.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/stage',
+    category: 'Core',
+    type: 'Core',
+    status: 'New',
+    summary:
+      'Middleware composition, fast-path runners, stage compilation, and handler settlement engine.',
     sinceVersion: '1.0.0',
   },
   {

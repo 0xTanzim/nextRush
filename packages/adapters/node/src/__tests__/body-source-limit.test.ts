@@ -34,8 +34,8 @@ describe('NodeBodySource.buffer(limit) — caller limit precedence (BP-A)', () =
   it('reports the caller limit that fired in the error', async () => {
     const req = makeReq(['x'.repeat(200)], { 'content-length': '200' });
     const source = new NodeBodySource(req);
-    await source.buffer(50).catch((err: BodyTooLargeError) => {
-      expect(err.limit).toBe(50);
+    await source.buffer(50).catch((err: unknown) => {
+      expect((err as BodyTooLargeError).limit).toBe(50);
     });
   });
 

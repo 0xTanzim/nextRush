@@ -1,6 +1,14 @@
 import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
-import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
+import {
+  base64ToBytes,
+  buildServerlessHeaders,
+  buildServerlessRequest,
+  collectResponseHeaders,
+  readResponsePayload,
+  validateServerlessUrl,
+} from './_shared';
+import { appendPlatformHop, readPlatformSourceIp } from './_v2';
 
 export interface GcfEvent {
   method: string;
@@ -9,6 +17,7 @@ export interface GcfEvent {
   headers?: Record<string, string | string[] | undefined>;
   body?: string;
   isBase64Encoded?: boolean;
+  sourceIp?: string;
 }
 
 export interface GcfResult {
@@ -17,6 +26,26 @@ export interface GcfResult {
   cookies?: string[];
   body: string;
   isBase64Encoded: boolean;
+}
+
+export function gcfUrl(
+  basePath: string,
+  rawQuery: Record<string, string | string[] | undefined> | undefined
+): string {
+  let qs = '';
+  if (rawQuery !== undefined) {
+    const params = new URLSearchParams();
+    for (const key in rawQuery) {
+      if (!Object.hasOwn(rawQuery, key)) continue;
+      const value = rawQuery[key];
+      if (Array.isArray(value)) for (const v of value) params.append(key, v);
+      else if (value !== undefined) params.append(key, value);
+    }
+    qs = params.toString();
+  }
+  const normalizedPath = validateServerlessUrl('gcf', basePath);
+  const separator = normalizedPath.includes('?') ? '&' : '?';
+  return `http://localhost${normalizedPath}${qs === '' ? '' : `${separator}${qs}`}`;
 }
 
 function toRequest(event: GcfEvent): Request {
@@ -28,30 +57,10 @@ function toRequest(event: GcfEvent): Request {
       { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
-  let qs = '';
-  const rawQuery = event.query;
-  if (rawQuery !== undefined) {
-    const params = new URLSearchParams();
-    for (const key in rawQuery) {
-      const value = rawQuery[key];
-      if (Array.isArray(value)) for (const v of value) params.append(key, v);
-      else if (value !== undefined) params.append(key, value);
-    }
-    qs = params.toString();
-  }
-  const basePath = event.path ?? '/';
-  const separator = basePath.includes('?') ? '&' : '?';
-  const url = `http://localhost${basePath}${qs === '' ? '' : `${separator}${qs}`}`;
+  const url = gcfUrl(event.path ?? '/', event.query);
 
-  const headers = new Headers();
-  const rawHeaders = event.headers;
-  if (rawHeaders !== undefined) {
-    for (const name in rawHeaders) {
-      const value = rawHeaders[name];
-      if (Array.isArray(value)) for (const v of value) headers.append(name, v);
-      else if (value !== undefined) headers.set(name, value);
-    }
-  }
+  const headers = buildServerlessHeaders('gcf', event.headers);
+  appendPlatformHop(headers, event.sourceIp);
 
   const method = event.method.toUpperCase();
   const bodilessMethod = method === 'GET' || method === 'HEAD';
@@ -60,7 +69,7 @@ function toRequest(event: GcfEvent): Request {
     body = event.isBase64Encoded === true ? (base64ToBytes(event.body) as BodyInit) : event.body;
   }
 
-  return new Request(url, { method, headers, body });
+  return buildServerlessRequest('gcf', url, { method, headers, body });
 }
 
 async function fromResponse(response: Response): Promise<GcfResult> {
@@ -80,4 +89,5 @@ export const gcf: EventMapper<GcfEvent, GcfResult> = {
   name: 'gcf',
   toRequest,
   fromResponse,
+  platformSourceIp: (event) => readPlatformSourceIp(event.sourceIp),
 };

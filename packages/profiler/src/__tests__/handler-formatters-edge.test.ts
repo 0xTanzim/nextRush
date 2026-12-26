@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import {
   createProfileHandler,
+  formatProfileMarkdown,
   summarizeCpuProfile,
   type CpuProfile,
 } from '../index';
@@ -74,10 +75,10 @@ function fakeProfiler(captureImpl?: (opts?: unknown) => Promise<ProfileCaptureRe
     capture:
       captureImpl ??
       (async (opts) => {
-        const format = (opts as { format?: string } | undefined)?.format ?? 'summary-json';
+        const format = (opts as { format?: 'summary-json' | 'markdown' | 'cpuprofile' } | undefined)?.format ?? 'summary-json';
         return {
-          supported: true,
-          driver: 'node-v8',
+          supported: true as const,
+          driver: 'node-v8' as const,
           runtime: 'node',
           durationMs: 1,
           format,
@@ -101,7 +102,7 @@ function fakeProfiler(captureImpl?: (opts?: unknown) => Promise<ProfileCaptureRe
 }
 
 describe('profile handler body parsing and validation', () => {
-  it('rejects an unparsable body with the parser message', async () => {
+  it('rejects an unparsable body with a stable parser message', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
 
     const withError = fakeCtx({
@@ -109,9 +110,9 @@ describe('profile handler body parsing and validation', () => {
         throw new Error('bad token');
       },
     });
-    await handler(withError.ctx);
+    await handler(withError.ctx, async () => {});
     expect(withError.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'INVALID_JSON_BODY', message: 'Invalid JSON body: bad token' }),
+      expect.objectContaining({ code: 'INVALID_JSON_BODY', message: 'Invalid JSON body' }),
       400,
     );
   });
@@ -119,7 +120,7 @@ describe('profile handler body parsing and validation', () => {
   it('rejects an array body', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
     const array = fakeCtx({ body: [1, 2] });
-    await handler(array.ctx);
+    await handler(array.ctx, async () => {});
     expect(array.json).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'Request body must be a JSON object' }),
       400,
@@ -137,8 +138,10 @@ describe('profile handler body parsing and validation', () => {
     ];
     for (const [body, needle] of cases) {
       const call = fakeCtx({ body });
-      await handler(call.ctx);
+      await handler(call.ctx, async () => {});
       const [record] = call.jsonCalls;
+      expect(record).toBeDefined();
+      if (!record) throw new Error('expected json call record');
       expect(record.status).toBe(400);
       expect((record.payload as { message: string }).message).toContain(needle);
     }
@@ -149,18 +152,18 @@ describe('profile handler capture responses', () => {
   it('returns markdown with the right content type', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
     const { ctx, set, send } = fakeCtx({ body: { format: 'markdown', durationMs: 100 } });
-    await handler(ctx);
+    await handler(ctx, async () => {});
     expect(set).toHaveBeenCalledWith('Content-Type', 'text/markdown; charset=utf-8');
     expect(send).toHaveBeenCalledWith('# profile', 200);
   });
 
   it('returns a cpuprofile and a summary payload', async () => {
     const cpu = fakeCtx({ body: { format: 'cpuprofile' } });
-    await createProfileHandler(fakeProfiler(), { environment: 'test' })(cpu.ctx);
+    await createProfileHandler(fakeProfiler(), { environment: 'test' })(cpu.ctx, async () => {});
     expect(cpu.json).toHaveBeenCalledWith({ nodes: [] }, 200);
 
     const summary = fakeCtx({ body: { format: 'summary-json', samplingIntervalUs: 100, topN: 3 } });
-    await createProfileHandler(fakeProfiler(), { environment: 'test' })(summary.ctx);
+    await createProfileHandler(fakeProfiler(), { environment: 'test' })(summary.ctx, async () => {});
     expect(summary.json).toHaveBeenCalledWith(
       expect.objectContaining({ supported: true, format: 'summary-json' }),
       200,
@@ -181,7 +184,7 @@ describe('profile handler capture responses', () => {
       maxCaptureDurationMs: 2000,
     });
     const { ctx } = fakeCtx({ body: { durationMs: 99_000 } });
-    await handler(ctx);
+    await handler(ctx, async () => {});
     expect(capture).toHaveBeenCalledWith(
       expect.objectContaining({ durationMs: 2000, format: 'summary-json' }),
     );
@@ -234,5 +237,48 @@ describe('summarizeCpuProfile sample-based path', () => {
     });
     expect(hitSummary.totalSamples).toBe(4);
     expect(hitSummary.topSelfFrames[0]?.functionName).toBe('hot');
+  });
+
+  it('sorts tied frames deterministically and renders markdown with metadata and empty tables', () => {
+    const tiedProfile: CpuProfile = {
+      nodes: [
+        { id: 1, callFrame: { functionName: 'root', url: 'root.ts', lineNumber: 0, columnNumber: 0 }, children: [2, 3, 4, 2] },
+        { id: 2, callFrame: { functionName: 'beta|fn', url: 'b.ts', lineNumber: 1, columnNumber: 0 }, children: [3] },
+        { id: 3, callFrame: { functionName: 'alpha', url: 'a.ts', lineNumber: 2, columnNumber: 0 }, children: [] },
+        { id: 4, callFrame: { functionName: 'alpha', url: 'a2.ts', lineNumber: 3, columnNumber: 0 }, children: [] },
+      ],
+      startTime: 0,
+      endTime: 1000,
+      samples: [2, 3, 4],
+    };
+
+    const summary = summarizeCpuProfile(tiedProfile, {
+      driver: 'node-v8',
+      runtime: 'node',
+      durationMs: 250,
+      heap: { heapUsed: 10 * 1024 * 1024, heapTotal: 20 * 1024 * 1024, rss: 30 * 1024 * 1024, external: 0, arrayBuffers: 0 },
+      eventLoopDelayMs: { minMs: 0.2, meanMs: 1.8, p50Ms: 1.5, p99Ms: 4.25, maxMs: 9.5 },
+      traceId: 'trace-123',
+      spanId: 'span-456',
+    });
+
+    expect(summary.traceId).toBe('trace-123');
+    expect(summary.spanId).toBe('span-456');
+    expect(summary.topSelfFrames.map((f) => f.functionName)).toEqual(['alpha', 'alpha', 'beta|fn']);
+    expect(summary.topTotalFrames[0]?.functionName).toBe('root');
+
+    const md = formatProfileMarkdown(summary);
+    expect(md).toContain('`beta\\|fn`');
+    expect(md).toContain('Heap:');
+    expect(md).toContain('Event Loop Delay:');
+
+    const emptySummary = summarizeCpuProfile(
+      { nodes: [], startTime: 0, endTime: 0 },
+      { driver: 'none', runtime: 'edge', durationMs: 0 },
+    );
+    const emptyMd = formatProfileMarkdown(emptySummary);
+    expect(emptyMd).toContain('| (none) | - | 0.00% | 0 | 0.00% | 0 |');
+    expect(emptyMd).not.toContain('Heap:');
+    expect(emptyMd).not.toContain('Event Loop Delay:');
   });
 });

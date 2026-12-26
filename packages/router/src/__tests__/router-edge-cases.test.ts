@@ -1,31 +1,6 @@
-import type { Context, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RouteHandler } from '@nextrush/types';
 import { createRouter, Router } from '../router';
-
-function createMockContext(overrides: Partial<Context> = {}): Context {
-  return {
-    method: 'GET',
-    path: '/',
-    params: {},
-    query: {},
-    body: undefined,
-    headers: {},
-    status: 200,
-    state: {},
-    json: vi.fn(),
-    send: vi.fn(),
-    html: vi.fn(),
-    redirect: vi.fn(),
-    set: vi.fn(),
-    get: vi.fn(),
-    next: vi.fn(),
-    raw: {
-      req: {} as never,
-      res: {} as never,
-    },
-    ...overrides,
-  } as Context;
-}
 
 describe('Router Edge Cases', () => {
   let router: Router;
@@ -38,13 +13,13 @@ describe('Router Edge Cases', () => {
 
 
     it('should handle dots in path segments', () => {
-      router.get('/api/v1.0/users', vi.fn());
+      router.get('/api/v1.0/users', vi.fn<RouteHandler>());
       expect(router.match('GET', '/api/v1.0/users')).not.toBeNull();
     });
 
 
     it('should handle mixed special characters', () => {
-      router.get('/api-v1_test.route~special', vi.fn());
+      router.get('/api-v1_test.route~special', vi.fn<RouteHandler>());
       expect(router.match('GET', '/api-v1_test.route~special')).not.toBeNull();
     });
   });
@@ -53,14 +28,14 @@ describe('Router Edge Cases', () => {
 
 
     it('should extract parameters with dots', () => {
-      router.get('/files/:filename', vi.fn());
+      router.get('/files/:filename', vi.fn<RouteHandler>());
       const match = router.match('GET', '/files/document.pdf');
       expect(match?.params.filename).toBe('document.pdf');
     });
 
 
     it('should extract parameters with plus signs', () => {
-      router.get('/calc/:expr', vi.fn());
+      router.get('/calc/:expr', vi.fn<RouteHandler>());
       const match = router.match('GET', '/calc/1+2');
       expect(match?.params.expr).toBe('1+2');
     });
@@ -69,12 +44,12 @@ describe('Router Edge Cases', () => {
   describe('Unicode and International Characters', () => {
 
     it('should handle cyrillic characters', () => {
-      router.get('/привет/:имя', vi.fn());
+      router.get('/привет/:имя', vi.fn<RouteHandler>());
       expect(router.match('GET', '/привет/мир')).not.toBeNull();
     });
 
     it('should handle arabic characters', () => {
-      router.get('/مرحبا/:اسم', vi.fn());
+      router.get('/مرحبا/:اسم', vi.fn<RouteHandler>());
       expect(router.match('GET', '/مرحبا/عالم')).not.toBeNull();
     });
   });
@@ -82,13 +57,13 @@ describe('Router Edge Cases', () => {
   describe('Deeply Nested Routes', () => {
 
     it('should handle 10 levels of nesting', () => {
-      router.get('/1/2/3/4/5/6/7/8/9/10', vi.fn());
+      router.get('/1/2/3/4/5/6/7/8/9/10', vi.fn<RouteHandler>());
       expect(router.match('GET', '/1/2/3/4/5/6/7/8/9/10')).not.toBeNull();
     });
 
 
     it('should handle mixed static and param segments at depth', () => {
-      router.get('/api/v1/users/:userId/posts/:postId/comments/:commentId/replies', vi.fn());
+      router.get('/api/v1/users/:userId/posts/:postId/comments/:commentId/replies', vi.fn<RouteHandler>());
       const match = router.match('GET', '/api/v1/users/u1/posts/p2/comments/c3/replies');
       expect(match).not.toBeNull();
       expect(match?.params).toEqual({
@@ -102,8 +77,8 @@ describe('Router Edge Cases', () => {
   describe('Overlapping Routes', () => {
 
     it('should handle overlapping wildcards', () => {
-      const apiHandler = vi.fn();
-      const catchAllHandler = vi.fn();
+      const apiHandler = vi.fn<RouteHandler>();
+      const catchAllHandler = vi.fn<RouteHandler>();
 
       router.get('/api/*', apiHandler);
       router.get('/*', catchAllHandler);
@@ -116,31 +91,31 @@ describe('Router Edge Cases', () => {
   describe('Empty and Edge Paths', () => {
 
     it('should handle empty string path', () => {
-      router.get('', vi.fn());
+      router.get('', vi.fn<RouteHandler>());
       expect(router.match('GET', '/')).not.toBeNull();
     });
 
     it('should normalize multiple slashes', () => {
-      router.get('/api/users', vi.fn());
+      router.get('/api/users', vi.fn<RouteHandler>());
       expect(router.match('GET', '/api//users')).not.toBeNull();
     });
 
     it('should handle paths ending with slash (non-strict)', () => {
-      router.get('/users', vi.fn());
+      router.get('/users', vi.fn<RouteHandler>());
       expect(router.match('GET', '/users/')).not.toBeNull();
     });
   });
 
   describe('Wildcard Edge Cases', () => {
     it('should capture entire remaining path in wildcard', () => {
-      router.get('/files/*', vi.fn());
+      router.get('/files/*', vi.fn<RouteHandler>());
       const match = router.match('GET', '/files/a/b/c/d/e.txt');
       expect(match?.params['*']).toBe('a/b/c/d/e.txt');
     });
 
 
     it('should not match wildcard if path ends at parent', () => {
-      router.get('/files/*', vi.fn());
+      router.get('/files/*', vi.fn<RouteHandler>());
       expect(router.match('GET', '/files')).toBeNull();
     });
   });
@@ -149,7 +124,7 @@ describe('Router Edge Cases', () => {
 
     it('should handle 100 param routes efficiently', () => {
       for (let i = 0; i < 100; i++) {
-        router.get(`/entity${i}/:id`, vi.fn());
+        router.get(`/entity${i}/:id`, vi.fn<RouteHandler>());
       }
 
       for (let i = 0; i < 100; i++) {
@@ -162,8 +137,8 @@ describe('Router Edge Cases', () => {
 
   describe('Method Handling', () => {
     it('should differentiate GET and POST on same path', () => {
-      const getHandler = vi.fn();
-      const postHandler = vi.fn();
+      const getHandler = vi.fn<RouteHandler>();
+      const postHandler = vi.fn<RouteHandler>();
 
       router.get('/api/data', getHandler);
       router.post('/api/data', postHandler);
@@ -174,7 +149,7 @@ describe('Router Edge Cases', () => {
 
 
     it('should return null for unregistered method', () => {
-      router.get('/api/only-get', vi.fn());
+      router.get('/api/only-get', vi.fn<RouteHandler>());
       expect(router.match('DELETE', '/api/only-get')).toBeNull();
     });
   });
@@ -182,13 +157,13 @@ describe('Router Edge Cases', () => {
   describe('Route Chaining', () => {
     it('should support fluent API', () => {
       const result = router
-        .get('/a', vi.fn())
-        .post('/b', vi.fn())
-        .put('/c', vi.fn())
-        .delete('/d', vi.fn())
-        .patch('/e', vi.fn())
-        .head('/f', vi.fn())
-        .options('/g', vi.fn());
+        .get('/a', vi.fn<RouteHandler>())
+        .post('/b', vi.fn<RouteHandler>())
+        .put('/c', vi.fn<RouteHandler>())
+        .delete('/d', vi.fn<RouteHandler>())
+        .patch('/e', vi.fn<RouteHandler>())
+        .head('/f', vi.fn<RouteHandler>())
+        .options('/g', vi.fn<RouteHandler>());
 
       expect(result).toBe(router);
       expect(router.match('GET', '/a')).not.toBeNull();
@@ -204,19 +179,19 @@ describe('Router Edge Cases', () => {
   describe('Prefix Edge Cases', () => {
     it('should handle prefix with trailing slash', () => {
       const r = createRouter({ prefix: '/api/' });
-      r.get('/users', vi.fn());
+      r.get('/users', vi.fn<RouteHandler>());
       expect(r.match('GET', '/api/users')).not.toBeNull();
     });
 
     it('should handle prefix without leading slash', () => {
       const r = createRouter({ prefix: 'api' });
-      r.get('/users', vi.fn());
+      r.get('/users', vi.fn<RouteHandler>());
       expect(r.match('GET', '/api/users')).not.toBeNull();
     });
 
     it('should handle nested prefixes', () => {
       const r = createRouter({ prefix: '/api/v1' });
-      r.get('/users/:id', vi.fn());
+      r.get('/users/:id', vi.fn<RouteHandler>());
       const match = r.match('GET', '/api/v1/users/123');
       expect(match).not.toBeNull();
       expect(match?.params.id).toBe('123');
@@ -227,8 +202,8 @@ describe('Router Edge Cases', () => {
   describe('mount() method (modular router mounting)', () => {
     it('should mount sub-router at prefix using mount()', () => {
       const subRouter = createRouter();
-      subRouter.get('/items', vi.fn());
-      subRouter.get('/items/:id', vi.fn());
+      subRouter.get('/items', vi.fn<RouteHandler>());
+      subRouter.get('/items/:id', vi.fn<RouteHandler>());
 
       router.mount('/api', subRouter);
 
@@ -239,10 +214,10 @@ describe('Router Edge Cases', () => {
 
     it('should support chaining', () => {
       const users = createRouter();
-      users.get('/', vi.fn());
+      users.get('/', vi.fn<RouteHandler>());
 
       const posts = createRouter();
-      posts.get('/', vi.fn());
+      posts.get('/', vi.fn<RouteHandler>());
 
       router.mount('/users', users).mount('/posts', posts);
 
@@ -252,7 +227,7 @@ describe('Router Edge Cases', () => {
 
     it('should preserve route params from sub-router', () => {
       const subRouter = createRouter();
-      subRouter.get('/:userId/posts/:postId', vi.fn());
+      subRouter.get('/:userId/posts/:postId', vi.fn<RouteHandler>());
 
       router.mount('/api', subRouter);
 
@@ -263,7 +238,7 @@ describe('Router Edge Cases', () => {
 
     it('should support nested mounting', () => {
       const deepRouter = createRouter();
-      deepRouter.get('/deep', vi.fn());
+      deepRouter.get('/deep', vi.fn<RouteHandler>());
 
       const midRouter = createRouter();
       midRouter.mount('/mid', deepRouter);

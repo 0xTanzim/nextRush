@@ -30,6 +30,7 @@ describe('adapter-node CoDel load shedding', () => {
 
     const start = performance.now();
     while (performance.now() - start < 100) {
+      void 0;
     }
 
     const shed = await fetch(`${base}/`);
@@ -66,5 +67,43 @@ describe('adapter-node CoDel load shedding', () => {
 
     const health = await fetch(`${base}/health`);
     expect(health.status).toBe(200);
+  });
+
+  it('reports real request method and strips query string in shed telemetry', async () => {
+    const recorded: { method: string; path: string; url: string }[] = [];
+    const app = createApp({ router: createRouter() });
+    app.post('/items', (ctx) => ctx.json({ ok: true }));
+    app.setTelemetryObserver({
+      onRequestStart(ctx) {
+        recorded.push({ method: ctx.method, path: ctx.path, url: ctx.url });
+        return null;
+      },
+      onRequestEnd() {},
+    });
+
+    activeServer = await serve(app, {
+      port: 0,
+      loadShedding: { maxRssRatio: 1e-9 },
+    });
+    const base = `http://127.0.0.1:${activeServer.port}`;
+
+    const shed = await fetch(`${base}/items?token=super-secret`, { method: 'POST' });
+    expect(shed.status).toBe(503);
+    expect(recorded).toEqual([{ method: 'POST', path: '/items', url: '/items' }]);
+  });
+
+  it('rejects serve() and closes resources if onListen throws', async () => {
+    const app = createApp({ router: createRouter() });
+    app.get('/', (ctx) => ctx.json({ ok: true }));
+
+    await expect(
+      serve(app, {
+        port: 0,
+        loadShedding: { maxRssRatio: 0.99 },
+        onListen() {
+          throw new Error('onListen boom');
+        },
+      })
+    ).rejects.toThrow('onListen boom');
   });
 });

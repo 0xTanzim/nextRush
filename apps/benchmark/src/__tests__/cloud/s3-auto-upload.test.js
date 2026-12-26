@@ -111,7 +111,7 @@ test('setupScript installs AWS CLI v2 and buildAndRunScript uploads to S3 on EXI
     smokeFirst: true,
   });
   assert.match(gated, /STAGE="smoke_gate"/);
-  assert.match(gated, /--frameworks nextrush-v4 --scenario hello-world --time 2s --runs 1 --connections 16 --no-pin/);
+  assert.match(gated, /--frameworks nextrush-v4 --scenario hello-world --duration 2s --runs 1 --connections 16 --no-pin/);
   assert.ok(gated.indexOf('STAGE="smoke_gate"') < gated.indexOf('STAGE="benchmark"'));
 });
 

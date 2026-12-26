@@ -2,16 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadAppEntry } from '../app-entry/load-app-entry.js';
+import { getActiveAxCapture, loadAppEntry } from '../app-entry/load-app-entry.js';
 
 const AX_CAPTURE = Symbol.for('nextrush.ax.capture');
+const TEST_SERVE = Symbol.for('nextrush.test.serve');
 
 const SERVE_PRELUDE = `
-const capture = globalThis[Symbol.for('nextrush.ax.capture')];
-export async function serve(app, options) {
-  if (typeof capture === 'function') return capture(app);
-  throw new Error('REAL_LISTEN_REACHED on port ' + options.port);
-}
+const serve = globalThis[Symbol.for('nextrush.test.serve')];
 `;
 
 describe('loadAppEntry', () => {
@@ -19,10 +16,20 @@ describe('loadAppEntry', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'nextrush-entry-'));
+    (globalThis as Record<symbol, unknown>)[TEST_SERVE] = async (
+      app: unknown,
+      options: { port: number },
+    ) => {
+      const capture = getActiveAxCapture();
+      if (typeof capture === 'function') return capture(app);
+      throw new Error(`REAL_LISTEN_REACHED on port ${String(options.port)}`);
+    };
   });
 
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
+    Reflect.deleteProperty(globalThis, TEST_SERVE);
+    Reflect.deleteProperty(globalThis, AX_CAPTURE);
   });
 
   function writeEntry(name: string, source: string): string {
@@ -61,22 +68,35 @@ export const app = { inspect() { return { routes: [] }; } };
     expect(typeof loaded.exports.app).toBe('object');
   });
 
-  it('restores a previously installed AX_CAPTURE slot after loading', async () => {
-    const previous = (): unknown => undefined;
-    (globalThis as Record<symbol, unknown>)[AX_CAPTURE] = previous;
-    const entry = writeEntry('restore.mjs', `export const app = {};\n`);
+  it('never reads or overwrites globalThis[AX_CAPTURE] during loading', async () => {
+    let calls = 0;
+    const unrelated = (): unknown => {
+      calls += 1;
+      return undefined;
+    };
+    (globalThis as Record<symbol, unknown>)[AX_CAPTURE] = unrelated;
+    const entry = writeEntry(
+      'isolated-global.mjs',
+      `const slot = globalThis[Symbol.for('nextrush.ax.capture')];
+if (typeof slot === 'function') globalThis.__sawGlobalSlot = true;
+export const app = {};
+`,
+    );
 
-    await loadAppEntry(entry);
+    const loaded = await loadAppEntry(entry);
 
-    expect((globalThis as Record<symbol, unknown>)[AX_CAPTURE]).toBe(previous);
-    Reflect.deleteProperty(globalThis, AX_CAPTURE);
+    expect((globalThis as Record<symbol, unknown>)[AX_CAPTURE]).toBe(unrelated);
+    expect(calls).toBe(0);
+    expect(loaded.captured).toBeUndefined();
+    Reflect.deleteProperty(globalThis, '__sawGlobalSlot');
   });
 
-  it('removes the capture slot and rethrows when the entry fails to import', async () => {
+  it('clears the active capture scope and rethrows when the entry fails to import', async () => {
     const entry = writeEntry('broken.mjs', `throw new Error('entry exploded');\n`);
 
     await expect(loadAppEntry(entry)).rejects.toThrow('entry exploded');
-    expect((globalThis as Record<symbol, unknown>)[AX_CAPTURE]).toBeUndefined();
+    expect(getActiveAxCapture()).toBeUndefined();
+    expect(Object.hasOwn(globalThis, AX_CAPTURE)).toBe(false);
   });
 
   it('reports a captured app even when the entry also exports a different value', async () => {

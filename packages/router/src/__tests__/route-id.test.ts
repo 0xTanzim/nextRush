@@ -3,9 +3,8 @@ import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   TELEMETRY_CARRIER_KEY,
   UNMATCHED_ROUTE_ID,
-  type Context,
-  type TelemetryObserver,
-} from '@nextrush/types';
+} from '@nextrush/stage-meta';
+import type { Context, TelemetryObserver } from '@nextrush/types';
 import { createRouter } from '../router';
 import { allocRouteId, createRouteIdTable, MAX_DENSE_ROUTE_ID, resetRouteIdTable } from '../route-id';
 import { methodToId } from '../segment-trie';
@@ -115,7 +114,7 @@ describe('routeId allocation and telemetry seam', () => {
       onRequestEnd: () => undefined,
     };
 
-    await dispatch(createMockContext('GET', '/health', observer));
+    await (dispatch as (ctx: Context) => void | Promise<void>)(createMockContext('GET', '/health', observer));
     expect(onRouteMatched).toHaveBeenLastCalledWith(
       { reqId: 'req-1' },
       2,
@@ -123,7 +122,7 @@ describe('routeId allocation and telemetry seam', () => {
       methodToId('GET')
     );
 
-    await dispatch(createMockContext('GET', '/users/42', observer));
+    await (dispatch as (ctx: Context) => void | Promise<void>)(createMockContext('GET', '/users/42', observer));
     expect(onRouteMatched).toHaveBeenLastCalledWith(
       { reqId: 'req-1' },
       4,
@@ -131,7 +130,7 @@ describe('routeId allocation and telemetry seam', () => {
       methodToId('GET')
     );
 
-    await dispatch(createMockContext('QUERY', '/search', observer));
+    await (dispatch as (ctx: Context) => void | Promise<void>)(createMockContext('QUERY', '/search', observer));
     expect(onRouteMatched).toHaveBeenLastCalledWith(
       { reqId: 'req-1' },
       6,
@@ -142,7 +141,7 @@ describe('routeId allocation and telemetry seam', () => {
 
     onRouteMatched.mockClear();
     const unmatchedCtx = createMockContext('GET', '/does-not-exist', observer);
-    await dispatch(unmatchedCtx);
+    await (dispatch as (ctx: Context) => void | Promise<void>)(unmatchedCtx);
     expect(unmatchedCtx.status).toBe(404);
     expect(onRouteMatched).not.toHaveBeenCalled();
     expect(router.match('GET', '/does-not-exist')).toBeNull();

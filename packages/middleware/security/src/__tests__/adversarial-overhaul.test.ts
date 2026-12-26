@@ -1,4 +1,5 @@
-import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
+import { SECURITY_AUDIT } from '@nextrush/stage-meta';
+import type { SecurityAuditCheck } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { composeSecurityAudits } from '../audit.js';
 import { security } from '../security.js';

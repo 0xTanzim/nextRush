@@ -26,7 +26,7 @@ function fetchHealth(port: number): Promise<{ status: number; body: string }> {
       (res) => {
         let text = '';
         res.setEncoding('utf8');
-        res.on('data', (chunk) => {
+        res.on('data', (chunk: string) => {
           text += chunk;
         });
         res.on('end', () => {
@@ -116,7 +116,7 @@ describe('Node Adapter — Socket-Level Stream Disconnect Integration (F-04)', (
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       const timer = setTimeout(() => reject(new Error('Handler failed to settle within 2000ms')), 2000);
-      timer.unref?.();
+      timer.unref();
     });
 
     await Promise.race([handlerSettledPromise, timeoutPromise]);
@@ -134,7 +134,6 @@ describe('Node Adapter — Socket-Level Stream Disconnect Integration (F-04)', (
     const app = createApp({ env: 'test', router: createRouter() });
 
     let sourceCancelled = false;
-    let cancelReason: unknown;
     let handlerSettled = false;
 
     let resolveHandlerSettled: (() => void) | undefined;
@@ -151,15 +150,15 @@ describe('Node Adapter — Socket-Level Stream Disconnect Integration (F-04)', (
         pull(controller) {
           controller.enqueue(encoder.encode('stream-data\n'));
         },
-        cancel(reason) {
+        cancel() {
           sourceCancelled = true;
-          cancelReason = reason;
         },
       });
 
       try {
         await ctx.sendStream(readable);
       } catch {
+        void 0;
       } finally {
         handlerSettled = true;
         resolveHandlerSettled?.();
@@ -197,7 +196,7 @@ describe('Node Adapter — Socket-Level Stream Disconnect Integration (F-04)', (
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       const timer = setTimeout(() => reject(new Error('ReadableStream handler failed to settle')), 2000);
-      timer.unref?.();
+      timer.unref();
     });
 
     await Promise.race([handlerSettledPromise, timeoutPromise]);

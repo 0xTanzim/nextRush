@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createHandler, serve, type ServerInstance } from '../adapter';
 
 let activeServer: ServerInstance | undefined;
-const openHandles: Array<() => void> = [];
+const openHandles: (() => void)[] = [];
 
 afterEach(async () => {
   for (const close of openHandles.splice(0)) close();
@@ -72,7 +72,7 @@ describe('maxBodySize caps every body read, not only Expect: 100-continue', () =
   it('permits a declared body just under a raised maxBodySize', async () => {
     const app = createApp({ router: createRouter() });
     app.post('/', (ctx) => {
-      ctx.json({ bytes: ctx.bodyLength ?? -1 });
+      ctx.json({ bytes: (ctx as unknown as { bodyLength?: number }).bodyLength ?? -1 });
     });
     activeServer = await serve(app, { port: 0, maxBodySize: 4 * 1024 * 1024 });
 
@@ -141,7 +141,7 @@ describe('maxBodySize caps every body read, not only Expect: 100-continue', () =
   it('rejects an over-limit ctx.bodySource.stream() read instead of streaming the whole body', async () => {
     const app = createApp({ router: createRouter() });
     app.post('/', async (ctx) => {
-      const stream = ctx.bodySource.stream() as AsyncIterable<Uint8Array>;
+      const stream = ctx.bodySource.stream() as unknown as AsyncIterable<Uint8Array>;
       let total = 0;
       try {
         for await (const chunk of stream) total += chunk.byteLength;
@@ -190,10 +190,10 @@ describe('maxBodySize caps every body read, not only Expect: 100-continue', () =
     await expect(serve(app, { port: 0, maxBodySize: -1 })).rejects.toMatchObject({
       code: 'INVALID_MAX_BODY_SIZE',
     });
-    expect(() => createHandler(app, { maxBodySize: Number.NaN })).toThrowError(
+    expect(() => createHandler(app, { maxBodySize: Number.NaN })).toThrow(
       expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
     );
-    expect(() => createHandler(app, { maxBodySize: Number.POSITIVE_INFINITY })).toThrowError(
+    expect(() => createHandler(app, { maxBodySize: Number.POSITIVE_INFINITY })).toThrow(
       expect.objectContaining({ code: 'INVALID_MAX_BODY_SIZE' })
     );
   });

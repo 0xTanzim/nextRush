@@ -29,7 +29,8 @@ function createCtx(overrides: Partial<Context> = {}): Context {
   } as unknown as Context;
 }
 
-const run = (router: Router, ctx: Context): Promise<void> => router.routes()(ctx, async () => {});
+const run = (router: Router, ctx: Context): Promise<void> =>
+  Promise.resolve(router.routes()(ctx, async () => {}));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe.each([
@@ -113,7 +114,7 @@ describe.each([
             order.push(n);
             await ctx.next();
           }) as Middleware
-        : (async (ctx: Context, next: () => Promise<void>) => {
+        : (async (_ctx: Context, next: () => Promise<void>) => {
             await sleep(ms);
             order.push(n);
             await next();

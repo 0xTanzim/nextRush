@@ -1,23 +1,32 @@
 import type { Application, Logger } from '@nextrush/core';
-import { toError } from '@nextrush/errors';
-import { monotonicNowMs } from '@nextrush/shared/time';
+import { HttpError, toError, toErrorEnvelope } from '@nextrush/errors';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { monotonicNowMs } from '@nextrush/http-codec/time';
 import {
   assertValidMaxBodySize,
   createBootGate,
   createLoadShedder,
+  DEADLINE_CAPACITY_EXCEEDED_MESSAGE,
   DeadlineScheduler,
   DEFAULT_BODY_LIMIT,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  deferMicrotasks,
+  getActiveAxCapture,
   normalizeStartupError,
+  parseTargetInto,
   SETTLE_TURNS,
+  TARGET_SLOT,
   wireGracefulShutdown,
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import { AX_CAPTURE, DISPATCH_SETTLED_SYNC, INGRESS_TIME_KEY, type AdapterContextFactory, type DispatchMarkerCarrier, type HandlerOptions, type ServerAdapter } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { settleHandlerReturn } from '@nextrush/stage/exec';
+import { INGRESS_TIME_KEY } from '@nextrush/stage-meta';
+import type { AdapterContextFactory, HandlerOptions, ServerAdapter } from '@nextrush/types';
+
+const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 import {
   type IncomingMessage,
   type Server,
@@ -25,11 +34,11 @@ import {
 } from 'node:http';
 import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
-import { createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
+import { closeHttp2AfterResponseFinish, createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
+import { getStreamProgressMs } from './stream-pump';
 import {
   createNodeServer,
-  isHttp2Server,
   safeCloseConnections,
 } from './tls-server';
 
@@ -127,12 +136,119 @@ function answerNodeFallback(
   if (res.headersSent || res.writableEnded || res.destroyed) return;
   if (!ctx.responded) {
     ctx.status = status;
-    ctx.json({ error });
+    ctx.json(toErrorEnvelope(new HttpError(status, error, { expose: true })));
   }
   ctx.flushResponse();
 }
 
-function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logger: Logger) {
+function finishNodeFormatted(
+  ctx: NodeContext,
+  error: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!claimSettle(ctx)) return;
+  const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+  if (targetRes.writableEnded || targetRes.destroyed) {
+    finalizeTelemetry(ctx, ctx.status || 500, error);
+    return;
+  }
+  if (!ctx.responded && !targetRes.headersSent) {
+    finalizeTelemetry(ctx, 500, error);
+    answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
+  } else {
+    finalizeTelemetry(ctx, ctx.status || 500, error);
+    ctx.flushResponse();
+  }
+}
+
+function failNodeFormatted(
+  app: Application,
+  logger: Logger,
+  ctx: NodeContext,
+  error: unknown,
+  fmtErr: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!claimSettle(ctx)) return;
+  logger.error('Request error:', error);
+  if (fmtErr !== error && (error instanceof Error || !app.options.fetch?.onError)) {
+    logger.error('Error handler threw:', fmtErr);
+  }
+  const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+  if (targetRes.writableEnded || targetRes.destroyed) {
+    finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+    return;
+  }
+  if (targetRes.headersSent) {
+    finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+    targetRes.end();
+    return;
+  }
+  finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
+  answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
+}
+
+function registerNodeDeadlineOrShed(
+  deadlines: DeadlineScheduler,
+  logger: Logger,
+  ctx: NodeContext,
+  res: ServerResponse,
+  timeout: number,
+  onNodeTimeout: (ctx: NodeContext) => void,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  const id = deadlines.tryRegisterArg(timeout, onNodeTimeout, ctx);
+  if (id === -1) {
+    if (claimSettle(ctx)) {
+      logger.error(DEADLINE_CAPACITY_EXCEEDED_MESSAGE);
+      finalizeTelemetry(ctx, 503);
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        res.setHeader('Retry-After', '1');
+      }
+      answerNodeFallback(ctx, res, 503, 'Service Unavailable');
+    }
+    return;
+  }
+  ctx._settleDeadlineId = id;
+}
+
+function handleNodeAsyncError(
+  app: Application,
+  logger: Logger,
+  ctx: NodeContext,
+  error: unknown,
+  claimSettle: (ctx: NodeContext) => boolean,
+  finalizeTelemetry: (ctx: NodeContext, status: number, error?: unknown) => void
+): void {
+  if (!ctx._beginNodeErrorSettle()) return;
+  try {
+    const pending = app.formatDispatchError(error, ctx);
+    if (pending === RESOLVED_PROMISE) {
+      finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+    } else {
+      pending.then(
+        () => {
+          finishNodeFormatted(ctx, error, claimSettle, finalizeTelemetry);
+        },
+        (fmtErr: unknown) => {
+          failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+        }
+      );
+    }
+  } catch (fmtErr: unknown) {
+    failNodeFormatted(app, logger, ctx, error, fmtErr, claimSettle, finalizeTelemetry);
+  }
+}
+
+function createNodeSettler(
+  app: Application,
+  deadlines: DeadlineScheduler,
+  logger: Logger,
+  timeoutMs: number
+) {
   const finalizeTelemetry = (ctx: NodeContext, status: number, error?: unknown): void => {
     try {
       app.finalizeTelemetry(ctx, status, error);
@@ -150,15 +266,62 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
   const onNodeTimeout = (ctx: NodeContext): void => {
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
-    if (res.headersSent) return;
+    if (res.headersSent) {
+      if (!res.writableEnded && !res.destroyed && timeoutMs > 0) {
+        const lastWrite = getStreamProgressMs(res);
+        if (lastWrite > 0) {
+          const elapsed = monotonicNowMs() - lastWrite;
+          if (elapsed < timeoutMs) {
+            const nextId = deadlines.tryRegisterArg(timeoutMs - elapsed, onNodeTimeout, ctx);
+            if (nextId > 0) {
+              ctx._settleDeadlineId = nextId;
+              return;
+            }
+          }
+        }
+      }
+      const timeoutError = new HttpError(504, 'Gateway Timeout', { expose: true });
+      // Settle adapter-owned telemetry before aborting ctx.signal so close listeners do not preempt status with 499.
+      if (claimSettle(ctx)) {
+        finalizeTelemetry(ctx, res.statusCode || 504, timeoutError);
+      } else {
+        ctx._settleDeadlineId = 0;
+      }
+      if (!res.writableEnded && !res.destroyed) {
+        ctx.triggerTimeout(timeoutError);
+        const stream = (
+          res as unknown as {
+            stream?: { closed?: boolean; destroyed?: boolean; close?: (code?: number) => void };
+          }
+        ).stream;
+        if (
+          stream !== undefined &&
+          stream.closed !== true &&
+          stream.destroyed !== true &&
+          typeof stream.close === 'function'
+        ) {
+          // NGHTTP2_CANCEL resets only the timed-out stream without tearing down the session.
+          stream.close(8);
+        } else {
+          res.destroy();
+        }
+      }
+      return;
+    }
+    ctx.triggerTimeout();
     if (res.writableEnded || res.destroyed) {
       if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
       return;
     }
     if (!claimSettle(ctx)) return;
-    ctx.triggerTimeout();
-    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 504) : 504);
-    answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
+    const isSlowBody = !ctx.responded && ctx._isAwaitingClientBody();
+    const status = isSlowBody ? 408 : 504;
+    const message = isSlowBody ? 'Request Timeout' : 'Gateway Timeout';
+    finalizeTelemetry(ctx, ctx.responded ? (ctx.status || status) : status);
+    if (isSlowBody) {
+      ctx._markSlowBodyClose();
+    }
+    answerNodeFallback(ctx, res, status, message);
   };
 
   return (
@@ -169,20 +332,34 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     disableHandlerTimeoutRace: boolean
   ): void => {
     if (timeout > 0 && !disableHandlerTimeoutRace) {
-      if (
-        ctx.responded ||
-        res.headersSent ||
-        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
-      ) {
-        let turn = SETTLE_TURNS;
-        const step = (): void => {
-          if (ctx._resSettleDone || res.writableEnded || res.destroyed) return;
-          if (turn-- > 0) queueMicrotask(step);
-          else ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
-        };
-        queueMicrotask(step);
+      if (ctx._canFlushSync() || res.headersSent) {
+        deferMicrotasks(
+          SETTLE_TURNS + 1,
+          () => ctx._resSettleDone || res.writableEnded || res.destroyed,
+          () => {
+            registerNodeDeadlineOrShed(
+              deadlines,
+              logger,
+              ctx,
+              res,
+              timeout,
+              onNodeTimeout,
+              claimSettle,
+              finalizeTelemetry
+            );
+          }
+        );
       } else {
-        ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
+        registerNodeDeadlineOrShed(
+          deadlines,
+          logger,
+          ctx,
+          res,
+          timeout,
+          onNodeTimeout,
+          claimSettle,
+          finalizeTelemetry
+        );
       }
     }
 
@@ -194,55 +371,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
         }
       },
       (error: unknown) => {
-        if (!ctx._beginNodeErrorSettle()) return;
-        const finishFormatted = (): void => {
-          if (!claimSettle(ctx)) return;
-          const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[
-            RAW_CLOSE_TARGET_KEY
-          ]!;
-          if (targetRes.writableEnded || targetRes.destroyed) {
-            finalizeTelemetry(ctx, ctx.status || 500, error);
-            return;
-          }
-          if (!ctx.responded && !targetRes.headersSent) {
-            finalizeTelemetry(ctx, 500, error);
-            answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
-          } else {
-            finalizeTelemetry(ctx, ctx.status || 500, error);
-            ctx.flushResponse();
-          }
-        };
-        const failFormatted = (fmtErr: unknown): void => {
-          if (!claimSettle(ctx)) return;
-          logger.error('Request error:', error);
-          if (fmtErr !== error && (error instanceof Error || !app.options.fetch?.onError)) {
-            logger.error('Error handler threw:', fmtErr);
-          }
-          const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[
-            RAW_CLOSE_TARGET_KEY
-          ]!;
-          if (targetRes.writableEnded || targetRes.destroyed) {
-            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
-            return;
-          }
-          if (targetRes.headersSent) {
-            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
-            targetRes.end();
-            return;
-          }
-          finalizeTelemetry(ctx, ctx.responded ? (ctx.status || 500) : 500, fmtErr);
-          answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
-        };
-        try {
-          const pending = app.formatDispatchError(error, ctx);
-          if (pending === RESOLVED_PROMISE) {
-            finishFormatted();
-          } else {
-            pending.then(finishFormatted, failFormatted);
-          }
-        } catch (fmtErr: unknown) {
-          failFormatted(fmtErr);
-        }
+        handleNodeAsyncError(app, logger, ctx, error, claimSettle, finalizeTelemetry);
       }
     );
   };
@@ -250,20 +379,25 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
 
 
 
+type DisposableNodeHandler = ((req: IncomingMessage, res: ServerResponse) => void) & {
+  dispose(): void;
+  retire(): boolean;
+};
+
 function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean },
-  drainState?: DrainState
-): (req: IncomingMessage, res: ServerResponse) => void {
+  drainState?: DrainState,
+  deadlines: DeadlineScheduler = new DeadlineScheduler()
+): DisposableNodeHandler {
   const boot = createBootGate(app, { label: 'node', runnerManagedErrors: true });
-  const deadlines = new DeadlineScheduler();
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
   const maxBodySize =
     assertValidMaxBodySize(options.maxBodySize, 'createHandler') ?? app.options.maxBodySize;
-  const settleAsync = createNodeSettler(app, deadlines, logger);
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+  const settleAsync = createNodeSettler(app, deadlines, logger, timeout);
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
 
   const contextOptions: NodeContextOptions = Object.freeze(
@@ -277,30 +411,66 @@ function createNodeHandler(
   );
 
   let handler = boot.handler;
-  let syncDispatchSafe = handler !== undefined && app.compile().syncDispatchSafe;
+  let bootedEpoch: number | undefined = handler !== undefined ? app.lifecycleEpoch : undefined;
+  let compiled = handler !== undefined ? app.compile() : undefined;
+  let syncDispatchSafe = compiled?.syncDispatchSafe ?? false;
   let hasTelemetry = app.telemetryObserver !== undefined;
+  let directStaticGet = hasTelemetry ? undefined : compiled?.directStaticGet;
 
-  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
-    boot.ensure().then(
-      (booted) => {
-        handler = booted;
-        syncDispatchSafe = app.compile().syncDispatchSafe;
-        hasTelemetry = app.telemetryObserver !== undefined;
-        listener(req, res);
-      },
-      (error: unknown) => {
-        logger.error('Request error:', error);
-        endJson(res, 500, 'Internal Server Error');
+  const dispatchReady = (
+    activeHandler: NonNullable<typeof handler>,
+    req: IncomingMessage,
+    res: ServerResponse
+  ): void => {
+    if (!hasTelemetry && directStaticGet !== undefined && req.method === 'GET') {
+      const qStart = parseTargetInto(req.url ?? '/');
+      const path = TARGET_SLOT.path;
+      const len = path.length;
+      if (len <= directStaticGet.maxLen && ((directStaticGet.lenMask >>> (len & 31)) & 1) !== 0) {
+        const directHandler = directStaticGet.handlers.get(path);
+        if (directHandler !== undefined) {
+          const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
+          let pending: Promise<void>;
+          try {
+            const ret = directHandler(ctx, NOOP_NEXT) as unknown;
+            if (ret === undefined || ret === RESOLVED_PROMISE) {
+              ctx.flushResponse();
+              return;
+            }
+            const isAsync =
+              (typeof ret === 'object' || typeof ret === 'function') &&
+              ret !== null &&
+              typeof (ret as PromiseLike<unknown>).then === 'function';
+            pending = isAsync
+              ? Promise.resolve(ret).then((val) => settleHandlerReturn(ctx, val))
+              : (settleHandlerReturn(ctx, ret) ?? RESOLVED_PROMISE);
+          } catch (err: unknown) {
+            settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+            return;
+          }
+          if (pending === RESOLVED_PROMISE) {
+            ctx.flushResponse();
+            return;
+          }
+          settleAsync(ctx, res, pending, timeout, disableHandlerTimeoutRace);
+          return;
+        }
       }
-    );
-  };
-
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
-    if (handler === undefined) {
-      bootAndDispatch(req, res);
+      const ctx = createNodeContext(req, res, contextOptions, 'GET', path, qStart);
+      let handlerPromise: Promise<void>;
+      try {
+        handlerPromise = activeHandler(ctx);
+      } catch (err: unknown) {
+        settleAsync(ctx, res, Promise.reject(toError(err)), timeout, disableHandlerTimeoutRace);
+        return;
+      }
+      if (handlerPromise === RESOLVED_PROMISE && (syncDispatchSafe || ctx._canFlushSync())) {
+        ctx.flushResponse();
+        return;
+      }
+      settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
       return;
     }
-
     const t0 = hasTelemetry ? monotonicNowMs() : 0;
     const ctx = createNodeContext(req, res, contextOptions);
     if (hasTelemetry) {
@@ -308,7 +478,7 @@ function createNodeHandler(
     }
     let handlerPromise: Promise<void>;
     try {
-      handlerPromise = handler(ctx);
+      handlerPromise = activeHandler(ctx);
     } catch (err: unknown) {
       settleAsync(
         ctx,
@@ -319,16 +489,60 @@ function createNodeHandler(
       );
       return;
     }
-    if (
-      handlerPromise === RESOLVED_PROMISE &&
-      (syncDispatchSafe ||
-        ctx.responded ||
-        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
-    ) {
+    if (handlerPromise === RESOLVED_PROMISE && (syncDispatchSafe || ctx._canFlushSync())) {
       ctx.flushResponse();
       return;
     }
     settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
+  };
+
+  const MAX_BOOT_RETRIES = 3;
+
+  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse, attempt = 0): void => {
+    boot
+      .ensure()
+      .then((booted) => {
+        if (boot.handler !== booted || !app.isReady) {
+          if (attempt >= MAX_BOOT_RETRIES) {
+            endJson(res, 503, 'Service Unavailable');
+            return;
+          }
+          bootAndDispatch(req, res, attempt + 1);
+          return;
+        }
+        const nextEpoch = app.lifecycleEpoch;
+        const nextCompiled = app.compile();
+        const nextHasTelemetry = app.telemetryObserver !== undefined;
+        handler = booted;
+        bootedEpoch = nextEpoch;
+        compiled = nextCompiled;
+        syncDispatchSafe = nextCompiled.syncDispatchSafe;
+        hasTelemetry = nextHasTelemetry;
+        directStaticGet = nextHasTelemetry ? undefined : nextCompiled.directStaticGet;
+        dispatchReady(booted, req, res);
+      })
+      .catch((error: unknown) => {
+        logger.error('Request error:', error);
+        endJson(res, 500, 'Internal Server Error');
+      });
+  };
+
+  const listener = ((req: IncomingMessage, res: ServerResponse): void => {
+    if (handler === undefined || app.lifecycleEpoch !== bootedEpoch) {
+      handler = undefined;
+      bootedEpoch = undefined;
+      compiled = undefined;
+      directStaticGet = undefined;
+      bootAndDispatch(req, res);
+      return;
+    }
+    dispatchReady(handler, req, res);
+  }) as DisposableNodeHandler;
+  listener.dispose = (): void => {
+    deadlines.dispose();
+  };
+  listener.retire = (): boolean => {
+    return deadlines.retire();
   };
 
   return listener;
@@ -338,7 +552,7 @@ export function createHandler(
   app: Application,
   options: HandlerOptions = {},
   diagnostics?: { disableHandlerTimeoutRace?: boolean }
-): (req: IncomingMessage, res: ServerResponse) => void {
+): DisposableNodeHandler {
   return createNodeHandler(app, options, diagnostics);
 }
 
@@ -351,7 +565,8 @@ function endJson(
   extra?: Record<string, string>
 ): void {
   if (!res.headersSent) {
-    res.writeHead(status, { 'Content-Type': 'application/json', ...extra }).end(`{"error":"${error}"}`);
+    const body = JSON.stringify(toErrorEnvelope(new HttpError(status, error, { expose: true })));
+    res.writeHead(status, { 'Content-Type': 'application/json', ...extra }).end(body);
   }
 }
 
@@ -360,7 +575,8 @@ async function drainAndClose(
   app: Application,
   shutdownTimeout: number,
   drainState: DrainState,
-  stopShedder?: () => void
+  stopShedder?: () => void,
+  deadlines?: DeadlineScheduler
 ): Promise<void> {
   stopShedder?.();
   drainState.draining = true;
@@ -369,19 +585,20 @@ async function drainAndClose(
   await new Promise<void>((res) => {
     const forceTimer = setTimeout(() => {
       safeCloseConnections(server, true);
-      res();
     }, shutdownTimeout);
+    forceTimer.unref();
 
     server.close(() => {
       clearTimeout(forceTimer);
       res();
     });
   });
+  deadlines?.dispose();
   await app.close({ timeout: shutdownTimeout });
 }
 
 export async function serve(app: Application, options: ServeOptions = {}): Promise<ServerInstance> {
-  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+  const axCapture = getActiveAxCapture() as
     | ((target: Application) => ServerInstance | Promise<ServerInstance>)
     | undefined;
   if (typeof axCapture === 'function') {
@@ -410,43 +627,70 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
   await app.ready();
 
   const drainState: DrainState = { draining: false };
-  const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState);
+  const deadlines = new DeadlineScheduler();
+  const handler = createNodeHandler(app, { logger, timeout, maxBodySize }, undefined, drainState, deadlines);
   let shedder: ReturnType<typeof createLoadShedder>;
+  let sheddingRequest: IncomingMessage | undefined;
   const httpHandler = options.loadShedding
     ? (req: IncomingMessage, res: ServerResponse): void => {
-        if (shedder?.sheds(req.url ?? '/')) {
-          endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
-          return;
+        sheddingRequest = req;
+        try {
+          if (shedder?.sheds(req.url ?? '/')) {
+            endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
+            return;
+          }
+          handler(req, res);
+        } finally {
+          sheddingRequest = undefined;
         }
-        handler(req, res);
       }
     : handler;
 
-  const server = await createNodeServer(httpHandler, tls);
-
-  if (!isHttp2Server(server)) {
-    const sockTimeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
-    server.timeout = sockTimeout;
-    server.keepAliveTimeout = keepAliveTimeout;
-    server.headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
-    server.requestTimeout = sockTimeout;
-    server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
-      if (Number(req.headers['content-length']) > maxBodySize) {
-        endJson(res, 413, 'Payload Too Large', { Connection: 'close' });
+  const sockTimeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
+  const attachHttp2Timeout = (req: IncomingMessage, res: ServerResponse): void => {
+    if (req.httpVersionMajor !== 2 || sockTimeout <= 0) return;
+    req.setTimeout(sockTimeout, () => {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        endJson(res, 408, 'Request Timeout');
+        closeHttp2AfterResponseFinish(req, res);
         return;
       }
-      res.writeContinue();
-      httpHandler(req, res);
+      if (!req.destroyed) req.destroy();
     });
-  }
+  };
+  const requestListener = (req: IncomingMessage, res: ServerResponse): void => {
+    attachHttp2Timeout(req, res);
+    httpHandler(req, res);
+  };
+
+  const server = await createNodeServer(requestListener, tls);
+
+  server.timeout = sockTimeout;
+  server.keepAliveTimeout = keepAliveTimeout;
+  (server as Server & { headersTimeout: number }).headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
+  (server as Server & { requestTimeout: number }).requestTimeout = sockTimeout;
+  server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
+    if (Number(req.headers['content-length']) > maxBodySize) {
+      endJson(res, 413, 'Payload Too Large', req.httpVersionMajor === 2 ? undefined : { Connection: 'close' });
+      if (req.httpVersionMajor === 2) {
+        closeHttp2AfterResponseFinish(req, res);
+      }
+      return;
+    }
+    attachHttp2Timeout(req, res);
+    res.writeContinue();
+    httpHandler(req, res);
+  });
 
   return new Promise((resolve, reject) => {
     const onStartupError = (error: Error): void => {
+      deadlines.dispose();
       reject(normalizeStartupError(error, { port, host }));
     };
     server.once('error', onStartupError);
 
     const onListening = (): void => {
+      try {
       server.removeListener('error', onStartupError);
       server.on('error', (error: Error) => {
         if (onError) onError(error);
@@ -464,10 +708,12 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
             ? {
                 ...shedOpts,
                 onShed: (rawUrl: string, reason: 'eld' | 'rss') => {
+                  const req = sheddingRequest;
+                  const queryIndex = rawUrl.indexOf('?');
                   const shedCtx = {
-                    method: 'GET',
-                    path: rawUrl,
-                    url: rawUrl,
+                    method: req?.method ?? 'UNKNOWN',
+                    path: queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex),
+                    url: queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex),
                     status: 503,
                     get: () => undefined,
                     set: () => undefined,
@@ -494,9 +740,15 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
         host: actualHost,
         address: () => info,
         close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop)
+          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop, deadlines)
         ),
       });
+      } catch (error) {
+        shedder?.stop();
+        deadlines.dispose();
+        server.close();
+        reject(toError(error));
+      }
     };
 
     if (reusePort) {
@@ -522,10 +774,10 @@ const _nodeConformance: ServerAdapter<Application, ServeOptions, ServerInstance>
   serve,
   createHandler,
 };
-void _nodeConformance;
+void Object(_nodeConformance);
 
 const _nodeContextFactory: AdapterContextFactory<
   [IncomingMessage, ServerResponse, NodeContextOptions?],
   NodeContext
 > = createNodeContext;
-void _nodeContextFactory;
+void Object(_nodeContextFactory);

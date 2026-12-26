@@ -24,9 +24,10 @@ test('FA5: oha with a rate sends the offered load and corrects coordinated omiss
   assert.ok(args.includes('--latency-correction'));
 });
 
-test('FA5: every registered driver declares that it is closed-loop unless a rate is set', () => {
+test('FA5: registered drivers declare accurate default loadModel (wrk2 is always open-loop)', () => {
   for (const [id, driver] of Object.entries(DRIVER_REGISTRY)) {
-    assert.equal(driver.loadModel, 'closed-loop', id);
+    const expected = id === 'wrk2' ? 'open-loop' : 'closed-loop';
+    assert.equal(driver.loadModel, expected, id);
   }
   assert.deepEqual(loadModelFor('wrk', null), {
     kind: 'closed-loop',

@@ -1,0 +1,66 @@
+{
+  "name": "@nextrush/stage",
+  "version": "1.0.0",
+  "description": "Portable middleware composition, unrolled fastpaths, stage executor, and handler settlement for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nextrush-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./exec": {
+      "nextrush-source": "./src/exec.ts",
+      "types": "./dist/exec.d.ts",
+      "import": "./dist/exec.js"
+    },
+    "./meta": {
+      "nextrush-source": "./src/meta.ts",
+      "types": "./dist/meta.d.ts",
+      "import": "./dist/meta.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "agent-manifest.json"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "lint": "oxlint src",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
+    "test:watch": "vitest",
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "devDependencies": {
+    "fast-check": "catalog:testing",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/stage"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/stage#readme"
+}

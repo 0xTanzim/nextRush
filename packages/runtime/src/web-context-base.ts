@@ -1,25 +1,23 @@
 import { HttpError, NextRushError } from '@nextrush/errors';
 import {
-  BODY_READER,
+  GET_RESPONSE_HEADER_KEY,
+  OUTGOING_RESPONSE,
+  REMOVE_RESPONSE_HEADER_KEY,
+  SET_TRUSTED_HEADERS,
+} from '@nextrush/http-codec/symbols';
+import {
   DISPATCH_SETTLED_SYNC,
   INGRESS_TIME_KEY,
-  OUTGOING_RESPONSE,
   RAW_ABORTED_KEY,
   RAW_SIGNAL_KEY,
-  SET_TRUSTED_HEADERS,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CARRIER_KEY,
   TIMED_OUT_KEY,
   TRY_SKIP_UNCOMPRESSED,
-} from '@nextrush/types';
-import {
-  GET_RESPONSE_HEADER_KEY,
-  REMOVE_RESPONSE_HEADER_KEY,
-  SNAPSHOT_RESPONSE_HEADERS_KEY,
-} from '@nextrush/types/symbols';
+} from '@nextrush/stage-meta';
+import { SNAPSHOT_RESPONSE_HEADERS_KEY } from './symbols';
 import type {
   BaseStreamWriter,
-  BodyReaderCarrier,
   BodySource,
   ContextState,
   CookieCapability,
@@ -49,9 +47,12 @@ import {
   BodyConsumedError,
   BodyTooLargeError,
   createEmptyBodySource,
+  parseContentLength,
+  readStreamBounded,
   resolveBodyLimit,
   WebBodySource,
 } from './body-source';
+import { decodeTextBytes } from './text-decoder';
 import {
   commitRecordBody,
   finishRecordResponse,
@@ -68,7 +69,7 @@ import { isHeaderField, specialHeaderMask } from './outgoing-headers';
 import { OutgoingResponse } from './outgoing-response';
 import { serializeJson } from './serialize-json';
 import { headersToRecord } from './headers';
-import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
+import { applyStatusOrOptions, readContextBody } from './response-args';
 export type ClientAddress = string | (() => string);
 import { NULL_PROTO } from './null-proto';
 import { EMPTY_QUERY, parseQueryRange } from './query';
@@ -92,6 +93,7 @@ const RES_META_MASK = 7 << RES_META_SHIFT;
 const RES_HAS_TELEMETRY = 1 << 14;
 const RES_SKIP_RESPONSE_CACHE = 1 << 15;
 const RES_TIMED_OUT = 1 << 16;
+const RES_ROUTE_MISS_404 = 1 << 17;
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
 const FAST_RESPONSE_CACHE_CAP = 64;
 let lastMissBody: string | undefined;
@@ -185,9 +187,15 @@ function initMetaSlow(
   platform: PlatformId | undefined,
   streamRunners: WebStreamRunnersOrLoader
 ): WebContextCold {
-  const cold: WebContextCold = [];
+  const cold = createWebContextCold();
   cold[11] = [runtime, platform, streamRunners];
   return cold;
+}
+
+function createWebContextCold(): WebContextCold {
+  return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined];
 }
 
 type WebContextCold = [
@@ -209,10 +217,27 @@ type WebContextCold = [
   telStreamObs?: unknown,
   telCtx?: unknown,
   ingressMs?: number,
+  canonicalValuePath?: string,
+  canonicalForPath?: string,
+  guardCache?: unknown,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
   return Promise.reject(err).then(undefined, onReadError);
+}
+
+function copyHeadersToRecord(headers: Headers, record: OutgoingResponse): void {
+  const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
+  const hasGetSetCookie = typeof getSetCookie === 'function';
+  if (hasGetSetCookie) {
+    for (const cookie of getSetCookie.call(headers)) {
+      record.set('set-cookie', cookie);
+    }
+  }
+  headers.forEach((value, key) => {
+    if (hasGetSetCookie && isHeaderField(key, 'set-cookie', 0x73)) return;
+    record.set(key, value);
+  });
 }
 
 /**
@@ -232,6 +257,8 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   declare body: unknown;
   declare protected readonly _ipSource: unknown;
   declare protected readonly _maxBodySize: number | undefined;
+  /** @internal */
+  declare _publishedCanonicalPath: string | undefined;
 
   protected constructor(
     request: Request,
@@ -239,10 +266,18 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     runtime: Runtime,
     streamRunners: WebStreamRunnersOrLoader,
     platform?: PlatformId,
-    maxBodySize?: number
+    maxBodySize?: number,
+    knownMethod?: HttpMethod,
+    knownPath?: string
   ) {
-    const method = normalizeMethod(request.method);
-    const qStart = parseTargetInto(request.url);
+    const url = request.url;
+    const hasKnownTarget =
+      knownMethod !== undefined &&
+      knownPath !== undefined &&
+      !url.includes('?') &&
+      !url.includes('#');
+    const method = hasKnownTarget ? knownMethod : normalizeMethod(request.method);
+    const qStart = hasKnownTarget ? -1 : parseTargetInto(url);
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
@@ -254,7 +289,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._resFlags = flags;
     this._req = request;
     this._method = method;
-    this.path = TARGET_SLOT.path;
+    this.path = hasKnownTarget ? knownPath : TARGET_SLOT.path;
     this._resBody = null;
     this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
     this.status = 200;
@@ -264,10 +299,51 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this.body = undefined;
     this._ipSource = ip;
     this._maxBodySize = maxBodySize;
+    this._publishedCanonicalPath = undefined;
+  }
+
+  /** @internal */
+  get _routeMiss404(): boolean {
+    return (this._resFlags & RES_ROUTE_MISS_404) !== 0;
+  }
+
+  set _routeMiss404(value: boolean) {
+    if (value) this._resFlags |= RES_ROUTE_MISS_404;
+    else this._resFlags &= ~RES_ROUTE_MISS_404;
+  }
+
+  /** @internal */
+  get _canonicalValuePath(): string | undefined {
+    return this._cold?.[18];
+  }
+
+  set _canonicalValuePath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold()[18] = value;
+    else if (this._cold !== undefined) this._cold[18] = undefined;
+  }
+
+  /** @internal */
+  get _canonicalForPath(): string | undefined {
+    return this._cold?.[19];
+  }
+
+  set _canonicalForPath(value: string | undefined) {
+    if (value !== undefined) this._ensureCold()[19] = value;
+    else if (this._cold !== undefined) this._cold[19] = undefined;
+  }
+
+  /** @internal */
+  get _guardCache(): unknown {
+    return this._cold?.[20];
+  }
+
+  set _guardCache(value: unknown) {
+    if (value !== undefined) this._ensureCold()[20] = value;
+    else if (this._cold !== undefined) this._cold[20] = undefined;
   }
 
   protected _ensureCold(): WebContextCold {
-    return (this._cold ??= []);
+    return (this._cold ??= createWebContextCold());
   }
 
   private _getMeta(): WebRuntimeMeta {
@@ -412,7 +488,8 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cold?.[0] !== undefined || (this._resFlags & RES_BODYLESS_METHOD) !== 0) {
       return undefined;
     }
-    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) {
+    if ((this._resFlags & RES_BODY_CONSUMED) !== 0 || this._req.bodyUsed) {
+      this._resFlags |= RES_BODY_CONSUMED;
       return rejectMapped(new BodyConsumedError(), onReadError);
     }
     const maxBodySize = this._maxBodySize;
@@ -421,6 +498,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cl === undefined) return undefined;
     if (cl > effectiveLimit) return rejectMapped(new BodyTooLargeError(effectiveLimit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
+    const body = this._req.body;
+    // Content-Length is untrusted; always bound streaming reads so spoofed small lengths cannot OOM.
+    if (body !== null && typeof body.getReader === 'function') {
+      return readStreamBounded(body, effectiveLimit).then(
+        (bytes) => transform(decodeTextBytes(bytes, 'utf-8')),
+        onReadError
+      );
+    }
     return this._req.text().then(
       (text) => {
         assertTextWithinUtf8Limit(text, effectiveLimit, onReadError);
@@ -439,10 +524,9 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       raw = this._req.headers.get('content-length') ?? undefined;
     } else {
       const value = record['content-length'];
-      raw = Array.isArray(value) ? value[0] : value;
+      raw = Array.isArray(value) ? (value.length === 1 ? value[0] : undefined) : value;
     }
-    const parsed = raw ? +raw : -1;
-    const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
+    const len = parseContentLength(raw) ?? -1;
     this._contentLength = len;
     return len === -1 ? undefined : len;
   }
@@ -536,26 +620,33 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
 
     record = new OutgoingResponse();
     const fastHeaders = cold[13];
-    if (fastHeaders !== undefined) {
-      cold[13] = undefined;
-      this._replayFastHeaders(record, fastHeaders);
-    }
+    if (fastHeaders !== undefined) cold[13] = undefined;
     const flags = this._resFlags;
-    if (
-      (flags & RES_COMMITTED) !== 0 &&
-      ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
-    ) {
-      const eager = (flags & RES_EAGER_RESPONSE) !== 0;
+    if ((flags & RES_ADOPTED_RESPONSE) !== 0) {
+      const adopted = this._resBody as Response;
       record.status = this.status;
-      record.setBody(
-        eager
-          ? this._getEagerJsonBody()
-          : typeof this._resBody === 'string'
-            ? this._resBody
-            : null,
-        eager ? JSON_CONTENT_TYPE : kindContentType(flags)
-      );
-      if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+      copyHeadersToRecord(adopted.headers, record);
+      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
+      record.setBody(null);
+      this._resFlags &= ~RES_EAGER_RESPONSE;
+    } else {
+      if (fastHeaders !== undefined) this._replayFastHeaders(record, fastHeaders);
+      if (
+        (flags & RES_COMMITTED) !== 0 &&
+        ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
+      ) {
+        const eager = (flags & RES_EAGER_RESPONSE) !== 0;
+        record.status = this.status;
+        record.setBody(
+          eager
+            ? this._getEagerJsonBody()
+            : typeof this._resBody === 'string'
+              ? this._resBody
+              : null,
+          eager ? JSON_CONTENT_TYPE : kindContentType(flags)
+        );
+        if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+      }
     }
     if ((flags & (RES_FLUSHING | RES_FLUSHED)) !== 0) {
       record.enterFlush();
@@ -570,17 +661,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     statusOrOptions: number | ResponseOptions | undefined,
     method: 'json' | 'send' | 'html'
   ): boolean {
-    if (this.responded) return false;
-    if (statusOrOptions === undefined) return true;
-    if (typeof statusOrOptions === 'number') {
-      assertResponseStatus(statusOrOptions, method);
-      this.status = statusOrOptions;
-      return true;
-    }
-    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
-    applyResponseHeaders(this, resolved.headers);
-    this.status = resolved.status;
-    return true;
+    return applyStatusOrOptions(this, statusOrOptions, method);
   }
 
   /** @internal */
@@ -876,9 +957,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   readBody<T = unknown>(): Promise<T> {
-    const reader = (this as BodyReaderCarrier)[BODY_READER];
-    if (reader === undefined) return Promise.resolve(this.body as T);
-    return reader.read<T>();
+    return readContextBody<T>(this);
   }
 
   next(): Promise<void> {
@@ -928,7 +1007,16 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   protected _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
-    (fastHeaders as Headers).forEach((value, key) => {
+    const h = fastHeaders as Headers;
+    const cookies = typeof h.getSetCookie === 'function' ? h.getSetCookie() : undefined;
+    if (cookies !== undefined && cookies.length > 0) {
+      for (const cookie of cookies) merged.append('set-cookie', cookie);
+    }
+    h.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') {
+        if (cookies === undefined) merged.append(key, value);
+        return;
+      }
       merged.set(key, value);
     });
   }
@@ -1013,6 +1101,22 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     }
 
     const guaranteed = this._ensureRecord();
+    if ((this._resFlags & RES_ADOPTED_RESPONSE) !== 0 && guaranteed.body === null) {
+      const adopted = this._resBody as Response;
+      const status = this.status;
+      const headers = new Headers();
+      for (const [name, value] of guaranteed.extraHeaders()) headers.append(name, value);
+      if (guaranteed.contentType !== undefined) headers.set('content-type', guaranteed.contentType);
+      const suppressBody = isBodylessResponse(this._method, status);
+      if (suppressBody) {
+        void adopted.body?.cancel().catch((): undefined => undefined);
+      }
+      const response = new Response(suppressBody ? null : adopted.body, {
+        status,
+        headers,
+      });
+      return this._sealResponse(this._resFlags, response);
+    }
     const built = finishRecordResponse(this._method, this.status, guaranteed, cold?.[6]);
     if (guaranteed.flushed) this._resBody = built;
     return built;

@@ -5,9 +5,8 @@ describe('explicit offline resolution (task 2.3)', () => {
 
   beforeEach(() => {
     globalThis.fetch = vi.fn((input: string | URL | Request) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      const match = /\/([^/]+(?:%2F[^/]+)?|@[^/]+\/[^/]+)\/latest$/.exec(url);
-      const pkgName = match?.[1] ?? '';
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      expect(url).toMatch(/\/([^/]+(?:%2F[^/]+)?|@[^/]+\/[^/]+)\/latest$/);
       return Promise.resolve(
         new Response(JSON.stringify({ version: '99.0.0' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
       );

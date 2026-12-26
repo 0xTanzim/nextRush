@@ -1,23 +1,15 @@
-import { TELEMETRY_CARRIER_KEY, UNTRACEABLE_TRACE_ID } from '@nextrush/types';
+import { TELEMETRY_CARRIER_KEY } from '@nextrush/stage-meta';
+import { UNTRACEABLE_TRACE_ID } from './structured';
 
 function readTraceIdFromUnknown(raw: unknown): string | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;
-  const direct = (raw as { traceId?: unknown }).traceId;
+  let direct = (raw as { traceId?: unknown }).traceId;
+  const materialize = (raw as { materialize?: () => { traceId?: unknown } | undefined }).materialize;
+  if ((typeof direct !== 'string' || direct.length === 0) && typeof materialize === 'function') {
+    direct = materialize.call(raw)?.traceId;
+  }
   if (typeof direct === 'string' && direct.length > 0 && direct !== UNTRACEABLE_TRACE_ID) {
     return direct;
-  }
-  const materialize = (raw as { materialize?: () => { traceId?: unknown } | undefined }).materialize;
-  if (typeof materialize === 'function') {
-    const materialized = materialize.call(raw);
-    if (
-      materialized !== undefined &&
-      typeof materialized === 'object' &&
-      typeof materialized.traceId === 'string' &&
-      materialized.traceId.length > 0 &&
-      materialized.traceId !== UNTRACEABLE_TRACE_ID
-    ) {
-      return materialized.traceId;
-    }
   }
   return undefined;
 }

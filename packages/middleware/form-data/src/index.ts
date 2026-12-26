@@ -1,7 +1,5 @@
 export { formData } from './middleware.js';
 
-export { DiskStorage } from './storage/disk.js';
-export type { DiskStorageOptions } from './storage/disk.js';
 export { MemoryStorage } from './storage/memory.js';
 
 export { parseMultipart } from './parser.js';

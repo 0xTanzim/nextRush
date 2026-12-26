@@ -21,7 +21,7 @@ function createMockRouter(): Routable & {
         const handler = handlers.get(ctx.path);
         if (handler) {
           await handler(ctx, next);
-        } else if (next) {
+        } else {
           await next();
         }
       };
@@ -115,7 +115,7 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
 
       expect(() => {
         app.route([], router);
-      }).toThrowError('app.route() requires at least one path prefix when an array is provided');
+      }).toThrow('app.route() requires at least one path prefix when an array is provided');
     });
 
     it('does not mutate middleware stack when empty array throws', () => {
@@ -307,7 +307,7 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
         routes() {
           return async (ctx: Context, next: Next) => {
             order.push(`sub-before:${ctx.path}`);
-            if (next) await next();
+            await next();
             order.push(`sub-after:${ctx.path}`);
           };
         },

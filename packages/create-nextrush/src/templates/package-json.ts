@@ -80,16 +80,16 @@ declare const __DOTENV_RANGE__: string;
 
 function getToolchainRange(pkg: 'typescript' | 'vitest' | 'dotenv' | '@types/node' | 'oxlint'): string {
   if (pkg === 'typescript') {
-    return typeof __TYPESCRIPT_RANGE__ !== 'undefined' ? __TYPESCRIPT_RANGE__ : '^7.0.2';
+    return typeof __TYPESCRIPT_RANGE__ !== 'undefined' ? __TYPESCRIPT_RANGE__ : '^7.1.2';
   }
   if (pkg === 'oxlint') {
-    return typeof __OXLINT_RANGE__ !== 'undefined' ? __OXLINT_RANGE__ : '1.83.0';
+    return typeof __OXLINT_RANGE__ !== 'undefined' ? __OXLINT_RANGE__ : '1.98.0';
   }
   if (pkg === 'vitest') {
-    return typeof __VITEST_RANGE__ !== 'undefined' ? __VITEST_RANGE__ : '^4.1.10';
+    return typeof __VITEST_RANGE__ !== 'undefined' ? __VITEST_RANGE__ : '^5.1.2';
   }
   if (pkg === 'dotenv') {
-    return typeof __DOTENV_RANGE__ !== 'undefined' ? __DOTENV_RANGE__ : '^17.4.2';
+    return typeof __DOTENV_RANGE__ !== 'undefined' ? __DOTENV_RANGE__ : '^18.0.10';
   }
 
   const rawRange = typeof __TYPES_NODE_RANGE__ !== 'undefined' ? __TYPES_NODE_RANGE__ : `^${MIN_NODE_MAJOR.toString()}.0.0`;
@@ -125,7 +125,7 @@ export function getPackageMetadata(
 function getPackageManagerPinnedVersion(pm: PackageManager): string | undefined {
   switch (pm) {
     case 'pnpm':
-      return '10.0.0';
+      return '12.30.1';
     case 'npm':
     case 'yarn':
     case 'bun':

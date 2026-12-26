@@ -1,13 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, expect, it } from 'vitest';
-import {
-  SKIP_ON_BODYLESS,
-  StageKind,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-} from '@nextrush/types';
-import { classifyStageKind, compileStageExecutor } from '@nextrush/shared/executor';
+import { SKIP_ON_BODYLESS, StageKind } from '@nextrush/stage-meta';
+import type { CompiledRouteIR, Context, Middleware } from '@nextrush/types';
+import { classifyStageKind } from '@nextrush/stage-meta';
+import { compileStageExecutor } from '@nextrush/stage/exec';
 import { createApp } from '../application';
 import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 
@@ -106,6 +102,9 @@ describe('compiled application artifacts', () => {
       { [SKIP_ON_BODYLESS]: true }
     ) as Middleware;
 
+    const headHandler: Middleware = () => {
+      trace.push('head');
+    };
     const headRoute: CompiledRouteIR = {
       id: 2,
       method: 'HEAD',
@@ -120,16 +119,18 @@ describe('compiled application artifacts', () => {
         {
           kind: StageKind.HANDLER,
           name: 'head',
-          fn: () => {
-            trace.push('head');
-          },
+          fn: headHandler,
         },
       ],
-      handler: () => {},
+      handler: headHandler,
       autoHead: true,
     };
 
     const failBoom = new Error('unhandled async fail');
+    const failHandler: Middleware = async () => {
+      await Promise.resolve();
+      throw failBoom;
+    };
     const postFailRoute: CompiledRouteIR = {
       id: 3,
       method: 'POST',
@@ -144,13 +145,10 @@ describe('compiled application artifacts', () => {
         {
           kind: StageKind.HANDLER,
           name: 'fail',
-          fn: async () => {
-            await Promise.resolve();
-            throw failBoom;
-          },
+          fn: failHandler,
         },
       ],
-      handler: async () => {},
+      handler: failHandler,
       autoHead: false,
     };
 

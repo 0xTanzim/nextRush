@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { LISTEN_HOST, PORT } from '../catalog/constants.js';
@@ -10,13 +10,28 @@ import { CORE_SCENARIOS, SCENARIOS, describeSuites } from '../catalog/scenarios.
 import { describeBenchmarkSchema, describeEstimate, estimateRuntime } from '../src/cli/benchmark-config.js';
 import { parseArgs } from '../src/core/args.js';
 import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
+import { acquireRunLease } from '../src/exec/run-lease.js';
+import { reapStaleBenchmarkScopes, startCrashWatchdog } from '../src/exec/crash-watchdog.js';
+import { buildEnvironmentFingerprint } from '../src/core/environment-fingerprint.js';
+import {
+  CELL_STATUS,
+  DEFAULT_POLICY_CONFIG,
+  PLACEMENT_STRENGTH,
+  POLICY_VERSION,
+  RUN_MODES,
+  RUN_STATES,
+  assertRunTransition,
+} from '../src/core/policy.js';
+import { buildSuiteManifest } from '../src/core/scenario-manifest.js';
+import { probeCgroupCapabilities } from '../src/exec/cgroup-v2.js';
+import { expandCpuList, readPhysicalCoreGroups } from '../src/exec/system.js';
 import { CliError, exitWithError } from '../src/core/cli-error.js';
 import { DRIVER_REGISTRY, listDrivers } from '../src/drivers/index.js';
 import { EXIT } from '../src/core/exit-codes.js';
 import { loadModelFor } from '../src/measure/load-model.js';
 import { runGcSaturationPass, runRateSweepPass } from '../src/measure/optional-passes.js';
 import { benchmarkFramework } from './bench-exec-single.js';
-import { runRotatedComparison } from './bench-rotation.js';
+import { runRotatedComparison, rotate } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
 import { STORED_REPORT_SCHEMA } from '../src/report/report-validation.js';
 import { readInstalledFrameworkVersions as readFrameworkVersions } from '../src/exec/installed-versions.js';
@@ -27,12 +42,12 @@ import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/me
 import { REPO_ROOT, ROOT_DIR, RESULTS_DIR } from '../src/core/paths.js';
 import { checkRunIdCollision } from '../src/measure/run-collision.js';
 import { ERROR_SHAPE, RUN_FLAGS, describeCliOptions, describeExitCodes, renderHelp } from '../src/cli/run-cli.js';
-import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolveRunInvocation } from '../src/cli/run-plan.js';
+import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinningAsync, resolveRunInvocation } from '../src/cli/run-plan.js';
 import { captureEnvironmentSnapshot, checkCpuGovernorAndTurbo, getSystemInfo, resolveClientThreads } from '../src/exec/system.js';
 import { runParityCheck } from './validate-parity.js';
 import { ensureDir, saveReport, saveResults } from '../src/core/fsx.js';
 import { getToolVersion } from '../src/drivers/version.js';
-import { sleep, timestamp } from '../src/core/time.js';
+import { normalizeDurationArg, parseDuration, sleep, timestamp } from '../src/core/time.js';
 
 const argv = process.argv.slice(2);
 const jsonMode = argv.includes('--json');
@@ -85,8 +100,14 @@ try {
     process.exit(EXIT.PASS);
   }
 
+  if (args.recover === true) {
+    const recovery = reapStaleBenchmarkScopes();
+    writeJson({ ok: true, recovery });
+    process.exit(EXIT.PASS);
+  }
+
   invocation = resolveRunInvocation(args);
-  pins = resolvePinning(args);
+  pins = await resolvePinningAsync(args);
 } catch (error) {
   exitWithError(error, { json: jsonMode });
 }
@@ -158,16 +179,122 @@ function assertToolAvailable() {
   throw new CliError({
     code: 'E_TOOL_MISSING',
     message: `load driver "${toolName}"${requestedTool ? ' (requested with --tool)' : ''} is not installed`,
-    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6).`,
+    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, wrk2).`,
     exitCode: EXIT.MISSING_TOOL,
   });
 }
 
+const resolvedMode = typeof args.mode === 'string'
+  ? args.mode
+  : invocation.publish === true
+    ? RUN_MODES.CONTROLLED
+    : RUN_MODES.DEVELOPER;
+
+function parseYieldTimeoutMs(raw) {
+  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.yieldTimeoutMs;
+  try {
+    const normalized = normalizeDurationArg(raw);
+    const ms = Math.round(parseDuration(normalized) * 1000);
+    if (!Number.isFinite(ms) || ms < 0) {
+      throw new Error(`out of range: ${raw}`);
+    }
+    return ms;
+  } catch {
+    throw new CliError({
+      code: 'E_INVALID_YIELD_TIMEOUT',
+      message: `invalid --yield-timeout value: ${JSON.stringify(raw)} (expected <number><ms|s|m|h> or bare integer seconds)`,
+      fix: 'Pass a valid non-negative duration, e.g. --yield-timeout 180s or --yield-timeout 30000ms.',
+      exitCode: EXIT.USAGE,
+    });
+  }
+}
+
+function parseMaxCellRetries(raw) {
+  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.maxCellRetries;
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new CliError({
+      code: 'E_INVALID_MAX_CELL_RETRIES',
+      message: `invalid --max-cell-retries value: ${JSON.stringify(raw)} (expected non-negative integer)`,
+      fix: 'Pass a non-negative integer, e.g. --max-cell-retries 0 or --max-cell-retries 1.',
+      exitCode: EXIT.USAGE,
+    });
+  }
+  return Number.parseInt(text, 10);
+}
+
+let yieldTimeoutMs;
+let maxCellRetries;
+try {
+  yieldTimeoutMs = parseYieldTimeoutMs(args['yield-timeout']);
+  maxCellRetries = parseMaxCellRetries(args['max-cell-retries']);
+} catch (error) {
+  exitWithError(error, { json: jsonMode });
+}
+
+function hasFrameworkContention(frameworkResults) {
+  if (!frameworkResults || typeof frameworkResults !== 'object') return false;
+  for (const scenario of Object.values(frameworkResults.scenarios ?? {})) {
+    for (const cell of Object.values(scenario?.concurrencyResults ?? {})) {
+      if (cell?.evidence?.validity?.status === CELL_STATUS.INVALID_CONTAMINATED) return true;
+      for (const run of cell?.runs ?? []) {
+        if (run?.evidence?.validity?.status === CELL_STATUS.INVALID_CONTAMINATED) return true;
+        const events = Array.isArray(run?.evidence?.contaminationEvents) ? run.evidence.contaminationEvents : [];
+        if (events.some((ev) => ev?.severity === 'disqualifying' || ev?.severity === 'hard')) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const TERMINAL_RUN_STATES = new Set([
+  RUN_STATES.COMPLETED,
+  RUN_STATES.ABORTED,
+  RUN_STATES.CLEANUP_UNVERIFIED,
+]);
+
 async function main() {
   const runId = timestamp();
   const resultsDir = join(resultsRoot, runId);
+  const stateTransitions = [];
+  let currentRunState = RUN_STATES.INIT;
+  const transitionRunState = (nextState, reason = null) => {
+    const from = currentRunState;
+    const to = assertRunTransition(from, nextState);
+    stateTransitions.push({
+      from,
+      to,
+      at: new Date().toISOString(),
+      ...(reason ? { reason } : {}),
+    });
+    currentRunState = to;
+    return to;
+  };
+  const abortRunState = (reason) => {
+    if (TERMINAL_RUN_STATES.has(currentRunState)) return;
+    if (currentRunState === RUN_STATES.WARMUP || currentRunState === RUN_STATES.CELL_READY || currentRunState === RUN_STATES.YIELD_OR_COOLDOWN) {
+      transitionRunState(RUN_STATES.FINALISING, reason);
+    }
+    if (!TERMINAL_RUN_STATES.has(currentRunState)) {
+      transitionRunState(RUN_STATES.ABORTED, reason);
+    }
+  };
 
+  transitionRunState(RUN_STATES.PREFLIGHT);
   assertToolAvailable();
+  reapStaleBenchmarkScopes();
+  const lease = acquireRunLease({
+    runId,
+    mode: resolvedMode,
+    outputDir: resultsDir,
+    plannedCpuPlacement: { server: pinCores ?? null, client: clientPinCores ?? null, enforcement: 'planned_not_enforced' },
+  });
+  transitionRunState(RUN_STATES.LEASE_ACQUIRED);
+  const watchdog = startCrashWatchdog({
+    runId,
+    useScope: args.cgroup !== 'off',
+  });
+  try {
   const activeTool = toolName;
 
   const environmentStart = captureEnvironmentSnapshot();
@@ -228,7 +355,9 @@ async function main() {
       logError('Parity validation failed — servers are not doing identical work. Aborting.');
       for (const failure of failures) logError(failure);
       logError('Fix the mismatches (or re-run with --no-validate to bypass, not advised).');
-      process.exit(EXIT.FAILURE);
+      abortRunState('parity_failed');
+      process.exitCode = EXIT.FAILURE;
+      return;
     }
     parityOutcome = { validated: true, passed: true, skippedReason: null, failures: [], backlog };
   }
@@ -238,7 +367,19 @@ async function main() {
     ...getSystemInfo(),
     toolVersion: getToolVersion(activeTool),
     cpuPinning: pinCores ? `cores ${pinCores}` : 'off',
+    physicalCoreGroups: readPhysicalCoreGroups(),
+    allowedCpuSet: expandCpuList(clientPinCores ?? pinCores ?? '') || null,
   };
+  if (!Array.isArray(sysInfo.allowedCpuSet) || sysInfo.allowedCpuSet.length === 0) {
+    try {
+      const { readFileSync } = await import('node:fs');
+      const status = readFileSync(`/proc/${process.pid}/status`, 'utf8');
+      const match = /^Cpus_allowed_list:\s*(.+)$/m.exec(status);
+      sysInfo.allowedCpuSet = match ? expandCpuList(match[1].trim()) : [];
+    } catch {
+      sysInfo.allowedCpuSet = [];
+    }
+  }
   for (const [key, val] of Object.entries(sysInfo)) logResult(key, val);
 
   const runs = effectiveRuns;
@@ -261,6 +402,7 @@ async function main() {
   log(
     `Position control: ${useRotation ? 'rotated (counterbalanced across repeats)' : shuffleOrder ? 'shuffled (one-shot, not counterbalanced)' : 'fixed — NOT publishable as a ranking'}`
   );
+  transitionRunState(RUN_STATES.RESOURCE_PLAN_VERIFIED);
 
   const allResults = {};
   ensureDir(resultsDir);
@@ -278,10 +420,20 @@ async function main() {
     perfEvents: perfConfig.events,
     runId,
     rate: invocation.rate,
+    mode: resolvedMode,
+    cgroup: args.cgroup,
+    watchdog,
+    yieldTimeoutMs,
+    maxCellRetries,
   };
 
   let positionLog = null;
+  let plannedPositionLog = null;
   if (useRotation) {
+    plannedPositionLog = Array.from({ length: runs }, (_, repeat) => ({
+      repeat,
+      order: rotate(frameworkIds, repeat),
+    }));
     const frameworksById = Object.fromEntries(frameworkIds.map((id) => [id, FRAMEWORKS[id]]));
     const { resultsByFramework, positionLog: log_ } = await runRotatedComparison(
       activeTool,
@@ -307,13 +459,17 @@ async function main() {
       saveResults(resultsDir, `${frameworkId}.json`, frameworkResults);
 
       if (frameworkIds.indexOf(frameworkId) < frameworkIds.length - 1) {
-        logStep(`Cooling down ${profile.cooldownMs / 1000}s...`);
-        await sleep(profile.cooldownMs);
+        let waitMs = profile.cooldownMs;
+        if (resolvedMode === RUN_MODES.DEVELOPER && yieldTimeoutMs > 0 && hasFrameworkContention(frameworkResults)) {
+          const cappedWaitMs = Math.min(Math.max(waitMs, 500), yieldTimeoutMs);
+          logWarn(`Developer-mode contention detected after ${frameworkId}; yielding/cooling down ${cappedWaitMs}ms (cap=${yieldTimeoutMs}ms, retries=${maxCellRetries}).`);
+          waitMs = cappedWaitMs;
+        }
+        logStep(`Cooling down ${waitMs / 1000}s...`);
+        await sleep(waitMs);
       }
     }
   }
-
-  const environmentEnd = captureEnvironmentSnapshot();
 
   const rateSweep =
     invocation.rateSweep === true
@@ -350,6 +506,8 @@ async function main() {
         })
       : null;
 
+  const environmentEnd = captureEnvironmentSnapshot();
+
   const targetHostEnv = process.env.TARGET_HOST?.trim();
   const topology =
     process.env.REMOTE_AGENT_URL ||
@@ -357,8 +515,28 @@ async function main() {
       ? 'two-machine'
       : 'single-machine';
 
+  const cgroupCaps = probeCgroupCapabilities();
+  const placementStrengthObserved =
+    args.cgroup !== 'off' && cgroupCaps.cgroupV2Mounted && cgroupCaps.systemdRunAvailable
+      ? cgroupCaps.cpusetDelegated
+        ? PLACEMENT_STRENGTH.ISOLATED_VERIFIED
+        : PLACEMENT_STRENGTH.CGROUP_CONTAINED
+      : pinCores
+        ? PLACEMENT_STRENGTH.AFFINITY_ONLY
+        : PLACEMENT_STRENGTH.UNVERIFIED;
+  const suiteManifest = buildSuiteManifest(scenarios);
+
+  transitionRunState(RUN_STATES.FINALISING);
   logHeader('Generating Report');
   const runConfiguration = {
+    mode: resolvedMode,
+    policyVersion: POLICY_VERSION,
+    yieldTimeoutMs,
+    maxCellRetries,
+    stateTransitions,
+    placementStrength: placementStrengthObserved,
+    cgroupWeights: resolvedMode === 'developer' ? DEFAULT_POLICY_CONFIG.developer.cgroupWeights : DEFAULT_POLICY_CONFIG.controlled.cgroupWeights,
+    suiteManifest,
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
     topology,
@@ -384,10 +562,12 @@ async function main() {
     clientPinCores,
     traceGc: enableTraceGc,
     positionControl: useRotation ? 'rotated' : shuffleOrder ? 'shuffled' : 'fixed',
+    plannedPositionLog,
     positionLog,
     order: shuffleOrder ? 'shuffled' : 'fixed',
     parity: parityOutcome,
     scenarios: scenarios.map((s) => s.id),
+    frameworks: frameworkIds,
     scenarioConnectionCaps: Object.fromEntries(
       scenarios.filter((s) => typeof s.maxConnections === 'number').map((s) => [s.id, s.maxConnections])
     ),
@@ -395,6 +575,9 @@ async function main() {
     nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
   };
   const publishableOutcome = derivePublishable(runConfiguration, allResults);
+  if (publishableOutcome.positionBalance) {
+    runConfiguration.positionBalance = publishableOutcome.positionBalance;
+  }
   if (!publishableOutcome.publishable) {
     logWarn(`Not publishable: ${publishableOutcome.reason}`);
   }
@@ -415,6 +598,7 @@ async function main() {
     ...(rateSweep ? { rateSweep } : {}),
     ...(gcSaturation ? { gcSaturation } : {}),
   };
+  report.environmentFingerprint = buildEnvironmentFingerprint(report);
 
   const collision = checkRunIdCollision(resultsRoot, runId, report);
   if (collision.collision && !collision.identical) {
@@ -423,12 +607,23 @@ async function main() {
         'Refusing to overwrite or duplicate — this is the exact defect that produced ' +
         '2026-07-27T15-42-22/15-42-50 as two directories embedding the same run_id.'
     );
-    process.exit(EXIT.FAILURE);
+    abortRunState('run_id_collision');
+    process.exitCode = EXIT.FAILURE;
+    return;
   }
   if (collision.collision && collision.identical) {
     logWarn(`Run ID "${runId}" already exists as "${collision.existingDir}" with identical content — not duplicating.`);
     rmSync(resultsDir, { recursive: true, force: true });
-    process.exit(EXIT.PASS);
+    transitionRunState(RUN_STATES.COMPLETED, 'identical_existing_run');
+    process.exitCode = EXIT.PASS;
+    return;
+  }
+
+  const measuredCount = Object.values(allResults).filter((entry) => !entry?.error).length;
+  if (measuredCount > 0 && !(invocation.publish && !publishableOutcome.publishable)) {
+    transitionRunState(RUN_STATES.COMPLETED);
+  } else {
+    transitionRunState(RUN_STATES.ABORTED, measuredCount === 0 ? 'all_frameworks_failed' : 'not_publishable');
   }
 
   saveResults(resultsDir, 'results.json', report);
@@ -442,15 +637,39 @@ async function main() {
   }
 
   const latestDir = join(resultsRoot, 'latest');
-  if (existsSync(latestDir)) rmSync(latestDir, { recursive: true });
-  cpSync(resultsDir, latestDir, { recursive: true });
+  const latestStage = join(resultsRoot, `.latest.${process.pid}.${Date.now()}.tmp`);
+  const latestPrev = join(resultsRoot, `.latest.prev.${process.pid}.${Date.now()}`);
+  cpSync(resultsDir, latestStage, { recursive: true });
+  try {
+    if (existsSync(latestDir)) renameSync(latestDir, latestPrev);
+    renameSync(latestStage, latestDir);
+    if (existsSync(latestPrev)) rmSync(latestPrev, { recursive: true, force: true });
+  } catch (err) {
+    if (existsSync(latestStage)) rmSync(latestStage, { recursive: true, force: true });
+    if (!existsSync(latestDir) && existsSync(latestPrev)) renameSync(latestPrev, latestDir);
+    throw err;
+  }
 
   logHeader('Benchmark Complete');
   log(`Results: ${resultsDir}`);
   log(`Report:  ${join(resultsDir, 'REPORT.md')}`);
-  printSummaryTable(allResults);
+  const summaryResults = Object.fromEntries(
+    Object.entries(allResults).filter(([, fw]) => {
+      if (!fw || fw.error) return true;
+      const scenariosObj = fw.scenarios ?? {};
+      const sc = scenariosObj['hello-world'] || scenariosObj[Object.keys(scenariosObj)[0]];
+      if (!sc?.concurrencyResults) return false;
+      const levels = Object.keys(sc.concurrencyResults);
+      const last = sc.concurrencyResults[levels[levels.length - 1]];
+      return Boolean(last?.stats && typeof last.stats.mean === 'number');
+    })
+  );
+  if (Object.keys(summaryResults).length > 0) {
+    printSummaryTable(summaryResults);
+  } else {
+    logWarn('No valid framework stats to summarize (all runs invalid).');
+  }
 
-  const measuredCount = Object.values(allResults).filter((entry) => !entry?.error).length;
   if (measuredCount === 0) {
     const firstError = Object.values(allResults).find((entry) => entry?.error)?.error ?? 'unknown error';
     throw new CliError({
@@ -478,11 +697,22 @@ async function main() {
       runId,
       profile: profileName,
       tool: activeTool,
+      mode: resolvedMode,
+      yieldTimeoutMs,
+      maxCellRetries,
+      stateTransitions,
       publishable: publishableOutcome.publishable,
       publishableReason: publishableOutcome.reason,
       resultsDir,
       results: allResults,
     });
+  }
+  } catch (err) {
+    abortRunState(err?.code ?? 'run_error');
+    throw err;
+  } finally {
+    await watchdog.disarm();
+    lease.release();
   }
 }
 

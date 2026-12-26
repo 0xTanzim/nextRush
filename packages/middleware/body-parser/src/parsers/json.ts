@@ -1,5 +1,6 @@
-import { type Middleware } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_JSON_KEYS,
@@ -16,6 +17,7 @@ import { bufferToString, toRawBody } from '../utils/buffer.js';
 import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
+import { createDeliver } from './deliver.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
@@ -173,12 +175,10 @@ function parseAndCheckJson(
 
   const bs = str.indexOf('\\');
   const hasEscapeOrProto =
-    bs !== -1 &&
-    str.includes('\\u', bs) &&
-    (str.includes('__proto__') ||
-      str.includes('constructor') ||
-      str.includes('prototype') ||
-      str.includes('\\u00'));
+    (bs !== -1 && str.includes('\\u00', bs)) ||
+    str.includes('__proto__') ||
+    str.includes('constructor') ||
+    str.includes('prototype');
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
@@ -255,32 +255,20 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), 'utf-8');
+      }
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
         return undefined;
       }
-      if (verify) {
-        await verify(ctx, toRawBody(buffer), 'utf-8');
-      }
       return parseAndCheckJson(bufferToString(buffer), reviver, strict, maxDepth);
     });
   };
 
-  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
-    if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) => {
-        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth);
-        return next ? next() : RESOLVED_PROMISE;
-      });
-    }
-
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  };
+  const deliver = createDeliver(needsBytes, limitBytes, parseBound, read);
 
   const middleware = markSkipOnBodyless((
     ctx: BodyParserContext,
@@ -315,7 +303,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     return deliver(ctx, next);
   });
 
-  return { middleware, read, deliver };
+  return { middleware: tagStageEffects(middleware, StageEffects.READS_BODY), read, deliver };
 }
 
 export function json(options: JsonOptions = {}): Middleware {

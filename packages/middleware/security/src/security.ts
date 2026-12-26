@@ -6,8 +6,16 @@ import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
 import { composeSecurityAudits } from './audit.js';
-import { MIDDLEWARE_META, SECURITY_AUDIT, type Context, type Middleware, type Next } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import {
+  classifySecurityCapabilities,
+  classifyStageEffects,
+  RESOLVED_PROMISE,
+  SECURITY_AUDIT,
+  stampMiddlewareMeta,
+  tagSecurityCapabilities,
+  tagStageEffects,
+} from '@nextrush/stage-meta';
+import type { Context, Middleware, Next } from '@nextrush/types';
 
 export interface SecurityPresetOptions {
   helmet?: HelmetOptions;
@@ -56,10 +64,22 @@ export function security(options: SecurityPresetOptions): Middleware {
     });
   }
 
-  Object.defineProperty(securityMiddleware, MIDDLEWARE_META, {
-    value: { name: 'security', category: 'security' },
-    enumerable: false,
-  });
+  const composedEffects = (classifyStageEffects(helmetMiddleware) |
+    classifyStageEffects(cookiesMiddleware) |
+    classifyStageEffects(rateLimitMiddleware) |
+    classifyStageEffects(csrfMiddleware));
+  if (composedEffects !== 0) {
+    tagStageEffects(securityMiddleware, composedEffects);
+  }
+  const composedCaps = [
+    ...classifySecurityCapabilities(helmetMiddleware),
+    ...classifySecurityCapabilities(cookiesMiddleware),
+    ...classifySecurityCapabilities(rateLimitMiddleware),
+    ...classifySecurityCapabilities(csrfMiddleware),
+  ];
+  if (composedCaps.length > 0) {
+    tagSecurityCapabilities(securityMiddleware, composedCaps);
+  }
 
-  return securityMiddleware;
+  return stampMiddlewareMeta(securityMiddleware, { name: 'security', category: 'security' });
 }

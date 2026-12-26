@@ -23,10 +23,12 @@ declare global {
     addr: { port: number; hostname: string };
   }
 
-  var Deno: {
+  interface DenoNamespace {
     serve(options: DenoServeInit): DenoServer;
     version: { deno: string };
-  };
+  }
+
+  var Deno: DenoNamespace;
 }
 
 export {};

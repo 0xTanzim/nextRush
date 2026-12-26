@@ -304,7 +304,7 @@ interface Extension<TDecorated = Record<string, never>> {
   readonly name: string;                 // unique — collision-checked at extend()
   readonly needs?: readonly string[];    // asserted at ready() in registration order (no auto-sort)
   setup(ctx: ExtensionContext): void | Promise<void>; // runs once at ready()
-  destroy?(): void | Promise<void>;      // runs at close() in reverse order
+  destroy?(ctx: TeardownContext): void | Promise<void>; // runs at close() in dependency order
 }
 ```
 
@@ -337,7 +337,7 @@ The shape choices are deliberate: `ComposedMiddleware` accepts an optional trail
 - **`ctx.next()` is a one-shot slot:** each step installs its own `next`, and after a step settles the slot holds a rejecting function, so an upstream double `next()` can't re-run a protected handler after an async short-circuit. The router applies the same seal after a route executor settles and on a terminal route miss; calling `ctx.next()` inside a final route handler stays a safe no-op.
 - **Idempotent boot/shutdown:** `ready()` and `close()` memoize their in-flight promise (`_readyPromise` / `_closePromise`), so two racing `await app.ready()` calls run `setup()` exactly once (H-1), and two signal handlers calling `close()` destroy each extension exactly once (H-3).
 - **Error containment:** a throw in the chain is caught by `callback()`; a thrown non-`Error` keeps its `status`/`code` when it is a plain object with those fields; an error that arrives after the response was committed is logged with `logger.warn` instead of being dropped; a throwing custom error handler is logged and falls back; even the default handler's throw is swallowed-and-logged so the request settles instead of rejecting into the adapter (H-2).
-- **`close()` failure isolation:** extensions are destroyed with `Promise.allSettled`, so one failing `destroy()` never strands the others; failures are returned as an `Error[]`.
+- **`close()` failure isolation:** extensions are destroyed through a component-local dependency DAG under a single shared monotonic deadline, isolating each unit's failures and reporting `TeardownTimeoutError`, `TeardownBlockedError`, or `TeardownCycleError` in the returned `Error[]`.
 
 > [!WARNING]
 > `callback()` snapshots the middleware stack at call time. Calling `callback()` before `await
@@ -439,7 +439,7 @@ Rejected: composing on every request would allocate the dispatch closure and re-
 
 ## Contributor notes
 
-Before changing this package, read: [`RFC-059`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/framework-composition/059-ir-pipeline-and-pass-manager.md), the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), and the `@nextrush/shared/executor` fast-path invariants. `application.ts` holds registration and the public lifecycle surface; boot and rollback live in `application-boot.ts`; application-level error handling in `application-pipeline.ts`; `PipelineSegment[]` compilation, dot-segment guards, fail-closed router validation, and plan-derived `syncDispatchSafe` in `compiler/{compile-app,dispatch-plan,pipeline-segments,mount-ownership,router-options}.ts`; and scoped unbaked prefix mounting in `route-mount.ts`. Keep the guards together in those modules rather than scattering them, and keep `dispatchRaw` allocation-free on pure compiled routes.
+Before changing this package, read: [`RFC-059`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/framework-composition/059-ir-pipeline-and-pass-manager.md), the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), and the `@nextrush/stage/exec` fast-path invariants. `application.ts` holds registration and the public lifecycle surface; boot and rollback live in `application-boot.ts`; application-level error handling in `application-pipeline.ts`; `PipelineSegment[]` compilation, dot-segment guards, fail-closed router validation, and plan-derived `syncDispatchSafe` in `compiler/{compile-app,dispatch-plan,pipeline-segments,mount-ownership,router-options}.ts`; and scoped unbaked prefix mounting in `route-mount.ts`. Keep the guards together in those modules rather than scattering them, and keep `dispatchRaw` allocation-free on pure compiled routes.
 
 ## Architecture checklist
 

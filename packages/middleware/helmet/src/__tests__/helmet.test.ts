@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Context, Next } from '@nextrush/types';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
   analyzeCsp,
   apiHelmet,
@@ -39,6 +40,10 @@ import {
   type HelmetContext,
 } from '../index';
 
+function asCtx(ctx: HelmetContext): Context {
+  return ctx as unknown as Context;
+}
+
 function createMockContext(): HelmetContext & { headers: Map<string, string> } {
   const headers = new Map<string, string>();
   return {
@@ -53,17 +58,17 @@ function createMockContext(): HelmetContext & { headers: Map<string, string> } {
 
 describe('helmet middleware', () => {
   let ctx: ReturnType<typeof createMockContext>;
-  let next: ReturnType<typeof vi.fn>;
+  let next: Mock<Next>;
 
   beforeEach(() => {
     ctx = createMockContext();
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('default configuration', () => {
     it('should set all default security headers', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
       expect(ctx.headers.get('Cross-Origin-Embedder-Policy')).toBe('require-corp');
@@ -81,14 +86,14 @@ describe('helmet middleware', () => {
 
     it('should call next middleware', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(next).toHaveBeenCalledOnce();
     });
 
     it('should work without next function', async () => {
       const middleware = helmet();
-      await middleware(ctx);
+      await (middleware as (c: Context, n?: Next) => void | Promise<void>)(asCtx(ctx));
       expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
       expect(ctx.headers.get('X-Content-Type-Options')).toBe('nosniff');
     });
@@ -97,7 +102,7 @@ describe('helmet middleware', () => {
   describe('Content-Security-Policy', () => {
     it('should set default CSP directives', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain("default-src 'self'");
@@ -115,7 +120,7 @@ describe('helmet middleware', () => {
           useDefaults: false,
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain("script-src 'self' cdn.example.com");
@@ -131,7 +136,7 @@ describe('helmet middleware', () => {
           useDefaults: true,
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain("script-src 'self' cdn.example.com");
@@ -145,7 +150,7 @@ describe('helmet middleware', () => {
           useDefaults: true,
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Content-Security-Policy-Report-Only')).toBe(true);
       expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
@@ -161,7 +166,7 @@ describe('helmet middleware', () => {
           useDefaults: false,
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain('upgrade-insecure-requests');
@@ -172,7 +177,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         contentSecurityPolicy: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
       expect(ctx.headers.has('Content-Security-Policy-Report-Only')).toBe(false);
@@ -188,7 +193,7 @@ describe('helmet middleware', () => {
           useDefaults: false,
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain('report-uri /csp-report');
@@ -200,7 +205,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginEmbedderPolicy: 'unsafe-none',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Cross-Origin-Embedder-Policy')).toBe('unsafe-none');
     });
@@ -209,7 +214,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginEmbedderPolicy: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Cross-Origin-Embedder-Policy')).toBe(false);
     });
@@ -218,7 +223,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginOpenerPolicy: 'same-origin-allow-popups',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin-allow-popups');
     });
@@ -227,7 +232,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginOpenerPolicy: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Cross-Origin-Opener-Policy')).toBe(false);
     });
@@ -236,7 +241,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginResourcePolicy: 'cross-origin',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Cross-Origin-Resource-Policy')).toBe('cross-origin');
     });
@@ -245,7 +250,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         crossOriginResourcePolicy: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Cross-Origin-Resource-Policy')).toBe(false);
     });
@@ -254,7 +259,7 @@ describe('helmet middleware', () => {
   describe('X-DNS-Prefetch-Control', () => {
     it('should set to off by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-DNS-Prefetch-Control')).toBe('off');
     });
@@ -263,7 +268,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         dnsPrefetchControl: 'on',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-DNS-Prefetch-Control')).toBe('on');
     });
@@ -272,7 +277,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         dnsPrefetchControl: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('X-DNS-Prefetch-Control')).toBe(false);
     });
@@ -281,7 +286,7 @@ describe('helmet middleware', () => {
   describe('Strict-Transport-Security (HSTS)', () => {
     it('should set HSTS with defaults', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const hsts = ctx.headers.get('Strict-Transport-Security');
       expect(hsts).toContain('max-age=15552000');
@@ -293,7 +298,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         hsts: { maxAge: 31536000 },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const hsts = ctx.headers.get('Strict-Transport-Security');
       expect(hsts).toContain('max-age=31536000');
@@ -303,7 +308,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         hsts: { maxAge: 31536000, preload: true },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const hsts = ctx.headers.get('Strict-Transport-Security');
       expect(hsts).toContain('preload');
@@ -313,7 +318,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         hsts: { maxAge: 15552000, includeSubDomains: false },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const hsts = ctx.headers.get('Strict-Transport-Security');
       expect(hsts).not.toContain('includeSubDomains');
@@ -323,7 +328,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         hsts: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Strict-Transport-Security')).toBe(false);
     });
@@ -332,7 +337,7 @@ describe('helmet middleware', () => {
   describe('X-Content-Type-Options (noSniff)', () => {
     it('should set nosniff by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Content-Type-Options')).toBe('nosniff');
     });
@@ -341,7 +346,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         noSniff: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('X-Content-Type-Options')).toBe(false);
     });
@@ -350,7 +355,7 @@ describe('helmet middleware', () => {
   describe('Origin-Agent-Cluster', () => {
     it('should set ?1 by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Origin-Agent-Cluster')).toBe('?1');
     });
@@ -359,7 +364,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         originAgentCluster: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Origin-Agent-Cluster')).toBe(false);
     });
@@ -368,7 +373,7 @@ describe('helmet middleware', () => {
   describe('Permissions-Policy', () => {
     it('should not set by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Permissions-Policy')).toBe(false);
     });
@@ -381,7 +386,7 @@ describe('helmet middleware', () => {
           geolocation: ['self'],
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const policy = ctx.headers.get('Permissions-Policy');
       expect(policy).toContain('camera=()');
@@ -395,7 +400,7 @@ describe('helmet middleware', () => {
           geolocation: ['self', 'https://example.com'],
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const policy = ctx.headers.get('Permissions-Policy');
       expect(policy).toContain('geolocation=(self "https://example.com")');
@@ -407,7 +412,7 @@ describe('helmet middleware', () => {
           camera: ['*'],
         },
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const policy = ctx.headers.get('Permissions-Policy');
       expect(policy).toContain('camera=(*)');
@@ -417,7 +422,7 @@ describe('helmet middleware', () => {
   describe('Referrer-Policy', () => {
     it('should set no-referrer by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe('no-referrer');
     });
@@ -426,7 +431,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         referrerPolicy: 'strict-origin-when-cross-origin',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     });
@@ -435,7 +440,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         referrerPolicy: ['no-referrer', 'strict-origin-when-cross-origin'],
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe(
         'no-referrer, strict-origin-when-cross-origin'
@@ -446,7 +451,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         referrerPolicy: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Referrer-Policy')).toBe(false);
     });
@@ -455,7 +460,7 @@ describe('helmet middleware', () => {
   describe('X-XSS-Protection', () => {
     it('should set 0 by default (disabled)', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-XSS-Protection')).toBe('0');
     });
@@ -464,7 +469,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         xssFilter: true,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-XSS-Protection')).toBe('1; mode=block');
     });
@@ -473,7 +478,7 @@ describe('helmet middleware', () => {
   describe('X-Download-Options (ieNoOpen)', () => {
     it('should set noopen by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Download-Options')).toBe('noopen');
     });
@@ -482,7 +487,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         ieNoOpen: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('X-Download-Options')).toBe(false);
     });
@@ -491,7 +496,7 @@ describe('helmet middleware', () => {
   describe('X-Permitted-Cross-Domain-Policies', () => {
     it('should set none by default', async () => {
       const middleware = helmet();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('none');
     });
@@ -500,7 +505,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         permittedCrossDomainPolicies: 'master-only',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('master-only');
     });
@@ -509,7 +514,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         permittedCrossDomainPolicies: 'by-content-type',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('by-content-type');
     });
@@ -518,7 +523,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         permittedCrossDomainPolicies: 'all',
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Permitted-Cross-Domain-Policies')).toBe('all');
     });
@@ -527,7 +532,7 @@ describe('helmet middleware', () => {
       const middleware = helmet({
         permittedCrossDomainPolicies: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('X-Permitted-Cross-Domain-Policies')).toBe(false);
     });
@@ -536,17 +541,17 @@ describe('helmet middleware', () => {
 
 describe('individual middleware functions', () => {
   let ctx: ReturnType<typeof createMockContext>;
-  let next: ReturnType<typeof vi.fn>;
+  let next: Mock<Next>;
 
   beforeEach(() => {
     ctx = createMockContext();
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   describe('contentSecurityPolicy()', () => {
     it('should only set CSP header', async () => {
       const middleware = contentSecurityPolicy();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
       expect(ctx.headers.has('X-Frame-Options')).toBe(false);
@@ -558,7 +563,7 @@ describe('individual middleware functions', () => {
         directives: { 'default-src': ["'none'"] },
         useDefaults: false,
       });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toBe("default-src 'none'");
@@ -568,7 +573,7 @@ describe('individual middleware functions', () => {
   describe('hsts()', () => {
     it('should only set HSTS header', async () => {
       const middleware = hsts();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.has('Strict-Transport-Security')).toBe(true);
       expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
@@ -577,7 +582,7 @@ describe('individual middleware functions', () => {
 
     it('should accept options', async () => {
       const middleware = hsts({ maxAge: 86400, preload: true });
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       const hstsHeader = ctx.headers.get('Strict-Transport-Security');
       expect(hstsHeader).toContain('max-age=86400');
@@ -588,7 +593,7 @@ describe('individual middleware functions', () => {
   describe('noSniff()', () => {
     it('should only set X-Content-Type-Options header', async () => {
       const middleware = noSniff();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('X-Content-Type-Options')).toBe('nosniff');
       expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
@@ -598,7 +603,7 @@ describe('individual middleware functions', () => {
   describe('referrerPolicy()', () => {
     it('should only set Referrer-Policy header', async () => {
       const middleware = referrerPolicy();
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe('no-referrer');
       expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
@@ -606,14 +611,14 @@ describe('individual middleware functions', () => {
 
     it('should accept custom policy', async () => {
       const middleware = referrerPolicy('same-origin');
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe('same-origin');
     });
 
     it('should accept array of policies', async () => {
       const middleware = referrerPolicy(['origin', 'unsafe-url']);
-      await middleware(ctx, next);
+      await middleware(asCtx(ctx), next);
 
       expect(ctx.headers.get('Referrer-Policy')).toBe('origin, unsafe-url');
     });
@@ -622,11 +627,11 @@ describe('individual middleware functions', () => {
 
 describe('edge cases', () => {
   let ctx: ReturnType<typeof createMockContext>;
-  let next: ReturnType<typeof vi.fn>;
+  let next: Mock<Next>;
 
   beforeEach(() => {
     ctx = createMockContext();
-    next = vi.fn().mockResolvedValue(undefined);
+    next = vi.fn<Next>().mockResolvedValue(undefined);
   });
 
   it('should handle all options disabled', async () => {
@@ -645,7 +650,7 @@ describe('edge cases', () => {
       ieNoOpen: false,
       permittedCrossDomainPolicies: false,
     });
-    await middleware(ctx, next);
+    await middleware(asCtx(ctx), next);
 
     expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
     expect(ctx.headers.has('Cross-Origin-Embedder-Policy')).toBe(false);
@@ -670,7 +675,7 @@ describe('edge cases', () => {
         useDefaults: false,
       },
     });
-    await middleware(ctx, next);
+    await middleware(asCtx(ctx), next);
 
     expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
   });
@@ -679,7 +684,7 @@ describe('edge cases', () => {
     const middleware = helmet({
       permissionsPolicy: {},
     });
-    await middleware(ctx, next);
+    await middleware(asCtx(ctx), next);
 
     expect(ctx.headers.has('Permissions-Policy')).toBe(false);
   });
@@ -691,8 +696,8 @@ describe('edge cases', () => {
     const ctx2 = createMockContext();
 
     await Promise.all([
-      middleware(ctx1, vi.fn().mockResolvedValue(undefined)),
-      middleware(ctx2, vi.fn().mockResolvedValue(undefined)),
+      middleware(asCtx(ctx1), vi.fn().mockResolvedValue(undefined)),
+      middleware(asCtx(ctx2), vi.fn().mockResolvedValue(undefined)),
     ]);
 
     expect(ctx1.headers.get('X-Content-Type-Options')).toBe('nosniff');
@@ -704,7 +709,7 @@ describe('edge cases', () => {
     const error = new Error('Test error');
     const failingNext = vi.fn().mockRejectedValue(error);
 
-    await expect(middleware(ctx, failingNext)).rejects.toThrow('Test error');
+    await expect(middleware(asCtx(ctx), failingNext)).rejects.toThrow('Test error');
   });
 });
 
@@ -786,7 +791,7 @@ describe('production readiness', () => {
     it('should floor floating point maxAge in header', async () => {
       const ctx = createMockContext();
       const middleware = helmet({ hsts: { maxAge: 86400.7 } });
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       const hstsHeader = ctx.headers.get('Strict-Transport-Security');
       expect(hstsHeader).toContain('max-age=86400');
@@ -846,14 +851,12 @@ describe('production readiness', () => {
   });
 
   describe('reporting endpoints URL sanitization', () => {
-    it('should reject URL containing double quotes', async () => {
-      const ctx = createMockContext();
-      const middleware = helmet({
-        reportingEndpoints: { default: 'https://example.com/"test' },
-      });
-      await expect(middleware(ctx, vi.fn().mockResolvedValue(undefined))).rejects.toThrow(
-        /quote characters/
-      );
+    it('should reject URL containing double quotes synchronously at construction', () => {
+      expect(() =>
+        helmet({
+          reportingEndpoints: { default: 'https://example.com/"test' },
+        })
+      ).toThrow(/quote characters/);
     });
 
     it('should accept valid reporting endpoints', async () => {
@@ -864,7 +867,7 @@ describe('production readiness', () => {
           csp: 'https://csp.example.com/report',
         },
       });
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       const header = ctx.headers.get('Reporting-Endpoints');
       expect(header).toContain('default="https://example.com/report"');
@@ -879,7 +882,7 @@ describe('production readiness', () => {
         clearSiteData: ['"cache"', '"cookies"'],
         hsts: false,
       });
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       const header = ctx.headers.get('Clear-Site-Data');
       expect(header).toBe('"cache", "cookies"');
@@ -892,7 +895,7 @@ describe('hidePoweredBy', () => {
     const ctx = createMockContext();
     ctx.headers.set('X-Powered-By', 'NextRush');
     const middleware = helmet();
-    await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+    await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
     expect(ctx.headers.has('X-Powered-By')).toBe(false);
   });
@@ -901,7 +904,7 @@ describe('hidePoweredBy', () => {
     const ctx = createMockContext();
     ctx.headers.set('X-Powered-By', 'NextRush');
     const middleware = helmet({ hidePoweredBy: false });
-    await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+    await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
     expect(ctx.headers.has('X-Powered-By')).toBe(true);
     expect(ctx.headers.get('X-Powered-By')).toBe('NextRush');
@@ -918,7 +921,7 @@ describe('hidePoweredBy', () => {
       set: (name: string, value: string) => headers.set(name, value),
     };
     const middleware = helmet();
-    await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+    await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
     expect(ctx.headers.has('X-Powered-By')).toBe(true);
   });
@@ -927,7 +930,7 @@ describe('hidePoweredBy', () => {
     const ctx = createMockContext();
     ctx.headers.set('X-Powered-By', 'Express');
     const middleware = hidePoweredBy();
-    await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+    await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
     expect(ctx.headers.has('X-Powered-By')).toBe(false);
     expect(ctx.headers.has('X-Content-Type-Options')).toBe(false);
@@ -1098,7 +1101,7 @@ describe('buildCspHeader', () => {
 
   it('should handle string directive values', () => {
     const header = buildCspHeader({
-      'default-src': "'self'",
+      'default-src': "'self'" as unknown as string[],
     });
 
     expect(header).toContain("default-src 'self'");
@@ -1339,7 +1342,7 @@ describe('security presets', () => {
     it('should set restrictive security headers', async () => {
       const ctx = createMockContext();
       const middleware = strictHelmet();
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
       expect(ctx.headers.has('Strict-Transport-Security')).toBe(true);
@@ -1351,7 +1354,7 @@ describe('security presets', () => {
     it('should set API-appropriate security headers', async () => {
       const ctx = createMockContext();
       const middleware = apiHelmet();
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.has('X-Content-Type-Options')).toBe(true);
     });
@@ -1361,7 +1364,7 @@ describe('security presets', () => {
     it('should set development-friendly security headers', async () => {
       const ctx = createMockContext();
       const middleware = devHelmet();
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.has('X-Content-Type-Options')).toBe(true);
     });
@@ -1371,7 +1374,7 @@ describe('security presets', () => {
     it('should set static-file appropriate headers', async () => {
       const ctx = createMockContext();
       const middleware = staticHelmet();
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.has('X-Content-Type-Options')).toBe(true);
     });
@@ -1381,7 +1384,7 @@ describe('security presets', () => {
     it('should set Clear-Site-Data header', async () => {
       const ctx = createMockContext();
       const middleware = logoutHelmet();
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.has('Clear-Site-Data')).toBe(true);
       const clearData = ctx.headers.get('Clear-Site-Data')!;
@@ -1393,7 +1396,7 @@ describe('security presets', () => {
     it('should accept custom clear data options', async () => {
       const ctx = createMockContext();
       const middleware = logoutHelmet(['"cookies"']);
-      await middleware(ctx, vi.fn().mockResolvedValue(undefined));
+      await middleware(asCtx(ctx), vi.fn().mockResolvedValue(undefined));
 
       expect(ctx.headers.get('Clear-Site-Data')).toBe('"cookies"');
     });

@@ -19,12 +19,14 @@ export class ScaffoldError extends Error {
 
   toJSON(): {
     readonly schema: 'nextrush.error.v1';
+    readonly error: string;
     readonly code: string;
     readonly message: string;
     readonly status: number;
   } {
     return {
       schema: this.schema,
+      error: this.code,
       code: this.code,
       message: this.message,
       status: this.status,

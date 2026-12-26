@@ -141,7 +141,7 @@ export function readBodyTextMapped<T>(
   const bodySource = ctx.bodySource;
   if (!bodySource) return RESOLVED_EMPTY_TEXT.then(transform);
 
-  const contentLength = resolveContentLength(ctx, bodySource);
+  const contentLength = bodySource.contentLength ?? headerLength;
   if (contentLength !== undefined && contentLength > limit) {
     return Promise.reject(Errors.entityTooLarge(contentLength, limit));
   }

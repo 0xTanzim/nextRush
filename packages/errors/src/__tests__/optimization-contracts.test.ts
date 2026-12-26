@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type Context } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { RESOLVED_PROMISE } from '@nextrush/stage-meta';
 import {
   BadRequestError,
   InternalServerError,
@@ -12,13 +12,16 @@ import {
 } from '../index';
 
 function makeCtx(): Context & { jsonBody?: unknown } {
+  let responded = false;
   const ctx: Partial<Context> & { jsonBody?: unknown } = {
     method: 'GET',
     path: '/test',
     status: 200,
-    responded: false,
+    get responded() {
+      return responded;
+    },
     json(data: unknown) {
-      ctx.responded = true;
+      responded = true;
       ctx.jsonBody = data;
     },
   };
@@ -51,11 +54,11 @@ describe('@nextrush/errors Stage 2 optimization & contract hardening', () => {
     });
   });
 
-  it('errorHandler preserves plain-object { status, code, message } via toError()', () => {
+  it('errorHandler preserves plain-object { status, code, message } via toError()', async () => {
     const logs: Error[] = [];
     const mw = errorHandler({ logger: (e) => logs.push(e) });
     const ctx = makeCtx();
-    mw(ctx, () => {
+    await mw(ctx, () => {
       throw { status: 418, code: 'TEAPOT', message: 'short and stout' };
     });
     expect(ctx.status).toBe(418);
@@ -66,7 +69,7 @@ describe('@nextrush/errors Stage 2 optimization & contract hardening', () => {
     expect(logs[0]).toBeInstanceOf(Error);
   });
 
-  it('errorHandler and getErrorStatus survive hostile Proxy throws without crashing', () => {
+  it('errorHandler and getErrorStatus survive hostile Proxy throws without crashing', async () => {
     const hostile = new Proxy(
       {},
       {
@@ -84,7 +87,7 @@ describe('@nextrush/errors Stage 2 optimization & contract hardening', () => {
 
     const mw = errorHandler({ logger: () => {} });
     const ctx = makeCtx();
-    mw(ctx, () => {
+    await mw(ctx, () => {
       throw hostile;
     });
     expect(ctx.status).toBe(500);

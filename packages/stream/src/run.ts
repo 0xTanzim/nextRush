@@ -1,15 +1,15 @@
-import {
-  STREAM_OBSERVER_KEY,
-  type NDJSONStreamWriter,
-  type SSEStreamOptions,
-  type SSEStreamWriter,
-  type StreamOptions,
-  type StreamRun,
-  type TextStreamWriter,
+import { STREAM_OBSERVER_KEY } from '@nextrush/stage-meta';
+import type {
+  NDJSONStreamWriter,
+  SSEStreamOptions,
+  SSEStreamWriter,
+  StreamOptions,
+  StreamRun,
+  TextStreamWriter,
 } from '@nextrush/types';
 import { StreamAbortedError } from './errors';
+import { STREAM_SINK_KEY } from './symbols';
 import {
-  STREAM_SINK_KEY,
   StreamController,
   type StreamSink,
   type StreamTelemetryBridge,
@@ -33,7 +33,7 @@ const CONTENT_TYPE = {
   ndjson: 'application/x-ndjson; charset=utf-8',
 } as const;
 
-const byteSize = (chunk: Uint8Array): number => chunk.byteLength;
+const byteSize = (chunk?: Uint8Array): number => chunk?.byteLength ?? 0;
 
 const BYTE_QUEUING_STRATEGY: QueuingStrategy<Uint8Array> = {
   highWaterMark: 65536,
@@ -102,7 +102,7 @@ function runStream<W>(
 
   const readable = new ReadableStream<Uint8Array>(
     {
-      start(rsController): void {
+      start(rsController: ReadableStreamDefaultController<Uint8Array>): void {
         controller.attach(rsController);
       },
       pull(): void {

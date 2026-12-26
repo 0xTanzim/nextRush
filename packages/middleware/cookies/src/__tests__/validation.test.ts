@@ -285,7 +285,7 @@ describe('validatePath agreement with isValidPath', () => {
 });
 
 describe('validateCookiePrefix', () => {
-  const rejections: Array<[string, object, string, string]> = [
+  const rejections: [string, object, string, string][] = [
     ['__Secure-token', { secure: false }, 'PREFIX_REQUIRES_SECURE', 'Cookie with __Secure- prefix must have Secure attribute'],
     ['__Secure-token', {}, 'PREFIX_REQUIRES_SECURE', 'Cookie with __Secure- prefix must have Secure attribute'],
     ['__Secure-token', { secure: 'auto' }, 'PREFIX_REQUIRES_SECURE', 'Cookie with __Secure- prefix must have Secure attribute'],
@@ -307,13 +307,13 @@ describe('validateCookiePrefix', () => {
     ['__host-session', {}],
     ['__Secure-token', { secure: true }],
     ['__Host-session', { secure: true, path: '/' }],
-  ] as Array<[string, object]>)('accepts %s returning undefined', (name, options) => {
+  ] as [string, object][])('accepts %s returning undefined', (name, options) => {
     expect(validateCookiePrefix(name, options as never)).toBeUndefined();
   });
 });
 
 describe('validateCookieOptions', () => {
-  const rejections: Array<[string, object, string, string]> = [
+  const rejections: [string, object, string, string][] = [
     ['public suffix com', { domain: 'com' }, 'PUBLIC_SUFFIX_DOMAIN', 'Domain "com" is a public suffix'],
     ['public suffix .org', { domain: '.org' }, 'PUBLIC_SUFFIX_DOMAIN', 'Domain ".org" is a public suffix'],
     ['public suffix co.uk', { domain: 'co.uk' }, 'PUBLIC_SUFFIX_DOMAIN', 'Domain "co.uk" is a public suffix'],
@@ -349,7 +349,7 @@ describe('validateCookieOptions', () => {
     ['lax without secure', { sameSite: 'lax', secure: false }],
     ['strict boolean without secure', { sameSite: true, secure: false }],
     ['subdomain of hosting suffix', { domain: 'myapp.vercel.app', secure: true }],
-  ] as Array<[string, object]>)('accepts $0 returning undefined', (_label, options) => {
+  ] as [string, object][])('accepts $0 returning undefined', (_label, options) => {
     expect(validateCookieOptions(options as never)).toBeUndefined();
   });
 });

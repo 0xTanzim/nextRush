@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
-import {
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type Middleware,
-  type RouteEntry,
-  type Router,
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  Middleware,
+  RouteEntry,
+  Router,
 } from '@nextrush/types';
 
 const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');

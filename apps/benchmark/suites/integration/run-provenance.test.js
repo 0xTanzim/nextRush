@@ -33,7 +33,7 @@ before(async () => {
     '--json',
     '--framework', 'raw-node',
     '--scenario', 'hello-world',
-    '--time', '2',
+    '--duration', '2',
     '--runs', '1',
     '--connections', '64',
     '--profile', 'quick',

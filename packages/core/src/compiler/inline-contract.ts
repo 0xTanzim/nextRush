@@ -1,92 +1,128 @@
-import {
-  ROUTE_METADATA,
-  StageKind,
-  type Context,
-  type InlineRouteContract,
-  type Middleware,
-  type RouteEntry,
-  type RouteMetaMarker,
-  type StandardSchemaV1,
+import { BODY_READER } from '@nextrush/http-codec/symbols';
+import { ROUTE_METADATA, StageEffects, StageKind } from '@nextrush/stage-meta';
+import type {
+  BodyReaderCarrier,
+  Context,
+  InlineRouteContract,
+  Middleware,
+  RouteEntry,
+  RouteMetaMarker,
+  StandardSchemaIssue,
+  StandardSchemaV1,
 } from '@nextrush/types';
-import { tagStage } from '@nextrush/shared/executor';
+import { tagStage, tagStageEffects } from '@nextrush/stage-meta';
+import { formatStandardIssues, isStandardSchema, runStandardSchemaSyncOrAsync } from '@nextrush/schema';
+import { isThenable } from '@nextrush/http-codec/thenable';
+import { ValidationError } from '@nextrush/errors';
+
+function throwValidationFailure(
+  target: string,
+  issues: readonly StandardSchemaIssue[],
+): never {
+  const formatted = formatStandardIssues(issues, target);
+  const err = new ValidationError(formatted, 'Validation failed', 400);
+  (err as { details?: Record<string, unknown> }).details = {
+    target,
+    issues: formatted,
+  };
+  throw err;
+}
 
 export function isInlineRouteContract(value: unknown): value is InlineRouteContract {
   if (typeof value !== 'object' || value === null) return false;
   if (typeof value === 'function') return false;
-  if (ROUTE_METADATA in value) return false;
-  return (
-    'body' in value ||
-    'query' in value ||
-    'params' in value ||
-    'headers' in value ||
-    'response' in value ||
-    'statusCode' in value ||
-    'summary' in value ||
-    'description' in value ||
-    'tags' in value ||
-    'deprecated' in value ||
-    'visibility' in value ||
-    'acceptQuery' in value ||
-    'trace' in value
-  );
+  if (isStandardSchema(value)) return false;
+  try {
+    if (ROUTE_METADATA in value) return false;
+    return (
+      'body' in value ||
+      'query' in value ||
+      'params' in value ||
+      'headers' in value ||
+      'response' in value ||
+      'statusCode' in value ||
+      'summary' in value ||
+      'description' in value ||
+      'tags' in value ||
+      'deprecated' in value ||
+      'visibility' in value ||
+      'acceptQuery' in value ||
+      'trace' in value ||
+      'authPolicy' in value
+    );
+  } catch {
+    return false;
+  }
 }
 
-async function validateStandardSchema(
+type SchemaOutcome =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly issues: readonly StandardSchemaIssue[] };
+
+function runContractSchema(
   schema: StandardSchemaV1,
-  value: unknown
-): Promise<{ ok: true; value: unknown } | { ok: false; issues: readonly { message: string; path?: readonly unknown[] }[] }> {
-  const result = await schema['~standard'].validate(value);
-  if ('issues' in result && result.issues !== undefined) {
-    return { ok: false, issues: result.issues };
-  }
-  return { ok: true, value: result.value };
+  value: unknown,
+): SchemaOutcome | Promise<SchemaOutcome> {
+  return runStandardSchemaSyncOrAsync(
+    schema,
+    value,
+    (coerced): SchemaOutcome => ({ ok: true, value: coerced }),
+    (issues): SchemaOutcome => ({ ok: false, issues }),
+  ) as SchemaOutcome | Promise<SchemaOutcome>;
 }
 
 function createContractValidationStage(contract: InlineRouteContract): Middleware {
   const { params: paramsSchema, query: querySchema, headers: headersSchema, body: bodySchema, statusCode } =
     contract;
+  const hasSchema =
+    paramsSchema !== undefined ||
+    querySchema !== undefined ||
+    headersSchema !== undefined ||
+    bodySchema !== undefined;
 
   const validateFn: Middleware = async (ctx: Context, next: () => Promise<void>): Promise<void> => {
     if (paramsSchema !== undefined) {
-      const res = await validateStandardSchema(paramsSchema, ctx.params);
+      const r = runContractSchema(paramsSchema, ctx.params);
+      const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        ctx.status = 400;
-        ctx.json({ error: 'Validation failed', target: 'params', issues: res.issues });
-        return;
+        throwValidationFailure('params', res.issues);
       }
       ctx.params = res.value as Record<string, string>;
     }
 
     if (querySchema !== undefined) {
-      const res = await validateStandardSchema(querySchema, ctx.query);
+      const r = runContractSchema(querySchema, ctx.query);
+      const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        ctx.status = 400;
-        ctx.json({ error: 'Validation failed', target: 'query', issues: res.issues });
-        return;
+        throwValidationFailure('query', res.issues);
       }
       (ctx as { query: unknown }).query = res.value;
     }
 
     if (headersSchema !== undefined) {
-      const res = await validateStandardSchema(headersSchema, ctx.headers);
+      const r = runContractSchema(headersSchema, ctx.headers);
+      const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        ctx.status = 400;
-        ctx.json({ error: 'Validation failed', target: 'headers', issues: res.issues });
-        return;
+        throwValidationFailure('headers', res.issues);
       }
       (ctx as { headers: unknown }).headers = res.value;
     }
 
     if (bodySchema !== undefined) {
-      let rawBody: unknown = ctx.body;
-      if (rawBody === undefined && typeof ctx.readBody === 'function') {
-        rawBody = await ctx.readBody();
+      const reader = (ctx as BodyReaderCarrier)[BODY_READER];
+      let rawBody: unknown;
+      if (reader !== undefined) {
+        rawBody = await reader.read();
+      } else {
+        rawBody = (ctx as { body?: unknown }).body;
+        if (rawBody === undefined && typeof ctx.readBody === 'function') {
+          rawBody = await ctx.readBody();
+        }
       }
-      const res = await validateStandardSchema(bodySchema, rawBody);
+      const r = runContractSchema(bodySchema, rawBody);
+      const res = isThenable(r) ? await r : r;
       if (!res.ok) {
-        ctx.status = 400;
-        ctx.json({ error: 'Validation failed', target: 'body', issues: res.issues });
-        return;
+        throwValidationFailure('body', res.issues);
       }
       ctx.body = res.value;
     }
@@ -98,11 +134,16 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
     await next();
   };
 
-  return tagStage(validateFn, StageKind.VALIDATE);
+  const tagged = tagStage(validateFn, StageKind.VALIDATE);
+  if (!hasSchema) return tagged;
+  return tagStageEffects(
+    tagged,
+    StageEffects.VALIDATES_INPUT | (bodySchema !== undefined ? StageEffects.READS_BODY : 0),
+  );
 }
 
 export function expandInlineContractEntries(
-  entries: readonly (RouteEntry | InlineRouteContract)[]
+  entries: readonly (RouteEntry | InlineRouteContract)[],
 ): RouteEntry[] {
   if (entries.length === 0 || !isInlineRouteContract(entries[0])) {
     return entries as RouteEntry[];
@@ -119,6 +160,7 @@ export function expandInlineContractEntries(
   if (contract.deprecated !== undefined) meta.deprecated = contract.deprecated;
   if (contract.visibility !== undefined) meta.visibility = contract.visibility;
   if (contract.acceptQuery !== undefined) meta.acceptQuery = contract.acceptQuery;
+  if (contract.authPolicy !== undefined) meta.authPolicy = contract.authPolicy;
   const request: Record<string, unknown> = {};
   if (contract.body !== undefined) request.body = contract.body;
   if (contract.query !== undefined) request.query = contract.query;

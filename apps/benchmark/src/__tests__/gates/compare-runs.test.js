@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { COMPARE_SCHEMA, compareRuns } from '../../gates/compare-runs.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 
 function cell(values) {
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
@@ -35,13 +36,37 @@ function report(cells, { tool = 'wrk', cpuModel = 'CPU A', nodeVersion = 'v26.12
     };
   }
   return {
+    schemaVersion: STORED_REPORT_SCHEMA,
     runId,
     timestamp: '2026-01-01T00:00:00.000Z',
     profile: 'standard',
     publishable: false,
     tool,
-    system: { cpuModel, nodeVersion },
-    configuration: { connections: [64], runs: 3, scenarios: ['hello-world'], positionControl: 'rotated' },
+    system: {
+      platform: 'linux',
+      arch: 'x64',
+      kernelVersion: '6.17.0',
+      cpuModel,
+      cpuCores: 8,
+      nodeVersion,
+      toolVersion: 'wrk 4.2.0',
+      physicalCoreGroups: [[0, 1], [2, 3]],
+      allowedCpuSet: [0, 1, 2, 3],
+    },
+    configuration: {
+      duration: '30s',
+      connections: [64],
+      threads: 2,
+      runs: 3,
+      pinCores: '0,1',
+      clientPinCores: '2,3',
+      placementStrength: 'cgroup_contained',
+      environmentStart: { governors: ['performance'], turboDisabled: false },
+      buildFreshness: { fingerprint: 'dist-fp' },
+      suiteManifest: { suiteHash: 'suite-hash' },
+      scenarios: ['hello-world'],
+      positionControl: 'rotated',
+    },
     results,
   };
 }
@@ -138,9 +163,10 @@ test('differences that make the comparison unfair are listed as caveats', () => 
   const result = compareRuns(a, b);
 
   const text = result.caveats.join('\n');
-  assert.match(text, /load tool differs/);
-  assert.match(text, /CPU differs/);
-  assert.match(text, /Node\.js version differs/);
+  assert.equal(result.comparisonVerdict, 'INCOMPARABLE');
+  assert.match(text, /tool \(value_mismatch\)/);
+  assert.match(text, /cpuModel \(value_mismatch\)/);
+  assert.match(text, /nodeVersion \(value_mismatch\)/);
   assert.deepEqual(compareRuns(a, a).caveats, []);
 });
 

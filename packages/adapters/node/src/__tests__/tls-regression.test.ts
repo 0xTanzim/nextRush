@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { serve } from '../adapter';
 import type { ServerInstance } from '../adapter';
 
-let instance: ServerInstance;
+let instance: ServerInstance | undefined;
 
 afterEach(async () => {
   if (instance) {
     await instance.close().catch(() => undefined);
-    instance = undefined as unknown as ServerInstance;
+    instance = undefined;
   }
 });
 
@@ -35,7 +35,7 @@ describe('serve() without tls (regression pin)', () => {
     const http = await import('node:http');
     const body = await new Promise<string>((resolve, reject) => {
       const req = http.request(
-        { hostname: 'localhost', port: instance.port, path: '/', method: 'GET' },
+        { hostname: 'localhost', port: instance!.port, path: '/', method: 'GET' },
         (res) => {
           let data = '';
           res.on('data', (chunk: Buffer) => { data += chunk.toString(); });
@@ -65,7 +65,7 @@ describe('serve() without tls (regression pin)', () => {
       const req = http.request(
         {
           hostname: 'localhost',
-          port: instance.port,
+          port: instance!.port,
           path: '/',
           method: 'POST',
           headers: {
@@ -96,7 +96,7 @@ describe('serve() without tls (regression pin)', () => {
     const http = await import('node:http');
     const status = await new Promise<number>((resolve, reject) => {
       const req = http.request(
-        { hostname: 'localhost', port: instance.port, path: '/', method: 'GET' },
+        { hostname: 'localhost', port: instance!.port, path: '/', method: 'GET' },
         (res) => {
           res.resume();
           res.on('end', () => resolve(res.statusCode ?? 0));

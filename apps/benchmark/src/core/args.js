@@ -2,8 +2,6 @@ import { UsageError } from './cli-error.js';
 import { EXIT } from './exit-codes.js';
 import { logError } from './logging.js';
 
-export { UsageError };
-export const USAGE_EXIT_CODE = EXIT.USAGE;
 const MAX_SUGGESTION_DISTANCE = 2;
 
 function editDistance(a, b) {
@@ -37,35 +35,11 @@ export function unknownNameMessage(kind, name, candidates, prefix = '') {
   return `unknown ${kind} ${prefix}${name}${hint}. Valid: ${candidates.map((c) => `${prefix}${c}`).join(', ')}`;
 }
 
-function parseLenient(argv) {
-  const args = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('--')) continue;
-
-    const assignment = arg.slice(2);
-    const separator = assignment.indexOf('=');
-    if (separator >= 0) {
-      args[assignment.slice(0, separator)] = assignment.slice(separator + 1);
-      continue;
-    }
-
-    const next = argv[i + 1];
-    if (next && !next.startsWith('--')) {
-      args[assignment] = next;
-      i++;
-    } else {
-      args[assignment] = true;
-    }
-  }
-  return args;
-}
-
 function parseStrict(argv, { values = [], booleans = [] }) {
   const valueFlags = new Set(values);
   const booleanFlags = new Set(booleans);
   const known = [...valueFlags, ...booleanFlags];
-  const args = {};
+  const args = Object.create(null);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -111,7 +85,10 @@ function parseStrict(argv, { values = [], booleans = [] }) {
 }
 
 export function parseArgs(argv = process.argv.slice(2), spec) {
-  return spec ? parseStrict(argv, spec) : parseLenient(argv);
+  if (!spec || typeof spec !== 'object') {
+    throw new TypeError('parseArgs requires an explicit flag spec ({ values, booleans })');
+  }
+  return parseStrict(argv, spec);
 }
 
 export function parseArgsOrExit(spec, argv = process.argv.slice(2)) {
@@ -120,6 +97,6 @@ export function parseArgsOrExit(spec, argv = process.argv.slice(2)) {
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     logError(error.message);
-    process.exit(USAGE_EXIT_CODE);
+    process.exit(EXIT.USAGE);
   }
 }

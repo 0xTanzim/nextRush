@@ -1,3 +1,4 @@
+import { readOwnDataProperty } from './own-property';
 import type { HelperFn, ValueHelper } from './template.types';
 
 function toStr(value: unknown): string {
@@ -399,16 +400,6 @@ export const indexOf: ValueHelper = (value, item) => {
   return -1;
 };
 
-const BLOCKED_PROPERTIES = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-  '__defineGetter__',
-  '__defineSetter__',
-  '__lookupGetter__',
-  '__lookupSetter__',
-]);
-
 export const keys: ValueHelper = (value) => {
   if (value === null || value === undefined || typeof value !== 'object') return [];
   return Object.keys(value);
@@ -425,21 +416,22 @@ export const entries: ValueHelper = (value) => {
 };
 
 export const get: ValueHelper = (value, path, defaultValue) => {
-  if (value === null || value === undefined) return defaultValue;
+  if (value === null || value === undefined || typeof value !== 'object') return defaultValue;
 
   const parts = toStr(path).split('.');
   let current: unknown = value;
 
   for (const part of parts) {
-    if (BLOCKED_PROPERTIES.has(part)) {
+    if (current === null || current === undefined || typeof current !== 'object') {
       return defaultValue;
     }
-
-    if (current === null || current === undefined) return defaultValue;
-    current = (current as Record<string, unknown>)[part];
+    current = readOwnDataProperty(current, part);
+    if (current === undefined) {
+      return defaultValue;
+    }
   }
 
-  return current !== undefined ? current : defaultValue;
+  return current;
 };
 
 export const eq: ValueHelper = (value, other) => {

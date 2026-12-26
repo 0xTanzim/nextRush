@@ -4,11 +4,14 @@ import { createHandler, serve, type ServerInstance } from '@nextrush/adapter-den
 import { bodyParser } from '@nextrush/body-parser';
 import { detectRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
 import {
+  EXPECTED_CONFORMANCE_SCENARIO_COUNT,
   buildConformanceApp,
   defineConformanceSuite,
   scenarioRecords,
   scenarioReport,
 } from '@nextrush/adapter-conformance';
+import { computeConformanceManifestHash } from '../src/scenario.ts';
+import { CONFORMANCE_MANIFEST_HASH, EXPECTED_CONFORMANCE_SCENARIO_IDS } from '../src/suite.ts';
 import type {
   ConformanceDriver,
   Configure,
@@ -16,23 +19,11 @@ import type {
   DispatchResult,
 } from '@nextrush/adapter-conformance';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
+import { toHeaders, toResult } from '../src/drivers/_shared';
 
 Deno.test('sanity: runs under the real Deno runtime', () => {
   expect(detectRuntime()).toBe('deno');
 });
-
-function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
-  if (headers === undefined) return undefined;
-  const built = new Headers();
-  for (const [name, value] of Object.entries(headers)) {
-    if (Array.isArray(value)) {
-      for (const entry of value) built.append(name, entry);
-    } else {
-      built.append(name, value);
-    }
-  }
-  return built;
-}
 
 async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
   return await fetch(`http://127.0.0.1:${String(port)}${init?.path ?? '/'}`, {
@@ -41,16 +32,6 @@ async function rawFetch(port: number, init?: DispatchInit): Promise<Response> {
     redirect: 'manual',
     ...(init?.body === undefined ? {} : { body: init.body }),
   });
-}
-
-async function toResult(response: Response): Promise<DispatchResult> {
-  const bodyText = await response.text();
-  return {
-    status: response.status,
-    header: (name) => response.headers.get(name) ?? undefined,
-    setCookies: () => response.headers.getSetCookie(),
-    text: () => bodyText,
-  };
 }
 
 async function withServer<T>(
@@ -151,10 +132,15 @@ async function verbatimFetch(port: number, init: DispatchInit): Promise<Dispatch
 
     return parseHttpResponse(await readToEof(conn));
   } finally {
-    try {
-      conn.close();
-    } catch {
-    }
+    safeCloseConn(conn);
+  }
+}
+
+function safeCloseConn(conn: Deno.TcpConn): void {
+  try {
+    conn.close();
+  } catch {
+    return;
   }
 }
 
@@ -179,7 +165,8 @@ const realDenoDriver: ConformanceDriver = {
         handler: createHandler(app),
       });
       try {
-        return await toResult(await rawFetch(server.addr.port, init));
+        const res = await rawFetch(server.addr.port, init);
+        return toResult(res, await res.text());
       } finally {
         await server.shutdown();
       }
@@ -190,7 +177,7 @@ const realDenoDriver: ConformanceDriver = {
       async (server) => {
         if (init?.verbatimTarget === true) return await verbatimFetch(server.port, init);
       const response = await rawFetch(server.port, init);
-      return await toResult(response);
+      return toResult(response, await response.text());
     });
   },
 
@@ -273,7 +260,11 @@ defineConformanceSuite(realDenoDriver);
 Deno.test('proof levels', () => {
   console.log(scenarioReport());
   const records = scenarioRecords();
-  expect(records.length).toBe(91);
+  expect(records.length).toBe(EXPECTED_CONFORMANCE_SCENARIO_COUNT);
+  expect(records.map((record) => record.scenario)).toEqual(EXPECTED_CONFORMANCE_SCENARIO_IDS);
+  expect(computeConformanceManifestHash(records.map((record) => record.scenario))).toBe(
+    CONFORMANCE_MANIFEST_HASH
+  );
   expect(records.every((r) => r.satisfied)).toBe(true);
   expect(records.every((r) => r.transport === 'socket')).toBe(true);
 });

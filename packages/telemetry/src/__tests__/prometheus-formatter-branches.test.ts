@@ -19,6 +19,10 @@ function route(overrides: Partial<RouteMetricSnapshot> & { routePattern: string 
 
 function snapshot(routes: readonly RouteMetricSnapshot[]) {
   return {
+    schemaVersion: '1.0' as const,
+    service: { name: 'test-service', version: '0.0.0', environment: 'test', clockClamped: false },
+    capturedAt: '2026-01-01T00:00:00.000Z',
+    uptimeSeconds: 0.5,
     timestampMs: 1000,
     uptimeMs: 500,
     inFlight: 0,

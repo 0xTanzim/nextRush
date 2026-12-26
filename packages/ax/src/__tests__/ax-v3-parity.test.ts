@@ -1,21 +1,17 @@
-import {
-  INSPECT_PROVIDER,
-  MIDDLEWARE_META,
-  type Middleware,
-  type Router,
-} from '@nextrush/types';
+import { INSPECT_PROVIDER, MIDDLEWARE_META } from '@nextrush/stage-meta';
+import type { Middleware, Router } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { context, snapshot, trace, withOverrides } from '../index';
 import { withCompileContract } from './_shared/compilable-test-router';
 
 function createSchemaRouter(
-  routes: ReadonlyArray<{
+  routes: readonly {
     method: string;
     path: string;
     schemas?: Record<string, unknown>;
     origin?: { file: string; line: number };
-  }>,
+  }[],
 ): Router {
   const router: Record<string, unknown> = {
     routes: (): Middleware => async (_ctx, next) => {

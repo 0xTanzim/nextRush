@@ -1,14 +1,16 @@
 import * as fsp from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/types/symbols';
+import { REMOVE_RESPONSE_HEADER_KEY } from '@nextrush/http-codec/symbols';
 import type { Context } from '@nextrush/types';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { getMimeType, serveStatic, type StaticOptions } from '../index';
+import { sendFile } from '../send-file';
 
 const LARGE_BYTES = 256 * 1024 + 7;
 const LARGE_BODY = 'A'.repeat(LARGE_BYTES);
@@ -37,7 +39,7 @@ function createStagedNodeContext(req: IncomingMessage, res: ServerResponse): Con
     for (const [k, v] of staged) {
       out[k] = v;
     }
-    res.writeHead(status, out);
+    res.writeHead(status, out as never);
   };
 
   const ctx = {
@@ -79,7 +81,7 @@ function createStagedNodeContext(req: IncomingMessage, res: ServerResponse): Con
       } else if (Buffer.isBuffer(body) || typeof body === 'string') {
         res.end(body);
       } else {
-        res.end(String(body));
+        res.end(typeof body === 'number' || typeof body === 'boolean' ? String(body) : '');
       }
     },
     get _responded() {
@@ -206,6 +208,54 @@ describe('a streamed static file reaches the wire with its headers', () => {
       readFile.mockRestore();
     }
   });
+
+  it('detaches its response close listener after normal stream completion', async () => {
+    const response = Object.assign(new EventEmitter(), {
+      headersSent: false,
+      statusCode: 200,
+      removeHeader() {},
+      end() {},
+    });
+    const keepListener = () => undefined;
+    response.on('close', keepListener);
+    const baseline = response.listenerCount('close');
+    const ctx = {
+      method: 'GET',
+      headers: {},
+      raw: { req: {}, res: response },
+      set() {
+        return ctx;
+      },
+      send(body: unknown) {
+        if (body instanceof Readable) body.resume();
+      },
+    };
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    await sendFile(ctx as never, filePath, stat, {
+      root,
+      prefix: '',
+      followSymlinks: false,
+      index: 'index.html',
+      dotfiles: 'ignore',
+      etag: false,
+      lastModified: false,
+      maxAge: 0,
+      immutable: false,
+      acceptRanges: true,
+      extensions: [],
+      fallthrough: true,
+      redirect: true,
+      cacheControlValue: '',
+      highWaterMark: 1,
+      streamTimeout: 0,
+      untrusted: false,
+      xContentTypeOptions: false,
+    });
+
+    expect(response.listenerCount('close')).toBe(baseline);
+  });
 });
 
 describe('a streamed range request reaches the wire with its status', () => {
@@ -235,6 +285,45 @@ describe('a streamed range request reaches the wire with its status', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-range']).toBeUndefined();
     expect(res.body.byteLength).toBe(LARGE_BYTES);
+  });
+
+  it('ignores unknown range units, multi-range requests, and stale If-Range validators with 200 (RT-ASSETS-5)', async () => {
+    const unknownUnit = await request(plain.port, '/small.txt', {
+      headers: { range: 'items=0-3' },
+    });
+    expect(unknownUnit.status).toBe(200);
+    expect(unknownUnit.headers['content-range']).toBeUndefined();
+    expect(unknownUnit.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const multiRange = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-1,3-4' },
+    });
+    expect(multiRange.status).toBe(200);
+    expect(multiRange.headers['content-range']).toBeUndefined();
+    expect(multiRange.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const staleIfRangeEtag = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': '"stale-etag"' },
+    });
+    expect(staleIfRangeEtag.status).toBe(200);
+    expect(staleIfRangeEtag.headers['content-range']).toBeUndefined();
+    expect(staleIfRangeEtag.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const staleIfRangeDate = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': 'Thu, 01 Jan 1970 00:00:00 GMT' },
+    });
+    expect(staleIfRangeDate.status).toBe(200);
+    expect(staleIfRangeDate.headers['content-range']).toBeUndefined();
+    expect(staleIfRangeDate.body.toString('utf8')).toBe(SMALL_BODY);
+
+    const full = await request(plain.port, '/small.txt');
+    const lastMod = full.headers['last-modified'];
+    expect(typeof lastMod).toBe('string');
+    const matchingIfRangeDate = await request(plain.port, '/small.txt', {
+      headers: { range: 'bytes=0-3', 'if-range': lastMod! },
+    });
+    expect(matchingIfRangeDate.status).toBe(206);
+    expect(matchingIfRangeDate.body.toString('utf8')).toBe(SMALL_BODY.slice(0, 4));
   });
 });
 
@@ -305,7 +394,7 @@ describe('streamed static error responses clear staged Content-Length before end
       const resHeaders = new Map<string, string | number>();
       let ended = false;
       let statusCode = 200;
-      const closeListeners: Array<() => void> = [];
+      const closeListeners: (() => void)[] = [];
       const rawRes = {
         headersSent: false,
         get statusCode() {
@@ -323,6 +412,11 @@ describe('streamed static error responses clear staged Content-Length before end
         },
         on(event: string, fn: () => void) {
           if (event === 'close') closeListeners.push(fn);
+        },
+        removeListener(event: string, fn: () => void) {
+          if (event !== 'close') return;
+          const index = closeListeners.indexOf(fn);
+          if (index !== -1) closeListeners.splice(index, 1);
         },
         end() {
           ended = true;
@@ -359,7 +453,9 @@ describe('streamed static error responses clear staged Content-Length before end
       await expect(
         sendFile(ctx as never, filePath, stat, {
           root,
-          index: ['index.html'],
+          prefix: '',
+          followSymlinks: false,
+          index: 'index.html',
           dotfiles: 'ignore',
           etag: true,
           lastModified: true,
@@ -369,7 +465,6 @@ describe('streamed static error responses clear staged Content-Length before end
           extensions: [],
           fallthrough: true,
           redirect: true,
-          cacheControl: true,
           cacheControlValue: '',
           highWaterMark: 1,
           streamTimeout: mode === 'timeout' ? 15 : 5000,
@@ -383,5 +478,194 @@ describe('streamed static error responses clear staged Content-Length before end
       expect(removed).toContain('content-length');
       expect(resHeaders.has('content-length')).toBe(false);
     }
+  });
+
+  it('destroys nodeRes when a stream error or timeout occurs after headersSent', async () => {
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    for (const mode of ['error', 'timeout'] as const) {
+      const destroy = vi.fn();
+      const closeListeners: (() => void)[] = [];
+      const rawRes = {
+        headersSent: true,
+        writableEnded: false,
+        destroyed: false,
+        statusCode: 200,
+        removeHeader: vi.fn(),
+        end: vi.fn(),
+        destroy,
+        on(event: string, fn: () => void) {
+          if (event === 'close') closeListeners.push(fn);
+        },
+        removeListener(event: string, fn: () => void) {
+          if (event !== 'close') return;
+          const index = closeListeners.indexOf(fn);
+          if (index !== -1) closeListeners.splice(index, 1);
+        },
+      };
+
+      const ctx = {
+        method: 'GET',
+        path: '/large.html',
+        url: '/large.html',
+        headers: {},
+        raw: { req: {}, res: rawRes },
+        status: 200,
+        set() {
+          return ctx;
+        },
+        send(body?: unknown) {
+          if (body instanceof Readable) {
+            body.pause();
+            if (mode === 'error') {
+              queueMicrotask(() => body.destroy(new Error('late disk read fault')));
+            }
+          }
+        },
+      };
+
+      await expect(
+        sendFile(ctx as never, filePath, stat, {
+          root,
+          prefix: '',
+          followSymlinks: false,
+          index: 'index.html',
+          dotfiles: 'ignore',
+          etag: false,
+          lastModified: false,
+          maxAge: 0,
+          immutable: false,
+          acceptRanges: true,
+          extensions: [],
+          fallthrough: true,
+          redirect: true,
+          cacheControlValue: '',
+          highWaterMark: 1,
+          streamTimeout: mode === 'timeout' ? 15 : 5000,
+          untrusted: false,
+          xContentTypeOptions: false,
+        })
+      ).rejects.toThrow();
+
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(rawRes.end).not.toHaveBeenCalled();
+    }
+  });
+
+  it('commits Content-Length before send(null) on HEAD requests for full and range responses', async () => {
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+
+    for (const headers of [{}, { range: 'bytes=0-3' }] as Record<string, string>[]) {
+      const staged = new Map<string, string | number>();
+      let frozen = false;
+      let committedBody: unknown = 'unset';
+      const ctx = {
+        method: 'HEAD',
+        path: '/large.html',
+        url: '/large.html',
+        headers,
+        raw: {},
+        status: 200,
+        set(field: string, value: string | number) {
+          if (!frozen) {
+            staged.set(field.toLowerCase(), value);
+          }
+          return ctx;
+        },
+        send(body?: unknown) {
+          committedBody = body;
+          frozen = true;
+        },
+      };
+
+      await sendFile(ctx as never, filePath, stat, {
+        root,
+        prefix: '',
+        followSymlinks: false,
+        index: 'index.html',
+        dotfiles: 'ignore',
+        etag: false,
+        lastModified: false,
+        maxAge: 0,
+        immutable: false,
+        acceptRanges: true,
+        extensions: [],
+        fallthrough: true,
+        redirect: true,
+        cacheControlValue: '',
+        highWaterMark: 1024,
+        streamTimeout: 5000,
+        untrusted: false,
+        xContentTypeOptions: false,
+        setHeaders() {
+          staged.delete('content-length');
+        },
+      });
+
+      const expected = headers.range ? 4 : LARGE_BYTES;
+      expect(staged.get('content-length')).toBe(expected);
+      expect(committedBody).toBeNull();
+    }
+  });
+
+  it('errors aborted web streams with NextRushError code NR_STATIC_STREAM_ABORTED when signal.reason is absent', async () => {
+    const { NextRushError } = await import('@nextrush/errors');
+    const filePath = join(root, 'large.html');
+    const stat = await fsp.stat(filePath);
+    const signal = {
+      aborted: true,
+      reason: undefined,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+
+    let capturedStream: ReadableStream<Uint8Array> | undefined;
+    const ctx = {
+      method: 'GET',
+      path: '/large.html',
+      url: '/large.html',
+      headers: {},
+      raw: {},
+      signal,
+      status: 200,
+      set() {
+        return ctx;
+      },
+      async sendStream(stream: ReadableStream<Uint8Array>) {
+        capturedStream = stream;
+      },
+    };
+
+    await sendFile(ctx as never, filePath, stat, {
+      root,
+      prefix: '',
+      followSymlinks: false,
+      index: 'index.html',
+      dotfiles: 'ignore',
+      etag: false,
+      lastModified: false,
+      maxAge: 0,
+      immutable: false,
+      acceptRanges: true,
+      extensions: [],
+      fallthrough: true,
+      redirect: true,
+      cacheControlValue: '',
+      highWaterMark: 1024,
+      streamTimeout: 5000,
+      untrusted: false,
+      xContentTypeOptions: false,
+    });
+
+    expect(capturedStream).toBeDefined();
+    const reader = capturedStream!.getReader();
+    await expect(reader.read()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof NextRushError &&
+        err.code === 'NR_STATIC_STREAM_ABORTED' &&
+        err.status === 499
+    );
   });
 });

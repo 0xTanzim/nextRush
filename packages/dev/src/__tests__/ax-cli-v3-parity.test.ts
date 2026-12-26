@@ -70,11 +70,20 @@ describe('@nextrush/dev CLI v3 parity', () => {
     const dir = makeTempDir();
     const beforePath = join(dir, 'before.json');
     const afterPath = join(dir, 'after.json');
+    const sha = (c: string): string => c.repeat(64);
     writeFileSync(
       beforePath,
       JSON.stringify({
         model: {
-          hashes: { apiHash: 'a1', topologyHash: 't1', securityHash: 's1', modelHash: 'm1' },
+          hashes: {
+            hashAlgorithm: 'sha256',
+            apiHash: sha('1'),
+            topologyHash: sha('2'),
+            securityHash: sha('3'),
+            modelHash: sha('4'),
+            semanticHash: sha('5'),
+            planHash: sha('6'),
+          },
           routes: [{ method: 'GET', path: '/health' }],
           mounts: [],
           middleware: [{ name: 'logger' }],
@@ -85,7 +94,15 @@ describe('@nextrush/dev CLI v3 parity', () => {
       afterPath,
       JSON.stringify({
         model: {
-          hashes: { apiHash: 'a1', topologyHash: 't2', securityHash: 's1', modelHash: 'm2' },
+          hashes: {
+            hashAlgorithm: 'sha256',
+            apiHash: sha('1'),
+            topologyHash: sha('7'),
+            securityHash: sha('3'),
+            modelHash: sha('8'),
+            semanticHash: sha('5'),
+            planHash: sha('6'),
+          },
           routes: [{ method: 'GET', path: '/health' }],
           mounts: [],
           middleware: [{ name: 'logger' }, { name: 'timing' }],

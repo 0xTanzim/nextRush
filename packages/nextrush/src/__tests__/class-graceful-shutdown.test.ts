@@ -108,4 +108,59 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     expect(errors.length).toBeGreaterThanOrEqual(1);
     expect(errors.some((e) => e.name === 'TeardownTimeoutError')).toBe(true);
   });
+
+  it('forwards remaining monotonic budget from TeardownContext into compiled.shutdown()', async () => {
+    const app = createApp();
+    let capturedDestroy:
+      | ((ctx: { readonly signal: AbortSignal; readonly deadlineMs: number; remainingMs(): number }) => void | Promise<void>)
+      | undefined;
+
+    const origExtend = app.extend.bind(app);
+    app.extend = ((ext: Parameters<typeof app.extend>[0]) => {
+      if (ext.destroy) capturedDestroy = ext.destroy;
+      return origExtend(ext);
+    }) as typeof app.extend;
+
+    @Service()
+    class SlowPool implements OnShutdown {
+      async onShutdown() {
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+
+    @Controller('/budget')
+    class BudgetController {
+      static readonly inject = [SlowPool] as const;
+      readonly pool: SlowPool;
+      constructor(pool: SlowPool) {
+        this.pool = pool;
+      }
+      @Get('/')
+      ping() {
+        return { ok: true };
+      }
+    }
+
+    @Module({ providers: [SlowPool], controllers: [BudgetController] })
+    class BudgetModule {}
+
+    registerModule(app as unknown as Parameters<typeof registerModule>[0], BudgetModule);
+    await app.ready();
+
+    expect(capturedDestroy).toBeDefined();
+    const ac = new AbortController();
+    const t0 = performance.now();
+    await expect(
+      capturedDestroy!({
+        signal: ac.signal,
+        deadlineMs: t0 + 55,
+        remainingMs: () => 55,
+      })
+    ).rejects.toMatchObject({
+      name: 'TeardownTimeoutError',
+      code: 'DI_TEARDOWN_TIMEOUT',
+    });
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(350);
+  });
 });

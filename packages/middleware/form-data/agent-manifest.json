@@ -5,10 +5,12 @@
   "description": "Streaming multipart/form-data parser and file upload middleware for NextRush",
   "source": "packages/middleware/form-data",
   "entrypoints": [
-    "."
+    ".",
+    "./disk"
   ],
   "dependencies": {
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/http-codec": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:^"
   },
   "peerDependencies": {},

@@ -203,7 +203,8 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
         return this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
       }
       case IP_MODE_EDGE_HEADERS: {
-        return getEdgeClientIp(this._req, this._proxy);
+        // capability-exempt: Cloudflare cf-connecting-ip is a platform provenance signal.
+        return getEdgeClientIp(this._req, this._proxy, this.platform === 'cloudflare-workers');
       }
       case IP_MODE_STANDARD_HEADERS:
       default: {

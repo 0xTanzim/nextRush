@@ -1,5 +1,5 @@
 import type { HttpMethod, IncomingHeaders, RawHttp, ResponseBody, ResponseOptions } from './http';
-import { OUTGOING_RESPONSE, type OutgoingResponseHandle } from './outgoing-response';
+import type { OUTGOING_RESPONSE, OutgoingResponseHandle } from './outgoing-response';
 import type { CookieCapability } from './cookies';
 import type { BodySource, PlatformId, Runtime } from './runtime';
 import type {

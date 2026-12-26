@@ -129,7 +129,7 @@ Source inspection across the monorepo establishes the exact current execution mo
 - **Two mount models:** registration-baked `router.mount()` (`composition.ts`) vs per-request prefix-mount middleware `app.route(prefix, ...)` (`route-mount.ts`), which canonicalizes, slices, mutates `ctx.path` and `ctx.state[ORIGINAL_PATH|ROUTE_PREFIX]`, and allocates a `restoreNext` closure on every request. `telemetry.ts:942-958` reads `ROUTE_PREFIX_KEY` at a single site only to stitch mount prefixes back onto `routePattern`.
 - **Opaque adapter seam & eager context construction:** Every adapter (`bun`, `node`, `deno`, `edge`, `serverless`, `nextjs`) constructs a full `Context` *before* calling `handler(ctx)` (`web-runner.ts:364`, `node/adapter.ts:251`). `WebContextBase` construction alone accounts for ~21.9% (`~2.29 µs`) of Bun hello-world CPU (`HOTPATH-MAP.tsv`).
 - **Coupled Node context & multi-layer POST tax:** `NodeContext` extends `WebContextBase` (`packages/adapters/node/src/context.ts:121-148`), casting `IncomingMessage as unknown as Request`, overriding 12 methods, and allocating 5 capturing closures per read in `_readTextFastWithin`. Meanwhile `web-runner.ts:202-229` wraps every async/POST request in `new Promise` + `WebSettleState` + 2 closures, `json.ts:185-191` runs two `indexOf` scans on JSON bodies `>= 66` bytes, and `FAST_RESPONSE_CACHE` (`web-context-base.ts:882-905`) calls `built.clone()` on every dynamic JSON cache miss `<= 4096` bytes and flushes all 256 entries every 256 requests.
-- **AX ledger scraping:** `packages/core/src/ax/model.ts` reconstructs an approximate app graph from `[INSPECT_PROVIDER]` ledgers, which can drift from compiled runtime behavior.
+- **AX ledger scraping:** `packages/ax/src/model.ts` (moved from packages/core/src/ax/model.ts) reconstructs an approximate app graph from `[INSPECT_PROVIDER]` ledgers, which can drift from compiled runtime behavior.
 
 ### 3.2 Problems
 
@@ -148,7 +148,7 @@ NextRush is pre-stability-lock with an explicit maintainer mandate (`DEC-02`) pe
 
 | ID | Claim / observation | Class | Source / reference | Verification state |
 |---|---|---|---|---|
-| E-01 | Dual core/router dispatch engines with different spent-next mechanisms (`middleware-fastpaths.ts` `awaitSpentNext` vs `segment-trie.ts` `compileExecutor`/`sealNextAfter`) | Observed | `packages/core/src/middleware-fastpaths.ts`, `packages/router/src/segment-trie.ts` | Verified |
+| E-01 | Dual core/router dispatch engines with different spent-next mechanisms (`middleware-fastpaths.ts` `awaitSpentNext` vs `segment-trie.ts` `compileExecutor`/`sealNextAfter`) | Observed | `packages/stage/src/middleware-fastpaths.ts`, `packages/router/src/segment-trie.ts` | Verified |
 | E-02 | Public `match()` uses a separate matcher (`match-route.ts` `resolveMatch`/`matchRoute`) from `routes()` dispatch | Observed | `packages/router/src/router.ts`, `packages/router/src/match-route.ts`, `packages/router/src/dispatch.ts` | Verified |
 | E-03 | AWS geomean ratios vs raw (`9e83312e`, 2× `c8i.xlarge`): Bun NextRush `0.994` (diagnostic — client CPU >70%, pinning fixed in `0a897633`, rerun pending) / Hono `0.895`; Node NextRush `0.881` (publishable) / Fastify `0.939` / Hono `0.802`; POST weakest cell (`0.822` Bun, `0.816` Node, 256 conns) | Observed | AWS runs `nb-bun-202612120156`, `nb-node-202612120302` REPORT.md (S3 + local fetch); `report/DEEP-DIVE-OPTIMIZATION-2026-12-13.md` (`50288e74`) | Verified |
 | E-04 | Node body read allocates 5 closures + Promise per read capturing mutable state | Observed | `packages/adapters/node/src/context.ts` `_readTextFastWithin` | Verified |
@@ -157,7 +157,7 @@ NextRush is pre-stability-lock with an explicit maintainer mandate (`DEC-02`) pe
 | E-07 | Step-1 local measurements (`50288e74`): `%HasFastProperties` true across all ctx shape probes (`_cold` shape split deprioritized); Zipfian 200-param routing `0.466 µs/op` prototype vs `5.41 µs` full fetch (`~4.4 µs` Response ctor); async 2-mw chain Node parity (`3.94` vs `3.69 µs`), Bun `+0.49 µs` (`0.746` vs `1.240 µs`) | Observed | Deep-dive report §12 (`50288e74`, 2026-12-13) | Verified |
 | E-08 | Wire-level POST decomposition, flat `NodeContext` insn delta, Route-First context-skip delta, telemetry unsampled ON/OFF delta, and `Bun.serve({ routes })` conformance parity | Unknown | M-00 discriminating spikes (§15.1) | Pending |
 | E-09 | Naive handwritten flat serializer is slower than native `JSON.stringify` (`1.51 µs` / `2,595 B` vs `0.31 µs` / `132 B`, byte-different on escapes) | Observed | Prototype bench, 2026-12-13 (`50288e74`) | Verified |
-| E-10 | Four dispatch/compilation engines exist in source: `core` compose, `router` `compileExecutor`, `telemetry` `core-compiler.ts` (598 LOC + `globalThis` `WeakMap`), and `class` `route-compiler.ts` (817 LOC) | Observed | `packages/telemetry/src/core/core-compiler.ts`, `packages/class/src/route-compiler.ts` | Verified |
+| E-10 | Four dispatch/compilation engines exist in source: `core` compose, `router` `compileExecutor`, `telemetry` `core-compiler.ts` (598 LOC + `globalThis` `WeakMap`), and `class` `route-compiler.ts` (817 LOC) | Observed | packages/telemetry/src/core/core-compiler.ts (deleted; replaced by `packages/telemetry/src/core/ir-pass.ts`), `packages/class/src/route-compiler.ts` | Verified |
 | E-11 | `@nextrush/router` already compiles a DoD bitmask/offset table (`dod-table.ts`); zero constrained-param syntax exists today (`registration.ts:144-168`); unconstrained sibling name conflicts throw `NR_RTR_PARAM_CONFLICT`, while intra-path duplicate param names (`/u/:id/x/:id`) are currently unchecked | Observed | `packages/router/src/dod-table.ts`, `packages/router/src/registration.ts` | Verified |
 | E-12 | `Application` already freezes at `ready()` (`FLAGS_FROZEN = FLAG_RUNNING \| FLAG_READY`, throwing `APP_FROZEN`); `app.fetch()` triggers `finalizeApplicationBoot()` on first request; only detached `Router` mutation after `router.routes()` remains unsealed | Observed | `packages/core/src/lifecycle.ts`, `packages/core/src/application.ts`, `packages/core/src/application-boot.ts`, `packages/router/src/router.ts` | Verified |
 | E-13 | `NodeContext extends WebContextBase` casting `req as unknown as Request` and overriding 12 methods; `WebContextBase` ctor is `~21.9%` (`~2.29 µs`) of Bun hello CPU; Bun 1.4.5 natively supports `Bun.serve({ routes })` | Observed | `packages/adapters/node/src/context.ts`, `apps/benchmark/truth/HOTPATH-MAP.tsv`, local Bun 1.4.5 probe | Verified |
@@ -275,7 +275,7 @@ Registration (functional `app.get`/`app.use`/`app.route`/`router.mount`, `@Contr
 - **Introduced:** `CompiledAppIR` & `RouteCaps`; `app.compile(): CompiledApp`; Route-First dispatch; spec-based reference matcher oracle + tiered differential fuzzer; vetted zero-ReDoS param constraints; unified `stage-executor.ts`; decoupled native `NodeContext` remains prototype-only (deferred, §0 v0.5); per-route adaptive response template gate; telemetry IR pass; AX zero-drift IR queries & execution-tier diagnostics; conditional `@nextrush/aot`.
 - **Changed:** Registration sealing extended to attached `Router` instances; mounts baked into `CompiledAppIR`; `NodeContext` still extends `WebContextBase` (decoupling deferred — flat prototype measured in M-00, not landed); `body-parser` uses plain `ctx.body` + `ctx.readBody()` (no `defineProperty` accessor); intra-path duplicate param names rejected at registration.
 - **Preserved:** HTTP wire semantics, error envelopes/codes, `match()` return contract, `HEAD`-via-`GET`, `405 Allow`, spent-`next` security semantics, all defensive body/path security passes, onion middleware support (`cls`, `compression`, `express-bridge`), `app.fetch` / `app.request()`, and cross-runtime adapter conformance.
-- **Removed:** `@nextrush/router` legacy `compileExecutor` is RETAINED for the segment-trie pipeline (deletion deferred, §0 v0.5); `packages/core/src/route-mount.ts` is RETAINED as the legacy fallback for option-mismatched or routeless mounts; `packages/telemetry/src/core/core-compiler.ts` is RETAINED beside the new IR pass (deletion deferred); `packages/middleware/body-parser/src/lazy.ts` `defineProperty` accessor mutation; global thrashing `FAST_RESPONSE_CACHE`; `SKIP_ON_BODYLESS` / `ROUTER_DIRECT_DISPATCH` runtime symbol hacks.
+- **Removed:** `@nextrush/router` legacy `compileExecutor` is RETAINED for the segment-trie pipeline (deletion deferred, §0 v0.5); `packages/core/src/route-mount.ts` is RETAINED as the legacy fallback for option-mismatched or routeless mounts; packages/telemetry/src/core/core-compiler.ts (deleted; replaced by `packages/telemetry/src/core/ir-pass.ts`); `packages/middleware/body-parser/src/lazy.ts` `defineProperty` accessor mutation; global thrashing `FAST_RESPONSE_CACHE`; `SKIP_ON_BODYLESS` / `ROUTER_DIRECT_DISPATCH` runtime symbol hacks.
 
 ### 6.4 Solution-space evaluation
 
@@ -350,23 +350,14 @@ flowchart TD
 ### 8.1 `CompiledAppIR` & `RouteCaps` (`@nextrush/types`)
 
 ```ts
-// Proposed — erasableSyntaxOnly-compliant (no const enum)
+// Live compacted 3-bit contract (erasableSyntaxOnly-compliant; see RFC-060 v0.3)
 export const RouteCaps = {
   NONE: 0,
   NEEDS_PARAMS: 1 << 0,
-  NEEDS_QUERY: 1 << 1,
-  NEEDS_HEADERS: 1 << 2,
-  NEEDS_COOKIES: 1 << 3,
-  NEEDS_BODY: 1 << 4,
-  NEEDS_STATE: 1 << 5,
-  NEEDS_SIGNAL: 1 << 6,
-  HAS_ONION_WRAPPER: 1 << 7,
-  HAS_ASYNC_STAGE: 1 << 8,
-  HAS_ERROR_BOUNDARY: 1 << 9,
-  HAS_TELEMETRY: 1 << 10,
-  HAS_RESPONSE_SCHEMA: 1 << 11,
-  IS_CONSTANT_RESPONSE: 1 << 12,
+  HAS_ONION_WRAPPER: 1 << 1,
+  HAS_TELEMETRY: 1 << 2,
 } as const;
+export const ROUTE_CAPS_ALL_MASK = 0x07 as const;
 ```
 
 Each `CompiledRouteIR` stores: dense `id`, `method`, baked `pattern`, optional `mountPrefix` (for AX/diagnostics), `staticSegments`, `params[]` (`name`, `segmentIndex`, optional vetted constraint), `isWildcard`, precomputed `allowHeader` & `acceptQuery`, `caps`, ordered `stages[]` (`kind: 'onion' | 'before' | 'guard' | 'body' | 'validate' | 'handler' | 'after' | 'filter'`), `metadata` (request/response Standard Schemas + OpenAPI metadata), `origin`, and `autoHead`. Non-function metadata fields are strictly JSON-serializable so a future build-time AOT compiler can emit static JS modules from the same IR.
@@ -427,16 +418,16 @@ Every constraint compiles to an `O(n)` char-code loop or `Set.has` check (zero `
 
 - **Route-First matching:** Adapters extract `(method, rawPath)` directly from `Request.url` / `req.url` and match `compiled.matcher` *before* constructing a full context. Unmatched `404`/`405` (with no global fallback middleware) and constant routes respond with zero context allocation.
 - **Eliminate `FAST_RESPONSE_CACHE` dynamic thrashing:** Delete global string-keyed `FAST_RESPONSE_CACHE` in `web-context-base.ts`. Replace with:
-  - Compile-time static response templates on `IS_CONSTANT_RESPONSE` routes.
+  - *(Superseded in IR v2 — constant-response bit was removed; see RFC-060 v0.3.)* Compile-time static response templates apply only where verified by the active dispatch plan.
   - Per-route adaptive template slot: only allocates a cached template after **2 consecutive identical `(status, bodyStr)` hits** on the same route, and **permanently disables** caching on that route upon first dynamic miss (so dynamic JSON routes pay 0 `Map.get`, 0 `built.clone()`, and 0 cache clears).
 - **Bun lowering & strict eligibility rule:** Because `Bun.serve({ routes })` bypasses the `fetch()` wrapper entirely, a route may be lowered into native `Bun.serve({ routes })` **only** when ALL 5 conditions hold: (1) M-00's Bun 1.4.5 conformance spike proved exact parity for its route class (dot-segments, case folding, trailing slash, `HEAD`, `405`); (2) `loadShedding` is disabled (or explicitly invoked inside the lowered entry); (3) `hasTelemetry === false` (or telemetry ingress/egress is explicitly wired); (4) `timeout === 0` OR the route is pure synchronous/constant (cannot hang past a deadline); and (5) no global pre-route/fallback onion middleware applies to unmatched paths. Any route failing a single condition stays on Bun's Route-First lean `fetch` path.
 - **`ctx.headers` & `web-runner` / streaming fixes:** Evaluate lazy single-header lookup vs `headersToRecord()` (E-17) in M-00 and surface `ctx.headers` full-copy cost in `ax.doctor()` (`ctx.get()` / declared header extraction); memoize `ctx.url` per context; slim `web-runner.ts` async settle to avoid extra wrapper `Promise` + closures; replace Bun `pendingChunks.shift()` with a bounded ring buffer + byte-cap backpressure.
 
 ### 8.8 Telemetry IR Pass, Class Lowering & AX-from-IR (M-04)
 
-- Delete `packages/telemetry/src/core/core-compiler.ts` (598 LOC) and `globalThis[TELEMETRY_UNSAMPLE_MAP_KEY]`; replace with a focused `ir-pass.ts` invoked by `compileApp()`.
+- Delete packages/telemetry/src/core/core-compiler.ts (598 LOC, deleted in commit `7a24f331`) and `globalThis[TELEMETRY_UNSAMPLE_MAP_KEY]`; replace with a focused `packages/telemetry/src/core/ir-pass.ts` invoked by `compileApp()`.
 - Lower `@nextrush/class` (`route-compiler.ts`) controller stages (`@Guard`, `@Validate`, `@UseInterceptor`, `@UseFilter`, DI route-scoped slots/disposers) into `CompiledRouteIR` and eliminate per-request `CallHandler` wrapper object allocation for pure before/after interceptors (targeting the `-14.1%` Bun / `-7.7%` Node class 5-layer gap, E-18) so functional and class routes share one executor, one telemetry hook, and one AX model.
-- Drive `packages/core/src/ax/model.ts` and `queries.ts` directly from `CompiledAppIR`, adding per-route execution-tier reporting (`bun-native` | `static-template` | `route-first-lean` | `tier2-aot` | `tier1-data` | `onion-fallback`), `RouteCaps`, and actionable deoptimization reasons in `ax.explain()` / `ax.doctor()`.
+- Drive `packages/ax/src/model.ts` and `queries.ts` directly from `CompiledAppIR`, adding per-route execution-tier reporting (`route-first-lean` | `tier1-direct` | `tier1-onion`), `RouteCaps`, and actionable deoptimization reasons in `ax.explain()` / `ax.doctor()`.
 
 ### 8.9 Conditional Tier-2 AOT Backend (`@nextrush/aot`, M-05)
 

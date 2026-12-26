@@ -74,8 +74,8 @@ export function isEphemeralIsolate(): boolean {
   }
   try {
     if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
-  } catch (err) {
-    void err;
+  } catch {
+    void 0;
   }
   if (g.process?.env?.AWS_LAMBDA_FUNCTION_NAME !== undefined || g.process?.env?.VERCEL_REGION !== undefined) {
     return true;

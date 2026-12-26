@@ -3,7 +3,6 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {
   assertEndpointAuth,
-  createMetricsHandler,
   TelemetryConfigError,
   type CorrelatedLogRecord,
   type SpanExportRecord,
@@ -18,6 +17,16 @@ import {
 
 const MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
 const OTEL_FACTORY_KEY = Symbol.for('nr.otelSinkFactory');
+
+function expectErrorEnvelope(value: unknown, status: number, code: string): void {
+  expect(value).toMatchObject({
+    schema: 'nextrush.error.v1',
+    error: expect.any(String),
+    message: expect.any(String),
+    code,
+    status,
+  });
+}
 
 function envReader(env: Record<string, string>): (key: string) => string | undefined {
   return (key) => env[key];
@@ -686,11 +695,15 @@ describe('telemetry endpoint mount matrix', () => {
     ]) {
       const res = await app.fetch(new Request(`http://localhost${path}`));
       expect(res.status).toBe(403);
+      if (path !== '/_nextrush/metrics') {
+        expectErrorEnvelope(await res.json(), 403, 'TELEMETRY_FORBIDDEN');
+      }
     }
     const controlRes = await app.fetch(
       new Request('http://localhost/_nextrush/control', { method: 'POST' }),
     );
     expect(controlRes.status).toBe(403);
+    expectErrorEnvelope(await controlRes.json(), 403, 'TELEMETRY_FORBIDDEN');
     await app.close();
   });
 
@@ -738,7 +751,7 @@ describe('telemetry endpoint mount matrix', () => {
     });
     await app.ready();
 
-    const post = (): Promise<Response> =>
+    const post = (): Promise<Response> | Response =>
       app.fetch(
         new Request('http://localhost/_nextrush/control', {
           method: 'POST',
@@ -757,10 +770,12 @@ describe('telemetry endpoint mount matrix', () => {
     override = 'not-json';
     const badBody = await post();
     expect(badBody.status).toBe(400);
-    expect(await badBody.json()).toEqual({
+    expect(await badBody.json()).toMatchObject({
       schema: 'nextrush.error.v1',
+      error: expect.any(String),
       code: 'TELEMETRY_INVALID_CONFIG',
       message: 'Invalid JSON body for /_nextrush/control.',
+      status: 400,
       fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
       severity: 'error',
       retryable: false,
@@ -797,7 +812,9 @@ describe('telemetry endpoint mount matrix', () => {
       }),
     );
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { code: string }).code).toBe('EPHEMERAL_RUNTIME_UNSUPPORTED');
+    const body = await res.json();
+    expect((body as { code: string }).code).toBe('EPHEMERAL_RUNTIME_UNSUPPORTED');
+    expectErrorEnvelope(body, 409, 'EPHEMERAL_RUNTIME_UNSUPPORTED');
     await app.close();
   });
 
@@ -812,9 +829,9 @@ describe('telemetry endpoint mount matrix', () => {
         getRoutes.push(path);
       },
     };
-    mount(fakeApp);
+    mount?.(fakeApp);
     const afterFirst = getRoutes.length;
-    mount(fakeApp);
+    mount?.(fakeApp);
     expect(afterFirst).toBe(7);
     expect(getRoutes.length).toBe(afterFirst);
     expect(getRoutes).toEqual([
@@ -844,6 +861,7 @@ describe('telemetry endpoint mount matrix', () => {
     const getProfile = await app.fetch(new Request('http://localhost/_nextrush/profile'));
     expect(getProfile.status).toBe(405);
     expect(getProfile.headers.get('allow')).toBe('POST');
+    expectErrorEnvelope(await getProfile.json(), 405, 'TELEMETRY_METHOD_NOT_ALLOWED');
     expect(
       (await app.fetch(new Request('http://localhost/_nextrush/profile', { method: 'POST' }))).status,
     ).toBe(200);
@@ -894,6 +912,37 @@ describe('telemetry endpoint mount matrix', () => {
     expect(Object.keys(streamLogs[0]!).sort()).toEqual(['body', 'severityNumber', 'severityText', 'timeMs']);
     expect([streamLogs[0]!.severityNumber, streamLogs[0]!.severityText, typeof streamLogs[0]!.timeMs]).toEqual([9, 'INFO', 'number']);
   });
+
+  it('caps log stream clients and releases slow consumers on backpressure', async () => {
+    const obs = observe({ service: 'logs-cap', sample: 1, endpoints: 'dev' });
+    const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
+    await app.ready();
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => Promise.resolve(app.fetch(new Request('http://localhost/_nextrush/logs/stream')))),
+    );
+    expect(responses.slice(0, 4).map((response) => response.status)).toEqual([200, 200, 200, 200]);
+    expect(responses[4]?.status).toBe(503);
+    expect(responses[4]?.headers.get('retry-after')).toBe('1');
+    expectErrorEnvelope(await responses[4]!.json(), 503, 'TELEMETRY_LOG_STREAM_LIMIT');
+
+    const reader = responses[0]?.body?.getReader();
+    expect(reader).toBeDefined();
+    if (reader) {
+      await reader.read();
+      obs.emitLog('INFO', 'fills-buffer');
+      obs.emitLog('INFO', 'triggers-backpressure-drop');
+      const event = await reader.read();
+      expect(new TextDecoder().decode(event.value)).toContain('fills-buffer');
+      expect(await reader.read()).toEqual({ value: undefined, done: true });
+      await reader.cancel();
+    }
+
+    for (const response of responses.slice(1, 4)) await response.body?.cancel();
+    const replacement = await app.fetch(new Request('http://localhost/_nextrush/logs/stream'));
+    expect(replacement.status).toBe(200);
+    await replacement.body?.cancel();
+    await app.close();
+  });
 });
 
 describe('endpoint auth and metrics handler contract', () => {
@@ -926,10 +975,19 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await guarded(deniedCtx as never);
+    await guarded(deniedCtx as never, async () => {});
     expect(deniedCtx.status).toBe(403);
     expect(deniedCtx.json).toHaveBeenCalledTimes(1);
-    expect(deniedCtx.json).toHaveBeenCalledWith({ error: 'Forbidden' }, 403);
+    expect(deniedCtx.json).toHaveBeenCalledWith(
+      {
+        schema: 'nextrush.error.v1',
+        error: 'ForbiddenError',
+        code: 'FORBIDDEN',
+        message: 'Forbidden',
+        status: 403,
+      },
+      403,
+    );
     expect(deniedCtx.send).not.toHaveBeenCalled();
 
     const plain = {
@@ -940,7 +998,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(plain as never);
+    await createMetricsHandler(tel)(plain as never, async () => {});
     expect(plain.set).toHaveBeenCalledWith('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
 
     const open = {
@@ -951,7 +1009,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(open as never);
+    await createMetricsHandler(tel)(open as never, async () => {});
     expect(open.set).toHaveBeenCalledWith(
       'Content-Type',
       'application/openmetrics-text; version=1.0.0; charset=utf-8',
@@ -965,7 +1023,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(jsonAccept as never);
+    await createMetricsHandler(tel)(jsonAccept as never, async () => {});
     expect(jsonAccept.json).toHaveBeenCalledTimes(1);
     expect(jsonAccept.json.mock.calls[0]?.[1]).toBe(200);
 
@@ -977,7 +1035,7 @@ describe('endpoint auth and metrics handler contract', () => {
       set: vi.fn(),
       send: vi.fn(),
     };
-    await createMetricsHandler(tel)(jsonParam as never);
+    await createMetricsHandler(tel)(jsonParam as never, async () => {});
     expect(jsonParam.json).toHaveBeenCalledTimes(1);
     expect(jsonParam.json.mock.calls[0]?.[1]).toBe(200);
     const snapshotArg = jsonParam.json.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -1053,7 +1111,7 @@ describe('concurrent observe under interleaved sync/async handlers', () => {
     });
     await app.ready();
     const results = await Promise.all(
-      Array.from({ length: 20 }, (_, i) => app.fetch(new Request(`http://localhost/work/${i}`))),
+      Array.from({ length: 20 }, (_, i) => Promise.resolve(app.fetch(new Request(`http://localhost/work/${i}`)))),
     );
     expect(results.map((r) => r.status)).toEqual(Array.from({ length: 20 }, (_, i) => (i === 7 ? 500 : 200)));
     for (const r of results) await r.text();

@@ -1,11 +1,12 @@
-import {
-  ROUTE_METADATA,
-  type HttpMethod,
-  type MetadataContribution,
-  type Middleware,
-  type ParamDescriptorIR,
-  type RouteEntry,
-  type SourceOrigin,
+import { hasControlChar } from '@nextrush/http-codec/text';
+import type {
+  HttpMethod,
+  Middleware,
+  ParamDescriptorIR,
+  RouteEntry,
+  RouteHandler,
+  RouteMetadata,
+  SourceOrigin,
 } from '@nextrush/types';
 import { RouterError } from './errors';
 import { constraintKey, parseParamSegment } from './param-constraints';
@@ -18,13 +19,7 @@ import {
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
-import {
-  ACCEPT_QUERY_GUARD,
-  ACCEPT_QUERY_OPTIONS,
-  createAcceptQueryGuard,
-  type AcceptQueryOptions,
-} from './accept-query';
-import { mergeContributions, readContribution } from './route-metadata';
+import { attachDerivedHeadIfMissing, collectRouteHandlers } from './registration-constraints';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
 import { forEachUriAlias, hasDotSegment } from './canonicalize';
 import { allocRouteId, type RouteIdTable } from './route-id';
@@ -93,6 +88,15 @@ function collectUriAliases(
   caseSensitive: boolean,
   onAlias: (alias: string) => void
 ): void {
+  let needsAlias = false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0x25 || code === 0x20 || code > 0x7f) {
+      needsAlias = true;
+      break;
+    }
+  }
+  if (!needsAlias) return;
   const seen = new Set<string>();
   forEachUriAlias(value, caseSensitive, (alias) => {
     if (seen.has(alias)) return;
@@ -126,8 +130,25 @@ export function addRoute(
   mountOrdinal?: number,
   extra?: RouteExtraMeta
 ): boolean {
+  if (hasControlChar(normalized)) {
+    let escaped = '';
+    for (let index = 0; index < normalized.length; index += 1) {
+      const code = normalized.charCodeAt(index);
+      escaped += code <= 0x1f || (code >= 0x7f && code <= 0x9f)
+        ? `\\x${code.toString(16).padStart(2, '0')}`
+        : normalized.charAt(index);
+    }
+    throw new RouterError(
+      `Route pattern "${escaped}" contains control characters.`,
+      {
+        code: 'NR_RTR_INVALID_PATH',
+        fix: 'Remove ASCII/C1 control characters (0x00-0x1f, 0x7f-0x9f) from the route pattern.',
+        details: { method, path: escaped },
+      }
+    );
+  }
+
   let node = state.root;
-  if (node.depthMask === -1) node.depthMask = 0;
   const ancestors: TrieNode[] = [node];
   let segCount = 0;
   let hasParams = false;
@@ -135,145 +156,232 @@ export function addRoute(
   let seenParams: Set<string> | undefined;
   let paramDescriptors: ParamDescriptorIR[] | undefined;
   const ranks: number[] = [];
+  let rollbacks: (() => void)[] | undefined;
+  const trackRollback = (undo: () => void): void => {
+    (rollbacks ??= []).push(undo);
+  };
 
-  const normLen = normalized.length;
-  let pos = 0;
-  while (pos < normLen) {
-    if (normalized.charCodeAt(pos) === 0x2f) {
-      pos++;
-      continue;
-    }
-    let nextSlash = normalized.indexOf('/', pos);
-    if (nextSlash === -1) nextSlash = normLen;
-    const part = normalized.slice(pos, nextSlash);
-    pos = nextSlash + 1;
-    const segIdx = segCount;
-    segCount++;
+  let existing: HandlerEntry | undefined;
+  let combinedMiddleware: Middleware[];
+  let finalHandler: RouteHandler;
+  let mergedMetadata: RouteMetadata | undefined;
 
-    if (part.charCodeAt(0) === 0x3a) {
-      hasParams = true;
-      const parsed = parseParamSegment(part, normalized);
-      const paramName = parsed.name;
-      if (seenParams === undefined) {
-        seenParams = new Set<string>([paramName]);
-      } else if (seenParams.has(paramName)) {
-        throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
-          code: 'NR_RTR_DUPLICATE_PARAM',
-          fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
-          details: { path: normalized, paramName },
-        });
-      } else {
-        seenParams.add(paramName);
+  try {
+    const normLen = normalized.length;
+    let pos = 0;
+    while (pos < normLen) {
+      if (normalized.charCodeAt(pos) === 0x2f) {
+        pos++;
+        continue;
       }
+      let nextSlash = normalized.indexOf('/', pos);
+      if (nextSlash === -1) nextSlash = normLen;
+      const part = normalized.slice(pos, nextSlash);
+      pos = nextSlash + 1;
+      const segIdx = segCount;
+      segCount++;
 
-      const desc: ParamDescriptorIR =
-        parsed.constraint !== undefined
-          ? { name: paramName, segmentIndex: segIdx, constraint: parsed.constraint }
-          : { name: paramName, segmentIndex: segIdx };
-      (paramDescriptors ??= []).push(desc);
-
-      if (parsed.constraint !== undefined) {
-        ranks.push(1);
-        const cKey = constraintKey(parsed.constraint);
-        const list = (node.constrainedParamChildren ??= []);
-        let existing: TrieNode | undefined;
-        for (const child of list) {
-          if (child.constraintKey === cKey) {
-            existing = child;
-            break;
-          }
-        }
-        if (existing === undefined) {
-          const child = createNode(part, NodeType.PARAM, 0);
-          child.paramName = paramName;
-          child.constraint = parsed.constraint;
-          child.constraintKey = cKey;
-          child.constraintValidator = parsed.validator;
-          list.push(child);
-          node = child;
-        } else if (existing.paramName !== paramName) {
-          throw new RouterError(
-            `Route param name conflict at "${normalized}": ":${paramName}" ` +
-              `conflicts with existing ":${String(existing.paramName)}" with the same constraint "<${parsed.constraint.raw}>".`,
-            {
-              code: 'NR_RTR_PARAM_CONFLICT',
-              fix: `Rename ":${paramName}" to ":${String(existing.paramName)}" or use a distinct constraint.`,
-              details: {
-                path: normalized,
-                paramName,
-                existingParamName: existing.paramName,
-                constraint: parsed.constraint.raw,
-              },
-            }
-          );
+      if (part.charCodeAt(0) === 0x3a) {
+        hasParams = true;
+        const parsed = parseParamSegment(part, normalized);
+        const paramName = parsed.name;
+        if (seenParams === undefined) {
+          seenParams = new Set<string>([paramName]);
+        } else if (seenParams.has(paramName)) {
+          throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
+            code: 'NR_RTR_DUPLICATE_PARAM',
+            fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
+            details: { path: normalized, paramName },
+          });
         } else {
-          node = existing;
+          seenParams.add(paramName);
         }
-      } else {
-        ranks.push(2);
-        if (!node.paramChild) {
-          node.paramChild = createNode(part, NodeType.PARAM, 0);
-          node.paramChild.paramName = paramName;
-        } else if (node.paramChild.paramName !== paramName) {
-          throw new RouterError(
-            `Route param name conflict at "${normalized}": ":${paramName}" ` +
-              `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`,
-            {
-              code: 'NR_RTR_PARAM_CONFLICT',
-              fix: `Rename ":${paramName}" to ":${String(node.paramChild.paramName)}" or register under a distinct static prefix.`,
-              details: { path: normalized, paramName, existingParamName: node.paramChild.paramName },
+
+        const desc: ParamDescriptorIR =
+          parsed.constraint !== undefined
+            ? { name: paramName, segmentIndex: segIdx, constraint: parsed.constraint }
+            : { name: paramName, segmentIndex: segIdx };
+        (paramDescriptors ??= []).push(desc);
+
+        if (parsed.constraint !== undefined) {
+          ranks.push(1);
+          const cKey = constraintKey(parsed.constraint);
+          const parent = node;
+          let list = parent.constrainedParamChildren;
+          if (list === undefined) {
+            list = [];
+            parent.constrainedParamChildren = list;
+            trackRollback(() => {
+              parent.constrainedParamChildren = undefined;
+            });
+          }
+          let existingChild = parent.constrainedParamMap?.get(cKey);
+          if (existingChild === undefined && parent.constrainedParamMap === undefined) {
+            for (const child of list) {
+              if (child.constraintKey === cKey) {
+                existingChild = child;
+                break;
+              }
             }
-          );
+          }
+          if (existingChild === undefined) {
+            const child = createNode(part, NodeType.PARAM, 0);
+            child.paramName = paramName;
+            child.constraint = parsed.constraint;
+            child.constraintKey = cKey;
+            child.constraintValidator = parsed.validator;
+            list.push(child);
+            const targetList = list;
+            trackRollback(() => {
+              targetList.pop();
+            });
+            if (parent.constrainedParamMap !== undefined) {
+              const targetMap = parent.constrainedParamMap;
+              targetMap.set(cKey, child);
+              trackRollback(() => {
+                targetMap.delete(cKey);
+              });
+            } else if (list.length > 4) {
+              const map = new Map<string, TrieNode>();
+              for (const item of list) {
+                if (item.constraintKey !== undefined) map.set(item.constraintKey, item);
+              }
+              parent.constrainedParamMap = map;
+              trackRollback(() => {
+                parent.constrainedParamMap = undefined;
+              });
+            }
+            node = child;
+          } else if (existingChild.paramName !== paramName) {
+            throw new RouterError(
+              `Route param name conflict at "${normalized}": ":${paramName}" ` +
+                `conflicts with existing ":${String(existingChild.paramName)}" with the same constraint "<${parsed.constraint.raw}>".`,
+              {
+                code: 'NR_RTR_PARAM_CONFLICT',
+                fix: `Rename ":${paramName}" to ":${String(existingChild.paramName)}" or use a distinct constraint.`,
+                details: {
+                  path: normalized,
+                  paramName,
+                  existingParamName: existingChild.paramName,
+                  constraint: parsed.constraint.raw,
+                },
+              }
+            );
+          } else {
+            node = existingChild;
+          }
+        } else {
+          ranks.push(2);
+          const parent = node;
+          if (!parent.paramChild) {
+            const child = createNode(part, NodeType.PARAM, 0);
+            child.paramName = paramName;
+            parent.paramChild = child;
+            trackRollback(() => {
+              parent.paramChild = undefined;
+            });
+          } else if (parent.paramChild.paramName !== paramName) {
+            throw new RouterError(
+              `Route param name conflict at "${normalized}": ":${paramName}" ` +
+                `conflicts with existing ":${String(parent.paramChild.paramName)}" at the same position.`,
+              {
+                code: 'NR_RTR_PARAM_CONFLICT',
+                fix: `Rename ":${paramName}" to ":${String(parent.paramChild.paramName)}" or register under a distinct static prefix.`,
+                details: { path: normalized, paramName, existingParamName: parent.paramChild.paramName },
+              }
+            );
+          }
+          node = parent.paramChild;
         }
-        node = node.paramChild;
-      }
-    } else if (part === '**') {
-      let suggestEnd = normalized.indexOf('**');
-      if (suggestEnd < 0) suggestEnd = normalized.length;
-      while (suggestEnd > 0 && normalized.charCodeAt(suggestEnd - 1) === 47) suggestEnd -= 1;
-      const suggestion = suggestEnd === 0 ? '/*' : `${normalized.slice(0, suggestEnd)}/*`;
-      throw new RouterError(
-        `Invalid double-star wildcard "**" in route pattern "${normalized}".`,
-        {
-          code: 'NR_RTR_INVALID_WILDCARD',
-          fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${suggestion}".`,
-          details: { path: normalized, segment: part },
-        }
-      );
-    } else if (part === '*') {
-      if (pos < normLen) {
+      } else if (part === '**') {
+        let suggestEnd = normalized.indexOf('**');
+        if (suggestEnd < 0) suggestEnd = normalized.length;
+        while (suggestEnd > 0 && normalized.charCodeAt(suggestEnd - 1) === 47) suggestEnd -= 1;
+        const suggestion = suggestEnd === 0 ? '/*' : `${normalized.slice(0, suggestEnd)}/*`;
         throw new RouterError(
-          `Wildcard "*" must be the final segment in route pattern "${normalized}".`,
+          `Invalid double-star wildcard "**" in route pattern "${normalized}".`,
           {
             code: 'NR_RTR_INVALID_WILDCARD',
-            fix: `Replace mid-pattern "*" with a named parameter (e.g. ":segment") or move "*" to the end of "${normalized}".`,
-            details: { path: normalized, segmentIndex: segIdx },
+            fix: `Use a single terminal "*" catch-all segment at the end of "${normalized}", e.g. "${suggestion}".`,
+            details: { path: normalized, segment: part },
           }
         );
+      } else if (part === '*') {
+        if (pos < normLen) {
+          throw new RouterError(
+            `Wildcard "*" must be the final segment in route pattern "${normalized}".`,
+            {
+              code: 'NR_RTR_INVALID_WILDCARD',
+              fix: `Replace mid-pattern "*" with a named parameter (e.g. ":segment") or move "*" to the end of "${normalized}".`,
+              details: { path: normalized, segmentIndex: segIdx },
+            }
+          );
+        }
+        hasParams = true;
+        isWildcard = true;
+        ranks.push(3);
+        const parent = node;
+        if (parent.wildcardChild === undefined) {
+          parent.wildcardChild = createNode('*', NodeType.WILDCARD, 0);
+          trackRollback(() => {
+            parent.wildcardChild = undefined;
+          });
+        }
+        ancestors.push((node = parent.wildcardChild));
+        break;
+      } else {
+        ranks.push(0);
+        const key = state.caseSensitive ? part : part.toLowerCase();
+        const parent = node;
+        let child = parent.children.get(key);
+        if (!child) {
+          child = createNode(key, NodeType.STATIC, 0);
+          parent.children.set(key, child);
+          trackRollback(() => {
+            parent.children.delete(key);
+          });
+        }
+        const targetChild = child;
+        collectUriAliases(key, state.caseSensitive, (alias) => {
+          if (!parent.children.has(alias)) {
+            parent.children.set(alias, targetChild);
+            trackRollback(() => {
+              parent.children.delete(alias);
+            });
+          }
+        });
+        node = child;
       }
-      hasParams = true;
-      isWildcard = true;
-      ranks.push(3);
-      node.wildcardChild ??= createNode('*', NodeType.WILDCARD, 0);
-      ancestors.push((node = node.wildcardChild));
-      break;
-    } else {
-      ranks.push(0);
-      const key = state.caseSensitive ? part : part.toLowerCase();
-      let child = node.children.get(key);
-      if (!child) {
-        child = createNode(key, NodeType.STATIC, 0);
-        node.children.set(key, child);
-      }
-      const targetChild = child;
-      collectUriAliases(key, state.caseSensitive, (alias) => {
-        if (!node.children.has(alias)) node.children.set(alias, targetChild);
-      });
-      node = child;
+      ancestors.push(node);
     }
-    ancestors.push(node);
+
+    ({ combinedMiddleware, finalHandler, mergedMetadata } = collectRouteHandlers(
+      method,
+      normalized,
+      middleware,
+      entries,
+      EMPTY_MIDDLEWARE,
+    ));
+
+    existing = node.handlers.get(method);
+    if (existing && !(method === 'HEAD' && existing.autoHead)) {
+      throw new RouterError(`Route conflict: ${method} ${normalized} is already registered.`, {
+        code: 'NR_RTR_ROUTE_CONFLICT',
+        fix: `Remove the duplicate ${method} ${normalized} registration or mount one under a distinct prefix.`,
+        details: { method, path: normalized },
+      });
+    }
+  } catch (err) {
+    // Roll back trie edges in LIFO order so failed registrations leave no zombie nodes.
+    if (rollbacks !== undefined) {
+      for (let i = rollbacks.length - 1; i >= 0; i--) {
+        rollbacks[i]?.();
+      }
+    }
+    throw err;
   }
 
+  if (state.root.depthMask === -1) state.root.depthMask = 0;
   if (segCount > state.maxDepth) state.maxDepth = segCount;
   const leafIdx = ancestors.length - 1;
   const maskEnd = isWildcard ? leafIdx : leafIdx + 1;
@@ -282,86 +390,6 @@ export function addRoute(
     const rem = leafIdx - i;
     const bit = isWildcard ? BIT_WILDCARD : rem < 28 ? 1 << rem : BIT_DEEP;
     a.depthMask = (a.depthMask === -1 ? 0 : (a.depthMask ?? 0)) | bit;
-  }
-
-  const functions: Middleware[] = [];
-  const contributions: MetadataContribution[] = [];
-  const baseMiddleware: Middleware[] = [];
-  let acceptQueryAllowEmptyBody = false;
-  let firstAcceptQueryInFunctions = -1;
-  let hasAcceptQueryMiddleware = false;
-
-  for (const mw of middleware) {
-    const carrier = mw as unknown as Partial<Record<symbol, unknown>>;
-    const contribution = carrier[ROUTE_METADATA] as MetadataContribution | undefined;
-    if (contribution) contributions.push(contribution);
-    if (carrier[ACCEPT_QUERY_GUARD] === true) {
-      hasAcceptQueryMiddleware = true;
-      const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
-      if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
-      continue;
-    }
-    baseMiddleware.push(mw);
-  }
-
-  for (const routeEntry of entries) {
-    const contribution = readContribution(routeEntry);
-    if (contribution) contributions.push(contribution);
-    if (typeof routeEntry === 'function') {
-      const carrier = routeEntry as unknown as Partial<Record<symbol, unknown>>;
-      if (carrier[ACCEPT_QUERY_GUARD] === true) {
-        hasAcceptQueryMiddleware = true;
-        if (firstAcceptQueryInFunctions === -1) {
-          firstAcceptQueryInFunctions = functions.length;
-        }
-        const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
-        if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
-        continue;
-      }
-      functions.push(routeEntry);
-    }
-  }
-
-  const mergedMetadata =
-    contributions.length === 0 ? undefined : Object.freeze(mergeContributions(contributions));
-  const finalHandler = functions.pop();
-  if (!finalHandler) {
-    throw new RouterError('At least one handler is required', {
-      code: 'NR_RTR_MISSING_HANDLER',
-      fix: `Pass a route handler function as the final argument to ${method} ${normalized}.`,
-      details: { method, path: normalized },
-    });
-  }
-
-  if (
-    hasAcceptQueryMiddleware &&
-    mergedMetadata?.acceptQuery !== undefined &&
-    mergedMetadata.acceptQuery.length > 0
-  ) {
-    const guard = createAcceptQueryGuard(mergedMetadata.acceptQuery, {
-      allowEmptyBody: acceptQueryAllowEmptyBody,
-    });
-    const insertAt =
-      firstAcceptQueryInFunctions !== -1 && firstAcceptQueryInFunctions <= functions.length
-        ? firstAcceptQueryInFunctions
-        : 0;
-    functions.splice(insertAt, 0, guard);
-  }
-
-  const combinedMiddleware =
-    functions.length > 0
-      ? baseMiddleware.concat(functions)
-      : baseMiddleware.length > 0
-        ? baseMiddleware.slice()
-        : EMPTY_MIDDLEWARE;
-
-  const existing = node.handlers.get(method);
-  if (existing && !(method === 'HEAD' && existing.autoHead)) {
-    throw new RouterError(`Route conflict: ${method} ${normalized} is already registered.`, {
-      code: 'NR_RTR_ROUTE_CONFLICT',
-      fix: `Remove the duplicate ${method} ${normalized} registration or mount one under a distinct prefix.`,
-      details: { method, path: normalized },
-    });
   }
 
   const routeId =
@@ -400,23 +428,15 @@ export function addRoute(
       ? normalized
       : normalized.toLowerCase();
 
-  let derivedHead: HandlerEntry | undefined;
-  if (method === 'GET' && !node.handlers.has('HEAD')) {
-    const derivedRouteId = allocRouteId(state.routeIds, 'HEAD', normalized);
-    derivedHead = {
-      ...handlerEntry,
-      autoHead: true,
-      autoHeadSource: handlerEntry,
-      metadata: undefined,
-      routeId: derivedRouteId,
-      precedence: {
-        ranks,
-        routeId: derivedRouteId,
-        wildcard: isWildcard,
-      },
-    };
-    node.handlers.set('HEAD', derivedHead);
-  }
+  const derivedHead = attachDerivedHeadIfMissing(
+    node,
+    method,
+    normalized,
+    ranks,
+    isWildcard,
+    handlerEntry,
+    state.routeIds,
+  );
 
   if (staticKey !== undefined) {
     setStaticWithOptionalHead(state, method, staticKey, handlerEntry, derivedHead);

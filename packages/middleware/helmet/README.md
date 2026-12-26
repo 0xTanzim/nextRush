@@ -18,7 +18,7 @@
 | **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports) |
-| **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
+| **Requires** | Node >=24, ESM-only, TypeScript >=7.x |
 | **Introduced** | v3.0.0 |
 
 ## Highlights
@@ -272,7 +272,7 @@ Every default below is read directly from `src/middleware.ts`'s destructuring de
 | `ieNoOpen` | `boolean` | No | `true` | No | Sets `X-Download-Options: noopen` (Internet Explorer only). |
 | `permittedCrossDomainPolicies` | `'none' \| 'master-only' \| 'by-content-type' \| 'all' \| false` | No | `'none'` | No | Controls Adobe Flash/PDF cross-domain policy file loading. |
 | `clearSiteData` | `ClearSiteDataValue[] \| false` | No | `undefined` (header not sent) | Yes | Instructs the browser to clear cache/cookies/storage -- typically used only on a logout route. |
-| `reportingEndpoints` | `Record<string, string> \| false` | No | `undefined` (header not sent) | No | Names Reporting API endpoints for CSP/other report-to targets. Throws if a URL contains a `"` character. |
+| `reportingEndpoints` | `Record<string, string> \| false` | No | `undefined` (header not sent) | No | Names Reporting API endpoints for CSP/other report-to targets. Validated synchronously at construction; invalid names, control characters, or `"` in URLs throw immediately. |
 | `hidePoweredBy` | `boolean` | No | `true` | Yes | Removes `X-Powered-By` via `ctx.remove()` when the context supports it, preventing framework fingerprinting. |
 
 ### Header defaults set by `helmet()`
@@ -302,14 +302,14 @@ Every default below is read directly from `src/middleware.ts`'s destructuring de
 | Requirement | Version |
 | ----------- | ------- |
 | NextRush | 3.x |
-| Node.js | >=22 |
-| TypeScript | >=5.x |
+| Node.js | >=24 |
+| TypeScript | >=7.x |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js >=22 | Yes | ESM-only |
+| Node.js >=24 | Yes | ESM-only |
 | Bun / Deno / Edge | Yes / Yes / Yes | Zero `node:` imports -- sets response headers only; nonce generation uses the Web Crypto API (`crypto.getRandomValues`) |
 
 **Integration**
@@ -318,7 +318,7 @@ Every default below is read directly from `src/middleware.ts`'s destructuring de
 - **Incompatible with:** none directly -- a middleware that also writes one of these 13 headers after `helmet()` runs will overwrite Helmet's value for that response.
 
 > [!IMPORTANT]
-> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=22, CommonJS consumers
+> NextRush is **ESM-only, permanently** -- no CommonJS build. On Node >=24, CommonJS consumers
 > can `require()` this ESM package natively. See the
 > [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 

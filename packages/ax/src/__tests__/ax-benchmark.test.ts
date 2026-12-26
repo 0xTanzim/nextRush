@@ -1,4 +1,4 @@
-import type { BenchmarkReport, BenchmarkRouteResult, MemoryProbe } from '@nextrush/types';
+import type { BenchmarkReport, BenchmarkRouteResult, MemoryProbe } from '../types';
 import { describe, expect, it } from 'vitest';
 import {
   aggregateProcessRuns,
@@ -308,8 +308,8 @@ describe('AX Benchmark Statistics & Verdict Engine', () => {
   });
 
   it('rejects malformed or NaN-poisoned baseline JSON with NR_BENCH_INVALID_BASELINE', () => {
-    expect(() => validateBenchmarkReport(null)).toThrowError(/NR_BENCH_INVALID_BASELINE|Invalid benchmark baseline/);
-    expect(() => validateBenchmarkReport({ schema: 'wrong' })).toThrowError(/expected schema/);
+    expect(() => validateBenchmarkReport(null)).toThrow(/NR_BENCH_INVALID_BASELINE|Invalid benchmark baseline/);
+    expect(() => validateBenchmarkReport({ schema: 'wrong' })).toThrow(/expected schema/);
     const bad = makeSyntheticReport({});
     (bad.routes[0] as unknown as Record<string, unknown>).rps = Number.NaN;
     try {
@@ -1158,7 +1158,11 @@ describe('benchmark-stats sparse and invalid-input fallbacks', () => {
     expect(detectTukeyOutliers([5, 5, 5, 5, 5])).toEqual([false, false, false, false, false]);
     expect(detectTukeyOutliers([1, 2, 3, 4, 100])).toEqual([false, false, false, false, true]);
 
-    const sparse = [1, , 3, 100, 2] as readonly number[];
+    const sparse: number[] = [];
+    sparse[0] = 1;
+    sparse[2] = 3;
+    sparse[3] = 100;
+    sparse[4] = 2;
     expect(Number.isNaN(sampleVariance(sparse))).toBe(true);
     expect(detectTukeyOutliers(sparse)).toHaveLength(5);
 

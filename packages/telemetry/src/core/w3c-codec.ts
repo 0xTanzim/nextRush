@@ -1,5 +1,5 @@
 import type { Context } from '@nextrush/types';
-import { hasControlChar as hasControlChars } from '@nextrush/shared/text';
+import { hasControlChar as hasControlChars } from '@nextrush/http-codec/text';
 
 import { TelemetryConfigError } from './errors';
 import type { BaggagePolicy, TraceContext } from './types';
@@ -30,28 +30,52 @@ for (let c = 65; c <= 90; c++) TCHAR_LUT[c] = 1;
 for (let c = 97; c <= 122; c++) TCHAR_LUT[c] = 1;
 
 const CSPRNG_POOL_BYTES = 4096;
-const csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
-const csprngU32 = new Uint32Array(csprngPool.buffer);
-const views16: readonly Uint8Array[] = Array.from({ length: 256 }, (_, i) =>
-  csprngPool.subarray(i << 4, (i << 4) + 16),
-);
-const views8: readonly Uint8Array[] = Array.from({ length: 512 }, (_, i) =>
-  csprngPool.subarray(i << 3, (i << 3) + 8),
-);
+let csprngPool: Uint8Array<ArrayBuffer> | undefined;
+let csprngU32: Uint32Array | undefined;
+let views16: readonly Uint8Array[] | undefined;
+let views8: readonly Uint8Array[] | undefined;
 let csprngOffset = CSPRNG_POOL_BYTES;
+
+function ensureCsprngPool(): Uint8Array<ArrayBuffer> {
+  if (csprngPool === undefined) {
+    csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
+    csprngU32 = new Uint32Array(csprngPool.buffer);
+    views16 = Array.from({ length: 256 }, (_, i) =>
+      csprngPool!.subarray(i << 4, (i << 4) + 16),
+    );
+    views8 = Array.from({ length: 512 }, (_, i) =>
+      csprngPool!.subarray(i << 3, (i << 3) + 8),
+    );
+  }
+  return csprngPool;
+}
 
 const HAS_TO_HEX = typeof (Uint8Array.prototype as { toHex?: () => string }).toHex === 'function';
 
-const allowKeysCache = new WeakMap<readonly string[], Set<string>>();
+interface AllowKeysEntry {
+  readonly snapshot: readonly string[];
+  readonly set: Set<string>;
+}
+
+const allowKeysCache = new WeakMap<readonly string[], AllowKeysEntry>();
 
 function getAllowKeysSet(allowKeys: readonly string[] | undefined): Set<string> | undefined {
   if (!allowKeys || allowKeys.length === 0) return undefined;
-  let cached = allowKeysCache.get(allowKeys);
-  if (cached === undefined) {
-    cached = new Set(allowKeys);
-    allowKeysCache.set(allowKeys, cached);
+  const cached = allowKeysCache.get(allowKeys);
+  if (cached !== undefined && cached.snapshot.length === allowKeys.length) {
+    let same = true;
+    for (let i = 0; i < allowKeys.length; i++) {
+      if (cached.snapshot[i] !== allowKeys[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return cached.set;
   }
-  return cached;
+  const snapshot = allowKeys.slice();
+  const set = new Set(snapshot);
+  allowKeysCache.set(allowKeys, { snapshot, set });
+  return set;
 }
 
 function formatBytesFallback(buf: Uint8Array, start: number, byteLength: number): string {
@@ -69,10 +93,11 @@ function ensurePoolBytes(byteLength: number): number {
   if (byteLength > CSPRNG_POOL_BYTES) {
     return -1;
   }
+  const pool = ensureCsprngPool();
   const alignMask = byteLength === 16 ? 15 : byteLength === 8 ? 7 : 0;
   const aligned = alignMask > 0 ? (csprngOffset + alignMask) & ~alignMask : csprngOffset;
   if (aligned + byteLength > CSPRNG_POOL_BYTES) {
-    globalThis.crypto.getRandomValues(csprngPool);
+    globalThis.crypto.getRandomValues(pool);
     csprngOffset = byteLength;
     return 0;
   }
@@ -159,34 +184,36 @@ export function formatTraceparent(traceId: string, spanId: string, sampled: bool
 export function randomHexBytes(byteLength: number): string {
   const poolStart = ensurePoolBytes(byteLength);
   if (poolStart >= 0) {
+    const pool = csprngPool!;
+    const u32 = csprngU32!;
     if (byteLength === 16) {
       const u32Idx = poolStart >>> 2;
-      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]! | csprngU32[u32Idx + 2]! | csprngU32[u32Idx + 3]!) === 0) {
+      if ((u32[u32Idx]! | u32[u32Idx + 1]! | u32[u32Idx + 2]! | u32[u32Idx + 3]!) === 0) {
         return '00000000000000000000000000000001';
       }
       if (HAS_TO_HEX) {
-        return (views16[poolStart >>> 4] as Uint8Array & { toHex(): string }).toHex();
+        return (views16![poolStart >>> 4] as Uint8Array & { toHex(): string }).toHex();
       }
-      return formatBytesFallback(csprngPool, poolStart, 16);
+      return formatBytesFallback(pool, poolStart, 16);
     }
     if (byteLength === 8) {
       const u32Idx = poolStart >>> 2;
-      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]!) === 0) {
+      if ((u32[u32Idx]! | u32[u32Idx + 1]!) === 0) {
         return '0000000000000001';
       }
       if (HAS_TO_HEX) {
-        return (views8[poolStart >>> 3] as Uint8Array & { toHex(): string }).toHex();
+        return (views8![poolStart >>> 3] as Uint8Array & { toHex(): string }).toHex();
       }
-      return formatBytesFallback(csprngPool, poolStart, 8);
+      return formatBytesFallback(pool, poolStart, 8);
     }
     let allZero = true;
     for (let i = 0; i < byteLength; i++) {
-      if (csprngPool[poolStart + i]! !== 0) {
+      if (pool[poolStart + i]! !== 0) {
         allZero = false;
         break;
       }
     }
-    const out = formatBytesFallback(csprngPool, poolStart, byteLength);
+    const out = formatBytesFallback(pool, poolStart, byteLength);
     return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
   }
 
@@ -271,27 +298,36 @@ export function parseBaggage(
   const allowSet = getAllowKeysSet(policy.allowKeys);
   const out = new Map<string, string>();
 
-  const parts = header.split(',');
-  for (const part of parts) {
+  let pos = 0;
+  const hLen = header.length;
+  while (pos < hLen) {
     if (out.size >= maxEntries) break;
-    const rawPair = part.trim();
-    if (rawPair.length === 0) continue;
+    let comma = header.indexOf(',', pos);
+    if (comma === -1) comma = hLen;
+    let pStart = pos;
+    let pEnd = comma;
+    pos = comma + 1;
+    while (pStart < pEnd && header.charCodeAt(pStart) <= 0x20) pStart++;
+    while (pEnd > pStart && header.charCodeAt(pEnd - 1) <= 0x20) pEnd--;
+    if (pStart >= pEnd) continue;
 
-    const semi = rawPair.indexOf(';');
-    const kv = semi === -1 ? rawPair : rawPair.slice(0, semi);
-    const eq = kv.indexOf('=');
-    if (eq <= 0) continue;
+    const semi = header.indexOf(';', pStart);
+    const kvEnd = semi !== -1 && semi < pEnd ? semi : pEnd;
+    const eq = header.indexOf('=', pStart);
+    if (eq <= pStart || eq >= kvEnd) continue;
 
-    const key = kv.slice(0, eq).trim();
-    const val = kv.slice(eq + 1).trim();
+    const key = header.slice(pStart, eq).trim();
+    const val = header.slice(eq + 1, kvEnd).trim();
     if (!isValidTcharKey(key)) continue;
     if (allowSet !== undefined && !allowSet.has(key)) continue;
 
     let decoded = val;
-    try {
-      decoded = decodeURIComponent(val);
-    } catch {
-      decoded = val;
+    if (val.includes('%')) {
+      try {
+        decoded = decodeURIComponent(val);
+      } catch {
+        decoded = val;
+      }
     }
     if (hasControlChars(decoded)) continue;
     out.set(key, decoded);

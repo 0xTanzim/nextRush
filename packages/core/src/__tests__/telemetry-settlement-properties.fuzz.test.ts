@@ -1,14 +1,14 @@
-import {
-  StageKind,
-  type CompiledMatcher,
-  type CompiledRouteIR,
-  type Context,
-  type HttpMethod,
-  type RouteHandler,
-  type Router,
-  type TelemetryObserver,
+import { StageKind } from '@nextrush/stage-meta';
+import type {
+  CompiledMatcher,
+  CompiledRouteIR,
+  Context,
+  HttpMethod,
+  RouteHandler,
+  Router,
+  TelemetryObserver,
 } from '@nextrush/types';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 
@@ -100,13 +100,13 @@ function createCountingObserver(): TelemetryObserver & {
   starts: number;
   ends: number;
   endStatuses: number[];
-  matched: Array<{ pattern: string; methodId: number }>;
+  matched: { pattern: string; methodId: number }[];
 } {
   const state = {
     starts: 0,
     ends: 0,
     endStatuses: [] as number[],
-    matched: [] as Array<{ pattern: string; methodId: number }>,
+    matched: [] as { pattern: string; methodId: number }[],
   };
   return Object.assign(state, {
     onRequestStart(_ctx: Context, _startNs: number) {
@@ -126,7 +126,7 @@ function createCountingObserver(): TelemetryObserver & {
 describe('bare-observer telemetry settlement property fuzz', () => {
   it('keeps exact 1x onRequestEnd status parity and blocks onRouteMatched on auth-guard short-circuits', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.record({
           routeKind: fc.constantFrom<RouteKind>(
             'static',
@@ -248,7 +248,7 @@ describe('bare-observer telemetry settlement property fuzz', () => {
 
   it('finalizes armed fetch timeout exactly once with status 504 for bare observers', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 15, max: 25 }), async (timeoutMs) => {
+      fc.property(fc.integer({ min: 15, max: 25 }), async (timeoutMs) => {
         const observer = createCountingObserver();
         const handle = async (ctx: Context): Promise<void> => {
           await new Promise<void>((resolve) => setTimeout(resolve, timeoutMs + 60));

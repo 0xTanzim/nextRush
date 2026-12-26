@@ -48,7 +48,7 @@ describe('Chunked-encoding trailers', () => {
     const data = await new Promise<string>((resolve) => {
       const socket: Socket = connect({ host: '127.0.0.1', port });
       socket.on('connect', () => socket.write(raw));
-      collectFor(socket, 500).then(resolve);
+      void collectFor(socket, 500).then(resolve);
     });
 
     expect(sawTrailerAsHeader).toBe(false);
@@ -77,7 +77,7 @@ describe('Keep-alive connection reuse', () => {
           socket.write('GET /second HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
         }
       });
-      collectFor(socket, 1000).then(resolve);
+      void collectFor(socket, 1000).then(resolve);
     });
 
     const responses = data.split('HTTP/1.1').filter((s) => s.length > 0);
@@ -107,7 +107,7 @@ describe('Pipelined requests (response ordering)', () => {
             'GET /fast HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'
         );
       });
-      collectFor(socket, 1000).then(resolve);
+      void collectFor(socket, 1000).then(resolve);
     });
 
     const firstSlowIdx = data.indexOf('"path":"/slow"');

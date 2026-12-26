@@ -1,6 +1,7 @@
-import { DISPATCH_SETTLED_SYNC, type Context, type DispatchMarkerCarrier, type Middleware, type RouteHandler } from '@nextrush/types';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
-import fc from 'fast-check';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { DISPATCH_SETTLED_SYNC } from '@nextrush/stage-meta';
+import type { Context, DispatchMarkerCarrier, Middleware, RouteHandler } from '@nextrush/types';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compileRouteExecutor as compileExecutor } from './_shared/compile-route-executor';
 
@@ -164,7 +165,7 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
       'doubleNext'
     );
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(modeArb, { minLength: 0, maxLength: 5 }),
         fc.boolean(),
         fc.option(fc.integer({ min: 1, max: 100 }), { nil: undefined }),
@@ -227,14 +228,14 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
             };
           });
 
-          const handler: RouteHandler = ((c: Context) => {
+          const handler = ((_c: Context): unknown => {
             actualTrace.push('handler');
             if (retVal !== undefined) {
-              if (asyncHandler) return Promise.resolve(retVal) as unknown as void;
-              return retVal as unknown as void;
+              if (asyncHandler) return Promise.resolve(retVal);
+              return retVal;
             }
-            return asyncHandler ? (Promise.resolve() as unknown as void) : undefined;
-          }) as RouteHandler;
+            return asyncHandler ? Promise.resolve() : undefined;
+          }) as unknown as RouteHandler;
 
           const executor = compileExecutor(handler, mws);
           let actualErr: string | undefined;
@@ -257,7 +258,7 @@ describe('unrolled compileExecutor parity, RESOLVED_PROMISE identity, and concur
 
   it('50-concurrent uneven-delay interleaving property preserves strict per-request isolation across len=1..3', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.array(fc.integer({ min: 0, max: 6 }), { minLength: 50, maxLength: 50 }),
         async (mwCount, delays) => {

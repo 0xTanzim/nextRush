@@ -116,27 +116,82 @@ test('F-22: position is balanced when runs is a multiple of the framework count'
   assert.equal(balanced.spread, 0);
 });
 
-test('F-22: publishability accepts rotated runs >= MIN_RUNS without forcing a multiple of framework count', () => {
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+test('F-22: publishability rejects rotated runs that do not balance across framework count', () => {
+  const fws = ['a', 'b', 'c'];
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
+  }));
+  const results = { a: mk(8), b: mk(8), c: mk(8) };
   const outcome = derivePublishable(
-    makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
+    makePublishableConfig({ runs: 8, duration: '30s', positionControl: 'rotated', frameworks: fws, positionLog }),
     results
   );
-  assert.equal(outcome.publishable, true, outcome.reason ?? '');
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /not balanced|position/i);
 });
 
 test('F-22: a run whose runs divide evenly by framework count still passes', () => {
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+  const fws = ['a', 'b', 'c'];
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
+  const positionLog = Array.from({ length: 9 }, (_, repeat) => ({
+    repeat,
+    order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
+  }));
+  const results = { a: mk(9), b: mk(9), c: mk(9) };
   const outcome = derivePublishable(
-    makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' }),
+    makePublishableConfig({ runs: 9, duration: '30s', positionControl: 'rotated', frameworks: fws, positionLog }),
     results
   );
   assert.equal(outcome.publishable, true, outcome.reason ?? '');
 });
 
 test('F-20: a busy host cannot back a publishable run', () => {
-  const base = makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' });
-  const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
+  const fws = ['a', 'b', 'c'];
+  const positionLog = Array.from({ length: 9 }, (_, repeat) => ({
+    repeat,
+    order: fws.map((_, idx) => fws[(idx + repeat) % fws.length]),
+  }));
+  const base = makePublishableConfig({ runs: 9, duration: '30s', positionControl: 'rotated', frameworks: fws, positionLog });
+  const mk = (v) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+  });
+  const results = { a: mk(9), b: mk(9), c: mk(9) };
 
   const busy = derivePublishable({ ...base, hostLoadAvgAtStart: 3.5 }, results);
   assert.equal(busy.publishable, false);
@@ -147,11 +202,30 @@ test('F-20: a busy host cannot back a publishable run', () => {
 });
 
 test('F-19: a starved sampler blocks publishability', () => {
+  const fws = ['a', 'b'];
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['a', 'b'] : ['b', 'a'],
+  }));
+  const mk = (v, sampleCoverage) => ({
+    scenarios: {
+      'hello-world': {
+        concurrencyResults: {
+          64: {
+            stats: { mean: 10000 },
+            validRuns: v,
+            runs: Array.from({ length: v }, () => ({ rps: 10000, clientCpu: { busyPct: 30 }, errors: { timeout: 0 } })),
+          },
+        },
+      },
+    },
+    sampleCoverage,
+  });
   const outcome = derivePublishable(
-    makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
+    makePublishableConfig({ runs: 8, duration: '30s', positionControl: 'rotated', frameworks: fws, positionLog }),
     {
-      a: { scenarios: {}, sampleCoverage: { coveragePct: 3.2, starved: true } },
-      b: { scenarios: {}, sampleCoverage: { coveragePct: 99, starved: false } },
+      a: mk(8, { coveragePct: 3.2, starved: true }),
+      b: mk(8, { coveragePct: 99, starved: false }),
     }
   );
   assert.equal(outcome.publishable, false);
@@ -200,7 +274,6 @@ test('F-23: known server-side deviations are actually declared', () => {
     ['express', "app.disable('x-powered-by')", /x-powered-by/i],
     ['fastify', 'keepAliveTimeout:', /keepAliveTimeout/i],
     ['koa', 'app.silent', /silent/i],
-    ['nextrush-v4-class', 'ENABLE_ELU_SAMPLE', /__elu-sample/i],
     ['hono-bun', 'maxRequestBodySize:', /body limit|maxRequestBodySize/i],
     ['elysia-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],
     ['nextrush-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],

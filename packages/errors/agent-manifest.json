@@ -6,10 +6,12 @@
   "source": "packages/errors",
   "entrypoints": [
     ".",
-    "./catalog"
+    "./capabilities",
+    "./catalog",
+    "./structured"
   ],
   "dependencies": {
-    "@nextrush/shared": "workspace:*",
+    "@nextrush/stage-meta": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "peerDependencies": {},

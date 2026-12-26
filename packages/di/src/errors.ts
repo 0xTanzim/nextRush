@@ -1,8 +1,8 @@
-import {
-  NEXTRUSH_ERROR_BRAND,
-  type ErrorSeverity,
-  type NextRushDiagnosticError,
-  type NextRushErrorEnvelope,
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/errors/structured';
+import type {
+  ErrorSeverity,
+  NextRushDiagnosticError,
+  NextRushErrorEnvelope,
 } from '@nextrush/types';
 import type { Token } from './types.js';
 

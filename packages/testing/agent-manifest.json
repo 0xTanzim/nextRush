@@ -8,11 +8,11 @@
     "."
   ],
   "dependencies": {
+    "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
     "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
-    "@nextrush/router": "workspace:*",
-    "@nextrush/types": "workspace:*"
+    "@nextrush/router": "workspace:*"
   },
   "peerDependencies": {},
   "engines": {

@@ -1,9 +1,3 @@
-/**
- * Security harness surface for `@nextrush/adapter-conformance` (tasks 2.1–2.2).
- *
- * @packageDocumentation
- */
-
 export {
   DOT_SEGMENT_PATHS,
   FORGED_FORWARDED_CHAINS,

@@ -1,4 +1,5 @@
-import { UsageError, parseArgs, unknownNameMessage } from '../../../src/core/args.js';
+import { parseArgs, unknownNameMessage } from '../../../src/core/args.js';
+import { UsageError } from '../../../src/core/cli-error.js';
 
 export const STAGES = ['all', 'bundle', 'cold', 'inproc', 'wire', 'probe', 'bookkeeping', 'hygiene', 'edge', 'profile'];
 export const RUNTIMES = ['bun', 'node', 'deno'];

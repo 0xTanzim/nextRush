@@ -28,6 +28,57 @@ describe('appendVary', () => {
 
     expect(set).not.toHaveBeenCalled();
   });
+
+  it('appends onto an existing multi-value Vary header without duplicating case-insensitively', () => {
+    const set = vi.fn();
+    const ctx = {
+      set,
+      raw: { res: { getHeader: () => '  Accept-Encoding ,  Origin  ' } },
+    } as unknown as Context;
+
+    appendVary(ctx, 'origin');
+    expect(set).not.toHaveBeenCalled();
+
+    appendVary(ctx, 'Accept-Language');
+    expect(set).toHaveBeenCalledWith('Vary', 'Accept-Encoding, Origin, Accept-Language');
+
+    set.mockClear();
+    appendVary(ctx, 'accept-language');
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('treats an existing comma-separated wildcard Vary header as dominant', () => {
+    const set = vi.fn();
+    const ctx = {
+      set,
+      raw: { res: { getHeader: () => 'Accept-Encoding, *' } },
+    } as unknown as Context;
+
+    appendVary(ctx, 'Origin');
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('stops appending once a wildcard is appended after an initial token', () => {
+    const { ctx, set } = createVaryContext();
+
+    appendVary(ctx, 'Origin');
+    appendVary(ctx, '*');
+    set.mockClear();
+    appendVary(ctx, 'Accept-Encoding');
+
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('appends cleanly after comma-only existing Vary header', () => {
+    const set = vi.fn();
+    const ctx = {
+      set,
+      raw: { res: { getHeader: () => ' , , ' } },
+    } as unknown as Context;
+
+    appendVary(ctx, 'Origin');
+    expect(set).toHaveBeenCalledWith('Vary', 'Origin');
+  });
 });
 
 describe('buildMethodList', () => {

@@ -3,16 +3,29 @@ import { afterEach, test } from 'node:test';
 
 import { registerDriver, unregisterDriver } from '../../drivers/index.js';
 import { derivePublishable, withRecomputedPublishable } from '../../gates/publishable.js';
+import { STORED_REPORT_SCHEMA } from '../../report/report-validation.js';
 import { makePublishableConfig, multiFrameworkResults, resultsWithTimeouts } from './publishable-fixtures.js';
 
 const single = resultsWithTimeouts(0);
 
 test('control: the compliant fixture is publishable, so every failure below is caused by its one planted violation', () => {
-  assert.deepEqual(derivePublishable(makePublishableConfig(), single), { publishable: true, reason: null });
-  assert.deepEqual(
-    derivePublishable(makePublishableConfig({ positionControl: 'rotated', runs: 4 }), multiFrameworkResults()),
-    { publishable: true, reason: null }
+  const singleOutcome = derivePublishable(makePublishableConfig(), single);
+  assert.equal(singleOutcome.publishable, true);
+  assert.equal(singleOutcome.reason, null);
+  assert.equal(singleOutcome.positionBalance.balanced, true);
+  assert.equal(singleOutcome.evidenceStrength, 'confirmatory');
+
+  const positionLog = Array.from({ length: 8 }, (_, repeat) => ({
+    repeat,
+    order: repeat % 2 === 0 ? ['raw-node', 'nextrush-v4'] : ['nextrush-v4', 'raw-node'],
+  }));
+  const multiOutcome = derivePublishable(
+    makePublishableConfig({ positionControl: 'rotated', runs: 8, positionLog }),
+    multiFrameworkResults(0, 8)
   );
+  assert.equal(multiOutcome.publishable, true);
+  assert.equal(multiOutcome.reason, null);
+  assert.equal(multiOutcome.positionBalance.balanced, true);
 });
 
 for (const profile of ['quick', 'verify', 'stress']) {
@@ -130,6 +143,7 @@ test('G1: a busy host at run start is not publishable', () => {
 
 test('M2: a recorded diagnostic-saturation run stays non-publishable when its report is regenerated', () => {
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: false,
     profile: 'full',
     tool: 'wrk',
@@ -146,6 +160,7 @@ test('M2: regeneration reads the tool from the report when the configuration pre
   const configuration = makePublishableConfig();
   delete configuration.tool;
   const regenerated = withRecomputedPublishable({
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     tool: 'fallback-toy',
     configuration,
@@ -159,6 +174,7 @@ test('M2: regeneration reads the profile name from the report when the configura
   const configuration = makePublishableConfig({ profilePublishable: false });
   delete configuration.profile;
   const regenerated = withRecomputedPublishable({
+    schemaVersion: STORED_REPORT_SCHEMA,
     publishable: true,
     profile: 'verify',
     configuration,

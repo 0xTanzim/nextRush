@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { batch, context, doctor, explain, inspect, inspectCompiledIR, trace, tree } from '../index.js';
-import { createAxTracePass, type TraceHop } from '../trace-pass.js';
-import { DOCTOR_PROVIDER, ROUTE_METADATA, StageKind, type CompiledAppIR } from '@nextrush/types';
+import { createAxTracePass } from '../trace-pass.js';
+import { CURRENT_IR_SCHEMA_VERSION, DOCTOR_PROVIDER, ROUTE_METADATA, StageKind } from '@nextrush/stage-meta';
+import type { Middleware, StageIR } from '@nextrush/types';
+import type { TraceHop } from '../types.js';
 import { computeModelHash } from '../model-hash.js';
 import { createCompilableTestRouter } from './_shared/compilable-test-router.js';
 
@@ -13,7 +15,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     app.use(async (ctx, next) => {
       ctx.set('x-trace-hdr', 'initial');
       if (ctx.query.rewrite === '1') {
-        ctx.path = '/rewritten';
+        (ctx as { path: string }).path = '/rewritten';
       }
       if (ctx.query.unawaited === '1') {
         void next();
@@ -23,13 +25,13 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
       await next();
     });
 
-    app.get('/sync-return', (ctx) => {
+    app.get('/sync-return', ((ctx: { set: (k: string, v: string) => void }) => {
       ctx.set('x-trace-hdr', 'updated');
       ctx.set('x-added', 'yes');
       return { ok: 'sync' };
-    });
+    }) as never);
 
-    app.get('/async-return', async () => ({ ok: 'async' }));
+    app.get('/async-return', (async () => ({ ok: 'async' })) as never);
 
     app.get('/rewritten', (ctx) => {
       ctx.json({ rewritten: true });
@@ -69,58 +71,46 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const pass = createAxTracePass({ onStageEnd: (h) => hops.push(h) });
     expect(pass.name).toBe('ax-trace');
 
-    const irRes = pass.apply(
+    const rawStage: StageIR = {
+      kind: StageKind.HANDLER,
+      name: 'raw',
+      fn: async () => {},
+    };
+    let wrappedStageFn: Middleware = rawStage.fn;
+    pass.observe(
       {
-        irSchemaVersion: 1,
-        routes: [
-          {
-            id: 2,
-            method: 'GET',
-            pattern: '/raw',
-            caps: 0,
-            staticSegments: ['raw'],
-            params: [],
-            preStages: [],
-            postStages: [],
-            stages: [
-              {
-                kind: StageKind.HANDLER,
-                fn: async () => {},
-              },
-            ],
-          },
-        ],
-        fallbackStages: [],
-        globalStages: { preStages: [], postStages: [], hasAfter: false },
-        modelHash: '0',
-      } as unknown as CompiledAppIR,
+        observeAllStages(wrapperFn: (fn: Middleware, stage: StageIR, oid: number, route: undefined) => Middleware) {
+          wrappedStageFn = wrapperFn(rawStage.fn, rawStage, 1, undefined);
+          return this;
+        },
+      } as never,
       {
         app: {},
         stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
-      } as never
+        routeCount: 1,
+      }
     );
-    const wrappedStageFn = irRes.ir.routes[0]!.stages[0]!.fn;
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       res: { getHeaders: () => ({ 'x-arr': ['a', 1, null], 'x-num': 42, 'x-skip': undefined, 'x-obj': {} }) },
-    } as never);
+    } as never, async () => {});
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       _cold: [0, 0, 0, 0, 0, { contentType: 'text/plain', extraHeaders: () => [['x-k', ['v1', 'v2']], ['x-s', 'one']] }],
-    } as never);
+    } as never, async () => {});
     await wrappedStageFn({
       method: 'GET',
       path: '/raw',
       status: 200,
       responded: false,
       _cold: [0, 0, 0, 0, 0, undefined, 0, 0, 0, 0, 0, 0, 0, new Headers({ 'x-fast': 'yes' })],
-    } as never);
+    } as never, async () => {});
     expect(hops.length).toBe(3);
   });
 
@@ -145,10 +135,9 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(m.routes?.length).toBe(2);
 
     const batchRes = await batch(app, [
-      { id: 's1', method: 'GET', path: '/users/42', expect: { status: 200 } },
-      { id: 's2', method: 'GET', path: '/missing', expect: { status: 404 } },
+      { method: 'GET', path: '/users/42', expect: { status: 200 } },
+      { method: 'GET', path: '/missing', expect: { status: 404 } },
       {
-        id: 's3',
         method: 'POST',
         path: '/users',
         body: { name: 'Ada' },
@@ -160,7 +149,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(batchRes.steps.length).toBe(3);
 
     const badBatch = await batch(app, [
-      { id: 'bad1', method: 'GET', path: '/users/42', expect: { status: 500 } },
+      { method: 'GET', path: '/users/42', expect: { status: 500 } },
     ]);
     expect(badBatch.ok).toBe(false);
 
@@ -182,7 +171,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(metaModel.routes?.length).toBe(2);
     const treeOut = tree(appMeta);
     expect(treeOut).toBeDefined();
-    const ctxOut = context(appMeta, 'GET', '/items/42');
+    const ctxOut = context(appMeta, { method: 'GET', route: '/items/42' });
     expect(ctxOut).toBeDefined();
     const expParam = explain(appMeta, 'GET', '/items/42');
     expect(expParam.matched).toBe(true);
@@ -193,23 +182,23 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     const traceParam = await trace(appMeta, '/items/99', { method: 'GET', headers: { 'x-test': '1' } });
     expect(traceParam.status).toBe(200);
     const badHeaderBatch = await batch(appMeta, [
-      { id: 'h1', method: 'GET', path: '/items/99', expect: { status: 200, headers: { 'x-missing': 'nope' } } },
-      { id: 'b1', method: 'POST', path: '/items', body: { ok: true }, expect: { status: 201, body: { ok: false } } },
+      { method: 'GET', path: '/items/99', expect: { status: 200, headers: { 'x-missing': 'nope' } } },
+      { method: 'POST', path: '/items', body: { ok: true }, expect: { status: 201, body: { ok: false } } },
     ]);
     expect(badHeaderBatch.ok).toBe(false);
-    const tracePost = await trace(appMeta, '/items', { method: 'POST', body: '{"a":1}', query: { q: '1' } });
+    const tracePost = await trace(appMeta, '/items?q=1', { method: 'POST', body: '{"a":1}' });
     expect(tracePost.status).toBe(201);
     const metaDoc = doctor(appMeta);
     expect(Array.isArray(metaDoc.checks)).toBe(true);
     const h1 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: true,
       strict: true,
       caseSensitive: true,
       routes: [{ method: 'GET', pattern: '/a', caps: 0, executionTier: 'compiled', autoHead: true }],
     } as never);
     const h2 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: false,
       strict: false,
       caseSensitive: false,
@@ -224,10 +213,10 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(explain(appMeta, 'HEAD', '/items/42').matched).toBe(true);
     expect(explain(appMeta, 'DELETE', '/missing').matched).toBe(false);
     expect(explain(appMeta, 'PATCH', '/items/42').matched).toBe(false);
-    expect(context(appMeta, 'POST', '/items')).toBeDefined();
-    expect(context(appMeta, 'GET', '/missing')).toBeDefined();
+    expect(context(appMeta, { method: 'POST', route: '/items' })).toBeDefined();
+    expect(context(appMeta, { method: 'GET', route: '/missing' })).toBeDefined();
     const h3 = computeModelHash({
-      irSchemaVersion: 1,
+      irSchemaVersion: CURRENT_IR_SCHEMA_VERSION,
       hasTelemetry: true,
       strict: false,
       caseSensitive: true,
@@ -235,7 +224,7 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     } as never);
     expect(h3).not.toBe(h1);
     const textMismatch = await batch(appMeta, [
-      { id: 't1', method: 'GET', path: '/items/99', expect: { status: 200, body: { id: '99' }, headers: { 'content-type': 'application/json' } } },
+      { method: 'GET', path: '/items/99', expect: { status: 200, body: { id: '99' }, headers: { 'content-type': 'application/json' } } },
     ]);
     expect(textMismatch.ok).toBe(true);
     const throwingDoc = doctor(appMeta);
@@ -251,5 +240,115 @@ describe('@nextrush/ax trace-pass, explain, and doctor branch coverage', () => {
     expect(filteredTree.routes.length).toBeGreaterThanOrEqual(1);
     const filteredCtx = context(appMeta, { method: 'GET', prefix: '/items', maxRoutes: 1, maxTokens: 500 } as never);
     expect(filteredCtx).toBeDefined();
+  });
+
+  it('preserves security capabilities when createAxTracePass wraps a cors-capability middleware during compile', async () => {
+    const { StageEffects, tagSecurityCapabilities, tagStageEffects } = await import('@nextrush/stage-meta');
+    const corsMw = tagSecurityCapabilities(
+      tagStageEffects(async (ctx, next) => {
+        ctx.set('access-control-allow-origin', 'https://app.example');
+        await next();
+      }, StageEffects.HARDENS_HTTP),
+      ['cors'],
+    );
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(corsMw);
+    app.get('/hello', (ctx) => ctx.json({ ok: true }));
+    const hops: TraceHop[] = [];
+    app.addPlanObserver(createAxTracePass({ onStageEnd: (h) => hops.push(h) }));
+
+    await app.ready();
+    const compiled = app.compile();
+    const res = await app.fetch(
+      new Request('http://localhost/hello', { headers: { origin: 'https://app.example' } }),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://app.example');
+    const corsStage = compiled.ir.routes[0]?.stages.find((s) => s.securityCapabilities?.includes('cors'));
+    expect(corsStage).toBeDefined();
+    expect(hops.length).toBeGreaterThan(0);
+  });
+
+  it('redacts sensitive headers in trace hops by default and reveals them only with showSecrets: true', async () => {
+    const app = createApp({ router: createCompilableTestRouter() });
+    app.use(async (ctx, next) => {
+      ctx.set('Set-Cookie', 'session=super-secret-token; HttpOnly');
+      ctx.set('Authorization', 'Bearer top-secret');
+      ctx.set('X-Api-Key', 'sk_live_123');
+      ctx.set('X-Request-Id', 'req-1');
+      await next();
+    });
+    app.get('/secret-hops', (ctx) => {
+      ctx.set('X-Api-Key', 'sk_live_rotated');
+      ctx.json({ ok: true });
+    });
+
+    const redacted = await trace(app, '/secret-hops');
+    const serializedRedacted = JSON.stringify(redacted);
+    expect(redacted.secretsRedacted).toBe(true);
+    expect(serializedRedacted).not.toContain('super-secret-token');
+    expect(serializedRedacted).not.toContain('top-secret');
+    expect(serializedRedacted).not.toContain('sk_live_123');
+    expect(serializedRedacted).not.toContain('sk_live_rotated');
+    expect(redacted.hops.some((h) => h.headersAdded['set-cookie'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['authorization'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['x-api-key'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersModified['x-api-key'] === '[REDACTED]')).toBe(true);
+    expect(redacted.hops.some((h) => h.headersAdded['x-request-id'] === 'req-1')).toBe(true);
+
+    const revealed = await trace(app, '/secret-hops', { showSecrets: true });
+    expect(revealed.secretsRedacted).toBe(false);
+    expect(revealed.hops.some((h) => h.headersAdded['set-cookie'] === 'session=super-secret-token; HttpOnly')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['authorization'] === 'Bearer top-secret')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['x-api-key'] === 'sk_live_rotated')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersModified['x-api-key'] === 'sk_live_rotated')).toBe(true);
+    expect(revealed.hops.some((h) => h.headersAdded['x-request-id'] === 'req-1')).toBe(true);
+
+    const directHops: TraceHop[] = [];
+    const directPass = createAxTracePass({ onStageEnd: (h) => directHops.push(h) });
+    let directHeaders: Record<string, string> = { authorization: 'Bearer initial-token' };
+    const stage: StageIR = {
+      kind: StageKind.HANDLER,
+      name: 'direct-secret',
+      fn: async () => {
+        directHeaders = {
+          'set-cookie': 'session=s3cr3t-direct-cookie',
+          authorization: 'Bearer direct-token',
+          'x-api-key': 'sk_direct_1',
+          'x-request-id': 'req-direct',
+        };
+      },
+    };
+    let wrapped: Middleware = stage.fn;
+    directPass.observe(
+      {
+        observeAllStages(wrapperFn: (fn: Middleware, s: StageIR, oid: number, route: undefined) => Middleware) {
+          wrapped = wrapperFn(stage.fn, stage, 1, undefined);
+          return this;
+        },
+      } as never,
+      {
+        app: {},
+        stackStages: { guardPreStages: [], rootPreStages: [], postStages: [], fallbackStages: [] },
+        routeCount: 1,
+      },
+    );
+    await wrapped(
+      {
+        method: 'GET',
+        path: '/direct',
+        status: 200,
+        responded: false,
+        res: { getHeaders: () => directHeaders },
+      } as never,
+      async () => {},
+    );
+    expect(directHops[0]?.headersAdded['set-cookie']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersModified['authorization']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersAdded['x-api-key']).toBe('[REDACTED]');
+    expect(directHops[0]?.headersAdded['x-request-id']).toBe('req-direct');
+    expect(JSON.stringify(directHops)).not.toContain('s3cr3t-direct-cookie');
+    expect(JSON.stringify(directHops)).not.toContain('direct-token');
+    expect(JSON.stringify(directHops)).not.toContain('sk_direct_1');
   });
 });

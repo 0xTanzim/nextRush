@@ -17,15 +17,12 @@ describe('Incremental build cache (M1 — cache)', () => {
   beforeEach(async () => {
     const path = await import( NODE_PATH);
     const os = await import('node:os');
-    cacheFile = path.join(os.tmpdir(), 'nextrush-cache-' + Date.now() + '.json');
+    cacheFile = path.join(os.tmpdir(), `nextrush-cache-${Date.now()}.json`);
   });
 
   afterEach(async () => {
     const fs = await import( NODE_FS_PROMISES);
-    try {
-      await fs.unlink(cacheFile);
-    } catch {
-    }
+    await fs.unlink(cacheFile).catch(() => undefined);
   });
 
   it('should hash source content consistently', () => {

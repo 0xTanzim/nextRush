@@ -1,11 +1,13 @@
-import { MIDDLEWARE_META, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
-import { hdrBit } from '@nextrush/shared/http';
-import { hasCtlChar } from '@nextrush/shared/text';
-import { RESOLVED_PROMISE } from '@nextrush/shared/settle';
+import { hdrBit } from '@nextrush/http-codec/http';
+import { SET_TRUSTED_HEADERS } from '@nextrush/http-codec/symbols';
+import { hasCtlChar } from '@nextrush/http-codec/text';
+import { RESOLVED_PROMISE } from '@nextrush/http-codec/thenable';
+import { StageEffects, stampMiddlewareMeta, tagStageEffects } from '@nextrush/stage-meta';
+import type { Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
-import { describeThrown, HelmetError } from './errors.js';
+import { HelmetError } from './errors.js';
 import { buildPermissionsPolicyHeader } from './permissions.js';
 import type {
   ClearSiteDataValue,
@@ -25,10 +27,18 @@ function buildHstsHeader(options: StrictTransportSecurityOptions): string {
   return value;
 }
 
+const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
 function buildReportingEndpointsHeader(endpoints: Record<string, string>): string {
   return Object.entries(endpoints)
     .map(([name, url]) => {
       const sanitizedName = sanitizeHeaderValue(name);
+      if (!TOKEN_RE.test(sanitizedName)) {
+        throw new HelmetError(
+          'HELMET_INVALID_REPORTING_ENDPOINT',
+          `[@nextrush/helmet] Security Error: Reporting endpoint name is invalid.`
+        );
+      }
       const sanitizedUrl = sanitizeHeaderValue(url);
       if (sanitizedUrl.includes('"')) {
         throw new HelmetError(
@@ -46,8 +56,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
 }
 
 let cachedDefaultCspHeader: string | undefined;
-
-const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 type TrustedHeadersFn = (
   names: readonly string[],
@@ -108,7 +116,6 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   // WHY: Pre-compile every security header pair once at middleware creation time so
   // request dispatch runs synchronously with 0 header rebuilds, 0 object spreads, and 0 async frames.
   const staticHeaders: [string, string][] = [];
-  let deferredConfigError: Error | undefined;
 
   if (contentSecurityPolicy !== false) {
     const { directives, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
@@ -174,20 +181,10 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     staticHeaders.push([HEADERS.CLEAR_SITE_DATA, buildClearSiteDataHeader(clearSiteData)]);
   }
   if (reportingEndpoints) {
-    try {
-      staticHeaders.push([
-        HEADERS.REPORTING_ENDPOINTS,
-        buildReportingEndpointsHeader(reportingEndpoints),
-      ]);
-    } catch (err) {
-      deferredConfigError =
-        err instanceof Error ? err : new HelmetError('HELMET_INVALID_CONFIG', describeThrown(err));
-    }
-  }
-
-  if (deferredConfigError !== undefined) {
-    const err = deferredConfigError;
-    return () => Promise.reject(err);
+    staticHeaders.push([
+      HEADERS.REPORTING_ENDPOINTS,
+      buildReportingEndpointsHeader(reportingEndpoints),
+    ]);
   }
 
   const headerCount = staticHeaders.length;
@@ -204,38 +201,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const canBatch = headerCount > 0 && isTrustedStaticBatch(staticNames, staticValues);
   let cachedTpl: Headers | undefined;
 
-  if (hidePoweredBy) {
-    const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-      if (ctx.remove) {
-        ctx.remove(HEADERS.X_POWERED_BY);
-      }
-      if (canBatch) {
-        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
-          SET_TRUSTED_HEADERS
-        ];
-        if (batch !== undefined) {
-          const tpl =
-            // capability-exempt: Bun-specific prebuilt Headers template fast path
-            (ctx as unknown as { runtime?: string }).runtime === 'bun'
-              ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
-              : undefined;
-          batch.call(ctx, staticNames, staticValues, trustedMask, tpl);
-          return next ? next() : RESOLVED_PROMISE;
-        }
-      }
-      for (let i = 0; i < headerCount; i++) {
-        ctx.set(staticNames[i]!, staticValues[i]!);
-      }
-      return next ? next() : RESOLVED_PROMISE;
-    }) as unknown as NexrushMiddleware;
-    Object.defineProperty(mw, MIDDLEWARE_META, {
-      value: { name: 'helmet', category: 'security' },
-      enumerable: false,
-    });
-    return mw;
-  }
-
-  const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+  const applyStaticHeaders = (ctx: HelmetContext): void => {
     if (canBatch) {
       const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
         SET_TRUSTED_HEADERS
@@ -247,19 +213,28 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
             ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
             : undefined;
         batch.call(ctx, staticNames, staticValues, trustedMask, tpl);
-        return next ? next() : RESOLVED_PROMISE;
+        return;
       }
     }
     for (let i = 0; i < headerCount; i++) {
       ctx.set(staticNames[i]!, staticValues[i]!);
     }
-    return next ? next() : RESOLVED_PROMISE;
-  }) as unknown as NexrushMiddleware;
-  Object.defineProperty(mw, MIDDLEWARE_META, {
-    value: { name: 'helmet', category: 'security' },
-    enumerable: false,
-  });
-  return mw;
+  };
+
+  const mw = (
+    hidePoweredBy
+      ? (ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+          if (ctx.remove) ctx.remove(HEADERS.X_POWERED_BY);
+          applyStaticHeaders(ctx);
+          return next ? next() : RESOLVED_PROMISE;
+        }
+      : (ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+          applyStaticHeaders(ctx);
+          return next ? next() : RESOLVED_PROMISE;
+        }
+  ) as unknown as NexrushMiddleware;
+  stampMiddlewareMeta(mw, { name: 'helmet', category: 'security' });
+  return tagStageEffects(mw, StageEffects.HARDENS_HTTP);
 }
 
 export default helmet;

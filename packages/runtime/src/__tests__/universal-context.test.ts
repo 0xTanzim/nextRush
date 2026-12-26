@@ -6,6 +6,14 @@ import {
 } from '../universal-context';
 
 describe('UniversalWebContext', () => {
+  it('creates a dense array for lazily allocated cold context slots', () => {
+    const ctx = new UniversalWebContext(new Request('http://localhost/'));
+    expect(ctx.headers).toBeDefined();
+    const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
+    expect(Array.isArray(cold)).toBe(true);
+    expect(cold).toBeDefined();
+    for (let i = 0; i < 18; i++) expect(i in cold!).toBe(true);
+  });
   describe('5-signature invocation normalization', () => {
     it('normalizes Shape 1: Cloudflare Workers 3-arg (req, env, ctx)', () => {
       const waitUntilFn = vi.fn();
@@ -18,12 +26,22 @@ describe('UniversalWebContext', () => {
         }),
         mockEnv,
         mockCtx,
-        { proxy: 1 }
+        { proxy: 1, platform: 'cloudflare-workers' }
       );
 
       expect(ctx.env).toEqual(mockEnv);
       expect(ctx.executionContext).toBe(mockCtx);
       expect(ctx.ip).toBe('203.0.113.195');
+
+      const nonCloudflareCtx = new UniversalWebContext(
+        new Request('http://localhost/api/test', {
+          headers: { 'cf-connecting-ip': '203.0.113.195' },
+        }),
+        mockEnv,
+        mockCtx,
+        { proxy: 1 }
+      );
+      expect(nonCloudflareCtx.ip).toBe('');
 
       const bgPromise = Promise.resolve('done');
       ctx.waitUntil(bgPromise);

@@ -1,4 +1,5 @@
-import { getHttpStatusMessage } from '@nextrush/errors';
+import { HttpError, getHttpStatusMessage, toErrorEnvelope } from '@nextrush/errors';
+import type { NextRushErrorEnvelope } from '@nextrush/types';
 
 /**
  * The lowest status treated as an error by the last resort.
@@ -15,8 +16,8 @@ export const LAST_RESORT_ERROR_STATUS = 400;
  * The body for an error status that reached finalization with nothing written.
  *
  * @param status - The error status the response would carry.
- * @returns The framework's error envelope, `{ error: <status message> }`.
+ * @returns A canonical `nextrush.error.v1` envelope for the status.
  */
-export function unansweredErrorBody(status: number): { error: string } {
-  return { error: getHttpStatusMessage(status) };
+export function unansweredErrorBody(status: number): NextRushErrorEnvelope {
+  return toErrorEnvelope(new HttpError(status, getHttpStatusMessage(status), { expose: true }));
 }

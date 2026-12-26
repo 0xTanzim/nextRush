@@ -1,14 +1,27 @@
+import { HTTP_METHODS } from '@nextrush/http-codec/http';
 import {
-  HTTP_METHODS,
-  INSPECT_PROVIDER,
-  type ApplicationModel,
-  type DoctorCheck,
-  type DoctorReport,
-  type MiddlewareIdentity,
-  type RouteExplainReport,
+  collectCollapsedDuplicatePaths,
+  normalizeAxExplainPath,
+} from '@nextrush/http-codec/text';
+import { INSPECT_PROVIDER } from '@nextrush/stage-meta';
+import type {
+  DoctorCheck,
+  DoctorReport,
+  MiddlewareIdentity,
+  RouteExplainReport,
+  SecurityProfile,
 } from '@nextrush/types';
+import { matchExplainPattern } from './explain-pattern';
+import type { ApplicationModel } from './types';
 import type { Application, ApplicationMountRecord } from '@nextrush/core';
-import { buildApplicationModel, extractRoutesFromRouter, safeStableJson } from './model';
+import {
+  buildApplicationModel,
+  buildApplicationModelInternal,
+  extractRoutesFromRouter,
+  type ApplicationModelBuildResult,
+} from './model';
+import { analyzeSecurityPolicy } from './security-analyzer';
+import { canonicalJson } from './semantic-projection';
 
 export interface FilterOptions {
   readonly method?: string;
@@ -154,9 +167,25 @@ export function middleware(
   return { middleware: list, omitted };
 }
 
-export function doctor(app: Application): DoctorReport {
-  const model = buildApplicationModel(app);
-  const checks = [...model.checks];
+export interface DoctorOptions {
+  readonly profile?: SecurityProfile;
+  readonly strict?: boolean;
+}
+
+export function doctorFromBuildResult(
+  built: ApplicationModelBuildResult,
+  options?: DoctorOptions,
+): DoctorReport {
+  const checks = [...built.model.checks];
+  if (built.compiled !== undefined) {
+    const securityChecks = analyzeSecurityPolicy(built.compiled, {
+      ...(options?.profile !== undefined ? { profile: options.profile } : {}),
+      ...(options?.strict !== undefined ? { strict: options.strict } : {}),
+      hasErrorHandler: built.hasErrorHandler,
+      existingChecks: checks,
+    });
+    checks.push(...securityChecks);
+  }
   const errors = checks.filter((c) => c.severity === 'error').length;
   const warnings = checks.filter((c) => c.severity === 'warning').length;
   const info = checks.filter((c) => c.severity === 'info').length;
@@ -165,35 +194,14 @@ export function doctor(app: Application): DoctorReport {
   return {
     schema: 'nextrush.doctor.v1',
     status,
-    environment: model.environment,
+    environment: built.model.environment,
     summary: { errors, warnings, info },
     checks,
   };
 }
 
-function matchPattern(pattern: string, path: string): Record<string, string> | null {
-  if ((pattern.length > 1 && pattern.endsWith('/')) !== (path.length > 1 && path.endsWith('/'))) {
-    return null;
-  }
-  const pSegs = pattern.split('/').filter(Boolean);
-  const uSegs = path.split('/').filter(Boolean);
-  const params: Record<string, string> = {};
-  for (let i = 0; i < pSegs.length; i++) {
-    const p = pSegs[i];
-    if (p === undefined) return null;
-    const u = uSegs[i];
-    if (u === undefined) return null;
-    if (p === '*' || p.startsWith('*')) {
-      Object.defineProperty(params, '*', { value: uSegs.slice(i).join('/'), enumerable: true, writable: true, configurable: true });
-      return params;
-    }
-    if (p.startsWith(':')) {
-      Object.defineProperty(params, p.slice(1), { value: u, enumerable: true, writable: true, configurable: true });
-    } else if (p !== u) {
-      return null;
-    }
-  }
-  return pSegs.length === uSegs.length ? params : null;
+export function doctor(app: Application, options?: DoctorOptions): DoctorReport {
+  return doctorFromBuildResult(buildApplicationModelInternal(app), options);
 }
 
 interface LiveMatchResult {
@@ -206,12 +214,7 @@ interface LiveMatchableRouter {
   matchesMountPrefix?: (path: string, prefix: string) => string | undefined;
 }
 
-function joinMountPattern(prefix: string, pattern: string): string {
-  if (!prefix || prefix === '/') return pattern || '/';
-  const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
-  const cleanPath = pattern.startsWith('/') ? pattern : `/${pattern}`;
-  return cleanPath === '/' ? cleanPrefix : `${cleanPrefix}${cleanPath}`;
-}
+import { joinPaths as joinMountPattern } from './model';
 
 function stripMountPrefix(router: LiveMatchableRouter, path: string, prefix: string): string | undefined {
   if (!prefix || prefix === '/') return path;
@@ -282,7 +285,7 @@ function liveMatchApplication(
       const childRoutes = extractRoutesFromRouter(mount.router, mount.prefix).routes;
       for (const r of childRoutes) {
         if (r.method !== method && r.method !== '*') continue;
-        const params = matchPattern(r.path, path);
+        const params = matchExplainPattern(r.path, path);
         if (params !== null) {
           return {
             anyLiveRouter,
@@ -323,7 +326,7 @@ function liveMatchApplication(
     const rootRoutes = extractRoutesFromRouter(rootRouter).routes;
     for (const r of rootRoutes) {
       if (r.method !== method && r.method !== '*') continue;
-      const params = matchPattern(r.path, path);
+      const params = matchExplainPattern(r.path, path);
       if (params !== null) {
         return {
           anyLiveRouter,
@@ -342,20 +345,6 @@ function liveMatchApplication(
   return { anyLiveRouter };
 }
 
-function normalizeAxExplainPath(rawPath: string): string {
-  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
-    try {
-      const parsed = new URL(rawPath).pathname;
-      return parsed.length > 0 ? parsed : '/';
-    } catch {
-      const fallback = rawPath.split(/[?#]/, 1)[0];
-      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
-    }
-  }
-  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
-  return bare.length > 0 ? bare : '/';
-}
-
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
   const path = normalizeAxExplainPath(rawPath);
@@ -365,17 +354,20 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   const live = liveMatchApplication(app, model, upperMethod, path);
   if (live.hit !== undefined) {
     const hit = live.hit;
-    const reg =
-      hit.routeEntry ??
-      model.routes.find(
-        (r) =>
-          (r.method === upperMethod || r.method === '*') &&
-          r.path === hit.pattern &&
-          r.mountPrefix === hit.mountPrefix,
-      ) ??
-      model.routes.find(
-        (r) => (r.method === upperMethod || r.method === '*') && r.path === hit.pattern,
-      );
+    let reg = hit.routeEntry;
+    if (reg === undefined) {
+      let fallback: (typeof model.routes)[number] | undefined;
+      for (const r of model.routes) {
+        if ((r.method === upperMethod || r.method === '*') && r.path === hit.pattern) {
+          if (r.mountPrefix === hit.mountPrefix) {
+            reg = r;
+            break;
+          }
+          fallback ??= r;
+        }
+      }
+      reg ??= fallback;
+    }
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
@@ -431,7 +423,9 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   }
 
   const lowerPath = path.toLowerCase();
-  if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path.toLowerCase(), lowerPath) !== null)) {
+  if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchExplainPattern(r.path.toLowerCase(), lowerPath) !== null)) {
+    const routerOpts = (app as unknown as { router?: { readonly options?: { readonly caseSensitive?: boolean } } }).router?.options;
+    const isCaseSensitive = routerOpts?.caseSensitive === true;
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
@@ -440,7 +434,9 @@ export function explain(app: Application, method: string, rawPath: string): Rout
       state: 'declared',
       reason: 'CASE_MISMATCH',
       candidates,
-      fix: `Check path casing for "${path}"; route matching is case-sensitive.`,
+      fix: isCaseSensitive
+        ? `Check path casing for "${path}"; route matching is case-sensitive.`
+        : `Check path casing for "${path}"; a case-insensitive route exists with a different casing or normalization.`,
     };
   }
 
@@ -495,36 +491,31 @@ function findDoublePrefixRoute(
   upperMethod: string,
   path: string,
 ): ApplicationModel['routes'][number] | undefined {
+  const candidateRoutes: ApplicationModel['routes'][number][] = [];
   for (const r of routes) {
     if (r.method !== upperMethod && r.method !== '*') continue;
+    candidateRoutes.push(r);
     if (
       r.mountPrefix &&
       r.mountPrefix !== '/' &&
       (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
     ) {
       const doubled = `${r.mountPrefix}${path}`;
-      if (matchPattern(r.path, doubled) !== null) {
+      if (matchExplainPattern(r.path, doubled) !== null) {
         return r;
       }
     }
   }
-  const segments = path.split('/').filter(Boolean);
-  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
-    for (let i = 0; i + 2 * w <= segments.length; i++) {
-      let repeated = true;
-      for (let k = 0; k < w; k++) {
-        if (segments[i + k] !== segments[i + w + k]) {
-          repeated = false;
-          break;
-        }
-      }
-      if (repeated) {
-        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
-        const hit = routes.find(
-          (r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, collapsed) !== null,
-        );
-        if (hit !== undefined) return hit;
-      }
+  if (candidateRoutes.length === 0) return undefined;
+  const byExactPath = new Map<string, ApplicationModel['routes'][number]>();
+  for (const r of candidateRoutes) {
+    if (!byExactPath.has(r.path)) byExactPath.set(r.path, r);
+  }
+  for (const collapsed of collectCollapsedDuplicatePaths(path)) {
+    const exact = byExactPath.get(collapsed);
+    if (exact !== undefined) return exact;
+    for (const r of candidateRoutes) {
+      if (matchExplainPattern(r.path, collapsed) !== null) return r;
     }
   }
   return undefined;
@@ -545,7 +536,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
     const filterPath = parts.length === 2 ? (parts[1] ?? rawRoute) : rawRoute;
     const next = routes.filter((r) => {
       const methodOk = filterMethod === undefined || r.method === filterMethod || r.method === '*';
-      const pathOk = r.path === filterPath || r.path.includes(filterPath) || matchPattern(r.path, filterPath) !== null;
+      const pathOk = r.path === filterPath || r.path.includes(filterPath) || matchExplainPattern(r.path, filterPath) !== null;
       return methodOk && pathOk;
     });
     if (next.length < routes.length) omitted.push(`routes:route!=${rawRoute}`);
@@ -599,7 +590,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
       c: typeof checkList,
       o: readonly string[],
     ): number =>
-      safeStableJson({
+      canonicalJson({
         schema: 'nextrush.model.v1',
         environment: model.environment,
         ready: model.ready,
@@ -620,7 +611,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
       let running = emptyLen + downstreamReserve;
       let kept = 0;
       for (let i = 0; i < items.length; i++) {
-        const next = running + safeStableJson(items[i]).length + (i > 0 ? 1 : 0);
+        const next = running + canonicalJson(items[i]).length + (i > 0 ? 1 : 0);
         const needSelfMarker = i + 1 < items.length ? selfMarkerReserve : 0;
         if (next + needSelfMarker > budgetChars) break;
         running = next;

@@ -1,6 +1,8 @@
+import { NextRushError, toErrorEnvelope } from '@nextrush/errors';
 import type { RouteHandler } from '@nextrush/types';
 import {
   assertEndpointAuth,
+  enforceEndpointOriginSecurity,
   type CorrelatedLogRecord,
   type EndpointAuthOptions,
   type TelemetryInstance,
@@ -11,6 +13,9 @@ import type {
   ObserveHandle,
   ObserveOptions,
 } from './observe-handle';
+
+const DEFAULT_LOG_STREAM_MAX_CLIENTS = 4;
+const SSE_ENCODER = new TextEncoder();
 
 export interface ObserveEndpointAttachInput {
   readonly endpointsOpt: 'dev' | ObserveEndpointsOption;
@@ -35,6 +40,50 @@ export interface ObserveEndpointAttachInput {
   readonly logStreamListeners: Set<(record: CorrelatedLogRecord) => void>;
   readonly getControlRevertTimer: () => ReturnType<typeof setTimeout> | undefined;
   readonly setControlRevertTimer: (timer: ReturnType<typeof setTimeout> | undefined) => void;
+}
+
+function enforceObserveEndpointSecurity(ctx: import('@nextrush/types').Context): boolean {
+  return enforceEndpointOriginSecurity(ctx, 'telemetry');
+}
+
+function sendUnsupportedMediaType(
+  ctx: import('@nextrush/types').Context,
+  endpoint = 'POST /_nextrush/control',
+): void {
+  ctx.status = 415;
+  ctx.json(
+    toErrorEnvelope(
+      new NextRushError(`${endpoint} requires Content-Type: application/json.`, {
+        code: 'TELEMETRY_UNSUPPORTED_MEDIA_TYPE',
+        status: 415,
+        fix: 'Set the Content-Type header to application/json and send a JSON object body.',
+        severity: 'error',
+        retryable: false,
+      }),
+    ),
+    415,
+  );
+}
+
+function checkJsonPostContentType(
+  ctx: import('@nextrush/types').Context,
+  endpoint: string,
+): boolean {
+  const rawContentType = ctx.get('content-type') ?? '';
+  const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  if (mediaType !== '' && mediaType !== 'application/json') {
+    sendUnsupportedMediaType(ctx, endpoint);
+    return false;
+  }
+  const contentLengthHeader = ctx.get('content-length')?.trim();
+  const hasDeclaredBody =
+    (contentLengthHeader !== undefined && contentLengthHeader !== '' && contentLengthHeader !== '0') ||
+    (ctx.get('transfer-encoding')?.trim().length ?? 0) > 0;
+  if (mediaType === '' && (hasDeclaredBody || ctx.body !== undefined)) {
+    sendUnsupportedMediaType(ctx, endpoint);
+    return false;
+  }
+  return true;
 }
 
 export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void {
@@ -82,20 +131,22 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
           ctx: import('@nextrush/types').Context,
           guard?: (c: import('@nextrush/types').Context) => boolean | Promise<boolean>,
         ): Promise<boolean> => {
+          if (!enforceObserveEndpointSecurity(ctx)) return false;
           const fn = guard ?? authOpts.authorize;
           if (fn === undefined) return true;
           const allowed = await fn(ctx);
           if (!allowed) {
             ctx.status = 403;
             ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                code: 'TELEMETRY_FORBIDDEN',
-                message: 'Access to telemetry endpoint denied.',
-                fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
-                severity: 'error',
-                retryable: false,
-              },
+              toErrorEnvelope(
+                new NextRushError('Access to telemetry endpoint denied.', {
+                  code: 'TELEMETRY_FORBIDDEN',
+                  status: 403,
+                  fix: 'Provide valid credentials for the configured authorize(ctx) guard.',
+                  severity: 'error',
+                  retryable: false,
+                }),
+              ),
               403,
             );
             return false;
@@ -104,7 +155,11 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
         };
 
         if (mountMetrics) {
-          app.get('/_nextrush/metrics', tel.metricsHandler(authOpts));
+          const metricsHandler = tel.metricsHandler(authOpts);
+          app.get('/_nextrush/metrics', (ctx, next) => {
+            if (!enforceObserveEndpointSecurity(ctx)) return;
+            return metricsHandler(ctx, next);
+          });
           mountedPaths.push('/_nextrush/metrics');
         }
         if (mountTraces) {
@@ -157,25 +212,88 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
 
         app.get('/_nextrush/logs/stream', async (ctx) => {
           if (!(await checkAuth(ctx))) return;
-          const encoder = new TextEncoder();
+          if (logStreamListeners.size >= DEFAULT_LOG_STREAM_MAX_CLIENTS) {
+            ctx.status = 503;
+            ctx.set('Retry-After', '1');
+            ctx.json(
+              toErrorEnvelope(
+                new NextRushError('Too many log stream clients are connected.', {
+                  code: 'TELEMETRY_LOG_STREAM_LIMIT',
+                  status: 503,
+                  expose: true,
+                  fix: 'Retry after the indicated delay or close an existing log stream.',
+                  severity: 'error',
+                  retryable: true,
+                  details: { maxClients: DEFAULT_LOG_STREAM_MAX_CLIENTS },
+                }),
+              ),
+              503,
+            );
+            return;
+          }
           let listener: ((record: CorrelatedLogRecord) => void) | undefined;
+          let abortSignalRef: AbortSignal | undefined;
+          let onAbortRef: (() => void) | undefined;
+          const removeListener = (): void => {
+            if (abortSignalRef !== undefined && onAbortRef !== undefined) {
+              abortSignalRef.removeEventListener('abort', onAbortRef);
+              abortSignalRef = undefined;
+              onAbortRef = undefined;
+            }
+            if (listener === undefined) return;
+            logStreamListeners.delete(listener);
+            listener = undefined;
+          };
           const stream = new ReadableStream<Uint8Array>({
             start(controller) {
-              listener = (record: CorrelatedLogRecord): void => {
+              const enqueue = (chunk: Uint8Array): boolean => {
+                if ((controller.desiredSize ?? 1) <= 0) {
+                  removeListener();
+                  try {
+                    controller.close();
+                  } catch {
+                    return false;
+                  }
+                  return false;
+                }
                 try {
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(record)}\n\n`));
+                  controller.enqueue(chunk);
+                  return true;
                 } catch {
-                  if (listener) logStreamListeners.delete(listener);
+                  removeListener();
+                  return false;
                 }
               };
+              listener = (record: CorrelatedLogRecord): void => {
+                let chunk: Uint8Array;
+                try {
+                  chunk = SSE_ENCODER.encode(`data: ${JSON.stringify(record)}\n\n`);
+                } catch {
+                  removeListener();
+                  try {
+                    controller.error();
+                  } catch {
+                    return;
+                  }
+                  return;
+                }
+                enqueue(chunk);
+              };
               logStreamListeners.add(listener);
-              controller.enqueue(encoder.encode(': connected\n\n'));
+              if (!enqueue(SSE_ENCODER.encode(': connected\n\n'))) return;
+              const sig = ctx.signal;
+              if (sig.aborted) {
+                removeListener();
+              } else {
+                abortSignalRef = sig;
+                onAbortRef = (): void => {
+                  removeListener();
+                };
+                sig.addEventListener('abort', onAbortRef, { once: true });
+              }
             },
             cancel() {
-              if (listener) {
-                logStreamListeners.delete(listener);
-                listener = undefined;
-              }
+              removeListener();
             },
           });
           ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
@@ -199,16 +317,34 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (isEphemeralIsolate()) {
               ctx.status = 409;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
-                  message: 'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
-                  fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError(
+                    'Runtime telemetry control overrides are not supported on ephemeral Edge/Serverless isolates.',
+                    {
+                      code: 'EPHEMERAL_RUNTIME_UNSUPPORTED',
+                      status: 409,
+                      fix: 'Update sampling/telemetry configuration via environment variables or deployment config.',
+                      severity: 'error',
+                      retryable: false,
+                    },
+                  ),
+                ),
                 409,
               );
+              return;
+            }
+            const rawContentType = ctx.get('content-type') ?? '';
+            const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+            if (mediaType !== '' && mediaType !== 'application/json') {
+              sendUnsupportedMediaType(ctx);
+              return;
+            }
+            const contentLengthHeader = ctx.get('content-length')?.trim();
+            const hasDeclaredBody =
+              (contentLengthHeader !== undefined && contentLengthHeader !== '' && contentLengthHeader !== '0') ||
+              (ctx.get('transfer-encoding')?.trim().length ?? 0) > 0;
+            if (mediaType === '' && (hasDeclaredBody || ctx.body !== undefined)) {
+              sendUnsupportedMediaType(ctx);
               return;
             }
             let rawBody: unknown = ctx.body;
@@ -225,6 +361,10 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
               } catch {
                 rawBody = undefined;
               }
+            }
+            if (mediaType === '' && rawBody !== undefined && !(typeof rawBody === 'string' && rawBody.trim().length === 0)) {
+              sendUnsupportedMediaType(ctx);
+              return;
             }
             let bodyObj: Record<string, unknown> | undefined;
             if (Array.isArray(rawBody)) {
@@ -249,14 +389,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (bodyObj === undefined) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid JSON body for /_nextrush/control.',
-                  fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid JSON body for /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Send a JSON object with { sample?, slowMs?, paused?, ttlMs? }.',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -265,14 +406,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (nextSample !== undefined && (!Number.isFinite(nextSample) || nextSample < 0 || nextSample > 1)) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid sample ratio in /_nextrush/control.',
-                  fix: 'Provide sample as a number in [0, 1].',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid sample ratio in /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Provide sample as a number in [0, 1].',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -281,14 +423,15 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
             if (nextSlowMs !== undefined && (!Number.isFinite(nextSlowMs) || nextSlowMs < 0)) {
               ctx.status = 400;
               ctx.json(
-                {
-                  schema: 'nextrush.error.v1',
-                  code: 'TELEMETRY_INVALID_CONFIG',
-                  message: 'Invalid slowMs threshold in /_nextrush/control.',
-                  fix: 'Provide slowMs as a finite non-negative number.',
-                  severity: 'error',
-                  retryable: false,
-                },
+                toErrorEnvelope(
+                  new NextRushError('Invalid slowMs threshold in /_nextrush/control.', {
+                    code: 'TELEMETRY_INVALID_CONFIG',
+                    status: 400,
+                    fix: 'Provide slowMs as a finite non-negative number.',
+                    severity: 'error',
+                    retryable: false,
+                  }),
+                ),
                 400,
               );
               return;
@@ -333,24 +476,61 @@ export function attachObserveEndpoints(input: ObserveEndpointAttachInput): void 
         }
 
         if (typeof opts.profiler?.handler === 'function') {
-          const profileHandler = opts.profiler.handler(authOpts);
+          const profilerAuthOpts =
+            isProd && typeof authOpts.authorize === 'function'
+              ? { ...authOpts, environment, allowInProduction: true }
+              : authOpts;
+          const profileHandler = opts.profiler.handler(profilerAuthOpts);
           app.get('/_nextrush/profile', (ctx) => {
+            if (!enforceObserveEndpointSecurity(ctx)) return;
             ctx.set('Allow', 'POST');
             ctx.status = 405;
             ctx.json(
-              {
-                schema: 'nextrush.error.v1',
-                code: 'TELEMETRY_METHOD_NOT_ALLOWED',
-                message: 'GET /_nextrush/profile is not allowed; profiling requires POST.',
-                fix: 'Send POST /_nextrush/profile with an optional JSON body.',
-                severity: 'error',
-                retryable: false,
-              },
+              toErrorEnvelope(
+                new NextRushError('GET /_nextrush/profile is not allowed; profiling requires POST.', {
+                  code: 'TELEMETRY_METHOD_NOT_ALLOWED',
+                  status: 405,
+                  fix: 'Send POST /_nextrush/profile with an optional JSON body.',
+                  severity: 'error',
+                  retryable: false,
+                }),
+              ),
               405,
             );
           });
           if (typeof app.post === 'function') {
-            app.post('/_nextrush/profile', profileHandler);
+            app.post('/_nextrush/profile', async (ctx, next) => {
+              if (!enforceObserveEndpointSecurity(ctx)) return;
+              if (!checkJsonPostContentType(ctx, 'POST /_nextrush/profile')) return;
+              const rawContentType = ctx.get('content-type') ?? '';
+              const mediaType = rawContentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+              if (mediaType === '') {
+                let rawBody: unknown = ctx.body;
+                if (rawBody === undefined && typeof ctx.readBody === 'function') {
+                  try {
+                    rawBody = await ctx.readBody();
+                  } catch {
+                    sendUnsupportedMediaType(ctx, 'POST /_nextrush/profile');
+                    return;
+                  }
+                }
+                if (rawBody === undefined && typeof ctx.bodySource.text === 'function') {
+                  try {
+                    rawBody = await ctx.bodySource.text();
+                  } catch {
+                    rawBody = undefined;
+                  }
+                }
+                if (
+                  rawBody !== undefined &&
+                  !(typeof rawBody === 'string' && rawBody.trim().length === 0)
+                ) {
+                  sendUnsupportedMediaType(ctx, 'POST /_nextrush/profile');
+                  return;
+                }
+              }
+              return profileHandler(ctx, next);
+            });
             mountedPaths.push('/_nextrush/profile');
           }
         }
