@@ -17,7 +17,6 @@
     "benchmarking"
   ],
   "references": [
-    "../guides",
-    "../examples"
+    "../guides"
   ]
 }

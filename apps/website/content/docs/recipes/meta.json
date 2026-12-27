@@ -13,5 +13,5 @@
     "monitoring",
     "ai"
   ],
-  "references": ["../guides", "../getting-started", "../examples"]
+  "references": ["../guides", "../getting-started"]
 }
