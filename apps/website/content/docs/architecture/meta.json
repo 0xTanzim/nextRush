@@ -11,6 +11,7 @@
     "package-hierarchy",
     "benchmarks",
     "---Internals---",
+    "ir-compiler",
     "di-internals",
     "middleware-internals",
     "adapters",
