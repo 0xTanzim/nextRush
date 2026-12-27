@@ -12,7 +12,7 @@
 
 NextRush enforces security invariants across six primary layers: acyclic runtime-portable core packages, typed proxy/IP provenance, bounded body/stream ingestion, monotone compiler/IR security verification (`PlanBuilder` + `verifyIR`), filesystem confinement for static/template/dev-cleanup operations, and fail-closed middleware/observability defaults.
 
-Across prior adversarial red-team remediation (`#129–#141` in [`.redteam/remediation/REMEDIATION_STATE.md`](../../.redteam/remediation/REMEDIATION_STATE.md)), Wave 2 domain decongestion ([`engineering-journey.md`](../engineering/journey/engineering-journey.md) §17), and this pass's two P2 hardening fixes (`cleanDirectory` non-directory/`ELOOP` rejection and stale suspended `setup()` `onClose()` rejection), all **13/13** confirmed red-team findings from the `ceab0a17` campaign are recorded as remediated, and the verified security-hygiene, AX-error, architecture-boundary, and doc-link gates pass.
+Across prior adversarial red-team remediation (`#129–#141` in `.redteam/remediation/REMEDIATION_STATE.md`), Wave 2 domain decongestion ([`engineering-journey.md`](../engineering/journey/engineering-journey.md) §17), and this pass's two P2 hardening fixes (`cleanDirectory` non-directory/`ELOOP` rejection and stale suspended `setup()` `onClose()` rejection), all **13/13** confirmed red-team findings from the `ceab0a17` campaign are recorded as remediated, and the verified security-hygiene, AX-error, architecture-boundary, and doc-link gates pass.
 
 **No unresolved Critical/High defects remain confirmed in source.** Several concrete Medium/Low residual risks and verification gaps remain open and are tracked in Section 5, including:
 
@@ -57,7 +57,7 @@ flowchart LR
 
 ### 3.1 Red-Team Campaign `#129–#141` (Baseline `ceab0a17`)
 
-Source: [`.redteam/FINAL_REPORT.md`](../../.redteam/FINAL_REPORT.md) and [`.redteam/remediation/REMEDIATION_STATE.md`](../../.redteam/remediation/REMEDIATION_STATE.md) (**prior recorded evidence**, all 13/13 marked `READY_FOR_CLOSURE` in that campaign):
+Source: `.redteam/FINAL_REPORT.md` and `.redteam/remediation/REMEDIATION_STATE.md` (**prior recorded evidence**, all 13/13 marked `READY_FOR_CLOSURE` in that campaign):
 
 | ID | Issue | Severity | Finding | Remediation Summary |
 |---|---|---|---|---|
