@@ -1,49 +1,40 @@
 ---
-title: HTTPS & HTTP/2
-description: Enable TLS and negotiate HTTP/2 automatically, without changing your application code
+title: HTTPS and HTTP/2
+description: Enable TLS and negotiate HTTP/2 automatically without changing your application code.
 keywords: [api, development, guides, http/2, http2, https, nextrush]
 ---
 
-Your route handlers, middleware, and `Context` never know or care which transport a request
-arrived over. Enabling HTTPS — and getting HTTP/2 for clients that support it — is entirely a
-`serve()` option; nothing about how you write handlers changes.
+<DocHero eyebrow="Guide">
+Route handlers, middleware, and `Context` behave identically over HTTP/1.1, HTTPS, and HTTP/2. Enabling TLS is a `serve()` option.
 
-## Why there's no "protocol" option
+HTTP/2 is negotiated during the TLS handshake via ALPN (`h2` or `http/1.1`), so NextRush does not expose a separate `protocol: 'http2'` flag.
 
-HTTP/2 is negotiated during the TLS handshake via ALPN (Application-Layer Protocol Negotiation) —
-the client and server agree on `h2` or `http/1.1` before any HTTP data is exchanged. Because of
-that, NextRush never exposes a `protocol: 'http2'` option to choose from. You configure TLS; the
-runtime negotiates the rest. A client that doesn't support HTTP/2 falls back to HTTPS/1.1
-transparently, with identical framework behavior either way.
+<DocHeroPill>TLS via serve()</DocHeroPill>
+<DocHeroPill>ALPN negotiation</DocHeroPill>
+<DocHeroPill>Capability check</DocHeroPill>
+<DocHeroPill>No handler changes</DocHeroPill>
+</DocHero>
 
-## Enable it
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to configure `tls` on Bun, Node >= 24, and Deno adapters.</CheckItem>
+  <CheckItem>How to query `getRuntimeCapabilities()` instead of branching on runtime names.</CheckItem>
+  <CheckItem>How to generate a local self-signed certificate and verify ALPN `h2` negotiation.</CheckItem>
+</CheckListCard>
 
-<Tabs items={['Node.js', 'Bun', 'Deno']}>
-  <Tab value="Node.js">
-    ```typescript
-    import { createApp } from '@nextrush/core';
-    import { serve } from '@nextrush/adapter-node';
-    import { readFileSync } from 'node:fs';
+## Enable TLS by runtime
 
-    const app = createApp();
-    app.use(async (ctx) => ctx.json({ hello: 'world' }));
+The `tls` object (`{ cert, key, ca? }`) keeps the same shape across Bun, Node >= 24, and Deno. On Deno, the older flat `cert` and `key` options are deprecated in favor of `tls` (see the [Deno adapter reference](/docs/reference/platforms/deno#tlshttps--http2)).
 
-    await serve(app, {
-      port: 443,
-      tls: {
-        cert: readFileSync('certificate.pem'),
-        key: readFileSync('private-key.pem'),
-      },
-    });
-    ```
-  </Tab>
+<Tabs items={['Bun', 'Node >= 24', 'Deno']}>
   <Tab value="Bun">
     ```typescript
     import { createApp } from '@nextrush/core';
     import { serve } from '@nextrush/adapter-bun';
 
     const app = createApp();
-    app.use(async (ctx) => ctx.json({ hello: 'world' }));
+    app.use(async (ctx) => {
+      ctx.json({ hello: 'world' });
+    });
 
     await serve(app, {
       port: 443,
@@ -54,12 +45,29 @@ transparently, with identical framework behavior either way.
     });
     ```
 
-    <Callout type="warn" title="Bun does not negotiate HTTP/2 via this option">
-      Verified against `Bun.serve()` directly: its native `tls` option serves HTTPS/1.1 only — it
-      does not negotiate `h2` via ALPN. `getRuntimeCapabilities().http2` correctly reports `false`
-      on Bun. If you need HTTP/2 specifically on Bun today, it isn't available through this
-      adapter yet; TLS/HTTPS works exactly as shown above.
-    </Callout>
+    <CheckListCard tone="warn" pill="Bun HTTP/2 note">
+      <CheckItem tone="warn" icon="alert">`Bun.serve()` serves HTTPS/1.1 only when `tls` is set; it does not negotiate `h2` via ALPN. `getRuntimeCapabilities().http2` accurately reports `false` on Bun.</CheckItem>
+    </CheckListCard>
+  </Tab>
+  <Tab value="Node >= 24">
+    ```typescript
+    import { createApp } from '@nextrush/core';
+    import { serve } from '@nextrush/adapter-node';
+    import { readFileSync } from 'node:fs';
+
+    const app = createApp();
+    app.use(async (ctx) => {
+      ctx.json({ hello: 'world' });
+    });
+
+    await serve(app, {
+      port: 443,
+      tls: {
+        cert: readFileSync('certificate.pem'),
+        key: readFileSync('private-key.pem'),
+      },
+    });
+    ```
   </Tab>
   <Tab value="Deno">
     ```typescript
@@ -67,7 +75,9 @@ transparently, with identical framework behavior either way.
     import { serve } from '@nextrush/adapter-deno';
 
     const app = createApp();
-    app.use(async (ctx) => ctx.json({ hello: 'world' }));
+    app.use(async (ctx) => {
+      ctx.json({ hello: 'world' });
+    });
 
     await serve(app, {
       port: 443,
@@ -78,20 +88,13 @@ transparently, with identical framework behavior either way.
     });
     ```
 
-    `Deno.serve()` negotiates HTTP/2 via ALPN automatically once `tls` is present — no extra
-    configuration needed.
+    `Deno.serve()` negotiates HTTP/2 via ALPN automatically when `tls` is present.
   </Tab>
 </Tabs>
 
-The `tls` shape (`{ cert, key, ca? }`) is identical across Node and Bun; Deno also accepts it as
-of this shape's introduction, deprecating its previous flat `cert`/`key` options (see the
-[Deno adapter reference](/docs/reference/platforms/deno#tlshttps--http2) for the migration note if
-you're on the old fields).
+## Query runtime capabilities
 
-## Query the capability instead of branching on the runtime
-
-If your code needs to know whether the current runtime actually negotiates HTTP/2, query
-`RuntimeCapabilities` — never branch on which runtime you're on:
+Check `getRuntimeCapabilities()` when code needs to know whether the active runtime negotiates HTTP/2. Avoid branching on runtime names.
 
 ```typescript
 import { getRuntimeCapabilities } from '@nextrush/runtime';
@@ -99,35 +102,31 @@ import { getRuntimeCapabilities } from '@nextrush/runtime';
 const { secureServing, http2 } = getRuntimeCapabilities();
 
 if (http2) {
-  // safe to assume h2 negotiates when tls is configured
+  console.log('HTTP/2 ALPN negotiation is available:', secureServing);
 }
 ```
 
-This is the same capability-negotiation model every other runtime-varying behavior in NextRush
-uses — see [Runtime Compatibility](/docs/concepts/runtime-compatibility) for the underlying model.
+See [Runtime compatibility](/docs/concepts/runtime-compatibility) for the full capability matrix.
 
-## Generate a local development certificate
+## Generate and verify a local certificate
 
-For local testing, a self-signed certificate is enough:
+Create a self-signed certificate for local testing, then verify ALPN negotiation with `curl` or Node's `node:http2` module.
 
-```bash
-openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem \
-  -days 365 -nodes -subj "/CN=localhost"
-```
+<TerminalRun
+  command="openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 365 -nodes -subj '/CN=localhost'"
+  note="Creates a local self-signed certificate. Clients will warn about the untrusted issuer."
+  outputs={[
+    {
+      label: 'Verify ALPN with curl',
+      status: 'h2',
+      statusTone: 'ok',
+      request: 'curl -k --http2 -v https://localhost:443/ 2>&1 | grep "using HTTP"',
+      log: '* using HTTP/2',
+    },
+  ]}
+/>
 
-Browsers and most HTTP clients will warn about the untrusted self-signed cert — that's expected
-locally. For a real HTTP/2 client to verify the negotiation, you can also check with `curl`:
-
-```bash
-curl -k --http2 -v https://localhost:443/ 2>&1 | grep "using HTTP"
-```
-
-## Verify HTTP/2 is actually negotiating
-
-Because negotiation happens transparently, a shipped `tls` config can go unverified — nothing
-fails if `h2` silently isn't being selected. A quick way to check from Node itself:
-
-```typescript
+```typescript title="verify-h2.ts"
 import http2 from 'node:http2';
 
 const client = http2.connect('https://localhost:443', { rejectUnauthorized: false });
@@ -137,17 +136,10 @@ client.on('connect', () => {
 });
 ```
 
-## Production deployment
+## Reverse proxies and Edge runtimes
 
-Terminating TLS inside your own process (as shown above) is one option. Many production
-deployments instead terminate TLS at a reverse proxy or load balancer (nginx, Caddy, a cloud load
-balancer) and run NextRush behind it in plain HTTP — both are valid; this guide covers configuring
-TLS *inside* the adapter when you do want to terminate it yourself. For platform-specific
-deployment concerns (Docker, Vercel, Lambda, Cloudflare), see
-[production/deployment](/docs/production/deployment).
+Terminating TLS inside the adapter is optional. Production deployments often terminate TLS at nginx, Caddy, or a cloud load balancer and forward plain HTTP to NextRush. See [deployment](/docs/production/deployment) for platform guidance.
 
-<Callout type="info" title="Edge runtimes">
-  On Cloudflare Workers, Vercel Edge, and other edge platforms, TLS termination and protocol
-  negotiation are handled entirely by the hosting platform before your code ever runs — there is
-  no `tls` option on `@nextrush/adapter-edge`, and none is needed.
-</Callout>
+<CheckListCard tone="info" pill="Edge runtimes">
+  <CheckItem tone="info">Cloudflare Workers, Vercel Edge, and similar platforms terminate TLS and negotiate HTTP/2 before your code runs. `@nextrush/adapter-edge` has no `tls` option.</CheckItem>
+</CheckListCard>

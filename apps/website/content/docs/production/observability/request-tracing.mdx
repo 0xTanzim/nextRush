@@ -1,14 +1,35 @@
 ---
 title: Request Tracking & Tracing
-description: Daily tracing with trace(), wrap(), tracedFetch(), Class/DI @Span/@Metric decorators, live trace streams, and @nextrush/request-id.
+description: Instrument business logic with trace(), wrap(), tracedFetch(), Class/DI @Span/@Metric decorators, live trace streams, and @nextrush/request-id.
 keywords: [nextrush, observability, production, tracing, span, wrap, request-id]
 ---
 
-Once `observe()` or `ObserveModule.forRoot()` is enabled (see [Overview](/docs/production/observability)), NextRush records route spans and middleware stages automatically. This page covers the **Level 1 daily helpers** for instrumenting business logic, outbound `fetch()` calls, errors, and background jobs, as well as standalone `@nextrush/request-id` middleware.
+<DocHero eyebrow="Build & Ship · Observability">
 
-## Daily tracing in Functional apps
+Once `observe()` or `ObserveModule.forRoot()` is active, NextRush records route spans and middleware stages automatically. Use the daily helpers in `@nextrush/observe` to trace database clients, outbound `fetch()` calls, errors, and background jobs.
 
-Import helpers from `@nextrush/observe` — they read the active request trace from `AsyncLocalStorage` when sampled and collapse to near-zero overhead when unsampled:
+Helpers read the active request trace from `AsyncLocalStorage` when sampled and collapse to near-zero overhead when unsampled.
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>wrap() without Proxy</DocHeroPill>
+  <DocHeroPill>tracedFetch() propagation</DocHeroPill>
+  <DocHeroPill>@Span and @Metric</DocHeroPill>
+  <DocHeroPill>Live SSE trace stream</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to instrument Functional routes with `wrap()`, `tracedFetch()`, `runBackground()`, and `trace()`.</CheckItem>
+  <CheckItem>How to annotate Class/DI services with `@Span`, `@Metric`, and `@NoTrace`.</CheckItem>
+  <CheckItem>How to inspect live traces and generate `nextrush.agent-report.v1` JSON summaries.</CheckItem>
+  <CheckItem>How to add standalone header validation with `@nextrush/request-id`.</CheckItem>
+</CheckListCard>
+
+## Instrument Functional and Class/DI apps
+
+<TrackCodeTabs title="Daily tracing helpers" defaultTrack="fn">
+  <TrackPanel track="fn">
 
 ```ts
 import { createRouter, endpoint } from 'nextrush';
@@ -23,7 +44,7 @@ import {
 
 export const ordersRepo = wrap('ordersRepo', {
   findById: (id: string) => db.orders.findUnique(id),
-  calcDiscount: (total: number) => total * 0.9, // stays synchronous
+  calcDiscount: (total: number) => total * 0.9,
 });
 
 export const ordersRouter = createRouter();
@@ -40,20 +61,15 @@ ordersRouter.post('/:id/checkout', endpoint({ trace: 'orders.checkout' }), async
 
   if (!res.ok) {
     captureError(new Error('Payment declined'), { 'order.id': order.id });
-    return ctx.json({ ok: false }, 402);
+    ctx.json({ ok: false }, 402);
+    return;
   }
   return trace('orders.finalize', () => ({ ok: true }));
 });
 ```
 
-- **`wrap(name, target)`**: Wraps an object of sync/async methods without `Proxy`, preserving `this` and synchronous return values.
-- **`tracedFetch(input, init)`**: Creates a `CLIENT` span, injects `traceparent` / `tracestate` / allow-listed `baggage`, redacts query strings, and marks `4xx`/`5xx` responses as errors.
-- **`runBackground(name, fn)`**: Starts a decoupled background root span linked back to the originating request via `SpanLink`.
-- **`endpoint({ trace: false | 'custom.name' })`**: Opts noisy routes (such as `/health`) out of tracing or sets a custom span name.
-
-## Daily tracing in Class / DI apps
-
-In Class/DI apps, `@Service()` and `@Repository()` classes are traced automatically at compile/registration time (`traceServices: true`). Use `@Span`, `@Metric`, `@NoTrace`, and injectable `Tracer` for fine-grained control:
+  </TrackPanel>
+  <TrackPanel track="cls">
 
 ```ts
 import { Service, Span, Metric, NoTrace } from 'nextrush/class';
@@ -81,20 +97,70 @@ export class OrdersService {
 }
 ```
 
-For async configuration resolved from DI providers (such as a `ConfigService`), use `ObserveModule.forRootAsync({ inject: [ConfigService], useFactory })`.
+  </TrackPanel>
+</TrackCodeTabs>
 
-## Live debugging & AI-ready diagnostics
+<ApiTable
+  title="@nextrush/observe daily helpers"
+  track="fn"
+  rows={[
+    {
+      name: 'wrap(name, target)',
+      type: 'helper',
+      behavior: 'Wraps sync and async object methods without Proxy while preserving `this` and synchronous return values.',
+    },
+    {
+      name: 'tracedFetch(input, init)',
+      type: 'helper',
+      behavior: 'Creates a CLIENT span, injects traceparent/tracestate/allow-listed baggage, redacts query strings, and marks 4xx/5xx as errors.',
+    },
+    {
+      name: 'runBackground(name, fn)',
+      type: 'helper',
+      behavior: 'Starts a decoupled background root span linked back to the originating request via SpanLink.',
+    },
+    {
+      name: `endpoint({ trace })`,
+      type: 'route helper',
+      behavior: 'Accepts `false` to skip noisy routes like /health or a string to assign a custom span name.',
+    },
+    {
+      name: 'captureError(err, attrs)',
+      type: 'helper',
+      behavior: 'Records an exception and attributes on the active span without altering the HTTP response.',
+    },
+  ]}
+/>
 
-In development (`endpoints: 'dev'`), `observe()` mounts read-only inspection routes (disabled by default in production unless `authorize(ctx)` is set):
+In Class/DI apps, `@Service()` and `@Repository()` classes are traced automatically (`traceServices: true`). Use `ObserveModule.forRootAsync({ inject: [ConfigService], useFactory })` when configuration comes from DI providers.
 
-- `GET /_nextrush/traces/stream?replay=20` — SSE stream of live spans with bounded replay of recent traces.
-- `GET /_nextrush/traces/recent` and `GET /_nextrush/traces/:traceId` — Inspect the bounded 50-trace playback ring.
-- `GET /_nextrush/metrics` — Prometheus / OpenMetrics / JSON metrics snapshot.
-- `obs.toAgentReport()` — Returns a deterministic JSON summary (`nextrush.agent-report.v1`) with slowest routes, N+1 detection hints, dropped-span counts, and cardinality warnings.
+## Live debugging and agent reports
+
+In development (`endpoints: 'dev'`), `observe()` mounts read-only inspection routes. They are disabled by default in production unless `authorize(ctx)` is configured.
+
+<StepFlow cols={4} label="Inspection endpoints">
+  <StepFlowItem step="01" title="Live SSE stream" tone="bun">
+    `GET /_nextrush/traces/stream?replay=20` streams live spans with bounded replay.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Playback ring" tone="info">
+    `GET /_nextrush/traces/recent` and `/:traceId` inspect the bounded 50-trace buffer.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Metrics snapshot" tone="ok">
+    `GET /_nextrush/metrics` serves Prometheus, OpenMetrics, or JSON output.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Agent report" tone="warn">
+    `obs.toAgentReport()` returns `nextrush.agent-report.v1` JSON with slow routes and N+1 hints.
+  </StepFlowItem>
+</StepFlow>
+
+<TerminalRun
+  command="curl -N http://localhost:8080/_nextrush/traces/stream?replay=5"
+  note="Watch live spans arrive from local requests in dev mode."
+/>
 
 ## Standalone `@nextrush/request-id`
 
-If you only need a validated request ID header without full tracing or logging, use `@nextrush/request-id`:
+If you need only a validated request ID header without tracing or logging, install `@nextrush/request-id`:
 
 ```ts
 import { createApp } from 'nextrush';
@@ -108,4 +174,33 @@ app.get('/data', (ctx) => {
 });
 ```
 
-See the [Request ID Reference](/docs/reference/request-id) for `correlationId()`, `traceId()`, `trustIncoming`, and header-spoofing protections.
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Returning ctx.json() from a route handler"
+    symptom="TypeScript flags an unexpected return value or mixes manual response writes with return serialization."
+    cause="`ctx.json()` writes the response and returns `void`."
+    fix="Call `ctx.json({ ok: false }, 402);` on its own line and follow with `return;`."
+  />
+  <Mistake
+    severity="warn"
+    title="Tracing high-frequency health probes"
+    symptom="The 50-trace dev ring fills with `/health` spans and hides real API traffic."
+    cause="Default route tracing records every endpoint unless opted out."
+    fix="Wrap probe handlers with `endpoint({ trace: false })` or use `@NoTrace()` on class methods."
+  />
+</MistakeList>
+
+## Next steps
+
+<Cards>
+  <Card title="Observability" href="/docs/production/observability">
+    Initial one-line setup and package selection guide.
+  </Card>
+  <Card title="Request ID reference" href="/docs/reference/request-id">
+    Details on correlationId(), traceId(), trustIncoming, and spoofing protection.
+  </Card>
+  <Card title="Logging" href="/docs/production/observability/logging">
+    Structured request logs and correlation IDs on ctx.log.
+  </Card>
+</Cards>

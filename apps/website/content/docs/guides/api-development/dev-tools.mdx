@@ -1,176 +1,106 @@
 ---
-title: Dev Tools
-description: Set up the NextRush CLI for development with hot reload, production builds, and DI graph inspection
+title: Dev tools
+description: Set up the NextRush CLI for hot reload, production builds, and DI graph inspection.
 keywords: [api, dev, development, guides, nextrush, tools]
 ---
 
-The `@nextrush/dev` CLI provides a hot-reloading dev server, a production build pipeline, and deterministic DI graph inspection (`nextrush inspect`). NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject` — it works with Stage 3 or legacy decorators without `reflect-metadata` or `emitDecoratorMetadata`, and `@nextrush/dev` can synthesize `static readonly inject` automatically during `nextrush dev` and `nextrush build`.
+<DocHero eyebrow="Guide">
+The `@nextrush/dev` CLI gives you a hot-reloading dev server, a production build pipeline, and 16 in-memory inspection, testing, diffing, and benchmarking commands.
 
-## What You Will Build
+NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject`. Both Stage 3 and legacy `experimentalDecorators` work without `reflect-metadata` or `emitDecoratorMetadata`.
 
-A development workflow with a hot-reloading dev server, a production build, and CI-ready DI graph inspection.
+<DocHeroPill>Hot reload</DocHeroPill>
+<DocHeroPill>In-memory CLI</DocHeroPill>
+<DocHeroPill>JSON by default</DocHeroPill>
+<DocHeroPill>DI graph checks</DocHeroPill>
+</DocHero>
 
-## Prerequisites
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to install `@nextrush/dev` and run `nextrush dev` and `nextrush build` on Bun, Node >= 24, or Deno.</CheckItem>
+  <CheckItem>How `nextrush inspect` checks DI graphs and `NR_CHECK_*` diagnostics without opening a port.</CheckItem>
+  <CheckItem>How to use `routes`, `explain`, `request`, `snapshot`, `batch`, `diff`, `benchmark`, `check`, and `doctor`.</CheckItem>
+</CheckListCard>
 
-- Node.js 24+, Bun, or Deno installed
-- An existing NextRush project (or a `src/index.ts` entry file)
-- `tsconfig.json` — works with standard Stage 3 decorators or `experimentalDecorators: true`; **no `emitDecoratorMetadata` or `reflect-metadata` required** for DI.
+## Install and start
 
-## Installation
+Install `@nextrush/dev` as a dev dependency. It auto-detects your entry file (`package.json` `main`/`module`, then `src/index.ts`, `src/main.ts`, `src/app.ts`, `src/server.ts`, or root equivalents) and runtime.
 
-<PackageInstall packages={[]} dev={['@nextrush/dev']} />
+<InstallPill pkg="@nextrush/dev" />
 
-## Step-by-Step Setup
+```json title="package.json"
+{
+  "scripts": {
+    "dev": "nextrush dev",
+    "build": "nextrush build",
+    "start": "bun dist/index.js"
+  }
+}
+```
 
-<Steps>
-  <Step>
-    ### Add scripts to package.json
-
-    ```json
+<TerminalRun
+  command="bunx nextrush dev"
+  note="Auto-detects runtime, entry file, and watch mode. CLI flags override nextrush.config.ts."
+  outputs={[
     {
-      "scripts": {
-        "dev": "nextrush dev",
-        "build": "nextrush build",
-        "start": "node dist/index.js"
-      }
-    }
-    ```
+      label: 'Dev server startup',
+      status: 'READY',
+      statusTone: 'ok',
+      log: `NextRush Dev Server
+  Runtime:  bun 1.x.x
+  Entry:    src/index.ts
+  Port:     8080
+  Local:    http://127.0.0.1:8080
+  Watching: imported files (auto)`,
+    },
+  ]}
+/>
 
-  </Step>
-  <Step>
-    ### Start the dev server
+## Dev server and build options
 
-    ```bash
-    nextrush dev
-    ```
+Use `nextrush dev ./src/app.ts --port 4000 --inspect` to override entry detection and port (`PORT` is used when `--port` is omitted).
 
-    The CLI auto-detects your entry file, runtime, and TypeScript settings. No configuration required.
-
-  </Step>
-  <Step>
-    ### Build for production
-
-    ```bash
-    nextrush build
-    ```
-
-    Compiles TypeScript with SWC, outputting clean ESM bundles (and optionally synthesizing `static readonly inject` for constructor parameters).
-
-  </Step>
-</Steps>
-
-## Dev Server Options
-
-```bash
-nextrush dev ./src/app.ts --port 4000 --inspect
-```
-
-<TypeTable
+<ApiTable
   title="nextrush dev options"
-  types={{
-    '--port, -p': { type: 'number', description: 'Server port', default: '8080' },
-    '--watch, -w': {
-      type: 'string',
-      description: 'Additional path to watch (repeatable). With no explicit path, the dev server watches imported files automatically instead.',
-      optional: true,
-    },
-    '--inspect': { type: 'boolean', description: 'Enable Node.js inspector', default: 'false' },
-    '--inspect-port': { type: 'number', description: 'Inspector port', default: '9229' },
-    '--no-clear': { type: 'boolean', description: "Don't clear screen on start" },
-    '--verbose, -v': { type: 'boolean', description: 'Verbose output', default: 'false' },
-  }}
+  rows={[
+    { name: '--port, -p', type: 'number', defaultValue: '8080', behavior: 'Server listening port. Falls back to the PORT environment variable.' },
+    { name: '--watch, -w', type: 'string', behavior: 'Additional path to watch (repeatable). Defaults to watching imported files automatically.' },
+    { name: '--inspect', type: 'boolean', defaultValue: 'false', behavior: 'Enable the Node.js inspector.' },
+    { name: '--inspect-port', type: 'number', defaultValue: '9229', behavior: 'Inspector listening port.' },
+    { name: '--no-clear', type: 'boolean', defaultValue: 'false', behavior: 'Preserve terminal output on startup.' },
+    { name: '--verbose, -v', type: 'boolean', defaultValue: 'false', behavior: 'Print detailed diagnostic logs.' },
+  ]}
 />
 
-The port also respects the `PORT` environment variable when `--port` is not set.
-
-<Callout type="info" title="Watch strategy">
-  With no `--watch` flag, the dev server watches imported files automatically — the portable
-  default across Node.js, Bun, and Deno. Passing one or more explicit `--watch <path>` flags
-  switches Node.js to path-scoped watching (`--watch-path`); if that flag is unsupported on the
-  current platform/Node version, the dev server falls back to the automatic mode rather than
-  crashing. Bun does not support explicit watch paths and always watches imported files.
-</Callout>
-
-## Build Options
-
-```bash
-nextrush build --outDir dist --minify --target es2022
-```
-
-<TypeTable
+<ApiTable
   title="nextrush build options"
-  types={{
-    '--outDir, -o': { type: 'string', description: 'Output directory', default: 'dist' },
-    '--target, -t': {
-      type: 'string',
-      description: 'ES target (es2020, es2021, es2022, esnext)',
-      default: 'es2022',
-    },
-    '--sourcemap': { type: 'boolean', description: 'Generate sourcemaps', default: 'true' },
-    '--no-sourcemap': { type: 'boolean', description: 'Disable sourcemaps' },
-    '--minify, -m': { type: 'boolean', description: 'Minify output', default: 'false' },
-    '--no-decorator-metadata': {
-      type: 'boolean',
-      description: 'Disable decorator metadata emission',
-    },
-    '--dts': { type: 'boolean', description: 'Generate .d.ts files', default: 'true' },
-    '--no-dts': { type: 'boolean', description: 'Disable .d.ts generation' },
-    '--cache': { type: 'boolean', description: 'Use incremental build cache', default: 'true' },
-    '--no-cache': { type: 'boolean', description: 'Disable build cache' },
-    '--no-clean': { type: 'boolean', description: "Don't clean output directory before build" },
-    '--verbose, -v': { type: 'boolean', description: 'Verbose output', default: 'false' },
-  }}
+  rows={[
+    { name: '--outDir, -o', type: 'string', defaultValue: 'dist', behavior: 'Output directory for compiled ESM bundles.' },
+    { name: '--target, -t', type: 'string', defaultValue: 'es2022', behavior: 'Target syntax (es2020, es2021, es2022, esnext).' },
+    { name: '--sourcemap', type: 'boolean', defaultValue: 'true', behavior: 'Emit sourcemaps. Disable with --no-sourcemap.' },
+    { name: '--minify, -m', type: 'boolean', defaultValue: 'false', behavior: 'Minify compiled output.' },
+    { name: '--dts', type: 'boolean', defaultValue: 'true', behavior: 'Generate .d.ts declarations. Disable with --no-dts.' },
+    { name: '--cache', type: 'boolean', defaultValue: 'true', behavior: 'Use incremental build cache. Disable with --no-cache.' },
+    { name: '--no-clean', type: 'boolean', defaultValue: 'false', behavior: 'Skip cleaning outDir before building.' },
+    { name: '--no-decorator-metadata', type: 'boolean', defaultValue: 'false', behavior: 'Disable optional decorator metadata synthesis.' },
+    { name: '--verbose, -v', type: 'boolean', defaultValue: 'false', behavior: 'Print detailed build logs.' },
+  ]}
 />
 
-## Runtime Behavior
+| Runtime | Dev server | Production build | Watch note |
+| --- | --- | --- | --- |
+| Bun | `bun --watch` (native) | `Bun.build()` (native) | Always watches imported files |
+| Node >= 24 | `@swc-node/register` (SWC) | `@swc/core` transform | Supports `--watch <path>` with auto fallback |
+| Deno | `deno run --watch` (native) | `npm:@swc/core` | Watches imported files automatically |
 
-The CLI detects your runtime and adapts automatically:
+## Configuration file
 
-| Runtime | Dev Server                  | Production Build       | Dev Decorator Metadata |
-| ------- | --------------------------- | ---------------------- | ---------------------- |
-| Node.js | `@swc-node/register` (SWC)  | `@swc/core` transform  | Emitted                |
-| Bun     | `bun --watch` (native)      | `Bun.build()` (native) | Emitted natively       |
-| Deno    | `deno run --watch` (native) | `npm:@swc/core`        | Emitted natively       |
-
-<Callout type="info" title="Startup tsconfig check">
-  NextRush DI does not require `emitDecoratorMetadata` or `reflect-metadata` — both Stage 3 and legacy
-  `experimentalDecorators` work cleanly with `static readonly inject` or `@inject()`.
-</Callout>
-
-## Graph Inspection (`nextrush inspect`)
-
-Inspect your compiled DI graph, module visibility, per-route allocation plans, and system checks (`NR_CHECK_*`) without starting an HTTP server:
-
-```bash
-nextrush inspect [entry] [--json | --mermaid | --check | --strict]
-```
-
-- `--json`: Deterministic JSON output for CI or AI agents
-- `--mermaid`: Mermaid `flowchart TD` diagram of modules, providers, and routes
-- `--check`: Highlight boot warnings (dead providers, scope bubbling, unwired lifecycle hooks)
-- `--strict`: Exit with code `1` if any check emits a warning
-
-The entry file can export a `RegisteredApplication`, a zero-arg factory, or a bare `@Module()` class (which `nextrush inspect` auto-bootstraps into an ephemeral app and shuts down cleanly). See the [Introspection & CLI Reference](/docs/reference/class/inspect).
-
-## Entry File Detection
-
-The CLI finds your entry file in this order:
-
-1. `package.json` `main` or `module` field (converts `dist/` paths to `src/`)
-2. `src/index.ts`, `src/main.ts`, `src/app.ts`, `src/server.ts`
-3. `index.ts`, `main.ts`, `app.ts`, `server.ts`
-
-Override by passing the entry directly: `nextrush dev ./src/app.ts`
-
-## Configuration File
-
-The CLI loads settings from `nextrush.config.ts` or a `"nextrush"` field in `package.json`:
+Store defaults in `nextrush.config.ts` or under the `"nextrush"` field in `package.json`. CLI flags always take precedence.
 
 ```typescript title="nextrush.config.ts"
 export default {
   dev: {
     port: 4000,
-    watch: ['config'], // additional paths to watch, beyond the automatic imported-files mode
+    watch: ['config'],
   },
   build: {
     outDir: 'dist',
@@ -180,184 +110,115 @@ export default {
 };
 ```
 
-CLI flags override config file values.
+## Graph inspection (`nextrush inspect`)
 
-## Verification
-
-Run the dev server and confirm the output:
+Inspect your compiled DI graph, module visibility, per-route allocation plans, and `NR_CHECK_*` warnings without binding a port. The entry can export a `RegisteredApplication`, a zero-arg factory, or a bare `@Module()` class.
 
 ```bash
-nextrush dev
+bunx nextrush inspect [entry] [--json | --mermaid | --check | --strict]
 ```
 
-You should see:
+<CheckListCard tone="info" pill="Inspect flags" cols={2}>
+  <CheckItem tone="info">`--json` emits deterministic JSON for CI pipelines and agents.</CheckItem>
+  <CheckItem tone="info">`--mermaid` prints a `flowchart TD` of modules, providers, and routes.</CheckItem>
+  <CheckItem tone="info">`--check` flags dead providers, scope bubbling, and unwired lifecycle hooks.</CheckItem>
+  <CheckItem tone="info">`--strict` exits with code `1` if any check emits a warning.</CheckItem>
+</CheckListCard>
 
-```
-⚡ NextRush Dev Server
+## Agent and verification commands
 
-  Runtime:  node v22.x.x
-  Entry:    src/index.ts
-  Port:     8080
-  Local:    http://127.0.0.1:8080
-  Watching: imported files (auto)
-```
+All commands below import your app in memory with port capture enabled. They emit deterministic `nextrush.cli.v1` JSON by default; add `--plain` for aligned terminal tables.
 
-<Callout type="info">
-  If a constructor dependency cannot be resolved at boot, declare `static readonly inject = [DepA] as const`
-  or `@inject(DepA)` on the class — no `reflect-metadata` or `emitDecoratorMetadata` is needed.
-</Callout>
-
-## Agent & Verification Workflows
-
-Beyond `dev` and `build`, `@nextrush/dev` ships **16 inspection, testing, diffing, and benchmarking commands**. You don't need to start a server or open a port to use them — NextRush imports your app with port capture enabled and runs everything in memory.
-
-<Callout type="info" title="JSON by default, --plain for humans">
-  Every command below outputs deterministic `nextrush.cli.v1` JSON by default so CI pipelines and AI coding agents can parse it safely. When you're working in your terminal, add `--plain` to get clean, aligned tables.
-</Callout>
-
-### 1. Inspect Your App Without Starting a Server
-
-When you're debugging why a route isn't matching or which middleware runs first, use `routes`, `middleware`, `tree`, and `explain`:
+<StepFlow cols={3} label="CLI verification workflow">
+  <StepFlowItem step="01" title="Inspect routes" tone="bun">
+    Run `routes`, `middleware`, `tree`, or `explain --method POST --path /api/users --plain` to see exact matching and middleware order.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Probe in memory" tone="ok">
+    Execute handlers with `request`, or pipe `snapshot --probe-get --jsonl` into `batch -` (keeps an RFC-6265 cookie jar unless `--no-cookies` is passed).
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Diff, bench, gate" tone="info">
+    Compare against `HEAD` with `diff`, run isolated multi-process `benchmark`, or enforce everything via `check --base HEAD --bench --strict`.
+  </StepFlowItem>
+</StepFlow>
 
 ```bash
-# List every route registered in your app
-nextrush routes --plain
+# Inspect routes, mount tree, and match explanation
+bunx nextrush routes --plain
+bunx nextrush tree --plain
+bunx nextrush explain --method POST --path /api/users --plain
 
-# See the full mount hierarchy (useful when using app.route() or sub-routers)
-nextrush tree --plain
+# Test endpoints in memory with execution trace
+bunx nextrush request /health --trace
+bunx nextrush request /api/users -X POST -H "content-type: application/json" -d '{"name":"Ada"}'
 
-# Check exactly which route and middleware handle POST /api/users
-nextrush explain --method POST --path /api/users --plain
-```
+# Auto-generate safe GET smoke tests and run them
+bunx nextrush snapshot --probe-get --jsonl | bunx nextrush batch -
 
-**Why this helps:** Instead of guessing or adding `console.log` statements to your router, `explain` tells you immediately whether a path matched, which route parameters were extracted, and which middleware will execute.
+# Diff routes and diagnostics against HEAD in a temporary worktree
+bunx nextrush diff --base HEAD --plain
 
-### 2. Test Endpoints In-Memory (`request`)
+# Multi-process benchmark across runtimes
+bunx nextrush benchmark --runs 3 --save base.json --plain
+bunx nextrush benchmark --wire --runtime all --plain
 
-You don't need a second terminal running `nextrush dev` and `curl` to test a handler. `nextrush request` executes a real request directly against your app in memory:
-
-```bash
-# Run a GET request and see the middleware/handler execution trace
-nextrush request /health --trace
-
-# Send a POST request with headers and a JSON body
-nextrush request /api/users \
-  -X POST \
-  -H "content-type: application/json" \
-  -d '{"name":"Ada"}'
-```
-
-- `-X` / `--method`: HTTP method (defaults to `GET`).
-- `-H` / `--header`: Add a request header (can be passed multiple times).
-- `-d` / `--body`: Inline string/JSON body, or `@path/to/payload.json` to read from a file.
-- `--trace`: Shows every stage your request passed through and its timing.
-
-### 3. Auto-Generate Smoke Tests (`snapshot` + `batch`)
-
-Want to quickly verify that none of your `GET` endpoints crash after a refactor? `snapshot --probe-get --jsonl` automatically generates a list of safe `GET` probes from your route table, and `batch -` runs them all:
-
-```bash
-nextrush snapshot --probe-get --jsonl | nextrush batch -
-```
-
-You can also save a multi-step test scenario (for example: login → fetch profile → logout) in a `steps.json` file and run `nextrush batch steps.json`. `batch` automatically keeps an RFC-6265 cookie jar across steps (pass `--no-cookies` to disable it).
-
-### 4. Compare Your Changes Against Git (`diff`)
-
-Before committing, see exactly how your working tree changed your app's routes, middleware, or diagnostics compared to `HEAD` (or `main`):
-
-```bash
-nextrush diff --base HEAD --plain
-```
-
-NextRush checks out `HEAD` in a temporary isolated git worktree, inspects both versions, and prints only what was added, removed, or modified. You can also compare two saved snapshot files offline: `nextrush diff before.json after.json --plain`.
-
-### 5. Benchmark Routes Across Runtimes (`benchmark`)
-
-Single-run timing numbers are noisy. `nextrush benchmark` runs your app in **fresh isolated processes** and computes statistical summaries so you can trust the result:
-
-```bash
-# Capture a 3-process baseline and save it to base.json
-nextrush benchmark --runs 3 --save base.json --plain
-
-# Compare your current working tree directly against HEAD
-nextrush benchmark --base HEAD --plain
-
-# Benchmark over real HTTP loopback across Node.js, Bun, and Deno
-nextrush benchmark --wire --runtime all --plain
-```
-
-- `--runs <n>`: Number of fresh processes to average over (reduces JIT/OS noise).
-- `--quick`: Shorter run for fast local feedback while iterating.
-- `--wire`: Measures real loopback HTTP instead of in-process dispatch.
-- `--runtime <node|bun|deno|all>`: Run the exact same benchmark across runtimes.
-
-### 6. Run the Unified Pre-Merge Gate (`check`)
-
-Instead of running four separate commands before opening a PR, `nextrush check` runs diagnostics, lockfile checks, optional batch tests, and benchmark regression checks in one command and exits non-zero if anything fails:
-
-```bash
-nextrush check --base HEAD --bench --strict
-```
-
-### 7. Diagnose Workspace & Clean Up (`doctor`)
-
-If something feels off with your project setup (ESM config, TypeScript decorators, duplicate `@nextrush/*` packages, or leftover temporary worktrees from an interrupted `diff`/`benchmark`), run:
-
-```bash
-# Check your app entry
-nextrush doctor --plain
-
-# Check workspace configuration (package.json, tsconfig, lockfile)
-nextrush doctor --env --plain
-
-# Safely remove any orphaned temporary worktrees
-nextrush doctor --env --clean-worktrees
+# Unified pre-merge gate and workspace diagnostics
+bunx nextrush check --base HEAD --bench --strict
+bunx nextrush doctor --env --clean-worktrees
 ```
 
 ## Programmatic API
 
-For build scripts, monorepo setups, or test harnesses:
+Import `dev`, `build`, and `detectRuntime` directly in build scripts or custom test harnesses.
 
 ```typescript
 import { dev, build, detectRuntime } from '@nextrush/dev';
 
-// Dev server
 await dev('./src/app.ts', { port: 4000, inspect: true });
-
-// Production build
 await build('./src/index.ts', { outDir: 'dist', minify: true });
 
-// Runtime detection
-const runtime = detectRuntime(); // 'node' | 'bun' | 'deno'
+const runtime = detectRuntime(); // 'bun' | 'node' | 'deno'
 ```
 
-## Next Steps
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Constructor dependency cannot be resolved at boot"
+    symptom="Boot throws an error saying a class dependency token is missing."
+    cause="The constructor parameter type was erased without explicit injection metadata."
+    fix="Add static readonly inject = [DepA] as const or @inject(DepA) on the class. No reflect-metadata is required."
+  />
+  <Mistake
+    severity="info"
+    title="Passing --watch <path> on Bun"
+    symptom="Explicit watch paths behave identically to automatic import watching on Bun."
+    cause="Bun --watch tracks imported files automatically and does not accept explicit watch path flags."
+    fix="Leave --watch unset for portable behavior across Bun, Node >= 24, and Deno."
+  />
+</MistakeList>
+
+## Next steps
 
 <Cards>
   <Card
-    title="Code Generators"
-    description="Scaffold controllers, services, middleware, guards, and routes from the CLI."
+    title="Code generators"
+    description="Scaffold modules, controllers, services, middleware, guards, and routes."
     href="/docs/guides/api-development/generators"
   />
   <Card
-    title="Class-Based Controllers"
+    title="Introspection CLI reference"
+    description="Full nextrush inspect contract and NR_CHECK_* codes."
+    href="/docs/reference/class/inspect"
+  />
+  <Card
+    title="Class-based controllers"
     description="Build APIs with decorators and DI."
     href="/docs/guides/api-development/class-based"
   />
   <Card
-    title="Dependency Injection & Scopes"
-    description="Understand how DI and scopes work internally."
-    href="/docs/concepts/dependency-injection"
-  />
-  <Card
-    title="API Reference — Class Runtime"
-    description="Full DI container and decorator API."
-    href="/docs/reference/class"
-  />
-  <Card
     title="Deployment"
-    description="Deploy your application to production."
+    description="Ship your built application to production."
     href="/docs/production/deployment"
   />
 </Cards>

@@ -1,19 +1,62 @@
 ---
-title: AI Streaming SSE Proxy
+title: AI streaming SSE proxy
 description: Stream tokens from an upstream LLM API through ctx.sse() with AbortSignal disconnect cleanup and per-user rate limiting.
 keywords: [nextrush, ai, llm, streaming, sse, abortsignal, proxy, recipes]
 type: recipe
 difficulty: intermediate
-time: 10 min
 version: ">=4.0"
 runtimes: [bun, node, deno, workers]
 ---
 
-Proxy an upstream LLM streaming response through `ctx.sse()` without exposing your API key to browsers or leaking open upstream connections when a client disconnects.
+<DocHero eyebrow="Recipes · AI & Streaming">
+  Proxy an upstream LLM streaming response through `ctx.sse()` so your API key stays on the server and dropped client connections stop upstream token billing.
 
-This pattern uses standard Web Streams and `AbortSignal`, so it runs unchanged on **Bun** (primary runtime) and **Node >= 24**, as well as Deno and Workers.
+  This recipe uses Web Streams and `AbortSignal`. It runs unchanged on Bun, Node >= 24, Edge workers, Lambda streaming, and Deno.
 
-## Solution
+  <DocHeroPill>Web Streams</DocHeroPill>
+  <DocHeroPill>AbortSignal cleanup</DocHeroPill>
+  <DocHeroPill>429 before SSE</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Edge</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>API keys stay in server environment variables, never in browser requests.</CheckItem>
+  <CheckItem>`rateLimit()` rejects abusive callers with `429` before SSE headers lock to `200`.</CheckItem>
+  <CheckItem>`writer.signal` and `writer.onAbort()` cancel the upstream `fetch()` and body reader on disconnect.</CheckItem>
+</CheckListCard>
+
+## Request flow from client to upstream LLM
+
+<DiagramFrame
+  title="SSE proxy lifecycle and disconnect cleanup"
+  mode="mermaid"
+  track="fn"
+  chart={`flowchart LR
+    A[POST /api/chat]:::input --> B{rateLimit check}:::gate
+    B -->|Over limit| C[429 TOO_MANY_REQUESTS]:::err
+    B -->|Allowed| D[Open ctx.sse 200]:::ok
+    D --> E[fetch upstream with writer.signal]:::gate
+    E --> F[writer.write token events]:::ok
+    F -.->|Client disconnects| G[writer.onAbort cancels reader]:::warn
+  `}
+  axFallback={`POST /api/chat runs rateLimit before ctx.sse(). Rejected requests return 429 TOO_MANY_REQUESTS. Allowed requests open a 200 SSE stream, pass writer.signal to fetch(), forward token events via writer.write(), and cancel the upstream body reader inside writer.onAbort() when the client disconnects.`}
+/>
+
+<StepFlow cols={3} label="Streaming proxy stages">
+  <StepFlowItem step="01" title="Gate before streaming" tone="warn">
+    Run `rateLimit()` as route middleware so rejected callers receive `429` before `ctx.sse()` commits status `200`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Forward with writer.signal" tone="fn">
+    Pass `writer.signal` to `fetch()` and attach `writer.onAbort()` to cancel the upstream `ReadableStream` reader.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Keep proxies alive" tone="ok">
+    Set `heartbeatMs: 15_000` so reverse proxies do not drop idle streams while the model thinks.
+  </StepFlowItem>
+</StepFlow>
+
+## Runnable SSE proxy handler
+
+<InstallPill pkg="@nextrush/rate-limit" />
 
 ```ts title="src/index.ts"
 import { createApp, listen, errorHandler } from 'nextrush';
@@ -35,7 +78,8 @@ app.post('/api/chat', llmLimit, async (ctx) => {
   const { prompt } = (await ctx.body) as { prompt?: string };
   if (!prompt?.trim()) {
     ctx.status = 400;
-    return ctx.json({ error: 'prompt is required' });
+    ctx.json({ error: 'prompt is required' });
+    return;
   }
 
   return ctx.sse(
@@ -94,13 +138,7 @@ app.post('/api/chat', llmLimit, async (ctx) => {
 listen(app, 8080);
 ```
 
-Passing `writer.signal` to `fetch()` cancels the upstream LLM HTTP request the moment the client drops the connection. Calling `reader.cancel()` inside `writer.onAbort()` releases the response body reader cleanly, and `heartbeatMs: 15_000` sends periodic SSE keep-alive comments so reverse proxies do not close idle streams while the model thinks.
-
-<Callout type="info" title="Rate limit before streaming">
-  Always place `rateLimit()` before the streaming handler. Once `ctx.sse()` starts flushing headers, the status code is locked to `200`, so rejected requests must return `429 Too Many Requests` before the stream opens. See [Per-User Rate Limiting](/docs/recipes/authentication/rate-limiting) for key strategies.
-</Callout>
-
-## Why AbortSignal wiring matters
+## Why AbortSignal wiring stops billing leaks
 
 <PatternCompare
   title="Propagate client disconnects to the upstream LLM request"
@@ -119,7 +157,7 @@ Passing `writer.signal` to `fetch()` cancels the upstream LLM HTTP request the m
     }
   });
 });`,
-    consequence: 'When a user closes the tab, the server keeps reading and paying for every remaining LLM token.',
+    consequence: 'Closing the browser tab leaves the upstream request open, so you keep paying for tokens nobody reads.',
   }}
   use={{
     label: 'Use',
@@ -138,38 +176,65 @@ Passing `writer.signal` to `fetch()` cancels the upstream LLM HTTP request the m
     }
   });
 });`,
-    consequence: 'Client disconnects abort the upstream fetch immediately and stop token billing and reader leaks.',
+    consequence: 'Client disconnects abort the upstream fetch immediately and release the body reader.',
   }}
 />
 
-## Run and test
+## Run and verify the stream
 
-Start with **Bun** (primary runtime) or **Node >= 24**:
+Start with Bun (primary runtime) or Node >= 24:
 
 <TerminalRun
   command="bun run src/index.ts"
-  note="Or run with Node >= 24: node --experimental-strip-types src/index.ts"
+  note="Node >= 24 alternative: node --experimental-strip-types src/index.ts"
   defaultOpen
   outputs={[
     {
       label: 'SSE stream',
       status: '200 OK',
       statusTone: 'ok',
-      request: 'curl -N -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d \'{"prompt":"Say hi"}\'',
+      request: `curl -N -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d '{"prompt":"Say hi"}'`,
       log: 'event: token\ndata: {"choices":[{"delta":{"content":"Hi"}}]}\n\nevent: done\ndata: {"ok":true}',
     },
     {
       label: 'Rate limited',
       status: '429 Too Many Requests',
       statusTone: 'warn',
-      request: 'curl -i -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d \'{"prompt":"hi"}\'',
+      request: `curl -i -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d '{"prompt":"hi"}'`,
       json: '{\n  "schema": "nextrush.error.v1",\n  "code": "TOO_MANY_REQUESTS",\n  "status": 429\n}',
     },
   ]}
 />
 
-## Related
+## Common mistakes
 
-- [Streaming (SSE & NDJSON)](/docs/concepts/streaming): interactive disconnect and `Last-Event-ID` resume visualizer
-- [Stream reference](/docs/reference/stream): full `SSEStreamWriter` and `SSEStreamOptions` API
-- [Per-User Rate Limiting](/docs/recipes/authentication/rate-limiting): key limits by authenticated user instead of IP
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Returning ctx.json() directly"
+    symptom="TypeScript or code review flags return ctx.json({ error: ... })."
+    cause="ctx.json() mutates the context and returns void, not a Response object."
+    fix="Call ctx.json({ error: 'prompt is required' }); and follow it with a bare return; statement."
+  />
+  <Mistake
+    severity="error"
+    title="Rate limiting inside the SSE callback"
+    symptom="Over-limit callers receive HTTP 200 instead of 429 Too Many Requests."
+    cause="Once ctx.sse() begins flushing headers, the HTTP status line is locked to 200."
+    fix="Register llmLimit as middleware before the handler so rejected requests exit early with 429."
+  />
+</MistakeList>
+
+## Related reading
+
+<Cards>
+  <Card title="Streaming (SSE & NDJSON)" href="/docs/concepts/streaming">
+    Interactive disconnect and `Last-Event-ID` resume visualizer.
+  </Card>
+  <Card title="Stream reference" href="/docs/reference/stream">
+    Full `SSEStreamWriter` and `SSEStreamOptions` API contract.
+  </Card>
+  <Card title="Per-user rate limiting" href="/docs/recipes/authentication/rate-limiting">
+    Key limits by authenticated user ID instead of shared IP.
+  </Card>
+</Cards>

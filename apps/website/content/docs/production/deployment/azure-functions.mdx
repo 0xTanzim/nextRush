@@ -1,21 +1,31 @@
 ---
 title: Azure Functions
-description: Deploy a NextRush app to Azure Functions using @nextrush/adapter-serverless's true drop-in handler.
+description: Deploy a NextRush app to Azure Functions using @nextrush/adapter-serverless and the v4 programming model.
 keywords: [azure, deployment, functions, nextrush, production]
 ---
 
-`@nextrush/adapter-serverless`'s `createAzureHandler` is a true drop-in for Azure Functions v4
-programming model's `HttpHandler` contract — no manual field bridge. Register it directly with
-`app.http(...)` and it handles the event translation via the same
-[Event mapping](/docs/concepts/event-mapping) mechanism every other serverless platform in this
-package uses.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-serverless` exports `createAzureHandler`, a drop-in for the Azure Functions v4 `HttpHandler` contract.
 
-## Installation
+  Register it directly with `functions.http(...)` and skip writing a manual request or response bridge.
 
-<PackageInstall packages={['@nextrush/core', '@nextrush/adapter-serverless', '@azure/functions']} />
+  <DocHeroPill>Azure Functions v4</DocHeroPill>
+  <DocHeroPill>Drop-in HttpHandler</DocHeroPill>
+  <DocHeroPill>arrayBuffer() body reads</DocHeroPill>
+  <DocHeroPill>Warm-instance reuse</DocHeroPill>
+</DocHero>
 
-`@azure/functions` is Azure's own v4 programming model SDK — it's what `app.http(...)` and the
-`HttpRequest`/`HttpResponseInit` types come from.
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to wire `createAzureHandler` into `@azure/functions` v4 with a required `host.json`.</CheckItem>
+  <CheckItem>How body reading and `Set-Cookie` translation behave inside the built-in Azure `EventMapper`.</CheckItem>
+  <CheckItem>Why this path is verified locally and what remains unverified in CI.</CheckItem>
+</CheckListCard>
+
+## Install
+
+<InstallPill pkg="@nextrush/core @nextrush/router @nextrush/adapter-serverless @azure/functions" />
+
+`@azure/functions` provides the v4 `app.http(...)` registration API and `HttpRequest`/`HttpResponseInit` types.
 
 ## Minimal deployment
 
@@ -27,7 +37,10 @@ import { app as functions } from '@azure/functions';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 functions.http('api', {
@@ -37,8 +50,7 @@ functions.http('api', {
 });
 ```
 
-Every Function App also needs a `host.json` at the project root — this is an Azure Functions
-runtime requirement independent of NextRush:
+Add `host.json` at the project root for the Azure Functions runtime:
 
 ```json title="host.json"
 {
@@ -50,56 +62,45 @@ runtime requirement independent of NextRush:
 }
 ```
 
-Create a Consumption-plan, Linux, Node 24 Function App and deploy your project as a zip:
+Create a Linux Consumption-plan Function App and deploy a zip archive:
 
-```bash
-az functionapp create \
-  --name my-nextrush-api \
-  --resource-group <your-resource-group> \
-  --storage-account <your-storage-account> \
-  --consumption-plan-location eastus \
-  --runtime node \
-  --runtime-version 22 \
-  --functions-version 4 \
+<TerminalRun
+  command="zip -r function.zip ."
+  note="Verify the latest supported Node.js 24 --runtime-version flag in Azure docs before provisioning."
+  outputs={[
+    {
+      label: 'Create and deploy via az CLI',
+      status: 'Azure CLI',
+      statusTone: 'info',
+      log: `az functionapp create \\
+  --name my-nextrush-api \\
+  --resource-group <your-resource-group> \\
+  --storage-account <your-storage-account> \\
+  --consumption-plan-location eastus \\
+  --runtime node \\
+  --runtime-version 22 \\
+  --functions-version 4 \\
   --os-type Linux
 
-zip -r function.zip .
-az functionapp deployment source config-zip \
-  --name my-nextrush-api \
-  --resource-group <your-resource-group> \
-  --src function.zip
-```
+az functionapp deployment source config-zip \\
+  --name my-nextrush-api \\
+  --resource-group <your-resource-group> \\
+  --src function.zip`,
+    },
+  ]}
+/>
 
-`authLevel: 'anonymous'` makes the function publicly invocable with no function-key check — put
-your own authentication in NextRush middleware (`app.use(...)`) rather than relying on that
-setting alone; `authLevel: 'function'` is the alternative if every caller can present a valid
-function key.
+`authLevel: 'anonymous'` exposes the endpoint with no function-key check. Protect routes with NextRush middleware (`app.use(...)`), or switch to `authLevel: 'function'` when every caller can pass a function key.
 
-<Callout type="warn" title="Build the app at module scope, not inside the handler">
-  `createApp()` and `createAzureHandler()` must run once, at module scope, before
-  `functions.http(...)` registers the handler — not inside a wrapper function called per
-  invocation. Azure Functions keeps warm instances alive between invocations on a Consumption
-  plan and reuses them; rebuilding the app on every invocation defeats that reuse.
-</Callout>
+## How the drop-in bridge behaves
 
-## What the drop-in actually does
+`createAzureHandler(app)` returns `(req: HttpRequest) => Promise<HttpResponseInit>`. Internally it bridges Azure's request object into the same `Request`/`Response` pair used by `@nextrush/adapter-edge` via the Azure `EventMapper`.
 
-`createAzureHandler(app)` returns a `(req: HttpRequest) => Promise<HttpResponseInit>` function —
-the exact v4 `HttpHandler` shape. Internally it bridges Azure's real request object into the same
-`Request`/`Response` pair `@nextrush/adapter-edge`'s fetch engine runs everywhere else, using the
-built-in Azure `EventMapper`. Unlike the Google Cloud Functions bridge, the request body is read
-via the v4 `arrayBuffer()` contract, which is always available — there's no lossy fallback path to
-worry about on this side. One documented limitation: outgoing `Set-Cookie` headers are parsed into
-v4's structured `cookies` array by `name`/`value` pair only — attribute fidelity (`SameSite`,
-`Secure`, `Path`) is intentionally out of scope for that array; a handler that needs full
-attribute fidelity should emit a raw `Set-Cookie` header instead of relying on `ctx`'s cookie
-helpers to round-trip perfectly through this bridge.
+- **Bodies:** read through the v4 `arrayBuffer()` contract, avoiding lossy parsed-body fallbacks.
+- **Cookies:** outgoing `Set-Cookie` headers are mapped into v4's `cookies` array by `name` and `value` only. Emit a raw `Set-Cookie` header if you need `SameSite`, `Secure`, or `Path` fidelity.
+- **Legacy struct signature:** `createAzureEventHandler` keeps the older event-struct signature for fixtures or custom bridges. See [Serverless adapter reference](/docs/reference/platforms/serverless).
 
-If you need the older struct-based signature instead (fixture testing, a custom bridge, a
-non-standard host), `createAzureEventHandler` preserves the pre-drop-in behavior unchanged — see
-[Serverless adapter reference](/docs/reference/platforms/serverless) for both signatures.
-
-## Timeout
+## Timeout and verification status
 
 ```ts
 functions.http('api', {
@@ -108,32 +109,38 @@ functions.http('api', {
 });
 ```
 
-`timeout` races the handler and returns a `504`-shaped result on expiry instead of hanging until
-Azure's own function timeout kills the invocation. On a Consumption plan the default function
-timeout is 5 minutes (configurable up to 10); set NextRush's `timeout` below whatever you
-configure so it fires first and produces an observable response.
+`timeout` races the handler and returns a `504`-shaped result before Azure's own limit (5 min default on Consumption, up to 10 min) terminates the invocation.
 
-## Requirements
+<CheckListCard tone="warn" pill="Verification status">
+  <CheckItem tone="warn" icon="alert">
+    This path passes local drop-in handler tests, but it is not yet wired into the scheduled `deploy-verification` CI workflow like [AWS Lambda](/docs/production/deployment/aws-lambda) and [Google Cloud Functions](/docs/production/deployment/gcf). See the [compatibility matrix](/docs/help/compatibility-matrix) for its current status.
+  </CheckItem>
+</CheckListCard>
 
-- Node.js 24 runtime, Azure Functions v4 programming model (`@azure/functions` v4), functions
-  runtime version 4 (`--functions-version 4`).
+## Common Azure mistakes
 
-<Callout type="warn" title="Verification status — not yet run on a real Azure subscription in CI">
-  This deployment path is scaffolded and verified locally (deploy/smoke/destroy scripts exist and
-  were exercised against the drop-in handler's own test suite), but it is **not** wired into the
-  scheduled `deploy-verification` CI workflow the way [AWS Lambda](/docs/production/deployment/aws-lambda)
-  and [Google Cloud Functions](/docs/production/deployment/gcf) are — that requires provisioning
-  Azure service-principal/OIDC secrets, which is a deliberate, still-open infrastructure decision
-  (see `packages/adapters/conformance/deploy-verification/README.md`'s `WARNING` block). Treat the
-  commands above as correct per the adapter's own real, tested drop-in contract, but not yet
-  proven against a live deployment the way the other two serverless platforms are. See the
-  [compatibility matrix](/docs/help/compatibility-matrix) for the adapter's overall 🟡 simulated
-  status.
-</Callout>
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Building the app inside the http handler callback"
+    symptom="Every invocation rebuilds routes and repeats cold-start overhead."
+    cause="Calling `createApp()` inside a per-request wrapper defeats warm-instance reuse on Consumption plans."
+    fix="Run `createApp()` and `createAzureHandler(app)` once at module scope before calling `functions.http(...)`."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting full Set-Cookie attributes in the structured cookies array"
+    symptom="`SameSite`, `Secure`, or `Path` attributes disappear on cookies returned by helper methods."
+    cause="The v4 bridge maps outgoing cookies into `name`/`value` pairs in Azure's `cookies` array."
+    fix="Emit a raw `Set-Cookie` response header when full attribute fidelity is required."
+  />
+</MistakeList>
 
-## Related
+## Related guides
 
-- [Serverless runtime tutorial](/docs/getting-started/runtime/serverless) — the getting-started walkthrough this page's deployment content extends.
-- [Serverless adapter reference](/docs/reference/platforms/serverless) — the full `@nextrush/adapter-serverless` surface, including `createAzureEventHandler` for the struct-based path.
-- [Event mapping](/docs/concepts/event-mapping) — how an Azure Functions request becomes the same `Context` every other adapter produces.
-- [Google Cloud Functions](/docs/production/deployment/gcf) — the sibling serverless platform page.
+<Cards>
+  <Card title="Serverless tutorial" description="Getting-started walkthrough for serverless runtimes." href="/docs/getting-started/runtime/serverless" />
+  <Card title="Serverless reference" description="Both createAzureHandler and createAzureEventHandler." href="/docs/reference/platforms/serverless" />
+  <Card title="Event mapping" description="How provider events become NextRush Context objects." href="/docs/concepts/event-mapping" />
+  <Card title="Google Cloud Functions" description="Sibling serverless deployment guide." href="/docs/production/deployment/gcf" />
+</Cards>

@@ -1,16 +1,35 @@
 ---
 title: Bun
-description: Deploy a NextRush app to Bun using @nextrush/adapter-bun.
+description: Deploy a NextRush app to Bun using @nextrush/adapter-bun and Bun.serve().
 keywords: [bun, deployment, nextrush, production]
 ---
 
-`@nextrush/adapter-bun` connects a NextRush `Application` to `Bun.serve()`. Bun runs TypeScript
-natively, so there's no separate build step for local development or for the container image
-below.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-bun` connects a NextRush `Application` directly to `Bun.serve()`.
 
-## Installation
+  Bun executes TypeScript natively, so local development and production containers skip a separate compilation step.
 
-<PackageInstall packages={['nextrush', '@nextrush/adapter-bun']} />
+  <DocHeroPill>Bun &gt;= 1.5.0</DocHeroPill>
+  <DocHeroPill>Native TypeScript</DocHeroPill>
+  <DocHeroPill>1 MB default body cap</DocHeroPill>
+  <DocHeroPill>AbortController timeout</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to install and boot `@nextrush/adapter-bun` without pulling in the Node.js default.</CheckItem>
+  <CheckItem>Which `ServeOptions` defaults protect production traffic, including body-size and request timeouts.</CheckItem>
+  <CheckItem>How to wire `SIGTERM` shutdown and run Bun in a container.</CheckItem>
+</CheckListCard>
+
+## Install
+
+<InstallPill pkg="@nextrush/core @nextrush/router @nextrush/adapter-bun" />
+
+<CheckListCard tone="warn" pill="Meta package note">
+  <CheckItem tone="warn" icon="alert">
+    The `nextrush` meta package re-exports `@nextrush/adapter-node`. For Bun, import `createApp` from `@nextrush/core` and call `serve()` from `@nextrush/adapter-bun`.
+  </CheckItem>
+</CheckListCard>
 
 ## Minimal deployment
 
@@ -22,42 +41,43 @@ import { serve } from '@nextrush/adapter-bun';
 const app = createApp();
 const router = createRouter();
 
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 serve(app, { port: Number(process.env.PORT ?? 8080) });
 ```
 
-```bash
-bun run src/index.ts
-```
-
-<Callout type="warn" title="The `nextrush` meta package defaults to Node.js">
-  `nextrush`'s `createApp`/`listen` re-export `@nextrush/adapter-node`. For Bun, import
-  `createApp` from `@nextrush/core` directly and call `serve()` from `@nextrush/adapter-bun` —
-  as shown above — instead of `nextrush`'s `listen()`.
-</Callout>
-
-## `serve()` options that matter in production
-
-<TypeTable
-  title="ServeOptions (@nextrush/adapter-bun)"
-  types={{
-    port: { type: 'number', description: 'Port to listen on.', default: '8080' },
-    host: { type: 'string', description: 'Host/interface to bind to.', default: "'0.0.0.0'" },
-    timeout: { type: 'number', description: 'Request timeout in ms, enforced via `AbortController` (Bun.serve has no built-in per-request timeout).', default: '30000' },
-    maxRequestBodySize: { type: 'number', description: 'Max request body size in bytes, applied at the Bun.serve level.', default: '1048576 (1 MB)' },
-    shutdownTimeout: { type: 'number', description: 'Grace period to drain in-flight requests during `close()` before force-closing.', default: '30000' },
-    development: { type: 'boolean', description: 'Enables Bun dev-mode features.', default: 'false' },
-    tls: { type: '{ cert, key, ca? }', description: 'Enables HTTPS.', optional: true },
-  }}
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Starts Bun.serve() directly from TypeScript source."
+  outputs={[
+    {
+      label: 'Health check',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -sS http://localhost:8080/health',
+      json: '{"status":"ok"}',
+    },
+  ]}
 />
 
-<Callout type="warn" title="Bun's default body-size limit is 128 MB">
-  `Bun.serve()` defaults to a 128 MB request body limit. `@nextrush/adapter-bun` always applies
-  `maxRequestBodySize` (default 1 MB, matching `@nextrush/adapter-node`) to override that —
-  raise it explicitly for endpoints that accept large uploads.
-</Callout>
+## Production options
+
+<ApiTable
+  title="ServeOptions (@nextrush/adapter-bun)"
+  track="shared"
+  rows={[
+    { name: 'port', type: 'number', defaultValue: '8080', behavior: 'Port passed to Bun.serve().' },
+    { name: 'host', type: 'string', defaultValue: "'0.0.0.0'", behavior: 'Network interface to bind.' },
+    { name: 'timeout', type: 'number', defaultValue: '30000', behavior: 'Per-request timeout in ms enforced via AbortController because Bun.serve() has no built-in request timeout.' },
+    { name: 'maxRequestBodySize', type: 'number', defaultValue: '1048576', behavior: 'Max request body size in bytes (1 MB). Overrides Bun.serve() default of 128 MB.' },
+    { name: 'shutdownTimeout', type: 'number', defaultValue: '30000', behavior: 'Grace period in ms to drain active requests during close() before force-closing.' },
+    { name: 'development', type: 'boolean', defaultValue: 'false', behavior: 'Enables Bun dev-mode error output when true.' },
+    { name: 'tls', type: '{ cert, key, ca? }', behavior: 'Optional TLS certificate configuration to serve HTTPS.' },
+  ]}
+/>
 
 ```ts title="src/index.ts"
 import { createApp } from '@nextrush/core';
@@ -66,42 +86,38 @@ import { serve } from '@nextrush/adapter-bun';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 const server = await serve(app, {
   port: Number(process.env.PORT ?? 8080),
-  maxRequestBodySize: 10 * 1024 * 1024, // 10 MB
+  maxRequestBodySize: 10 * 1024 * 1024,
   onListen: ({ port }) => console.log(`listening on ${port}`),
 });
 
 process.on('SIGTERM', async () => {
-  await server.close(); // drains in-flight requests, then tears down extensions
+  await server.close();
   process.exit(0);
 });
 ```
 
-## Graceful shutdown
+## Graceful shutdown and hot reload
 
-`server.close()` calls `Bun.serve()`'s `stop()`, waits up to `shutdownTimeout` for in-flight
-requests to finish, then force-closes remaining connections and tears down extensions. See
-[Reliability](/docs/production/reliability) for the full shutdown pattern and which signals to
-handle.
+`server.close()` calls `Bun.serve()`'s `stop()`, waits up to `shutdownTimeout` for active requests to finish, and tears down registered extensions. See [Reliability](/docs/production/reliability) for full signal handling and drain patterns.
 
-## Hot reload in development
+During local development, pass `--hot` to reload routes without restarting the process:
 
-```bash
-bun --hot run src/index.ts
-```
+<TerminalRun
+  command="bun --hot run src/index.ts"
+  note="Development only. Use a process supervisor or container orchestrator in production."
+/>
 
-Bun reloads on file change without restarting the process. This is a development convenience —
-production deployments should still run under a supervisor (systemd, PM2, or a container
-orchestrator) rather than `--hot`.
+## Container deployment
 
-## Deploying
-
-Bun apps deploy the same way as any long-running Node-compatible process — a VM, a container, or
-a platform with native Bun support (e.g. Railway, Fly.io). To containerize:
+Bun apps deploy to any VM, container host, or platform with native Bun support (such as Railway or Fly.io):
 
 ```dockerfile title="Dockerfile"
 FROM oven/bun:1-alpine AS runtime
@@ -120,21 +136,38 @@ USER bun
 CMD ["bun", "run", "src/index.ts"]
 ```
 
-<Callout type="info" title="This Dockerfile is illustrative, not verified">
-  Unlike the Node.js Dockerfile in [Docker](/docs/production/deployment/docker) — which was
-  actually built and health-checked against a running container as part of this documentation's
-  verification gate — this Bun Dockerfile has not been build-tested here. Verify it against your
-  own `bun.lock` and Bun version before relying on it.
-</Callout>
+<CheckListCard tone="info" pill="Verification status">
+  <CheckItem tone="info" icon="alert">
+    This Bun Dockerfile is illustrative and has not been build-tested by the docs CI gate. Verify it against your `bun.lock` and Bun version before shipping. For a build-tested image, see [Docker](/docs/production/deployment/docker).
+  </CheckItem>
+</CheckListCard>
 
-## Requirements
+## Common Bun mistakes
 
-- Bun >= 1.5.0
-- `@types/bun` as a dev dependency for editor/TypeScript support (already declared in
-  `@nextrush/adapter-bun`'s own `devDependencies`)
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Calling listen() from nextrush on Bun"
+    symptom="Your Bun server runs on the Node.js compatibility HTTP server instead of Bun.serve()."
+    cause="`nextrush` re-exports `@nextrush/adapter-node` by default."
+    fix="Import `createApp` from `@nextrush/core` and `serve` from `@nextrush/adapter-bun`."
+  />
+  <Mistake
+    severity="warn"
+    title="Assuming Bun allows 128 MB uploads automatically"
+    symptom="Large POST or PUT requests fail early with a payload-too-large response."
+    cause="`@nextrush/adapter-bun` overrides Bun's 128 MB default with `maxRequestBodySize: 1048576` (1 MB) to match Node.js."
+    fix="Raise `maxRequestBodySize` explicitly in `serve(app, { maxRequestBodySize })` for upload routes."
+  />
+</MistakeList>
 
-## Related
+## Requirements and related guides
 
-- [Node.js](/docs/production/deployment/node) — the default runtime target
-- [Docker](/docs/production/deployment/docker) — a verified, build-tested Dockerfile (Node.js)
-- [Reliability](/docs/production/reliability) — graceful shutdown, health checks, timeouts
+- Bun `>= 1.5.0`
+- `@types/bun` in `devDependencies` for TypeScript support (already declared by `@nextrush/adapter-bun`)
+
+<Cards>
+  <Card title="Node.js" description="Default runtime target using http.createServer." href="/docs/production/deployment/node" />
+  <Card title="Docker" description="Build-tested multi-stage Dockerfile (Node.js)." href="/docs/production/deployment/docker" />
+  <Card title="Reliability" description="Graceful shutdown, health checks, and timeouts." href="/docs/production/reliability" />
+</Cards>

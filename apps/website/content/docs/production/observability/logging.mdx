@@ -1,21 +1,37 @@
 ---
 title: Logging
-description: Structured request logging with @nextrush/logger — levels, ctx.log, and production defaults.
+description: Structured request logging with @nextrush/logger, including levels, ctx.log, correlation IDs, and production defaults.
 keywords: [logging, nextrush, observability, production]
 ---
 
-`@nextrush/logger` wraps [`@nextrush/log`](https://www.npmjs.com/package/@nextrush/log) and adds
-a request-logging middleware, an attached `ctx.log` for handlers, and automatic correlation ID
-handling. Full options and every re-exported symbol are documented in the
-[reference page](/docs/reference/logger) — this page focuses on how to use it day-to-day
-in production.
+<DocHero eyebrow="Build & Ship · Observability">
 
-<Callout type="warn">
-  Register `logger()` before your route handlers. It attaches `ctx.log` and starts the request
-  timer; anything registered after it can read `ctx.log`, anything before it cannot.
-</Callout>
+`@nextrush/logger` wraps `@nextrush/log` to add request-logging middleware, a request-scoped `ctx.log` logger, and automatic correlation ID handling. Register `logger()` before route handlers so every downstream middleware and handler can write correlated logs.
 
-## Minimal usage
+This page covers daily production patterns. For the full options table and every re-exported symbol, see the [`@nextrush/logger` reference](/docs/reference/logger).
+
+<div className="not-prose mt-5 flex flex-wrap gap-2">
+  <DocHeroPill>Request-scoped ctx.log</DocHeroPill>
+  <DocHeroPill>Auto correlation ID</DocHeroPill>
+  <DocHeroPill>Status-based levels</DocHeroPill>
+  <DocHeroPill>Child loggers</DocHeroPill>
+</div>
+
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>Why registration order controls where `ctx.log` is available.</CheckItem>
+  <CheckItem>How `logger()` maps HTTP status codes to `info`, `warn`, and `error`.</CheckItem>
+  <CheckItem>How to skip noisy health checks and use `ctx.log.child()` without losing correlation IDs.</CheckItem>
+  <CheckItem>How to avoid leaking credentials or raw request bodies into log sinks.</CheckItem>
+</CheckListCard>
+
+## Install and minimal setup
+
+<TerminalRun
+  command="bun add @nextrush/logger"
+  note="Includes @nextrush/log for standalone startup and background job logging."
+/>
 
 Verified against `packages/middleware/logger/src/index.ts`:
 
@@ -32,36 +48,66 @@ app.get('/users', (ctx) => {
   ctx.json({ users: [] });
 });
 
-// For code outside a request (startup, background jobs), create a standalone logger.
 const log = createLogger('startup');
 log.info('Server starting');
 ```
 
-## What `logger()` does by default
+## Default behavior
 
-Reading `logger()`'s destructured options in source (`packages/middleware/logger/src/index.ts`):
+<ApiTable
+  title="logger() defaults (packages/middleware/logger/src/index.ts)"
+  track="shared"
+  rows={[
+    {
+      name: 'successLevel',
+      type: `'info' | 'debug' | 'warn' | 'error'`,
+      defaultValue: `'info'`,
+      behavior: 'Log level used for 2xx and 3xx responses.',
+    },
+    {
+      name: 'clientErrorLevel',
+      type: `'info' | 'debug' | 'warn' | 'error'`,
+      defaultValue: `'warn'`,
+      behavior: 'Log level used for 4xx responses.',
+    },
+    {
+      name: 'serverErrorLevel',
+      type: `'info' | 'debug' | 'warn' | 'error'`,
+      defaultValue: `'error'`,
+      behavior: 'Log level used for 5xx responses and thrown errors.',
+    },
+    {
+      name: 'logRequestStart',
+      type: 'boolean',
+      defaultValue: '!isProductionBuild()',
+      behavior: 'Emits a debug "Request started" line only in development by default.',
+    },
+    {
+      name: 'correlationIdHeader',
+      type: 'string',
+      defaultValue: `'x-request-id'`,
+      behavior: 'Incoming header read for correlation across services.',
+    },
+    {
+      name: 'generateCorrelationId',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Generates a UUID when the incoming correlation header is absent.',
+    },
+    {
+      name: 'context',
+      type: 'string',
+      defaultValue: `'nextrush'`,
+      behavior: 'Context label attached to emitted log lines.',
+    },
+  ]}
+/>
 
-```ts
-successLevel = 'info',
-clientErrorLevel = 'warn',
-serverErrorLevel = 'error',
-logRequestStart = !isProductionBuild(),
-correlationIdHeader = 'x-request-id',
-generateCorrelationId: shouldGenerateId = true,
-context: loggerContext = 'nextrush',
-```
+Each completion line includes `method`, `path`, `status`, and `duration` in milliseconds.
 
-- Logs request completion with `method`, `path`, `status`, and `duration` (ms).
-- Chooses the log level from the response status: `info` for 2xx/3xx, `warn` for 4xx, `error`
-  for 5xx (`error` also used automatically if the request threw).
-- Logs a `debug`-level "Request started" line, but **only in development** by default
-  (`logRequestStart` defaults to `!isProductionBuild()`).
-- Reads the incoming `x-request-id` header for correlation, or generates a UUID if absent.
-- Attaches the request-scoped logger to `ctx.log` (typed via the `LoggerContext` interface).
+## Log levels and child loggers
 
-## Log levels on `ctx.log`
-
-Every level from `@nextrush/log`'s `ILogger` is available on `ctx.log`:
+Every `ILogger` level from `@nextrush/log` is available on `ctx.log`. Use `ctx.log.child(name)` to tag sub-components while keeping the parent's correlation ID.
 
 ```ts
 app.use(logger());
@@ -72,6 +118,9 @@ app.get('/orders/:id', async (ctx) => {
   ctx.log.info('Order found');
   ctx.log.warn('Order is past due', { id: ctx.params.id });
 
+  const dbLog = ctx.log.child('database');
+  dbLog.info('Querying orders table');
+
   try {
     await chargeCard();
   } catch (err) {
@@ -81,61 +130,64 @@ app.get('/orders/:id', async (ctx) => {
 });
 ```
 
-### Child loggers for sub-components
+## Silence noisy paths in production
 
-Use `ctx.log.child(name)` to prefix log lines from a specific part of request handling — the
-child logger still carries the parent's correlation ID:
-
-```ts
-app.get('/orders/:id', async (ctx) => {
-  const dbLog = ctx.log.child('database');
-  dbLog.info('Querying orders table');
-});
-```
-
-## Silencing noisy paths
-
-Skip logging for health checks or other high-frequency, low-value routes with `skip`:
+High-frequency probe routes flood log storage without helping debugging. Skip them with `skip` and keep `logRequestStart: false` in production.
 
 ```ts
 app.use(
   logger({
+    successLevel: 'info',
+    logRequestStart: false,
     skip: (ctx) => ctx.path === '/health' || ctx.path === '/metrics',
   })
 );
 ```
 
-## Production vs. development configuration
+<PatternCompare
+  title="Log explicit fields, never raw request payloads"
+  track="shared"
+  avoid={{
+    label: 'Log full request body',
+    filename: 'auth.ts',
+    code: `ctx.log.info('Login attempt', { body: ctx.body, headers: ctx.headers });`,
+    consequence: 'Writes plaintext passwords, cookies, and Authorization tokens into log aggregation.',
+  }}
+  use={{
+    label: 'Pick safe fields',
+    filename: 'auth.ts',
+    code: `ctx.log.info('Login attempt', { userId: user.id, path: ctx.path });`,
+    consequence: 'Preserves debugging context without exposing credentials or tokens.',
+  }}
+/>
 
-`logRequestStart` already defaults to development-only, but most teams also want quieter,
-non-colored output in production and full detail while developing:
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Accessing ctx.log before logger() runs"
+    symptom="Handlers or early middleware throw a TypeError reading `info` of undefined."
+    cause="`logger()` was registered after the route or middleware that tried to read `ctx.log`."
+    fix="Register `app.use(logger())` before routes and before any middleware that logs with `ctx.log`."
+  />
+  <Mistake
+    severity="error"
+    title="Spreading request bodies into log metadata"
+    symptom="Secrets, passwords, or session tokens appear in stdout and external log sinks."
+    cause="The handler passed `ctx.body` or `ctx.headers` directly to `ctx.log`."
+    fix="Select only explicit non-sensitive fields such as `userId`, `orderId`, and `path`."
+  />
+</MistakeList>
 
-```ts
-// Production — quieter, no request-start noise
-app.use(
-  logger({
-    successLevel: 'info',
-    logRequestStart: false,
-    skip: (ctx) => ctx.path === '/health',
-  })
-);
+## Next steps
 
-// Development — everything, including request start
-app.use(
-  logger({
-    logRequestStart: true,
-  })
-);
-```
-
-<Callout type="error" title="Don't log secrets">
-  `ctx.log.info('Login', { password: ctx.body.password })` writes the password to your log
-  sink. Never pass request bodies, tokens, or credentials as log metadata — pick the specific
-  fields you need instead of spreading the whole object.
-</Callout>
-
-## Related
-
-- [Observability overview](/docs/production/observability) — how logger, request-id, and timer compose
-- [`@nextrush/logger` reference](/docs/reference/logger) — full option table and every re-export
-- [Request tracking & tracing](/docs/production/observability/request-tracing) — request-id, timer, and metrics/tracing integration
+<Cards>
+  <Card title="Observability" href="/docs/production/observability">
+    Combine logs, metrics, and traces with @nextrush/observe.
+  </Card>
+  <Card title="@nextrush/logger reference" href="/docs/reference/logger">
+    Full option table and every re-exported symbol.
+  </Card>
+  <Card title="Request tracking and tracing" href="/docs/production/observability/request-tracing">
+    Add custom spans, tracedFetch(), and standalone X-Request-Id middleware.
+  </Card>
+</Cards>

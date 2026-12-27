@@ -1,22 +1,31 @@
 ---
 title: Google Cloud Functions
-description: Deploy a NextRush app to Google Cloud Functions using @nextrush/adapter-serverless's true drop-in handler.
+description: Deploy a NextRush app to Google Cloud Functions using @nextrush/adapter-serverless and functions-framework.
 keywords: [cloud, deployment, functions, gcf, google, nextrush, production]
 ---
 
-`@nextrush/adapter-serverless`'s `createGoogleHandler` is a true drop-in for the Node.js
-`functions-framework`'s Express-style `(req, res)` contract — no manual field bridge, no
-translating `req.rawBody` yourself. Register it directly with `functions.http(...)` and it
-handles the event translation via the same [Event mapping](/docs/concepts/event-mapping)
-mechanism every other serverless platform in this package uses.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-serverless` exports `createGoogleHandler`, a drop-in for Google's Node.js `functions-framework` `(req, res)` contract.
 
-## Installation
+  Register it with `functions.http(...)` and skip manually bridging `req.rawBody` or response headers.
 
-<PackageInstall packages={['@nextrush/core', '@nextrush/adapter-serverless', '@google-cloud/functions-framework']} />
+  <DocHeroPill>Gen 2 Cloud Functions</DocHeroPill>
+  <DocHeroPill>Node.js 24 runtime</DocHeroPill>
+  <DocHeroPill>rawBody-safe bridge</DocHeroPill>
+  <DocHeroPill>CI deploy verified</DocHeroPill>
+</DocHero>
 
-`@google-cloud/functions-framework` is Google's own local dev/test server for Cloud Functions —
-it's what runs your function locally and is also what the deployed Cloud Function's runtime
-uses to invoke your export.
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How to deploy `createGoogleHandler` to a Gen 2 HTTP-triggered Cloud Function.</CheckItem>
+  <CheckItem>Why the bridge prefers `req.rawBody` over `req.body` for binary payloads.</CheckItem>
+  <CheckItem>How to size NextRush's `timeout` below the Cloud Functions `--timeout` cap.</CheckItem>
+</CheckListCard>
+
+## Install
+
+<InstallPill pkg="@nextrush/core @nextrush/router @nextrush/adapter-serverless @google-cloud/functions-framework" />
+
+`@google-cloud/functions-framework` runs your function locally and is also what Cloud Functions invokes in production.
 
 ## Minimal deployment
 
@@ -28,84 +37,72 @@ import * as functions from '@google-cloud/functions-framework';
 
 const app = createApp();
 const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
+
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 app.route('/', router);
 
 functions.http('api', createGoogleHandler(app));
 ```
 
-Deploy it as a 2nd-generation, HTTP-triggered Cloud Function:
+Deploy as a 2nd-generation HTTP-triggered function:
 
-```bash
-gcloud functions deploy my-nextrush-api \
-  --project=<your-project-id> \
-  --region=us-central1 \
-  --runtime=nodejs24 \
-  --source=. \
-  --entry-point=api \
-  --trigger-http \
-  --allow-unauthenticated \
-  --gen2 \
-  --timeout=10s
-```
+<TerminalRun
+  command="gcloud functions deploy my-nextrush-api --project=<your-project-id> --region=us-central1 --runtime=nodejs24 --source=. --entry-point=api --trigger-http --allow-unauthenticated --gen2 --timeout=10s"
+  note="--entry-point=api must match the name passed to functions.http('api', ...)."
+/>
 
-`--entry-point=api` must match the name you passed to `functions.http('api', ...)`.
-`--allow-unauthenticated` makes the function publicly invocable with no IAM check — put your own
-authentication in NextRush middleware (`app.use(...)`) rather than relying on that flag alone;
-omit it and use `--no-allow-unauthenticated` if every caller can present a valid IAM identity
-token instead.
+`--allow-unauthenticated` opens the URL without IAM checks. Add authentication in NextRush middleware (`app.use(...)`), or pass `--no-allow-unauthenticated` when callers provide IAM identity tokens.
 
-<Callout type="warn" title="Build the app at module scope, not inside the handler">
-  `createApp()` and `createGoogleHandler()` must run once, at module scope, before
-  `functions.http(...)` registers the handler — not inside a wrapper function called per
-  invocation. Cloud Functions keeps warm instances alive between invocations and reuses them;
-  rebuilding the app on every invocation defeats that reuse and repeats the cold-start cost on
-  every request instead of only the first one on a fresh instance.
-</Callout>
+## How the drop-in bridge behaves
 
-## What the drop-in actually does
+`createGoogleHandler(app)` returns `(req, res) => Promise<void>`. Internally it converts the incoming request into the `Request`/`Response` pair used by `@nextrush/adapter-edge` via the GCF `EventMapper`.
 
-`createGoogleHandler(app)` returns a plain `(req, res) => Promise<void>` function —
-`functions-framework`'s exact expected handler shape. Internally it bridges `req`/`res` into the
-same `Request`/`Response` pair `@nextrush/adapter-edge`'s fetch engine runs everywhere else, using
-the built-in GCF `EventMapper`. One detail worth knowing if you handle file uploads or other
-binary bodies: the bridge prefers `req.rawBody` (the raw, undecoded buffer `functions-framework`
-attaches) over `req.body` (which the framework may have already parsed, and which is lossy for
-binary payloads); if `rawBody` is unavailable and `req.body` is a non-string object, the body is
-omitted rather than silently sent as a corrupted `"[object Object]"` string, and a
-`[nextrush/serverless]`-prefixed warning is logged so the omission is never silent.
+- **Binary bodies:** the bridge prefers `req.rawBody` over the already-parsed `req.body`. If `rawBody` is missing and `req.body` is a non-string object, the bridge omits the body rather than sending `"[object Object]"` and logs a `[nextrush/serverless]` warning.
+- **Legacy struct signature:** `createGoogleEventHandler` keeps the older struct signature for fixture tests or custom bridges. See [Serverless adapter reference](/docs/reference/platforms/serverless).
 
-If you need the older struct-based signature instead (fixture testing, a custom bridge, a
-non-standard host), `createGoogleEventHandler` preserves the pre-drop-in behavior unchanged — see
-[Serverless adapter reference](/docs/reference/platforms/serverless) for both signatures.
-
-## Timeout
+## Timeout and verification status
 
 ```ts
 functions.http('api', createGoogleHandler(app, { timeout: 5000 }));
 ```
 
-`timeout` races the handler and returns a `504`-shaped result on expiry instead of hanging until
-Cloud Functions' own function timeout kills the invocation. Set it below whatever you configure
-as the function's own `--timeout` (Cloud Functions Gen 2's hard limit is 3600s for HTTP
-functions) so NextRush's timeout fires first and produces an observable response.
+`timeout` races the handler and returns a `504`-shaped result before Cloud Functions terminates the invocation (Gen 2 allows up to 3600 s for HTTP functions).
 
-## Requirements
+- Runtime: Node.js 24 (`nodejs24`).
+- Generation: 2nd-generation Cloud Functions (`--gen2`).
 
-- Node.js 24 runtime (`nodejs24`) — matches this repo's engine floor.
-- 2nd-generation Cloud Functions (`--gen2`) — the app is not tested against 1st-gen.
+<CheckListCard tone="ok" pill="Verification status">
+  <CheckItem>
+    Unlike [Azure Functions](/docs/production/deployment/azure-functions), this path runs on a real Cloud Function in the scheduled `gcf-deploy-verify` job (`.github/workflows/deploy-verification.yml`) whenever GCP secrets are configured. See the [compatibility matrix](/docs/help/compatibility-matrix) for overall status.
+  </CheckItem>
+</CheckListCard>
 
-<Callout type="info" title="Verification status">
-  Unlike Azure Functions (see [Azure Functions deployment](/docs/production/deployment/azure-functions)),
-  this deployment path runs on a real Google Cloud Function in a scheduled CI job
-  (`gcf-deploy-verify` in `.github/workflows/deploy-verification.yml`) whenever the required GCP
-  secrets are configured — not only simulated under Node/vitest. See the
-  [compatibility matrix](/docs/help/compatibility-matrix) for the adapter's overall status.
-</Callout>
+## Common GCF mistakes
 
-## Related
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Building the app inside a request wrapper"
+    symptom="Every invocation pays cold-start boot cost instead of reusing warm instances."
+    cause="Calling `createApp()` per invocation prevents Cloud Functions from reusing routes and middleware."
+    fix="Call `createApp()` and `createGoogleHandler(app)` once at module scope before `functions.http(...)`."
+  />
+  <Mistake
+    severity="warn"
+    title="Mismatched --entry-point and functions.http() name"
+    symptom="Deploy fails or Cloud Functions reports that the exported handler could not be found."
+    cause="The `--entry-point` flag does not match the string name registered with `functions.http()`."
+    fix="Match both names exactly, for example `functions.http('api', ...)` with `--entry-point=api`."
+  />
+</MistakeList>
 
-- [Serverless runtime tutorial](/docs/getting-started/runtime/serverless) — the getting-started walkthrough this page's deployment content extends.
-- [Serverless adapter reference](/docs/reference/platforms/serverless) — the full `@nextrush/adapter-serverless` surface, including `createGoogleEventHandler` for the struct-based path.
-- [Event mapping](/docs/concepts/event-mapping) — how a GCF request becomes the same `Context` every other adapter produces.
-- [AWS Lambda](/docs/production/deployment/aws-lambda) — the sibling serverless platform page.
+## Related guides
+
+<Cards>
+  <Card title="Serverless tutorial" description="Getting-started walkthrough for serverless runtimes." href="/docs/getting-started/runtime/serverless" />
+  <Card title="Serverless reference" description="Both createGoogleHandler and createGoogleEventHandler." href="/docs/reference/platforms/serverless" />
+  <Card title="Event mapping" description="How provider events become NextRush Context objects." href="/docs/concepts/event-mapping" />
+  <Card title="AWS Lambda" description="Sibling serverless deployment guide." href="/docs/production/deployment/aws-lambda" />
+</Cards>

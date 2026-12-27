@@ -1,37 +1,61 @@
 ---
 title: Overview
-description: Task-oriented walkthroughs for routing, middleware, validation, testing, and more in NextRush
+description: Task-oriented walkthroughs for routing, middleware, validation, security, and testing in NextRush
 keywords: [guides, index, nextrush]
 ---
 
-Task-oriented guides for building applications with NextRush. Each guide walks you through a specific goal with verifiable steps.
+<DocHero eyebrow="Task-oriented guides">
 
-## Available Guides
+Each guide solves one engineering job from setup to verification. You get copy-paste Bun-first code, explicit runtime notes, and checks you can run immediately.
+
+Pick the functional path for minimal wiring or the class-based path for controllers, decorators, and dependency injection.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first examples</DocHeroPill>
+  <DocHeroPill>Functional and class tracks</DocHeroPill>
+  <DocHeroPill>Source-verified APIs</DocHeroPill>
+  <DocHeroPill>Runnable checks</DocHeroPill>
+</div>
+
+</DocHero>
+
+## Choose a learning path
+
+<DecisionCards cols={2} variant="grid">
+  <DecisionCard verdict="use" title="Functional track" pillLabel="ƒ Functional" bestFor="APIs, microservices, and direct wiring">
+    Start with [REST APIs](/docs/guides/api-development/rest-api), then add [Error Handling](/docs/guides/api-development/error-handling), [Validation](/docs/guides/api-development/validation), [Custom Middleware](/docs/guides/api-development/custom-middleware), and [Testing](/docs/guides/testing/testing).
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Class-based track" pillLabel="@ Class-Based" bestFor="Large teams, DI, and module grouping">
+    Start with [Dev Tools](/docs/guides/api-development/dev-tools), then read [Class-Based Controllers](/docs/guides/api-development/class-based), [Error Handling](/docs/guides/api-development/error-handling), [Validation](/docs/guides/api-development/validation), and [Testing](/docs/guides/testing/testing).
+  </DecisionCard>
+</DecisionCards>
+
+## Available guides
 
 <Cards>
   <Card
     title="Building REST APIs"
-    description="Create a REST API with routing, services, and response formatting."
+    description="Create a CRUD API with routing, services, and response envelopes."
     href="/docs/guides/api-development/rest-api"
   />
   <Card
     title="Class-Based Controllers"
-    description="Build structured APIs with decorators, dependency injection, and automatic route registration."
+    description="Build structured APIs with decorators, zero-reflection DI, guards, and modules."
     href="/docs/guides/api-development/class-based"
   />
   <Card
     title="Dev Tools"
-    description="Set up the development server and build tools with decorator metadata support."
+    description="Configure the dev server and build tools for decorator metadata synthesis."
     href="/docs/guides/api-development/dev-tools"
   />
   <Card
     title="Error Handling"
-    description="Handle errors with HTTP error classes and error-handling middleware."
+    description="Return consistent JSON errors with typed classes and errorHandler()."
     href="/docs/guides/api-development/error-handling"
   />
   <Card
     title="Request Validation"
-    description="Validate and transform request data with Zod schemas."
+    description="Validate body, query, and params with Standard Schema and Zod."
     href="/docs/guides/api-development/validation"
   />
   <Card
@@ -40,62 +64,43 @@ Task-oriented guides for building applications with NextRush. Each guide walks y
     href="/docs/guides/api-development/custom-middleware"
   />
   <Card
-    title="Testing"
-    description="Test handlers, middleware, and services with Vitest."
-    href="/docs/guides/testing/testing"
+    title="Authentication"
+    description="Implement JWT authentication, Argon2id hashing, and role guards."
+    href="/docs/guides/authentication/authentication"
   />
   <Card
-    title="Framework Comparison"
-    description="Compare NextRush against Express, Fastify, Hono, and NestJS side by side."
-    href="/docs/getting-started/comparison"
+    title="Security"
+    description="Harden APIs with rate limits, helmet, CORS, CSRF, and canonical path rules."
+    href="/docs/guides/security/security"
+  />
+  <Card
+    title="Testing"
+    description="Test handlers, middleware, controllers, and live HTTP endpoints."
+    href="/docs/guides/testing/testing"
   />
   <Card
     title="Deployment"
     description="Deploy to Docker, Railway, Fly.io, Vercel Edge, and Cloudflare Workers."
     href="/docs/production/deployment"
   />
-  <Card
-    title="Security"
-    description="Harden your API with helmet, CORS, rate limiting, and input validation."
-    href="/docs/guides/security/security"
-  />
 </Cards>
 
-## Learning Path
-
-If you're new to NextRush, follow one of these paths based on your preferred style.
-
-### Functional Style
-
-| Step | Guide                                               | What You'll Learn                    |
-| ---- | --------------------------------------------------- | ------------------------------------ |
-| 1    | [REST APIs](/docs/guides/api-development/rest-api)                  | Project structure, routing, services |
-| 2    | [Error Handling](/docs/guides/api-development/error-handling)       | HTTP errors, error middleware        |
-| 3    | [Validation](/docs/guides/api-development/validation)               | Input validation with Zod            |
-| 4    | [Custom Middleware](/docs/guides/api-development/custom-middleware) | Auth, logging, rate limiting         |
-| 5    | [Testing](/docs/guides/testing/testing)                     | Unit and integration tests           |
-
-### Class-Based Style
-
-| Step | Guide                                               | What You'll Learn             |
-| ---- | --------------------------------------------------- | ----------------------------- |
-| 1    | [Dev Tools](/docs/guides/api-development/dev-tools)                 | Build tools for decorators    |
-| 2    | [Class-Based Controllers](/docs/guides/api-development/class-based) | DI, decorators, controllers   |
-| 3    | [Error Handling](/docs/guides/api-development/error-handling)       | HTTP errors, error middleware |
-| 4    | [Validation](/docs/guides/api-development/validation)               | Input validation with Zod     |
-| 5    | [Testing](/docs/guides/testing/testing)                     | Unit and integration tests    |
-
-## What's Next
+## Next steps
 
 <Cards>
   <Card
-    title="Architecture"
-    description="How NextRush packages connect — middleware flow, DI lifecycle, adapter model."
+    title="Architecture concepts"
+    description="How NextRush packages connect across middleware flow, DI lifecycle, and adapters."
     href="/docs/concepts"
   />
   <Card
-    title="Packages"
-    description="Reference for every NextRush package: API, configuration, and usage."
+    title="Package reference"
+    description="API contracts, options, and exports for every NextRush package."
     href="/docs/reference"
+  />
+  <Card
+    title="Framework comparison"
+    description="Compare NextRush against Express, Fastify, Hono, and NestJS."
+    href="/docs/getting-started/comparison"
   />
 </Cards>

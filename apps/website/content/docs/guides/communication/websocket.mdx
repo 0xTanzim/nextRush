@@ -1,30 +1,56 @@
 ---
-title: WebSocket Chat
-description: Build a real-time chat application with NextRush WebSocket support.
+title: WebSocket chat
+description: Build a real-time chat server in NextRush with rooms, broadcasts, and graceful disconnect.
 keywords: [chat, communication, guides, nextrush, websocket]
 ---
 
-A real-time chat server using `@nextrush/websocket`. Handles connections, rooms, broadcasts, and graceful disconnection.
+<DocHero eyebrow="Guide">
+Build a real-time chat server with `@nextrush/websocket`. Connections join rooms by query parameter, broadcast JSON messages to other room members, and announce disconnects automatically.
 
-## What This Example Demonstrates
+`@nextrush/websocket` is a Node.js-only package (L2 adapter) that dynamically loads the `ws` peer dependency. On Bun, Deno, or Edge runtimes, use each runtime's native WebSocket API.
 
-- `createWebSocketExtension()` — the recommended way to wire a WebSocket server into a NextRush app, with automatic disposal on `app.close()`
-- Connection lifecycle (`message`, `close`)
-- Room-based broadcasting via `conn.join()` and `conn.broadcast()`
-- User identification via query params
-- Graceful disconnect with notifications
+<DocHeroPill>Node >= 24 only</DocHeroPill>
+<DocHeroPill>Room broadcasts</DocHeroPill>
+<DocHeroPill>Auto teardown</DocHeroPill>
+</DocHero>
 
-## Prerequisites
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How `createWebSocketExtension()` attaches `app.wss` and wires `app.wss.close()` into `app.close()`.</CheckItem>
+  <CheckItem>How to join rooms with `conn.join(room)` and broadcast with `conn.broadcastJson(room, data)`.</CheckItem>
+  <CheckItem>When to use the manual `createWebSocket()` factory instead of the extension.</CheckItem>
+</CheckListCard>
 
-- Node.js 24+ — `@nextrush/websocket` is Node-only; it has no Bun, Deno, or edge runtime code path (use each runtime's native WebSocket API there instead)
-- `nextrush` and `@nextrush/websocket` installed
-- The `ws` package (a peer dependency, loaded dynamically by `@nextrush/websocket`)
+## Install dependencies
 
-```bash
-pnpm add nextrush @nextrush/websocket ws
-```
+Install `nextrush`, `@nextrush/websocket`, and the `ws` peer dependency.
 
-## Full Code
+<InstallPill pkg="nextrush @nextrush/websocket ws" />
+
+## Connection lifecycle
+
+<DiagramFrame
+  title="WebSocket upgrade and room broadcast flow"
+  mode="mermaid"
+  track="fn"
+  chart={`sequenceDiagram
+    participant C as Client (Alice)
+    participant A as NextRush App
+    participant W as app.wss (room)
+    participant B as Client (Bob)
+    C->>A: GET /ws?room=general&user=alice (Upgrade)
+    A->>W: app.wss.upgrade() + attach(server)
+    W-->>B: broadcastJson({ type: 'system', message: 'alice joined' })
+    C->>W: message "Hello Bob!"
+    W-->>B: broadcastJson({ type: 'message', user: 'alice' })
+    C->>W: close
+    W-->>B: broadcastJson({ type: 'system', message: 'alice left' })
+  `}
+  axFallback={`Alice upgrades at /ws?room=general&user=alice. The server joins her to the room, broadcasts join/message/leave JSON events to Bob, and excludes the sender on every broadcastJson call.`}
+/>
+
+## Complete chat server
+
+`createWebSocketExtension()` decorates `app.wss` and disposes sockets and heartbeat timers automatically during `app.close()`.
 
 ```typescript title="src/chat.ts"
 import { createApp, createRouter, listen } from 'nextrush';
@@ -34,15 +60,11 @@ const app = createApp().extend(createWebSocketExtension());
 await app.ready();
 
 const router = createRouter();
-
-// Track username per connection id (Connection has no built-in metadata slot)
 const usernames = new Map<string, string>();
 
-// Health check
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
-
-// REST endpoint — room membership is only visible through broadcasts in this
-// example; expose whatever room bookkeeping your app needs here.
+router.get('/health', (ctx) => {
+  ctx.json({ status: 'ok' });
+});
 
 app.wss.on('/ws', (conn: WSConnection) => {
   const url = new URL(conn.url, 'http://localhost');
@@ -60,7 +82,6 @@ app.wss.on('/ws', (conn: WSConnection) => {
 
   conn.on('message', (data) => {
     const message = typeof data === 'string' ? data : data.toString();
-
     conn.broadcastJson(room, {
       type: 'message',
       user: username,
@@ -71,7 +92,6 @@ app.wss.on('/ws', (conn: WSConnection) => {
 
   conn.on('close', () => {
     usernames.delete(conn.id);
-
     conn.broadcastJson(room, {
       type: 'system',
       message: `${username} left`,
@@ -85,86 +105,49 @@ app.route('/', router);
 
 const { server } = await listen(app, 8080);
 await app.wss.attach(server);
-
-// app.close() now also calls app.wss.close() automatically — no separate
-// wss.close() call needed. See the manual createWebSocket() form below if you
-// need full manual lifecycle control instead.
-
-console.log('Chat server running on http://localhost:8080');
-console.log('WebSocket endpoint: ws://localhost:8080/ws?room=general&user=alice');
 ```
 
-<Callout type="info" title="conn.broadcast excludes the sender">
-  `conn.broadcastJson(room, data)` sends to every other member of `room` — never back to the
-  connection that called it. There is no `exclude` parameter to configure; the sender is always
-  excluded automatically.
-</Callout>
+<DecisionCards cols={2}>
+  <DecisionCard verdict="use" title="createWebSocketExtension()" pillLabel="Default">
+    Recommended for NextRush apps. `app.extend()` attaches `app.wss` and calls `app.wss.close()` automatically inside `app.close()`.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="createWebSocket()" pillLabel="Manual">
+    Use when attaching to an HTTP server outside a NextRush `Application`, or when you want to manage `wss.close()` yourself. Both forms still need `app.use(wss.upgrade())` and `wss.attach(server)`.
+  </DecisionCard>
+</DecisionCards>
 
-<Callout type="info" title="Manual form: createWebSocket()">
-  `createWebSocketExtension()` (used above) is the recommended default — `app.extend()` decorates
-  `app.wss` and wires `app.wss.close()` into `app.close()`'s teardown automatically, so a missed
-  manual disposal can never leak the heartbeat timer or leave sockets open. Reach for the manual
-  `createWebSocket()` factory only when attaching to a server outside a NextRush `Application`, or
-  when you need full manual lifecycle control (including calling `wss.close()` yourself). Both
-  forms still require the same two-call upgrade wiring — `app.use(wss.upgrade())` and
-  `wss.attach(server)` — only *disposal* differs between them.
-</Callout>
+<CheckListCard tone="info" pill="Broadcast behavior">
+  <CheckItem tone="info">`conn.broadcastJson(room, data)` excludes the sender automatically. There is no `exclude` option.</CheckItem>
+</CheckListCard>
 
-## How to Run
+## Run and test
 
-```bash
-nextrush dev src/chat.ts
-```
+<TerminalRun
+  command="node --import @swc-node/register src/chat.ts"
+  note="Test with two wscat sessions on the same room name."
+  outputs={[
+    {
+      label: 'Alice joins and sends a message (Bob receives)',
+      status: 'LIVE',
+      statusTone: 'ok',
+      request: 'npx wscat -c "ws://localhost:8080/ws?room=general&user=alice"',
+      json: `{ "type": "system", "message": "alice joined", "timestamp": 1704067200000 }
+{ "type": "message", "user": "alice", "message": "Hello Bob!", "timestamp": 1704067200001 }
+{ "type": "system", "message": "alice left", "timestamp": 1704067200002 }`,
+    },
+  ]}
+/>
 
-## Test with wscat
-
-```bash
-# Terminal 1 — Alice joins
-npx wscat -c "ws://localhost:8080/ws?room=general&user=alice"
-
-# Terminal 2 — Bob joins
-npx wscat -c "ws://localhost:8080/ws?room=general&user=bob"
-
-# In Alice's terminal, type:
-> Hello Bob!
-
-# Bob sees:
-< {"type":"message","user":"alice","message":"Hello Bob!","timestamp":1704067200000}
-```
-
-## Expected Output
-
-When Alice connects:
-
-```json
-// Bob receives:
-{ "type": "system", "message": "alice joined", "timestamp": 1704067200000 }
-```
-
-When Alice sends "Hello":
-
-```json
-// Bob receives:
-{ "type": "message", "user": "alice", "message": "Hello", "timestamp": 1704067200001 }
-```
-
-When Alice disconnects:
-
-```json
-// Bob receives:
-{ "type": "system", "message": "alice left", "timestamp": 1704067200002 }
-```
-
-## Next Steps
+## Next steps
 
 <Cards>
   <Card
-    title="@nextrush/websocket API Reference"
+    title="@nextrush/websocket reference"
     description="Full Connection, RoomManager, and configuration options."
     href="/docs/reference/websocket"
   />
   <Card
-    title="REST API Guide"
+    title="REST API guide"
     description="Combine WebSocket routes with a standard REST API on the same app."
     href="/docs/guides/api-development/rest-api"
   />

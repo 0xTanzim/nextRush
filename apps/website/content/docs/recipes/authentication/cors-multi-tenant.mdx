@@ -1,15 +1,45 @@
 ---
-title: 'CORS for a Multi-Tenant SaaS API'
-description: Allow every tenant subdomain plus a marketing domain, with credentials, using one validator function.
-keywords: [api, authentication, cors, for, multi, multi-tenant, nextrush, recipes, saas, tenant]
+title: CORS for a multi-tenant SaaS API
+description: Allow every tenant subdomain plus a marketing domain, with credentials enabled, using one validator function.
+keywords: [api, authentication, cors, multi-tenant, nextrush, recipes, saas, tenant]
 ---
 
-A SaaS product often serves each customer from its own subdomain (`acme.app.example.com`,
-`globex.app.example.com`, …) while also needing the top-level marketing site to call the API
-without cookies. A static origin list cannot express "any subdomain of `app.example.com`" — use
-an origin validator function instead.
+<DocHero eyebrow="Recipes · Authentication & Security">
+  A multi-tenant SaaS API serves each customer from its own subdomain (`acme.app.example.com`, `globex.app.example.com`) while letting the marketing site call the API too. A static allowlist cannot match arbitrary tenant subdomains.
 
-## Solution
+  Pass an `OriginValidator` function to `@nextrush/cors` so you can validate hostnames safely while keeping `credentials: true` enabled.
+
+  <DocHeroPill>OriginValidator</DocHeroPill>
+  <DocHeroPill>Credentials safe</DocHeroPill>
+  <DocHeroPill>Preflight cache 24h</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Edge</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Matches any HTTPS subdomain ending in `.app.example.com` without listing tenants by hand.</CheckItem>
+  <CheckItem>Supports cookies and `Authorization` headers without violating the browser wildcard rule.</CheckItem>
+  <CheckItem>Rejects malformed `Origin` headers cleanly instead of throwing a `500`.</CheckItem>
+</CheckListCard>
+
+## Origin validation flow
+
+<DiagramFrame
+  title="Dynamic origin validator decision path"
+  mode="mermaid"
+  track="fn"
+  chart={`flowchart LR
+    A[Incoming Origin header]:::input --> B{Exact marketing match?}:::gate
+    B -->|Yes| C[Allow origin + credentials]:::ok
+    B -->|No| D{Valid URL and suffix?}:::gate
+    D -->|Yes| C
+    D -->|No or throws| E[Omit Allow-Origin header]:::err
+  `}
+  axFallback={`The CORS validator checks the incoming Origin header: if it equals https://example.com it allows the request with credentials. Otherwise it parses the URL inside try/catch, checks that hostname ends with .app.example.com, and omits Access-Control-Allow-Origin on mismatch or parse error.`}
+/>
+
+## Configure dynamic CORS middleware
+
+<InstallPill pkg="@nextrush/cors" />
 
 ```ts title="src/index.ts"
 import { createApp, listen } from 'nextrush';
@@ -25,7 +55,8 @@ app.use(
     origin: (origin) => {
       if (origin === MARKETING_ORIGIN) return true;
       try {
-        return new URL(origin).hostname.endsWith(APP_DOMAIN_SUFFIX);
+        const parsed = new URL(origin);
+        return parsed.protocol === 'https:' && parsed.hostname.endsWith(APP_DOMAIN_SUFFIX);
       } catch {
         return false;
       }
@@ -33,8 +64,8 @@ app.use(
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Id'],
     exposedHeaders: ['X-Request-Id'],
-    maxAge: 86400, // cache preflight for 24h
-  })
+    maxAge: 86_400,
+  }),
 );
 
 app.get('/api/dashboard', (ctx) => {
@@ -44,36 +75,97 @@ app.get('/api/dashboard', (ctx) => {
 listen(app, 8080);
 ```
 
-`origin` accepts an `OriginValidator` function (`packages/middleware/cors/src/types.ts`) that
-receives the raw `Origin` header and returns a boolean — this is how a suffix match becomes
-possible without listing every tenant subdomain individually. `@nextrush/cors` refuses to
-combine `credentials: true` with a wildcard origin (`packages/middleware/cors/src/middleware.ts`),
-so this pattern is the correct way to allow a dynamic set of origins while still supporting
-cookies/`Authorization` cross-origin. See [Middleware](/docs/concepts/middleware) for how `cors()`
-composes with the rest of the chain.
+`origin` accepts an `OriginValidator` function (`packages/middleware/cors/src/types.ts`) that receives the raw `Origin` header and returns a boolean. `@nextrush/cors` refuses to combine `credentials: true` with a wildcard `*` (`packages/middleware/cors/src/middleware.ts`), so a validator function is the required pattern for dynamic subdomains.
 
-<Callout type="warn" title="Validate before matching">
-  `new URL(origin)` throws on a malformed `Origin` header — the `try/catch` above is required,
-  not defensive padding. An unhandled throw inside the validator would surface as a 500 instead
-  of a clean CORS rejection.
-</Callout>
+## Avoid unguarded URL parsing and wildcards
 
-## Try It
+<PatternCompare
+  title="Validate malformed Origin headers without returning 500"
+  track="fn"
+  avoid={{
+    label: 'Avoid',
+    filename: 'unsafe-cors.ts',
+    code: `app.use(
+  cors({
+    origin: (origin) => new URL(origin).hostname.endsWith('.app.example.com'),
+    credentials: true,
+  }),
+);`,
+    consequence: 'A malformed Origin header throws TypeError inside the validator and surfaces as HTTP 500.',
+  }}
+  use={{
+    label: 'Use',
+    filename: 'safe-cors.ts',
+    code: `app.use(
+  cors({
+    origin: (origin) => {
+      try {
+        const url = new URL(origin);
+        return url.protocol === 'https:' && url.hostname.endsWith('.app.example.com');
+      } catch {
+        return false;
+      }
+    },
+    credentials: true,
+  }),
+);`,
+    consequence: 'Malformed origins return false and produce a clean rejection with no Access-Control-Allow-Origin header.',
+  }}
+/>
 
-```bash
-curl -i http://localhost:8080/api/dashboard \
-  -H "Origin: https://acme.app.example.com" \
-  -H "X-Tenant-Id: acme"
+## Run and verify headers
 
-curl -i http://localhost:8080/api/dashboard -H "Origin: https://evil.example.net"
-```
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Node >= 24 alternative: node --experimental-strip-types src/index.ts"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Allowed tenant',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: `curl -i http://localhost:8080/api/dashboard -H "Origin: https://acme.app.example.com" -H "X-Tenant-Id: acme"`,
+      log: 'Access-Control-Allow-Origin: https://acme.app.example.com\nAccess-Control-Allow-Credentials: true\n\n{"tenant":"acme"}',
+    },
+    {
+      label: 'Blocked origin',
+      status: 'No ACAO header',
+      statusTone: 'warn',
+      request: `curl -i http://localhost:8080/api/dashboard -H "Origin: https://evil.example.net"`,
+      log: 'HTTP/1.1 200 OK\nContent-Type: application/json\n(Access-Control-Allow-Origin omitted)',
+    },
+  ]}
+/>
 
-**Expected result:** the first request gets
-`Access-Control-Allow-Origin: https://acme.app.example.com` and `{"tenant":"acme"}`; the second
-gets no `Access-Control-Allow-Origin` header (the origin fails the suffix check).
+## Common mistakes
 
-## Related
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Combining credentials: true with origin: '*'"
+    symptom="Browsers reject credentialed requests or @nextrush/cors throws at startup."
+    cause="The CORS specification forbids wildcard Access-Control-Allow-Origin when Access-Control-Allow-Credentials is true."
+    fix="Pass an OriginValidator function or an explicit array of allowed origins instead of '*'."
+  />
+  <Mistake
+    severity="warn"
+    title="Matching hostname without checking protocol"
+    symptom="Plain HTTP origins such as http://acme.app.example.com pass the validator."
+    cause="Checking only hostname.endsWith('.app.example.com') ignores the URL scheme."
+    fix="Verify parsed.protocol === 'https:' alongside the hostname suffix in production."
+  />
+</MistakeList>
 
-- [CORS reference](/docs/reference/cors) — full `CorsOptions` and the built-in presets (`strictCors`, `internalCors`, …)
-- [Security guide — CORS](/docs/guides/security/security#cors) — the general credentials/wildcard rule
-- [Middleware](/docs/concepts/middleware) — registration order and composition
+## Related reading
+
+<Cards>
+  <Card title="CORS reference" href="/docs/reference/cors">
+    Full `CorsOptions` and built-in presets such as `strictCors`.
+  </Card>
+  <Card title="Security guide: CORS" href="/docs/guides/security/security#cors">
+    The general credentials and wildcard rules for browser clients.
+  </Card>
+  <Card title="Middleware" href="/docs/concepts/middleware">
+    Registration order and middleware composition.
+  </Card>
+</Cards>

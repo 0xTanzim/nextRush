@@ -1,42 +1,38 @@
 ---
-title: Sending Email with SMTP
-description: Wire Nodemailer as a factory service for transactional email — SMTP transport, HTML templates, and provider alternatives.
+title: Sending email with SMTP
+description: Wire Nodemailer as a factory function or singleton service for transactional email across SMTP providers.
 keywords: [nextrush, email, smtp, nodemailer, gmail, resend, sendgrid, recipes]
 difficulty: intermediate
-readingTime: "10 min"
 status: stable
 ---
 
-{/* Compat badges rendered from frontmatter — Node, Bun, Deno all supported */}
+<DocHero eyebrow="Recipes · Email">
+  Send transactional email (welcome messages, password resets, confirmations) over standard SMTP with Nodemailer. One transport config works across Gmail, Resend, SendGrid, Mailgun, Postmark, and Amazon SES.
 
-> Send transactional email (welcome, reset, confirm) via SMTP using Nodemailer. One factory function, copy, adapt, done.
+  Because SMTP uses raw TCP sockets, this recipe runs on Bun, Node >= 24, and Deno (`npm:nodemailer`), not stateless Edge workers.
 
-## Before you start
+  <DocHeroPill>Provider-agnostic SMTP</DocHeroPill>
+  <DocHeroPill>Factory or @Service()</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Deno</DocHeroPill>
+  <DocHeroPill>Clean shutdown</DocHeroPill>
+</DocHero>
 
-- Node.js 24+, Bun 1.5+, or Deno 2.9+
-- SMTP credentials (host, port, user, pass) from your provider
-- For Google: [App Password](https://myaccount.google.com/apppasswords) (requires 2FA enabled)
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Reusable `send()` helper supporting text and HTML bodies plus multiple recipients.</CheckItem>
+  <CheckItem>Single Nodemailer transport per process with a `close()` / `onShutdown()` hook.</CheckItem>
+  <CheckItem>Zero vendor lock-in: swap providers by changing four environment variables.</CheckItem>
+</CheckListCard>
 
-## Why SMTP?
+## Install Nodemailer
 
-SMTP is the universal protocol every email provider supports. One Nodemailer config works across Gmail, Resend, SendGrid, Mailgun, Postmark, and Amazon SES — only the server details change. No vendor lock-in, no SDK to swap when you migrate.
+<InstallPill pkg="nodemailer" />
 
-## Setup
+You need `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS`. For Gmail, generate an [App Password](https://myaccount.google.com/apppasswords) after enabling 2-Step Verification.
 
-```bash
-npm install nodemailer
-```
+## Choose your track
 
-<Callout type="tip" title="Bun / Deno">
-  `nodemailer` works on all three runtimes. On Deno, import from npm: `import nodemailer from 'npm:nodemailer'`.
-</Callout>
-
-## Usage
-
-### 1. Mail factory
-
-Create a plain factory function — no class, no decorator.
-
+<TrackCodeTabs title="SMTP mail service" defaultTrack="fn">
+  <TrackPanel track="fn">
 ```ts title="src/mail.ts"
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
@@ -83,51 +79,31 @@ export function createMailService(): MailService {
 }
 ```
 
-### 2. Use it
-
-```ts
-import { createMailService } from './mail';
-
-const mail = createMailService();
-
-await mail.send({
-  to: 'user@example.com',
-  subject: 'Welcome!',
-  html: '<h1>Welcome to NextRush</h1>',
-});
-```
-
-### 3. With DI container (optional)
-
-If you use NextRush's container, register the factory as a provider.
-
 ```ts title="src/providers.ts"
 import { createContainer } from '@nextrush/di';
-import { createMailService } from './mail';
+import { createMailService, type MailService } from './mail';
 
-const container = createContainer();
+export const container = createContainer();
 
 container.register('MAIL', {
   useFactory: () => createMailService(),
 });
 
-// In another factory with dependencies:
 container.register('USER_MAIL', {
   useFactory: (mail: MailService) => ({
     sendWelcome(email: string, name: string) {
-      return mail.send({ to: email, subject: 'Welcome!', html: welcomeTemplate(name) });
+      return mail.send({
+        to: email,
+        subject: 'Welcome!',
+        html: `<h1>Welcome, ${name}!</h1>`,
+      });
     },
   }),
   inject: ['MAIL'],
 });
-
-export { container };
 ```
-
-### 4. Class-based alternative (optional)
-
-If you prefer `@Service()` decorators, the same logic works as a class.
-
+  </TrackPanel>
+  <TrackPanel track="cls">
 ```ts title="src/mail.service.ts"
 import { Service } from 'nextrush/class';
 import nodemailer from 'nodemailer';
@@ -167,7 +143,7 @@ export class MailService {
     return info.messageId ?? null;
   }
 
-  close() {
+  onShutdown() {
     this.transporter.close();
   }
 }
@@ -190,85 +166,90 @@ export class UserMailService {
   }
 }
 ```
+  </TrackPanel>
+</TrackCodeTabs>
 
-`@Service()` defaults to singleton scope — one transport for the lifetime of the process. Constructor injection wires everything automatically.
+## Swap SMTP providers with environment variables
 
-## HTML Templates
+| Service | SMTP host and port | Free tier | Notes |
+| --- | --- | --- | --- |
+| [Resend](https://resend.com) | `smtp.resend.com:587` | 100/day | Works well with React Email |
+| [SendGrid](https://sendgrid.com) | `smtp.sendgrid.net:587` | 100/day | Hosted template editor |
+| [Mailgun](https://mailgun.com) | `smtp.mailgun.org:587` | 100/day | EU and US regions |
+| [Postmark](https://postmarkapp.com) | `smtp.postmarkapp.com:587` | None | High transactional deliverability |
+| [Amazon SES](https://aws.amazon.com/ses) | `email-smtp.region.amazonaws.com:587` | 62k/mo from EC2 | Requires domain verification |
+| [Mailtrap](https://mailtrap.io) | `sandbox.smtp.mailtrap.io:2525` | 500/mo | Catch-all inbox for local testing |
 
-Inline HTML strings get unmanageable at scale. Use a template function.
+## HTML template helper
 
-```ts
+```ts title="src/templates/welcome.ts"
 export function welcomeTemplate(name: string): string {
   return `
     <!DOCTYPE html>
     <html>
-    <head><meta charset="utf-8"></head>
-    <body style="font-family: sans-serif; padding: 24px;">
-      <h1>Welcome, ${name}!</h1>
-      <p>Thanks for joining NextRush.</p>
-      <hr>
-      <p style="color: #666;">The NextRush Team</p>
-    </body>
+      <head><meta charset="utf-8"></head>
+      <body style="font-family: sans-serif; padding: 24px;">
+        <h1>Welcome, ${name}!</h1>
+        <p>Thanks for joining.</p>
+      </body>
     </html>
   `;
 }
 ```
 
-For complex layouts: [Handlebars](https://handlebarsjs.com/), [MJML](https://mjml.io/), or [React Email](https://react.email/).
+For larger template suites, use [MJML](https://mjml.io/), [Handlebars](https://handlebarsjs.com/), or [React Email](https://react.email/).
 
-## Google SMTP (Gmail)
+## Test Gmail SMTP settings
 
-<Callout type="warn" title="Regular password won't work">
-  Google deactivated "less secure app access." You must use an **App Password**.
-</Callout>
+<TerminalRun
+  command="bun run src/scripts/send-test.ts"
+  note="Google rejects regular account passwords. Set SMTP_PASS to a 16-character App Password."
+  outputs={[
+    {
+      label: 'Gmail env vars',
+      status: 'Config',
+      statusTone: 'info',
+      log: 'SMTP_HOST=smtp.gmail.com\nSMTP_PORT=465\nSMTP_SECURE=true\nSMTP_USER=your-email@gmail.com\nSMTP_PASS=abcd efgh ijkl mnop',
+    },
+  ]}
+/>
 
-**Step-by-step:**
+## Common mistakes
 
-1. Enable [2-Step Verification](https://myaccount.google.com/security) on your Google Account.
-2. Generate an [App Password](https://myaccount.google.com/apppasswords) — select **Mail** + your device.
-3. Use the 16-character password as `SMTP_PASS`.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using a regular Gmail password"
+    symptom="Nodemailer fails with 535 Authentication failed or Invalid login."
+    cause="Google disabled less secure app access and requires an App Password."
+    fix="Enable 2-Step Verification and generate a 16-character App Password for SMTP_PASS."
+  />
+  <Mistake
+    severity="warn"
+    title="Sender address rejected"
+    symptom="SMTP server rejects MAIL_FROM during the transaction."
+    cause="The from address is not verified or does not match the authenticated SMTP_USER."
+    fix="Set MAIL_FROM to an authorized address or complete domain verification with your provider."
+  />
+  <Mistake
+    severity="warn"
+    title="Port 465 blocked by hosting provider"
+    symptom="Connection hangs or times out with no SMTP error."
+    cause="Many hosts block outbound SMTPS on port 465."
+    fix="Switch to port 587 with SMTP_SECURE=false (STARTTLS), or use the provider HTTP API."
+  />
+</MistakeList>
 
-```bash
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_SECURE=true
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=abcd efgh ijkl mnop
-```
+## Related reading
 
-## Compatibility
-
-| Runtime | Supported | Notes |
-|---------|-----------|-------|
-| Node    | ✅ 24+    | Native `nodemailer` |
-| Bun     | ✅ 1.5+   | Same as Node |
-| Deno    | ✅        | `import nodemailer from 'npm:nodemailer'` |
-
-## Alternatives
-
-Swap `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` — code stays identical.
-
-| Service | SMTP | Free tier | Notes |
-|---------|------|-----------|-------|
-| [Resend](https://resend.com) | smtp.resend.com:587 | 100/day | React Email, modern SDK |
-| [SendGrid](https://sendgrid.com) | smtp.sendgrid.net:587 | 100/day | Template editor |
-| [Mailgun](https://mailgun.com) | smtp.mailgun.org:587 | 100/day | EU/US regions |
-| [Postmark](https://postmarkapp.com) | smtp.postmarkapp.com:587 | — | High deliverability |
-| [Amazon SES](https://aws.amazon.com/ses) | email-smtp.region.amazonaws.com:587 | 62k/mo from EC2 | Needs domain verify |
-| [Mailtrap](https://mailtrap.io) (testing) | sandbox.smtp.mailtrap.io:2525 | 500/mo | Catch-all for dev |
-
-## Troubleshooting
-
-| Error | Reason | Fix |
-|-------|--------|-----|
-| `Invalid login` | Wrong password or App Password required | Generate [App Password](https://myaccount.google.com/apppasswords) |
-| `connect ECONNREFUSED` | Wrong host or port | Check provider's SMTP docs |
-| `535 Authentication failed` | SMTP user/pass mismatch | Double-check `SMTP_USER` and `SMTP_PASS` |
-| `Sender address rejected` | `MAIL_FROM` not authorized | Use the same address as `SMTP_USER` or verify domain |
-| Message not sent, no error | Port blocked by hosting provider | Try 587 instead of 465, or use HTTP API |
-
----
-
-- 🛠  Guide: [Environment Configuration](/docs/production/configuration) — managing SMTP credentials in `.env`
-- 📚  Reference: [`@nextrush/di` Container](/docs/reference/class/di-container) — `createContainer`, `register`, `inject`
-- 🧠  Concept: [Dependency Injection](/docs/concepts/dependency-injection) — scopes and wiring patterns
+<Cards>
+  <Card title="Environment configuration" href="/docs/production/configuration">
+    Managing SMTP credentials safely in `.env` files.
+  </Card>
+  <Card title="@nextrush/di container reference" href="/docs/reference/class/di-container">
+    `createContainer`, `register`, and `inject` API details.
+  </Card>
+  <Card title="Dependency injection" href="/docs/concepts/dependency-injection">
+    Singleton vs request scopes and shutdown hooks.
+  </Card>
+</Cards>

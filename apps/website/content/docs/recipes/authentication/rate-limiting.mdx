@@ -1,30 +1,55 @@
 ---
-title: Per-User Rate Limiting
-description: Key the rate limiter by authenticated user instead of IP address.
+title: Per-user rate limiting
+description: Key the rate limiter by authenticated user ID instead of IP address to avoid NAT throttling.
 keywords: [authentication, limiting, nextrush, per-user, rate, recipes]
 ---
 
-The default `@nextrush/rate-limit` key is the client IP — fine for anonymous traffic, but it
-under-protects you when many users share one IP (corporate NAT, mobile carrier) and
-over-throttles them together. If requests are already authenticated, key the limiter by user ID
-instead using `keyGenerator`.
+<DocHero eyebrow="Recipes · Authentication & Security">
+  By default, `@nextrush/rate-limit` keys counters by client IP. That breaks down when dozens of employees share one corporate NAT IP or mobile carrier gateway.
 
-## Solution
+  Supply a `keyGenerator` function after authentication middleware so each user gets an independent counter.
+
+  <DocHeroPill>keyGenerator</DocHeroPill>
+  <DocHeroPill>Independent quotas</DocHeroPill>
+  <DocHeroPill>IP fallback</DocHeroPill>
+  <DocHeroPill>Bun -> Node -> Edge</DocHeroPill>
+</DocHero>
+
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>Each authenticated user gets a `user:<id>` bucket instead of sharing an IP counter.</CheckItem>
+  <CheckItem>Falls back safely to `ip:${ctx.ip}` if a request reaches the limiter unauthenticated.</CheckItem>
+  <CheckItem>Returns `RateLimit-Remaining` headers scoped to the active user.</CheckItem>
+</CheckListCard>
+
+## Middleware execution order
+
+<StepFlow cols={3} label="Per-user rate limit pipeline">
+  <StepFlowItem step="01" title="Authenticate first" tone="fn">
+    Run `requireAuth` before `perUserLimit` so `ctx.state.user` is populated before the key is computed.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Generate the bucket key" tone="bun">
+    Return `user:${user.id}` when authenticated, or `ip:${ctx.ip}` as a non-empty fallback key.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Run the route handler" tone="ok">
+    Requests within quota pass through with `RateLimit-Remaining`; excess calls receive `429`.
+  </StepFlowItem>
+</StepFlow>
+
+## Configure `keyGenerator`
+
+<InstallPill pkg="@nextrush/rate-limit" />
 
 ```ts title="src/index.ts"
 import { createApp, listen, errorHandler } from 'nextrush';
 import { rateLimit } from '@nextrush/rate-limit';
-import { requireAuth } from './middleware/require-auth'; // see the JWT recipe
+import { requireAuth } from './middleware/require-auth';
 
 const app = createApp();
-
 app.use(errorHandler());
 
 const perUserLimit = rateLimit({
   max: 100,
   window: '1m',
-  // Falls back to the client IP for requests that somehow reach this
-  // middleware unauthenticated — keyGenerator must always return a key.
   keyGenerator: (ctx) => {
     const user = ctx.state.user as { id: string } | undefined;
     return user ? `user:${user.id}` : `ip:${ctx.ip}`;
@@ -38,31 +63,65 @@ app.get('/api/reports', requireAuth, perUserLimit, (ctx) => {
 listen(app, 8080);
 ```
 
-`keyGenerator` is a real `RateLimitOptions` field (`packages/middleware/rate-limit/src/types.ts`)
-— it receives the full `Context` and returns the string key the limiter tracks state under, so
-each authenticated user gets an independent counter instead of sharing their IP's bucket.
-`requireAuth` must run **before** `perUserLimit` so `ctx.state.user` is populated by the time the
-key generator reads it. See [Middleware](/docs/concepts/middleware) for composition order.
+`keyGenerator` is a `RateLimitOptions` field (`packages/middleware/rate-limit/src/types.ts`). It receives the full `Context` and returns the string key used to track that caller's request window.
 
-<Callout type="info" title="Tiered limits by plan">
-  If different user tiers (free/pro) need different limits rather than only different keys, use
-  `tieredRateLimit()` with a `tierResolver` instead of a single `rateLimit()` call — see the
-  [rate-limit reference](/docs/reference/rate-limit) for `TieredRateLimitOptions`.
-</Callout>
+<CheckListCard tone="info" pill="Need different quotas per plan?">
+  <CheckItem>If free and pro users need different `max` limits rather than separate keys, use `tieredRateLimit()` with a `tierResolver` from the [rate-limit reference](/docs/reference/rate-limit).</CheckItem>
+</CheckListCard>
 
-## Try It
+## Run and test two users from one IP
 
-```bash
-# Two different users, same IP — independent limits
-curl http://localhost:8080/api/reports -H "Authorization: Bearer $TOKEN_USER_A"
-curl http://localhost:8080/api/reports -H "Authorization: Bearer $TOKEN_USER_B"
-```
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Send requests with two distinct tokens from localhost."
+  defaultOpen
+  outputs={[
+    {
+      label: 'User A',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: `curl -i http://localhost:8080/api/reports -H "Authorization: Bearer $TOKEN_USER_A"`,
+      log: 'RateLimit-Remaining: 99\n\n{"reports":[]}',
+    },
+    {
+      label: 'User B (same IP)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: `curl -i http://localhost:8080/api/reports -H "Authorization: Bearer $TOKEN_USER_B"`,
+      log: 'RateLimit-Remaining: 99\n\n{"reports":[]}',
+    },
+  ]}
+/>
 
-**Expected result:** both succeed independently; each response carries `RateLimit-Remaining`
-scoped to its own `user:<id>` key, not a shared IP-based counter.
+## Common mistakes
 
-## Related
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Placing perUserLimit before requireAuth"
+    symptom="All authenticated users still share one IP bucket."
+    cause="ctx.state.user is undefined until requireAuth finishes verifying the JWT."
+    fix="Pass middleware in order: app.get('/api/reports', requireAuth, perUserLimit, handler)."
+  />
+  <Mistake
+    severity="warn"
+    title="Using the raw user ID without a prefix"
+    symptom="Authenticated and anonymous buckets can collide when keys overlap."
+    cause="Returning user.id directly shares the same key namespace as IP fallback strings."
+    fix="Prefix keys with user: and ip: so namespaces stay disjoint."
+  />
+</MistakeList>
 
-- [JWT Authentication (Functional)](/docs/recipes/authentication/jwt-authentication) — populate `ctx.state.user` before this recipe
-- [Middleware](/docs/concepts/middleware) — execution order and `ctx.next()`
-- [Rate Limiting reference](/docs/reference/rate-limit) — full `RateLimitOptions`
+## Related reading
+
+<Cards>
+  <Card title="JWT authentication (Functional)" href="/docs/recipes/authentication/jwt-authentication">
+    Populate `ctx.state.user` before running the rate limiter.
+  </Card>
+  <Card title="Middleware" href="/docs/concepts/middleware">
+    Execution order and `ctx.next()` unwinding.
+  </Card>
+  <Card title="Rate limiting reference" href="/docs/reference/rate-limit">
+    Full `RateLimitOptions` and `TieredRateLimitOptions` contracts.
+  </Card>
+</Cards>

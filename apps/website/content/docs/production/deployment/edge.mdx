@@ -4,23 +4,32 @@ description: Deploy a NextRush app to Cloudflare Workers, Vercel Edge, or Netlif
 keywords: [deployment, edge, nextrush, production]
 ---
 
-`@nextrush/adapter-edge` connects a NextRush `Application` to any runtime that implements the
-Fetch API standard — Cloudflare Workers, Vercel Edge Functions, and Netlify Edge Functions all
-qualify. Unlike the Node/Bun/Deno adapters, there is no `serve()` call and no long-running
-process: the platform owns the process lifetime and invokes your handler per request.
+<DocHero eyebrow="Build & Ship / Deployment">
+  `@nextrush/adapter-edge` connects a NextRush `Application` to any runtime implementing the Web Fetch API standard.
 
-## Installation
+  There is no `serve()` call and no long-running process. The platform owns the isolate lifetime and invokes your exported fetch handler per request.
 
-<PackageInstall packages={['@nextrush/core', '@nextrush/adapter-edge']} />
+  <DocHeroPill>Cloudflare Workers</DocHeroPill>
+  <DocHeroPill>Vercel Edge</DocHeroPill>
+  <DocHeroPill>Netlify Edge</DocHeroPill>
+  <DocHeroPill>24 s default timeout</DocHeroPill>
+</DocHero>
 
-## What's structurally different about edge
+<CheckListCard tone="ok" pill="What you learn">
+  <CheckItem>How `createFetchHandler` boots lazily on the first request and why `app.close()` never runs.</CheckItem>
+  <CheckItem>Deployment configs for Cloudflare Workers, Vercel Edge, and Netlify Edge.</CheckItem>
+  <CheckItem>How to tune request timeouts, run background work with `ctx.waitUntil()`, and keep bundles small.</CheckItem>
+</CheckListCard>
 
-The edge adapter's `createFetchHandler` boots the application lazily on the **first request**,
-not at startup — there is no equivalent of `serve()`'s upfront `app.ready()` call, because edge
-runtimes don't expose a "start the server" moment to hook into:
+## Install
 
-```ts
-// packages/adapters/edge/src/adapter.ts
+<InstallPill pkg="@nextrush/core @nextrush/router @nextrush/adapter-edge" />
+
+## Lazy boot and isolate lifecycle
+
+Edge runtimes expose no startup hook. `createFetchHandler` memoizes `app.ready()` on the first inbound request and reuses the booted handler on subsequent requests in the same isolate:
+
+```ts title="packages/adapters/edge/src/adapter.ts"
 let bootPromise: Promise<ReturnType<Application['callback']>> | null = null;
 const ensureBooted = (): Promise<ReturnType<Application['callback']>> => {
   bootPromise ??= app.ready().then(() => {
@@ -32,164 +41,152 @@ const ensureBooted = (): Promise<ReturnType<Application['callback']>> => {
 };
 ```
 
-The boot promise is memoized, so every request after the first reuses the same booted handler —
-but the very first request pays the boot cost inline, which matters for cold-start latency.
+<DiagramFrame
+  title="Edge isolate request flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    Req["Web Request"]:::input --> Gate{"Isolate booted?"}:::gate
+    Gate -->|"No (cold start)"| Boot["Memoize app.ready()"]:::warn
+    Boot --> Run["Invoke app.callback()"]:::ok
+    Gate -->|"Yes (warm)"| Run
+    Run --> Res["Web Response"]:::ok
+    Run -.->|"ctx.waitUntil()"| Bg["Background fetch"]:::input
+  `}
+  axFallback={`On cold start, createFetchHandler memoizes app.ready() once per isolate before invoking app.callback(). Warm requests reuse the booted handler directly. Optional background work continues after the response via ctx.waitUntil().`}
+/>
 
-<Callout type="warn" title="No teardown — ever">
-  `createFetchHandler` never calls `app.close()`. Edge platforms don't give you a shutdown hook
-  to call it from, so extension teardown (timers, connections opened via `app.extend()`) is not
-  guaranteed to run. Don't rely on `Extension.destroy()` firing on edge — design extensions used
-  on edge to hold no state that needs explicit cleanup.
-</Callout>
+<CheckListCard tone="warn" pill="No teardown hook">
+  <CheckItem tone="warn" icon="alert">
+    `createFetchHandler` never calls `app.close()`. Edge isolates can be recycled without warning, so do not rely on `Extension.destroy()` firing. Design edge extensions without state that needs explicit cleanup.
+  </CheckItem>
+</CheckListCard>
 
 ## Platform constraints
 
-These aren't NextRush limitations — they're what every edge runtime enforces, and
-`@nextrush/adapter-edge`'s design (Fetch-API-only, no Node built-ins) exists specifically to run
-inside them:
+<CheckListCard tone="info" pill="Edge runtime rules">
+  <CheckItem tone="info">No filesystem: `@nextrush/static` and `node:fs` middleware cannot run. Serve static files from the platform asset pipeline.</CheckItem>
+  <CheckItem tone="info">No persistent process: background timers, in-memory caches, and connection pools do not survive across fresh isolates.</CheckItem>
+  <CheckItem tone="info">Web APIs only: `net`, `child_process`, and native addons are unavailable. Stick to `fetch`, `Request`, `Response`, and `crypto.subtle`.</CheckItem>
+  <CheckItem tone="info">Platform limits apply: verify current CPU time, wall time, and memory caps for your plan tier.</CheckItem>
+</CheckListCard>
 
-- **No filesystem** — `@nextrush/static` and any `node:fs`-based middleware won't work. Serve
-  static assets via the platform's own asset pipeline (Workers Sites/Assets, Vercel's static
-  output) instead.
-- **No long-running process** — there's no background timer, in-memory cache, or connection pool
-  that survives between requests reliably. Each invocation may run in a fresh isolate.
-- **No Node.js-specific APIs** — `net`, `child_process`, and native addons aren't available.
-  Middleware built on Web Standard APIs only (`fetch`, `Request`, `Response`, `crypto.subtle`)
-  works; middleware that imports `node:*` modules internally does not.
-- **CPU time and memory limits are platform-specific** — consult Cloudflare Workers / Vercel
-  Edge / Netlify Edge's current limits directly; they change over time and per pricing tier.
+## Deploy to a platform
 
-## Minimal deployment — Cloudflare Workers
+<Tabs items={['Cloudflare Workers', 'Vercel Edge', 'Netlify Edge']}>
+  <Tab value="Cloudflare Workers">
+    ```ts title="src/index.ts"
+    import { createApp } from '@nextrush/core';
+    import { createRouter } from '@nextrush/router';
+    import { createCloudflareHandler } from '@nextrush/adapter-edge';
 
-```ts title="src/index.ts"
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { createCloudflareHandler } from '@nextrush/adapter-edge';
+    interface Env {
+      MY_KV: KVNamespace;
+    }
 
-const app = createApp();
-const router = createRouter();
+    const app = createApp();
+    const router = createRouter();
 
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
-app.route('/', router);
+    router.get('/health', (ctx) => {
+      ctx.json({ status: 'ok' });
+    });
+    app.route('/', router);
 
-export default createCloudflareHandler(app);
-```
+    export default createCloudflareHandler<Env>(app);
+    ```
 
-```toml title="wrangler.toml"
-name = "my-nextrush-worker"
-main = "src/index.ts"
-compatibility_date = "2025-01-01"
-```
+    ```toml title="wrangler.toml"
+    name = "my-nextrush-worker"
+    main = "src/index.ts"
+    compatibility_date = "2025-01-01"
+    ```
 
-```bash
-wrangler deploy
-```
+    <TerminalRun command="wrangler deploy" note="Cloudflare Workers threads KV, D1, R2, and secret bindings onto ctx.env." />
+  </Tab>
+  <Tab value="Vercel Edge">
+    ```ts title="api/hello.ts"
+    import { createApp } from '@nextrush/core';
+    import { createRouter } from '@nextrush/router';
+    import { createVercelHandler } from '@nextrush/adapter-edge';
 
-`createCloudflareHandler` returns Cloudflare's expected `{ fetch }` module shape and threads the
-Worker's `env` (KV, D1, R2, secrets bindings) onto `ctx.env`:
+    const app = createApp();
+    const router = createRouter();
 
-```ts
-interface Env { MY_KV: KVNamespace }
+    router.get('/health', (ctx) => {
+      ctx.json({ status: 'ok' });
+    });
+    app.route('/', router);
 
-export default createCloudflareHandler<Env>(app);
-// inside a handler: ctx.env.MY_KV.get('key')
-```
+    export const config = { runtime: 'edge' };
+    export default createVercelHandler(app);
+    ```
 
-## Minimal deployment — Vercel Edge Functions
+    <TerminalRun command="vercel deploy" />
+  </Tab>
+  <Tab value="Netlify Edge">
+    ```ts title="netlify/edge-functions/api.ts"
+    import { createApp } from '@nextrush/core';
+    import { createRouter } from '@nextrush/router';
+    import { createNetlifyHandler } from '@nextrush/adapter-edge';
 
-```ts title="api/hello.ts"
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { createVercelHandler } from '@nextrush/adapter-edge';
+    const app = createApp();
+    const router = createRouter();
 
-const app = createApp();
-const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
-app.route('/', router);
+    router.get('/health', (ctx) => {
+      ctx.json({ status: 'ok' });
+    });
+    app.route('/', router);
 
-export const config = { runtime: 'edge' };
-export default createVercelHandler(app);
-```
+    export default createNetlifyHandler(app);
+    ```
 
-```bash
-vercel deploy
-```
+    <TerminalRun command="netlify deploy --prod" />
+  </Tab>
+</Tabs>
 
-## Minimal deployment — Netlify Edge Functions
+## Request timeout and `waitUntil`
 
-```ts title="netlify/edge-functions/api.ts"
-import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
-import { createNetlifyHandler } from '@nextrush/adapter-edge';
-
-const app = createApp();
-const router = createRouter();
-router.get('/health', (ctx) => ctx.json({ status: 'ok' }));
-app.route('/', router);
-
-export default createNetlifyHandler(app);
-```
-
-```bash
-netlify deploy --prod
-```
-
-## Request timeout
-
-Unlike the long-running adapters, edge platforms enforce their own hard time limits — set
-`timeout` to fail fast with a `504` before the platform kills the isolate outright:
-
-<TypeTable
-  title="FetchHandlerOptions"
-  types={{
-    onError: { type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>', description: 'Custom handler for uncaught errors.', optional: true },
-    timeout: { type: 'number', description: 'Request timeout in ms. Races the handler and returns 504 on expiry. Defaults to 24000 (DEFAULT_EDGE_TIMEOUT_MS); pass 0 to disable.', optional: true },
-  }}
+<ApiTable
+  title="FetchHandlerOptions (@nextrush/adapter-edge)"
+  track="shared"
+  rows={[
+    { name: 'onError', type: '(error: Error, ctx: EdgeContext) => Response | Promise<Response>', behavior: 'Optional custom handler for uncaught errors.' },
+    { name: 'timeout', type: 'number', defaultValue: '24000', behavior: 'Request timeout in ms (DEFAULT_EDGE_TIMEOUT_MS). Races the handler and returns 504 on expiry. Pass 0 to disable.' },
+  ]}
 />
 
-```ts
-export default createCloudflareHandler(app, {
-  timeout: 30_000, // Cloudflare Workers: 30s CPU limit
-});
-```
+Recommended starting points are `30000` for Cloudflare Workers and `25000` for Vercel Edge. Verify against your current plan limits.
 
-Recommended starting points: 30000 for Cloudflare Workers, 25000 for Vercel Edge — both are
-platform CPU/wall-time limits, not NextRush defaults, so verify against current platform docs.
-
-## Background work with `waitUntil`
-
-```ts
+```ts title="Background work with ctx.waitUntil()"
 app.use(async (ctx) => {
   ctx.waitUntil(
     fetch('https://analytics.example.com', {
       method: 'POST',
       body: JSON.stringify({ path: ctx.path }),
-    })
+    }),
   );
 
   ctx.json({ status: 'ok' });
 });
 ```
 
-`ctx.waitUntil()` extends the request's lifetime for fire-and-forget work without blocking the
-response — required on edge because the isolate may otherwise be frozen or recycled the moment
-the response is returned.
+`ctx.waitUntil()` extends the isolate lifetime for fire-and-forget work without delaying the HTTP response.
 
-## Bundle size
+## Bundle size tips
 
-Edge runtimes enforce strict bundle-size limits (Cloudflare Workers: 1 MB compressed on the free
-tier). Import only what you need:
+Edge runtimes cap compressed bundle size (1 MB on the Cloudflare Workers free tier). Keep imports minimal:
 
-- `@nextrush/core` + `@nextrush/adapter-edge` only for the base case.
-- Keep the edge bundle minimal (`@nextrush/core` + `@nextrush/adapter-edge`) and only add `@nextrush/di` / `nextrush/class` when you need class-based DI.
-- Each middleware is a separate package — only install what you use.
-- Use `@nextrush/router` only if you have dynamic routes.
+- Install only `@nextrush/core` and `@nextrush/adapter-edge` for the minimal handler.
+- Add `@nextrush/router` only when you match dynamic routes.
+- Add `@nextrush/di` or `nextrush/class` only when using class-based DI.
+- Install each middleware package separately so unused middleware stays out of the bundle.
 
-## Requirements
+## Requirements and related guides
 
-- Any runtime implementing the Fetch API standard (`Request`/`Response`/`fetch`)
+- Any runtime implementing `Request`, `Response`, and `fetch`
 
-## Related
-
-- [Node.js](/docs/production/deployment/node) — the long-running-process alternative
-- [Reliability](/docs/production/reliability) — health checks and shutdown for long-running adapters (does not apply to edge — see the teardown note above)
+<Cards>
+  <Card title="Node.js" description="Long-running process alternative with full filesystem and shutdown hooks." href="/docs/production/deployment/node" />
+  <Card title="AWS Lambda" description="Serverless handler built on the same edge fetch engine." href="/docs/production/deployment/aws-lambda" />
+  <Card title="Reliability" description="Shutdown and health-check patterns for long-running adapters." href="/docs/production/reliability" />
+</Cards>
