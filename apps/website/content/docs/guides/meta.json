@@ -1,6 +1,6 @@
 {
-  "title": "Guides",
-  "description": "Task-oriented walkthroughs for routing, middleware, validation, testing, and more",
+  "title": "Capabilities",
+  "description": "Domain-grouped feature guides for HTTP, validation, auth, security, data, realtime, and testing",
   "pages": [
     "index",
     "api-development",

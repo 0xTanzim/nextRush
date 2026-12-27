@@ -1,9 +1,11 @@
 {
   "title": "Reference",
-  "description": "Complete API reference for every NextRush package — grouped by capability, with each package's npm name shown on its page.",
+  "root": true,
+  "description": "Complete API reference for every NextRush package, grouped by capability.",
   "pages": [
     "index",
     "packages",
+    "../errors",
     "---",
     "(core-routing)",
     "(request-body)",

@@ -1,4 +1,3 @@
-import { HiddenNavTitle } from '@/components/hidden-nav-title';
 import { SidebarKeyNav } from '@/components/sidebar-key-nav';
 import { SkipLinkRelocator } from '@/components/skip-link-relocator';
 import { CollapsePreservingFolder } from '@/components/sidebar/collapse-preserving-folder';
@@ -53,13 +52,55 @@ function SidebarFooterLinks() {
   );
 }
 
+function buildTabUrls(prefixes: readonly string[], includeExactRoot = false): Set<string> {
+  const urls = new Set<string>();
+  if (includeExactRoot) urls.add('/docs');
+  for (const page of source.getPages()) {
+    if (prefixes.some((p) => page.url === p || page.url.startsWith(`${p}/`))) {
+      urls.add(page.url);
+    }
+  }
+  return urls;
+}
+
 export default function Layout({ children }: LayoutProps<'/docs'>) {
+  const docsTabs = [
+    {
+      title: 'Docs',
+      description: 'Getting Started, Learn, Capabilities, Examples, and Production.',
+      url: '/docs',
+      urls: buildTabUrls(
+        ['/docs/getting-started', '/docs/concepts', '/docs/guides', '/docs/recipes', '/docs/production'],
+        true,
+      ),
+    },
+    {
+      title: 'Reference',
+      description: 'Complete API reference for all 47 packages and Error Explorer.',
+      url: '/docs/reference',
+      urls: buildTabUrls(['/docs/reference', '/docs/errors']),
+    },
+    {
+      title: 'Architecture',
+      description: 'Internals, contracts, router/DI engine, benchmarks, and RFCs.',
+      url: '/docs/architecture',
+      urls: buildTabUrls(['/docs/architecture']),
+    },
+    {
+      title: 'Support',
+      description: 'FAQ, troubleshooting, glossary, roadmap, and community.',
+      url: '/docs/help/faq',
+      urls: buildTabUrls(['/docs/help', '/docs/community']),
+    },
+  ];
+
   return (
     <DocsLayout
       tree={source.getPageTree()}
       {...baseOptions()}
       searchToggle={{ enabled: false }}
       themeSwitch={{ enabled: false }}
+      tabs={docsTabs}
       sidebar={{
         footer: <SidebarFooterLinks />,
         components: { Folder: CollapsePreservingFolder },

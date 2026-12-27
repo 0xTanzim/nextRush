@@ -1,6 +1,6 @@
 {
-  "title": "Recipes",
-  "description": "Production-ready solutions and copy-paste patterns for common scenarios",
+  "title": "Examples",
+  "description": "Runnable end-to-end patterns for auth, databases, queues, email, and AI streaming",
   "pages": [
     "index",
     "authentication",
