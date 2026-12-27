@@ -177,7 +177,7 @@ function EnvelopePane({
       >
         <code>
           {lines.map((line, index) => (
-            <span key={index} className="block whitespace-pre">
+            <span key={index} className="block whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {renderJsonLine(line, index)}
             </span>
           ))}

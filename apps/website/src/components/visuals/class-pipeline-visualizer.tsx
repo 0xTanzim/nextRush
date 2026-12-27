@@ -343,6 +343,7 @@ export function ClassPipelineVisualizer() {
 
   return (
     <VisualStage
+      layout="stacked"
       ruleSummary="Fixed decorator order: Middleware -> @UseGuard -> Interceptor (in) -> Handler -> Interceptor (out), with direct detour to @Catch Filter on denial or throw."
       trackLabel="@ Class-Based · Pipeline"
       trackTone="cls"

@@ -110,10 +110,10 @@ export function ApiTable({
         <table className="w-full table-fixed border-collapse text-left text-xs">
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <colgroup>
-            <col className="w-[20%]" />
-            <col className="w-[28%]" />
-            <col className="w-[14%]" />
-            <col className="w-[38%]" />
+            <col className="w-[22%]" />
+            <col className="w-[25%]" />
+            <col className="w-[19%]" />
+            <col className="w-[34%]" />
           </colgroup>
           <thead>
             <tr className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
@@ -138,18 +138,18 @@ export function ApiTable({
                 id={row.anchor}
                 className="align-top transition-colors hover:bg-[var(--ds-elevated)]"
               >
-                <td className="break-words px-4 py-3 font-mono text-xs font-semibold text-[var(--ds-fg)] [overflow-wrap:anywhere]">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-3 font-mono text-xs font-semibold text-[var(--ds-fg)] [overflow-wrap:anywhere]">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {row.anchor ? (
                       <a
                         href={`#${row.anchor}`}
-                        className="ds-focus inline-flex items-center gap-1 rounded text-[var(--ds-fg)] hover:text-[var(--ds-link)]"
+                        className="ds-focus inline-flex min-w-0 items-center gap-1 rounded text-[var(--ds-fg)] hover:text-[var(--ds-link)]"
                       >
                         <Hash className="size-3 shrink-0 text-[var(--ds-fg-subtle)]" aria-hidden="true" />
-                        <span>{row.name}</span>
+                        <span className="break-all">{row.name}</span>
                       </a>
                     ) : (
-                      <span>{row.name}</span>
+                      <span className="break-all">{row.name}</span>
                     )}
                     {row.required ? (
                       <span
@@ -175,21 +175,21 @@ export function ApiTable({
                     ) : null}
                   </div>
                 </td>
-                <td className="break-words px-4 py-3 font-mono text-[11.5px] leading-relaxed text-[var(--ds-fn-text)] [overflow-wrap:anywhere]">
-                  <code className="block whitespace-normal break-words [overflow-wrap:anywhere]">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-3 font-mono text-[11.5px] leading-relaxed text-[var(--ds-fn-text)] [overflow-wrap:anywhere]">
+                  <code className="block max-w-full whitespace-normal break-words [overflow-wrap:anywhere]">
                     {row.type}
                   </code>
                 </td>
-                <td className="break-words px-4 py-3 font-mono text-[11.5px] text-[var(--ds-fg-muted)] [overflow-wrap:anywhere]">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-3 font-mono text-[11px] text-[var(--ds-fg-muted)] [overflow-wrap:anywhere]">
                   {row.defaultValue ? (
-                    <code className="inline-block max-w-full whitespace-normal break-words rounded bg-[color-mix(in_srgb,var(--ds-code)_82%,transparent)] px-1.5 py-0.5 text-[var(--ds-fg-secondary)] [overflow-wrap:anywhere]">
+                    <code className="block w-fit max-w-full whitespace-normal break-all rounded bg-[color-mix(in_srgb,var(--ds-code)_82%,transparent)] px-1.5 py-0.5 text-[var(--ds-fg-secondary)] [overflow-wrap:anywhere]">
                       {row.defaultValue}
                     </code>
                   ) : (
                     <span className="text-[var(--ds-fg-subtle)]">none</span>
                   )}
                 </td>
-                <td className="break-words px-4 py-3 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
+                <td className="min-w-0 overflow-hidden break-words px-4 py-3 text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
                   {row.behavior}
                 </td>
               </tr>

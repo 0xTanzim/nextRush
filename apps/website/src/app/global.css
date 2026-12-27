@@ -1266,7 +1266,7 @@ kbd {
   color: inherit;
 }
 
-.prose td code {
+.prose :where(td:not(.not-prose, .not-prose *)) :where(code:not(.not-prose, .not-prose *)) {
   white-space: nowrap;
 }
 

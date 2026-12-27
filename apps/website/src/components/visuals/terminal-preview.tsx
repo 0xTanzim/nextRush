@@ -69,7 +69,7 @@ const CLI_DEMOS: readonly CliDemo[] = [
       { kind: 'kv', col1: 'code', col2: 'NOT_FOUND' },
       { kind: 'kv', col1: 'fix', col2: 'Check route table & method.' },
     ],
-    json: `{\n  "schema": "nextrush.error.v1",\n  "code": "NOT_FOUND",\n  "status": 404,\n  "fix": "Verify the method and path.",\n  "docs": "/docs/errors/NOT_FOUND"\n}`,
+    json: `{\n  "schema": "nextrush.error.v1",\n  "code": "NOT_FOUND",\n  "status": 404,\n  "fix": "Verify the method and path.",\n  "docs": "/docs/errors#NOT_FOUND"\n}`,
   },
   {
     cmd: 'diff',

@@ -189,70 +189,70 @@ export function SseStreamVisualizer() {
         </div>
       </div>
 
-      <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]">
-        <div
-          className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-3.5"
-          style={{ boxShadow: 'var(--ds-inner-well)' }}
-        >
-          <div>
-            <div className="mb-1.5 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              <span>Chunk frames</span>
-              <span>AbortSignal: {status === 'aborted' ? 'aborted' : 'active'}</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {SSE_CHUNKS.map((tok, i) => {
-                const sent = i < chunks.length;
-                const head = i === chunks.length - 1 && status === 'streaming';
-                return (
-                  <span
-                    key={`tok-${i}`}
-                    className="rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-200"
-                    style={{
-                      borderColor: head
-                        ? 'var(--ds-bun)'
-                        : sent
-                          ? 'var(--ds-ok-border)'
-                          : 'var(--ds-line-subtle)',
-                      backgroundColor: head
-                        ? 'var(--ds-bun-wash)'
-                        : sent
-                          ? 'var(--ds-ok-wash)'
-                          : 'var(--ds-card)',
-                      color: head
-                        ? 'var(--ds-bun-text)'
-                        : sent
-                          ? 'var(--ds-ok-text)'
-                          : 'var(--ds-fg-subtle)',
-                      opacity: sent ? 1 : 0.45,
-                    }}
-                  >
-                    #{i + 1} {tok.trim()}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)]">
           <div
-            className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3"
-            aria-live="polite"
+            className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)] p-3.5"
+            style={{ boxShadow: 'var(--ds-inner-well)' }}
           >
-            <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-              Client output
+            <div>
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                <span>Chunk frames</span>
+                <span>AbortSignal: {status === 'aborted' ? 'aborted' : 'active'}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SSE_CHUNKS.map((tok, i) => {
+                  const sent = i < chunks.length;
+                  const head = i === chunks.length - 1 && status === 'streaming';
+                  return (
+                    <span
+                      key={`tok-${i}`}
+                      className="rounded-md border px-2 py-1 font-mono text-[11px] transition-all duration-200"
+                      style={{
+                        borderColor: head
+                          ? 'var(--ds-bun)'
+                          : sent
+                            ? 'var(--ds-ok-border)'
+                            : 'var(--ds-line-subtle)',
+                        backgroundColor: head
+                          ? 'var(--ds-bun-wash)'
+                          : sent
+                            ? 'var(--ds-ok-wash)'
+                            : 'var(--ds-card)',
+                        color: head
+                          ? 'var(--ds-bun-text)'
+                          : sent
+                            ? 'var(--ds-ok-text)'
+                            : 'var(--ds-fg-subtle)',
+                        opacity: sent ? 1 : 0.45,
+                      }}
+                    >
+                      #{i + 1} {tok.trim()}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
-            <p className="min-h-[2.75rem] text-sm leading-relaxed text-[var(--ds-fg)]">
-              {chunks.join('')}
-              {status === 'streaming' ? (
-                <span
-                  className="ml-1 inline-block size-2 rounded-full bg-[var(--ds-bun)] align-middle"
-                  aria-hidden="true"
-                />
-              ) : null}
-            </p>
-          </div>
-        </div>
 
-        <div className="flex min-w-0 flex-col gap-3">
+            <div
+              className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-3"
+              aria-live="polite"
+            >
+              <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                Client output
+              </div>
+              <p className="min-h-[2.75rem] text-sm leading-relaxed text-[var(--ds-fg)]">
+                {chunks.join('')}
+                {status === 'streaming' ? (
+                  <span
+                    className="ml-1 inline-block size-2 rounded-full bg-[var(--ds-bun)] align-middle"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </p>
+            </div>
+          </div>
+
           <div
             className="min-w-0 rounded-xl border border-[var(--ds-line)] bg-[var(--ds-elevated)] p-3"
             style={{ boxShadow: 'var(--ds-shadow-l2)' }}
@@ -266,33 +266,33 @@ export function SseStreamVisualizer() {
               </code>
             </pre>
           </div>
+        </div>
 
-          <div
-            className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-            style={{ boxShadow: 'var(--ds-inner-well)' }}
-          >
-            <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-              <span>src/routes/chat.ts</span>
-              <span>Synced source</span>
-            </div>
-            <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
-              {SSE_CODE.map((line) => {
-                const active = activeLines.includes(line.n);
-                return (
-                  <div
-                    key={`sse-${line.n}`}
-                    className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
-                  >
-                    <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
-                      {line.n}
-                    </span>
-                    <code className="whitespace-pre pr-3">
-                      <HighlightedLine text={line.text} />
-                    </code>
-                  </div>
-                );
-              })}
-            </div>
+        <div
+          className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
+          style={{ boxShadow: 'var(--ds-inner-well)' }}
+        >
+          <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
+            <span>src/routes/chat.ts</span>
+            <span>Synced source</span>
+          </div>
+          <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
+            {SSE_CODE.map((line) => {
+              const active = activeLines.includes(line.n);
+              return (
+                <div
+                  key={`sse-${line.n}`}
+                  className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
+                >
+                  <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                    {line.n}
+                  </span>
+                  <code className="whitespace-pre pr-3">
+                    <HighlightedLine text={line.text} />
+                  </code>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
