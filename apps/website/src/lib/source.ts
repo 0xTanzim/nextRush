@@ -330,7 +330,28 @@ function convertVisualBlocksToMarkdown(input: string): string {
   );
 
   next = next.replace(
-    /^[ \t]*<\/?(?:CheckListCard|TradeoffGrid|ConceptCards|StepFlow|DecisionCards|DisclosureList)\b[^>]*>[ \t]*$/gm,
+    /<div\b[^>]*\bclassName=[^>]*>\s*((?:<DocHeroPill\b[^>]*>[\s\S]*?<\/DocHeroPill>\s*)+)<\/div>/g,
+    (_m, inner: string) => {
+      const pills = Array.from(
+        inner.matchAll(/<DocHeroPill\b[^>]*>([\s\S]*?)<\/DocHeroPill>/g),
+        (match) => normalizeInlineBlockBody(match[1] ?? ''),
+      )
+        .filter(Boolean)
+        .map((label) => `\`${label}\``);
+      return pills.length > 0 ? pills.join(', ') : '';
+    },
+  );
+
+  next = next.replace(
+    /<DocHeroPill\b[^>]*>([\s\S]*?)<\/DocHeroPill>/g,
+    (_m, body: string) => {
+      const label = normalizeInlineBlockBody(body);
+      return label ? `\`${label}\`` : '';
+    },
+  );
+
+  next = next.replace(
+    /^[ \t]*<\/?(?:DocHero|CheckListCard|TradeoffGrid|ConceptCards|StepFlow|DecisionCards|DisclosureList)\b[^>]*>[ \t]*$/gm,
     '',
   );
 
@@ -532,10 +553,17 @@ export async function getLLMText(
 
   const cleaned = sanitizeLLMMarkdown(base, trackFilter);
   const contracts = extractVisualContracts(raw);
-  const contractSection =
-    contracts && !cleaned.includes('Visual Contract (')
-      ? `\n\n## Interactive Visual Contracts\n\n${contracts}`
-      : '';
+  const diagramFallbacks = extractDiagramFallbacks(raw);
+  const sections: string[] = [];
+
+  if (contracts && !cleaned.includes('Visual Contract (')) {
+    sections.push(`## Interactive Visual Contracts\n\n${contracts}`);
+  } else if (diagramFallbacks.length > 0 && !cleaned.includes('Diagram Fallback')) {
+    const uniqueFallbacks = [...new Set(diagramFallbacks)];
+    sections.push(`## Diagram Fallbacks\n\n${uniqueFallbacks.join('\n\n')}`);
+  }
+
+  const contractSection = sections.length > 0 ? `\n\n${sections.join('\n\n')}` : '';
 
   return `# ${page.data.title}
 
