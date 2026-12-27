@@ -163,6 +163,9 @@ Each recurring mistake class is enforced at the highest practical level (archite
 | Hand-synced audit checklist math drifting (`03-gap-checklist.md`) | `validate:v5-invariants` (`audit-checklist-math`) | Validator + CI | `docs/audits/03-gap-checklist.md` |
 | Legacy `hasOwnProperty` / hot-path `delete` / unauthorized `Symbol.for` | `validate:v5-invariants` | Validator + CI | `Object.hasOwn`, canonical symbol owners |
 | Bare `Error` / hand-rolled error JSON / empty `catch {}` | `validate:ax-errors` | Validator + CI | `NextRushError` + `toErrorEnvelope()` |
+| Tracked docs linking to local-only/gitignored files (passes locally, fails CI) | `validate:doc-links` (`isTrackedRepoPath`) + `verify-doc-links.test.ts` | Validator + CI | Inline code path or `git add` the target |
+| App scripts importing `packages/*/src/*` via relative paths | `validate:architecture-boundaries` (`apps-relative-internal-import`) | Validator + CI | Declared workspace export (e.g. `@nextrush/errors/catalog`) |
+| `apps/benchmark` tests inheriting ambient `NODE_OPTIONS` or unstubbed `wrk`/`oha` | `nextrush-benchmark#test` (`env: {}` / `runCli` stripping + `writeStubWrk` + flag-before-probe order) | Test + CI | `apps/benchmark/src/__tests__/` |
 </rule_enforcement_table>
 <playbook_routing>
 <!-- NRPB:ROUTING:START 9.0.0 -->

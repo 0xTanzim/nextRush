@@ -27,9 +27,38 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
-async function listTrackedDocs(repoRoot: string): Promise<string[]> {
-  const { stdout } = await execFileAsync('git', ['ls-files', '*.md', '*.mdx'], { cwd: repoRoot });
-  return stdout.split('\n').filter((line) => line.length > 0);
+async function collectTrackedPaths(repoRoot: string): Promise<{
+  readonly docs: string[];
+  readonly files: Set<string>;
+  readonly dirs: Set<string>;
+}> {
+  const { stdout } = await execFileAsync('git', ['ls-files'], { cwd: repoRoot });
+  const files = new Set<string>();
+  const dirs = new Set<string>();
+  const docs: string[] = [];
+  for (const raw of stdout.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    files.add(line);
+    if (line.endsWith('.md') || line.endsWith('.mdx')) docs.push(line);
+    let slash = line.lastIndexOf('/');
+    while (slash !== -1) {
+      const dir = line.slice(0, slash);
+      if (dirs.has(dir)) break;
+      dirs.add(dir);
+      slash = dir.lastIndexOf('/');
+    }
+  }
+  return { docs, files, dirs };
+}
+
+function isTrackedRepoPath(
+  repoPath: string,
+  trackedFiles: ReadonlySet<string>,
+  trackedDirs: ReadonlySet<string>,
+): boolean {
+  const normalized = repoPath.replace(/\\/g, '/').replace(/\/$/, '');
+  return trackedFiles.has(normalized) || trackedDirs.has(normalized);
 }
 
 async function collectSiteRoutes(repoRoot: string): Promise<Set<string>> {
@@ -84,7 +113,7 @@ function isLocalTarget(target: string): boolean {
 
 async function main(): Promise<void> {
   const repoRoot = process.cwd();
-  const docs = await listTrackedDocs(repoRoot);
+  const { docs, files: trackedFiles, dirs: trackedDirs } = await collectTrackedPaths(repoRoot);
   const siteRoutes = await collectSiteRoutes(repoRoot);
   const problems: Problem[] = [];
   let checked = 0;
@@ -122,6 +151,12 @@ async function main(): Promise<void> {
         if (!repoPath) continue;
         if (!(await exists(path.join(repoRoot, repoPath)))) {
           problems.push({ file, target, reason: `repository path does not exist: ${repoPath}` });
+        } else if (!isTrackedRepoPath(repoPath, trackedFiles, trackedDirs)) {
+          problems.push({
+            file,
+            target,
+            reason: `target is untracked/gitignored and will break in CI: ${repoPath} (use an inline code path or track the file with git add)`,
+          });
         }
         continue;
       }
@@ -133,8 +168,12 @@ async function main(): Promise<void> {
       if (!withoutAnchor) continue;
 
       const resolved = path.resolve(path.dirname(absolute), decodeURIComponent(withoutAnchor));
+      const relResolved = path.relative(repoRoot, resolved);
       if (!(await exists(resolved))) {
-        const reason = `relative target does not exist: ${path.relative(repoRoot, resolved)}`;
+        const reason = `relative target does not exist: ${relResolved}`;
+        problems.push({ file, target, reason });
+      } else if (!relResolved.startsWith('..') && !isTrackedRepoPath(relResolved, trackedFiles, trackedDirs)) {
+        const reason = `target is untracked/gitignored and will break in CI: ${relResolved} (use an inline code path or track the file with git add)`;
         problems.push({ file, target, reason });
       }
     }
