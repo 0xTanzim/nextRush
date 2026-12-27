@@ -312,11 +312,14 @@ function parseJsonBodyText(text: string): unknown {
   return parsed;
 }
 
-export async function readStreamBounded(
+const createBodyTooLargeError = (max: number, actual: number): BodyTooLargeError =>
+  new BodyTooLargeError(max, actual);
+
+export function readStreamBounded(
   body: ReadableStream<Uint8Array>,
   limit: number
 ): Promise<Uint8Array> {
-  return readSharedStreamBounded(body, limit, (max, actual) => new BodyTooLargeError(max, actual));
+  return readSharedStreamBounded(body, limit, createBodyTooLargeError);
 }
 
 function emptyReadableStream(): ReadableStream<Uint8Array> {

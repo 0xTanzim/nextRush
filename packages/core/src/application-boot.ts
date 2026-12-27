@@ -640,13 +640,37 @@ function captureBootRouterSnapshot(
     canReplay: false,
   });
 
-  const pushGroupOp = (localGroupPrefix: string, op: ReplayGroupOp): void => {
-    let list = groupedOps.get(localGroupPrefix);
-    if (list === undefined) {
-      list = [];
-      groupedOps.set(localGroupPrefix, list);
+  const pushReplayOp = (
+    kind: 'route' | 'all',
+    route: CompiledRouteIR,
+    entries: readonly RouteEntry[]
+  ): boolean => {
+    if (route.groupPrefix !== undefined) {
+      if (typeof resettable.group !== 'function') return false;
+      if (strict && route.pattern === `${route.groupPrefix}/`) return false;
+      const localGroupPrefix = stripRegPrefix(route.groupPrefix, prefix, strict);
+      const subPath = stripRegPrefix(route.pattern, route.groupPrefix, strict);
+      if (localGroupPrefix === undefined || subPath === undefined) return false;
+      let list = groupedOps.get(localGroupPrefix);
+      if (list === undefined) {
+        list = [];
+        groupedOps.set(localGroupPrefix, list);
+      }
+      list.push(
+        kind === 'all'
+          ? { kind: 'all', subPath, entries }
+          : { kind: 'route', method: route.method, subPath, entries }
+      );
+      return true;
     }
-    list.push(op);
+    const localPath = stripRegPrefix(route.pattern, prefix, strict);
+    if (localPath === undefined) return false;
+    replayOps.push(
+      kind === 'all'
+        ? { kind: 'all', localPath, entries }
+        : { kind: 'route', method: route.method, localPath, entries }
+    );
+    return true;
   };
 
   for (const r of routes) {
@@ -670,19 +694,7 @@ function captureBootRouterSnapshot(
       continue;
     }
     const ownEntries = r.stages.slice(routerMiddleware.length).map((s) => s.fn);
-    const entries = buildRouteReplayEntries(r, ownEntries);
-    if (r.groupPrefix !== undefined) {
-      if (typeof resettable.group !== 'function') return failSnapshot();
-      if (strict && r.pattern === `${r.groupPrefix}/`) return failSnapshot();
-      const localGroupPrefix = stripRegPrefix(r.groupPrefix, prefix, strict);
-      const subPath = stripRegPrefix(r.pattern, r.groupPrefix, strict);
-      if (localGroupPrefix === undefined || subPath === undefined) return failSnapshot();
-      pushGroupOp(localGroupPrefix, { kind: 'route', method: r.method, subPath, entries });
-    } else {
-      const localPath = stripRegPrefix(r.pattern, prefix, strict);
-      if (localPath === undefined) return failSnapshot();
-      replayOps.push({ kind: 'route', method: r.method, localPath, entries });
-    }
+    if (!pushReplayOp('route', r, buildRouteReplayEntries(r, ownEntries))) return failSnapshot();
   }
 
 function sameMetadataValue(a: unknown, b: unknown, depth = 0): boolean {
@@ -753,18 +765,8 @@ function sameMetadataValue(a: unknown, b: unknown, depth = 0): boolean {
     for (const m of allMethods) {
       if (!seenMethods.has(m)) return failSnapshot();
     }
-    const entries = buildRouteReplayEntries(queryRoute ?? sample, sampleOwn);
-    if (sample.groupPrefix !== undefined) {
-      if (typeof resettable.group !== 'function') return failSnapshot();
-      if (strict && sample.pattern === `${sample.groupPrefix}/`) return failSnapshot();
-      const localGroupPrefix = stripRegPrefix(sample.groupPrefix, prefix, strict);
-      const subPath = stripRegPrefix(sample.pattern, sample.groupPrefix, strict);
-      if (localGroupPrefix === undefined || subPath === undefined) return failSnapshot();
-      pushGroupOp(localGroupPrefix, { kind: 'all', subPath, entries });
-    } else {
-      const localPath = stripRegPrefix(sample.pattern, prefix, strict);
-      if (localPath === undefined) return failSnapshot();
-      replayOps.push({ kind: 'all', localPath, entries });
+    if (!pushReplayOp('all', queryRoute ?? sample, buildRouteReplayEntries(queryRoute ?? sample, sampleOwn))) {
+      return failSnapshot();
     }
   }
 
@@ -854,6 +856,13 @@ function isBootInProgress(target: ApplicationBootTarget): boolean {
   return target._bootInProgress === true;
 }
 
+function missingGroupMethod(verb: string): never {
+  throw new NextRushError(`Replay group is missing required ${verb}() method.`, {
+    code: 'NR_CORE_BOOT_REPLAY_FAILED',
+    fix: `Ensure the router group passed to createApp({ router }) implements ${verb}().`,
+  });
+}
+
 function tryRestoreBootRouterSnapshot(
   target: ApplicationBootTarget,
   unsealAfterRestore = false
@@ -893,25 +902,10 @@ function tryRestoreBootRouterSnapshot(
       } else {
         replayable.group!(op.localGroupPrefix, [], (grp) => {
           for (const gop of op.ops) {
-            if (gop.kind === 'all') {
-              if (typeof grp.all !== 'function') {
-                throw new NextRushError('Replay group is missing required all() method.', {
-                  code: 'NR_CORE_BOOT_REPLAY_FAILED',
-                  fix: 'Ensure the router group passed to createApp({ router }) implements all().',
-                });
-              }
-              grp.all(gop.subPath, ...gop.entries);
-            } else {
-              const verb = gop.method.toLowerCase();
-              const fn = grp[verb];
-              if (typeof fn !== 'function') {
-                throw new NextRushError(`Replay group is missing required ${verb}() method.`, {
-                  code: 'NR_CORE_BOOT_REPLAY_FAILED',
-                  fix: `Ensure the router group passed to createApp({ router }) implements ${verb}().`,
-                });
-              }
-              fn.call(grp, gop.subPath, ...gop.entries);
-            }
+            const verb = gop.kind === 'all' ? 'all' : gop.method.toLowerCase();
+            const fn = grp[verb];
+            if (typeof fn !== 'function') missingGroupMethod(verb);
+            fn.call(grp, gop.subPath, ...gop.entries);
           }
         });
       }
@@ -962,16 +956,8 @@ function poisonIfRouterResidue(
   if (baseline === undefined || target._bootResiduePoisoned === true) return;
   try {
     const current = currentRouteKeys(target);
-    if (current === undefined) return;
-    if (current.size !== baseline.size) {
+    if (current !== undefined && !setsEqual(current, baseline)) {
       target._bootResiduePoisoned = true;
-      return;
-    }
-    for (const key of current) {
-      if (!baseline.has(key)) {
-        target._bootResiduePoisoned = true;
-        return;
-      }
     }
   } catch {
     target._bootResiduePoisoned = true;

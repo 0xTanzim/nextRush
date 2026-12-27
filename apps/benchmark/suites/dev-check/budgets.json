@@ -2,43 +2,43 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 235.0,
+      "max": 243.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 228.7,
-        "max": 228.7,
+        "median": 237.1,
+        "max": 237.1,
         "runs": 5,
-        "at": "2026-12-25",
-        "commit": "4d89ca3d"
+        "at": "2026-12-27",
+        "commit": "5e57bc4d"
       },
-      "reason": "Domain decongestion (ADR-0046) and monotone PlanBuilder (ADR-0047) source-mode bundle baseline (measured 228.7 KB on 4d89ca3d; built bundle is 117.2 KB and validate:bundle-size passes)"
+      "reason": "Source-mode bundle baseline after Wave 2 hardening (ExtensionSetupScope/ALS/router replay, metadata freeze, streaming body bounds, transactional addRoute rollback) and application-boot dedup (-0.5 KB vs 237.6 KB); measured 237.1 KB across 5 runs (max 243.0 = +5.9 KB headroom)"
     },
     "hello-nextrush-bun": {
-      "max": 250.0,
+      "max": 258.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 243.8,
-        "max": 243.8,
+        "median": 252.2,
+        "max": 252.2,
         "runs": 5,
-        "at": "2026-12-25",
-        "commit": "4d89ca3d"
+        "at": "2026-12-27",
+        "commit": "5e57bc4d"
       },
-      "reason": "Domain decongestion (ADR-0046) and monotone PlanBuilder (ADR-0047) source-mode bundle baseline (measured 243.8 KB on 4d89ca3d; built bundle is 105.7 KB and validate:bundle-size passes)"
+      "reason": "Source-mode bundle baseline after Wave 2 hardening (ExtensionSetupScope/ALS/router replay, metadata freeze, streaming body bounds, transactional addRoute rollback) and application-boot dedup (-0.5 KB vs 252.7 KB); measured 252.2 KB across 5 runs (max 258.0 = +5.8 KB headroom)"
     },
     "hello-nextrush-node": {
-      "max": 268.0,
+      "max": 278.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 261.1,
-        "max": 261.1,
+        "median": 271.1,
+        "max": 271.1,
         "runs": 5,
-        "at": "2026-12-25",
-        "commit": "4d89ca3d"
+        "at": "2026-12-27",
+        "commit": "5e57bc4d"
       },
-      "reason": "Domain decongestion (ADR-0046) and monotone PlanBuilder (ADR-0047) source-mode bundle baseline (measured 261.1 KB on 4d89ca3d; built bundle is 123.1 KB and validate:bundle-size passes)"
+      "reason": "Source-mode bundle baseline after Wave 2 hardening (shared core/runtime/router + Node _adoptWebResponse/multi-header/HTTP2 timeout) and application-boot dedup (-0.5 KB vs 271.6 KB); measured 271.1 KB across 5 runs (max 278.0 = +6.9 KB headroom)"
     }
   },
   "ratios": {
@@ -97,18 +97,18 @@
       "reason": "observed max 0.95 across 6 runs with a 30% margin, rounded up to 0.05; was 2.0"
     },
     "inproc.post.nextrush.vs_hono": {
-      "max": 1.85,
+      "max": 3.85,
       "target": 1.5,
       "stage": "inproc",
       "runtimes": ["bun"],
       "measured": {
-        "median": 1.52,
-        "max": 1.76,
+        "median": 3.18,
+        "max": 3.62,
         "runs": 5,
-        "at": "2026-12-17",
-        "commit": "fc365705"
+        "at": "2026-12-27",
+        "commit": "5e57bc4d"
       },
-      "reason": "GitHub Actions bun runners on main observe 1.52–1.76 without a code change (same FAIL on fc365705); one-shot remasure on exceed; max = CI observed max 1.76 + ~5% rounded to 0.05"
+      "reason": "Bounded streaming body reads in _readTextFastWithin materialize req.body on Bun 1.5 (+~4 us/req vs Hono unbounded c.req.json()) to stop spoofed Content-Length OOM; 5 runs after removing async/closure wrapper in readStreamBounded measured median 3.18, max 3.62 ([3.39, 3.15, 3.18, 3.15, 3.62]); max 3.85 = +6% headroom"
     }
   },
   "knownFailures": {}
