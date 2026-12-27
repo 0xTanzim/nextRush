@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -161,15 +161,50 @@ test('run.js rejects invalid --yield-timeout and --max-cell-retries with usage e
   assert.equal(badRetriesJson.error?.code, 'E_INVALID_MAX_CELL_RETRIES');
 });
 
+function writeStubWrk(dir) {
+  const wrkPath = join(dir, 'wrk');
+  writeFileSync(
+    wrkPath,
+    [
+      '#!/bin/sh',
+      'if [ "$1" = "--version" ]; then',
+      '  echo "wrk 4.2.0 [epoll]"',
+      '  exit 0',
+      'fi',
+      'cat <<EOF',
+      'Running 1s test @ http://127.0.0.1/',
+      '  1 threads and 16 connections',
+      '  Thread Stats   Avg      Stdev     Max   +/- Stdev',
+      '    Latency     1.00ms  0.20ms   2.00ms   90.00%',
+      '    Req/Sec    10.00k   0.50k   11.00k   90.00%',
+      '  Latency Distribution',
+      '     50%    0.95ms',
+      '     75%    1.10ms',
+      '     90%    1.25ms',
+      '     99%    1.80ms',
+      '  10000 requests in 1.00s, 1.20MB read',
+      'Requests/sec:  10000.00',
+      'Transfer/sec:      1.20MB',
+      'EOF',
+      '',
+    ].join('\n')
+  );
+  chmodSync(wrkPath, 0o755);
+  return wrkPath;
+}
+
 test('run.js records valid stateTransitions and honors --yield-timeout and --max-cell-retries', async () => {
   const runScript = join(ROOT_DIR, 'scripts', 'run.js');
   const tmpDir = mkdtempSync(join(tmpdir(), 'dab-yield-fsm-'));
+  const stubBinDir = mkdtempSync(join(tmpdir(), 'dab-yield-fsm-bin-'));
   const port = await pickPort();
   try {
+    writeStubWrk(stubBinDir);
     const res = spawnSync(
       process.execPath,
       [
         runScript,
+        '--tool', 'wrk',
         '--framework', 'raw-node',
         '--scenario', 'hello-world',
         '--duration', '1s',
@@ -185,7 +220,12 @@ test('run.js records valid stateTransitions and honors --yield-timeout and --max
         '--port', String(port),
         '--json',
       ],
-      { cwd: ROOT_DIR, encoding: 'utf8', timeout: 60_000 }
+      {
+        cwd: ROOT_DIR,
+        encoding: 'utf8',
+        timeout: 60_000,
+        env: { ...process.env, PATH: `${stubBinDir}:${process.env.PATH ?? ''}` },
+      }
     );
     assert.equal(res.status, 0, `run.js failed (status=${res.status}): stderr=${res.stderr}\nstdout=${res.stdout}`);
     assert.ok(res.stdout.trim().length > 0, `run.js exited 0 with empty stdout! stderr=${res.stderr}`);
@@ -217,5 +257,6 @@ test('run.js records valid stateTransitions and honors --yield-timeout and --max
     }
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
+    rmSync(stubBinDir, { recursive: true, force: true });
   }
 });

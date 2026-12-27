@@ -52,7 +52,7 @@ test('C1: every publishable profile satisfies unified 30s steady, 15s warmup, an
 test('C1: invocationBlockers rejects publishable profile with fewer than PUBLISHABLE_MIN_PAIRS runs pre-flight', () => {
   const blockers = invocationBlockers(
     { publish: true, profile: 'modern' },
-    { profileName: 'modern', baseProfile: { ...PROFILES.modern, runs: 3 }, options: [] }
+    { profileName: 'modern', baseProfile: { ...PROFILES.modern, runs: 3 }, options: [], env: {} }
   );
   assert.ok(blockers.some((b) => b.code === 'E_PUBLISH_RUNS'), `expected E_PUBLISH_RUNS, got ${JSON.stringify(blockers)}`);
 });
@@ -140,7 +140,7 @@ test('C5: non-publishable profile errors list publishable profile names dynamica
 
   const [invBlocker] = invocationBlockers(
     { publish: true, profile: 'quick' },
-    { profileName: 'quick', baseProfile: PROFILES.quick, options: [] }
+    { profileName: 'quick', baseProfile: PROFILES.quick, options: [], env: {} }
   );
   for (const name of expectedNames) {
     assert.ok(invBlocker.fix.includes(name), `invocationBlocker fix missing "${name}": ${invBlocker.fix}`);

@@ -9,10 +9,12 @@ import { ROOT_DIR } from '../../core/paths.js';
 import { RUN_OPTIONS } from '../../cli/run-cli.js';
 
 function runCli(args, env = {}) {
+  const childEnv = { ...process.env, NO_COLOR: '1', ...env };
+  if (!Object.hasOwn(env, 'NODE_OPTIONS')) delete childEnv.NODE_OPTIONS;
   return spawnSync(process.execPath, [join(ROOT_DIR, 'scripts/run.js'), ...args], {
     encoding: 'utf8',
     timeout: 30_000,
-    env: { ...process.env, NO_COLOR: '1', ...env },
+    env: childEnv,
   });
 }
 
@@ -59,6 +61,14 @@ test('--publish with a timing override exits 2 with E_PUBLISH_OVERRIDE before an
   const result = runCli(['--publish', '--duration', '5s', '--json']);
   assert.equal(result.status, 2);
   assert.equal(parseStdout(result).error.code, 'E_PUBLISH_OVERRIDE');
+});
+
+test('--publish with NODE_OPTIONS set exits 2 with E_PUBLISH_OVERRIDE', () => {
+  const result = runCli(['--publish', '--json'], { NODE_OPTIONS: '--max-old-space-size=4096' });
+  assert.equal(result.status, 2);
+  const payload = parseStdout(result);
+  assert.equal(payload.error.code, 'E_PUBLISH_OVERRIDE');
+  assert.match(payload.error.message, /NODE_OPTIONS/);
 });
 
 test('--publish with a non-publishable profile exits 2 with E_PUBLISH_PROFILE', () => {

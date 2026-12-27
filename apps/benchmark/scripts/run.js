@@ -72,9 +72,44 @@ function inspectBuild() {
   return buildFreshness;
 }
 
+function parseYieldTimeoutMs(raw) {
+  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.yieldTimeoutMs;
+  try {
+    const normalized = normalizeDurationArg(raw);
+    const ms = Math.round(parseDuration(normalized) * 1000);
+    if (!Number.isFinite(ms) || ms < 0) {
+      throw new Error(`out of range: ${raw}`);
+    }
+    return ms;
+  } catch {
+    throw new CliError({
+      code: 'E_INVALID_YIELD_TIMEOUT',
+      message: `invalid --yield-timeout value: ${JSON.stringify(raw)} (expected <number><ms|s|m|h> or bare integer seconds)`,
+      fix: 'Pass a valid non-negative duration, e.g. --yield-timeout 180s or --yield-timeout 30000ms.',
+      exitCode: EXIT.USAGE,
+    });
+  }
+}
+
+function parseMaxCellRetries(raw) {
+  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.maxCellRetries;
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new CliError({
+      code: 'E_INVALID_MAX_CELL_RETRIES',
+      message: `invalid --max-cell-retries value: ${JSON.stringify(raw)} (expected non-negative integer)`,
+      fix: 'Pass a non-negative integer, e.g. --max-cell-retries 0 or --max-cell-retries 1.',
+      exitCode: EXIT.USAGE,
+    });
+  }
+  return Number.parseInt(text, 10);
+}
+
 let args;
 let invocation;
 let pins;
+let yieldTimeoutMs;
+let maxCellRetries;
 try {
   args = parseArgs(argv, RUN_FLAGS);
 
@@ -105,6 +140,9 @@ try {
     writeJson({ ok: true, recovery });
     process.exit(EXIT.PASS);
   }
+
+  yieldTimeoutMs = parseYieldTimeoutMs(args['yield-timeout']);
+  maxCellRetries = parseMaxCellRetries(args['max-cell-retries']);
 
   invocation = resolveRunInvocation(args);
   pins = await resolvePinningAsync(args);
@@ -189,48 +227,6 @@ const resolvedMode = typeof args.mode === 'string'
   : invocation.publish === true
     ? RUN_MODES.CONTROLLED
     : RUN_MODES.DEVELOPER;
-
-function parseYieldTimeoutMs(raw) {
-  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.yieldTimeoutMs;
-  try {
-    const normalized = normalizeDurationArg(raw);
-    const ms = Math.round(parseDuration(normalized) * 1000);
-    if (!Number.isFinite(ms) || ms < 0) {
-      throw new Error(`out of range: ${raw}`);
-    }
-    return ms;
-  } catch {
-    throw new CliError({
-      code: 'E_INVALID_YIELD_TIMEOUT',
-      message: `invalid --yield-timeout value: ${JSON.stringify(raw)} (expected <number><ms|s|m|h> or bare integer seconds)`,
-      fix: 'Pass a valid non-negative duration, e.g. --yield-timeout 180s or --yield-timeout 30000ms.',
-      exitCode: EXIT.USAGE,
-    });
-  }
-}
-
-function parseMaxCellRetries(raw) {
-  if (raw === undefined) return DEFAULT_POLICY_CONFIG.developer.maxCellRetries;
-  const text = String(raw).trim();
-  if (!/^\d+$/.test(text)) {
-    throw new CliError({
-      code: 'E_INVALID_MAX_CELL_RETRIES',
-      message: `invalid --max-cell-retries value: ${JSON.stringify(raw)} (expected non-negative integer)`,
-      fix: 'Pass a non-negative integer, e.g. --max-cell-retries 0 or --max-cell-retries 1.',
-      exitCode: EXIT.USAGE,
-    });
-  }
-  return Number.parseInt(text, 10);
-}
-
-let yieldTimeoutMs;
-let maxCellRetries;
-try {
-  yieldTimeoutMs = parseYieldTimeoutMs(args['yield-timeout']);
-  maxCellRetries = parseMaxCellRetries(args['max-cell-retries']);
-} catch (error) {
-  exitWithError(error, { json: jsonMode });
-}
 
 function hasFrameworkContention(frameworkResults) {
   if (!frameworkResults || typeof frameworkResults !== 'object') return false;
