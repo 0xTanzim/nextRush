@@ -33,6 +33,7 @@
     "zod": "catalog:tooling"
   },
   "devDependencies": {
+    "@nextrush/errors": "workspace:*",
     "@nextrush/openapi": "workspace:*",
     "@nextrush/types": "workspace:*",
     "@playwright/test": "catalog:",

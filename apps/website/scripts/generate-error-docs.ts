@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ERROR_CATALOG, type ErrorCatalogEntry } from '../../../packages/errors/src/catalog';
+import { ERROR_CATALOG, type ErrorCatalogEntry } from '@nextrush/errors/catalog';
 
 type ErrorCategory = '4xx' | '5xx';
 
