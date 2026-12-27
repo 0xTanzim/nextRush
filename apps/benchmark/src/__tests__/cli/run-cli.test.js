@@ -125,7 +125,7 @@ test('--publish rejects every option that changes what a publishable run measure
 
 test('assertPublishInvocation names every offending flag in one error', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, duration: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }),
+    () => assertPublishInvocation({ publish: true, duration: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS, env: {} }),
     (error) => {
       const report = toErrorReport(error);
       return (
@@ -140,9 +140,19 @@ test('assertPublishInvocation names every offending flag in one error', () => {
   );
 });
 
+test('assertPublishInvocation rejects NODE_OPTIONS in env', () => {
+  assert.throws(
+    () => assertPublishInvocation({ publish: true, profile: 'modern' }, { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS, env: { NODE_OPTIONS: '--max-old-space-size=4096' } }),
+    (error) => {
+      const report = toErrorReport(error);
+      return error instanceof UsageError && report.code === 'E_PUBLISH_OVERRIDE' && report.message.includes('NODE_OPTIONS');
+    }
+  );
+});
+
 test('assertPublishInvocation rejects a profile that is not publishable', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false }, options: RUN_OPTIONS }),
+    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false }, options: RUN_OPTIONS, env: {} }),
     (error) => toErrorReport(error).code === 'E_PUBLISH_PROFILE'
   );
 });
@@ -151,7 +161,7 @@ test('assertPublishInvocation accepts a clean invocation including isolated post
   assert.doesNotThrow(() =>
     assertPublishInvocation(
       { publish: true, profile: 'modern', suite: 'core', rotate: true, 'rate-sweep': true, rates: '25,50,75', 'gc-pass': true, port: '8080' },
-      { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS }
+      { profileName: 'modern', baseProfile: { publishable: true, runs: 9 }, options: RUN_OPTIONS, env: {} }
     )
   );
 });
@@ -212,7 +222,7 @@ test('a newly added option is forbidden under --publish until it is tagged publi
   const options = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'timing', description: 'x' }];
   assert.ok(publishForbiddenFlags(options).includes('future-knob'));
   assert.throws(
-    () => assertPublishInvocation({ publish: true, 'future-knob': '1' }, { profileName: 'modern', baseProfile: { publishable: true }, options }),
+    () => assertPublishInvocation({ publish: true, 'future-knob': '1' }, { profileName: 'modern', baseProfile: { publishable: true }, options, env: {} }),
     (error) => toErrorReport(error).code === 'E_PUBLISH_OVERRIDE' && /--future-knob/.test(error.message)
   );
   const safe = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'output', publishSafe: true, description: 'x' }];
