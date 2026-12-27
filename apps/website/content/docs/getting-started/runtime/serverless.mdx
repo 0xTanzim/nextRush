@@ -1,177 +1,44 @@
 ---
 title: Serverless
-description: Install NextRush on AWS Lambda, Google Cloud Functions, or Azure Functions, and see what warm-instance reuse and per-invocation timeouts mean for your app.
+description: Run NextRush on AWS Lambda, Google Cloud Functions, Azure Functions, or Vercel Node.js Functions using @nextrush/adapter-serverless.
 keywords: [getting, nextrush, runtime, serverless, started]
 difficulty: beginner
-estimatedTime: 10 minutes
 prerequisites: []
 ---
 
-<DocHero eyebrow="Runtime · Event-driven">
+<DocHero eyebrow="Runtime · Serverless">
 
-**Pay-per-request, auto-scaling.** Serverless platforms invoke your handler per event and can
-terminate the execution environment between calls — there's no process to keep alive, only a warm
-instance you might get to reuse. Same `createApp`/`createRouter` API as Node, deployed behind a
-one-line handler. The tradeoff: cold starts on a fresh instance and a deployment model built around
-short-lived invocations.
+Serverless platforms invoke your handler per event and may tear down the execution environment between calls. You keep the exact same `createApp()` and `createRouter()` code behind a one-line handler export.
 
-<PageMeta
-  items={[
-    { icon: 'cloud', value: 'Pay-per-request', label: 'How you pay' },
-    { icon: 'layers', value: 'Auto-scaling', label: 'Capacity' },
-    { icon: 'clock', value: '~10 min', label: 'Reading time' },
-    { icon: 'level', value: 'Beginner', label: 'Level' },
-  ]}
-/>
+Construct your app at module scope so warm instances skip initialization on subsequent requests. Use `createLambdaStreamingHandler()` when you need response streaming instead of default buffering.
+
+<DocHeroPill>AWS, GCF, Azure, Vercel</DocHeroPill>
+<DocHeroPill>Module-scope warm reuse</DocHeroPill>
+<DocHeroPill>Auto event detection</DocHeroPill>
+<DocHeroPill>Optional streaming handler</DocHeroPill>
 
 </DocHero>
 
-## Where Serverless fits
+<CheckListCard tone="warn" pill="Package stability note">
+  <CheckItem icon="alert">`@nextrush/adapter-serverless` is an Internal-tier package until general availability, so its API may change. See [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).</CheckItem>
+  <CheckItem icon="alert">Never store mutable per-request state in module-scope variables; they survive across warm invocations and leak between callers.</CheckItem>
+</CheckListCard>
 
-| Runtime | Best for | Tradeoff |
-| --- | --- | --- |
-| [Node](/docs/getting-started/runtime/node) | Production APIs, long-running servers, full ecosystem | Heavier footprint than Bun or edge |
-| [Bun](/docs/getting-started/runtime/bun) | Local dev speed, native TypeScript, fast cold start | Younger ecosystem, some `node:*` gaps |
-| [Deno](/docs/getting-started/runtime/deno) | Secure by default, permission model | Smaller package ecosystem |
-| [Edge](/docs/getting-started/runtime/edge) | Global low latency, Cloudflare/Vercel | No long-running server, `node:*` limited |
-| **Serverless · this page** | Pay-per-request, auto-scaling, AWS/GCF/Azure/Vercel | Cold starts, no persistent state |
+## Install and export a handler
 
-## What changes from Node
+<InstallPill pkg="nextrush @nextrush/adapter-serverless" />
 
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createApp()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>`createRouter()`</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Route registration</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Middleware</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No `listen()` — you export a handler, not start a server</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Per-invocation — platform invokes your handler per event</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Cold starts — first invocation pays `app.ready()` cost</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Warm reuse — module-scope construction survives across invocations</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Response buffering by default — streaming is a separate handler</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-<RuntimeSupport
-  support={{ node: 'full', bun: 'full', deno: 'full', edge: 'partial', serverless: 'partial' }}
-  links={{ node: '/docs/getting-started/runtime/node', bun: '/docs/getting-started/runtime/bun', deno: '/docs/getting-started/runtime/deno', edge: '/docs/getting-started/runtime/edge' }}
-/>
-
-<SupportNote />
-The serverless adapter is currently an Internal-tier adapter, until it reaches general availability, so its API may still change — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
-
-Targeting a different runtime? [Node](/docs/getting-started/runtime/node) ·
-[Bun](/docs/getting-started/runtime/bun) · [Deno](/docs/getting-started/runtime/deno) ·
-[Edge](/docs/getting-started/runtime/edge) each implement the same Context and Application contract. Not
-sure which one fits? See the [runtime decision guide](/docs/getting-started/runtime/decision-guide).
-
-## Before you begin
-
-<ul className="doc-checklist">
-
-<li>
-
-A terminal and a package manager
-
-</li>
-
-<li>
-
-An AWS account if you plan to deploy
-
-</li>
-
-<li>
-
-~10 minutes
-
-</li>
-
-</ul>
-
-## Set up Serverless
-
-<nav aria-label="Setup steps" className="not-prose my-4 flex flex-wrap gap-1.5">
-  <a href="#install-nextrush-and-the-serverless-adapter" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>1</span>
-    Install
-  </a>
-  <a href="#write-a-hello-world-lambda-handler" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>2</span>
-    Lambda handler
-  </a>
-  <a href="#build-the-handler-at-module-scope" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>3</span>
-    Module scope
-  </a>
-  <a href="#what-changes-with-per-invocation-execution" className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-fd-card)] px-3 py-1.5 text-sm font-medium text-[var(--text-primary)] ring-1 ring-[var(--color-fd-border)] transition-colors hover:ring-[color-mix(in_srgb,var(--brand-solid)_45%,var(--color-fd-border))] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2">
-    <span className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--brand-solid)] text-[0.65rem] font-bold text-[var(--on-brand)]" aria-hidden>4</span>
-    Per-invocation
-  </a>
-</nav>
-
-<div className="install-steps">
-
-<Steps>
-
-### Install NextRush and the serverless adapter
-
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> Like the other non-Node runtimes, the main `nextrush` package does not include a runtime adapter — you add `@nextrush/adapter-serverless` alongside it.
-
-<PackageInstall packages={['nextrush', '@nextrush/adapter-serverless']} />
-
-<Callout type="info" title="Behind the scenes">
-  `createApp` and `createRouter` still come from `nextrush`, so they work
-the same on every runtime. `createLambdaHandler` comes from `@nextrush/adapter-serverless` —
-the `listen()` in the main package targets the Node adapter. It covers AWS Lambda Function
-URLs and both API Gateway payload formats (HTTP API v2 and REST API v1), and it detects which
-event shape it received. Google Cloud Functions, Azure Functions, and Vercel Node.js Functions
-have their own handlers (`createGoogleHandler`, `createAzureHandler`, `createVercelHandler`)
-in the same package.
-</Callout>
-
-### Write a hello-world Lambda handler
-
-Create `index.ts`:
+<StepFlow cols={3} label="Serverless setup steps">
+  <StepFlowItem step="01" title="Install adapter" tone="bun">
+    Add `nextrush` and `@nextrush/adapter-serverless` to your project.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Build app at module scope" tone="info">
+    Call `createApp()` and register routes outside the exported handler so warm instances reuse them.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Export platform handler" tone="ok">
+    Export `createLambdaHandler(app)` for AWS Lambda, or swap in `createGoogleHandler`, `createAzureHandler`, or `createVercelHandler`.
+  </StepFlowItem>
+</StepFlow>
 
 ```ts title="index.ts"
 import { createApp, createRouter } from 'nextrush';
@@ -188,173 +55,105 @@ app.route('/', router);
 export const handler = createLambdaHandler(app);
 ```
 
-Deploy behind a Lambda Function URL (or API Gateway) using your usual AWS tooling.
+`createLambdaHandler` handles AWS Lambda Function URLs, API Gateway HTTP API v2, and API Gateway REST API v1 automatically by inspecting the event shape. It delegates to the edge fetch engine, so `ctx.runtime` reports `'edge'`.
 
-<p className="not-prose mt-4 flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-medium text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Expected result — <code>curl https://your-function-url.lambda-url.us-east-1.on.aws/</code> returns <code>{"{"}"runtime": "edge", "status": "ok"{"}"}</code></span>
-</p>
+<TerminalRun
+  command="curl -i https://your-function-url.lambda-url.us-east-1.on.aws/"
+  note="Deploy behind a Lambda Function URL or API Gateway with your standard AWS tooling."
+  defaultOpen
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -i https://your-function-url.lambda-url.us-east-1.on.aws/',
+      json: '{"runtime":"edge","status":"ok"}',
+    },
+  ]}
+/>
 
-<Callout type="info" title="Behind the scenes">
-  `createLambdaHandler(app)` wires the AWS event mappers and reuses the
-edge adapter's fetch engine, so `ctx.runtime` reports `'edge'`. The handler shape —
-`(event, context?) => Promise<result>` — is the plain AWS Lambda contract, with no
-NextRush-specific deploy step needed.
-</Callout>
+## Compare boot imports across runtimes
 
-### Build the handler at module scope
+<RuntimeDiffStrip />
 
-<span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--brand-500)_12%,transparent)] px-2 py-0.5 align-middle text-xs font-bold uppercase tracking-wide text-[var(--brand-link)]">Why this matters</span> Where you call `createApp()` and `createLambdaHandler()` determines whether warm-instance reuse actually helps.
+<ApiTable
+  title="Serverless handlers in @nextrush/adapter-serverless"
+  rows={[
+    {
+      name: 'createLambdaHandler(app)',
+      type: 'AWS Lambda',
+      behavior: 'Buffered handler supporting Function URLs, HTTP API v2, and REST API v1 with automatic event detection.',
+    },
+    {
+      name: 'createLambdaStreamingHandler(app)',
+      type: 'AWS Lambda',
+      behavior: 'Streaming response handler for lower time-to-first-byte and SSE payloads.',
+    },
+    {
+      name: 'createGoogleHandler(app)',
+      type: 'GCF',
+      behavior: 'Wraps a NextRush app for Google Cloud Functions.',
+    },
+    {
+      name: 'createAzureHandler(app)',
+      type: 'Azure',
+      behavior: 'Wraps a NextRush app for Azure Functions.',
+    },
+    {
+      name: 'createVercelHandler(app)',
+      type: 'Vercel Node',
+      behavior: 'Wraps a NextRush app for Vercel Node.js Serverless Functions.',
+    },
+  ]}
+/>
 
-Keep app construction at module scope, never inside the handler function:
+## Avoid common serverless mistakes
 
-```ts title="index.ts"
-import { createApp, createRouter } from 'nextrush';
-import { createLambdaHandler } from '@nextrush/adapter-serverless';
-
-// Module scope — runs once per cold start, reused across every warm invocation.
-const app = createApp();
-const router = createRouter();
-router.get('/', (ctx) => ctx.json({ status: 'ok' }));
-app.route('/', router);
-
-export const handler = createLambdaHandler(app);
-```
-
-<Callout type="warn">
-**Don't put mutable request state in module-scope variables.** Each invocation builds a fresh
-`Context`, so `ctx.state`, headers, and body never leak between invocations — but a module-scope
-`let` you write to yourself will leak, because that variable survives across invocations exactly
-like the app instance does.
-</Callout>
-
-### What changes with per-invocation execution
-
-Your handler is deployed. Before moving on, understand what's genuinely different.
-
-<div className="not-prose my-5 grid gap-3 sm:grid-cols-2">
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-info)_6%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-info)_25%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-info)_12%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-info-text)]">Same</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Context API, `createApp`, `createRouter`, route registration, and middleware — identical to Node</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>Nothing in your route handler is Lambda-specific</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-info)_14%,transparent)] text-[0.65rem] font-bold text-[var(--status-info-text)]" aria-hidden>✓</span>
-        <span>The same app code moves to Google Cloud Functions or Azure Functions by swapping `createLambdaHandler` for `createGoogleHandler` or `createAzureHandler`</span>
-      </li>
-    </ul>
-  </div>
-  <div className="rounded-xl bg-[color-mix(in_srgb,var(--status-warning)_7%,transparent)] px-4 py-3.5 ring-1 ring-[color-mix(in_srgb,var(--status-warning)_30%,transparent)]">
-    <span className="inline-flex items-center rounded-md bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[var(--status-warning-text)]">Different</span>
-    <ul className="mt-3 grid list-none gap-2.5 p-0 text-sm leading-relaxed text-[var(--text-secondary)]">
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>No long-running process — the platform invokes your handler per event and may terminate the environment between invocations</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Cold start: the first invocation on a fresh instance pays the `app.ready()` cost; warm invocations on the same instance skip it</span>
-      </li>
-      <li className="flex items-start gap-2">
-        <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-warning)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-warning-text)]" aria-hidden>!</span>
-        <span>Response buffering: `createLambdaHandler` buffers the full response body — for true streaming (lower time-to-first-byte), use `createLambdaStreamingHandler` instead</span>
-      </li>
-    </ul>
-  </div>
-</div>
-
-</Steps>
-
-</div>
-
-## Serverless baseline complete
-
-Confirm the function answers:
-
-```bash
-curl -i https://your-function-url.lambda-url.us-east-1.on.aws/
-# → HTTP/1.1 200 OK
-# → {"runtime":"edge","status":"ok"}
-```
-
-Your project now looks like:
-
-```text
-my-function/
-  package.json
-  index.ts
-```
-
-<p className="not-prose flex items-start gap-2 rounded-lg bg-[color-mix(in_srgb,var(--success)_8%,var(--color-fd-card))] px-3 py-2 text-sm font-semibold text-[var(--status-success-text)]">
-  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span>
-  <span>Baseline complete — a real Lambda invocation. The handler built at module scope is what makes warm reuse work.</span>
-</p>
-
-## What you learned
-
-<Takeaways>
-  <Takeaway title="Same handler code everywhere">
-    Your handler code is identical on Lambda and Node — `createApp`, `createRouter`, and route registration never change. The platform handlers (`createLambdaHandler`, `createGoogleHandler`, `createAzureHandler`) come from `adapter-serverless`.
-  </Takeaway>
-  <Takeaway title="Module scope makes warm reuse work">
-    Building the app at module scope is what makes warm reuse work — building it inside the handler re-boots it on every invocation.
-  </Takeaway>
-  <Takeaway title="Buffered by default">
-    `createLambdaStreamingHandler` gives you true streaming; buffering the response is the default.
-  </Takeaway>
-</Takeaways>
-
-## The same app, every runtime
-
-The code you wrote runs on every runtime NextRush supports. Only the adapter import changes:
-
-<MentalModelFlow steps={['createApp()', 'Router', 'Handler', 'Serverless adapter', 'Running']} />
-
-```ts
-// Node:      import { listen } from 'nextrush';  // adapter included
-// Bun:       import { listen } from '@nextrush/adapter-bun';
-// Deno:      import { listen } from '@nextrush/adapter-deno';
-// Edge:      import { serve } from '@nextrush/adapter-edge';
-// Serverless import { handler } from '@nextrush/adapter-serverless';  // ← you are here
-```
-
-The route handler, middleware, and Context API never change. You learned one runtime today — the
-same code runs on all of them.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling createApp() inside the handler function"
+    symptom="Every invocation pays full cold-start and route-compilation cost."
+    cause="Rebuilding the app per request prevents warm-instance reuse."
+    fix="Move createApp(), route registration, and createLambdaHandler(app) to module scope."
+  />
+  <Mistake
+    severity="error"
+    title="Storing request data in module-scope variables"
+    symptom="One user's data occasionally appears in another user's response."
+    cause="Module-scope variables persist across warm invocations inside the same container."
+    fix="Store per-request state on ctx.state only. NextRush allocates a fresh Context for each invocation."
+  />
+  <Mistake
+    severity="info"
+    title="Expecting streamed SSE responses from the default handler"
+    symptom="Clients wait until the entire response finishes before receiving bytes."
+    cause="createLambdaHandler buffers the full response body by default."
+    fix="Use createLambdaStreamingHandler(app) when streaming responses."
+  />
+</MistakeList>
 
 ## Next steps
 
-<div className="next-steps">
-
 <Cards>
-  <Card title="Task API Tutorial" href="/docs/getting-started/quick-start">
-    Go past hello-world on the runtime you set up: routing, a JSON body, and a real 404. ~20 min · Beginner
-  </Card>
-  <Card title="Deploy to AWS Lambda" href="/docs/production/deployment/aws-lambda">
-    Function URL or API Gateway, module-scope warm reuse, and response streaming.
-  </Card>
-  <Card title="Serverless adapter reference" href="/docs/reference/platforms/serverless">
-    The full `@nextrush/adapter-serverless` surface — `createLambdaHandler()`, `createLambdaStreamingHandler()`, `createGoogleHandler()`, `createAzureHandler()`, and the Tier-3 `EventMapper` API.
-  </Card>
-  <Card title="Runtime decision guide" href="/docs/getting-started/runtime/decision-guide">
-    Not sure which runtime? This guide matches your constraints to the right one.
-  </Card>
-</Cards>
-
-</div>
-
-## Continue learning
-
-<Cards>
-  <Card title="Runs on any runtime" href="/docs/concepts/runtime-compatibility">
-    Why Node, Bun, Deno, and the edge all run identical application code.
-  </Card>
-  <Card title="Back to Node" href="/docs/getting-started/runtime/node">
-    The baseline runtime — a long-running process instead of per-invocation execution.
-  </Card>
+  <Card
+    title="Serverless adapter reference"
+    description="Full API for AWS, Google Cloud, Azure, Vercel handlers, and the EventMapper API."
+    href="/docs/reference/platforms/serverless"
+  />
+  <Card
+    title="Deploy to AWS Lambda"
+    description="Configure Function URLs, API Gateway, warm reuse, and response streaming."
+    href="/docs/production/deployment/aws-lambda"
+  />
+  <Card
+    title="Runtime decision guide"
+    description="Compare serverless against Bun, Node 24+, Edge, and Deno."
+    href="/docs/getting-started/runtime/decision-guide"
+  />
+  <Card
+    title="Runtime compatibility"
+    description="See why one application runs across every NextRush adapter."
+    href="/docs/concepts/runtime-compatibility"
+  />
 </Cards>

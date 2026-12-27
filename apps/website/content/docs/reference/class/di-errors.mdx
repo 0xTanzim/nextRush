@@ -1,155 +1,124 @@
 ---
 title: 'DI Errors & Utilities'
-description: 'DI error classes, metadata inspection utilities, and common mistakes.'
-keywords: [class, errors, nextrush, reference, utilities]
+package: '@nextrush/di'
+description: 'DI error classes, metadata inspection helpers, and full export surface for @nextrush/di.'
+keywords: [class, errors, nextrush, reference, utilities, di]
 ---
 
-Continued from [Dependency Injection](/docs/reference/class/di) — error classes, metadata
-utilities, and the full import surface for `@nextrush/di`. All DI decorators, `createToken`,
-`isToken`, `delay`, `Optional`, `Config`, `Injectable`, and error classes are re-exported by
-`nextrush/class`; low-level metadata inspection helpers are imported from `@nextrush/di` directly.
+<DocHero eyebrow="Package reference">
 
----
+Silent `undefined` injection, opaque cycle crashes, and leaking module internals make DI failures slow to diagnose.
 
-## Error and Failure Behavior
+All `@nextrush/di` errors extend `DIError` with structured codes and fix hints. User-facing error classes are re-exported from `nextrush/class`; low-level metadata readers are imported directly from `@nextrush/di`.
 
-All DI errors extend `DIError` and include actionable messages with fix suggestions.
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/di</DocHeroPill>
+  <DocHeroPill>Typed DIError codes</DocHeroPill>
+  <DocHeroPill>Metadata readers</DocHeroPill>
+  <DocHeroPill>Zero reflection</DocHeroPill>
+</div>
 
-```typescript
-import { container } from 'nextrush/class';
-import { DIError, DependencyResolutionError, CircularDependencyError } from '@nextrush/di';
+</DocHero>
+
+<InstallPill pkg="@nextrush/di" />
+
+<CheckListCard tone="info" pill="Two import paths">
+  <CheckItem tone="info">Decorators, `createContainer`, `createToken`, and all `DIError` subclasses are re-exported from `nextrush/class`.</CheckItem>
+  <CheckItem tone="info">Low-level metadata helpers (`hasServiceMetadata`, `getServiceType`, `getServiceScope`, `getConfigPrefix`, `readDependencies`, `markInjectable`) come from `@nextrush/di`.</CheckItem>
+</CheckListCard>
+
+## Catching DI errors
+
+```ts title="handle-di-errors.ts"
+import {
+  CircularDependencyError,
+  DependencyResolutionError,
+  createContainer,
+} from 'nextrush/class';
+
+class UnregisteredService {}
+
+const container = createContainer();
 
 try {
   container.resolve(UnregisteredService);
 } catch (error) {
   if (error instanceof DependencyResolutionError) {
-    console.log(error.missingDependency); // token name
-    console.log(error.chain); // resolution path
+    console.log(error.missingDependency);
+    console.log(error.chain);
   }
   if (error instanceof CircularDependencyError) {
-    console.log(error.cycle); // ['ServiceA', 'ServiceB', ...]
+    console.log(error.cycle);
   }
 }
 ```
 
-<TypeTable
-  title="Error Classes"
-  types={{
-    DIError: { type: 'Error', description: 'Base class for all DI errors' },
-    DependencyResolutionError: {
-      type: 'DIError',
-      description:
-        'Token not registered and cannot be resolved. Includes chain and missingDependency properties. Error messages include fix suggestions (@Service, @Repository, @Config hints).',
+<TerminalRun
+  command="bun handle-di-errors.ts"
+  note="Run on Bun to inspect structured error fields."
+  outputs={[
+    {
+      label: 'Missing dependency output',
+      status: 'Caught DependencyResolutionError',
+      statusTone: 'warn',
+      log: 'missingDependency: UnregisteredService | chain: [UnregisteredService]',
     },
-    CircularDependencyError: {
-      type: 'DIError',
-      description:
-        'Circular dependency detected during resolution or boot compilation. Includes cycle property (code: DI_CIRCULAR_DEPENDENCY).',
-    },
-    InvalidProviderError: {
-      type: 'DIError',
-      description:
-        'Provider object missing useClass, useValue, or useFactory. Includes token property (code: DI_INVALID_PROVIDER).',
-    },
-    MissingDependencyMetadataError: {
-      type: 'DIError',
-      description:
-        'Class constructor expects parameters (Ctor.length > 0) but has no static inject or @inject() metadata. Prevents silent undefined injection (code: DI_MISSING_METADATA).',
-    },
-    ModuleVisibilityError: {
-      type: 'DIError',
-      description:
-        'Boot-time encapsulation violation: a consumer in one module tried to inject an unexported or unimported provider from another module (code: DI_MODULE_VISIBILITY).',
-    },
-    TeardownTimeoutError: {
-      type: 'DIError',
-      description:
-        'Collected by compiled.shutdown({ timeout }) when an OnShutdown hook exceeds the configured timeout budget (code: DI_TEARDOWN_TIMEOUT).',
-    },
-  }}
+  ]}
 />
 
----
+## Error classes
 
-## Utility Functions
+<ApiTable
+  title="DIError hierarchy"
+  track="cls"
+  rows={[
+    { name: 'DIError', type: 'Error', behavior: 'Base class for all @nextrush/di errors.' },
+    { name: 'DependencyResolutionError', type: 'DIError', behavior: 'Token is unregistered and cannot be resolved. Exposes missingDependency and chain with fix hints.' },
+    { name: 'CircularDependencyError', type: 'DIError', behavior: 'Circular dependency detected during compile or resolve. Exposes cycle (DI_CIRCULAR_DEPENDENCY).' },
+    { name: 'InvalidProviderError', type: 'DIError', behavior: 'Provider object lacks useClass, useValue, or useFactory. Exposes token (DI_INVALID_PROVIDER).' },
+    { name: 'MissingDependencyMetadataError', type: 'DIError', behavior: 'Constructor expects parameters (Ctor.length > 0) without static readonly inject or @inject() metadata (DI_MISSING_METADATA).' },
+    { name: 'ModuleVisibilityError', type: 'DIError', behavior: 'Cross-module injection targeted an unexported or unimported provider (DI_MODULE_VISIBILITY).' },
+    { name: 'TeardownTimeoutError', type: 'DIError', behavior: 'Collected by compiled.shutdown({ timeout }) when an onShutdown hook exceeds its budget (DI_TEARDOWN_TIMEOUT).' },
+  ]}
+/>
 
-These functions inspect decorator metadata set by `@Service()` and `@Repository()`.
+## Metadata utilities
 
-```typescript
-import { Service } from 'nextrush/class';
-import { hasServiceMetadata, getServiceType, getServiceScope } from '@nextrush/di';
-import { isParameterOptional, getOptionalParams, Optional } from '@nextrush/di';
+Import these helpers directly from `@nextrush/di` when building custom tooling or scanning injectable classes.
+
+```ts title="metadata-readers.ts"
+import { Config, Service } from 'nextrush/class';
+import {
+  getConfigPrefix,
+  getOptionalParams,
+  getServiceScope,
+  getServiceType,
+  hasServiceMetadata,
+  isParameterOptional,
+  readDependencies,
+} from '@nextrush/di';
 
 @Service({ scope: 'transient' })
 class MyService {}
 
-hasServiceMetadata(MyService); // true
-getServiceType(MyService); // 'service'
-getServiceScope(MyService); // 'transient'
-
-// Optional parameter utilities
-@Service()
-class WithOptional {
-  constructor(@Optional() private dep?: SomeDep) {}
-}
-
-isParameterOptional(WithOptional, 0); // true
-getOptionalParams(WithOptional); // Set { 0 }
-```
-
-Used internally by the controller registrar for auto-discovery. Useful when building custom tooling that scans for injectable classes.
-
-### `getConfigPrefix(target)`
-
-Read the environment variable prefix stored by `@Config({ prefix })` on a class. Returns `undefined` if the class has no `@Config()` decorator or no `prefix` was set. Import from `@nextrush/di`.
-
-```typescript
-import { Config, getConfigPrefix } from '@nextrush/di';
-
 @Config({ prefix: 'DB' })
 class DatabaseConfig {}
 
-getConfigPrefix(DatabaseConfig); // 'DB'
+console.log(hasServiceMetadata(MyService)); // true
+console.log(getServiceType(MyService)); // 'service'
+console.log(getServiceScope(MyService)); // 'transient'
+console.log(getConfigPrefix(DatabaseConfig)); // 'DB'
+console.log(readDependencies(MyService)); // []
+console.log(isParameterOptional(MyService, 0)); // false
+console.log(getOptionalParams(MyService)); // Set {}
 ```
 
-### `markInjectable(target)`
+`markInjectable(target)` is an internal API used by `@Controller()` to mark a class resolvable without setting `'service'` or `'repository'` metadata. Most apps should use `@Service()`, `@Repository()`, or `@Injectable()` instead.
 
-<Callout type="warn" title="Internal API">
-  Used internally by `@Controller()` to register a class as resolvable by the container without
-  attaching `@Service()`/`@Repository()` metadata. Most applications never call this directly —
-  use `@Service()`, `@Repository()`, or `@Injectable()` instead.
-</Callout>
+## Full export map
 
-Registers a class constructor as injectable in NextRush's WeakMap metadata store, without setting NextRush service-type metadata. Import from `@nextrush/di`.
-
-```typescript
-import { markInjectable } from '@nextrush/di';
-
-markInjectable(SomeControllerClass);
-```
-
----
-
-## Common Mistakes
-
-**Missing `static inject` or `@inject()` on a class with constructor parameters** — TypeScript erases constructor parameter types at runtime when stripped by `tsx`, `esbuild`, Bun, Deno, or Node native type stripping. Declare `static readonly inject = [MyDep] as const` on the class (or `@inject(MyDep)` on each parameter); otherwise boot throws `MissingDependencyMetadataError`.
-
-**Forgetting to export a provider across modules** — if Module A injects a service owned by Module B, Module B must list it in `exports` and Module A must import Module B (or Module B must be `global: true`), otherwise boot throws `ModuleVisibilityError`.
-
-**Forgetting to register a dependency** — if class `B` depends on class `A`, register `A` in `@Module({ providers: [A] })`, `registerControllers(app, [Ctrl], { providers: [A] })`, or `container.register(...)`. An unregistered `A` throws `DependencyResolutionError`.
-
----
-
-## TypeScript Exports
-
-All types and runtime exports are available across two entry points. `nextrush/class` re-exports
-only the core DI surface; everything else is imported from `@nextrush/di` directly.
-
-<details>
-<summary>Complete import reference</summary>
-
-```ts
-// Re-exported by nextrush/class (and available from @nextrush/di)
+```ts title="Imports"
+// Re-exported by nextrush/class and available from @nextrush/di
 import {
   Service,
   Repository,
@@ -157,7 +126,6 @@ import {
   Injectable,
   Optional,
   CONTAINER,
-  container,
   createContainer,
   createToken,
   isToken,
@@ -170,10 +138,13 @@ import {
   MissingDependencyMetadataError,
   ModuleVisibilityError,
   TeardownTimeoutError,
+  isOnInit,
+  isOnRequestEnd,
+  isOnShutdown,
+  hasPrototypeOnRequestEnd,
 } from 'nextrush/class';
-import type { Container, CompiledContainer, Token } from 'nextrush/class';
 
-// Low-level metadata utilities: import from @nextrush/di directly
+// Low-level metadata utilities (import from @nextrush/di directly)
 import {
   METADATA_KEYS,
   hasServiceMetadata,
@@ -185,27 +156,64 @@ import {
   getOptionalParams,
   readDependencies,
 } from '@nextrush/di';
-
-// Types
-import type {
-  Provider,
-  ClassProvider,
-  ValueProvider,
-  FactoryProvider,
-  Token,
-  Constructor,
-  Scope,
-  ServiceOptions,
-  ConfigOptions,
-} from '@nextrush/di';
 ```
 
-</details>
+## Common mistakes
 
----
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Missing static readonly inject on classes with constructor parameters"
+    symptom="Boot throws MissingDependencyMetadataError (DI_MISSING_METADATA)."
+    cause="Parameter types are erased at runtime without emitDecoratorMetadata."
+    fix="Declare static readonly inject = [MyDep] as const on the class, or @inject(MyDep) on each parameter."
+  />
+  <Mistake
+    severity="error"
+    title="Importing an unexported provider across modules"
+    symptom="Boot throws ModuleVisibilityError (DI_MODULE_VISIBILITY)."
+    cause="Module providers are private unless explicitly listed in exports."
+    fix="Add the provider token to exports in the owning module and import that module (or mark it global: true)."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling markInjectable() for ordinary services"
+    symptom="Custom tooling scanning for @Service() or @Repository() metadata misses the class."
+    cause="markInjectable() only marks a constructor resolvable without setting service type metadata."
+    fix="Use @Service(), @Repository(), or @Injectable() for application providers."
+  />
+</MistakeList>
 
-## Next Steps
+## Trade-offs
 
-- [Dependency Injection](/docs/reference/class/di) — Decorators, scopes, and the container API
-- [Decorators](/docs/reference/class/decorators) — Controller, route, parameter, guard, interceptor, and filter decorators
-- [@nextrush/class overview](/docs/reference/class) — How the class runtime fits together
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Dedicated error subclasses carry machine-readable codes, resolution chains, and cycle paths so boot failures pinpoint the exact broken edge.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Low-level metadata readers stay on `@nextrush/di` rather than `nextrush/class` to keep the main entrypoint focused.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Generic `Error` messages save a few kilobytes but lose structured fields like `cycle` and `missingDependency`.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Fail-fast typed errors with minimal introspection helpers balance debuggability with a small public surface.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
+
+<Cards>
+  <Card title="Dependency Injection" href="/docs/reference/class/di">
+    Decorators, typed tokens, and optional dependencies.
+  </Card>
+  <Card title="DI Container & Scopes" href="/docs/reference/class/di-container">
+    Singleton, transient, and request scopes plus createContainer().
+  </Card>
+  <Card title="Introspection & CLI" href="/docs/reference/class/inspect">
+    reg.inspect(), compiled.inspect(), and NR_CHECK_* codes.
+  </Card>
+  <Card title="@nextrush/class overview" href="/docs/reference/class">
+    How the class runtime fits together.
+  </Card>
+</Cards>

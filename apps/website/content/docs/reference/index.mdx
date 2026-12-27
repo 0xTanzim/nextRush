@@ -1,49 +1,64 @@
 ---
 title: 'Overview'
-description: Calm entry point to every NextRush package reference, runtime matrix, and error contract.
+description: Entry point to every NextRush package reference, runtime matrix, and error contract.
 keywords: [index, nextrush, overview, reference]
 ---
 
-NextRush splits its API surface into focused packages so you install only what your app uses. Every package page documents real exports, options, errors, and links directly to its source `ARCHITECTURE.md`.
+<DocHero eyebrow="API reference">
+
+NextRush splits its API into focused packages so you install only what your app uses. Each package page lists real exports, options, defaults, error codes, and links straight to its source `ARCHITECTURE.md`.
+
+Dependencies point inward across every layer. Runtime adapters and middleware depend on L1 core contracts with zero `node:*` imports, never the reverse.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>47 packages</DocHeroPill>
+  <DocHeroPill>41 error codes</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+  <DocHeroPill>Source-verified</DocHeroPill>
+</div>
+
+</DocHero>
 
 <ConceptCards cols={3}>
-  <ConceptCard title="All Packages (A-Z)" tone="fn" label="47 packages">
+  <ConceptCard title="All packages (A-Z)" tone="fn" badge="47 packages">
     Search and filter every publishable package by capability category in [Packages A-Z](/docs/reference/packages).
   </ConceptCard>
-  <ConceptCard title="Error Explorer" tone="err" label="41 codes">
-    Inspect `nextrush.error.v1` Dev and Prod redaction envelopes in [Error Explorer](/docs/errors) or `/errors.json`.
+  <ConceptCard title="Error Explorer" tone="err" badge="41 codes">
+    Inspect `nextrush.error.v1` dev and prod redaction envelopes in [Error Explorer](/docs/errors) or `/errors.json`.
   </ConceptCard>
-  <ConceptCard title="Platform Matrices" tone="bun" label="6 targets">
+  <ConceptCard title="Platform matrices" tone="bun" badge="6 targets">
     Compare Bun, Node >= 24, Edge, Serverless, Deno, and Next.js in [Platforms](/docs/reference/platforms).
   </ConceptCard>
 </ConceptCards>
 
-## Quick Start
+## Quick start on Bun
 
-Start with `nextrush` for the core app, router, and error classes. On Bun (primary runtime), boot with `@nextrush/adapter-bun`; on Node >= 24, import `serve` from `nextrush`.
+Start with `nextrush` for the app, router, and error classes. On Bun (primary runtime), boot with `@nextrush/adapter-bun`. On Node >= 24, import `listen` or `serve` directly from `nextrush`.
 
-<PackageInstall packages={['nextrush', '@nextrush/adapter-bun']} />
+<InstallPill pkg="nextrush" />
 
-<TrackCodeTabs caption="Minimal entry point">
+<TrackCodeTabs title="Minimal entry point">
   <TrackPanel track="fn">
 ```ts title="src/index.ts"
-import { createApp, createRouter } from 'nextrush';
 import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const router = createRouter();
 
-router.get('/', (ctx) => ctx.json({ ok: true }));
+router.get('/', (ctx) => {
+  ctx.json({ ok: true });
+});
 app.route('/', router);
 
-await serve(app, { port: 3000 });
+serve(app, { port: 3000 });
 ```
   </TrackPanel>
   <TrackPanel track="cls">
 ```ts title="src/index.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from 'nextrush';
 import { Controller, Get, registerControllers } from 'nextrush/class';
-import { serve } from '@nextrush/adapter-bun';
 
 @Controller('/')
 class HealthController {
@@ -56,56 +71,72 @@ class HealthController {
 const app = createApp();
 registerControllers(app, [HealthController]);
 
-await serve(app, { port: 3000 });
+serve(app, { port: 3000 });
 ```
   </TrackPanel>
 </TrackCodeTabs>
 
-## Package architecture
+<TerminalRun
+  command="curl -i http://localhost:3000/"
+  note="Run bun src/index.ts first, then verify the JSON response."
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET / HTTP/1.1',
+      json: '{"ok":true}',
+    },
+  ]}
+/>
 
-Dependencies always point inward: runtime adapters and middleware depend on the zero-`node:*` L1 core contracts, never the reverse.
+## Package layers
 
 <DiagramFrame
   mode="mermaid"
+  track="shared"
   title="NextRush package layers"
-  axFallback="L2 runtime adapters (bun, node, deno, edge, serverless) and L1 middleware sit on top of core packages (core, router, runtime, errors, types). nextrush/class builds on core and router with @nextrush/di."
   chart={`flowchart LR
-    T["@nextrush/types"] --> C["@nextrush/core"]
-    T --> R["@nextrush/router"]
-    T --> E["@nextrush/errors"]
-    T --> RT["@nextrush/runtime"]
-    C --> M["nextrush"]
+    T["@nextrush/types"]:::input --> C["@nextrush/core"]:::ok
+    T --> R["@nextrush/router"]:::ok
+    T --> E["@nextrush/errors"]:::ok
+    T --> RT["@nextrush/runtime"]:::ok
+    C --> M["nextrush"]:::gate
     R --> M
-    C --> CLS["@nextrush/class"]
+    C --> CLS["@nextrush/class"]:::gate
     R --> CLS
-    C --> AD["Adapters (Bun, Node, Edge, Lambda, Deno)"]
+    C --> AD["Adapters (Bun, Node, Edge, Lambda, Deno)"]:::gate
     RT --> AD
-    C --> MW["Middleware & Observability"]`}
+    C --> MW["Middleware and Observability"]:::gate`}
+  axFallback={`L2 runtime adapters (Bun, Node, Edge, Lambda, Deno) and middleware sit on top of L1 portable packages (@nextrush/core, @nextrush/router, @nextrush/errors, @nextrush/runtime, @nextrush/types). nextrush/class builds on core and router with @nextrush/di.`}
 />
 
 ## Browse by capability
 
-| Domain | Key Packages | Reference |
+| Domain | Key packages | Reference |
 | --- | --- | --- |
-| **Core & Routing** | `nextrush`, `@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/errors`, `@nextrush/types` | [Core](/docs/reference/core) · [Router](/docs/reference/router) · [Errors](/docs/reference/errors) |
-| **Class & DI** | `@nextrush/class`, `@nextrush/di`, `@nextrush/cls` | [Class](/docs/reference/class) · [DI](/docs/reference/class/di) · [CLS](/docs/reference/class/cls) |
-| **Request & Validation** | `@nextrush/body-parser`, `@nextrush/form-data`, `@nextrush/cookies`, `@nextrush/validation` | [Body Parser](/docs/reference/body-parser) · [Validation](/docs/reference/validation) |
-| **Security** | `@nextrush/helmet`, `@nextrush/cors`, `@nextrush/csrf`, `@nextrush/rate-limit` | [Helmet](/docs/reference/helmet) · [CORS](/docs/reference/cors) · [Rate Limit](/docs/reference/rate-limit) |
-| **Responses & Views** | `@nextrush/compression`, `@nextrush/static`, `@nextrush/template`, `@nextrush/openapi` | [Static](/docs/reference/static) · [OpenAPI](/docs/reference/openapi) |
-| **Observability** | `@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`, `@nextrush/logger`, `@nextrush/health`, `@nextrush/request-id` | [Observe](/docs/reference/observe) · [OTel](/docs/reference/otel) · [Profiler](/docs/reference/profiler) |
-| **Realtime & Streaming** | `@nextrush/stream`, `@nextrush/websocket`, `@nextrush/events` | [Stream](/docs/reference/stream) · [WebSocket](/docs/reference/websocket) · [Events](/docs/reference/events) |
-| **Interop & Tooling** | `@nextrush/express-bridge`, `@nextrush/dev`, `@nextrush/testing` | [Express Bridge](/docs/reference/express-bridge) · [CLI & Dev](/docs/reference/dev) · [Testing](/docs/reference/testing) |
+| Core and routing | `nextrush`, `@nextrush/core`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/errors`, `@nextrush/types` | [Core](/docs/reference/core) · [Router](/docs/reference/router) · [Errors](/docs/reference/errors) |
+| Class and DI | `@nextrush/class`, `@nextrush/di`, `@nextrush/cls` | [Class](/docs/reference/class) · [DI](/docs/reference/class/di) · [CLS](/docs/reference/class/cls) |
+| Request and validation | `@nextrush/body-parser`, `@nextrush/form-data`, `@nextrush/cookies`, `@nextrush/validation` | [Body parser](/docs/reference/body-parser) · [Validation](/docs/reference/validation) |
+| Security | `@nextrush/helmet`, `@nextrush/cors`, `@nextrush/csrf`, `@nextrush/rate-limit` | [Helmet](/docs/reference/helmet) · [CORS](/docs/reference/cors) · [Rate limit](/docs/reference/rate-limit) |
+| Responses and views | `@nextrush/compression`, `@nextrush/static`, `@nextrush/template`, `@nextrush/openapi` | [Static](/docs/reference/static) · [OpenAPI](/docs/reference/openapi) |
+| Observability | `@nextrush/observe`, `@nextrush/otel`, `@nextrush/profiler`, `@nextrush/logger`, `@nextrush/health`, `@nextrush/request-id` | [Observe](/docs/reference/observe) · [OTel](/docs/reference/otel) · [Profiler](/docs/reference/profiler) |
+| Realtime and streaming | `@nextrush/stream`, `@nextrush/websocket`, `@nextrush/events` | [Stream](/docs/reference/stream) · [WebSocket](/docs/reference/websocket) · [Events](/docs/reference/events) |
+| Interop and tooling | `@nextrush/express-bridge`, `@nextrush/dev`, `@nextrush/testing` | [Express bridge](/docs/reference/express-bridge) · [CLI and dev](/docs/reference/dev) · [Testing](/docs/reference/testing) |
 
 ## Next steps
 
 <Cards>
-  <Card title="All Packages (A-Z)" href="/docs/reference/packages">
+  <Card title="All packages (A-Z)" href="/docs/reference/packages">
     Search all 47 packages with live category filters and version tags.
   </Card>
-  <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
+  <Card title="Package hierarchy" href="/docs/architecture/package-hierarchy">
     Explore exact L1/L2 dependency rules and bundle boundaries.
   </Card>
-  <Card title="Runtime Adapters" href="/docs/reference/platforms">
+  <Card title="Runtime adapters" href="/docs/reference/platforms">
     Detailed flags, caveats, and boot APIs across every supported runtime.
+  </Card>
+  <Card title="Error Explorer" href="/docs/errors">
+    Search all 41 HTTP error codes with dev and prod redaction envelopes.
   </Card>
 </Cards>

@@ -1,82 +1,98 @@
 ---
 title: 'Dependency Injection'
 package: '@nextrush/di'
-description: 'Constructor injection, scoped lifecycles, and circular dependency detection for NextRush applications.'
-keywords: [class, dependency, injection, nextrush, reference]
+description: 'Zero-reflection constructor injection, typed tokens, @Service, @Repository, @Config, @Injectable, @Optional, and delay().'
+keywords: [class, dependency, injection, nextrush, reference, di]
 ---
 
-## What `@nextrush/di` provides and what `nextrush/class` re-exports
+<DocHero eyebrow="Package reference">
 
-Dependency injection is implemented in `@nextrush/di` and re-exported by `nextrush/class`. `nextrush/class` re-exports the complete user-facing DI surface: `@Service`, `@Repository`, `@Config`, `@Injectable`, `@Optional`, `@inject`, `delay`, `createToken`, `isToken`, `CONTAINER`, `container`, `createContainer`, lifecycle guards (`isOnInit`, `isOnRequestEnd`, `isOnShutdown`, `hasPrototypeOnRequestEnd`), and all DI error classes (`DIError`, `DependencyResolutionError`, `CircularDependencyError`, `InvalidProviderError`, `MissingDependencyMetadataError`, `ModuleVisibilityError`, `TeardownTimeoutError`). Low-level metadata inspection helpers (`readDependencies`, `getServiceScope`, etc.) are imported from `@nextrush/di` directly.
+Reflection-based DI containers pull in `reflect-metadata`, fail silently with `undefined` when bundler transforms erase types, and hide circular dependencies until runtime.
 
-`@nextrush/di` is NextRush's zero-dependency, zero-reflection, boot-compiled DI container with O(1) circular-dependency detection, boot-time module visibility enforcement, compact per-request slot tables, and `OnInit` / `OnRequestEnd` / `OnShutdown` lifecycles. This page is the API reference — signatures, options, and behavior. For the mental model, see [Dependency Injection & Scopes concepts](/docs/concepts/dependency-injection).
+`@nextrush/di` is a zero-dependency, boot-compiled DI container using `WeakMap` and `Symbol` metadata. `nextrush/class` re-exports the entire user-facing DI surface, including `@Service`, `@Repository`, `@Config`, `@Injectable`, `@Optional`, `@inject`, `delay`, `createToken`, `isToken`, `CONTAINER`, and `createContainer`.
 
----
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/di</DocHeroPill>
+  <DocHeroPill>Zero reflection</DocHeroPill>
+  <DocHeroPill>Boot-compiled</DocHeroPill>
+  <DocHeroPill>O(1) cycle checks</DocHeroPill>
+</div>
 
-## Installation
+</DocHero>
 
-<PackageInstall packages={['@nextrush/di']} />
+<InstallPill pkg="@nextrush/di" />
 
-<Callout type="info" title="Zero-reflection by default">
-  `@nextrush/di` requires **no `reflect-metadata` and no `emitDecoratorMetadata`**. Metadata is
-  stored in internal `WeakMap`s and `Symbol`s, and constructor dependencies are declared via
-  `static readonly inject = [...] as const` (recommended — works in bare `tsx`, `esbuild`, Bun,
-  Deno, and Node native type stripping) or `@inject(Token)`.
-</Callout>
+<CheckListCard tone="info" pill="Included in nextrush/class">
+  <CheckItem tone="info">Import user-facing decorators, `createToken`, `createContainer`, and error classes from `nextrush/class` (or `@nextrush/di` directly).</CheckItem>
+  <CheckItem tone="info">Low-level metadata readers (`readDependencies`, `getServiceScope`, `getConfigPrefix`) live in `@nextrush/di` only.</CheckItem>
+</CheckListCard>
 
----
+## Quick example on Bun
 
-## Minimal Correct Usage
+Declare constructor dependencies with `static readonly inject = [...] as const` so the code runs identically on Bun, Node >= 24, Edge, Lambda, and Deno with zero `reflect-metadata`.
 
-```typescript
-import { Service, Repository, container } from 'nextrush/class';
+```ts title="di-basic.ts"
+import { Repository, Service, createContainer, createToken } from 'nextrush/class';
+
+const GREETING = createToken<string>('GREETING');
 
 @Repository()
 class UserRepository {
   findAll() {
-    return [{ id: 1, name: 'Alice' }];
+    return [{ id: 1, name: 'Ada' }];
   }
 }
 
 @Service()
 class UserService {
-  static readonly inject = [UserRepository] as const;
-  constructor(private repo: UserRepository) {}
+  static readonly inject = [UserRepository, GREETING] as const;
+  constructor(
+    private repo: UserRepository,
+    private greeting: string,
+  ) {}
 
-  getUsers() {
-    return this.repo.findAll();
+  list() {
+    return { greeting: this.greeting, users: this.repo.findAll() };
   }
 }
 
-const userService = container.resolve(UserService);
-console.log(userService.getUsers()); // [{ id: 1, name: 'Alice' }]
+const container = createContainer();
+container.register(GREETING, { useValue: 'Hello from Bun' });
+
+const compiled = container.compile();
+const userService = compiled.resolve(UserService);
+console.log(userService.list());
 ```
 
----
+<TerminalRun
+  command="bun di-basic.ts"
+  note="Compiles the container, resolves UserService, and prints the result."
+  outputs={[
+    {
+      label: 'bun di-basic.ts',
+      status: 'Exit 0',
+      statusTone: 'ok',
+      json: '{"greeting":"Hello from Bun","users":[{"id":1,"name":"Ada"}]}',
+    },
+  ]}
+/>
 
-## Dependency Declaration & Typed Tokens
+## Typed tokens
 
-- **`@Service()` and `@Repository()`** default to **singleton** scope and store metadata in internal `WeakMap`s.
-- **`static readonly inject = [...] as const`** declares constructor dependencies in a runtime-portable array (supports class tokens, `Token<T>`, `delay(() => Target)`, and `{ token, optional: true }`).
-- If a class constructor expects parameters (`Ctor.length > 0`) without `static inject` or `@inject()` metadata, boot fails loudly with `MissingDependencyMetadataError` (`DI_MISSING_METADATA`) rather than silently injecting `undefined`.
+Use `createToken<T>(description)` for interfaces, config objects, or other non-class dependencies. `isToken(value)` narrows unknown values to `Token`.
 
-### `createToken<T>(description)` and `isToken(value)`
-
-Create collision-free, typed symbol tokens for non-class dependencies (config objects, interfaces, ports):
-
-```typescript
-import { createToken, isToken, Service, container } from 'nextrush/class';
+```ts title="tokens.ts"
+import { Service, createContainer, createToken, isToken } from 'nextrush/class';
 
 interface Database {
   query(sql: string): Promise<unknown[]>;
 }
 
 export const DATABASE = createToken<Database>('DATABASE');
+console.log(isToken(DATABASE)); // true
 
-isToken(DATABASE); // true
-isToken(123);      // false
-
-container.register(DATABASE, { useValue: myDb });
+const container = createContainer();
+container.register(DATABASE, { useValue: { query: async () => [] } });
 
 @Service()
 class OrderService {
@@ -85,71 +101,30 @@ class OrderService {
 }
 ```
 
----
+## Decorators and helpers
 
-## Service Decorators
+If a constructor has parameters (`Ctor.length > 0`) without `static readonly inject` or `@inject()` metadata, boot fails with `MissingDependencyMetadataError` (`DI_MISSING_METADATA`) rather than injecting `undefined`.
 
-### `@Service(options?)`
-
-Mark a class as an injectable service. Singleton by default.
-
-```typescript
-@Service()
-class UserService {}
-
-@Service({ scope: 'transient' })
-class RequestLogger {}
-```
-
-<TypeTable
-  title="ServiceOptions"
-  types={{
-    scope: {
-      type: "'singleton' | 'transient' | 'request'",
-      description:
-        'Instance lifecycle. Singleton shares one instance; transient creates a new instance per resolve; request creates one instance per request (shared within it).',
-      default: "'singleton'",
-    },
-  }}
+<ApiTable
+  title="DI decorators and helpers"
+  track="cls"
+  rows={[
+    { name: '@Service(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Marks a class as injectable with singleton, transient, or request scope.' },
+    { name: '@Repository(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Semantic alias for @Service() storing service type metadata as "repository".' },
+    { name: '@Config(options?)', type: 'class', defaultValue: "scope: 'singleton'", behavior: 'Singleton-only configuration class. Accepts optional { prefix } stored for getConfigPrefix(). Re-exported by nextrush/class.' },
+    { name: '@Injectable()', type: 'class', defaultValue: "scope: 'transient'", behavior: 'Marks a class resolvable with transient scope (new instance per resolve). Re-exported by nextrush/class.' },
+    { name: '@inject(token)', type: 'param', behavior: 'Explicitly binds a constructor parameter token. Requires experimentalDecorators: true; prefer static readonly inject when possible.' },
+    { name: '@Optional()', type: 'param', behavior: 'Injects undefined instead of throwing when a dependency is missing. Or pass { token, optional: true } in static readonly inject.' },
+    { name: 'delay(() => Target)', type: 'helper', behavior: 'Defers resolution to break genuine circular dependencies. Works in both static readonly inject and @inject().' },
+    { name: 'createToken<T>(name)', type: 'helper', behavior: 'Creates a collision-free typed Symbol token.' },
+    { name: 'isToken(value)', type: 'helper', behavior: 'Returns true when value is a Token created by createToken().' },
+  ]}
 />
 
-### `@Repository(options?)`
+### Breaking cycles and optional dependencies
 
-Semantic alias for `@Service()`. Indicates a data access class. Accepts the same `ServiceOptions`.
-
-```typescript
-@Repository()
-class UserRepository {
-  findById(id: string) {
-    /* ... */
-  }
-}
-```
-
-The only difference from `@Service()` is the metadata type stored — `'repository'` instead of `'service'`. The controller registrar uses this for auto-discovery.
-
-### `@inject(token)`
-
-Explicitly specify which token to inject for a constructor parameter. Use this for string tokens, symbol tokens, or interface-based injection where TypeScript cannot infer the concrete type at runtime.
-
-```typescript
-import { Service, inject } from 'nextrush/class';
-
-@Service()
-class PaymentService {
-  constructor(
-    @inject('STRIPE_KEY') private stripeKey: string,
-    @inject('PaymentGateway') private gateway: IPaymentGateway
-  ) {}
-}
-```
-
-### `delay(tokenFactory)`
-
-Defer resolution to break circular dependencies. Returns a lazy token usable with `static inject` or `@inject()`.
-
-```typescript
-import { Service, delay, inject } from 'nextrush/class';
+```ts title="optional-and-delay.ts"
+import { Service, delay } from 'nextrush/class';
 
 @Service()
 class ServiceA {
@@ -159,104 +134,73 @@ class ServiceA {
 
 @Service()
 class ServiceB {
-  constructor(@inject(delay(() => ServiceA)) private a: ServiceA) {}
-}
-```
-
-### `@Optional()`
-
-Mark a constructor parameter as optional. When the dependency is not registered, the container injects `undefined` instead of throwing. You can also express optionality without parameter decorators via `{ token: EmailService, optional: true }` in `static readonly inject`.
-
-```typescript
-import { Service, Optional, inject } from 'nextrush/class';
-
-@Service()
-class NotificationService {
   static readonly inject = [
-    { token: EmailService, optional: true },
+    delay(() => ServiceA),
     { token: 'SLACK_TOKEN', optional: true },
   ] as const;
-
   constructor(
-    private emailService?: EmailService,
-    private slackToken?: string
+    private a: ServiceA,
+    private slackToken?: string,
   ) {}
-
-  notify(message: string) {
-    if (this.emailService) {
-      this.emailService.send(message);
-    }
-  }
 }
 ```
 
-<Callout type="info">
-  `@Optional()` works with both class tokens and string/symbol tokens. It stores metadata as a `Set<number>` for O(1) lookup.
-</Callout>
+## Common mistakes
 
-### `@Config(options?)`
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Omitting static readonly inject on a class with constructor parameters"
+    symptom="Boot throws MissingDependencyMetadataError (DI_MISSING_METADATA)."
+    cause="TypeScript erases constructor parameter types at runtime and @nextrush/di does not use emitDecoratorMetadata."
+    fix="Add static readonly inject = [DepA, DepB] as const on the class or use @inject(Token) with experimentalDecorators: true."
+  />
+  <Mistake
+    severity="warn"
+    title="Using @Injectable() expecting a singleton"
+    symptom="A new instance is constructed on every resolve() call."
+    cause="@Injectable() defaults to transient scope, whereas @Service() and @Repository() default to singleton."
+    fix="Use @Service() for shared singletons, or @Injectable() only when fresh instances per resolve are intended."
+  />
+  <Mistake
+    severity="warn"
+    title="Overriding scope on @Config()"
+    symptom="Configuration stays singleton across resolves."
+    cause="@Config() classes are always singleton."
+    fix="Keep config immutable and singleton, or use @Service({ scope: 'request' }) for per-request values."
+  />
+</MistakeList>
 
-Mark a class as a centralized configuration holder. Configuration classes are always **singleton** — the scope cannot be overridden.
-Import `Config` from `@nextrush/di` — it is not re-exported by `nextrush/class`.
+## Trade-offs
 
-```typescript
-import { Service } from 'nextrush/class';
-import { Config } from '@nextrush/di';
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero external dependencies, zero `reflect-metadata`, typed `createToken()` symbols, and loud boot failures for missing metadata or cycles.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Requires explicit `static readonly inject` arrays (or `@inject()` parameter decorators with `experimentalDecorators: true`).
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Manual constructor wiring or factory closures work well for small apps with fewer than 3 to 4 services.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Explicit metadata works identically across Bun, Node native type stripping, esbuild, Edge, and Deno with zero bundler plugins.
+  </TradeoffCard>
+</TradeoffGrid>
 
-// Simple configuration class
-@Config()
-class AppConfig {
-  readonly port = Number(process.env.PORT ?? 8080);
-  readonly host = process.env.HOST ?? 'localhost';
-}
+## Related docs
 
-// With an env prefix — documents that this config reads DB_* vars
-@Config({ prefix: 'DB' })
-class DatabaseConfig {
-  readonly host = process.env.DB_HOST ?? 'localhost';
-  readonly port = Number(process.env.DB_PORT ?? 5432);
-}
-
-@Service()
-class UserService {
-  constructor(private config: DatabaseConfig) {}
-}
-```
-
-<TypeTable
-  title="ConfigOptions"
-  types={{
-    prefix: {
-      type: 'string',
-      description: 'Documents the environment variable prefix this config class reads. Stored as metadata, retrievable via getConfigPrefix().',
-      optional: true,
-    },
-  }}
-/>
-
-`@Config()` stores `'config'` as the service type metadata (distinct from `'service'`/`'repository'`) and defaults to singleton scope. Resolve it like any other dependency with `container.resolve()` or constructor injection.
-
-### `@Injectable()`
-
-Make a class resolvable by the container with **transient** scope — a new instance is created on every `resolve()` call. Unlike `@Service()`, which defaults to singleton, `@Injectable()` never caches instances.
-
-```typescript
-import { container } from 'nextrush/class';
-import { Injectable } from '@nextrush/di';
-
-@Injectable()
-class FeatureService {
-  constructor(private logger: Logger) {}
-}
-
-const service = container.resolve(FeatureService);
-```
-
----
-
-## Next Steps
-
-- [DI container & scopes](/docs/reference/class/di-container) — Scopes, container API, performance and security notes
-- [DI errors & utilities](/docs/reference/class/di-errors) — Error classes, metadata inspection, TypeScript exports
-- [Decorators](/docs/reference/class/decorators) — Controller, route, parameter, guard, interceptor, and filter decorators
-- [@nextrush/class overview](/docs/reference/class) — How the class runtime fits together
+<Cards>
+  <Card title="DI Container & Scopes" href="/docs/reference/class/di-container">
+    Singleton, transient, and request scopes plus createContainer() and compile().
+  </Card>
+  <Card title="DI Errors & Utilities" href="/docs/reference/class/di-errors">
+    Error classes, metadata readers, and full export surface.
+  </Card>
+  <Card title="Introspection & CLI" href="/docs/reference/class/inspect">
+    compiled.inspect(), allocation plans, and NR_CHECK_* codes.
+  </Card>
+  <Card title="CLS" href="/docs/reference/class/cls">
+    Ambient request context without DI request-scope bubbling.
+  </Card>
+</Cards>

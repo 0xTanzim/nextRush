@@ -1,45 +1,59 @@
 ---
 title: 'express-bridge'
 package: '@nextrush/express-bridge'
-description: 'Opt-in Express/Connect 3-arity middleware compatibility bridge for Node-shaped raw HTTP.'
+description: 'Opt-in Express and Connect 3-arity middleware compatibility bridge for Node-shaped raw HTTP.'
 keywords: [express, connect, middleware, interop, compat, nextrush, reference]
 layer: 'L2'
 track: 'fn'
 architecture: 'packages/interop/express-bridge/ARCHITECTURE.md'
 ---
 
-`@nextrush/express-bridge` lets you reuse Express/Connect 3-arity middleware `(req, res, next)` inside a NextRush app via `compat()`. Use it for third-party packages like `morgan` or `passport` when no native `@nextrush/*` middleware exists.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/src/index.ts)
+Teams migrating from Express often depend on a third-party middleware package like `morgan` or `passport` before a native NextRush package exists.
 
-<Callout type="warning" title="Node-shaped raw HTTP only">
-  The bridge requires a Node-shaped `ctx.raw` (`IncomingMessage`-like `req` and `ServerResponse`-like `res`). On Edge or serverless fetch adapters, `compat()` rejects with `ExpressBridgeCapabilityError`. Prefer native `@nextrush/*` packages for portable apps.
-</Callout>
+`@nextrush/express-bridge` wraps a single 3-arity Express or Connect middleware `(req, res, next)` through `compat()` on Node-shaped raw HTTP (`@nextrush/adapter-node`).
 
-<PackageInstall packages={['@nextrush/express-bridge']} />
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/express-bridge</DocHeroPill>
+  <DocHeroPill>L2 Node-only</DocHeroPill>
+  <DocHeroPill>3-arity compat()</DocHeroPill>
+  <DocHeroPill>Fail-closed errors</DocHeroPill>
+</div>
 
-## Quick Start
+</DocHero>
 
-Requires Node.js `>= 24.0.0` (or an adapter exposing Node-shaped `ctx.raw`). The wrapped middleware keeps its own configuration API.
+<InstallPill pkg="@nextrush/express-bridge" />
 
-```ts
+<ConceptCard title="Node-shaped raw HTTP only" tone="warn" badge="Runtime constraint">
+  The bridge requires a Node-shaped `ctx.raw` (`IncomingMessage`-like `req` and `ServerResponse`-like `res`). On Bun, Deno, Edge, or serverless fetch adapters, `compat()` rejects with `EXPRESS_BRIDGE_WRONG_RAW`. Prefer native `@nextrush/*` packages for portable apps.
+</ConceptCard>
+
+<CheckListCard tone="info" pill="Source files">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md), and [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/src/index.ts).</CheckItem>
+  <CheckItem tone="info">Requires Node.js >= 24.0.0 with `@nextrush/adapter-node`.</CheckItem>
+</CheckListCard>
+
+## Quick example on Node
+
+The wrapped middleware keeps its own configuration API.
+
+```ts title="server.ts"
 import { createApp, listen } from 'nextrush';
 import { compat } from '@nextrush/express-bridge';
 import morgan from 'morgan';
 
 const app = createApp();
 app.use(compat(morgan('combined')));
-app.get('/health', (ctx) => ctx.json({ ok: true }));
+app.get('/health', (ctx) => {
+  ctx.json({ ok: true });
+});
 listen(app, 8080);
 ```
 
-If you use Bun for local development, note that `@nextrush/adapter-bun` exposes Web-shaped `ctx.raw`, so `compat()` is intended for `@nextrush/adapter-node`.
-
-## Observed Output
-
 <TerminalRun
   command="node --experimental-strip-types src/index.ts"
-  note="Wrapping morgan('combined') on @nextrush/adapter-node"
+  note="Wrapping morgan('combined') on @nextrush/adapter-node."
   defaultOpen
   outputs={[
     {
@@ -77,7 +91,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
   ]}
 />
 
-## Exported API Surface
+## Exported API
 
 <ApiTable
   title="@nextrush/express-bridge exports"
@@ -92,7 +106,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
     {
       name: 'options.proxy / options.trustProxy',
       type: 'ProxyTrust',
-      behavior: 'Optional proxy trust configuration forwarded to the request proxy (note: ExpressCompatOptions is accepted by compat()).',
+      behavior: 'Optional proxy trust configuration forwarded to the request proxy.',
     },
     {
       name: 'ExpressBridgeCapabilityError',
@@ -112,7 +126,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
     {
       name: 'UnsupportedExpressApiError',
       type: 'class extends NextRushError',
-      behavior: 'Thrown when wrapped middleware accesses an Express prototype API outside the v1 compatibility surface (code EXPRESS_BRIDGE_UNSUPPORTED_API).',
+      behavior: 'Thrown when wrapped middleware accesses an Express prototype API outside the v1 compatibility set (code EXPRESS_BRIDGE_UNSUPPORTED_API).',
     },
     {
       name: 'ExpressMiddleware / ExpressNext',
@@ -122,7 +136,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
   ]}
 />
 
-## Common Pitfall
+## Async middleware continuation
 
 <PatternCompare
   title="Async middleware without calling next()"
@@ -133,7 +147,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
     code: `app.use(compat(async (req, res, next) => {
   await auditLog(req.url);
 }));`,
-    consequence: 'The returned promise fulfills while continuation is still idle and headers are unsent, so the bridge fails closed with EXPRESS_BRIDGE_HANGING.',
+    consequence: 'The returned promise fulfills while continuation is idle and headers are unsent, so the bridge fails closed with EXPRESS_BRIDGE_HANGING.',
   }}
   use={{
     label: 'Always call next() or commit a response',
@@ -146,7 +160,7 @@ If you use Bun for local development, note that `@nextrush/adapter-bun` exposes 
   }}
 />
 
-## Error Codes
+## Error codes and runtime support
 
 All bridge errors extend `NextRushError` with HTTP status `500` and `expose: false`.
 
@@ -158,26 +172,54 @@ All bridge errors extend `NextRushError` with HTTP status `500` and `expose: fal
 | `EXPRESS_BRIDGE_HANGING` | `ExpressBridgeProtocolError` | Thenable middleware fulfilled without calling `next()` or responding. |
 | `EXPRESS_BRIDGE_UNSUPPORTED_API` | `UnsupportedExpressApiError` | Middleware read an unsupported Express prototype API. |
 
-## Limitations
+| Runtime | Status | Notes |
+| --- | --- | --- |
+| Node.js >= 24 | Full | Requires `@nextrush/adapter-node`. |
+| Bun | None | Web-shaped `ctx.raw` triggers `EXPRESS_BRIDGE_WRONG_RAW`. |
+| Deno | None | Web-shaped `ctx.raw` is unsupported. |
+| Edge / Serverless | None | Web-shaped `ctx.raw` is unsupported. |
 
-- **Callback-style hang:** A synchronous middleware that returns `undefined`, never calls `next()`, and never writes a response waits until the server timeout.
-- **No array flattening:** If an Express package returns an array of middleware, register each entry with `for (const fn of mw) app.use(compat(fn))`.
-- **Native-first:** Prefer `@nextrush/cors`, `@nextrush/helmet`, `@nextrush/rate-limit`, and other native packages whenever available.
+## Common mistakes
 
-See the [compatibility registry](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/ecosystem-interop/035-compatibility-surface-report.md) for per-package status.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Passing an array of Express middleware to compat()"
+    symptom="Registration throws ExpressBridgeArityError with code EXPRESS_BRIDGE_ERROR_MIDDLEWARE."
+    cause="compat() accepts one 3-arity function at a time and does not flatten arrays."
+    fix="Loop over the array and register each entry separately: for (const fn of mw) app.use(compat(fn))."
+  />
+  <Mistake
+    severity="warn"
+    title="Wrapping synchronous middleware that never responds or calls next()"
+    symptom="Requests hang until the HTTP server timeout expires."
+    cause="Only thenable middleware can be detected as hanging automatically via EXPRESS_BRIDGE_HANGING."
+    fix="Ensure every code path either calls next() or writes and ends the response."
+  />
+  <Mistake
+    severity="warn"
+    title="Running compat() on Bun or Edge adapters"
+    symptom="Requests fail with HTTP 500 and code EXPRESS_BRIDGE_WRONG_RAW."
+    cause="@nextrush/express-bridge requires Node-shaped IncomingMessage and ServerResponse objects."
+    fix="Use @nextrush/adapter-node, or replace the middleware with a native @nextrush/* package."
+  />
+</MistakeList>
 
-## Runtime Support
+## Trade-offs
 
-<RuntimeSupport
-  support={{
-    node: 'full',
-    bun: 'none',
-    deno: 'none',
-    edge: 'none',
-    serverless: 'none',
-  }}
-/>
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Unblocks incremental migration from Express when a niche third-party middleware has no native NextRush equivalent.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Locks that route path to Node.js `>= 24` and adds a proxy layer around `req` and `res`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Native packages such as `@nextrush/cors`, `@nextrush/helmet`, and `@nextrush/rate-limit` run across all five runtimes with lower overhead.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Keep `compat()` opt-in and fail-closed on unsupported runtimes or Express prototype APIs.
+  </TradeoffCard>
+</TradeoffGrid>
 
-## Internals & Architecture
-
-For the request/response proxy surface, continuation state machine, and `markResponded()` hook, see [packages/interop/express-bridge/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md).
+See the [compatibility registry](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/ecosystem-interop/035-compatibility-surface-report.md) for per-package status and [ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md) for continuation internals.

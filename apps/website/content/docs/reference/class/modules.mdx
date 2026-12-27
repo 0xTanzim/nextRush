@@ -5,70 +5,68 @@ description: '@Module, DynamicModule, registerModule(), and registerModuleAsync(
 keywords: [class, modules, nextrush, reference]
 ---
 
-`@Module`, `DynamicModule`, `registerModule()`, and `registerModuleAsync()` API reference —
-signatures, boot-time visibility enforcement, and flat provider registration shapes. For the
-problem modules solve and the mental model, see [Modules concepts](/docs/concepts/modules).
+<DocHero eyebrow="Package reference">
 
----
+Without explicit module boundaries, any service can reach into any other feature's internals, making refactors and dependency audits fragile as an app grows.
 
-## Installation
+`@Module()`, `DynamicModule`, `registerModule()`, and `registerModuleAsync()` group controllers, providers, and imports into encapsulated graphs whose `exports` visibility is enforced at boot.
 
-<PackageInstall packages={['nextrush']} />
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/class</DocHeroPill>
+  <DocHeroPill>Boot-time visibility</DocHeroPill>
+  <DocHeroPill>Async DynamicModule</DocHeroPill>
+  <DocHeroPill>Flat providers</DocHeroPill>
+</div>
 
-Or install `@nextrush/class` directly:
+</DocHero>
 
-<PackageInstall packages={['@nextrush/class']} />
+<InstallPill pkg="@nextrush/class" />
 
----
+<CheckListCard tone="info" pill="Included in nextrush">
+  <CheckItem tone="info">Apps using `nextrush` already include `@Module`, `registerModule`, and `registerModuleAsync` at `nextrush/class`.</CheckItem>
+  <CheckItem tone="info">For the mental model behind import-graph walks and encapsulation, see [Modules concepts](/docs/concepts/modules).</CheckItem>
+</CheckListCard>
 
-## `@Module(metadata)`
+## Boot-time module compilation
 
-Class decorator. Declares a module's imports, controllers, providers, exports, and global flag.
+`registerModule()` walks `imports`, registers providers, enforces `exports` visibility during `container.compile({ modules })`, wires lifecycle hooks, and mounts controllers on `app.router`.
 
-**Signature:**
-
-```ts
-function Module(metadata: ModuleMetadata): DualClassDecorator;
-```
-
-<TypeTable
-  title="ModuleMetadata"
-  types={{
-    imports: {
-      type: 'readonly ModuleInput[]',
-      description: 'Other @Module classes or DynamicModules this module composes',
-      optional: true,
-    },
-    controllers: {
-      type: 'readonly Constructor[]',
-      description: '@Controller or defineController() classes owned by this module',
-      optional: true,
-    },
-    providers: {
-      type: 'readonly ModuleProviderInput[]',
-      description: 'Services/values/factories this module registers',
-      optional: true,
-    },
-    exports: {
-      type: 'readonly Token[]',
-      description: 'Tokens this module makes visible to importing modules. Strictly enforced at boot by container.compile({ modules }).',
-      optional: true,
-    },
-    global: {
-      type: 'boolean',
-      description: 'When true, exported providers are visible to all modules without repeating imports',
-      optional: true,
-    },
-  }}
+<DiagramFrame
+  title="Module registration and visibility gate"
+  mode="mermaid"
+  track="cls"
+  chart={`flowchart LR
+    A["AppModule"]:::input --> B["Walk imports and DynamicModule"]:::gate
+    B --> C["Register flat providers and controllers"]:::gate
+    C --> D{"Cross-module token exported?"}:::gate
+    D -->|No| E["Throw DI_MODULE_VISIBILITY"]:::err
+    D -->|Yes| F["Compile container + bridge hooks"]:::ok
+    F --> G["Mount routes on app.router"]:::ok`}
+  axFallback={`registerModule() starts at AppModule, walks imports including resolved DynamicModule entries, registers flat providers and controllers, checks that every cross-module dependency is exported and imported (throwing DI_MODULE_VISIBILITY otherwise), compiles the DI container, bridges lifecycle hooks, and mounts routes on app.router.`}
 />
 
-```typescript
-import { Module, Controller, Get, Service } from 'nextrush/class';
+## Quick example on Bun
+
+```ts title="server.ts"
+import { createApp, serve } from 'nextrush';
+import {
+  Controller,
+  Get,
+  Module,
+  Service,
+  createToken,
+  registerModule,
+} from 'nextrush/class';
+
+const GREETING = createToken<string>('GREETING');
 
 @Service()
 class UserService {
-  findAll() {
-    return [{ id: 1, name: 'Alice' }];
+  static readonly inject = [GREETING] as const;
+  constructor(private greeting: string) {}
+
+  list() {
+    return [{ id: 1, message: this.greeting }];
   }
 }
 
@@ -76,71 +74,85 @@ class UserService {
 class UserController {
   static readonly inject = [UserService] as const;
   constructor(private users: UserService) {}
-  @Get() findAll() { return this.users.findAll(); }
+
+  @Get()
+  findAll() {
+    return this.users.list();
+  }
 }
 
 @Module({
   controllers: [UserController],
-  providers: [UserService],
+  providers: [
+    UserService,
+    { provide: GREETING, useValue: 'Hello from Bun' },
+  ],
   exports: [UserService],
 })
 class UserModule {}
+
+@Module({ imports: [UserModule] })
+class AppModule {}
+
+const app = createApp();
+const reg = registerModule(app, AppModule, { prefix: '/api' });
+
+serve(app, { port: 3000 });
 ```
 
-### `ModuleProviderInput` & `ProviderRegistration`
-
-A provider is either a bare class constructor, or a flat `ProviderRegistration` object binding a token:
-
-```ts
-type ModuleProviderInput = Constructor | ProviderRegistration;
-```
-
-<TypeTable
-  title="ProviderRegistration (flat shape)"
-  types={{
-    provide: { type: 'Token<T>', description: 'Token the provider is registered under (class, string, or symbol via createToken)' },
-    useClass: { type: 'Constructor<T>', description: 'Instantiate this class when the token is resolved', optional: true },
-    useValue: { type: 'T', description: 'Bind this constant value to the token', optional: true },
-    useFactory: { type: '(...deps: never[]) => T | Promise<T>', description: 'Call this factory to produce the value', optional: true },
-    inject: { type: 'readonly DependencySpec[]', description: 'Positional dependencies passed to useFactory(...deps)', optional: true },
-    scope: { type: "'singleton' | 'transient' | 'request'", description: 'Lifecycle scope', default: "'singleton'" },
-    multi: { type: 'boolean', description: 'Append to multi-registration list (resolveAll)', optional: true },
-  }}
+<TerminalRun
+  command="curl -i http://localhost:3000/api/users"
+  note="Start with bun server.ts, then verify the prefixed module route."
+  outputs={[
+    {
+      label: 'GET /api/users',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /api/users HTTP/1.1',
+      json: '[{"id":1,"message":"Hello from Bun"}]',
+    },
+  ]}
 />
 
-Exactly one of `useClass` / `useValue` / `useFactory` must be set directly on the object (nested `{ provide, provider: { ... } }` syntax is rejected with `ClassError`).
+## `@Module(metadata)`
 
-```typescript
-import { Module, createToken } from 'nextrush/class';
+Declares a module's imports, controllers, providers, exports, and global visibility flag.
 
-const CONFIG = createToken<{ port: number }>('CONFIG');
-const DB = createToken<Database>('DB');
+<ApiTable
+  title="ModuleMetadata"
+  track="cls"
+  rows={[
+    { name: 'imports', type: 'readonly ModuleInput[]', behavior: 'Other @Module classes or DynamicModules composed by this module.' },
+    { name: 'controllers', type: 'readonly Constructor[]', behavior: '@Controller or defineController() classes owned by this module.' },
+    { name: 'providers', type: 'readonly ModuleProviderInput[]', behavior: 'Bare classes or flat ProviderRegistration objects registered by this module.' },
+    { name: 'exports', type: 'readonly Token[]', behavior: 'Tokens visible to importing modules. Enforced at boot by container.compile({ modules }).' },
+    { name: 'global', type: 'boolean', defaultValue: 'false', behavior: 'Makes exported providers visible to all modules without repeating imports.' },
+  ]}
+/>
 
-@Module({
-  providers: [
-    // Bare class — uses its own @Service scope, or singleton if undecorated
-    UserService,
+## `ProviderRegistration` (flat shape)
 
-    // Flat value provider
-    { provide: CONFIG, useValue: { port: 8080 } },
+A `ModuleProviderInput` is either a bare class constructor or a flat `ProviderRegistration` with exactly one of `useClass`, `useValue`, or `useFactory`. Nested `{ provide, provider: { ... } }` objects throw `ClassError`.
 
-    // Flat factory provider
-    {
-      provide: DB,
-      useFactory: (config: { port: number }) => createConnection(config),
-      inject: [CONFIG],
-    },
-  ],
-  exports: [UserService, DB],
-})
-class AppModule {}
-```
+<ApiTable
+  title="ProviderRegistration"
+  track="cls"
+  rows={[
+    { name: 'provide', type: 'Token<T>', required: true, behavior: 'Class, string, or createToken() symbol the provider binds to.' },
+    { name: 'useClass', type: 'Constructor<T>', behavior: 'Instantiate this class when resolving the token.' },
+    { name: 'useValue', type: 'T', behavior: 'Bind this constant value directly to the token.' },
+    { name: 'useFactory', type: '(...deps: never[]) => T | Promise<T>', behavior: 'Call this factory function to create the value.' },
+    { name: 'inject', type: 'readonly DependencySpec[]', behavior: 'Positional dependencies passed to useFactory(...deps).' },
+    { name: 'scope', type: "'singleton' | 'transient' | 'request'", defaultValue: "'singleton'", behavior: 'Lifecycle scope for this provider.' },
+    { name: 'multi', type: 'boolean', defaultValue: 'false', behavior: 'Appends to a multi-registration list resolved with resolveAll().' },
+  ]}
+/>
 
-### `DynamicModule` (`forRoot` / `forRootAsync` / `forFeature`)
+## `DynamicModule` and async bootstrap
 
-A `DynamicModule` extends `ModuleMetadata` with a `module` class reference, enabling parameterized and async module configuration:
+A `DynamicModule` extends `ModuleMetadata` with a `module` class reference. Use `registerModuleAsync()` when `imports` contains `Promise<DynamicModule>` entries or async factory providers.
 
-```typescript
+```ts title="dynamic-module.ts"
 import { Module, registerModuleAsync, type DynamicModule } from 'nextrush/class';
 
 @Module({})
@@ -156,41 +168,21 @@ class DatabaseModule {
 
   static async forRootAsync(loadUrl: () => Promise<string>): Promise<DynamicModule> {
     const url = await loadUrl();
-    return {
-      module: DatabaseModule,
-      global: true,
-      providers: [{ provide: 'DB_URL', useValue: url }],
-      exports: ['DB_URL'],
-    };
+    return DatabaseModule.forRoot(url);
   }
 }
 
 @Module({
-  imports: [DatabaseModule.forRootAsync(() => Promise.resolve(process.env.DATABASE_URL!))],
+  imports: [DatabaseModule.forRootAsync(async () => process.env.DATABASE_URL ?? 'sqlite::memory:')],
 })
 class AppModule {}
 
 const reg = await registerModuleAsync(app, AppModule);
 ```
 
-### `getModuleMetadata(target)` & `isDynamicModule(input)`
+## `registerModule()` and `registerModuleAsync()`
 
-```ts
-function getModuleMetadata(target: object): ModuleMetadata | undefined;
-function isDynamicModule(input: unknown): input is DynamicModule;
-```
-
----
-
-## `registerModule()` & `registerModuleAsync()`
-
-Wires a `@Module` graph in one call: walks `imports`, registers providers, compiles the DI
-container with boot-time module visibility enforcement, bridges lifecycle hooks, and mounts all
-controllers onto `app.router`.
-
-**Signatures:**
-
-```ts
+```ts title="Signatures"
 function registerModule(
   app: AppLike,
   rootModule: ModuleInput,
@@ -204,80 +196,92 @@ function registerModuleAsync(
 ): Promise<RegisteredApplication>;
 ```
 
-`registerModuleAsync()` resolves any `Promise<DynamicModule>` entries in `imports` and calls `await container.bootstrap()` for async factory providers before compiling routes.
+Both return a `RegisteredApplication` with `graph`, `container`, `compiled`, `inspect()`, `init()`, and `shutdown(options?)`. Helpers `getModuleMetadata(target)` and `isDynamicModule(input)` inspect module inputs at runtime.
 
-<TypeTable
+<ApiTable
   title="RegisterOptions"
-  types={{
-    prefix: { type: 'string', description: 'Route prefix applied to all controllers', optional: true },
-    providers: { type: 'readonly ModuleProviderInput[]', description: 'Extra root providers', optional: true },
-    container: { type: 'Container', description: 'Explicit DI container (falls back to app.container, then createContainer())', optional: true },
-    strictScopes: { type: "'bubble' | 'error'", description: 'Request-scope bubbling behavior', default: "'bubble'" },
-    guards: { type: 'readonly GuardInput[]', description: 'Global guards', optional: true },
-    interceptors: { type: 'readonly InterceptorInput[]', description: 'Global interceptors', optional: true },
-    middlewares: { type: 'readonly MiddlewareFn[]', description: 'Global middleware', optional: true },
-    filters: { type: 'readonly FilterInput[]', description: 'Global exception filters', optional: true },
-  }}
+  track="cls"
+  rows={[
+    { name: 'prefix', type: 'string', defaultValue: "''", behavior: 'Route prefix applied to every controller in the module graph.' },
+    { name: 'providers', type: 'readonly ModuleProviderInput[]', behavior: 'Extra root providers registered alongside the module graph.' },
+    { name: 'container', type: 'Container', behavior: 'Explicit DI container. Falls back to app.container, then createContainer().' },
+    { name: 'strictScopes', type: "'bubble' | 'error'", defaultValue: "'bubble'", behavior: 'Bubbles request scope upward or throws when a singleton depends on a request-scoped provider.' },
+    { name: 'guards', type: 'readonly GuardInput[]', behavior: 'Global guards applied to all routes.' },
+    { name: 'interceptors', type: 'readonly InterceptorInput[]', behavior: 'Global interceptors applied to all routes.' },
+    { name: 'middlewares', type: 'readonly MiddlewareFn[]', behavior: 'Global middleware applied to all routes.' },
+    { name: 'filters', type: 'readonly FilterInput[]', behavior: 'Global exception filters applied to all routes.' },
+  ]}
 />
 
-**Returns:** `RegisteredApplication` (with `graph`, `container`, `compiled`, `inspect()`, `init()`, `shutdown()`). See [Introspection & CLI](/docs/reference/class/inspect) for `reg.inspect()`.
+## Error codes
 
-**Throws:**
-- `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`) if a module injects an unexported or unimported provider from another module.
-- `ModuleCollisionError` (`CLASS_MODULE_COLLISION`) if two distinct `@Module` classes share the same class name.
-- `DuplicateRouteError` (`CLASS_DUPLICATE_ROUTE`) if two controllers declare the same `METHOD + path`.
-- `ClassError` (`CLASS_MISSING_MODULE_METADATA`) if `rootModule` or an `imports` entry lacks `@Module` metadata and is not a `DynamicModule`.
+<ApiTable
+  title="Module registration errors"
+  track="cls"
+  rows={[
+    { name: 'DI_MODULE_VISIBILITY', type: 'ModuleVisibilityError', behavior: 'A module injected an unexported or unimported provider from another module.' },
+    { name: 'CLASS_MODULE_COLLISION', type: 'ModuleCollisionError', behavior: 'Two distinct @Module classes share the same class name.' },
+    { name: 'CLASS_DUPLICATE_ROUTE', type: 'DuplicateRouteError', behavior: 'Two controllers declared the same HTTP method and path.' },
+    { name: 'CLASS_MISSING_MODULE_METADATA', type: 'ClassError', behavior: 'rootModule or an imports entry lacks @Module metadata and is not a DynamicModule.' },
+  ]}
+/>
 
-```typescript
-import { createApp, serve } from 'nextrush';
-import { Module, registerModule } from 'nextrush/class';
+## Common mistakes
 
-@Module({ imports: [UserModule, BillingModule] })
-class AppModule {}
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Forgetting to export a shared provider"
+    symptom="Boot throws ModuleVisibilityError with code DI_MODULE_VISIBILITY."
+    cause="Module providers are private to their owning module unless listed in exports."
+    fix="Add the token to the owning module's exports array and import that module (or mark it global: true)."
+  />
+  <Mistake
+    severity="error"
+    title="Using nested provider syntax"
+    symptom="Registration throws ClassError rejecting the provider shape."
+    cause="NextRush uses flat { provide, useValue | useClass | useFactory } objects, not nested provider wrappers."
+    fix="Place useClass, useValue, or useFactory directly on the ProviderRegistration object."
+  />
+  <Mistake
+    severity="warn"
+    title="Passing an async DynamicModule to sync registerModule()"
+    symptom="Registration throws ClassError (CLASS_MISSING_MODULE_METADATA) on the unresolved Promise."
+    cause="registerModule() is synchronous and does not await Promise<DynamicModule> entries."
+    fix="Call await registerModuleAsync(app, AppModule) when any module or factory is async."
+  />
+</MistakeList>
 
-const app = createApp();
-const reg = registerModule(app, AppModule, { prefix: '/api' });
-serve(app, { port: 8080 });
-```
+## Trade-offs
 
----
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Enforces clear feature boundaries at boot, supports async `forRootAsync()` configuration, and compiles into one `RegisteredApplication` graph.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Cross-module sharing requires listing tokens in both `exports` and `imports`, and duplicate module class names collide.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    `registerControllers()` skips module encapsulation when an app has only a handful of controllers.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Boot-time visibility checks prevent hidden coupling across feature modules without adding runtime lookup overhead.
+  </TradeoffCard>
+</TradeoffGrid>
 
-## TypeScript Exports
+## Related docs
 
-<details>
-<summary>Complete import reference</summary>
-
-```ts
-import {
-  Module,
-  getModuleMetadata,
-  isDynamicModule,
-  registerModule,
-  registerModuleAsync,
-  ModuleCollisionError,
-  ModuleVisibilityError,
-  DuplicateRouteError,
-} from 'nextrush/class';
-
-import type {
-  ModuleMetadata,
-  DynamicModule,
-  ModuleInput,
-  AsyncModuleInput,
-  ModuleProviderInput,
-  ProviderRegistration,
-  RegisterOptions,
-  RegisteredApplication,
-} from 'nextrush/class';
-```
-
-</details>
-
----
-
-## Related
-
-- [Modules concepts](/docs/concepts/modules) — Mental model, import-graph walk, trade-offs
-- [Controllers](/docs/reference/class/controllers) — The registrar `registerModule` delegates to
-- [Dependency Injection](/docs/reference/class/di) — Provider scopes and the container
-- [@nextrush/class overview](/docs/reference/class) — How the class runtime fits together
+<Cards>
+  <Card title="Modules concepts" href="/docs/concepts/modules">
+    Mental model, import-graph walk, and encapsulation trade-offs.
+  </Card>
+  <Card title="Controllers" href="/docs/reference/class/controllers">
+    registerControllers() and defineController().
+  </Card>
+  <Card title="Dependency Injection" href="/docs/reference/class/di">
+    Provider scopes, tokens, and createContainer().
+  </Card>
+  <Card title="@nextrush/class overview" href="/docs/reference/class">
+    Full class runtime export surface.
+  </Card>
+</Cards>

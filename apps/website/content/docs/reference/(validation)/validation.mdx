@@ -1,253 +1,190 @@
 ---
 title: 'Validation'
 package: '@nextrush/validation'
-description: 'Request validation middleware — bring your own schema library (Zod, Valibot, ArkType, or any Standard Schema).'
+description: Request validation middleware for any Standard Schema library (Zod, Valibot, ArkType).
 keywords: [nextrush, reference, validation]
 ---
 
-## Why This Package Exists
+<DocHero eyebrow="Package reference">
 
-Validating request input is something every API does, yet hand-rolled validation is where bugs and inconsistency creep in: every handler reinvents type and presence checks, error shapes drift between routes, and `ctx.body` stays `unknown` without a validation step forcing a cast.
+Hand-rolled validation drifts across routes, leaks raw input on failures, and leaves `ctx.body` typed as `unknown`.
 
-NextRush ships the glue, not a validator. You bring the schema library you already use; `@nextrush/validation` runs it and produces one consistent, secure error shape.
+`@nextrush/validation` runs any Standard Schema v1 library (Zod 3.24+, Valibot 1.0+, ArkType 2.0+) before your handler runs. It returns one consistent `VALIDATION_ERROR` envelope with raw input stripped.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/validation/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/validation/ARCHITECTURE.md)
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/validation</DocHeroPill>
+  <DocHeroPill>Standard Schema v1</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-<Callout type="info">
-  Requires a <a href="https://standardschema.dev">Standard Schema</a>–compatible library: Zod 3.24+,
-  Valibot 1.0+, or ArkType 2.0+. `@nextrush/validation` never knows or cares which one produced the
-  schema.
-</Callout>
+</DocHero>
 
-## Installation
+<InstallPill pkg="@nextrush/validation" />
 
-<PackageInstall packages={['@nextrush/validation']} dev={['zod']} />
+<CheckListCard tone="info" pill="Bring your schema library">
+  <CheckItem tone="info">Works with Zod 3.24+, Valibot 1.0+, ArkType 2.0+, or any Standard Schema v1 validator.</CheckItem>
+  <CheckItem tone="info">Zero runtime dependencies beyond `@nextrush/types` and `@nextrush/errors`. Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/validation/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/validation/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-## Minimal Usage
+## Pre-handler validation gate
 
-```ts
-import { createApp } from '@nextrush/core';
+Place `validate()` after your body parser so `ctx.body` is already parsed before schemas run.
+
+<ValidationGateVisualizer />
+
+<DiagramFrame
+  title="Atomic validation flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Parsed request"]:::input --> B["Run body / query / params schemas"]:::gate
+    B -->|Any issue| C["Throw ValidationError (400 or errorStatus)"]:::err
+    B -->|All valid| D["Overwrite ctx.body + store ctx.state.validated"]:::ok
+    D --> E["Call next()"]:::ok`}
+  axFallback={`validate() runs every configured target schema (body, query, params). If any target fails, it aggregates issues and throws ValidationError (default 400, configurable 400-499) without overwriting ctx.body or calling next(). If all pass, ctx.body receives the coerced body value and ctx.state.validated holds all coerced targets for validated(ctx).`}
+/>
+
+## Quick example on Bun
+
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { json } from '@nextrush/body-parser';
-import { validate } from '@nextrush/validation';
+import { createApp } from '@nextrush/core';
+import { createValidate, validate, validated } from '@nextrush/validation';
 import { z } from 'zod';
 
 const app = createApp();
-const User = z.object({ name: z.string().min(1), email: z.string().email() });
+const validate422 = createValidate({ errorStatus: 422 });
 
-app.post('/users', json(), validate(User), (ctx) => {
-  const body = ctx.body; // validated and coerced
-  ctx.status = 201;
-  ctx.json(body);
+const CreateUser = z.object({
+  name: z.string().min(1),
+  email: z.string().email(),
 });
-```
 
-On success, `ctx.body` **is** the validated, coerced value — no separate accessor.
-
-## `validate(schema)` / `validate(spec, options)`
-
-**Signature:**
-
-```ts
-function validate(
-  arg: StandardSchemaV1 | RequestSchemas,
-  options?: ValidateOptions
-): Middleware;
-
-function createValidate(defaultOptions?: ValidateOptions): typeof validate;
-```
-
-<TypeTable
-  title="ValidateOptions"
-  types={{
-    errorStatus: {
-      type: 'number',
-      description: 'HTTP status to emit on validation failure (integer between 400 and 499).',
-      default: '400',
-      optional: true,
-    },
-  }}
-/>
-
-| Form | Validates |
-| --- | --- |
-| `validate(schema, options?)` | the request body against `schema` |
-| `validate({ body?, query?, params? }, options?)` | each provided target against its own schema |
-
-**Behavior:**
-
-- On success: overwrites `ctx.body` with the coerced value; stores all coerced targets on `ctx.state.validated` (read via `validated(ctx)`); leaves `ctx.query`/`ctx.params` unmodified; calls `next()`.
-- On failure: throws `ValidationError` with `status: options.errorStatus ?? 400`, aggregating every issue across every validated target — never calls `next()`.
-- Atomic across targets: if any target fails, `ctx.body` is not overwritten.
-- A schema whose own validator throws an unexpected error (not a validation failure) propagates unchanged — it is never swallowed into the failure status.
-
-### Validating Multiple Targets and Reading Coerced Input
-
-```ts
-import { validate, validated } from '@nextrush/validation';
-import { z } from 'zod';
-
-const ParamsSchema = z.object({ id: z.string().uuid() });
 const QuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  sort: z.enum(['asc', 'desc']).default('asc'),
 });
 
-app.get(
-  '/users/:id',
-  validate(
+app.post('/users', json(), validate(CreateUser), (ctx) => {
+  ctx.status = 201;
+  ctx.json(ctx.body);
+});
+
+app.get('/users', validate422({ query: QuerySchema }), (ctx) => {
+  const query = validated.query<{ page: number }>(ctx);
+  ctx.json({ page: query?.page ?? 1 });
+});
+
+serve(app, { port: 3000 });
+```
+
+<TerminalRun
+  command={`curl -i -X POST http://localhost:3000/users -H 'Content-Type: application/json' -d '{"name":"Ada","email":"bad-email"}'`}
+  note="Run bun server.ts first to verify the redacted VALIDATION_ERROR envelope."
+  outputs={[
     {
-      params: ParamsSchema,
-      query: QuerySchema,
+      label: 'Invalid email payload',
+      status: '400 Bad Request',
+      statusTone: 'err',
+      request: 'POST /users HTTP/1.1',
+      json: '{"error":"ValidationError","message":"Validation failed","code":"VALIDATION_ERROR","status":400,"issues":[{"path":"body.email","message":"Invalid email"}]}',
     },
-    { errorStatus: 422 }
-  ),
-  (ctx) => {
-    // Access typed coerced values via validated(ctx):
-    const { params, query } = validated<{
-      params: { id: string };
-      query: { page: number; sort: 'asc' | 'desc' };
-    }>(ctx);
-
-    // Or use target-specific helpers:
-    const page = validated.query<{ page: number; sort: string }>(ctx)?.page;
-    const id = validated.params<{ id: string }>(ctx)?.id;
-
-    ctx.json({ id, page, sort: query.sort });
-  }
-);
-```
-
-## Reading Coerced Values: `validated(ctx)`
-
-`ctx.query` and `ctx.params` are declared as string maps. In order to keep TypeScript honest without dangerous type casts, `@nextrush/validation` exposes all coerced values via the `validated` helper.
-
-```ts
-import { validated } from '@nextrush/validation';
-
-// Read all coerced targets:
-const { body, query, params } = validated(ctx);
-
-// Generic type parameter:
-const { query } = validated<{ query: { limit: number } }>(ctx);
-
-// Target-specific helpers:
-const query = validated.query<{ limit: number }>(ctx);
-const params = validated.params<{ id: string }>(ctx);
-const body = validated.body<MyUserType>(ctx);
-```
-
-When validation has not run, `validated(ctx)` safely returns `{}` so destructuring never throws, and target helpers return `undefined`.
-
-## Project-Wide Validation: `createValidate(defaultOptions)`
-
-If your API mandates `422 Unprocessable Entity` for all schema failures, avoid repeating `{ errorStatus: 422 }` on every route with `createValidate`:
-
-```ts title="src/lib/validation.ts"
-import { createValidate } from '@nextrush/validation';
-
-export const validate = createValidate({ errorStatus: 422 });
-```
-
-```ts title="src/routes/items.ts"
-import { validate, validated } from '../lib/validation';
-
-// Reusable validator with 422 status baked in:
-app.get('/items', validate({ query: QuerySchema }), (ctx) => {
-  const { query } = validated(ctx);
-  ctx.json(query);
-});
-
-// Route-level options still override the default when needed:
-app.post('/auth/login', validate(LoginSchema, { errorStatus: 400 }), handler);
-```
-
-## One Source of Truth
-
-<TypeTable
-  title="Behavior by target"
-  types={{
-    body: { type: 'unknown', description: 'Validated, coerced, and written back to ctx.body as well as ctx.state.validated.body.' },
-    query: { type: 'Record<string, string | string[]>', description: 'Validated; left as original string maps on ctx.query. Coerced values available via validated.query(ctx).' },
-    params: { type: 'Record<string, string>', description: 'Validated; left as original string maps on ctx.params. Coerced values available via validated.params(ctx).' },
-  }}
+    {
+      label: 'Valid user payload',
+      status: '201 Created',
+      statusTone: 'ok',
+      request: 'POST /users HTTP/1.1',
+      json: '{"name":"Ada","email":"ada@example.com"}',
+    },
+  ]}
 />
 
-**Why body overwrites and query/params don't:** `ctx.body` is typed `unknown`, so replacing it with the coerced object is honest — the static type never disagrees with the runtime value. `ctx.query`/`ctx.params` are declared as `string` maps; writing a coerced `number` back would make TypeScript claim `string` while the runtime holds a `number`. Coerced query and params values are stored on `ctx.state.validated` and read cleanly with `validated(ctx)` or `validated.query/params(ctx)`.
+## API and options
 
-## Middleware Order
+<ApiTable
+  title="Validation API"
+  track="shared"
+  rows={[
+    { name: 'validate(schema, options?)', type: 'Middleware', behavior: 'Validates ctx.body against a single Standard Schema v1 instance.' },
+    { name: 'validate({ body?, query?, params? }, options?)', type: 'Middleware', behavior: 'Validates each supplied target atomically and aggregates all issues.' },
+    { name: 'createValidate(defaultOptions?)', type: 'typeof validate', behavior: 'Creates a reusable validate helper with shared defaults (for example, errorStatus: 422).' },
+    { name: 'validated<T>(ctx)', type: 'Partial<T>', behavior: 'Reads coerced values from ctx.state.validated. Returns {} when validation did not run.' },
+    { name: 'validated.body<T>(ctx)', type: 'T | undefined', behavior: 'Reads the coerced body value.' },
+    { name: 'validated.query<T>(ctx)', type: 'T | undefined', behavior: 'Reads the coerced query object without mutating ctx.query.' },
+    { name: 'validated.params<T>(ctx)', type: 'T | undefined', behavior: 'Reads the coerced params object without mutating ctx.params.' },
+    { name: 'options.errorStatus', type: 'number', defaultValue: '400', behavior: 'HTTP status emitted on failure. Bounded to integers between 400 and 499 at creation time.' },
+  ]}
+/>
 
-`validate()` validates the **already-parsed** `ctx.body` — it does not read the request stream. Place it after the body parser:
+## Target mutation rules
 
-```ts
-app.post(
-  '/users',
-  json(), // 1. parses the body → ctx.body
-  validate(User), // 2. validates ctx.body, replaces it with the coerced value
-  handler // 3. reads the validated ctx.body
-);
+| Target | Original property | Coerced value location |
+| --- | --- | --- |
+| `body` | Overwritten on `ctx.body` | `ctx.body` and `validated.body(ctx)` |
+| `query` | Left as string map on `ctx.query` | `validated.query(ctx)` |
+| `params` | Left as string map on `ctx.params` | `validated.params(ctx)` |
+
+`ctx.body` is typed as `unknown`, so replacing it with the coerced value stays type-honest. `ctx.query` and `ctx.params` remain string maps to avoid mismatching TypeScript types against coerced numbers or booleans.
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Mounting validate() before json() or bodyParser()"
+    symptom="Every POST request fails validation with undefined body issues."
+    cause="validate() inspects the parsed ctx.body and does not read the request stream."
+    fix="Place json() or bodyParser() before validate(schema)."
+  />
+  <Mistake
+    severity="warn"
+    title="Reading coerced numbers from ctx.query instead of validated.query(ctx)"
+    symptom="ctx.query.page stays a string even when Zod coerces it to a number."
+    cause="validate() preserves ctx.query and ctx.params as string maps for type honesty."
+    fix="Call const query = validated.query<{ page: number }>(ctx) inside the handler."
+  />
+  <Mistake
+    severity="error"
+    title="Passing a 5xx or 3xx value to errorStatus"
+    symptom="validate() throws at startup before any request arrives."
+    cause="errorStatus is restricted to client-error integers in the range 400 to 499."
+    fix="Use 400 or 422 for validation failures."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Library-agnostic Standard Schema integration, atomic multi-target checks, redacted `VALIDATION_ERROR` responses, and zero extra runtime dependencies.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Requires calling `validated.query(ctx)` or `validated.params(ctx)` to read coerced non-string query and route parameters.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Built-in schema DSLs avoid installing Zod or Valibot but duplicate libraries teams already use.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Adapting Standard Schema v1 keeps the framework small and lets applications share one schema across client and server.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import { createValidate, validate, validated, ValidationError } from '@nextrush/validation';
+import type { ValidatedAccessor, ValidatedInput, ValidateOptions, ValidationIssue } from '@nextrush/validation';
 ```
 
-If no body parser ran, `ctx.body` is `undefined`, and the schema decides the outcome (a required object schema rejects it with a 400).
-
-## Errors & Status Codes
-
-Failures throw the framework's existing `ValidationError` from `@nextrush/errors` — there is no separate error type for this package. It is rendered automatically by the framework's error handler, and `toJSON()` strips raw input so passwords or tokens never leak into the response:
-
-```json
-{
-  "error": "ValidationError",
-  "message": "Validation failed",
-  "code": "VALIDATION_ERROR",
-  "status": 422,
-  "issues": [
-    { "path": "body.email", "message": "Invalid email address" },
-    { "path": "query.sort", "message": "Invalid enum value. Expected 'asc' | 'desc'" }
-  ]
-}
-```
-
-The error status defaults to `400 Bad Request`, but can be set per route via `errorStatus`, project-wide via `createValidate({ errorStatus })`, or globally in `@nextrush/errors` via `errorHandler({ validationErrorStatus: 422 })`.
-
-`ValidationError` and `ValidationIssue` are re-exported from `@nextrush/validation` for a single import site:
-
-```ts
-import { ValidationError } from '@nextrush/validation';
-
-app.use(async (ctx, next) => {
-  try {
-    await next();
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      ctx.status = err.status;
-      ctx.json(err.toJSON());
-      return;
-    }
-    throw err;
-  }
-});
-```
-
-## Security
-
-- Standard Schema issues never carry the offending value, and `ValidationError.toJSON()` strips `received` — invalid passwords or tokens never appear in an error response.
-- No prototype pollution: issue paths are joined only into display strings (`body.__proto__.x` is a label, never an assignment).
-- Fail-closed: a schema that signals failure with an empty issues array still rejects the request — validation never silently passes.
-- `errorStatus` is bounded to `400..499` at construction time — rejecting server error codes (5xx) or redirect codes (3xx) before any request runs.
-
-## Runtime Compatibility
-
-Zero runtime dependencies beyond `@nextrush/types` and `@nextrush/errors`. Runs anywhere NextRush runs: Node.js 24+, Bun 1.5+, Deno 2.9+, Cloudflare Workers, Vercel Edge.
-
-## Non-Goals
-
-- **Mutating `ctx.query`/`ctx.params` in-place** — left as string maps for type honesty; coerced values are cleanly accessed via `validated(ctx)`.
-- **A schema DSL** — your schema library is the DSL.
-- **Body parsing** — that is [`@nextrush/body-parser`](/docs/reference/body-parser)'s job.
-- **Response validation** — planned alongside `@nextrush/openapi`.
-
-## Related
-
-- [`@nextrush/openapi`](/docs/reference/openapi) — reads the schemas this middleware contributes to route metadata and renders them as a spec
-- [`@nextrush/body-parser`](/docs/reference/body-parser) — populates `ctx.body` before validation runs
-- [`@nextrush/errors`](/docs/reference/errors) — provides `ValidationError` and `errorHandler({ validationErrorStatus })`
-- [Validation Guide](/docs/guides/api-development/validation) — task-oriented walkthrough with more examples
+<Cards>
+  <Card title="@nextrush/body-parser" href="/docs/reference/body-parser">
+    Populates ctx.body before validate() runs.
+  </Card>
+  <Card title="@nextrush/errors" href="/docs/reference/errors">
+    ValidationError envelope and `errorHandler({ validationErrorStatus })`.
+  </Card>
+  <Card title="@nextrush/openapi" href="/docs/reference/openapi">
+    Generates OpenAPI specs from validated route schemas.
+  </Card>
+</Cards>

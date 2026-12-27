@@ -4,7 +4,20 @@ description: Honest capability matrix comparing NextRush against Hono, Fastify, 
 keywords: [comparison, hono, fastify, express, nestjs, nextrush]
 ---
 
+<DocHero eyebrow="Getting started · Comparison">
+
 Choose a backend framework by comparing concrete architecture trade-offs: runtime portability, dependency injection mechanics, error contracts, and ecosystem size.
+
+This page compares NextRush against Hono, Fastify, Express, and NestJS on design facts rather than isolated RPS numbers.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Zero node:* core</DocHeroPill>
+  <DocHeroPill>2 pure tracks</DocHeroPill>
+  <DocHeroPill>No reflect-metadata</DocHeroPill>
+  <DocHeroPill>Honest trade-offs</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you will learn
 
@@ -99,7 +112,7 @@ A major difference from NestJS is how dependencies are wired. NextRush avoids `r
 
 <CheckListCard tone="ok" cols={2} pill="Summary">
   <CheckItem tone="ok">NextRush pairs a zero-`node:*` core with optional `nextrush/class` DI that skips `reflect-metadata`.</CheckItem>
-  <CheckItem tone="ok">Express and NestJS have larger legacy plugin ecosystems; NextRush favors a smaller auditable surface.</CheckItem>
+  <CheckItem tone="ok">Express and NestJS have larger legacy plugin ecosystems; NextRush favors a smaller auditable API.</CheckItem>
   <CheckItem tone="ok">Built-in `nextrush.cli.v1` and `nextrush.error.v1` contracts streamline CI and agent workflows.</CheckItem>
   <CheckItem tone="ok">Benchmark on your own hardware and route table before making performance decisions.</CheckItem>
 </CheckListCard>

@@ -1,177 +1,74 @@
 ---
-title: Overview
-description: Connect NextRush to Node.js, Bun, Deno, or Edge runtimes
+title: 'Platforms overview'
+description: 'Connect NextRush applications to Bun, Node.js, Edge, Serverless, Deno, and Next.js App Router runtimes.'
 keywords: [adapters, index, nextrush, platforms, reference, runtime]
 ---
 
-Adapters connect your NextRush application to the underlying runtime's HTTP server.
+<DocHero eyebrow="Platforms reference">
 
-## Why Adapters?
+NextRush's core `Application` does not bind to an HTTP server, socket, or cloud event format. It processes middleware and `Context` objects through a portable Web-standard pipeline.
 
-NextRush's core is runtime-agnostic. The `Application` class doesn't know about HTTP servers—it only knows about middleware and context objects.
+Platform adapters bridge that core to each runtime in priority order: Bun, Node >= 24, Edge, Lambda, and Deno. Each adapter creates a native handler, converts requests and responses, and manages server lifecycle.
 
-Adapters bridge this gap:
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>5 runtimes</DocHeroPill>
+  <DocHeroPill>Bun-first</DocHeroPill>
+  <DocHeroPill>Web-standard fetch</DocHeroPill>
+  <DocHeroPill>L2 adapters</DocHeroPill>
+</div>
 
-```mermaid
-flowchart LR
-    subgraph YourCode[Your Code]
-        app[Application]
-    end
+</DocHero>
 
-    subgraph AdapterLayer[Adapter]
-        handler[createHandler]
-    end
+<CheckListCard tone="info" pill="Included in nextrush">
+  <CheckItem tone="info">The Node.js adapter ships inside the `nextrush` meta package. `nextrush/nextjs` is re-exported as an optional peer.</CheckItem>
+  <CheckItem tone="info">Install `@nextrush/adapter-bun`, `@nextrush/adapter-edge`, `@nextrush/adapter-serverless`, or `@nextrush/adapter-deno` separately when targeting those runtimes.</CheckItem>
+</CheckListCard>
 
-    subgraph RuntimeLayer[Runtime]
-        node[Node.js http.createServer]
-        bun[Bun.serve]
-        deno[Deno.serve]
-        edge[fetch handler]
-    end
+## Adapter boundary
 
-    app --> handler
-    handler --> node
-    handler --> bun
-    handler --> deno
-    handler --> edge
-```
+Each adapter sits at the L2 runtime boundary and forwards normalized requests into the same `Application`.
 
-Each adapter:
+<DiagramFrame
+  title="Core to runtime adapter boundary"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Application (core)"]:::input --> B["createHandler / serve"]:::gate
+    B --> C["Bun.serve()"]:::ok
+    B --> D["Node.js http.createServer()"]:::ok
+    B --> E["Edge fetch handler"]:::ok
+    B --> F["Lambda / GCF / Azure / Vercel"]:::ok
+    B --> G["Deno.serve()"]:::ok`}
+  axFallback={`The portable Application connects to runtime adapters (serve, listen, createHandler, or createFetchHandler), which dispatch native requests from Bun.serve, Node.js http.createServer, Edge fetch isolates, Serverless event providers, and Deno.serve.`}
+/>
 
-1. Creates a platform-specific request handler
-2. Converts native requests to `Context` objects
-3. Converts context responses back to native responses
-4. Manages server lifecycle (start, stop, graceful shutdown)
+<RuntimeDiffStrip />
 
-<Callout type="info" title="Node.js Included by Default">
-  The Node.js adapter is bundled with the `nextrush` meta package. Install platform-specific
-  adapters separately only when targeting Bun, Deno, or Edge runtimes.
-</Callout>
+## Available adapters
 
-## Available Adapters
+<ApiTable
+  title="Platform adapter packages"
+  track="shared"
+  rows={[
+    { name: '@nextrush/adapter-bun', type: 'Bun >= 1.5.0', defaultValue: 'Standalone install', behavior: 'Native Bun.serve() bridge with TLS, in-flight request draining, and hot reload.' },
+    { name: '@nextrush/adapter-node', type: 'Node.js >= 24', defaultValue: 'Included in nextrush', behavior: 'Built-in http/https server adapter with ALPN HTTP/2 negotiation and cluster support.' },
+    { name: '@nextrush/adapter-edge', type: 'Cloudflare, Vercel Edge, Netlify Edge', defaultValue: 'Standalone install', behavior: 'Universal Web Fetch adapter with timeout-to-504 racing and waitUntil() support.' },
+    { name: '@nextrush/adapter-serverless', type: 'AWS Lambda, GCF, Azure, Vercel Node', defaultValue: 'Standalone install', behavior: 'Event-to-Request mappers built on @nextrush/adapter-edge with Tier-1 drop-in handlers.' },
+    { name: '@nextrush/adapter-deno', type: 'Deno >= 2.9', defaultValue: 'Standalone install', behavior: 'Native Deno.serve() bridge with explicit permissions, ALPN HTTP/2, and Deno Deploy support.' },
+    { name: '@nextrush/adapter-nextjs', type: 'Next.js >= 14 App Router', defaultValue: 'Optional peer (nextrush/nextjs)', behavior: 'Mounts an Application inside app/api/[[...route]]/route.ts without rewriting requests.' },
+  ]}
+/>
 
-| Package                                                  | Runtime                   | Install Separately?    |
-| -------------------------------------------------------- | ------------------------- | ---------------------- |
-| [`@nextrush/adapter-node`](/docs/reference/platforms/node) | Node.js                   | Included in `nextrush` |
-| [`@nextrush/adapter-bun`](/docs/reference/platforms/bun)   | Bun                       | Yes                    |
-| [`@nextrush/adapter-deno`](/docs/reference/platforms/deno) | Deno                      | Yes                    |
-| [`@nextrush/adapter-edge`](/docs/reference/platforms/edge) | Edge (Cloudflare, Vercel) | Yes                    |
-| [`@nextrush/adapter-nextjs`](/docs/reference/platforms/nextjs) | Next.js App Router (any host Next.js runs on) | Yes |
+## Same application, any runtime
 
-## Quick Comparison
+Write routes once in a shared module, then boot the target adapter at the entrypoint.
 
-Each runtime uses a different adapter import. The application logic stays the same.
-
-<Tabs items={['Node.js', 'Bun', 'Deno', 'Edge']}>
-  <Tab value="Node.js">
-    ```typescript
-    import { createApp, createRouter, listen } from 'nextrush';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => ctx.json({ runtime: 'node' }));
-
-    app.route('/', router);
-    await listen(app, 8080);
-    ```
-
-  </Tab>
-  <Tab value="Bun">
-    ```typescript
-    import { createApp } from '@nextrush/core';
-    import { createRouter } from '@nextrush/router';
-    import { serve } from '@nextrush/adapter-bun';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => ctx.json({ runtime: 'bun' }));
-
-    app.route('/', router);
-    serve(app, { port: 8080 });
-    ```
-
-  </Tab>
-  <Tab value="Deno">
-    ```typescript
-    import { createApp } from '@nextrush/core';
-    import { createRouter } from '@nextrush/router';
-    import { serve } from '@nextrush/adapter-deno';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => ctx.json({ runtime: 'deno' }));
-
-    app.route('/', router);
-    await serve(app, { port: 8080 });
-    ```
-
-  </Tab>
-  <Tab value="Edge">
-    ```typescript
-    import { createApp } from '@nextrush/core';
-    import { createRouter } from '@nextrush/router';
-    import { createFetchHandler } from '@nextrush/adapter-edge';
-
-    const app = createApp();
-    const router = createRouter();
-
-    router.get('/', (ctx) => ctx.json({ runtime: 'edge' }));
-
-    app.route('/', router);
-
-    export default {
-      fetch: createFetchHandler(app),
-    };
-    ```
-
-  </Tab>
-</Tabs>
-
-## Common API
-
-All adapters export similar functions:
-
-| Function              | Description                     |
-| --------------------- | ------------------------------- |
-| `serve(app, options)` | Start HTTP server               |
-| `listen(app, port)`   | Shorthand with default logging  |
-| `createHandler(app)`  | Create request handler function |
-
-## Choosing an Adapter
-
-| Runtime     | Often chosen when                                            |
-| ----------- | ------------------------------------------------------------ |
-| **Node.js** | You need the broadest ecosystem and existing Node deployments |
-| **Bun**     | You want a fast JS runtime with strong Node compatibility where supported |
-| **Deno**    | You want permissions, TypeScript-first tooling, or Deno Deploy |
-| **Edge**    | You deploy to isolates or regional workers with fetch-only I/O |
-
-## Runtime Capabilities
-
-Different runtimes have different capabilities:
-
-| Capability     | Node.js | Bun   | Deno  | Edge |
-| -------------- | ------- | ----- | ----- | ---- |
-| File System    | ✅      | ✅    | ✅    | ❌   |
-| WebSocket      | ✅      | ✅    | ✅    | ✅   |
-| Native Fetch   | ✅      | ✅    | ✅    | ✅   |
-| Worker Threads | ✅      | ✅    | ✅    | ⚠️   |
-| Node.js APIs   | ✅      | ✅    | ⚠️    | ❌   |
-| Cold start feel | Typical | Often low | Typical | Often lowest (host-dependent) |
-
-## Same Code, Any Runtime
-
-Write your application logic once:
-
-```typescript title="app.ts"
+```ts title="app.ts"
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 
 export const app = createApp();
-export const router = createRouter();
+const router = createRouter();
 
 router.get('/health', (ctx) => {
   ctx.json({ status: 'healthy' });
@@ -180,45 +77,153 @@ router.get('/health', (ctx) => {
 app.route('/', router);
 ```
 
-Then deploy anywhere:
-
-<Tabs items={['Node.js', 'Bun', 'Edge']}>
-  <Tab value="Node.js">
-    ```typescript title="node.ts"
-    import { app } from './app';
-    import { listen } from '@nextrush/adapter-node';
-    await listen(app, 8080);
-    ```
-  </Tab>
+<Tabs items={['Bun', 'Node >= 24', 'Edge', 'Lambda', 'Deno']}>
   <Tab value="Bun">
-    ```typescript title="bun.ts"
-    import { app } from './app';
+    ```ts title="bun.ts"
     import { serve } from '@nextrush/adapter-bun';
+    import { app } from './app';
+
     serve(app, { port: 8080 });
     ```
   </Tab>
-  <Tab value="Edge">
-    ```typescript title="worker.ts"
+  <Tab value="Node >= 24">
+    ```ts title="node.ts"
+    import { listen } from '@nextrush/adapter-node';
     import { app } from './app';
+
+    await listen(app, 8080);
+    ```
+  </Tab>
+  <Tab value="Edge">
+    ```ts title="worker.ts"
     import { createFetchHandler } from '@nextrush/adapter-edge';
-    export default { fetch: createFetchHandler(app) };
+    import { app } from './app';
+
+    export default {
+      fetch: createFetchHandler(app),
+    };
+    ```
+  </Tab>
+  <Tab value="Lambda">
+    ```ts title="lambda.ts"
+    import { createLambdaHandler } from '@nextrush/adapter-serverless';
+    import { app } from './app';
+
+    export const handler = createLambdaHandler(app);
+    ```
+  </Tab>
+  <Tab value="Deno">
+    ```ts title="deno.ts"
+    import { serve } from '@nextrush/adapter-deno';
+    import { app } from './app';
+
+    serve(app, { port: 8080 });
     ```
   </Tab>
 </Tabs>
 
-## Detailed Documentation
+<TerminalRun
+  command="bun bun.ts && curl -i http://localhost:8080/health"
+  note="Start the shared app on Bun and verify the health endpoint."
+  outputs={[
+    {
+      label: 'GET /health on Bun',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /health HTTP/1.1',
+      json: '{"status":"healthy"}',
+    },
+  ]}
+/>
+
+## Common adapter exports
+
+Server adapters (`bun`, `node`, `deno`) export three lifecycle functions. Fetch and serverless adapters export factory functions instead.
+
+<ApiTable
+  title="Shared adapter functions"
+  track="shared"
+  rows={[
+    { name: 'serve(app, options?)', type: 'ServerInstance | Promise<ServerInstance>', behavior: 'Starts an HTTP or HTTPS server with explicit port, host, TLS, timeout, and shutdown options.' },
+    { name: 'listen(app, port?)', type: 'ServerInstance | Promise<ServerInstance>', behavior: 'Starts the server on the given port with default startup logging.' },
+    { name: 'createHandler(app, options?)', type: 'Runtime handler', behavior: 'Returns a request handler for custom server setups such as Bun.serve, http.createServer, or Deno.serve.' },
+    { name: 'createFetchHandler(app, options?)', type: 'FetchHandler', behavior: 'Exported by @nextrush/adapter-edge for Web Fetch hosts with optional timeout and onError.' },
+  ]}
+/>
+
+## Runtime capability matrix
+
+| Capability | Bun | Node >= 24 | Edge | Lambda | Deno |
+| --- | --- | --- | --- | --- | --- |
+| File system | Yes | Yes | No | Limited (`/tmp`) | Yes (permission) |
+| WebSocket | Yes | Yes | Platform-specific | No | Yes |
+| Native `fetch` | Yes | Yes | Yes | Yes | Yes |
+| HTTP/2 via adapter `tls` | No (ALPN absent) | Yes (ALPN) | Host-managed | Host-managed | Yes (ALPN) |
+| Raw dot-segment `400` | No (pre-parsed URL) | Yes | No (pre-parsed URL) | No (pre-parsed URL) | Yes |
+| Node.js built-ins | Yes | Yes | No | Yes | Partial |
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Creating the app inside a fetch or serverless handler"
+    symptom="High cold-start overhead and a dev warning about a second Application booting in the same isolate."
+    cause="Calling createApp() inside the exported handler rebuilds routes and middleware on every request."
+    fix="Instantiate createApp() and createFetchHandler(app) or createLambdaHandler(app) once at module scope."
+  />
+  <Mistake
+    severity="warn"
+    title="Checking ctx.runtime === 'node' inside serverless handlers"
+    symptom="Provider-specific code branches never execute on Lambda, GCF, or Azure."
+    cause="@nextrush/adapter-serverless runs on @nextrush/adapter-edge's fetch engine, so ctx.runtime is always 'edge'."
+    fix="Check ctx.platform ('lambda', 'gcf', 'azure', or 'vercel') instead of ctx.runtime."
+  />
+  <Mistake
+    severity="warn"
+    title="Relying on 400 dot-segment rejection behind pre-parsing runtimes"
+    symptom="Requests to /files/../admin route to /admin instead of returning 400."
+    cause="Bun, Edge workerd, and API Gateway parse rawPath into a URL before the framework runs."
+    fix="Authorize rules against ctx.path and reject unwanted raw targets at the reverse proxy or WAF."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Write application code once and deploy across Bun, Node >= 24, Edge isolates, Serverless functions, Deno, and Next.js App Router without rewriting handlers.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Runtime-specific features such as raw sockets, HTTP/2 ALPN, or raw dot-segment preservation differ by host and must be handled at the adapter or proxy layer.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Tightly coupling routes to one runtime API (such as node:http or Bun.serve) eliminates the thin adapter layer at the cost of lock-in.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Thin L2 adapters keep the L1 core portable while still exposing native escape hatches like ctx.raw and server.reload().
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Detailed adapter docs
 
 <Cards>
-  <Card title="@nextrush/adapter-node" href="/docs/reference/platforms/node">
-    Node.js HTTP adapter (included in nextrush).
-  </Card>
   <Card title="@nextrush/adapter-bun" href="/docs/reference/platforms/bun">
-    Bun runtime adapter for maximum performance.
+    Native Bun.serve() adapter with TLS, body limits, and graceful shutdown.
   </Card>
-  <Card title="@nextrush/adapter-deno" href="/docs/reference/platforms/deno">
-    Deno runtime adapter with TypeScript-first support.
+  <Card title="@nextrush/adapter-node" href="/docs/reference/platforms/node">
+    Node.js HTTP/HTTPS adapter with ALPN HTTP/2 (included in nextrush).
   </Card>
   <Card title="@nextrush/adapter-edge" href="/docs/reference/platforms/edge">
-    Edge runtime adapter for Cloudflare and Vercel.
+    Universal Web Fetch adapter for Cloudflare Workers, Vercel Edge, and Netlify Edge.
+  </Card>
+  <Card title="@nextrush/adapter-serverless" href="/docs/reference/platforms/serverless">
+    AWS Lambda, Google Cloud Functions, Azure Functions, and Vercel Serverless.
+  </Card>
+  <Card title="@nextrush/adapter-deno" href="/docs/reference/platforms/deno">
+    Deno.serve() adapter with explicit permissions and ALPN HTTP/2.
+  </Card>
+  <Card title="@nextrush/adapter-nextjs" href="/docs/reference/platforms/nextjs">
+    Mount a NextRush Application inside a Next.js App Router route.ts.
   </Card>
 </Cards>

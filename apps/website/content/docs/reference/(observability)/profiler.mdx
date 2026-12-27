@@ -1,24 +1,40 @@
 ---
 title: 'Profiler'
 package: '@nextrush/profiler'
-description: 'Capability-negotiated multi-runtime CPU/heap profiler, memory leak watchdog, and guarded /_nextrush/profile endpoint.'
+description: 'Capability-negotiated multi-runtime CPU and heap profiler, memory leak watchdog, and guarded /_nextrush/profile endpoint.'
 keywords: [nextrush, profiler, cpuprofile, heap, memory, watchdog, observability, reference]
 layer: 'L2'
 track: 'shared'
 architecture: 'packages/profiler/ARCHITECTURE.md'
 ---
 
-`@nextrush/profiler` provides on-demand CPU profiling, 3-snapshot heap leak diffs, Linux `/proc/self/smaps_rollup` RSS/PSS diagnostics, and a fail-closed `POST /_nextrush/profile` endpoint across Node.js `>= 24`, Bun, Deno, and Edge/Serverless runtimes.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/src/index.ts)
+Diagnosing production CPU spikes or memory leaks after a crash rarely reveals what held memory or stalled the event loop.
 
-<PackageInstall packages={['@nextrush/observe', '@nextrush/profiler']} />
+`@nextrush/profiler` provides on-demand CPU profiling, 3-snapshot heap leak diffs, Linux `/proc/self/smaps_rollup` diagnostics, and a fail-closed `POST /_nextrush/profile` endpoint with single-flight locking and cooldown enforcement.
 
-## Quick Start
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/profiler</DocHeroPill>
+  <DocHeroPill>CPU + Heap Diff</DocHeroPill>
+  <DocHeroPill>Single-Flight Lock</DocHeroPill>
+  <DocHeroPill>Fail-Closed Prod</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/profiler" />
+
+<CheckListCard tone="info" pill="Source and runtime order">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/ARCHITECTURE.md), and [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/src/index.ts).</CheckItem>
+  <CheckItem tone="info">Bun is the default local runtime (`bun-jsc`). Node.js >= 24 provides full CPU profiling via `node-v8` (`node:inspector/promises`).</CheckItem>
+</CheckListCard>
+
+## Quick example
 
 Pass `createProfiler()` into `observe({ profiler })` to auto-mount `POST /_nextrush/profile` with production auth, single-flight locking, cooldown enforcement, and automatic shutdown on `app.close()`.
 
-```ts
+```ts title="server.ts"
 import { createApp } from 'nextrush';
 import { observe } from '@nextrush/observe';
 import { createProfiler } from '@nextrush/profiler';
@@ -36,13 +52,9 @@ const app = createApp({
 });
 ```
 
-Bun is the default runtime for local development. Node.js `>= 24.0.0` provides the full `node-v8` driver with `node:inspector/promises`.
-
-## Observed Output
-
 <TerminalRun
   command="curl -X POST http://localhost:3000/_nextrush/profile -H 'content-type: application/json' -d '{&quot;durationMs&quot;:1000,&quot;format&quot;:&quot;summary-json&quot;}'"
-  note="Supports summary-json (default), cpuprofile (Chrome DevTools JSON), and markdown"
+  note="Supports summary-json (default), cpuprofile (Chrome DevTools JSON), and markdown."
   defaultOpen
   outputs={[
     {
@@ -105,127 +117,46 @@ Bun is the default runtime for local development. Node.js `>= 24.0.0` provides t
   ]}
 />
 
-## Exported API Surface
+## Exported API
 
 <ApiTable
   title="@nextrush/profiler exports"
   track="shared"
   caption="Primary functions, drivers, and formatters exported by @nextrush/profiler"
   rows={[
-    {
-      name: 'createProfiler(options?)',
-      type: '(ProfilerOptions?) => ProfilerInstance',
-      behavior: 'Negotiates a runtime driver, creates a memory watchdog, and returns capture(), healthCheck(), heapSlopeReport(), handler(), and shutdown().',
-    },
-    {
-      name: 'createWatchdog(options?)',
-      type: '(WatchdogOptions?) => WatchdogInstance',
-      behavior: 'Tracks heap/RSS/PSS samples over time and classifies managed-heap-leak vs native-allocator-fragmentation.',
-    },
-    {
-      name: 'createProfileHandler(profiler, options?)',
-      type: '(ProfilerInstance, ProfilerHandlerOptions?) => RouteHandler',
-      behavior: 'Builds the guarded POST /_nextrush/profile handler with production auth, single-flight locking (409), cooldown (429), and parameter validation.',
-    },
-    {
-      name: 'selectProfilerDriver(options?)',
-      type: '(RegistryOptions?) => ProfilerDriver',
-      behavior: 'Selects deno-v8, bun-jsc, node-v8, or the edge stub driver from RuntimeCapabilities.',
-    },
-    {
-      name: 'createNodeV8Driver / createBunJscDriver / createDenoV8Driver / createEdgeStubDriver',
-      type: 'Driver factories',
-      behavior: 'Constructs an explicit runtime driver for testing or custom capability wiring.',
-    },
-    {
-      name: 'summarizeCpuProfile(profile, meta)',
-      type: '(CpuProfile, SummarizeProfileMeta) => ProfileSummary',
-      behavior: 'Aggregates top self and total hot frames into a schemaVersion 1.0 ProfileSummary.',
-    },
-    {
-      name: 'formatCpuProfileJson(profile)',
-      type: '(CpuProfile) => string',
-      behavior: 'Serializes a Chrome DevTools compatible .cpuprofile payload.',
-    },
-    {
-      name: 'formatProfileMarkdown(summary)',
-      type: '(ProfileSummary) => string',
-      behavior: 'Renders a bounded Markdown summary of the top hot frames.',
-    },
-    {
-      name: 'analyzeHeapDiff(s1, s2, s3)',
-      type: '(HeapSnapshotObjectCount, HeapSnapshotObjectCount, HeapSnapshotObjectCount) => HeapDiffReport',
-      behavior: 'Computes persistent object growth across three consecutive heap snapshots.',
-    },
-    {
-      name: 'parseSmapsRollup(raw)',
-      type: '(string) => SmapsRollup | undefined',
-      behavior: 'Parses Linux /proc/self/smaps_rollup into pssBytes, privateDirtyBytes, and sharedCleanBytes.',
-    },
-    {
-      name: 'ProfilerConfigError',
-      type: 'class extends NextRushError',
-      behavior: 'Thrown at setup time when allowInProduction is true without authorize(ctx) or config is invalid.',
-    },
+    { name: 'createProfiler(options?)', type: '(ProfilerOptions?) => ProfilerInstance', behavior: 'Negotiates a runtime driver, creates a memory watchdog, and returns capture(), healthCheck(), heapSlopeReport(), handler(), and shutdown().' },
+    { name: 'createWatchdog(options?)', type: '(WatchdogOptions?) => WatchdogInstance', behavior: 'Tracks heap/RSS/PSS samples over time and classifies managed-heap-leak vs native-allocator-fragmentation.' },
+    { name: 'createProfileHandler(profiler, options?)', type: '(ProfilerInstance, ProfilerHandlerOptions?) => RouteHandler', behavior: 'Builds the guarded POST /_nextrush/profile handler with production auth, single-flight locking (409), cooldown (429), and parameter validation.' },
+    { name: 'selectProfilerDriver(options?)', type: '(RegistryOptions?) => ProfilerDriver', behavior: 'Selects deno-v8, bun-jsc, node-v8, or the edge stub driver from RuntimeCapabilities.' },
+    { name: 'createNodeV8Driver / createBunJscDriver / createDenoV8Driver / createEdgeStubDriver', type: 'Driver factories', behavior: 'Constructs an explicit runtime driver for testing or custom capability wiring.' },
+    { name: 'summarizeCpuProfile(profile, meta)', type: '(CpuProfile, SummarizeProfileMeta) => ProfileSummary', behavior: 'Aggregates top self and total hot frames into a schemaVersion 1.0 ProfileSummary.' },
+    { name: 'formatCpuProfileJson(profile)', type: '(CpuProfile) => string', behavior: 'Serializes a Chrome DevTools compatible .cpuprofile payload.' },
+    { name: 'formatProfileMarkdown(summary)', type: '(ProfileSummary) => string', behavior: 'Renders a bounded Markdown summary of the top hot frames.' },
+    { name: 'analyzeHeapDiff(s1, s2, s3)', type: '(HeapSnapshotObjectCount, HeapSnapshotObjectCount, HeapSnapshotObjectCount) => HeapDiffReport', behavior: 'Computes persistent object growth across three consecutive heap snapshots.' },
+    { name: 'parseSmapsRollup(raw)', type: '(string) => SmapsRollup | undefined', behavior: 'Parses Linux /proc/self/smaps_rollup into pssBytes, privateDirtyBytes, and sharedCleanBytes.' },
+    { name: 'ProfilerConfigError', type: 'class extends NextRushError', behavior: 'Thrown at setup time when allowInProduction is true without authorize(ctx) or config is invalid.' },
   ]}
 />
 
-## `ProfilerHandlerOptions` & Endpoint Parameters
+## Handler options and endpoint parameters
 
 <ApiTable
-  title="Handler options and POST /_nextrush/profile params"
+  title="ProfilerHandlerOptions and POST /_nextrush/profile params"
   track="shared"
   caption="Options for createProfileHandler() and JSON/query parameters for POST /_nextrush/profile"
   rows={[
-    {
-      name: 'allowInProduction',
-      type: 'boolean',
-      defaultValue: 'false',
-      behavior: 'Required alongside authorize(ctx) before POST /_nextrush/profile will accept requests in production.',
-    },
-    {
-      name: 'authorize',
-      type: '(ctx: Context) => boolean | Promise<boolean>',
-      behavior: 'Auth guard evaluated before locking or capturing. Failing requests return 403 FORBIDDEN.',
-    },
-    {
-      name: 'maxCaptureDurationMs',
-      type: 'number',
-      defaultValue: '30000',
-      behavior: 'Upper bound clamping any caller-supplied durationMs.',
-    },
-    {
-      name: 'cooldownMs',
-      type: 'number',
-      defaultValue: '60000',
-      behavior: 'Minimum time between completed captures. Active cooldown returns 429 with Retry-After.',
-    },
-    {
-      name: 'durationMs (request)',
-      type: 'number',
-      defaultValue: '1000',
-      behavior: 'Positive finite capture duration in milliseconds, clamped to maxCaptureDurationMs.',
-    },
-    {
-      name: 'format (request)',
-      type: "'cpuprofile' | 'summary-json' | 'markdown'",
-      defaultValue: "'summary-json'",
-      behavior: 'Selects Chrome DevTools JSON, structured summary JSON, or Markdown output.',
-    },
-    {
-      name: 'samplingIntervalUs (request)',
-      type: 'number',
-      behavior: 'Optional sampling interval in microseconds. Must be a finite number >= 50.',
-    },
-    {
-      name: 'topN (request)',
-      type: 'number',
-      behavior: 'Optional positive integer >= 1 limiting hot frames in summaries.',
-    },
+    { name: 'allowInProduction', type: 'boolean', defaultValue: 'false', behavior: 'Required alongside authorize(ctx) before POST /_nextrush/profile accepts requests in production.' },
+    { name: 'authorize', type: '(ctx: Context) => boolean | Promise<boolean>', behavior: 'Auth guard evaluated before locking or capturing. Failing requests return 403 FORBIDDEN.' },
+    { name: 'maxCaptureDurationMs', type: 'number', defaultValue: '30000', behavior: 'Upper bound clamping any caller-supplied durationMs.' },
+    { name: 'cooldownMs', type: 'number', defaultValue: '60000', behavior: 'Minimum time between completed captures. Active cooldown returns 429 with Retry-After.' },
+    { name: 'durationMs (request)', type: 'number', defaultValue: '1000', behavior: 'Positive finite capture duration in milliseconds, clamped to maxCaptureDurationMs.' },
+    { name: 'format (request)', type: "'cpuprofile' | 'summary-json' | 'markdown'", defaultValue: "'summary-json'", behavior: 'Selects Chrome DevTools JSON, structured summary JSON, or Markdown output.' },
+    { name: 'samplingIntervalUs (request)', type: 'number', behavior: 'Optional sampling interval in microseconds. Must be a finite number >= 50.' },
+    { name: 'topN (request)', type: 'number', behavior: 'Optional positive integer >= 1 limiting hot frames in summaries.' },
   ]}
 />
 
-## Common Pitfall
+## Guarding production profiling
 
 <PatternCompare
   title="Enabling profiling in production"
@@ -251,7 +182,7 @@ app.post('/_nextrush/profile', profiler.handler());`,
   }}
 />
 
-## Error Codes
+## Error codes and runtime drivers
 
 | Code | HTTP Status | Trigger |
 | --- | --- | --- |
@@ -265,18 +196,6 @@ app.post('/_nextrush/profile', profiler.handler());`,
 | `INVALID_PROFILE_PARAM` | `400` | Invalid `durationMs`, `format`, `samplingIntervalUs`, or `topN`. |
 | `PROFILER_INVALID_CONFIG` | Setup throw | Invalid profiler configuration value. |
 
-## Runtime Support
-
-<RuntimeSupport
-  support={{
-    node: 'full',
-    bun: 'partial',
-    deno: 'partial',
-    edge: 'none',
-    serverless: 'none',
-  }}
-/>
-
 | Runtime | Driver | Notes |
 | --- | --- | --- |
 | Node.js `>= 24` | `node-v8` | Lazy `node:inspector/promises`, `node:v8` heap stats, and `node:perf_hooks` event loop delay. |
@@ -284,6 +203,49 @@ app.post('/_nextrush/profile', profiler.handler());`,
 | Deno | `deno-v8` | Permission-safe `Deno.memoryUsage()` and inspector probe. |
 | Edge / Serverless | `none` | Returns HTTP `501` with `{ supported: false, reason: 'EPHEMERAL_EDGE_ISOLATE' }`. |
 
-## Internals & Architecture
+## Common mistakes
 
-For driver negotiation, watchdog slope detection, and single-flight handler state, see [packages/profiler/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/ARCHITECTURE.md).
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling GET /_nextrush/profile instead of POST"
+    symptom="Handler returns HTTP 405 METHOD_NOT_ALLOWED with Allow: POST."
+    cause="Profile captures are side-effecting operations restricted to POST with a JSON body."
+    fix="Send a POST request with content-type: application/json and options such as durationMs and format."
+  />
+  <Mistake
+    severity="warn"
+    title="Triggering concurrent captures during an incident"
+    symptom="Second caller receives HTTP 409 PROFILER_BUSY or HTTP 429 PROFILER_COOLDOWN."
+    cause="Single-flight locking and cooldownMs protect the process from overlapping inspector sessions."
+    fix="Wait for the active capture to finish and honor the Retry-After response header."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Safe on-demand profiling in production with single-flight locking, cooldown limits, and fail-closed authorization.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Full V8 CPU flamegraph capture is only available on Node.js `>= 24`; Bun and Deno provide partial runtime metrics.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Continuous external profilers capture always-on data at higher infrastructure and runtime overhead.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Negotiate drivers lazily from runtime capabilities so importing `@nextrush/profiler` never breaks Edge bundles.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/observe" href="/docs/reference/observe">
+    Mount profiler automatically inside `observe({ profiler })`.
+  </Card>
+  <Card title="@nextrush/otel" href="/docs/reference/otel">
+    Export telemetry and profiles over OTLP.
+  </Card>
+</Cards>

@@ -4,7 +4,20 @@ description: Choose between Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno 
 keywords: [runtime, bun, node, edge, lambda, deno, adapters, nextrush]
 ---
 
+<DocHero eyebrow="Getting started · Runtime guide">
+
 NextRush separates your application (`app.fetch`) from host HTTP sockets. Core packages carry **zero `node:*` imports**, so moving between runtimes changes only the short entrypoint file that binds the server.
+
+Compare Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno below to match your deployment constraints.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first order</DocHeroPill>
+  <DocHeroPill>1 app.fetch contract</DocHeroPill>
+  <DocHeroPill>L1/L2 boundaries</DocHeroPill>
+  <DocHeroPill>Explicit caveats</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you will learn
 
@@ -110,7 +123,7 @@ Only the server import and boot call change when you move across targets. Your r
     severity="info"
     title="Using @nextrush/adapter-bun inside a Node >= 24 service"
     symptom="Server fails to start outside Bun."
-    cause="Each adapter binds its host runtime's server primitives."
+    cause="Each adapter binds its host runtime's server APIs."
     fix="Import serve from 'nextrush' (which re-exports @nextrush/adapter-node) on Node >= 24."
   />
 </MistakeList>

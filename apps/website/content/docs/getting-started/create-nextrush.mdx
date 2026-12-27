@@ -1,344 +1,219 @@
 ---
-title: Quick Start
-description: Scaffold a runnable NextRush project in one command — npm create nextrush, cd, npm run dev. Pick a style, a middleware preset, and a runtime, and skip the manual setup from Installation.
+title: Create NextRush
+description: Scaffold a runnable NextRush project in one command with bun create nextrush, pick a style, middleware preset, and runtime, and verify the generated test suite.
 keywords: [create, create-nextrush, getting, nextrush, quick, scaffold, start, started]
 ---
 
-<DocHero eyebrow="Quick Start · Scaffold">
+<DocHero eyebrow="Getting Started · Scaffold">
 
-Go from zero to a **running API in under 2 minutes.**
+Go from an empty directory to a running NextRush API in one command. `create-nextrush` generates `package.json`, `tsconfig.json`, a sample route, and a passing `vitest` unit test suite.
 
-One command. No manual setup — `tsconfig.json`, scripts, a sample route, and a real unit test
-are all generated.
+Pick a project style, middleware preset, and target runtime interactively or pass flags for non-interactive CI and agent runs.
 
-<div className="not-prose mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
-  <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Generated
-  </div>
-  <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Running
-  </div>
-  <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
-    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--status-success)_16%,transparent)] text-[0.65rem] font-bold text-[var(--status-success-text)]" aria-hidden>✓</span> Tested
-  </div>
-</div>
-
-<div className="not-prose mt-5 flex flex-wrap gap-2">
-  <DocHeroPill>~2 min</DocHeroPill>
-  <DocHeroPill>Node 24+ to run CLI</DocHeroPill>
-  <DocHeroPill>Interactive or flags</DocHeroPill>
-</div>
-
-<GuideAccordion
-  icon="sparkles"
-  iconColor="blue"
-  title="Why use the scaffolder?"
-  description="Wiring by hand teaches the pieces — but once you have, skip straight to running."
-  meta="Context"
->
-
-Wiring a project by hand teaches how the pieces fit — that's what
-[Installation](/docs/getting-started/installation) and the [Task API tutorial](/docs/getting-started/quick-start)
-are for. Once you've done that once, use this page to skip straight to running: it picks a style,
-a middleware preset, and a runtime for you.
-
-</GuideAccordion>
+<DocHeroPill>Bun, Node 24+, or Deno</DocHeroPill>
+<DocHeroPill>Interactive or flags</DocHeroPill>
+<DocHeroPill>Ships real Vitest tests</DocHeroPill>
+<DocHeroPill>Zero manual config</DocHeroPill>
 
 </DocHero>
 
-<DocSectionEyebrow>Outcome</DocSectionEyebrow>
+<CheckListCard tone="ok" pill="What you get">
+  <CheckItem>A generated `src/` layout matched to your style (`functional`, `class-based`, or `full`).</CheckItem>
+  <CheckItem>A live dev server answering `/` and `/health` (or `/api/health` for class-based projects).</CheckItem>
+  <CheckItem>Real `vitest run` unit tests covering services and repositories instead of placeholder stubs.</CheckItem>
+</CheckListCard>
 
-## What you'll build
+## Scaffold and run in three steps
 
-A new folder that runs with `pnpm dev` and ships a real unit test — everything wired for you:
+<InstallPill pkg="nextrush" defaultMode="create" />
 
-<DocStatStrip className="doc-stat-strip--flow">
-  <DocStat label="Project" value="Ready-to-run" hint="package.json, tsconfig, src/, .gitignore" />
-  <DocStat label="Server" value="Live dev server" hint="Welcome route + /health (or /api/health)" />
-  <DocStat label="Tests" value="Passing" hint="vitest run — at least one real unit test" />
-</DocStatStrip>
+Pass a directory name like `my-api`, use `.` to scaffold into the current folder, or omit the name to be prompted via `@clack/prompts`.
 
-<DocSectionEyebrow>Setup · 3 steps</DocSectionEyebrow>
+<StepFlow cols={3} label="Scaffold setup steps">
+  <StepFlowItem step="01" title="Generate the project" tone="bun">
+    Run `bun create nextrush my-api` (or `npm create nextrush my-api`) and answer the six prompts, each with a sensible default.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Install dependencies" tone="info">
+    The CLI installs dependencies by default. If you passed `--no-install`, run `bun install` (or `pnpm install`) inside `my-api`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Start and verify" tone="ok">
+    Start the dev server and check `/` plus `/health`. Functional projects answer on `/health`; class-based and full projects answer on `/api/health`.
+  </StepFlowItem>
+</StepFlow>
 
-<SetupTimeline>
-  <SetupStep number={1} title="Create the project">
-
-The scaffolder is the npm package `create-nextrush`. Your package manager can invoke it several
-ways:
-
-<ScaffoldCommand
-  commands={{
-    pnpm: 'pnpm create nextrush@latest my-api',
-    bun: 'bun create nextrush my-api',
-    npm: 'npm create nextrush my-api',
-    yarn: 'yarn create nextrush my-api',
-    deno: 'deno run -A npm:create-nextrush@latest my-api',
-  }}
-/>
-
-`my-api` is the target directory — pass `.` to scaffold into the current folder, or omit it to be
-prompted. The flow is built on [`@clack/prompts`](https://github.com/bombshell-dev/clack).
-
-  </SetupStep>
-  <SetupStep number={2} title="Install dependencies">
-
-The scaffolder installs for you by default — this step is usually a no-op. Only if you skipped
-install, or want to re-run it:
-
-<div className="cmd-optional">
-
-```bash
-cd my-api
-pnpm install
-```
-
-</div>
-
-  </SetupStep>
-  <SetupStep number={3} title="Run it">
-
-```bash
-cd my-api
-pnpm dev     # hot-reload dev server
-```
-
-  </SetupStep>
-</SetupTimeline>
-
-<div className="success-finish not-prose">
-
-<Callout type="success" title="🎉 You're ready — verify it works">
-
-Your app should be live on `http://localhost:8080`. Confirm it:
-
-```bash
-curl http://localhost:8080/
-# → {"message":"Welcome to NextRush!"}
-
-curl http://localhost:8080/health
-# → {"status":"ok","timestamp":"…","uptime":…}
-```
-
-**Expected:** a `Welcome to NextRush!` JSON body on `/` and an `ok` status on `/health`. Class-based
-projects answer on `/api/health` instead of `/health`.
-
-Your NextRush app is running. Everything is working correctly.
-
-</Callout>
-
-<PrimaryCTA href="/docs/getting-started/quick-start" label="Recommended next">
-  Build your first API
-</PrimaryCTA>
-
-</div>
-
-## Further Reading
-
-Your app is running. Want to understand what's happening under the hood? These explain the
-scaffold, project structure, CLI flags, and common pitfalls.
-
-<div className="further-reading">
-
-<GuideAccordion
-  icon="book-open"
-  iconColor="blue"
-  title="Why the scaffold works — the six prompts"
-  description="Understand how the six prompts generate your project structure automatically."
-  meta="Beginner · 6 min"
+<TerminalRun
+  command="bun create nextrush my-api && cd my-api && bun run dev"
+  note="Starts the generated server on http://localhost:8080 with hot reload."
   defaultOpen
->
-
-
-Six prompts, every one with a default — press Enter to accept.
-
-<WizardFlow>
-  <WizardStep number={1} title="Project name">
-
-Where to create the project. Defaults to `my-nextrush-app` if you didn't pass a directory.
-The scaffolder derives `package.json`'s `name` from this path — invalid characters become
-hyphens, so `My API!` becomes `my-api`.
-
-  </WizardStep>
-  <WizardStep number={2} title="Style">
-
-Three choices. **Functional** is the default — the smallest surface.
-
-<Cards>
-  <Card title="Functional (default)" description="Routes only, no decorators. Smallest surface — best for small APIs and microservices." />
-  <Card title="Class-based" description="Controllers, DI, and decorators. Routes register under /api. Best when you want structure from day one." />
-  <Card title="Full" description="Both styles side by side. A reference layout showing functional routes and class-based controllers together." />
-</Cards>
-
-Full comparison with generated trees and code: [Project structure](#project-structure).
-
-  </WizardStep>
-  <WizardStep number={3} title="Runtime">
-
-<Cards>
-  <Card title="Node.js (default)" description="No adapter needed — nextrush re-exports @nextrush/adapter-node." />
-  <Card title="Bun" description="Adds @nextrush/adapter-bun and swaps the generated import and scripts." />
-  <Card title="Deno" description="Adds @nextrush/adapter-deno and swaps the generated import and scripts." />
-</Cards>
-
-Edge and serverless aren't scaffolder targets — [Edge](/docs/getting-started/runtime/edge) and
-[Serverless](/docs/getting-started/runtime/serverless) are paths you follow manually once a project exists.
-
-  </WizardStep>
-  <WizardStep number={4} title="Middleware preset">
-
-<Cards>
-  <Card title="Minimal" description="No middleware — core only." />
-  <Card title="API (default)" description="cors, body-parser, helmet. Registered in production-safe order." />
-  <Card title="Full" description="API preset + rate-limit, compression, request-id." />
-</Cards>
-
-The scaffolder writes the matching `import` lines and `app.use(...)` calls into `src/index.ts`.
-
-  </WizardStep>
-  <WizardStep number={5} title="Install dependencies?">
-
-Defaults to **yes**. Say no to scaffold files only and run `pnpm install` yourself afterward.
-
-  </WizardStep>
-  <WizardStep number={6} title="Initialize git?">
-
-Defaults to **yes** — `git init` plus an initial commit. Say no to skip.
-
-  </WizardStep>
-</WizardFlow>
-
-</GuideAccordion>
-
-<GuideAccordion
-  icon="settings"
-  iconColor="purple"
-  title="Skip the prompts — CLI flags"
-  description="Every prompt has a matching flag — build a fully-specified command that never pauses."
-  meta="Reference"
->
-
-
-Every prompt has a matching flag. A fully-specified command never pauses:
-
-```bash
-pnpm create nextrush@latest my-api \
-  --style functional --runtime node --middleware api
-```
-
-```bash
-pnpm create nextrush@latest my-bun-api \
-  --style functional --runtime bun --middleware full
-```
-
-```bash
-pnpm create nextrush@latest my-deno-api \
-  --style class-based --runtime deno --middleware api
-```
-
-`-y` / `--yes` accepts every default without specifying each option:
-
-```bash
-pnpm create nextrush@latest my-api --yes
-```
-
-Scaffold without install or git:
-
-```bash
-pnpm create nextrush@latest my-api --yes --no-install --no-git
-```
-
-<TypeTable
-  title="create-nextrush flags"
-  types={{
-    '--style, -s': {
-      type: '"functional" | "class-based" | "full"',
-      description: 'Project style',
-      default: '"functional"',
+  outputs={[
+    {
+      label: 'GET /',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl http://localhost:8080/',
+      json: '{"message":"Welcome to NextRush!"}',
     },
-    '--runtime, -r': {
-      type: '"node" | "bun" | "deno"',
-      description: 'Target runtime for the generated project',
-      default: '"node"',
+    {
+      label: 'GET /health',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl http://localhost:8080/health',
+      json: '{"status":"ok","timestamp":"2026-01-01T00:00:00.000Z","uptime":1.24}',
     },
-    '--middleware, -m': {
-      type: '"minimal" | "api" | "full"',
-      description: 'Middleware preset',
-      default: '"api"',
-    },
-    '--pm': {
-      type: '"npm" | "pnpm" | "yarn" | "bun"',
-      description: 'Package manager for install and generated scripts',
-      default: 'auto-detected from how you invoked the scaffolder; "bun" if --runtime bun',
-    },
-    '--install, -i': { type: 'boolean', description: 'Install dependencies', default: 'true' },
-    '--no-install': { type: 'boolean', description: 'Skip dependency installation' },
-    '--git': { type: 'boolean', description: 'Initialize a git repository', default: 'true' },
-    '--no-git': { type: 'boolean', description: 'Skip git initialization' },
-    '-y, --yes': {
-      type: 'boolean',
-      description: 'Accept every default, skipping all interactive prompts',
-      default: 'false',
-    },
-    '-v, --version': { type: 'boolean', description: 'Print the installed create-nextrush version' },
-    '-h, --help': { type: 'boolean', description: 'Print flag usage' },
-  }}
+  ]}
 />
 
-The project name comes from the directory you pass — invalid characters become hyphens, so
-`My API!` becomes `my-api`. Passing `.` names the project after the current folder.
+## Understand the six interactive prompts
 
-</GuideAccordion>
+Every prompt has a default, so pressing Enter accepts a working project immediately.
 
-<GuideAccordion
-  icon="folder-tree"
-  iconColor="amber"
-  title="Project structure"
-  description="See the files each style (functional, class-based, full) adds on top of the shared base."
-  meta="Reference"
->
+<ApiTable
+  title="Interactive prompt defaults"
+  rows={[
+    {
+      name: '1. Project name',
+      type: 'string',
+      defaultValue: '"my-nextrush-app"',
+      behavior: 'Target directory. Non-alphanumeric characters become hyphens in package.json name (for example, "My API!" becomes "my-api").',
+    },
+    {
+      name: '2. Style',
+      type: '"functional" | "class-based" | "full"',
+      defaultValue: '"functional"',
+      behavior: 'Functional uses factory functions and routes. Class-based uses controllers and DI under /api. Full includes both side by side.',
+    },
+    {
+      name: '3. Runtime',
+      type: '"node" | "bun" | "deno"',
+      defaultValue: '"node"',
+      behavior: 'Node needs no extra adapter. Bun adds @nextrush/adapter-bun and Deno adds @nextrush/adapter-deno. Edge and Serverless are configured manually after scaffolding.',
+    },
+    {
+      name: '4. Middleware preset',
+      type: '"minimal" | "api" | "full"',
+      defaultValue: '"api"',
+      behavior: 'minimal installs core only. api adds cors, body-parser, and helmet. full adds rate-limit, compression, and request-id.',
+    },
+    {
+      name: '5. Install dependencies',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Runs the detected package manager install command. Answer no to generate files only.',
+    },
+    {
+      name: '6. Initialize git',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Runs git init and creates an initial commit. Answer no to skip git setup.',
+    },
+  ]}
+/>
 
+## Skip prompts with CLI flags
 
-Every style shares `tsconfig.json`, `package.json`, `README.md`, `.gitignore`, and `src/env.d.ts`
-for editor hints — then adds its own source layout. Each ships at least one **real** `vitest` unit
-test, not a placeholder.
+Pass explicit flags for deterministic scripts and CI pipelines. Combine `--yes` with `--no-install` and `--no-git` when you only want generated files.
+
+<TerminalRun
+  command="bun create nextrush my-api --style functional --runtime bun --middleware full"
+  note="Other common variants: --yes accepts all defaults, --no-install skips install, --no-git skips git init."
+  outputs={[
+    {
+      label: 'Accept defaults',
+      status: 'CLI',
+      statusTone: 'info',
+      request: 'npm create nextrush my-api -- --yes --no-install --no-git',
+      log: 'Scaffolded my-api (functional, node, api preset) without installing deps or running git init.',
+    },
+    {
+      label: 'Class-based Deno',
+      status: 'CLI',
+      statusTone: 'info',
+      request: 'deno run -A npm:create-nextrush@latest my-deno-api --style class-based --runtime deno --middleware api',
+      log: 'Scaffolded my-deno-api (class-based, deno, api preset).',
+    },
+  ]}
+/>
+
+<ApiTable
+  title="create-nextrush CLI flags"
+  rows={[
+    {
+      name: '--style, -s',
+      type: '"functional" | "class-based" | "full"',
+      defaultValue: '"functional"',
+      behavior: 'Selects the generated project architecture and sample files.',
+    },
+    {
+      name: '--runtime, -r',
+      type: '"node" | "bun" | "deno"',
+      defaultValue: '"node"',
+      behavior: 'Sets the runtime adapter import and package.json scripts.',
+    },
+    {
+      name: '--middleware, -m',
+      type: '"minimal" | "api" | "full"',
+      defaultValue: '"api"',
+      behavior: 'Writes matching middleware imports and app.use() calls into src/index.ts.',
+    },
+    {
+      name: '--pm',
+      type: '"npm" | "pnpm" | "yarn" | "bun"',
+      defaultValue: 'auto',
+      behavior: 'Package manager for install and generated scripts. Defaults to "bun" when --runtime bun is set.',
+    },
+    {
+      name: '--install, -i',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Installs generated dependencies automatically.',
+    },
+    {
+      name: '--no-install',
+      type: 'boolean',
+      behavior: 'Skips dependency installation after writing files.',
+    },
+    {
+      name: '--git',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Initializes a git repository with an initial commit.',
+    },
+    {
+      name: '--no-git',
+      type: 'boolean',
+      behavior: 'Skips git repository initialization.',
+    },
+    {
+      name: '-y, --yes',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Accepts every default without prompting.',
+    },
+    {
+      name: '-v, --version',
+      type: 'boolean',
+      behavior: 'Prints the installed create-nextrush version.',
+    },
+    {
+      name: '-h, --help',
+      type: 'boolean',
+      behavior: 'Prints CLI flag usage and exits.',
+    },
+  ]}
+/>
+
+## Compare generated project layouts
+
+Every template shares `package.json`, `tsconfig.json`, `README.md`, `.gitignore`, and `src/env.d.ts`, then adds style-specific code and `vitest` tests.
 
 <Tabs items={['Functional', 'Class-based', 'Full']}>
   <Tab value="Functional">
 
-**Best for:** Small to mid-size APIs, microservices, minimal surface area — without sacrificing a professional layered structure.
+Use `functional` for small to mid-size APIs and microservices that want a layered layout (`routes`, `services`, `repositories`) with zero decorators or DI.
 
-<FileTree
-  root="my-api"
-  files={[
-    'src/index.ts',
-    'src/config/index.ts',
-    'src/lib/types.ts',
-    'src/middleware/logger.ts',
-    'src/routes/health.routes.ts',
-    'src/routes/todos.routes.ts',
-    'src/services/health.service.ts',
-    'src/services/todos.service.ts',
-    'src/services/__tests__/health.service.test.ts',
-    'src/services/__tests__/todos.service.test.ts',
-    'src/repositories/todos.repository.ts',
-    'src/repositories/__tests__/todos.repository.test.ts',
-    'package.json',
-    'tsconfig.json',
-    '.gitignore',
-  ]}
-  highlight={['index.ts', 'config/index.ts', 'todos.service.ts']}
-/>
-
-A production-grade layered API: **routes → services → repositories**, with centralized
-config, shared domain types, and custom middleware. No classes, decorators, or DI — pure
-factory functions throughout.
-
-The entrypoint uses the framework's built-in `errorHandler` from `nextrush` (first in the
-middleware chain). Services throw `NotFoundError`/`BadRequestError` from `nextrush`; routes
-stay free of `try/catch`:
-
-```ts title="src/index.ts (generated, api middleware)"
-import { createApp, createRouter, errorHandler, listen } from 'nextrush';
+```ts title="src/index.ts (api middleware preset)"
+import { createApp, createRouter, errorHandler } from 'nextrush';
+import { listen } from '@nextrush/adapter-bun';
 import { cors } from '@nextrush/cors';
 import { json } from '@nextrush/body-parser';
 import { helmet } from '@nextrush/helmet';
@@ -349,18 +224,12 @@ import { healthRouter } from './routes/health.routes.js';
 const router = createRouter();
 const app = createApp({ router });
 
-// Error handling (first middleware — catches all downstream errors)
 app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));
-
-// Request logging
 app.use(logger());
-
-// Middleware
 app.use(cors());
 app.use(helmet());
 app.use(json());
 
-// Routes
 router.get('/', (ctx) => {
   ctx.json({ message: 'Welcome to NextRush!' });
 });
@@ -370,74 +239,34 @@ app.route('/health', healthRouter);
 await listen(app, config.port);
 ```
 
-```ts title="src/services/todos.service.ts (generated)"
-import { BadRequestError, NotFoundError } from 'nextrush';
-import type { TodoRepository } from '../repositories/todos.repository.js';
-
-export function createTodoService(repository: TodoRepository) {
-  return {
-    get(id: string) {
-      const todo = repository.findById(id);
-      if (!todo) throw new NotFoundError('Todo not found');
-      return todo;
-    },
-    // ...create, list, remove
-  };
-}
-```
-
-Health lives at `GET /health`. On Bun or Deno, `listen` comes from `@nextrush/adapter-bun`
-or `@nextrush/adapter-deno` instead. Deno reads `Deno.env.get('PORT')` in `config/index.ts`.
+Health answers at `GET /health`. On Node, import `listen` from `nextrush`; on Deno, import `listen` from `@nextrush/adapter-deno` and read `Deno.env.get('PORT')` in `src/config/index.ts`. Services throw `NotFoundError` or `BadRequestError` directly so route handlers stay free of `try/catch`.
 
   </Tab>
   <Tab value="Class-based">
 
-**Best for:** DI, decorators, structured architecture from day one.
-
-<FileTree
-  root="my-api"
-  files={[
-    'src/index.ts',
-    'src/app.module.ts',
-    'src/modules/health/health.module.ts',
-    'src/modules/health/health.controller.ts',
-    'src/modules/health/health.service.ts',
-    'src/modules/todos/todos.module.ts',
-    'src/modules/todos/todos.controller.ts',
-    'src/modules/todos/todos.service.ts',
-    'src/modules/todos/todos.repository.ts',
-    'src/modules/todos/__tests__/todos.service.test.ts',
-    'src/modules/todos/__tests__/todos.controller.test.ts',
-    'package.json',
-    'tsconfig.json',
-    '.gitignore',
-  ]}
-  highlight={['index.ts', 'app.module.ts', 'todos.controller.ts']}
-/>
-
-The root `AppModule` composes feature modules via `@Module({ imports })`, and the entry file wires
-the whole graph in one call:
+Use `class-based` when you want modules, controllers, decorators, and zero-reflection DI from day one. `AppModule` composes feature modules and mounts them under `/api`.
 
 ```ts title="src/index.ts (generated excerpt)"
-import { createApp, createRouter, listen } from 'nextrush';
+import { createApp, createRouter } from 'nextrush';
+import { listen } from '@nextrush/adapter-bun';
 import { registerModule } from 'nextrush/class';
 import { AppModule } from './app.module.js';
 
 const router = createRouter();
 const app = createApp({ router });
 
-// Wire the root module — registers the whole module graph in one call
 await registerModule(app, AppModule, { prefix: '/api' });
 
 await listen(app, PORT);
 ```
 
-```ts title="src/modules/health/health.controller.ts (generated)"
+```ts title="src/modules/health/health.controller.ts"
 import { Controller, Get } from 'nextrush/class';
 import { HealthService } from './health.service.js';
 
 @Controller('/health')
 export class HealthController {
+  static readonly inject = [HealthService] as const;
   constructor(private readonly health: HealthService) {}
 
   @Get()
@@ -447,166 +276,89 @@ export class HealthController {
 }
 ```
 
-Health lives at **`GET /api/health`** — the `/api` prefix comes from `registerModule`, not the
-controller decorator alone.
-
-Choosing `class-based` wires up `@nextrush/class` with zero-reflection DI (`static readonly inject`
-and WeakMap metadata) — works with Stage 3 or legacy decorators, with no `reflect-metadata` or
-`emitDecoratorMetadata` required.
+Health answers at `GET /api/health` because `registerModule` applies the `/api` prefix. DI uses `static readonly inject` and `WeakMap` metadata, so neither `reflect-metadata` nor `emitDecoratorMetadata` is required.
 
   </Tab>
   <Tab value="Full">
 
-**Best for:** Both routing styles in one service. A reference layout.
-
-<FileTree
-  root="my-api"
-  files={[
-    'src/index.ts',
-    'src/app.module.ts',
-    'src/modules/hello/hello.module.ts',
-    'src/modules/hello/hello.controller.ts',
-    'src/modules/hello/hello.service.ts',
-    'src/modules/hello/__tests__/hello.service.test.ts',
-    'src/routes/health.ts',
-    'src/middleware/error-handler.ts',
-    'package.json',
-    'tsconfig.json',
-    '.gitignore',
-  ]}
-  highlight={['index.ts', 'error-handler.ts', 'hello.service.test.ts']}
-/>
-
-`full` combines a functional `/health` route with a class-based module graph (`@Module`/`AppModule`
-via `registerModule`, the same standard as the class-based style) and `error-handler.ts` registered
-**first** in the middleware chain. Controllers mount under the `/api` prefix through the root
-module.
-
-Useful as a reference when you want both routing styles in one service — not the smallest starting
-point.
+Use `full` as a reference layout when you want both functional routes and class-based controllers in one service. It registers `error-handler.ts` first, mounts a functional `/health` route, and registers `AppModule` under `/api`.
 
   </Tab>
 </Tabs>
 
-</GuideAccordion>
+## Check generated package scripts
 
-<GuideAccordion
-  icon="list-checks"
-  iconColor="green"
-  title="Generated scripts reference"
-  description="package.json scripts differ by runtime — every style also includes a test script."
->
+Every template sets `test` to `vitest run`. The `dev`, `build`, and `start` scripts match the chosen runtime.
 
-| Runtime | `dev` | `build` |
-| --- | --- | --- |
-| `node` | `nextrush dev` | `nextrush build` |
-| `bun` | `bun nextrush dev` | `bun nextrush build` |
-| `deno` | `deno run … npm:nextrush dev` | `deno run … npm:nextrush build` |
+| Runtime | `dev` | `build` | `start` |
+| --- | --- | --- | --- |
+| `bun` | `bun nextrush dev` | `bun nextrush build` | `bun dist/index.js` |
+| `node` | `nextrush dev` | `nextrush build` | `node dist/index.js` |
+| `deno` | `deno run ... npm:nextrush dev` | `deno run ... npm:nextrush build` | `deno run --allow-net --allow-read --allow-env dist/index.js` |
 
-Start scripts: `node dist/index.js` (Node), `bun dist/index.js` (Bun), and
-`deno run --allow-net --allow-read --allow-env dist/index.js` (Deno). Every style's `test` script
-is `vitest run`.
+Deno routes `dev` and `build` through `nextrush` rather than running the entrypoint directly so decorator metadata matches Bun and Node. See [Deno runtime setup](/docs/getting-started/runtime/deno) for permission flags.
 
-Deno's `dev`/`build` scripts route through `nextrush dev` and `nextrush build` (not a raw
-`deno run` on the entry file) so decorator metadata stays consistent with Node and Bun. The
-`--allow-*` flags are Deno's permission model — see [Deno onboarding](/docs/getting-started/runtime/deno).
-
-</GuideAccordion>
-
-<GuideAccordion
-  icon="alert-triangle"
-  iconColor="red"
-  title="Common mistakes"
-  description="Skip the pitfalls that most often trip people up right after scaffolding."
-  meta="Troubleshooting"
->
-
+## Fix common scaffold issues
 
 <MistakeList>
   <Mistake
     severity="warn"
-  title="Wrong package name with dlx/npx"
-    symptom="Package not found when running pnpm dlx create nextrush"
-    cause="Direct invocations need the hyphenated npm name, not the create-space form"
-    fix="Use pnpm dlx create-nextrush or npx create-nextrush@latest"
+    title="Wrong package name with dlx or npx"
+    symptom="Package not found when running pnpm dlx create nextrush."
+    cause="Direct invocations require the hyphenated npm package name, not the space-separated create form."
+    fix="Run bunx create-nextrush, npx create-nextrush@latest, or pnpm dlx create-nextrush."
   />
   <Mistake
     severity="warn"
-  title="Old scaffold despite publishing a new version"
-    symptom="The generated project has a flat src/routes/ layout with no services/, repositories/, or config/ — even though the scaffolder was recently updated"
-    cause="pnpm 11.x (and Deno's npm: compatibility) can resolve @latest to an old cached version for packages with a version gap — a known resolution bug (pnpm#8659), not a problem with create-nextrush"
-    fix="Use npm create nextrush or bun create nextrush, which resolve @latest correctly — or use pnpm@10"
+    title="Stale scaffold generated on pnpm 11.x or Deno"
+    symptom="Generated project uses a flat src/routes/ layout without services/ or repositories/."
+    cause="pnpm 11.x and Deno npm: resolution can pin @latest to an older cached release (pnpm#8659)."
+    fix="Use bun create nextrush or npm create nextrush to fetch the latest release, or pin pnpm@10."
   />
   <Mistake
     severity="warn"
-  title="Looking for /health on a class-based project"
-    symptom="404 on GET /health after scaffolding class-based or full"
-    cause="Controllers register under the /api prefix"
-    fix="Try GET /api/health — or scaffold functional if you want /health at the root"
+    title="404 on GET /health in class-based or full projects"
+    symptom="GET /health returns 404 after scaffolding."
+    cause="registerModule mounts class-based controllers under the /api prefix."
+    fix="Request GET /api/health, or scaffold with --style functional if you want /health at the root."
   />
   <Mistake
     severity="info"
-  title="Git or install step failed"
-    symptom="CLI prints failed - see the error above but files exist on disk"
-    cause="Missing git on PATH, network blocked during install, or permission error"
-    fix="Files are already written — retry git init or pnpm install manually"
+    title="Install or git init failed after files were written"
+    symptom="The CLI prints a failure message, but the project folder already exists."
+    cause="Missing git binary, offline network during install, or directory permission error."
+    fix="Keep the generated files and re-run bun install or git init manually inside the folder."
   />
   <Mistake
     severity="warn"
-  title="Scaffolding into a non-empty directory"
-    symptom="CLI asks for confirmation before overwriting"
-    cause="Target folder already has files"
-    fix="Confirm only if you mean to merge, or pass a fresh directory name"
+    title="Scaffolding into a non-empty directory"
+    symptom="The CLI prompts for confirmation before overwriting existing files."
+    cause="The target directory already contains files."
+    fix="Confirm only if you intend to merge files, or pass a new directory name."
   />
 </MistakeList>
 
-</GuideAccordion>
-
-<GuideAccordion
-  icon="refresh-cw"
-  iconColor="green"
-  title="Keeping NextRush up to date"
-  description="How @latest can resolve to a stale cached version — and how to avoid it."
-  meta="How-to"
->
-
-
-Use **`npm create nextrush`** or **`bun create nextrush`** — `pnpm create nextrush` (bare) and
-`deno run -A npm:create-nextrush@latest` can resolve `@latest` to an **old cached version**
-on pnpm 11.x and Deno (a known resolution bug, [pnpm#8659](https://github.com/pnpm/pnpm/issues/8659)).
-Direct invocations (`npx`, `pnpm dlx`, `bunx`) need the **hyphenated** package name:
-`create-nextrush`, not `create nextrush`.
-
-</GuideAccordion>
-
-</div>
-
-<DocSectionEyebrow>What's next</DocSectionEyebrow>
-
-## Continue learning
-
-You have a running app — now make it yours. Each of these picks up exactly where the scaffolder left off:
+## Next steps
 
 <Cards>
   <Card
-  title="⭐ Task API Tutorial"
-  description="Hand-wire create, read, and honest 404s to learn the request pipeline. ~40 min · beginner"
+    title="Task API tutorial"
+    description="Hand-wire routes, JSON bodies, and honest 404s to understand the request pipeline."
     href="/docs/getting-started/quick-start"
   />
   <Card
-  title="Class-based controllers"
-  description="Build on class-based or full with guards, DI, and decorators. intermediate"
+    title="Class-based controllers"
+    description="Add guards, interceptors, filters, and DI on top of the class-based template."
     href="/docs/guides/api-development/class-based"
   />
   <Card
-  title="Dev tools"
-  description="Hot reload, production builds, and generator commands."
+    title="Dev tools"
+    description="Configure hot reload, production builds, and CLI code generators."
     href="/docs/guides/api-development/dev-tools"
   />
   <Card
-  title="Runtimes"
-  description="What changes on Bun, Deno, edge, and serverless once your project exists."
-    href="/docs/getting-started/runtime/node"
+    title="Choose a runtime"
+    description="Compare Bun, Node 24+, Edge, Serverless, and Deno once your project exists."
+    href="/docs/getting-started/runtime/decision-guide"
   />
 </Cards>
-

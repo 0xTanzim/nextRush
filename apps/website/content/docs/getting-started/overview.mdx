@@ -4,9 +4,20 @@ description: Visual map of NextRush covering the request flight, L2 adapters to 
 keywords: [overview, architecture, mental model, nextrush, bun, web standards, functional, class-based]
 ---
 
-Express leaves body parsing, types, and error shapes to you on every project. Fastify solves throughput but binds your app to Node.js. NestJS adds structure, yet demands decorators and modules before your first route responds.
+<DocHero eyebrow="Getting started · Mental model">
 
-NextRush keeps one small Web-Standard core across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom and you see every layer a request touches.
+Express leaves body parsing, types, and error shapes to you on every project. Fastify solves throughput but binds your app to Node.js. NestJS adds structure, yet requires decorators and modules before your first route responds.
+
+NextRush keeps one small Web-Standard core across five runtimes. Nothing runs unless you mount it. Read `app.ts` top to bottom to see every layer a request touches.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>L2 adapters to L1 core</DocHeroPill>
+  <DocHeroPill>Segment Trie router</DocHeroPill>
+  <DocHeroPill>Explicit middleware</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## Follow one request through every layer
 
@@ -34,7 +45,7 @@ Step through the live pipeline on Bun, Node, Edge, Lambda, or Deno. Toggle the 4
 
 ## Middleware, registrars, and extensions
 
-Three primitives attach behavior to `createApp()`. Each runs on a different schedule, so keep them separate in your head.
+Three APIs attach behavior to `createApp()`. Each runs on a different schedule, so keep them separate in your head.
 
 <ConceptCards cols={3}>
   <ConceptCard title="Middleware" tone="fn" badge="Per request" code="app.use()">

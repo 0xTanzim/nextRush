@@ -8,19 +8,33 @@ track: 'shared'
 architecture: 'packages/observe/ARCHITECTURE.md'
 ---
 
-`@nextrush/observe` is the primary observability entry point for NextRush. It wraps `@nextrush/telemetry` and integrates with `@nextrush/otel` and `@nextrush/profiler` to provide W3C Trace Context propagation, bounded HDR latency histograms, PII redaction, cardinality guards, structured wide events, and guarded inspection endpoints.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/src/index.ts)
+Wiring tracing, latency histograms, PII redaction, and inspection endpoints separately leaves apps with inconsistent correlation and unbounded metric cardinality.
 
-<PackageInstall packages={['@nextrush/observe']} />
+`@nextrush/observe` wraps `@nextrush/telemetry` and integrates with `@nextrush/otel` and `@nextrush/profiler` to provide W3C Trace Context propagation, bounded HDR histograms, wide events, and guarded `/_nextrush/*` endpoints.
 
-## Quick Start
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/observe</DocHeroPill>
+  <DocHeroPill>L1 Portable</DocHeroPill>
+  <DocHeroPill>W3C Trace Context</DocHeroPill>
+  <DocHeroPill>HDR Metrics</DocHeroPill>
+</div>
 
-Bun is the default runtime for local development. Node.js `>= 24.0.0` is supported with the same code.
+</DocHero>
 
-```ts
+<InstallPill pkg="@nextrush/observe" />
+
+<CheckListCard tone="info" pill="Source and runtime order">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md), and [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/src/index.ts).</CheckItem>
+  <CheckItem tone="info">Runtime priority order: Bun, Node >= 24, Edge (partial), Lambda (partial), Deno.</CheckItem>
+</CheckListCard>
+
+## Quick example on Bun
+
+```ts title="server.ts"
 import { createApp } from 'nextrush';
-import { observe, trace, count } from '@nextrush/observe';
+import { count, observe, trace } from '@nextrush/observe';
 
 const app = createApp({
   telemetry: observe({
@@ -36,17 +50,15 @@ app.get('/orders/:id', async (ctx) => {
     'db.operation.name': 'SELECT',
   });
   count('orders.fetched', 1);
-  return ctx.json(order);
+  ctx.json(order);
 });
 ```
 
 For class-based apps using `@nextrush/class`, register `ObserveModule.forRoot(options)` or `ObserveModule.forRootAsync({ inject, useFactory })`.
 
-## Observed Output
-
 <TerminalRun
   command="bun run src/index.ts"
-  note="Auto-mounted dev endpoints when endpoints is 'dev' (default outside production)"
+  note="Auto-mounted dev endpoints when endpoints is 'dev' (default outside production)."
   defaultOpen
   outputs={[
     {
@@ -96,7 +108,7 @@ For class-based apps using `@nextrush/class`, register `ObserveModule.forRoot(op
   ]}
 />
 
-## Exported Functions & Modules
+## Exported functions and modules
 
 <ApiTable
   title="@nextrush/observe exports"
@@ -190,81 +202,24 @@ For class-based apps using `@nextrush/class`, register `ObserveModule.forRoot(op
   track="shared"
   caption="Configuration options accepted by observe()"
   rows={[
-    {
-      name: 'service',
-      type: 'string',
-      defaultValue: "OTEL_SERVICE_NAME || 'nextrush-app'",
-      behavior: 'Logical service.name resource attribute.',
-    },
-    {
-      name: 'exportTo',
-      type: 'string',
-      defaultValue: 'OTEL_EXPORTER_OTLP_ENDPOINT',
-      behavior: 'Base OTLP collector URL. Auto-loads @nextrush/otel when installed.',
-    },
-    {
-      name: 'protocol',
-      type: "'auto' | 'http/protobuf' | 'http/json'",
-      defaultValue: "'auto'",
-      behavior: 'Wire protocol passed to the auto-loaded OTLP sink.',
-    },
-    {
-      name: 'sample',
-      type: 'number',
-      defaultValue: '1 (dev) / 0.01 (prod)',
-      behavior: 'Head sampling ratio between 0 and 1 inclusive.',
-    },
-    {
-      name: 'slowMs',
-      type: 'number',
-      behavior: 'Tail-promotion threshold in milliseconds for slow requests.',
-    },
-    {
-      name: 'captureErrors',
-      type: 'boolean',
-      defaultValue: 'true',
-      behavior: 'Always sample 5xx responses and unhandled exceptions (capped by errorSampleCapPerSec).',
-    },
-    {
-      name: 'traceServices',
-      type: 'boolean | { include?, exclude? }',
-      defaultValue: 'true',
-      behavior: 'Auto-trace @Service() and @Repository() provider methods when using @nextrush/class.',
-    },
-    {
-      name: 'wideEvents',
-      type: "'sampled' | 'errors' | 'all' | false",
-      defaultValue: "'sampled'",
-      behavior: 'Emit structured nextrush.event.v1 wide-event logs.',
-    },
-    {
-      name: 'endpoints',
-      type: "'dev' | false | ObserveEndpointsOption",
-      defaultValue: "'dev'",
-      behavior: 'Mounts /_nextrush/{metrics,traces/*,capabilities,agent-report,logs/stream,control,profile}. Fails closed in production without authorize.',
-    },
-    {
-      name: 'profiler',
-      type: 'ProfilerLike',
-      behavior: 'Optional createProfiler() instance. Auto-mounts POST /_nextrush/profile and shuts down on app.close().',
-    },
-    {
-      name: 'sourceContext',
-      type: 'false | ((stack: string) => Record<string, Primitive> | undefined)',
-      behavior: 'Optional hook to enrich captured error stacks with source metadata.',
-    },
-    {
-      name: 'allowPrivateTargets',
-      type: 'boolean',
-      defaultValue: 'false',
-      behavior: 'Allows exporting OTLP traffic to non-loopback private network hosts.',
-    },
+    { name: 'service', type: 'string', defaultValue: "OTEL_SERVICE_NAME || 'nextrush-app'", behavior: 'Logical service.name resource attribute.' },
+    { name: 'exportTo', type: 'string', defaultValue: 'OTEL_EXPORTER_OTLP_ENDPOINT', behavior: 'Base OTLP collector URL. Auto-loads @nextrush/otel when installed.' },
+    { name: 'protocol', type: "'auto' | 'http/protobuf' | 'http/json'", defaultValue: "'auto'", behavior: 'Wire protocol passed to the auto-loaded OTLP sink.' },
+    { name: 'sample', type: 'number', defaultValue: '1 (dev) / 0.01 (prod)', behavior: 'Head sampling ratio between 0 and 1 inclusive.' },
+    { name: 'slowMs', type: 'number', behavior: 'Tail-promotion threshold in milliseconds for slow requests.' },
+    { name: 'captureErrors', type: 'boolean', defaultValue: 'true', behavior: 'Always sample 5xx responses and unhandled exceptions (capped by errorSampleCapPerSec).' },
+    { name: 'traceServices', type: 'boolean | { include?, exclude? }', defaultValue: 'true', behavior: 'Auto-trace @Service() and @Repository() provider methods when using @nextrush/class.' },
+    { name: 'wideEvents', type: "'sampled' | 'errors' | 'all' | false", defaultValue: "'sampled'", behavior: 'Emit structured nextrush.event.v1 wide-event logs.' },
+    { name: 'endpoints', type: "'dev' | false | ObserveEndpointsOption", defaultValue: "'dev'", behavior: 'Mounts /_nextrush/{metrics,traces/*,capabilities,agent-report,logs/stream,control,profile}. Fails closed in production without authorize.' },
+    { name: 'profiler', type: 'ProfilerLike', behavior: 'Optional createProfiler() instance. Auto-mounts POST /_nextrush/profile and shuts down on app.close().' },
+    { name: 'sourceContext', type: 'false | ((stack: string) => Record<string, Primitive> | undefined)', behavior: 'Optional hook to enrich captured error stacks with source metadata.' },
+    { name: 'allowPrivateTargets', type: 'boolean', defaultValue: 'false', behavior: 'Allows exporting OTLP traffic to non-loopback private network hosts.' },
   ]}
 />
 
 Also re-exported from `@nextrush/telemetry`: `createTelemetry`, `createTracedFetch`, `injectTraceHeaders`, `isSampledTraceActive`, `responseTime`, `serverTiming`, `formatTimingMs`, `defaultTimeGetter`, `sanitizeTimingDescription`, `sanitizeTimingMetricName`, and `TelemetryConfigError`.
 
-## Common Pitfall
+## Guarding production endpoints
 
 <PatternCompare
   title="Production inspection endpoints"
@@ -297,9 +252,7 @@ Also re-exported from `@nextrush/telemetry`: `createTelemetry`, `createTracedFet
   }}
 />
 
-## Environment Variables
-
-`parseOtelEnv()` reads standard OpenTelemetry variables automatically:
+## Environment variables and error codes
 
 | Variable | Effect |
 | --- | --- |
@@ -316,8 +269,6 @@ Also re-exported from `@nextrush/telemetry`: `createTelemetry`, `createTracedFet
 | `OTEL_SDK_DISABLED` | Disables SDK export when set to `true` |
 | `OTEL_DENO` | Enables Deno native OTel detection when set to `true` |
 
-## Guarded Error Codes
-
 | Code | Trigger |
 | --- | --- |
 | `TELEMETRY_ENDPOINT_UNPROTECTED` | Production endpoints enabled without `authorize` or `allowUnauthenticatedInProduction: true`. |
@@ -330,20 +281,56 @@ Also re-exported from `@nextrush/telemetry`: `createTelemetry`, `createTracedFet
 | `TELEMETRY_LOG_STREAM_LIMIT` | Concurrent SSE client limit exceeded on `/_nextrush/logs/stream`. |
 | `TELEMETRY_TRACE_STREAM_LIMIT` | Concurrent SSE client limit exceeded on `/_nextrush/traces/stream`. |
 
-## Runtime Support
+| Runtime | Status | Notes |
+| --- | --- | --- |
+| Bun | Full | Default local runtime with periodic flush support. |
+| Node.js >= 24 | Full | Full tracing, HDR metrics, and profiler integration. |
+| Deno | Full | Supports `OTEL_DENO` interop. |
+| Edge / Serverless | Partial | Background flush timers are disabled on ephemeral isolates. |
 
-<RuntimeSupport
-  support={{
-    node: 'full',
-    bun: 'full',
-    deno: 'full',
-    edge: 'partial',
-    serverless: 'partial',
-  }}
-/>
+## Common mistakes
 
-`observe()` is portable across Node.js `>= 24`, Bun, Deno, and Edge/Serverless isolates. On ephemeral isolates, periodic background flush timers are disabled so work completes cleanly before isolate teardown.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Passing high-cardinality labels like userId to count()"
+    symptom="Telemetry throws TELEMETRY_CARDINALITY_SUSPECT_KEY."
+    cause="High-cardinality labels cause unbounded memory growth in HDR histograms and metric stores."
+    fix="Keep userId and requestId on spans via setContext(), and limit metric labels to bounded dimensions like route or status."
+  />
+  <Mistake
+    severity="warn"
+    title="Enabling /_nextrush/* endpoints in production without authorize"
+    symptom="Startup fails with TELEMETRY_ENDPOINT_UNPROTECTED."
+    cause="assertEndpointAuth() fails closed so traces, metrics, and logs are not exposed publicly."
+    fix="Provide an authorize(ctx) guard function or set endpoints: false in production."
+  />
+</MistakeList>
 
-## Internals & Architecture
+## Trade-offs
 
-For module layering, subpath entrypoints (`./otel`, `./profiler`, `./cls`, `./diagnostics`), and lifecycle ownership, see [packages/observe/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md).
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Unified tracing, metrics, logs, redaction, and dev inspection endpoints behind one `observe()` call with bounded memory.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Ephemeral Edge and Serverless isolates disable periodic flush timers and require explicit `flush()` calls.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Full `@opentelemetry/sdk-node` offers deeper third-party instrumentation packages at higher cold-start cost and dependency weight.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Keep `@nextrush/observe` L1 portable and auto-wire `@nextrush/otel` and `@nextrush/profiler` only when installed.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/otel" href="/docs/reference/otel">
+    Zero-dependency OTLP Protobuf and JSON wire exporter.
+  </Card>
+  <Card title="@nextrush/profiler" href="/docs/reference/profiler">
+    On-demand CPU and heap profiling endpoint.
+  </Card>
+</Cards>

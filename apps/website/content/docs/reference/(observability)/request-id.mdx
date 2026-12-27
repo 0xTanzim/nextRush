@@ -1,180 +1,158 @@
 ---
 title: 'Request ID'
 package: '@nextrush/request-id'
-description: 'Generate and track unique request identifiers for distributed tracing.'
+description: 'Generate, validate, and propagate request, correlation, and trace IDs across services.'
 keywords: [nextrush, observability, reference, request]
 ---
 
-Assign unique identifiers to every request for tracing, log correlation, and debugging across distributed systems. Uses `crypto.randomUUID()` for cryptographically secure ID generation with built-in validation to prevent header injection.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/request-id/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/request-id/ARCHITECTURE.md)
+Untrusted incoming ID headers open apps to log injection and spoofed trace correlation.
 
----
+`@nextrush/request-id` generates UUID v4 identifiers via `crypto.randomUUID()`, rejects malformed incoming headers by default, stores the ID on `ctx.state`, and exposes it in the response header.
 
-## Installation
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/request-id</DocHeroPill>
+  <DocHeroPill>UUID v4</DocHeroPill>
+  <DocHeroPill>Injection Guard</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-<PackageInstall packages={['@nextrush/request-id']} />
+</DocHero>
 
-## Minimal Usage
+<InstallPill pkg="@nextrush/request-id" />
 
-```typescript
-import { createApp } from '@nextrush/core';
-import { requestId } from '@nextrush/request-id';
+<CheckListCard tone="info" pill="Source and runtime order">
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/request-id/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/request-id/ARCHITECTURE.md).</CheckItem>
+  <CheckItem tone="info">Runtime priority order: Bun, Node >= 24, Edge, Lambda, Deno.</CheckItem>
+</CheckListCard>
 
-const app = createApp();
-app.use(requestId());
+## Quick example on Bun
 
-app.use(async (ctx) => {
-  const id = ctx.state.requestId;
-  ctx.json({ requestId: id });
-});
-```
-
-The middleware generates a UUID, stores it in `ctx.state.requestId`, and sets the `X-Request-Id` response header.
-
-## API Reference
-
-### `requestId(options?)`
-
-Create request ID middleware.
-
-**Signature:**
-
-```ts
-function requestId(options?: RequestIdOptions): Middleware;
-```
-
-**Default behavior:** Generates a UUID v4, trusts validated incoming IDs, stores in `ctx.state.requestId`, and sets the `X-Request-Id` response header.
-
-<TypeTable
-  title="RequestIdOptions"
-  types={{
-    header: {
-      type: 'string',
-      description: 'Header name to read/write',
-      default: "'X-Request-Id'",
-      optional: true,
-    },
-    generator: {
-      type: '() => string',
-      description: 'Custom ID generator function',
-      default: 'crypto.randomUUID()',
-      optional: true,
-    },
-    trustIncoming: {
-      type: 'boolean',
-      description: 'Accept validated incoming IDs from the request header',
-      default: 'false',
-      optional: true,
-    },
-    validator: {
-      type: '(id: string) => boolean',
-      description: 'Validator for incoming IDs',
-      default: 'isValidUuid',
-      optional: true,
-    },
-    maxLength: {
-      type: 'number',
-      description: 'Maximum allowed incoming ID length',
-      default: '128',
-      optional: true,
-    },
-    stateKey: {
-      type: 'string',
-      description: 'Key to store ID in ctx.state',
-      default: "'requestId'",
-      optional: true,
-    },
-    exposeHeader: {
-      type: 'boolean',
-      description: 'Set ID in response header',
-      default: 'true',
-      optional: true,
-    },
-  }}
-/>
-
-<Callout type="warn">
-  When `trustIncoming` is set to `true`, incoming IDs pass both `validateId()` (length + safe
-  characters) and the configured `validator` before use. Invalid IDs are discarded and a new one is
-  generated. The default is `false` — enable it only for internal services behind trusted proxies.
-</Callout>
-
-### `correlationId(options?)`
-
-Request ID middleware using the `X-Correlation-Id` header and `ctx.state.correlationId` state key. Accepts the same options as `requestId()` except `header` and `stateKey`.
-
-```ts
-import { correlationId } from '@nextrush/request-id';
-
-app.use(correlationId());
-```
-
-### `traceId(options?)`
-
-Request ID middleware using the `X-Trace-Id` header and `ctx.state.traceId` state key. Accepts the same options as `requestId()` except `header` and `stateKey`.
-
-```ts
-import { traceId } from '@nextrush/request-id';
-
-app.use(traceId());
-```
-
-### Validation Utilities
-
-The package exports validation helpers for working with request IDs in your own code:
-
-```ts
-import {
-  isValidUuid, // UUID v4 format check
-  isSafeId, // Alphanumeric, hyphens, underscores only
-  isValidLength, // Length within bounds (1–128 by default)
-  validateId, // isSafeId + isValidLength combined
-  createValidator, // createValidator(maxLength?) — returns custom validator
-  defaultValidator, // isValidUuid
-  permissiveValidator, // validateId with default max length
-} from '@nextrush/request-id';
-```
-
-### Constants
-
-All default values are exported as named constants:
-
-```ts
-import {
-  DEFAULT_HEADER, // 'X-Request-Id'
-  CORRELATION_HEADER, // 'X-Correlation-Id'
-  TRACE_HEADER, // 'X-Trace-Id'
-  DEFAULT_STATE_KEY, // 'requestId'
-  CORRELATION_STATE_KEY, // 'correlationId'
-  TRACE_STATE_KEY, // 'traceId'
-  DEFAULT_MAX_LENGTH, // 128
-  defaultGenerator, // () => crypto.randomUUID()
-} from '@nextrush/request-id';
-```
-
-## Practical Example: Forwarding IDs Across Services
-
-```ts
-import { createApp } from '@nextrush/core';
-import { requestId, correlationId } from '@nextrush/request-id';
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { correlationId, requestId } from '@nextrush/request-id';
 
 const app = createApp();
 app.use(requestId());
 app.use(correlationId());
 
-app.use(async (ctx) => {
-  const response = await fetch('https://api.internal.example.com/data', {
+app.get('/forward', async (ctx) => {
+  const res = await fetch('https://api.internal/data', {
     headers: {
       'X-Request-Id': ctx.state.requestId as string,
       'X-Correlation-Id': ctx.state.correlationId as string,
     },
   });
-  ctx.json(await response.json());
+  ctx.json(await res.json());
 });
+
+serve(app, { port: 3000 });
 ```
 
-## Related
+<TerminalRun
+  command="curl -i http://localhost:3000/forward"
+  note="Incoming headers are ignored unless trustIncoming: true is explicitly set."
+  outputs={[
+    {
+      label: 'Response headers',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /forward HTTP/1.1',
+      log: 'X-Request-Id: 550e8400-e29b-41d4-a716-446655440000\nX-Correlation-Id: 6ba7b810-9dad-11d1-80b4-00c04fd430c8',
+    },
+  ]}
+/>
 
-- [Middleware Overview](/docs/reference) — All middleware packages
-- [@nextrush/helmet](/docs/reference/helmet) — Security headers
+## Options and helpers
+
+<ApiTable
+  title="RequestIdOptions"
+  track="shared"
+  rows={[
+    { name: 'header', type: 'string', defaultValue: "'X-Request-Id'", behavior: 'Header name read on input and written on output.' },
+    { name: 'generator', type: '() => string', defaultValue: 'crypto.randomUUID()', behavior: 'Custom identifier generator function.' },
+    { name: 'trustIncoming', type: 'boolean', defaultValue: 'false', behavior: 'Accept validated incoming header IDs instead of always generating a new ID.' },
+    { name: 'validator', type: '(id: string) => boolean', defaultValue: 'isValidUuid', behavior: 'Predicate run on incoming IDs when trustIncoming is true.' },
+    { name: 'maxLength', type: 'number', defaultValue: '128', behavior: 'Maximum permitted length for incoming IDs.' },
+    { name: 'stateKey', type: 'string', defaultValue: "'requestId'", behavior: 'Property key written to ctx.state.' },
+    { name: 'exposeHeader', type: 'boolean', defaultValue: 'true', behavior: 'Write the resolved ID to the response header.' },
+  ]}
+/>
+
+<ConceptCard title="Enable trustIncoming only behind trusted proxies" tone="warn" badge="Security">
+  When `trustIncoming` is `true`, incoming IDs must pass both `validateId()` (length and safe characters) and the configured `validator`. Invalid values are discarded and replaced with a fresh generated ID. Keep the default `false` on public edge endpoints.
+</ConceptCard>
+
+```ts title="Presets, validators, and constants"
+import {
+  CORRELATION_HEADER,
+  CORRELATION_STATE_KEY,
+  DEFAULT_HEADER,
+  DEFAULT_MAX_LENGTH,
+  DEFAULT_STATE_KEY,
+  TRACE_HEADER,
+  TRACE_STATE_KEY,
+  correlationId,
+  createValidator,
+  defaultGenerator,
+  defaultValidator,
+  isSafeId,
+  isValidLength,
+  isValidUuid,
+  permissiveValidator,
+  traceId,
+  validateId,
+} from '@nextrush/request-id';
+
+app.use(correlationId()); // X-Correlation-Id -> ctx.state.correlationId
+app.use(traceId());       // X-Trace-Id -> ctx.state.traceId
+```
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Setting trustIncoming: true on public endpoints"
+    symptom="External callers can spoof or reuse arbitrary request IDs in logs."
+    cause="Without a trusted proxy stripping client headers, any client can send a valid UUID."
+    fix="Leave trustIncoming: false at the edge and enable it only on internal hops behind a trusted gateway."
+  />
+  <Mistake
+    severity="warn"
+    title="Using custom non-UUID IDs with the default validator"
+    symptom="Incoming IDs are silently replaced with newly generated UUIDs."
+    cause="The default validator is isValidUuid, which rejects non-UUID formats."
+    fix="Pass validator: permissiveValidator or createValidator(maxLength) when upstream services send non-UUID IDs."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Zero external dependencies, cryptographic UUID v4 generation, and built-in validation against header injection.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Does not emit OpenTelemetry spans or W3C `traceparent` headers by itself.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/logger` when you want automatic request logging plus `ctx.log`, or `@nextrush/observe` for W3C Trace Context propagation.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Default `trustIncoming: false` favors safety at the public edge while allowing opt-in propagation for internal services.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Related docs
+
+<Cards>
+  <Card title="@nextrush/logger" href="/docs/reference/logger">
+    Structured request logging with correlation IDs.
+  </Card>
+  <Card title="@nextrush/helmet" href="/docs/reference/helmet">
+    HTTP security response headers.
+  </Card>
+</Cards>

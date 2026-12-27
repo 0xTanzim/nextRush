@@ -1,566 +1,185 @@
 ---
 title: 'Decorators'
 package: '@nextrush/class'
-description: 'Controller, route, parameter, response, guard, interceptor, and filter decorators.'
+description: 'Controller, route, parameter, validation, response, guard, interceptor, filter, and telemetry decorators from nextrush/class.'
 keywords: [class, decorators, nextrush, reference]
 ---
 
-Class, route, parameter, response, guard, interceptor, and exception-filter decorators from
-`nextrush/class`. For dependency-injection decorators (`@Service`, `@Repository`, `@Config`,
-`@inject`), see [Dependency Injection](/docs/reference/class/di).
-
----
-
-## Installation
-
-<PackageInstall packages={['nextrush']} />
-
-Or install `@nextrush/class` directly:
-
-<PackageInstall packages={['@nextrush/class']} />
-
-<Callout type="info" title="Zero-reflection decorators">
-  No `reflect-metadata` or `emitDecoratorMetadata` is required. `@nextrush/class` stores decorator
-  metadata in internal `WeakMap`s and `Symbol`s, and supports both legacy
-  (`experimentalDecorators: true`) and TC39 Stage 3 decorators. If you prefer zero decorators
-  (e.g. for Node native type stripping), use [`defineController()`](/docs/reference/class/controllers#definecontroller).
-</Callout>
-
----
-
-## Quick Start
-
-```typescript
-import { Controller, Get, Post, Body, Param } from 'nextrush/class';
-
-@Controller('/users')
-class UserController {
-  @Get()
-  list() {
-    return [{ id: 1, name: 'Alice' }];
-  }
-
-  @Get('/:id')
-  findOne(@Param('id') id: string) {
-    return { id, name: 'Alice' };
-  }
-
-  @Post()
-  create(@Body() data: { name: string }) {
-    return { id: Date.now(), ...data };
-  }
-}
-```
-
----
-
-## Controller Decorator
-
-Define a controller class with an optional base path prefix:
-
-```ts
-@Controller('/users')
-class UserController {}
-```
-
-Attach controller-wide tags, middleware, guards, interceptors, filters, or custom metadata with `@Tags(...)`, `@UseMiddleware(...)`, `@UseGuard(...)`, `@UseInterceptor(...)`, `@UseFilter(...)`, and `@SetMetadata(...)`.
-
----
-
-## Route Decorators
-
-Map methods to HTTP endpoints:
-
-```typescript
-@Controller('/items')
-class ItemController {
-  @Get() // GET /items
-  list() {}
-
-  @Get('/:id') // GET /items/:id
-  findOne() {}
-
-  @Post() // POST /items
-  create() {}
-
-  @Put('/:id') // PUT /items/:id
-  replace() {}
-
-  @Patch('/:id') // PATCH /items/:id
-  update() {}
-
-  @Delete('/:id') // DELETE /items/:id
-  remove() {}
-
-  @Head() // HEAD /items
-  head() {}
-
-  @Options() // OPTIONS /items
-  options() {}
-
-  @HttpQuery('/search') // QUERY /items/search (safe, idempotent query with request body)
-  @AcceptQuery('application/json', 'application/sql')
-  search(@Body() query: { filter: string }) {}
-
-  @All('/hook') // All methods on /items/hook
-  webhook() {}
-}
-```
-
-<Callout type="info" title="@HttpQuery vs @Query">
-  `@HttpQuery()` maps a controller method to the RFC 10008 HTTP `QUERY` method, whereas `@Query()`
-  binds URL search parameters (`?page=1`) on any route handler. Pair `@HttpQuery()` with
-  `@AcceptQuery(...mediaTypes)` to enforce `415 Unsupported Media Type` and advertise `Accept-Query`
-  headers automatically.
-</Callout>
-
----
-
-## Parameter Decorators
-
-Extract data from requests.
-
-### `@Body`
-
-```typescript
-@Post()
-create(@Body() data: CreateUserDto) {
-  // data = full parsed body
-}
-
-@Post()
-createWithField(@Body('name') name: string) {
-  // name = body.name
-}
-```
-
-### `@Param`
-
-```typescript
-@Get('/:id')
-findOne(@Param('id') id: string) {
-  // id = route param :id
-}
-
-@Get('/:category/:id')
-findByCategory(@Param() params: { category: string; id: string }) {
-  // params = all route params
-}
-```
-
-### `@Query`
-
-```typescript
-@Get()
-list(@Query('page') page: string, @Query('limit') limit: string) {
-  // ?page=1&limit=10
-}
-
-@Get()
-search(@Query() query: Record<string, string>) {
-  // query = all query params
-}
-```
-
-### `@Header`
-
-```typescript
-@Get()
-info(@Header('authorization') auth: string) {
-  // auth = Authorization header
-}
-
-@Get()
-allHeaders(@Header() headers: Record<string, string>) {
-  // headers = all headers
-}
-```
-
-### `@Ctx`
-
-```typescript
-import type { RouteContext } from 'nextrush/class';
-
-@Get()
-handler(@Ctx() ctx: RouteContext) {
-  // Full access to request/response
-}
-```
-
-### `@Validated`
-
-Inject the validated, Standard Schema-parsed payload from `@Validate()`:
-
-```typescript
-import { z } from 'zod';
-import { Controller, Post, Validate, Validated } from 'nextrush/class';
-
-const CreateUserSchema = z.object({
-  name: z.string().min(1),
-  email: z.string().email(),
-});
-
-@Controller('/users')
-class UserController {
-  @Post()
-  @Validate({ body: CreateUserSchema })
-  create(@Validated('body') body: z.infer<typeof CreateUserSchema>) {
-    return body;
-  }
-}
-```
-
-### Custom Parameter Decorators
-
-Create reusable parameter decorators with `createParamDecorator()`:
-
-```typescript
-import { createParamDecorator, Controller, Get } from 'nextrush/class';
-import type { RouteContext } from 'nextrush/class';
-
-const CurrentUser = createParamDecorator((_data, ctx: RouteContext) => ctx.state.user);
-
-const ApiKey = createParamDecorator((headerName: string | undefined, ctx: RouteContext) =>
-  ctx.get(headerName ?? 'x-api-key'),
-);
-
-@Controller('/users')
-class UserController {
-  @Get('/me')
-  getProfile(@CurrentUser() user: unknown) {
-    return user;
-  }
-
-  @Get('/data')
-  getData(@ApiKey('x-api-key') apiKey: string | undefined) {
-    return { apiKey };
-  }
-}
-```
-
-<Callout type="info">
-  `createParamDecorator` requires `experimentalDecorators` (or `defineController()` for
-  decorator-free routes). It can only be used on method parameters, not constructor parameters.
-</Callout>
-
----
-
-## Validation & OpenAPI Decorators
-
-### `@Validate(input, options?)`
-
-Validate `body`, `query`, `params`, and/or `headers` using any [Standard Schema](https://standardschema.dev/) validator (Zod, Valibot, ArkType, etc.):
-
-```typescript
-import { z } from 'zod';
-import { Controller, Post, Validate, Validated } from 'nextrush/class';
-
-@Controller('/orders')
-class OrderController {
-  @Post('/:orgId')
-  @Validate({
-    params: z.object({ orgId: z.string().uuid() }),
-    query: z.object({ dryRun: z.coerce.boolean().optional() }),
-    body: z.object({ items: z.array(z.string()).min(1) }),
-    headers: z.object({ 'x-idempotency-key': z.string().optional() }),
-  })
-  create(
-    @Validated('params') params: { orgId: string },
-    @Validated('query') query: { dryRun?: boolean },
-    @Validated('body') body: { items: string[] },
-  ) {
-    return { params, query, body };
-  }
-}
-```
-
-Invalid input throws `ValidationError` (default HTTP status `400`, customizable via `{ errorStatus }`).
-
-### `@Returns(status, schema, options?)`
-
-Document response schemas for OpenAPI generation (`@nextrush/middleware-openapi` / `nextrush inspect`):
-
-```typescript
-import { z } from 'zod';
-import { Controller, Get, Returns, Summary, Tags } from 'nextrush/class';
-
-const UserSchema = z.object({ id: z.string(), name: z.string() });
-
-@Tags('users')
-@Controller('/users')
-class UserController {
-  @Summary('List users')
-  @Returns(200, z.array(UserSchema), { description: 'Array of users' })
-  @Get()
-  list() {
-    return [];
-  }
-}
-```
-
----
-
-## Response Decorators
-
-### `@SetHeader`
-
-Set response headers on a route. Multiple headers stack:
-
-```typescript
-import { SetHeader, Controller, Get } from 'nextrush/class';
-
-@Controller('/api')
-class ApiController {
-  @SetHeader('X-Custom-Header', 'my-value')
-  @SetHeader('Cache-Control', 'no-store')
-  @Get('/data')
-  getData() {
-    return { result: 'ok' };
-  }
-}
-```
-
-Headers are precomputed at build time and applied before the handler sends a response.
-
-### `@Redirect`
-
-Redirect the request to another URL. Default status code is `302` (Found).
-
-```typescript
-import { Redirect, Controller, Get } from 'nextrush/class';
-
-@Controller('/legacy')
-class LegacyController {
-  @Redirect('/new-dashboard', 301)
-  @Get('/dashboard')
-  oldDashboard() {
-    // Handler return value is ignored when @Redirect is applied
-  }
-
-  @Redirect('/default-page')
-  @Get('/home')
-  home() {
-    // Return a string to override the redirect URL
-    return '/custom-page';
-  }
-
-  @Redirect('/fallback')
-  @Get('/dynamic')
-  dynamic() {
-    // Return { url?, statusCode? } to override both
-    return { url: '/new-location', statusCode: 307 };
-  }
-}
-```
-
-**Override behavior:**
-
-| Return value | Effect |
-| --- | --- |
-| `void` | Uses the URL and status code from the decorator |
-| `string` | Overrides the redirect URL |
-| `{ url?, statusCode? }` | Overrides URL and/or status code |
-
-The redirect is implemented via the `Location` header, not `ctx.redirect()`.
-
-### `@HttpCode`
-
-Set a fixed HTTP status code for a route, resolved at build time and applied when the handler
-returns without setting `ctx.status` itself.
-
-```typescript
-import { HttpCode, Controller, Post } from 'nextrush/class';
-
-@Controller('/users')
-class UserController {
-  @HttpCode(201)
-  @Post()
-  create() {
-    return { created: true };
-  }
-}
-```
-
----
-
-## Guards
-
-Guards control access to routes by returning a boolean. Write them as functions or as
-DI-injectable classes.
-
-<Tabs items={['Function Guards', 'Class Guards']}>
-  <Tab value="Function Guards">
-
-```ts
-import type { GuardFn, GuardContext } from 'nextrush/class';
-
-// Simple guard
-const AuthGuard: GuardFn = async (ctx) => {
-  return Boolean(ctx.get('authorization'));
-};
-
-// Guard factory
-const RoleGuard =
-  (roles: string[]): GuardFn =>
-  async (ctx) => {
-    const user = ctx.state.user as { role: string } | undefined;
-    return user ? roles.includes(user.role) : false;
-  };
-
-@UseGuard(AuthGuard)
-@UseGuard(RoleGuard(['admin']))
-@Controller('/admin')
-class AdminController {
-  @Get()
-  dashboard() {
-    return { admin: true };
-  }
-}
-```
-
-  </Tab>
-  <Tab value="Class Guards">
-
-```ts
-import type { CanActivate, GuardContext } from 'nextrush/class';
-import { Service } from 'nextrush/class';
-
-@Service()
-class AuthGuard implements CanActivate {
-  async canActivate(ctx: GuardContext): Promise<boolean> {
-    const token = ctx.get('authorization');
-    if (!token) return false;
-
-    const user = await verifyToken(token);
-    ctx.state.user = user;
-    return Boolean(user);
-  }
-}
-
-// Use class guard - resolved from DI
-@UseGuard(AuthGuard)
-@Controller('/protected')
-class ProtectedController {}
-```
-
-  </Tab>
-</Tabs>
-
-### Guard Execution Order
-
-Guards run in order: class guards first, then method guards.
-
-```typescript
-@UseGuard(ClassGuard1) // 1st
-@UseGuard(ClassGuard2) // 2nd
-@Controller('/example')
-class ExampleController {
-  @UseGuard(MethodGuard1) // 3rd
-  @UseGuard(MethodGuard2) // 4th
-  @Get()
-  handler() {}
-}
-```
-
-<Callout type="info" title="403 vs other statuses from a guard">
-  Returning `false` produces a `GuardForbiddenError` (403). To return a different status,
-  **throw** a typed error instead — it propagates unchanged. For example, `throw new
-  UnauthorizedError()` (from `@nextrush/errors`) yields a 401. Thrown guard errors are never
-  downgraded to a generic 403.
-</Callout>
-
-### Route Metadata (`@SetMetadata` & `createMetadataDecorator`)
-
-Attach arbitrary key-value metadata to controllers or methods and read it inside guards via `GuardContext`:
-
-```typescript
+<DocHero eyebrow="Package reference">
+
+Scattering route definitions, validation schemas, auth checks, and response headers across separate setup blocks makes endpoint contracts hard to scan.
+
+`@nextrush/class` attaches metadata through `WeakMap` and `Symbol` stores with zero `reflect-metadata`. Class and method decorators work under both legacy and TC39 Stage 3 decorators; parameter decorators require `experimentalDecorators: true`.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/class</DocHeroPill>
+  <DocHeroPill>Singular decorators</DocHeroPill>
+  <DocHeroPill>Standard Schema</DocHeroPill>
+  <DocHeroPill>Zero reflection</DocHeroPill>
+</div>
+
+</DocHero>
+
+<InstallPill pkg="@nextrush/class" />
+
+<CheckListCard tone="info" pill="Decorator rules">
+  <CheckItem tone="info">All attachment decorators are singular: `@UseGuard`, `@UseInterceptor`, `@UseFilter`, `@UseMiddleware`.</CheckItem>
+  <CheckItem tone="warn">Parameter decorators (`@Body`, `@Param`, `@Query`, `@Header`, `@Ctx`, `@Validated`, and `createParamDecorator()`) require `experimentalDecorators: true` in `tsconfig.json`. Otherwise use `defineController()`.</CheckItem>
+</CheckListCard>
+
+## Request execution order
+
+Every controller route runs through the compiled pipeline in fixed order.
+
+<DiagramFrame
+  title="Class route execution pipeline"
+  mode="mermaid"
+  track="cls"
+  chart={`flowchart LR
+    A["Request"]:::input --> B["@UseMiddleware"]:::gate
+    B --> C["@UseGuard (class then method)"]:::gate
+    C -->|false| D["403 GuardForbiddenError"]:::err
+    C -->|true| E["@UseInterceptor"]:::gate
+    E --> F["@Validate + params"]:::gate
+    F -->|invalid| G["400 ValidationError"]:::err
+    F -->|valid| H["Handler method"]:::ok
+    H -.thrown error.-> I["@UseFilter / @Catch"]:::warn`}
+  axFallback={`Requests run @UseMiddleware, then @UseGuard (class guards before method guards; returning false throws 403 GuardForbiddenError), then @UseInterceptor, then @Validate and parameter extraction (invalid input throws 400 ValidationError), then the handler method. Any thrown error checks method-level then class-level @UseFilter/@Catch filters before rethrowing to global error middleware.`}
+/>
+
+## Quick example on Bun
+
+```ts title="users.controller.ts"
+import { createApp, serve } from 'nextrush';
 import {
   Controller,
   Get,
-  SetMetadata,
+  HttpCode,
+  Param,
+  Post,
   UseGuard,
-  createMetadataDecorator,
+  Validate,
+  Validated,
+  registerControllers,
   type GuardFn,
 } from 'nextrush/class';
+import { z } from 'zod';
 
-const Roles = createMetadataDecorator<string[]>('roles');
+const requireAuth: GuardFn = (ctx) => Boolean(ctx.get('authorization'));
+const CreateUser = z.object({ name: z.string().min(1) });
 
-const RoleGuard: GuardFn = (ctx) => {
-  if (!ctx.hasMetadata('roles')) return true;
-  const required = ctx.getMetadata<string[]>('roles') ?? [];
-  const user = ctx.state.user as { role: string } | undefined;
-  return user !== undefined && required.includes(user.role);
-};
-
-@UseGuard(RoleGuard)
-@Controller('/admin')
-class AdminController {
-  @Roles('admin')
-  @Get('/users')
-  listUsers() {
-    return [];
+@UseGuard(requireAuth)
+@Controller('/users')
+class UserController {
+  @Get('/:id')
+  findOne(@Param('id') id: string) {
+    return { id, name: 'Ada' };
   }
 
-  @SetMetadata('public', true)
-  @Get('/health')
-  health() {
-    return { ok: true };
+  @Post()
+  @HttpCode(201)
+  @Validate({ body: CreateUser })
+  create(@Validated('body') body: z.infer<typeof CreateUser>) {
+    return { created: true, name: body.name };
   }
 }
+
+const app = createApp();
+registerControllers(app, [UserController]);
+serve(app, { port: 3000 });
 ```
 
-### Guard Context
-
-Guards receive a lightweight context — no response methods, only request data, route metadata, and `state`:
-
-<TypeTable
-  title="GuardContext"
-  types={{
-    method: { type: 'string', description: 'HTTP request method' },
-    path: { type: 'string', description: 'Request path' },
-    params: { type: 'Readonly<Record<string, string>>', description: 'Route parameters' },
-    query: {
-      type: 'Readonly<Record<string, string | readonly string[] | undefined>>',
-      description: 'Query parameters',
+<TerminalRun
+  command="curl -i http://localhost:3000/users/42 -H 'authorization: Bearer token'"
+  note="Run bun users.controller.ts first, then test an authorized call and a guard rejection."
+  outputs={[
+    {
+      label: 'Authorized GET /users/42',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /users/42 HTTP/1.1',
+      json: '{"id":"42","name":"Ada"}',
     },
-    headers: {
-      type: 'Readonly<Record<string, string | readonly string[] | undefined>>',
-      description: 'Request headers',
+    {
+      label: 'Missing Authorization header',
+      status: '403 Forbidden',
+      statusTone: 'err',
+      request: 'GET /users/42 HTTP/1.1',
+      log: 'GuardForbiddenError: Guard returned false.',
     },
-    body: { type: 'unknown', description: 'Parsed request body' },
-    state: {
-      type: 'Record<string, unknown>',
-      description: 'Mutable state bag shared between middleware, guards, and handlers',
-    },
-    metadata: {
-      type: 'ReadonlyMap<string | symbol, unknown>',
-      description: 'Merged controller + route metadata set via @SetMetadata / createMetadataDecorator',
-    },
-    'get(name)': {
-      type: '(name: string) => string | undefined',
-      description: 'Get a specific header value',
-    },
-    'getMetadata(key)': {
-      type: '<T = unknown>(key: string | symbol) => T | undefined',
-      description: 'Read a metadata entry by key (method metadata overrides controller metadata)',
-    },
-    'hasMetadata(key)': {
-      type: '(key: string | symbol) => boolean',
-      description: 'Check whether a metadata key is present on the route or controller',
-    },
-  }}
+  ]}
 />
 
----
+## Controller and route decorators
 
-## Interceptors
+`@Controller(prefix?)` marks a class as a controller. Combine it with route decorators on methods.
 
-`@UseInterceptor` runs cross-cutting logic around a handler's execution — usable at both the
-controller and method level, mirroring `@UseGuard`.
+<ApiTable
+  title="Class and route decorators"
+  track="cls"
+  rows={[
+    { name: '@Controller(prefix?)', type: 'class', behavior: 'Registers a controller class with an optional base path prefix.' },
+    { name: '@Get(path?)', type: 'method', behavior: 'Maps GET (and automatic HEAD) to the method.' },
+    { name: '@Post(path?)', type: 'method', behavior: 'Maps POST to the method.' },
+    { name: '@Put(path?)', type: 'method', behavior: 'Maps PUT to the method.' },
+    { name: '@Patch(path?)', type: 'method', behavior: 'Maps PATCH to the method.' },
+    { name: '@Delete(path?)', type: 'method', behavior: 'Maps DELETE to the method.' },
+    { name: '@Head(path?)', type: 'method', behavior: 'Maps explicit HEAD to the method.' },
+    { name: '@Options(path?)', type: 'method', behavior: 'Maps OPTIONS to the method.' },
+    { name: '@All(path?)', type: 'method', behavior: 'Maps all standard HTTP methods except TRACE and CONNECT.' },
+    { name: '@HttpQuery(path?)', type: 'method', behavior: 'Maps an RFC 10008 body-bearing QUERY route. Distinct from the @Query() parameter decorator.' },
+    { name: '@AcceptQuery(...mediaTypes)', type: 'method', behavior: 'Enforces Content-Type allow-list on @HttpQuery() routes and emits Accept-Query (415 on mismatch).' },
+  ]}
+/>
 
-```typescript
-import { UseInterceptor, Controller, Get } from 'nextrush/class';
-import type { Interceptor } from 'nextrush/class';
+## Parameter decorators
+
+All parameter decorators require `experimentalDecorators: true` in `tsconfig.json`. For decorator-free parameter binding, use `defineController()`.
+
+<ApiTable
+  title="Parameter decorators"
+  track="cls"
+  rows={[
+    { name: '@Body(key?)', type: 'param', behavior: 'Injects the full parsed body, or one named field when key is provided.' },
+    { name: '@Param(key?)', type: 'param', behavior: 'Injects all route params or one named :param.' },
+    { name: '@Query(key?)', type: 'param', behavior: 'Injects all URL query params or one named query key.' },
+    { name: '@Header(name?)', type: 'param', behavior: 'Injects all headers or one named header value.' },
+    { name: '@Ctx()', type: 'param', behavior: 'Injects the full RouteContext. Remember ctx.json() returns void.' },
+    { name: '@Validated(target?)', type: 'param', behavior: 'Injects the Standard Schema output produced by @Validate() for body, query, params, or headers.' },
+    { name: 'createParamDecorator(fn)', type: 'factory', behavior: 'Creates a custom method parameter decorator receiving (data, ctx: RouteContext). Not valid on constructors.' },
+  ]}
+/>
+
+## Validation, response, and OpenAPI decorators
+
+<ApiTable
+  title="Validation, response, and metadata decorators"
+  track="cls"
+  rows={[
+    { name: '@Validate(input, options?)', type: 'method', behavior: 'Validates body, query, params, or headers via any Standard Schema library (Zod, Valibot, ArkType). Throws ValidationError (default 400).' },
+    { name: '@HttpCode(status)', type: 'method', behavior: 'Sets a fixed HTTP status code when the handler returns without setting ctx.status.' },
+    { name: '@SetHeader(name, value)', type: 'method', behavior: 'Precomputes and applies a response header. Multiple decorators stack.' },
+    { name: '@Redirect(url, status?)', type: 'method', defaultValue: '302', behavior: 'Sets Location header. Returning a string overrides url; returning { url?, statusCode? } overrides both.' },
+    { name: '@Returns(status, schema, options?)', type: 'method', behavior: 'Declares an OpenAPI response schema for @nextrush/middleware-openapi and inspection.' },
+    { name: '@Endpoint(meta)', type: 'method', behavior: 'Attaches structured endpoint documentation metadata.' },
+    { name: '@Summary(text)', type: 'method', behavior: 'Sets the OpenAPI summary for a route.' },
+    { name: '@Tags(...tags)', type: 'class / method', behavior: 'Attaches OpenAPI tags to a controller or route.' },
+    { name: '@Deprecated()', type: 'class / method', behavior: 'Marks a controller or route as deprecated in OpenAPI metadata.' },
+    { name: '@SetMetadata(key, value)', type: 'class / method', behavior: 'Attaches custom key-value metadata read by guards via ctx.getMetadata(key).' },
+    { name: 'createMetadataDecorator<T>(key)', type: 'factory', behavior: 'Returns a typed decorator wrapping @SetMetadata(key, value).' },
+  ]}
+/>
+
+## Guards, interceptors, middleware, and filters
+
+Class guards, interceptors, and filters are resolved from the DI container so they can inject services. Filters resolve lazily only when an error is thrown.
+
+```ts title="filter-and-interceptor.ts"
+import { Catch, Controller, Get, Service, UseFilter, UseInterceptor } from 'nextrush/class';
+import type { ExceptionFilter, Interceptor } from 'nextrush/class';
+import type { Context } from '@nextrush/types';
+
+class EntityNotFoundError extends Error {}
 
 const timing: Interceptor = async (ctx, next) => {
   const start = Date.now();
@@ -569,214 +188,113 @@ const timing: Interceptor = async (ctx, next) => {
   return result;
 };
 
-@UseInterceptor(timing)
-@Controller('/users')
-class UserController {
-  @Get()
-  list() {
-    return [];
-  }
-}
-```
-
-Interceptors resolved from a class (`InterceptorClass`) are resolved from the DI container the
-same way class guards are.
-
----
-
-## Exception Filters
-
-Exception filters localize error handling to a controller or a single route. They are opt-in and
-non-breaking: a route with no filter behaves exactly as before — thrown errors propagate to the
-global error middleware.
-
-A filter is a class implementing `ExceptionFilter`. It declares which errors it handles with
-`@Catch(...)` and sets the response through `ctx`. Attach filters with `@UseFilter`.
-
-```typescript
-import { Catch, Controller, Get, UseFilter } from 'nextrush/class';
-import { Service } from 'nextrush/class';
-import type { ExceptionFilter } from 'nextrush/class';
-import type { Context } from '@nextrush/types';
-
-class EntityNotFoundError extends Error {}
-
 @Service()
 @Catch(EntityNotFoundError)
 class NotFoundFilter implements ExceptionFilter {
-  catch(error: unknown, ctx: Context): void {
+  catch(_error: unknown, ctx: Context): void {
     ctx.status = 404;
     ctx.json({ error: 'Not found' });
   }
 }
 
+@UseInterceptor(timing)
 @UseFilter(NotFoundFilter)
-@Controller('/users')
-class UserController {
+@Controller('/items')
+class ItemController {
   @Get('/:id')
   findOne() {
-    throw new EntityNotFoundError('no such user'); // handled by NotFoundFilter (404)
+    throw new EntityNotFoundError('missing');
   }
 }
 ```
 
-Filters are resolved from the DI container like class guards, so they can inject services
-(loggers, metrics, error mappers). Resolution is lazy — a filter is only resolved when an error
-is actually thrown and it is about to run.
-
-<TypeTable
-  title="Matching rules"
-  types={{
-    'catch types': { type: '@Catch(A, B)', description: 'Matches when error instanceof A or B (subclasses included)' },
-    'catch-all': { type: '@Catch()', description: 'No-arg (or no @Catch) matches any error' },
-    precedence: { type: 'method → class', description: 'Method-level filters run before class-level; first match wins' },
-    unmatched: { type: 'rethrow', description: 'No matching filter re-throws to the global error middleware' },
-  }}
+<ApiTable
+  title="Pipeline decorators"
+  track="cls"
+  rows={[
+    { name: '@UseMiddleware(mw)', type: 'class / method', behavior: 'Attaches middleware before guards on the controller or route.' },
+    { name: '@UseGuard(guard)', type: 'class / method', behavior: 'Runs a GuardFn or CanActivate class. Returning false throws GuardForbiddenError (403); throwing a typed error preserves its status.' },
+    { name: '@UseInterceptor(interceptor)', type: 'class / method', behavior: 'Wraps handler execution with an InterceptorFn or Interceptor class.' },
+    { name: '@Catch(...errorCtors)', type: 'class', behavior: 'Declares error types matched by instanceof. Empty @Catch() matches any error.' },
+    { name: '@UseFilter(filter)', type: 'class / method', behavior: 'Attaches an ExceptionFilter class. Method filters run before class filters; unmatched errors rethrow to global middleware.' },
+  ]}
 />
 
-<Callout type="info" title="Relation to the global error middleware">
-  Filters sit in front of the global error middleware, not in place of it. An error no filter
-  matches is rethrown unchanged, so the global handler runs exactly as it does today.
-</Callout>
+### `GuardContext`
 
----
+Guards receive a read-only request view with route metadata and shared `state` (no response methods): `method`, `path`, `params`, `query`, `headers`, `body`, `state`, `metadata`, `get(name)`, `getMetadata(key)`, and `hasMetadata(key)`.
 
-## Lifecycle Hooks
+## Lifecycle hooks and telemetry decorators
 
-`OnInit`, `OnRequestEnd`, and `OnShutdown` are duck-typed interfaces — no decorator required. A class implementing `onInit()`, `onRequestEnd()`, and/or `onShutdown()` is wired automatically when registered through `registerControllers()` / `registerModule()`.
+`OnInit`, `OnRequestEnd`, and `OnShutdown` are duck-typed interfaces with no decorator. Implement `onInit()`, `onRequestEnd()`, or `onShutdown()` on any registered class. Check them programmatically with `isOnInit()`, `isOnRequestEnd()`, `isOnShutdown()`, and `hasPrototypeOnRequestEnd()`.
 
-```typescript
-import type { OnInit, OnRequestEnd, OnShutdown } from 'nextrush/class';
-import { Service } from 'nextrush/class';
+Telemetry decorators exported from `nextrush/class`: `@Metric(name, options?)`, `@Span(name?, options?)`, `@NoTrace()`, and `getProviderTelemetryMetadata(target)`.
 
-@Service()
-class ConnectionPool implements OnInit, OnShutdown {
-  async onInit() {
-    // open connections at boot
-  }
+Metadata readers exported from `nextrush/class`: `getControllerMetadata(target)`, `getModuleMetadata(target)`, `getCatchErrors(target)`, and `normalizePath(path)`.
 
-  async onShutdown() {
-    // close connections on shutdown
-  }
-}
+## Common mistakes
 
-@Service({ scope: 'request' })
-class RequestTx implements OnRequestEnd {
-  async onRequestEnd() {
-    // commit/release per-request resource in reverse topological order
-  }
-}
-```
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using plural decorator names like @UseGuards or @UseFilters"
+    symptom="Module import fails because plural decorator names do not exist."
+    cause="All nextrush/class attachment decorators are singular."
+    fix="Use @UseGuard, @UseInterceptor, @UseFilter, and @UseMiddleware."
+  />
+  <Mistake
+    severity="warn"
+    title="Confusing @HttpQuery with @Query"
+    symptom="URL search params fail to bind or the route registers as the wrong HTTP verb."
+    cause="@HttpQuery() registers an RFC 10008 QUERY route, while @Query() reads URL query parameters."
+    fix="Use @HttpQuery() on the method for QUERY routes (paired with @AcceptQuery()) and @Query() on parameters for search strings."
+  />
+  <Mistake
+    severity="warn"
+    title="Returning false from a guard when you need HTTP 401"
+    symptom="Unauthenticated clients receive 403 Forbidden instead of 401 Unauthorized."
+    cause="Returning false from a guard always throws GuardForbiddenError (403)."
+    fix="Throw UnauthorizedError (from @nextrush/errors) inside the guard to propagate 401 unchanged."
+  />
+  <Mistake
+    severity="error"
+    title="Calling return ctx.json(...) inside an ExceptionFilter"
+    symptom="TypeScript flags returning void where void is expected or mixes response paths."
+    cause="ctx.json() writes the HTTP response directly and returns void."
+    fix="Set ctx.status and call ctx.json(...) without return."
+  />
+</MistakeList>
 
-Use `isOnInit(target)`, `isOnRequestEnd(target)`, `isOnShutdown(target)`, and `hasPrototypeOnRequestEnd(ctor)` to check lifecycle hooks programmatically.
+## Trade-offs
 
----
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Co-locates routing, validation, guards, interceptors, filters, and OpenAPI docs right on the handler with zero `reflect-metadata`.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Parameter decorators require `experimentalDecorators: true` in TypeScript until TC39 adds parameter decorators.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    `defineController()` removes all decorators while keeping the same compiled route pipeline and DI container.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Singular decorators backed by `WeakMap` metadata keep runtime overhead near zero and keep contracts inspectable at boot.
+  </TradeoffCard>
+</TradeoffGrid>
 
-## Metadata Readers
+## Related docs
 
-Access decorator metadata programmatically:
-
-```typescript
-import {
-  getControllerMetadata,
-  getModuleMetadata,
-  getCatchErrors,
-  normalizePath,
-} from 'nextrush/class';
-
-// Get controller metadata (including prefix, routes, guards, interceptors, filters, metadata)
-const meta = getControllerMetadata(UserController);
-
-// Get module metadata
-const modMeta = getModuleMetadata(AppModule);
-```
-
----
-
-## TypeScript Exports
-
-All types and runtime exports are available from `nextrush/class`.
-
-<details>
-<summary>Complete import reference</summary>
-
-```ts
-import type {
-  ControllerMetadata,
-  ControllerDefinitionInput,
-  RouteMetadata,
-  RouteOptions,
-  ParamDescriptor,
-  ParamSource,
-  GuardFn,
-  GuardContext,
-  GuardInput,
-  CanActivate,
-  Interceptor,
-  InterceptorFn,
-  InterceptorInput,
-  ExceptionFilter,
-  FilterInput,
-  Constructor,
-  MiddlewareFn,
-  RedirectMetadata,
-  OnInit,
-  OnRequestEnd,
-  OnShutdown,
-} from 'nextrush/class';
-
-import {
-  Controller,
-  defineController,
-  Get,
-  Post,
-  Put,
-  Patch,
-  Delete,
-  Head,
-  Options,
-  All,
-  Body,
-  Param,
-  Query,
-  Header,
-  Ctx,
-  Validated,
-  Validate,
-  Returns,
-  Endpoint,
-  Summary,
-  Tags,
-  Deprecated,
-  HttpCode,
-  Redirect,
-  SetHeader,
-  UseMiddleware,
-  UseGuard,
-  SetMetadata,
-  createMetadataDecorator,
-  UseInterceptor,
-  Catch,
-  UseFilter,
-  createParamDecorator,
-  isOnInit,
-  isOnRequestEnd,
-  isOnShutdown,
-  hasPrototypeOnRequestEnd,
-  getControllerMetadata,
-  getModuleMetadata,
-  getCatchErrors,
-  normalizePath,
-} from 'nextrush/class';
-```
-
-</details>
-
----
-
-## Next Steps
-
-- [Controllers](/docs/reference/class/controllers) — Auto-discovery and `registerControllers()`
-- [Modules](/docs/reference/class/modules) — `@Module` and `registerModule()`
-- [Dependency Injection](/docs/reference/class/di) — `@Service`, scopes, and the container
-- [@nextrush/class overview](/docs/reference/class) — How the class runtime fits together
+<Cards>
+  <Card title="Controllers" href="/docs/reference/class/controllers">
+    registerControllers() and decorator-free defineController().
+  </Card>
+  <Card title="Modules" href="/docs/reference/class/modules">
+    @Module and registerModule() composition.
+  </Card>
+  <Card title="Dependency Injection" href="/docs/reference/class/di">
+    @Service, @Repository, @Config, @inject, and tokens.
+  </Card>
+  <Card title="@nextrush/class overview" href="/docs/reference/class">
+    Full export list for nextrush/class.
+  </Card>
+</Cards>

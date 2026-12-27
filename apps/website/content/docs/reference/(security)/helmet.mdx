@@ -1,531 +1,208 @@
 ---
 title: 'Helmet'
 package: '@nextrush/helmet'
-description: 'Security headers middleware with CSP, HSTS, and modern browser protections.'
+description: Security response headers middleware with CSP, HSTS, nonce helpers, and presets.
 keywords: [helmet, nextrush, reference, security]
 ---
 
-## Why Helmet Exists
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/helmet/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/helmet/ARCHITECTURE.md)
+Without explicit security response headers, browsers default to permissive behavior for scripts, framing, MIME sniffing, and HTTP downgrades.
 
-When your server responds to a browser request, HTTP headers control how the browser handles the content. Security-critical headers tell the browser:
+`@nextrush/helmet` sets 13 OWASP-recommended headers in one middleware call, including Content Security Policy, HSTS, `X-Content-Type-Options: nosniff`, and cross-origin isolation headers. It also ships builders for CSP nonces and `Permissions-Policy`.
 
-- Which scripts are allowed to execute
-- Whether your page can be embedded in an iframe
-- Whether to enforce HTTPS
-- What information to send in the `Referer` header
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/helmet</DocHeroPill>
+  <DocHeroPill>13 default headers</DocHeroPill>
+  <DocHeroPill>CSP nonces</DocHeroPill>
+  <DocHeroPill>5 runtimes</DocHeroPill>
+</div>
 
-**Without these headers, browsers default to permissive behavior** — allowing cross-site scripting, clickjacking, MIME sniffing, and protocol downgrade attacks.
+</DocHero>
 
-Helmet sets **13 security response headers** with OWASP-recommended values in a single middleware call. You get protection against the most common browser-based attack vectors without configuring each header individually.
+<InstallPill pkg="@nextrush/helmet" />
 
-### What Helmet Protects Against
+<CheckListCard tone="info" pill="Browser-side layer">
+  <CheckItem tone="info">`helmet()` sets response headers only. Pair it with `@nextrush/csrf`, `@nextrush/cors`, `@nextrush/rate-limit`, and `@nextrush/validation`.</CheckItem>
+  <CheckItem tone="info">Source files live in [README](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/helmet/README.md) and [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/middleware/helmet/ARCHITECTURE.md).</CheckItem>
+</CheckListCard>
 
-| Attack                         | Header                       | What Happens Without It                                 |
-| ------------------------------ | ---------------------------- | ------------------------------------------------------- |
-| **XSS** (cross-site scripting) | `Content-Security-Policy`    | Attackers inject scripts into your page                 |
-| **Clickjacking**               | `X-Frame-Options`            | Your site is embedded in a hidden iframe to trick users |
-| **MIME sniffing**              | `X-Content-Type-Options`     | Browsers execute disguised files as scripts             |
-| **Protocol downgrade**         | `Strict-Transport-Security`  | Attackers force HTTP to intercept traffic               |
-| **Info leakage**               | `Referrer-Policy`            | Internal URLs leak to third parties                     |
-| **Fingerprinting**             | Removes `X-Powered-By`       | Attackers identify your tech stack                      |
-| **Cross-origin data leaks**    | `Cross-Origin-Opener-Policy` | Malicious popups access your page's data                |
+## Header flow
 
-### What Helmet Does NOT Do
+Register `helmet()` early in the middleware chain so error responses and static files also receive the headers.
 
-Helmet handles **browser-side response headers only**. These concerns need separate middleware:
+<DiagramFrame
+  title="Helmet header attachment pipeline"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Incoming request"]:::input --> B["helmet() sets headers"]:::gate
+    B --> C["CSP + HSTS + COOP/COEP/CORP"]:::ok
+    C --> D["Remove X-Powered-By"]:::ok
+    D --> E["Call next()"]:::ok
+    E --> F["Handler writes body"]:::input`}
+  axFallback={`helmet() attaches configured security response headers (CSP, HSTS, COEP, COOP, CORP, nosniff, Referrer-Policy, X-XSS-Protection: 0, X-DNS-Prefetch-Control, X-Download-Options, X-Permitted-Cross-Domain-Policies, Origin-Agent-Cluster), removes X-Powered-By, and calls next().`}
+/>
 
-| Concern          | Package                      |
-| ---------------- | ---------------------------- |
-| Input validation | Zod, ArkType, or similar     |
-| Authentication   | JWTs, OAuth, or session auth |
-| CSRF protection  | `@nextrush/csrf`             |
-| Rate limiting    | `@nextrush/rate-limit`       |
-| CORS             | `@nextrush/cors`             |
+## Quick example on Bun
 
----
-
-## Default Behavior
-
-Calling `helmet()` with no arguments sets 13 security headers covering XSS, clickjacking, MIME sniffing, and protocol downgrades.
-
-<Callout type="info" title="Defaults cover common browser risks">
-  A single `app.use(helmet())` call protects against the most common browser-based attack vectors.
-  Customize individual headers only when your application requires it.
-</Callout>
-
-<details>
-<summary>Full default headers reference</summary>
-
-| Header                              | Default Value                         | Protection                                    |
-| ----------------------------------- | ------------------------------------- | --------------------------------------------- |
-| `Content-Security-Policy`           | OWASP defaults                        | XSS, injection attacks                        |
-| `Cross-Origin-Embedder-Policy`      | `require-corp`                        | Embedding control                             |
-| `Cross-Origin-Opener-Policy`        | `same-origin`                         | Cross-origin isolation                        |
-| `Cross-Origin-Resource-Policy`      | `same-origin`                         | Resource access control                       |
-| `Strict-Transport-Security`         | `max-age=15552000; includeSubDomains` | Force HTTPS                                   |
-| `X-Content-Type-Options`            | `nosniff`                             | MIME sniffing                                 |
-| `X-Frame-Options`                   | `SAMEORIGIN`                          | Clickjacking                                  |
-| `X-XSS-Protection`                  | `0`                                   | Disable legacy XSS filter (OWASP recommended) |
-| `X-DNS-Prefetch-Control`            | `off`                                 | DNS prefetch control                          |
-| `X-Download-Options`                | `noopen`                              | IE download execution                         |
-| `X-Permitted-Cross-Domain-Policies` | `none`                                | Adobe cross-domain                            |
-| `Referrer-Policy`                   | `no-referrer`                         | Information leakage                           |
-| `Origin-Agent-Cluster`              | `?1`                                  | Process isolation                             |
-
-Headers **not** set by default: `Permissions-Policy`, `Clear-Site-Data`, `Reporting-Endpoints`.
-
-</details>
-
----
-
-## Installation
-
-<PackageInstall packages={['@nextrush/helmet']} />
-
----
-
-## Minimal Usage
-
-```ts
+```ts title="server.ts"
+import { serve } from '@nextrush/adapter-bun';
 import { createApp } from '@nextrush/core';
-import { helmet } from '@nextrush/helmet';
+import { apiHelmet, helmet } from '@nextrush/helmet';
 
 const app = createApp();
-app.use(helmet());
-```
 
----
-
-## Configuration Options
-
-Customize individual headers by passing options. Disable any header by setting it to `false`.
-
-```ts
 app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
         'default-src': ["'self'"],
         'script-src': ["'self'", 'https://cdn.example.com'],
-        'style-src': ["'self'", "'unsafe-inline'"],
-        'img-src': ["'self'", 'data:', 'https:'],
         'frame-ancestors': ["'self'"],
       },
     },
     hsts: {
       maxAge: 31536000,
       includeSubDomains: true,
-      preload: true,
     },
     referrerPolicy: 'strict-origin-when-cross-origin',
   })
 );
-```
 
-<TypeTable
-  title="HelmetOptions"
-  types={{
-    contentSecurityPolicy: {
-      type: 'ContentSecurityPolicyOptions | false',
-      description: 'CSP header configuration',
-      default: '{ useDefaults: true }',
-    },
-    crossOriginEmbedderPolicy: {
-      type: "'require-corp' | 'credentialless' | 'unsafe-none' | false",
-      description: 'Cross-Origin-Embedder-Policy header',
-      default: "'require-corp'",
-    },
-    crossOriginOpenerPolicy: {
-      type: "'same-origin' | 'same-origin-allow-popups' | 'unsafe-none' | false",
-      description: 'Cross-Origin-Opener-Policy header',
-      default: "'same-origin'",
-    },
-    crossOriginResourcePolicy: {
-      type: "'same-origin' | 'same-site' | 'cross-origin' | false",
-      description: 'Cross-Origin-Resource-Policy header',
-      default: "'same-origin'",
-    },
-    dnsPrefetchControl: {
-      type: "'on' | 'off' | false",
-      description: 'X-DNS-Prefetch-Control header',
-      default: "'off'",
-    },
-    hsts: {
-      type: 'StrictTransportSecurityOptions | false',
-      description: 'Strict-Transport-Security header',
-      default: '{ maxAge: 15552000, includeSubDomains: true }',
-    },
-    noSniff: {
-      type: 'boolean',
-      description: 'X-Content-Type-Options nosniff header',
-      default: 'true',
-    },
-    originAgentCluster: {
-      type: 'boolean',
-      description: 'Origin-Agent-Cluster header',
-      default: 'true',
-    },
-    permissionsPolicy: {
-      type: 'PermissionsPolicyDirectives | false',
-      description: 'Permissions-Policy header',
-      default: 'undefined (not set)',
-      optional: true,
-    },
-    referrerPolicy: {
-      type: 'ReferrerPolicyValue | ReferrerPolicyValue[] | false',
-      description: 'Referrer-Policy header',
-      default: "'no-referrer'",
-    },
-    xssFilter: {
-      type: 'boolean',
-      description:
-        "X-XSS-Protection header. false sets '0' (recommended), true sets '1; mode=block'",
-      default: 'false',
-    },
-    ieNoOpen: {
-      type: 'boolean',
-      description: 'X-Download-Options noopen header (IE)',
-      default: 'true',
-    },
-    permittedCrossDomainPolicies: {
-      type: "'none' | 'master-only' | 'by-content-type' | 'all' | false",
-      description: 'X-Permitted-Cross-Domain-Policies header',
-      default: "'none'",
-    },
-    clearSiteData: {
-      type: 'ClearSiteDataValue[] | false',
-      description: 'Clear-Site-Data header (useful for logout endpoints)',
-      optional: true,
-    },
-    reportingEndpoints: {
-      type: 'Record<string, string> | false',
-      description: 'Reporting-Endpoints header',
-      optional: true,
-    },
-  }}
-/>
+// For pure JSON APIs, apiHelmet() disables CSP and COEP:
+app.use('/api', apiHelmet());
 
-<TypeTable
-  title="StrictTransportSecurityOptions"
-  types={{
-    maxAge: { type: 'number', description: 'Max age in seconds', default: '15552000 (180 days)' },
-    includeSubDomains: { type: 'boolean', description: 'Apply to all subdomains', default: 'true' },
-    preload: {
-      type: 'boolean',
-      description: 'Allow HSTS preload list submission',
-      default: 'false',
-    },
-  }}
-/>
-
-<TypeTable
-  title="ContentSecurityPolicyOptions"
-  types={{
-    directives: {
-      type: 'ContentSecurityPolicyDirectives',
-      description: 'CSP directives using hyphenated keys',
-      optional: true,
-    },
-    reportOnly: {
-      type: 'boolean',
-      description: 'Use Content-Security-Policy-Report-Only header',
-      default: 'false',
-    },
-    useDefaults: {
-      type: 'boolean',
-      description: 'Merge with OWASP default directives',
-      default: 'true',
-    },
-  }}
-/>
-
----
-
-## Presets
-
-Built-in configurations for common scenarios:
-
-```ts
-import { strictHelmet, apiHelmet, devHelmet, staticHelmet, logoutHelmet } from '@nextrush/helmet';
-
-// Maximum security for production apps handling sensitive data
-app.use(strictHelmet());
-
-// Optimized for REST/GraphQL APIs (disables CSP, COEP)
-app.use(apiHelmet());
-
-// Relaxed headers for local development (disables HSTS, CSP)
-app.use(devHelmet());
-
-// Optimized for static file serving
-app.use(staticHelmet());
-
-// Clears browser cache, cookies, and storage on logout
-app.post('/logout', logoutHelmet());
-```
-
-Each preset accepts an `overrides` parameter (except `devHelmet`):
-
-```ts
-app.use(
-  strictHelmet({
-    hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
-  })
-);
-```
-
----
-
-## Content Security Policy
-
-CSP directives use **hyphenated keys** matching the HTTP header specification.
-
-### Basic CSP
-
-```ts
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        'default-src': ["'self'"],
-        'script-src': ["'self'", 'https://cdn.example.com'],
-        'style-src': ["'self'", "'unsafe-inline'"],
-        'img-src': ["'self'", 'data:', 'https:'],
-        'connect-src': ["'self'", 'https://api.example.com'],
-        'object-src': ["'none'"],
-      },
-    },
-  })
-);
-```
-
-### CSP Builder
-
-Fluent API for building CSP headers:
-
-```ts
-import { createCspBuilder } from '@nextrush/helmet';
-
-const builder = createCspBuilder()
-  .defaultSrc("'self'")
-  .scriptSrc("'self'", 'https://cdn.example.com')
-  .styleSrc("'self'", "'unsafe-inline'")
-  .imgSrc("'self'", 'data:', 'https:')
-  .upgradeInsecureRequests();
-
-app.use(
-  helmet({
-    contentSecurityPolicy: builder.toOptions(),
-  })
-);
-```
-
-### CSP with Nonces
-
-For inline scripts without `'unsafe-inline'`:
-
-```ts
-import { buildCspWithNonce, buildCspHeader, generateNonce } from '@nextrush/helmet';
-
-app.use(async (ctx) => {
-  const nonce = generateNonce();
-  ctx.state.cspNonce = nonce;
-
-  const { cspOptions } = buildCspWithNonce(
-    {
-      directives: {
-        'default-src': ["'self'"],
-        'script-src': ["'self'"],
-      },
-      generateNonce: true,
-    },
-    nonce
-  );
-
-  const cspHeader = buildCspHeader(cspOptions.directives ?? {});
-  ctx.set('Content-Security-Policy', cspHeader);
-  await ctx.next();
+app.get('/', (ctx) => {
+  ctx.json({ secured: true });
 });
+
+serve(app, { port: 3000 });
 ```
 
----
-
-## Permissions Policy
-
-Control browser feature access. Pass `PermissionsPolicyDirectives` directly — use an empty array to disable a feature, and `['self']` for self-only access.
-
-```ts
-app.use(
-  helmet({
-    permissionsPolicy: {
-      camera: [],
-      microphone: [],
-      geolocation: ['self'],
-      fullscreen: ['self'],
-      payment: ['self', 'https://pay.example.com'],
+<TerminalRun
+  command="curl -i http://localhost:3000/"
+  note="Run bun server.ts first and inspect the security headers on the response."
+  outputs={[
+    {
+      label: 'Default security headers',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET / HTTP/1.1',
+      log: 'Content-Security-Policy: default-src \'self\'; ...\nStrict-Transport-Security: max-age=15552000; includeSubDomains\nX-Content-Type-Options: nosniff\nX-XSS-Protection: 0\nReferrer-Policy: strict-origin-when-cross-origin',
     },
-  })
-);
-```
-
-Use the builder for complex policies:
-
-```ts
-import { createPermissionsPolicyBuilder } from '@nextrush/helmet';
-
-const policy = createPermissionsPolicyBuilder()
-  .disable('camera', 'microphone', 'geolocation')
-  .allow('fullscreen', 'self')
-  .allow('payment', 'self', 'https://pay.example.com')
-  .getDirectives();
-
-app.use(helmet({ permissionsPolicy: policy }));
-```
-
-Use `restrictivePermissionsPolicy()` for a preset that disables most features:
-
-```ts
-import { restrictivePermissionsPolicy } from '@nextrush/helmet';
-
-app.use(
-  helmet({
-    permissionsPolicy: restrictivePermissionsPolicy(),
-  })
-);
-```
-
----
-
-## Individual Header Middleware
-
-Apply specific headers without the full Helmet stack:
-
-```ts
-import { contentSecurityPolicy, hsts, noSniff, referrerPolicy } from '@nextrush/helmet';
-
-app.use(
-  contentSecurityPolicy({
-    directives: { 'default-src': ["'self'"], 'frame-ancestors': ["'self'"] },
-  })
-);
-
-app.use(hsts({ maxAge: 31536000, includeSubDomains: true, preload: true }));
-
-app.use(noSniff());
-
-app.use(referrerPolicy('strict-origin-when-cross-origin'));
-```
-
----
-
-## Disabling Headers
-
-Set any header option to `false` to skip it:
-
-```ts
-app.use(
-  helmet({
-    contentSecurityPolicy: false,
-    hsts: false,
-  })
-);
-```
-
----
-
-## Common Mistakes
-
-These are the most frequent configuration errors when using Helmet.
-
-<Callout type="warn">
-  CSP directives use **hyphenated keys** like `'default-src'`, not camelCase like `defaultSrc`.
-  Using camelCase produces invalid headers silently.
-</Callout>
-
-**Clickjacking protection moved to CSP** — `frameguard()` / `X-Frame-Options` were removed in favor of the Content-Security-Policy `frame-ancestors` directive, which every modern browser honors and which subsumes what `X-Frame-Options` did. Set `contentSecurityPolicy: { directives: { 'frame-ancestors': ["'self'"] } }` (or `["'none'"]` to block all framing) instead of the old `frameguard` option.
-
-**Enabling `hsts.preload` prematurely** — HSTS preload is permanent. Only enable after submitting to the [HSTS Preload List](https://hstspreload.org). Preload requires `maxAge >= 31536000` and `includeSubDomains: true`.
-
-**Expecting Permissions-Policy by default** — Helmet does not set `Permissions-Policy` unless you provide `permissionsPolicy` in the options.
-
----
-
-## Advanced: CSP builders and nonces
-
-Beyond the `contentSecurityPolicy()` preset above, the package exports the
-builder and nonce primitives directly — use these when a single static CSP
-config isn't enough (e.g. a per-request nonce for inline `<script>` tags).
-
-<TypeTable
-  title="CSP builder"
-  types={{
-    createCspBuilder: { type: '() => CspBuilder', description: 'Fluent builder for constructing a CSP directive set programmatically instead of a static options object.' },
-    buildCspHeader: { type: '(directives: ContentSecurityPolicyDirectives) => string', description: 'Serializes a directives object into the literal CSP header value.' },
-    buildCspWithNonce: { type: '(directives: ContentSecurityPolicyDirectives, nonce: string) => string', description: "Same as buildCspHeader, injecting 'nonce-<value>' into script-src/style-src." },
-    analyzeCsp: { type: '(header: string) => { warnings: string[] }', description: 'Parses an existing CSP header string and flags common misconfigurations.' },
-    analyzeCspSecurity: { type: '(directives: ContentSecurityPolicyDirectives) => HstsValidationResult', description: 'Structural security analysis of a directive set (e.g. flags unsafe-inline without a nonce).' },
-  }}
+  ]}
 />
 
-<TypeTable
-  title="Nonces (per-request inline script/style allowlisting)"
-  types={{
-    generateNonce: { type: '() => string', description: 'Generates a cryptographically random nonce value (base64).' },
-    generateCspNonce: { type: '() => string', description: 'Alias of generateNonce, named for CSP call sites.' },
-    createNonceProvider: { type: '() => NonceProvider', description: 'Per-request nonce factory — call once per request, then pass the same value to buildCspWithNonce and your template.' },
-    createNoncedScript: { type: '(nonce: string, src: string) => string', description: 'Renders a `<script nonce="...">` tag string for a given nonce and source.' },
-    createNoncedStyle: { type: '(nonce: string, css: string) => string', description: 'Renders a `<style nonce="...">` tag string.' },
-    extractNonce: { type: '(cspHeaderValue: string) => string | undefined', description: 'Reads the nonce back out of an already-built CSP header value.' },
-    validateNonce: { type: '(nonce: string) => boolean', description: "Structural validation — rejects a nonce that doesn't look like a real generated value." },
-    isValidNonce: { type: '(nonce: string) => boolean', description: 'Alias of validateNonce.' },
-  }}
+## Configuration options
+
+Disable any header by setting its option to `false`.
+
+<ApiTable
+  title="HelmetOptions"
+  track="shared"
+  rows={[
+    { name: 'contentSecurityPolicy', type: 'ContentSecurityPolicyOptions | false', defaultValue: '{ useDefaults: true }', behavior: 'CSP directives (hyphenated keys), reportOnly, and useDefaults merge flag.' },
+    { name: 'crossOriginEmbedderPolicy', type: "'require-corp' | 'credentialless' | 'unsafe-none' | false", defaultValue: "'require-corp'", behavior: 'Sets Cross-Origin-Embedder-Policy.' },
+    { name: 'crossOriginOpenerPolicy', type: "'same-origin' | 'same-origin-allow-popups' | 'unsafe-none' | false", defaultValue: "'same-origin'", behavior: 'Sets Cross-Origin-Opener-Policy.' },
+    { name: 'crossOriginResourcePolicy', type: "'same-origin' | 'same-site' | 'cross-origin' | false", defaultValue: "'same-origin'", behavior: 'Sets Cross-Origin-Resource-Policy.' },
+    { name: 'dnsPrefetchControl', type: "'on' | 'off' | false", defaultValue: "'off'", behavior: 'Sets X-DNS-Prefetch-Control.' },
+    { name: 'hsts', type: 'StrictTransportSecurityOptions | false', defaultValue: '{ maxAge: 15552000, includeSubDomains: true }', behavior: 'Sets Strict-Transport-Security (maxAge in seconds, includeSubDomains, preload).' },
+    { name: 'noSniff', type: 'boolean', defaultValue: 'true', behavior: 'Sets X-Content-Type-Options: nosniff.' },
+    { name: 'originAgentCluster', type: 'boolean', defaultValue: 'true', behavior: 'Sets Origin-Agent-Cluster: ?1.' },
+    { name: 'permissionsPolicy', type: 'PermissionsPolicyDirectives | false', behavior: 'Sets Permissions-Policy. Not emitted unless configured.' },
+    { name: 'referrerPolicy', type: 'ReferrerPolicyValue | ReferrerPolicyValue[] | false', defaultValue: "'no-referrer'", behavior: 'Sets Referrer-Policy.' },
+    { name: 'xssFilter', type: 'boolean', defaultValue: 'false', behavior: 'false emits X-XSS-Protection: 0 (OWASP recommendation). true emits 1; mode=block.' },
+    { name: 'ieNoOpen', type: 'boolean', defaultValue: 'true', behavior: 'Sets X-Download-Options: noopen.' },
+    { name: 'permittedCrossDomainPolicies', type: "'none' | 'master-only' | 'by-content-type' | 'all' | false", defaultValue: "'none'", behavior: 'Sets X-Permitted-Cross-Domain-Policies.' },
+    { name: 'clearSiteData', type: 'ClearSiteDataValue[] | false', behavior: 'Sets Clear-Site-Data for logout endpoints.' },
+    { name: 'reportingEndpoints', type: 'Record<string, string> | false', behavior: 'Sets Reporting-Endpoints header.' },
+  ]}
 />
 
-<TypeTable
-  title="Permissions-Policy builder"
-  types={{
-    createPermissionsPolicyBuilder: { type: '() => PermissionsPolicyBuilder', description: 'Fluent builder for Permissions-Policy directives, mirroring createCspBuilder.' },
-    buildPermissionsPolicyHeader: { type: '(directives: PermissionsPolicyDirectives) => string', description: 'Serializes a directives object into the literal Permissions-Policy header value.' },
-    restrictivePermissionsPolicy: { type: 'PermissionsPolicyDirectives', description: "A preset directive set that denies every feature by default (camera, microphone, geolocation, etc.) — start here and allowlist what you actually use." },
-  }}
+## Presets and individual middleware
+
+<ApiTable
+  title="Presets and builders"
+  track="shared"
+  rows={[
+    { name: 'strictHelmet(overrides?)', type: 'Middleware', behavior: 'Maximum security defaults for production web apps handling sensitive data.' },
+    { name: 'apiHelmet(overrides?)', type: 'Middleware', behavior: 'REST and GraphQL preset with CSP and COEP disabled.' },
+    { name: 'devHelmet()', type: 'Middleware', behavior: 'Relaxed local development preset with HSTS and CSP disabled.' },
+    { name: 'staticHelmet(overrides?)', type: 'Middleware', behavior: 'Tuned header set for static asset serving.' },
+    { name: 'logoutHelmet(overrides?)', type: 'Middleware', behavior: 'Adds Clear-Site-Data to wipe browser cache, cookies, and storage on logout.' },
+    { name: 'createCspBuilder()', type: 'CspBuilder', behavior: 'Fluent builder producing ContentSecurityPolicyOptions via toOptions().' },
+    { name: 'createPermissionsPolicyBuilder()', type: 'PermissionsPolicyBuilder', behavior: 'Fluent builder for Permissions-Policy directives.' },
+    { name: 'generateNonce() / buildCspWithNonce()', type: 'helpers', behavior: 'Generates cryptographic nonces and injects nonce-<value> into script-src or style-src.' },
+  ]}
 />
 
-<TypeTable
-  title="Validation"
-  types={{
-    isValidCspDirective: { type: '(name: string) => name is CspDirectiveName', description: 'Type guard for a recognized CSP directive name.' },
-    isBooleanCspDirective: { type: '(name: string) => boolean', description: "Whether a directive is boolean-valued (e.g. upgrade-insecure-requests) rather than a source list." },
-    isCspValueSafe: { type: '(value: string) => boolean', description: "Rejects a source-list value containing an unsafe token (`'unsafe-inline'`, `'unsafe-eval'`, or a bare `*`) — used to warn, not silently strip." },
-    isUnsafeCspValue: { type: '(value: string) => boolean', description: 'Negation-style check against the same unsafe-token list.' },
-    isValidHash: { type: '(value: string) => boolean', description: "Validates a CSP hash-source value (`'sha256-...'`)." },
-    sanitizeCspValue: { type: '(value: string) => string', description: 'Strips characters that would break CSP header serialization or enable header injection.' },
-    sanitizeHeaderValue: { type: '(value: string) => string', description: 'General header-injection guard applied to any user-influenced header value this package sets.' },
-    validateHstsOptions: { type: '(options: StrictTransportSecurityOptions) => HstsValidationResult', description: 'Validates an HSTS config before use — e.g. warns if preload is set without includeSubDomains.' },
-    securityWarning: { type: '(message: string) => void', description: 'The internal dev-time console warning helper for a risky configuration.' },
-  }}
-/>
+## Common mistakes
 
-Constants (`DEFAULT_CSP_DIRECTIVES`, `STRICT_CSP_DIRECTIVES`,
-`BOOLEAN_CSP_DIRECTIVES`, `VALID_CSP_DIRECTIVES`, `UNSAFE_CSP_VALUES`,
-`DEFAULT_HSTS_MAX_AGE`, `RECOMMENDED_HSTS_MAX_AGE`,
-`MIN_HSTS_PRELOAD_MAX_AGE`, `HEADERS`) are the literal directive lists and
-threshold values the presets themselves use — exported so a custom
-configuration can start from the same baseline rather than hardcoding it.
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Using camelCase keys inside CSP directives"
+    symptom="Browsers ignore directives such as defaultSrc or scriptSrc."
+    cause="CSP directives require hyphenated HTTP header names like 'default-src' and 'script-src'."
+    fix="Use quoted hyphenated keys or build the policy with createCspBuilder()."
+  />
+  <Mistake
+    severity="warn"
+    title="Enabling hsts.preload before readiness"
+    symptom="Subdomains fail to load over plain HTTP after preload list submission."
+    cause="HSTS preload is effectively permanent and requires maxAge >= 31536000 and includeSubDomains: true."
+    fix="Verify HTTPS across every subdomain before enabling preload and submitting to hstspreload.org."
+  />
+  <Mistake
+    severity="warn"
+    title="Looking for frameguard() instead of frame-ancestors"
+    symptom="TypeScript cannot find a frameguard option on HelmetOptions."
+    cause="Clickjacking protection uses the CSP frame-ancestors directive instead of the legacy X-Frame-Options helper."
+    fix={`Set contentSecurityPolicy: { directives: { 'frame-ancestors': ["'self'"] } } (or ["'none'"]).`}
+  />
+  <Mistake
+    severity="warn"
+    title="Blocking cross-origin assets with COEP/CORP defaults"
+    symptom="Third-party images or scripts fail to load after adding helmet()."
+    cause="Default COEP (require-corp) and CORP (same-origin) restrict cross-origin resource loading."
+    fix="Set crossOriginEmbedderPolicy: 'credentialless' (or false) and crossOriginResourcePolicy: 'cross-origin' for public assets."
+  />
+</MistakeList>
 
-## Troubleshooting
+## Trade-offs
 
-**Cross-origin resources fail to load** — The default `Cross-Origin-Embedder-Policy: require-corp` blocks resources without CORP headers. Set `crossOriginEmbedderPolicy: false` or `'credentialless'` if loading third-party resources.
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    Strong OWASP-aligned headers on every response with one middleware call, plus CSP builders, nonce helpers, and `Permissions-Policy` presets.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Strict defaults (`require-corp`, `same-origin`, no `'unsafe-inline'`) can break third-party embeds and inline scripts until configured.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Setting headers manually per route avoids surprises for third-party assets but risks missing headers on errors or new endpoints.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Fail-safe defaults with per-header `false` overrides keep new routes protected while allowing targeted relaxations.
+  </TradeoffCard>
+</TradeoffGrid>
 
-**CORS requests blocked after adding Helmet** — `Cross-Origin-Resource-Policy: same-origin` blocks cross-origin resource sharing. Set `crossOriginResourcePolicy: 'cross-origin'` for public resources.
+## Exports and related docs
 
-**Inline scripts blocked by CSP** — Default CSP does not allow `'unsafe-inline'` for scripts. Use nonces or add the source to `'script-src'`.
+```ts title="Key imports"
+import { apiHelmet, contentSecurityPolicy, devHelmet, helmet, hidePoweredBy, hsts, logoutHelmet, noSniff, referrerPolicy, staticHelmet, strictHelmet } from '@nextrush/helmet';
+import { analyzeCsp, buildCspHeader, buildCspWithNonce, createCspBuilder, createPermissionsPolicyBuilder, restrictivePermissionsPolicy } from '@nextrush/helmet';
+import { createNoncedScript, createNoncedStyle, createNonceProvider, extractNonce, generateNonce, validateNonce } from '@nextrush/helmet';
+```
 
----
-
-## Related
-
-- [Middleware Overview](/docs/reference) — All middleware packages
-- [@nextrush/cors](/docs/reference/cors) — CORS handling
-- [@nextrush/rate-limit](/docs/reference/rate-limit) — Rate limiting
+<Cards>
+  <Card title="@nextrush/cors" href="/docs/reference/cors">
+    Cross-origin request policy and preflight headers.
+  </Card>
+  <Card title="@nextrush/csrf" href="/docs/reference/csrf">
+    Signed double-submit cookie CSRF protection.
+  </Card>
+  <Card title="@nextrush/rate-limit" href="/docs/reference/rate-limit">
+    Request throttling and tiered quotas.
+  </Card>
+</Cards>

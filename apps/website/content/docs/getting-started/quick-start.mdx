@@ -4,7 +4,20 @@ description: Build and run a typed NextRush API on Bun in 60 seconds with Node >
 keywords: [quick start, tutorial, bun, node, nextrush, functional, class]
 ---
 
+<DocHero eyebrow="Getting started · Tutorial">
+
 Go from an empty directory to a typed, error-safe HTTP API in four steps. Every snippet defaults to **Bun** with `@nextrush/adapter-bun`, and includes the one-line swap for **Node >= 24**.
+
+You will mount typed routes, verify responses with `curl`, and inspect how `nextrush.error.v1` redacts failures in production.
+
+<div className="not-prose mt-4 flex flex-wrap gap-2">
+  <DocHeroPill>Bun-first</DocHeroPill>
+  <DocHeroPill>Functional & Class tracks</DocHeroPill>
+  <DocHeroPill>In-memory CLI probes</DocHeroPill>
+  <DocHeroPill>Live error shield</DocHeroPill>
+</div>
+
+</DocHero>
 
 ## What you will build
 
@@ -52,7 +65,7 @@ const api = createRouter();
 
 api.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'bun' }));
 api.get('/users/:id<int>', (ctx) => {
-  return ctx.json({ id: Number(ctx.params.id) });
+  ctx.json({ id: Number(ctx.params.id) });
 });
 
 app.route('/api', api);

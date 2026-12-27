@@ -1,220 +1,243 @@
 ---
 title: 'Serverless'
 package: '@nextrush/adapter-serverless'
-description: 'Deploy a NextRush app to AWS Lambda, Google Cloud Functions, Azure Functions, or Vercel Serverless in one line.'
+description: 'Deploy a NextRush app to AWS Lambda, Google Cloud Functions, Azure Functions, or Vercel Serverless.'
 keywords: [nextrush, platforms, reference, serverless]
 ---
 
-Run a NextRush app as a serverless function. The adapter separates the
-execution model (per-invocation, stateless, timeout→504, warm-instance
-reuse) from each provider's event format — you import one Tier-1 handler and
-never touch the mapper plumbing underneath.
+<DocHero eyebrow="Package reference">
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/ARCHITECTURE.md) · see also [Adapter Contract](/docs/architecture/adapters)
+`@nextrush/adapter-serverless` runs a NextRush `Application` on stateless cloud functions across AWS Lambda, Google Cloud Functions, Azure Functions, and Vercel Serverless (Node.js).
 
-| | |
-| --- | --- |
-| **Package** | `@nextrush/adapter-serverless` |
-| **Status** | Beta |
-| **Support tier** | Internal — non-`-node` adapter until GA, may change without a major ([ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
-| **Included in `nextrush`?** | No — standalone install |
-| **Runtime** | AWS Lambda, Google Cloud Functions, Azure Functions, Vercel Serverless (Node.js) — built on `@nextrush/adapter-edge`'s fetch engine |
+It separates the per-invocation execution model (timeout-to-504, warm-instance reuse) from each provider's event format by reusing `@nextrush/adapter-edge`'s fetch engine.
 
-<Callout type="info" title="Cloudflare Workers and Vercel Edge use a different package">
-  For Cloudflare Workers or Vercel Edge (`runtime: 'edge'`), use
-  [`@nextrush/adapter-edge`](/docs/reference/platforms/edge). For Vercel Serverless Functions
-  running on Node.js (Fluid Compute) or hybrid standalone apps, use `createVercelHandler` here.
-</Callout>
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>@nextrush/adapter-serverless</DocHeroPill>
+  <DocHeroPill>4 providers</DocHeroPill>
+  <DocHeroPill>Built on adapter-edge</DocHeroPill>
+  <DocHeroPill>Beta</DocHeroPill>
+</div>
 
-## Installation
+</DocHero>
 
-<PackageInstall packages={['@nextrush/adapter-serverless']} />
+<InstallPill pkg="@nextrush/adapter-serverless" />
 
-## Quick start
+<CheckListCard tone="info" pill="Right package for your host">
+  <CheckItem tone="info">For Cloudflare Workers or Vercel Edge (`runtime: 'edge'`), use [`@nextrush/adapter-edge`](/docs/reference/platforms/edge).</CheckItem>
+  <CheckItem tone="info">For AWS Lambda, Google Cloud Functions, Azure Functions, or Vercel Serverless (Node.js / Fluid Compute), use this package.</CheckItem>
+  <CheckItem tone="info">Source docs: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/README.md), [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/adapters/serverless/ARCHITECTURE.md), and [Adapter Contract](/docs/architecture/adapters).</CheckItem>
+</CheckListCard>
 
-```typescript
-import { createApp } from '@nextrush/core';
+## Event-to-Request flow
+
+Tier-1 handlers translate each provider's native event into a Web `Request`, dispatch through `@nextrush/adapter-edge`, and convert the `Response` back.
+
+<DiagramFrame
+  title="Serverless event mapping flow"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["Provider event"]:::input --> B["EventMapper.toRequest()"]:::gate
+    B --> C["adapter-edge fetch engine"]:::ok
+    C --> D{"Timeout expired?"}:::gate
+    D -->|Yes| E["504 response result"]:::err
+    D -->|No| F["EventMapper.fromResponse()"]:::ok
+    F --> G["Provider return value"]:::ok`}
+  axFallback={`A provider event (Lambda, GCF, Azure, or Vercel) passes through EventMapper.toRequest into the shared adapter-edge fetch engine. Exceeding timeout produces a 504 response result rather than throwing. Otherwise EventMapper.fromResponse returns the provider payload.`}
+/>
+
+## Quick start (AWS Lambda)
+
+```ts title="handler.ts"
 import { createLambdaHandler } from '@nextrush/adapter-serverless';
+import { createApp } from '@nextrush/core';
 
 const app = createApp();
-
-app.use(async (ctx) => {
-  ctx.json({ message: 'Hello from Lambda!' });
-});
-
-export const handler = createLambdaHandler(app);
-```
-
-## Tier-1 handlers (what you actually import)
-
-| Function | Platform | Event shapes handled |
-| --- | --- | --- |
-| `createLambdaHandler(app, options?)` | AWS Lambda | Function URL / API Gateway HTTP API (v2) and REST API (v1) — auto-detected per invocation, no explicit provider needed |
-| `createLambdaStreamingHandler(app, options?)` | AWS Lambda response streaming (`awslambda.streamifyResponse`) | Lambda Function URL streaming |
-| `createGoogleHandler(app, options?)` | Google Cloud Functions | HTTP-triggered functions — a `(req, res)` drop-in for `functions.http()` |
-| `createAzureHandler(app, options?)` | Azure Functions | HTTP-triggered functions (v4 model) — a `(req) => response` drop-in for `app.http()` |
-| `createVercelHandler(app, options?)` | Vercel Serverless (Node.js) | Dual-dispatch for Web Fetch Route Handlers (`fetch`, `GET`, `POST`, ...) and Node.js `(req, res)` invocations with chunk streaming backpressure and standalone runner support (`listenIfStandalone`). |
-
-```typescript
-// Vercel Serverless Functions (Node.js runtime / Fluid Compute)
-import { createVercelHandler, listenIfStandalone } from '@nextrush/adapter-serverless';
-
-const handler = createVercelHandler(app);
-
-// Universal default export + named HTTP method exports
-export default handler;
-export const { GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, fetch } = handler;
-
-// Auto-starts standalone HTTP server when run locally or outside Vercel
-listenIfStandalone(handler);
-```
-
-```typescript
-// Google Cloud Functions
-import { createGoogleHandler } from '@nextrush/adapter-serverless';
-import * as functions from '@google-cloud/functions-framework';
-
-functions.http('api', createGoogleHandler(app));
-```
-
-```typescript
-// Azure Functions (v4 model)
-import { createAzureHandler } from '@nextrush/adapter-serverless';
-import { app as functions } from '@azure/functions';
-
-functions.http('api', { handler: createAzureHandler(app) });
-```
-
-See [Google Cloud Functions deployment](/docs/production/deployment/gcf) and [Azure Functions
-deployment](/docs/production/deployment/azure-functions) for the full deploy commands and
-platform-specific configuration these two drop-ins need.
-
-<Callout type="warn" title="These two signatures changed in 1.0.0-beta.1">
-  Before `1.0.0-beta.1`, `createGoogleHandler` and `createAzureHandler` took a
-  normalized event struct that you built from the platform's `req` yourself. That
-  behavior is preserved unchanged under the new names
-  `createGoogleEventHandler` / `createAzureEventHandler` — rename your call to
-  keep an existing hand-written bridge working, or delete the bridge and pass the
-  drop-in straight to the platform. Reach for the `*EventHandler` names for
-  fixture testing, a custom bridge, or a host whose request object is not the
-  standard SDK shape.
-</Callout>
-
-## Knowing which platform you are on
-
-`ctx.runtime` is `'edge'` on every provider here — this adapter runs on
-`@nextrush/adapter-edge`'s fetch engine, whose runtime detector has no
-AWS/GCP/Azure branch. A check for `ctx.runtime === 'node'` typechecks and never
-matches.
-
-`ctx.platform` is the field that names the provider: `'lambda'`, `'gcf'`,
-`'azure'`, or `'vercel'`. Each Tier-1 handler sets it explicitly, so it is declared rather than
-guessed.
-
-```typescript
-import { createLambdaHandler } from '@nextrush/adapter-serverless';
 
 app.use(async (ctx) => {
   ctx.json({ platform: ctx.platform, runtime: ctx.runtime });
 });
 
-export const handler = createLambdaHandler(app);
-```
-
-Each Tier-1 handler accepts `ServerlessHandlerOptions`:
-
-```typescript
-interface ServerlessHandlerOptions {
-  /** Per-invocation timeout (ms). Exceeding it produces a 504 result instead of hanging the invocation. */
-  timeout?: number;
-}
-```
-
-```typescript
 export const handler = createLambdaHandler(app, { timeout: 5000 });
 ```
 
-## Advanced: building a custom provider (Tier 3)
+<TerminalRun
+  command="sam local invoke ApiFunction --event event.json"
+  note="Test a Lambda Function URL or API Gateway v1/v2 event locally."
+  outputs={[
+    {
+      label: 'GET / via Lambda',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET / HTTP/1.1',
+      json: '{"platform":"lambda","runtime":"edge"}',
+    },
+    {
+      label: 'Timeout exceeded',
+      status: '504 Gateway Timeout',
+      statusTone: 'err',
+      log: '[nextrush/edge] Request timed out after 5000ms - returning 504. GET /slow',
+    },
+  ]}
+/>
 
-See [Event mapping](/docs/concepts/event-mapping) for how the built-in mappers above translate a
-platform event into the same `Request`/`Response` every adapter uses — the mental model for what
-you're implementing below.
+## Tier-1 handlers
 
-Application developers should stop at the Tier-1 handlers above. Implement
-`EventMapper` only to add a platform NextRush doesn't ship (Oracle, Fly.io,
-OpenFaaS, an internal platform):
+Application code imports one Tier-1 handler per provider.
 
-```typescript
-import { createServerlessAdapter } from '@nextrush/adapter-serverless';
-import type { EventMapper } from '@nextrush/adapter-serverless';
+<ApiTable
+  title="Tier-1 serverless handlers"
+  track="shared"
+  rows={[
+    { name: 'createLambdaHandler(app, options?)', type: 'LambdaHandler', behavior: 'Handles Lambda Function URL, API Gateway HTTP API (v2), and REST API (v1) events with per-invocation auto-detection.' },
+    { name: 'createLambdaStreamingHandler(app, options?)', type: 'LambdaStreamingHandler', behavior: 'Streams responses via awslambda.streamifyResponse for Lambda Function URLs.' },
+    { name: 'createGoogleHandler(app, options?)', type: '(req, res) => Promise<void>', behavior: 'Drop-in handler for Google Cloud Functions functions.http().' },
+    { name: 'createAzureHandler(app, options?)', type: '(req) => Promise<HttpResponseInit>', behavior: 'Drop-in handler for Azure Functions v4 app.http().' },
+    { name: 'createVercelHandler(app, options?)', type: 'VercelHandler', behavior: 'Dual-dispatch handler for Vercel Serverless (Node.js / Fluid Compute) with Web Fetch and (req, res) support.' },
+    { name: 'listenIfStandalone(handler)', type: 'void', behavior: 'Starts a standalone HTTP server when running a Vercel handler locally outside Vercel.' },
+    { name: 'createServerlessAdapter({ mappers })', type: 'ServerlessAdapter', behavior: 'Tier-3 factory for custom EventMapper implementations (immutable per-adapter registry).' },
+  ]}
+/>
 
-const myMapper: EventMapper<MyEvent, MyResult> = {
-  name: 'my-platform',
-  toRequest(event) {
-    /* build a Web Request from the platform event */
-  },
-  fromResponse(response, event) {
-    /* map the Response back to the platform's expected result */
-  },
-};
+## Provider setup snippets
 
-const adapter = createServerlessAdapter({ mappers: [myMapper] });
-export const handler = adapter.createHandler(app);
+<Tabs items={['Vercel Node', 'Google Cloud Functions', 'Azure Functions', 'Custom mapper']}>
+  <Tab value="Vercel Node">
+    ```ts title="api/index.ts"
+    import { createVercelHandler, listenIfStandalone } from '@nextrush/adapter-serverless';
+    import { app } from './app';
+
+    const handler = createVercelHandler(app);
+
+    export default handler;
+    export const { GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, fetch } = handler;
+
+    listenIfStandalone(handler);
+    ```
+  </Tab>
+  <Tab value="Google Cloud Functions">
+    ```ts title="index.ts"
+    import * as functions from '@google-cloud/functions-framework';
+    import { createGoogleHandler } from '@nextrush/adapter-serverless';
+    import { app } from './app';
+
+    functions.http('api', createGoogleHandler(app));
+    ```
+  </Tab>
+  <Tab value="Azure Functions">
+    ```ts title="src/functions/api.ts"
+    import { app as functions } from '@azure/functions';
+    import { createAzureHandler } from '@nextrush/adapter-serverless';
+    import { app } from '../app';
+
+    functions.http('api', { handler: createAzureHandler(app) });
+    ```
+  </Tab>
+  <Tab value="Custom mapper">
+    ```ts title="custom.ts"
+    import { createServerlessAdapter } from '@nextrush/adapter-serverless';
+    import type { EventMapper } from '@nextrush/adapter-serverless';
+
+    const myMapper: EventMapper<MyEvent, MyResult> = {
+      name: 'my-platform',
+      toRequest(event) {
+        return new Request('https://example.com' + event.path);
+      },
+      fromResponse(response) {
+        return { statusCode: response.status, body: '' };
+      },
+    };
+
+    const adapter = createServerlessAdapter({ mappers: [myMapper] });
+    export const handler = adapter.createHandler(app);
+    ```
+  </Tab>
+</Tabs>
+
+See [Event mapping](/docs/concepts/event-mapping), [Google Cloud Functions deployment](/docs/production/deployment/gcf), and [Azure Functions deployment](/docs/production/deployment/azure-functions) for full deploy configs.
+
+## Platform detection and caveats
+
+`ctx.runtime` is always `'edge'` here because this package uses `@nextrush/adapter-edge`'s fetch engine. Check `ctx.platform` (`'lambda'`, `'gcf'`, `'azure'`, or `'vercel'`) to branch by provider.
+
+<ConceptCards cols={2}>
+  <ConceptCard title="HTTP QUERY behind API Gateway" tone="info" badge="RFC 10008">
+    All four Tier-1 handlers preserve `QUERY` methods and bodies. Behind AWS API Gateway (v1 or v2), configure the route method as `ANY` proxy so `QUERY` reaches Lambda. Pair cacheable responses with `Vary: Content-Type, Content-Encoding`.
+  </ConceptCard>
+  <ConceptCard title="rawPath dot segments" tone="warn" badge="Security">
+    The Lambda mapper constructs `Request` from `rawPath`, which runs the URL parser before NextRush sees it. Dot segments resolve before the `400` check can fire. Authorize against `ctx.path` and block unwanted raw targets at API Gateway or your WAF. See [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
+  </ConceptCard>
+</ConceptCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Expecting timeout to throw an exception"
+    symptom="try/catch around the handler never catches request timeouts."
+    cause="Exceeding ServerlessHandlerOptions.timeout returns a 504-shaped provider result instead of rejecting the promise."
+    fix="Inspect the returned status code and platform logs for 504 responses and [nextrush/edge] timeout messages."
+  />
+  <Mistake
+    severity="warn"
+    title="Using pre-1.0.0-beta.1 normalized event structs with createGoogleHandler"
+    symptom="A [nextrush/serverless] error reports a missing required request field."
+    cause="In 1.0.0-beta.1, createGoogleHandler and createAzureHandler switched to native SDK drop-in signatures."
+    fix="Pass the drop-in directly to functions.http() or app.http(), or rename legacy bridge calls to createGoogleEventHandler or createAzureEventHandler."
+  />
+  <Mistake
+    severity="warn"
+    title="Checking ctx.runtime === 'node' inside Lambda or GCF"
+    symptom="Branches guarded by ctx.runtime === 'node' never execute."
+    cause="The serverless adapter wraps @nextrush/adapter-edge, so ctx.runtime is always 'edge'."
+    fix="Check ctx.platform for 'lambda', 'gcf', 'azure', or 'vercel' instead."
+  />
+</MistakeList>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    One-line Tier-1 handlers across Lambda, GCF, Azure Functions, and Vercel Serverless with shared timeout-to-504 semantics and custom Tier-3 `EventMapper` extensibility.
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    No execution context for `ctx.waitUntil()`, no raw unparsed `rawPath` for dot-segment `400` checks, and `ctx.runtime` reports `'edge'`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    Use `@nextrush/adapter-edge` directly for Cloudflare Workers or Vercel Edge isolates, or `@nextrush/adapter-bun` on containers.
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Reuse the edge fetch engine with immutable per-adapter mappers so provider upgrades stay isolated from core routing and middleware.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Exports and related docs
+
+```ts title="Key imports"
+import {
+  createAzureHandler,
+  createGoogleHandler,
+  createLambdaHandler,
+  createLambdaStreamingHandler,
+  createServerlessAdapter,
+  createVercelHandler,
+  listenIfStandalone,
+} from '@nextrush/adapter-serverless';
+import type { EventMapper, ServerlessHandlerOptions } from '@nextrush/adapter-serverless';
 ```
 
-`mappers` is an immutable, per-adapter registry — there is no global mutable
-mapper registry. When more than one mapper is supplied, an explicit
-`provider` name wins; each mapper's optional `detect()` only runs as a
-fallback when no provider is named.
-
-## Request Paths and Dot Segments
-
-<Callout type="warn" title="rawPath is parsed into a URL before dispatch">
-  The Lambda adapter builds its `Request` from the event's `rawPath`, and that construction runs the
-  URL parser — so a dot segment reaches the application as the resolved path rather than as the
-  bytes the client sent, and the framework's `400` rejection cannot fire.
-
-  Authorise path rules against the path the application actually routed on (`ctx.path`), and reject
-  unwanted raw targets at API Gateway (WAF, resource policy, routing rules) if you need them
-  rejected at all. See
-  [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
-</Callout>
-
-<Callout type="info" title="HTTP QUERY deployment & proxy caveats">
-  `createLambdaHandler`, `createGoogleHandler`, `createAzureHandler`, and `createVercelHandler`
-  preserve HTTP `QUERY` method and request bodies across serverless runtimes. When deploying behind
-  AWS API Gateway (HTTP API v2 or REST API v1), configure the route method as `ANY` proxy so
-  API Gateway forwards `QUERY` to Lambda. When sitting behind a CDN or reverse proxy, pair cacheable
-  `QUERY` responses with `Vary: Content-Type, Content-Encoding`, and prefer `Content-Location` or a
-  `303 See Other` redirect when pointing clients to an equivalent `GET` URL.
-</Callout>
-
----
-
-## Troubleshooting
-
-<Callout type="warn" title="Timeout returns a 504 result, not a thrown error">
-  Exceeding `timeout` produces a 504-shaped result via the platform's normal
-  response path — it does not reject the returned promise. Check the
-  response status your platform's logs show, not a caught exception.
-</Callout>
-
-Every mapper guards the one field it cannot translate without and throws a named
-`[nextrush/serverless]` error naming the likely cause (a wrong payload format, or
-an incomplete hand-written bridge on the `*EventHandler` path) instead of a raw
-`TypeError` from framework internals. On GCF, a request whose `rawBody` is absent
-while `body` is already parsed logs a `[nextrush/serverless]` warning and omits
-the body rather than stringifying an object into it.
-
-Because this adapter runs on `@nextrush/adapter-edge`'s engine, that package's
-development-mode diagnostics apply here too: the `ctx.waitUntil()` no-op warning
-(serverless invocations supply no execution context), the boot-reuse warning when
-`createApp()` is called inside the exported handler, and the timeout-attribution
-log accompanying every 504. See
-[`@nextrush/adapter-edge`](/docs/reference/platforms/edge) for the exact messages.
-
-## Related
-
-- [Platforms overview](/docs/reference/platforms)
-- [`@nextrush/adapter-edge`](/docs/reference/platforms/edge) — Cloudflare Workers, Vercel Edge, Netlify Edge
-- [Deployment guides](/docs/production/deployment)
+<Cards>
+  <Card title="Platforms overview" href="/docs/reference/platforms">
+    Compare all NextRush runtime adapters.
+  </Card>
+  <Card title="@nextrush/adapter-edge" href="/docs/reference/platforms/edge">
+    Cloudflare Workers, Vercel Edge, and Netlify Edge.
+  </Card>
+  <Card title="Event mapping" href="/docs/concepts/event-mapping">
+    How provider events translate into Request and Response.
+  </Card>
+  <Card title="Deployment guides" href="/docs/production/deployment">
+    Provider-specific deployment commands and configuration.
+  </Card>
+</Cards>

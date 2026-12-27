@@ -7,29 +7,37 @@ keywords: [a-z, all, nextrush, packages, reference]
 import { PackagesAZTable } from '@/components/mdx';
 import { packageRegistry } from '@/lib/package-registry';
 
-Browse all 47 publishable NextRush packages from a single registry-backed catalog. Search by name or summary, filter by capability category, and jump directly to each package's API reference or guide.
+<DocHero eyebrow="Package catalog">
+
+Browse all 47 publishable NextRush packages from a single registry-backed catalog. Search by package name or summary, then filter by capability category to jump straight to its API reference.
+
+Every entry is verified against real workspace `package.json` files so no stale or removed package stays in the index.
+
+<div className="mt-3.5 flex flex-wrap gap-2">
+  <DocHeroPill>47 packages</DocHeroPill>
+  <DocHeroPill>Registry-backed</DocHeroPill>
+  <DocHeroPill>Category filters</DocHeroPill>
+</div>
+
+</DocHero>
 
 <PackagesAZTable packages={packageRegistry} />
 
 <CheckListCard tone="info" pill="Single source of truth">
-  <CheckItem tone="info">
-    Generated from `apps/website/src/lib/package-registry.ts`, matching `/packages` and the sidebar groups automatically.
-  </CheckItem>
-  <CheckItem tone="info">
-    `bun apps/website/scripts/verify-registry-parity.ts` verifies every real `packages/**/package.json` has a registry entry, `README.md`, and `ARCHITECTURE.md`.
-  </CheckItem>
+  <CheckItem tone="info">Generated from `apps/website/src/lib/package-registry.ts`, matching `/packages` and the sidebar groups automatically.</CheckItem>
+  <CheckItem tone="info">`bun apps/website/scripts/verify-registry-parity.ts` verifies every real `packages/**/package.json` has a registry entry, `README.md`, and `ARCHITECTURE.md`.</CheckItem>
 </CheckListCard>
 
 ## See also
 
 <Cards>
-  <Card title="Reference Overview" href="/docs/reference">
+  <Card title="Reference overview" href="/docs/reference">
     Pick the right package by task, explore layer dependencies, and boot quickly.
   </Card>
   <Card title="Error Explorer" href="/docs/errors">
-    Search all 41 HTTP error codes with Dev and Prod `nextrush.error.v1` envelopes.
+    Search all 41 HTTP error codes with dev and prod `nextrush.error.v1` envelopes.
   </Card>
-  <Card title="Package Hierarchy" href="/docs/architecture/package-hierarchy">
+  <Card title="Package hierarchy" href="/docs/architecture/package-hierarchy">
     Inspect dependency direction across L1 portable core and L2 runtime adapters.
   </Card>
 </Cards>
