@@ -1,39 +1,145 @@
 ---
 title: Introduction
-description: Learn NextRush visually in minutes — Bun-first setup, two pure programming tracks, and zero hidden behavior.
-keywords: [getting, index, introduction, nextrush, started, bun]
+description: Learn NextRush visually with Bun-first setup, two pure programming tracks, and one explicit request pipeline across five runtimes.
+keywords: [getting started, introduction, nextrush, bun, node, typescript]
 ---
 
-NextRush gives you **one explicit request pipeline across every modern JavaScript runtime** — Bun (#1), Node >= 24, Edge Workers, AWS Lambda, and Deno — without hidden middleware or magic globals.
+NextRush gives you **one explicit request pipeline across five JavaScript runtimes**: Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno. Every step from incoming `Request` to outgoing `Response` stays visible, typed, and free of hidden globals.
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> NextRush separates core routing from host runtime sockets</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> the four stages of a request run from ingress to error shield</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> programming track fits your team: `ƒ Functional` or `@ Class-Based`</CheckItem>
+  <CheckItem tone="ok"><strong>Where</strong> to start on Bun first, or Node >= 24 with bundled `serve()`</CheckItem>
+</CheckListCard>
 
 ## Install or scaffold in one command
 
+Toggle between **Scaffold** (new project) and **Add** (existing project). Commands default to Bun and switch across pnpm, npm, and yarn:
+
 <InstallPill defaultMode="create" />
 
-## Inspect both pure styles side by side
+## Inspect both pure tracks side by side
 
-Switch between **`ƒ Functional`** and **`@ Class-Based`** in the multi-file workbench below. Hover or click any **`TS:`** pill to inspect TypeScript signatures, or press **Run** to view simulated output:
+NextRush supports two clean authoring styles on the same runtime engine. Switch between **`ƒ Functional`** (`nextrush`) and **`@ Class-Based`** (`nextrush/class`) in the workbench below, inspect **`TS:`** pills for inferred types, or press **Run** to preview simulated output:
 
 <CodeWorkbench />
 
-## How the 4 pieces fit together
+<ConceptCards cols={2}>
+  <ConceptCard title="ƒ Functional (nextrush)" tone="fn" badge="Zero DI">
+    Plain functions, `createApp()`, and `createRouter()`. Ships without dependency injection or decorators for minimal bundle size.
+  </ConceptCard>
+  <ConceptCard title="@ Class-Based (nextrush/class)" tone="cls" badge="Explicit DI">
+    `@Controller`, `@UseGuard`, `@UseInterceptor`, and `@UseFilter` with `static readonly inject` tokens. Requires zero `reflect-metadata`.
+  </ConceptCard>
+</ConceptCards>
 
-1. **Runtime Ingress:** Bun, Node, Edge, Lambda, or Deno delivers a standard Web `Request` to `app.fetch`.
-2. **Middleware Onion:** Outer layers (`logger`, `auth`, `rateLimit`) run before `await next()` and unwind in reverse order afterward.
-3. **Segment Trie Router:** Matches `/api/users/:id<int>` in `O(depth)` steps, checking Static → Param → Wildcard.
-4. **Context & Error Shield:** Your handler reads `ctx` and returns a Web `Response`; uncaught throws become safe `nextrush.error.v1` JSON.
+## How the four request stages fit together
+
+Every request follows the same path regardless of which runtime accepts the socket:
+
+<StepFlow cols={4} label="Request lifecycle">
+  <StepFlowItem step="01" title="Runtime ingress" tone="bun">
+    Bun, Node, Edge, Lambda, or Deno forwards a Web `Request` into `app.fetch`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Middleware onion" tone="info">
+    Outer layers run before `await next()` and unwind in reverse order after the handler finishes.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Segment trie" tone="fn">
+    Static routes hit a per-method `Map` in `O(1)`; dynamic routes walk the segment trie in `O(depth)`.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Error shield" tone="ok">
+    Handlers return JSON or Web `Response`; uncaught throws normalize to `nextrush.error.v1`.
+  </StepFlowItem>
+</StepFlow>
+
+## One app, five runtime entrypoints
+
+Core packages (`@nextrush/core`, `@nextrush/router`, and standard middleware) carry zero `node:*` imports. Switching runtimes changes only the short boot file at the edge of your app:
+
+<RuntimeDiffStrip />
+
+<TrackCodeTabs title="Minimal Bun-first entrypoint">
+<TrackPanel track="fn">
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp, createRouter } from 'nextrush';
+
+const app = createApp();
+const api = createRouter();
+
+api.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'bun' }));
+app.route('/api', api);
+
+await serve(app, { port: 3000 });
+```
+
+On Node >= 24, replace the first import with `import { createApp, createRouter, serve } from 'nextrush';`.
+
+</TrackPanel>
+<TrackPanel track="cls">
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { Controller, Get, registerControllers } from 'nextrush/class';
+
+@Controller('/api')
+class HealthController {
+  @Get('/health')
+  health() {
+    return { ok: true, runtime: 'bun' };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [HealthController]);
+
+await serve(app, { port: 3000 });
+```
+
+On Node >= 24, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+## What makes NextRush predictable
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Explicit contracts" tone="ok">
+    No hidden global middleware or implicit body parsing. Every route and layer is registered where you can read it.
+  </ConceptCard>
+  <ConceptCard title="Deterministic errors" tone="warn">
+    Failures emit structured `nextrush.error.v1` JSON with actionable `fix` guidance in dev and redacted messages in production.
+  </ConceptCard>
+  <ConceptCard title="Agent-friendly CLI" tone="info">
+    Every `@nextrush/dev` command outputs `nextrush.cli.v1` JSON by default, or aligned tables with `--plain`.
+  </ConceptCard>
+</ConceptCards>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">NextRush defaults to Bun (`@nextrush/adapter-bun`) and supports Node >= 24 out of the box via `nextrush`.</CheckItem>
+  <CheckItem tone="ok">Pick one pure track per project: `ƒ Functional` (`nextrush`) or `@ Class-Based` (`nextrush/class`).</CheckItem>
+  <CheckItem tone="ok">Every runtime feeds standard Web `Request` objects into `app.fetch`.</CheckItem>
+  <CheckItem tone="ok">Core packages contain zero `node:*` imports, keeping portability verified across runtimes.</CheckItem>
+</CheckListCard>
 
 ## Continue your path
 
 <Cards>
-  <Card title="1. Framework in One Visual Page" href="/docs/getting-started/overview">
-    Interactive request flight, routing tree, and runtime adapter sockets on one screen.
+  <Card title="1. Installation & TypeScript" href="/docs/getting-started/installation">
+    Prerequisites, `create-nextrush` flags, and tsconfig setup for both tracks.
   </Card>
-  <Card title="2. Installation & TypeScript Setup" href="/docs/getting-started/installation">
-    Bun, pnpm, npm, and yarn install commands plus class decorator config.
+  <Card title="2. 60-Second Quick Start" href="/docs/getting-started/quick-start">
+    Scaffold, boot locally on Bun, test routes, and inspect error responses.
   </Card>
-  <Card title="3. 60-Second Quick Start" href="/docs/getting-started/quick-start">
-    Create your first endpoint, test errors, and inspect live responses.
+  <Card title="3. Framework in One Visual Page" href="/docs/getting-started/overview">
+    Interactive request flight, routing tree, and runtime adapter sockets.
   </Card>
   <Card title="4. Framework Comparison" href="/docs/getting-started/comparison">
     How NextRush compares to Hono, Fastify, Express, and NestJS.

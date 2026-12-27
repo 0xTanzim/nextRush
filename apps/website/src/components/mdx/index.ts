@@ -103,6 +103,7 @@ export {
   DisclosureList,
   DiScopeVisualizer,
   DiagramFrame,
+  ErrorExplorer,
   ErrorShieldVisualizer,
   InstallPill,
   LookupTraceCompare,

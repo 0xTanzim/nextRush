@@ -10,6 +10,7 @@ export type { ContractStripVariant } from './contract-strip';
 export { DiScopeVisualizer } from './di-scope-visualizer';
 export { DiagramFrame } from './diagram-frame';
 export type { DiagramLegendItem, DiagramZoom } from './diagram-frame';
+export { ErrorExplorer } from './error-explorer';
 export { ErrorShieldVisualizer } from './error-shield-visualizer';
 export { InstallPill } from './install-pill';
 export { LookupTraceCompare } from './lookup-trace-compare';

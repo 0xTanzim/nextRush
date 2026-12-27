@@ -1,32 +1,75 @@
 ---
 title: Installation
-description: Install NextRush with Bun, pnpm, npm, or yarn and configure TypeScript for Functional or Class-Based projects.
-keywords: [installation, setup, bun, node, typescript, nextrush]
+description: Install NextRush with Bun, pnpm, npm, or yarn, review create-nextrush flags, and configure TypeScript for Functional or Class-Based projects.
+keywords: [installation, setup, bun, node, typescript, create-nextrush, nextrush]
 ---
 
-NextRush ships **Bun-first** with full support for **Node >= 24.0.0**, **Edge Workers**, **AWS Lambda**, and **Deno**.
+NextRush runs **Bun-first** and ships bundled **Node >= 24.0.0** support inside the main `nextrush` package. You can scaffold a complete project with `create-nextrush` or add `nextrush` to an existing workspace.
 
-## Add NextRush to an existing project (or scaffold a new one)
+## Add NextRush or scaffold a new app
 
-Toggle between **Add** and **Scaffold** below:
+Toggle between **Add** and **Scaffold** below to copy the command for your package manager:
 
 <InstallPill pkg="nextrush" defaultMode="add" />
 
+## Setup checklist
+
+<PipelineStepper
+  variant="setup"
+  label="Installation steps"
+  steps={[
+    {
+      id: 'runtime',
+      label: 'Check runtime',
+      sub: 'Bun >= 1.2 or Node >= 24',
+      state: 'done',
+      command: 'bun --version',
+      verifyLabel: 'Prints 1.2.x or newer (or node --version >= v24.0.0).',
+    },
+    {
+      id: 'install',
+      label: 'Install packages',
+      sub: 'Core + Bun adapter',
+      state: 'active',
+      command: 'bun add nextrush @nextrush/adapter-bun',
+      verifyLabel: 'On Node >= 24 only, bun add nextrush is sufficient.',
+    },
+    {
+      id: 'tsconfig',
+      label: 'Configure TypeScript',
+      sub: 'Strict mode',
+      state: 'pending',
+      detail: 'Enable strict: true. Add experimentalDecorators: true only for @Param/@Query/@Body/@Header/@Ctx/@Validated.',
+    },
+    {
+      id: 'verify',
+      label: 'Run doctor',
+      sub: 'Verify workspace',
+      state: 'pending',
+      command: 'bunx nextrush doctor --env --plain',
+      verifyLabel: 'Confirms entrypoints and installed runtime compatibility.',
+    },
+  ]}
+/>
+
 ## Runtime prerequisites
 
-| Priority | Runtime | Minimum Version | Adapter Included? |
-|---|---|---|---|
-| **#1 Primary** | **Bun** | `>= 1.2` | Native `Bun.serve` (zero adapter needed) |
-| **#2** | **Node.js** | `>= 24.0.0` | Bundled (`serve` from `nextrush`) |
+| Priority | Runtime | Minimum version | Adapter package |
+| --- | --- | --- | --- |
+| **#1 Primary** | **Bun** | `>= 1.2` | `@nextrush/adapter-bun` (or native `Bun.serve` with `app.fetch`) |
+| **#2** | **Node.js** | `>= 24.0.0` | Bundled in `nextrush` (re-exports `@nextrush/adapter-node`) |
 | **#3** | **Edge Workers** | Cloudflare / Vercel Edge | `@nextrush/adapter-edge` (`app.fetch`) |
 | **#4** | **AWS Lambda** | Node 24 runtime | `@nextrush/adapter-serverless` |
-| **#5 Last** | **Deno** | `>= 2.0` | Native `Deno.serve` |
+| **#5 Last** | **Deno** | `>= 2.0` | Native `Deno.serve` with `app.fetch` |
 
-## TypeScript configuration
+`nextrush` declares `"engines": { "node": ">=24.0.0" }` in `package.json`. Older Node LTS releases are not polyfilled so the core stays aligned with Web Standards.
 
-For the **`ƒ Functional`** track, standard strict TypeScript works out of the box.
+## TypeScript configuration by track
 
-For the **`@ Class-Based`** track (`nextrush/class`), enable `experimentalDecorators: true` in `tsconfig.json`. **Zero `reflect-metadata` import or `emitDecoratorMetadata` flag is needed** — NextRush reads `static readonly inject` directly:
+Choose the `tsconfig.json` that matches your project style:
+
+<TrackCodeTabs title="tsconfig.json">
+<TrackPanel track="fn">
 
 ```json
 {
@@ -35,27 +78,118 @@ For the **`@ Class-Based`** track (`nextrush/class`), enable `experimentalDecora
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
-    "experimentalDecorators": true
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true
   }
 }
 ```
 
+The **`ƒ Functional`** track uses standard strict TypeScript with no decorator flags and no extra peer dependencies.
+
+</TrackPanel>
+<TrackPanel track="cls">
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "experimentalDecorators": true,
+    "skipLibCheck": true
+  }
+}
+```
+
+**No `reflect-metadata` import or `emitDecoratorMetadata` flag is needed.** NextRush reads explicit `static readonly inject = [...] as const` declarations directly.
+
+Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, `@Validated`) require `experimentalDecorators: true`. Without it, NextRush throws `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` at load time. On native Stage 3 decorators, use `defineController()` instead.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+## Verified `create-nextrush` flags
+
+When scaffolding non-interactively in scripts or CI, pass explicit flags from `packages/create-nextrush/src/cli.ts`:
+
+<ApiTable
+  title="create-nextrush CLI options"
+  caption="All flags parsed by packages/create-nextrush/src/cli.ts."
+  rows={[
+    { name: '--style, -s', type: "'functional' | 'class-based' | 'full'", behavior: 'Selects the generated project architecture track.' },
+    { name: '--runtime, -r', type: "'node' | 'bun' | 'deno'", behavior: 'Configures the target runtime entrypoint and scripts.' },
+    { name: '--middleware, -m', type: "'minimal' | 'api' | 'full'", behavior: 'Selects the default middleware preset wired into the app.' },
+    { name: '--pm', type: "'npm' | 'pnpm' | 'yarn' | 'bun'", behavior: 'Overrides package manager detection for install commands.' },
+    { name: '--install, -i / --no-install', type: 'boolean', defaultValue: 'true', behavior: 'Installs dependencies or skips installation after scaffolding.' },
+    { name: '--git / --no-git', type: 'boolean', defaultValue: 'true', behavior: 'Initializes a git repository or skips git init.' },
+    { name: '-y, --yes', type: 'boolean', defaultValue: 'false', behavior: 'Accepts default choices without interactive prompts.' },
+    { name: '--dry-run', type: 'boolean', defaultValue: 'false', behavior: 'Prints the resolved scaffold plan without writing files.' },
+    { name: '--json', type: 'boolean', defaultValue: 'false', behavior: 'Emits one machine-readable result document.' },
+    { name: '--overwrite', type: 'boolean', defaultValue: 'false', behavior: 'Replaces generated paths inside a non-empty directory.' },
+    { name: '--offline', type: 'boolean', defaultValue: 'false', behavior: 'Skips registry probes and uses embedded fallback version ranges.' },
+    { name: '--skip-runtime-check', type: 'boolean', defaultValue: 'false', behavior: 'Skips local runtime binary preflight for remote or container targets.' },
+    { name: '--preset', type: "'production'", behavior: 'Adds the production-service preset configuration.' },
+    { name: '--example', type: "'secure-api'", behavior: 'Scaffolds the task-oriented secure-api example project.' },
+    { name: '--workspace', type: 'boolean', defaultValue: 'false', behavior: 'Places the generated app inside apps/<name> in a detected pnpm workspace.' },
+  ]}
+/>
+
 ## Optional packages by capability
 
-Install only what your service uses:
+Install only the capabilities your service actually imports:
 
-- **Class runtime & DI:** `bun add @nextrush/class @nextrush/di`
-- **Validation (Zod / Valibot):** `bun add @nextrush/validation zod`
-- **Security middleware:** `bun add @nextrush/cors @nextrush/helmet @nextrush/rate-limit`
-- **Testing helpers:** `bun add -d @nextrush/testing`
+<ConceptCards cols={2}>
+  <ConceptCard title="Class runtime and DI" tone="cls">
+    `bun add @nextrush/class @nextrush/di` adds controllers, guards, interceptors, filters, and scoped DI containers.
+  </ConceptCard>
+  <ConceptCard title="Validation" tone="fn">
+    `bun add @nextrush/validation zod` wires Standard Schema validators (Zod or Valibot) into routes with structured `400` responses.
+  </ConceptCard>
+  <ConceptCard title="Security middleware" tone="warn">
+    `bun add @nextrush/cors @nextrush/helmet @nextrush/rate-limit` adds explicit CORS, security headers, and rate limiting.
+  </ConceptCard>
+  <ConceptCard title="Testing helpers" tone="ok">
+    `bun add -d @nextrush/testing` provides `createTestModule()` for isolated controller and DI integration tests.
+  </ConceptCard>
+</ConceptCards>
 
-## Verify your install
+## Common setup mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Installing reflect-metadata for DI"
+    symptom="Extra runtime dependency and fragile emitDecoratorMetadata compiler settings."
+    cause="Carrying NestJS habits into NextRush class projects."
+    fix="Declare dependencies with static readonly inject = [...] as const inside @Injectable() classes."
+  />
+  <Mistake
+    severity="error"
+    title="Using @Param without experimentalDecorators"
+    symptom="Runtime throws CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED when loading the controller."
+    cause="TypeScript defaulted to Stage 3 decorators without experimentalDecorators: true."
+    fix="Enable experimentalDecorators: true in tsconfig.json, or define routes with defineController()."
+  />
+  <Mistake
+    severity="warn"
+    title="Running on Node 20 or Node 22"
+    symptom="Install warnings or missing runtime globals on older Node LTS releases."
+    cause="nextrush declares engines.node >= 24.0.0 and targets Web Standards directly."
+    fix="Upgrade to Node >= 24.0.0 or run locally on Bun >= 1.2."
+  />
+</MistakeList>
+
+## Next steps
 
 <Cards>
   <Card title="60-Second Quick Start" href="/docs/getting-started/quick-start">
-    Boot your first server and inspect live responses.
+    Boot your first API on Bun and verify error responses.
+  </Card>
+  <Card title="create-nextrush Reference" href="/docs/getting-started/create-nextrush">
+    Full walkthrough of interactive and scripted scaffolding.
   </Card>
   <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
-    Interactive socket guide for Bun, Node, Edge, Lambda, and Deno.
+    Compare Bun, Node >= 24, Edge, Lambda, and Deno entrypoints.
   </Card>
 </Cards>

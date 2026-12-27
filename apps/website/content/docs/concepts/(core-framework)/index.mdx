@@ -1,57 +1,164 @@
 ---
 title: Core Concepts
-description: Learn NextRush visually — interactive storyboards for Routing, Middleware, Context, Errors, Streaming, Validation, and Class-Based DI Scopes.
+description: Interactive visual guides for NextRush routing, middleware, context, errors, streaming, DI scopes, and multi-runtime execution.
 keywords: [concepts, visual learning, functional, class-based, nextrush]
 ---
 
-Every concept page in NextRush starts with an **interactive visual mental model** — watch how data moves, step through one hop at a time, break inputs deliberately, and test your intuition before writing code.
+Every concept page in NextRush opens with an interactive visual model before introducing configuration. Watch how a request moves, step through one hop at a time, and break inputs deliberately before writing application code.
 
-## `ƒ Functional` Core Concepts (`nextrush`)
+<CheckListCard tone="fn" pill="How these docs work" cols={2}>
+  <CheckItem tone="fn">
+    **Visual first:** Every core mechanism ships with an interactive visualizer or diagram backed by real source code.
+  </CheckItem>
+  <CheckItem tone="cls">
+    **Strict track isolation:** Functional (`nextrush`) and Class-Based (`nextrush/class`) examples stay separated on every page.
+  </CheckItem>
+  <CheckItem tone="bun">
+    **Bun-first, portable everywhere:** Snippets default to Bun, then cover Node &gt;= 24, Edge Workers, AWS Lambda, and Deno.
+  </CheckItem>
+  <CheckItem tone="ok">
+    **Source-verified contracts:** Option tables, defaults, and error codes map directly to `packages/*/src/`.
+  </CheckItem>
+</CheckListCard>
 
-Pure functions, explicit control flow, zero decorators, zero DI container.
+## Functional core concepts (`nextrush`)
+
+Pure functions, explicit control flow, zero decorators, and zero DI container.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Application & request flight" tone="fn" badge="createApp">
+    Central orchestrator holding middleware, mounted routers, and the `app.fetch` Web entrypoint. [Explore application](/docs/concepts/application).
+  </ConceptCard>
+  <ConceptCard title="Segment trie routing" tone="fn" badge="O(depth)">
+    Branching tree enforcing static &gt; constrained `:param&lt;int&gt;` &gt; wildcard `*` priority. [Explore routing](/docs/concepts/routing).
+  </ConceptCard>
+  <ConceptCard title="Middleware onion" tone="fn" badge="await next()">
+    Concentric rings for inbound/outbound order, `401` short-circuits, and missing `next()` bugs. [Explore middleware](/docs/concepts/middleware).
+  </ConceptCard>
+  <ConceptCard title="Context anatomy" tone="fn" badge="ctx.get()">
+    Route params, lazy query parsing, bounded body reads, and Web `Response` helpers. [Explore context](/docs/concepts/context).
+  </ConceptCard>
+  <ConceptCard title="Error shield" tone="err" badge="nextrush.error.v1">
+    Toggle between development `fix` diagnostics and production secret redaction. [Explore errors](/docs/concepts/errors).
+  </ConceptCard>
+  <ConceptCard title="SSE & NDJSON streaming" tone="bun" badge="AbortSignal">
+    Token streaming over Web Streams with `Last-Event-ID` resume and disconnect cancellation. [Explore streaming](/docs/concepts/streaming).
+  </ConceptCard>
+</ConceptCards>
+
+## Class-based architecture (`nextrush/class`)
+
+Modular controllers using `static readonly inject` (zero `reflect-metadata`), Guards, Interceptors, Exception Filters, and scoped cleanup hooks.
+
+<ConceptCards cols={3}>
+  <ConceptCard title="Dependency injection & scopes" tone="cls" badge="onRequestEnd()">
+    Compare singleton vs request-scoped lifetimes and deterministic cleanup via `onRequestEnd()` and `onShutdown()`. [Explore DI](/docs/concepts/dependency-injection).
+  </ConceptCard>
+  <ConceptCard title="Guards & access gates" tone="cls" badge="@UseGuard">
+    Execution railway showing Guards run before Interceptors and controller handlers. [Explore guards](/docs/concepts/guards).
+  </ConceptCard>
+  <ConceptCard title="Interceptors" tone="cls" badge="@UseInterceptor">
+    Wrap controller methods before and after execution for timing, caching, and response shaping. [Explore interceptors](/docs/concepts/interceptors).
+  </ConceptCard>
+  <ConceptCard title="Exception filters" tone="err" badge="@UseFilter">
+    Map domain exceptions at controller or app scope into `nextrush.error.v1` JSON envelopes. [Explore filters](/docs/concepts/exception-filters).
+  </ConceptCard>
+  <ConceptCard title="Class lifecycle & pipeline" tone="cls" badge="Pipeline">
+    Full order from global middleware through Guards, Interceptors, Handler, and Filters. [Explore lifecycle](/docs/concepts/lifecycle).
+  </ConceptCard>
+  <ConceptCard title="Modules & CLS" tone="cls" badge="Edge split">
+    Compose `@Module()` graphs and propagate request state with `@nextrush/cls` or `@nextrush/cls/edge`. [Explore CLS](/docs/concepts/cls).
+  </ConceptCard>
+</ConceptCards>
+
+## Runtime, streaming, and extensions
+
+Understand how one portable `app.fetch` core executes inside Bun, Node &gt;= 24, Edge Workers, AWS Lambda, and Deno.
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Request lifecycle" tone="bun" badge="5 stages">
+    Trace every step from host ingress through middleware, trie routing, handler, and error shield. [Read lifecycle](/docs/concepts/request-lifecycle).
+  </ConceptCard>
+  <ConceptCard title="Runtime compatibility" tone="bun" badge="L1 vs L2">
+    See why core packages ship zero `node:*` imports and which capabilities require Bun or Node. [Read compatibility](/docs/concepts/runtime-compatibility).
+  </ConceptCard>
+  <ConceptCard title="Event mapping" tone="info" badge="app.fetch">
+    Compare how adapters turn native HTTP requests and Lambda events into Web `Request` objects. [Read event mapping](/docs/concepts/event-mapping).
+  </ConceptCard>
+  <ConceptCard title="Extension system" tone="info" badge="app.extend()">
+    Queue synchronous and async setup hooks executed in registration order during `app.ready()`. [Read extensions](/docs/concepts/extensions).
+  </ConceptCard>
+</ConceptCards>
+
+## Compare both tracks side by side
+
+Switch between tracks to see the same health endpoint written in Functional style (`nextrush`) and Class-Based style (`nextrush/class`). Your selection persists across every page.
+
+<TrackCodeTabs title="src/app.ts">
+  <TrackPanel track="fn">
+```ts
+import { createApp } from 'nextrush';
+
+export const app = createApp();
+
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+
+export default {
+  port: 8080,
+  fetch: app.fetch,
+};
+```
+  </TrackPanel>
+  <TrackPanel track="cls">
+```ts
+import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+
+@Controller('/health')
+class HealthController {
+  @Get('/')
+  check() {
+    return { ok: true };
+  }
+}
+
+export const app = createApp();
+registerControllers(app, [HealthController]);
+
+export default {
+  port: 8080,
+  fetch: app.fetch,
+};
+```
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Choose your starting path
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" title="Start with Functional concepts" bestFor="APIs, edge workers, AI streams">
+    Begin at [Application & Request Flight](/docs/concepts/application), then inspect [Segment Trie Routing](/docs/concepts/routing) and [Middleware Onion](/docs/concepts/middleware). You get minimal overhead and explicit control flow.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Start with Class-Based concepts" bestFor="Modular services, teams coming from NestJS">
+    Begin at [Class Lifecycle & Pipeline](/docs/concepts/lifecycle), then read [Dependency Injection & Scopes](/docs/concepts/dependency-injection) and [Guards](/docs/concepts/guards).
+  </DecisionCard>
+  <DecisionCard verdict="avoid" title="Mixing tracks in one route handler" bestFor="Keep boundaries clean">
+    Do not import decorators or `nextrush/class` helpers inside a pure functional `nextrush` router file. Pick one track per service or module so lifecycle expectations stay predictable.
+  </DecisionCard>
+</DecisionCards>
+
+## Next steps
 
 <Cards>
-  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
-    Animated branching tree showing Static > `:param<int>` > `*` priority and `O(depth)` lookup.
-  </Card>
-  <Card title="Middleware Onion" href="/docs/concepts/middleware">
-    Concentric rings with ring-order swap, `401` short-circuit bounce, and missing `await next()` bug mode.
-  </Card>
-  <Card title="Context Anatomy" href="/docs/concepts/context">
-    Map raw HTTP params, query strings, headers (`ctx.get()`), and bounded bodies to Web `Response`.
-  </Card>
-  <Card title="Error Shield (nextrush.error.v1)" href="/docs/concepts/errors">
-    3D flip between Development `fix` diagnostics and Production secret redaction.
-  </Card>
   <Card title="Application & Request Flight" href="/docs/concepts/application">
-    End-to-end 5-stage visual flight across Bun, Node, Edge, Lambda, and Deno.
+    Explore `createApp()`, extension registration, and `app.fetch`.
   </Card>
-  <Card title="SSE Streaming & AbortSignal" href="/docs/concepts/streaming">
-    Live token conveyor belt, client disconnect cancellation, and `Last-Event-ID` resume.
+  <Card title="Request Lifecycle" href="/docs/concepts/request-lifecycle">
+    Trace all five stages of a single HTTP request.
   </Card>
-</Cards>
-
-## `@ Class-Based` Architecture (`nextrush/class`)
-
-Modular controllers, `static readonly inject` (zero `reflect-metadata`), Guards, Interceptors, and Exception Filters.
-
-<Cards>
-  <Card title="Dependency Injection & Scopes" href="/docs/concepts/dependency-injection">
-    Compare Singleton (1 shared) vs Request-Scoped (fresh + `onDispose()`) across 3 live requests.
+  <Card title="Runtime Compatibility" href="/docs/concepts/runtime-compatibility">
+    Check capability boundaries across Bun, Node &gt;= 24, Edge, Lambda, and Deno.
   </Card>
-  <Card title="Guards & Access Gates" href="/docs/concepts/guards">
-    Interactive execution railway proving Guards run before Interceptors and Handlers.
-  </Card>
-  <Card title="Interceptors" href="/docs/concepts/interceptors">
-    Wrap controller methods before and after execution for timing, caching, and response shaping.
-  </Card>
-  <Card title="Exception Filters" href="/docs/concepts/exception-filters">
-    Catch domain exceptions at controller or app scope into clean `nextrush.error.v1` JSON.
-  </Card>
-  <Card title="Class Lifecycle & Pipeline" href="/docs/concepts/lifecycle">
-    Full railway order from global middleware through Guards, Interceptors, Handler, and Filters.
-  </Card>
-  <Card title="Runtime Compatibility & Event Mapping" href="/docs/concepts/runtime-compatibility">
-    Plug one `app.fetch` core into Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Compare deployment targets and boot entrypoints.
   </Card>
 </Cards>

@@ -1,29 +1,203 @@
 ---
 title: Event Mapping
-description: Interactive visual guide to how NextRush adapters translate native Bun, Node, Edge, AWS Lambda, and Deno ingress into one Web-Standard Request.
-keywords: [event mapping, adapters, lambda, bun, node, edge, nextrush]
+description: How NextRush adapters translate native Bun, Node >= 24, Edge, AWS Lambda, and Deno ingress into one Web-Standard Request for app.fetch.
+keywords: [event mapping, adapters, lambda, bun, node, edge, app.fetch, nextrush]
 ---
 
-Adapters own one job: **translate host-specific ingress into a standard Web `Request`, call `app.fetch(request)`, and write the returned Web `Response` back to the host.** Your routes never know which adapter called them.
+Every NextRush adapter owns one responsibility: translate host-specific ingress into a standard Web `Request`, call `app.fetch(request)`, and write the returned Web `Response` back to the host. Your routes never inspect `IncomingMessage`, API Gateway JSON envelopes, or platform-specific context objects.
+
+Without that boundary, handler code couples to one host's header casing, query parsing, and body stream API. Moving a service from Node to Bun or AWS Lambda then requires rewriting every route.
 
 ## Inspect ingress mapping per runtime
 
-Click each runtime below to compare how raw host events turn into `app.fetch(req)`:
+Click each runtime below to compare how raw host events become a standard Web `Request`:
 
 <RuntimeAdapterVisualizer />
 
-## Adapter boundary contract
+## Compare wire mapping and boot code
 
-- **Zero overhead on native Web runtimes:** Bun (`Bun.serve`), Edge Workers, and Deno already expose standard `Request` / `Response`, so `app.fetch` plugs in directly.
-- **Thin translation on Node & Serverless:** `@nextrush/adapter-node` bridges `IncomingMessage` / `ServerResponse`, and `@nextrush/adapter-serverless` maps AWS API Gateway v2 / Lambda events into Web `Request` objects with preserved multi-value headers.
+<ContractStrip />
+
+<RuntimeDiffStrip />
+
+## How adapters funnel host events into `app.fetch`
+
+<DiagramFrame
+  title="Adapter translation from native ingress into app.fetch"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    Bun["Bun.serve(req)"] --> Fetch["app.fetch(request, env?, ctx?)"]
+    Edge["Edge fetch(req, env, ctx)"] --> Fetch
+    Deno["Deno.serve(req)"] --> Fetch
+    Node["Node IncomingMessage"] --> NodeAdp["@nextrush/adapter-node"] --> Fetch
+    Lambda["AWS API Gateway v2 event"] --> LamAdp["@nextrush/adapter-serverless"] --> Fetch
+    Fetch --> Resp["Web Response"]
+    Resp --> Out["Host HTTP / Lambda JSON response"]
+  `}
+  axFallback={`Native Web runtimes (Bun.serve, Edge fetch, Deno.serve) forward standard Request objects directly to app.fetch. Node IncomingMessage passes through @nextrush/adapter-node, and AWS API Gateway v2 events pass through @nextrush/adapter-serverless. All paths return a Web Response converted back to the host format.`}
+/>
+
+<ConceptCards cols={2}>
+  <ConceptCard title="Native Web runtimes" tone="bun" badge="Zero bridge">
+    Bun (`Bun.serve`), Edge Workers, and Deno (`Deno.serve`) already speak standard `Request` and `Response`. Passing `app.fetch` directly avoids extra header copying or event serialization.
+  </ConceptCard>
+  <ConceptCard title="Bridging adapters" tone="info" badge="Thin translation">
+    `@nextrush/adapter-node` bridges `IncomingMessage`/`ServerResponse`, and `@nextrush/adapter-serverless` converts API Gateway v2 / Lambda events into Web `Request` objects while preserving multi-value headers.
+  </ConceptCard>
+</ConceptCards>
+
+## Same `app.fetch` entrypoint on both tracks
+
+<TrackCodeTabs title="src/server.ts">
+  <TrackPanel track="fn">
+```ts
+import { createApp } from 'nextrush';
+
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+
+export default {
+  port: Number(process.env.PORT ?? 8080),
+  fetch: app.fetch,
+};
+```
+  </TrackPanel>
+  <TrackPanel track="cls">
+```ts
+import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
+
+@Controller('/health')
+class HealthController {
+  @Get('/')
+  check() {
+    return { ok: true };
+  }
+}
+
+export const app = createApp();
+registerControllers(app, [HealthController]);
+
+export default {
+  port: Number(process.env.PORT ?? 8080),
+  fetch: app.fetch,
+};
+```
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Verified `UniversalFetchOptions` contract
+
+Source: `packages/runtime/src/universal-runner.ts` (`UniversalFetchOptions`). Configure these options through `createApp({ fetch: { ... } })` or `createUniversalFetchHandler()`.
+
+<ApiTable
+  title="UniversalFetchOptions"
+  track="shared"
+  rows={[
+    {
+      name: 'timeout',
+      type: 'number',
+      defaultValue: '24000',
+      behavior: 'Handler timeout in milliseconds. Returns HTTP 504 before serverless hard limits (25-30s). Set <= 0 to disable.',
+    },
+    {
+      name: 'onError',
+      type: '(error: Error, ctx: UniversalWebContext) => Response | Promise<Response>',
+      behavior: 'Custom unhandled error handler returning a Web Response directly.',
+    },
+    {
+      name: 'platform',
+      type: 'PlatformId',
+      behavior: 'Explicit platform override (e.g. cloudflare-workers, vercel-edge) when runtime auto-detection should be bypassed.',
+    },
+    {
+      name: 'proxy',
+      type: 'ProxyTrust',
+      behavior: 'Overrides the application proxy trust configuration for ctx.ip resolution.',
+    },
+    {
+      name: 'isProduction',
+      type: 'boolean',
+      behavior: 'Overrides the application isProduction flag used for error redaction.',
+    },
+  ]}
+/>
+
+## Read headers and client IPs safely across adapters
+
+<PatternCompare
+  title="Reading proxy-forwarded headers safely"
+  track="fn"
+  avoid={{
+    label: 'Trusting raw X-Forwarded-For',
+    filename: 'src/ip.ts',
+    code: `app.get('/whoami', (ctx) => {
+  const ip = ctx.get('x-forwarded-for')?.split(',')[0];
+  return ctx.json({ ip });
+});`,
+    consequence: 'Any client can spoof X-Forwarded-For when no trusted proxy boundary is enforced.',
+  }}
+  use={{
+    label: 'Using ctx.ip with explicit ProxyTrust',
+    filename: 'src/ip.ts',
+    code: `const app = createApp({ proxy: 1 });
+
+app.get('/whoami', (ctx) => {
+  return ctx.json({ ip: ctx.ip });
+});`,
+    consequence: 'Resolves the peer address consistently across Bun, Node, Edge, and Lambda using the configured hop count.',
+  }}
+/>
+
+## Trade-offs of Web-standard event mapping
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <p><strong>One contract everywhere:</strong> Route tests call `app.request()` and behave identically to Edge, Lambda, Bun, or Node.</p>
+    <p><strong>Timeout safety:</strong> `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) catches stuck requests with a clean `504` before isolate kills.</p>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    <p><strong>Explicit background work:</strong> Serverless platforms need `executionCtx.waitUntil()` forwarded through the third argument of `app.fetch`.</p>
+    <p><strong>Adapter overhead on non-Web hosts:</strong> Node and Lambda allocate a thin Web `Request` wrapper per invocation.</p>
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Passing proxy: true in createApp() or UniversalFetchOptions"
+    symptom="Throws a validation error at startup."
+    cause="NextRush rejects unbounded proxy trust because any untrusted hop can forge client IP headers."
+    fix="Use proxy: false (default), an exact hop count (proxy: 1), or a list of trusted CIDRs/IPs."
+  />
+  <Mistake
+    severity="warn"
+    title="Dropping the third executionCtx argument on Cloudflare Workers"
+    symptom="Background promises passed to waitUntil() are cancelled when the response returns."
+    cause="Workers terminate isolate work after response flush unless registered on executionCtx."
+    fix="Export app.fetch directly as the Worker fetch handler so Cloudflare passes (request, env, executionCtx)."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling Web ctx.headers.get() instead of ctx.get()"
+    symptom="Throws TypeError: ctx.headers.get is not a function."
+    cause="ctx.headers is a plain normalized record; ctx.get(name) is the case-insensitive lookup helper."
+    fix="Use ctx.get('authorization') or read ctx.request.headers.get('authorization')."
+  />
+</MistakeList>
 
 ## Continue learning
 
 <Cards>
   <Card title="Runtime Compatibility" href="/docs/concepts/runtime-compatibility">
-    See which capabilities are portable across all 5 runtimes.
+    Check the capability matrix for all five supported runtimes.
   </Card>
   <Card title="Application & Request Flight" href="/docs/concepts/application">
-    Trace what happens inside `app.fetch` after ingress.
+    Trace what happens inside `app.fetch` after adapter ingress.
+  </Card>
+  <Card title="Context Anatomy" href="/docs/concepts/context">
+    Learn how `ctx.get()`, `ctx.ip`, and bounded body readers work.
   </Card>
 </Cards>

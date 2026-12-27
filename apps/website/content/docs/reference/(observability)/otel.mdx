@@ -1,32 +1,37 @@
 ---
 title: 'OpenTelemetry (OTLP)'
 package: '@nextrush/otel'
-description: 'Zero-dependency hybrid OTLP Protobuf/JSON wire codec, HTTP transport, and Deno native interop.'
-keywords: [nextrush, otel, opentelemetry, otlp, protobuf, reference]
+description: 'Zero-dependency hybrid OTLP Protobuf/JSON wire codec, HTTP transport, @opentelemetry/api bridge, and Deno native interop.'
+keywords: [nextrush, otel, opentelemetry, otlp, protobuf, tracing, metrics, logs, reference]
+layer: 'L1'
+track: 'shared'
+architecture: 'packages/otel/ARCHITECTURE.md'
 ---
 
-`@nextrush/otel` exports traces, metrics, and correlated logs over OTLP (`http/protobuf` and `http/json`) with zero third-party runtime dependencies. When installed alongside `@nextrush/observe`, `observe()` loads and wires it automatically.
+`@nextrush/otel` exports traces, metrics, logs, and profiles over OTLP (`http/protobuf` and `http/json`) with zero third-party runtime dependencies. When installed alongside `@nextrush/observe`, `observe()` loads and wires it automatically via `OTEL_SINK_FACTORY_KEY`.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/ARCHITECTURE.md)
-
----
-
-## Installation
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/src/index.ts)
 
 <PackageInstall packages={['@nextrush/observe', '@nextrush/otel']} />
 
-## Recommended Usage (`@nextrush/observe`)
+## Quick Start
+
+Bun is the default runtime for local development. Node.js `>= 24.0.0` is supported with the same code.
 
 ```ts
 import { createApp } from 'nextrush';
 import { observe } from '@nextrush/observe';
 
 const app = createApp({
-  telemetry: observe({ service: 'billing-api', exportTo: 'http://localhost:4318' }),
+  telemetry: observe({
+    service: 'billing-api',
+    exportTo: 'http://localhost:4318',
+    protocol: 'auto',
+  }),
 });
 ```
 
-## Standalone Usage (`createOtelSink`)
+For standalone use without `@nextrush/observe`, pass `createOtelSink()` directly into `createTelemetry()` from `@nextrush/telemetry`:
 
 ```ts
 import { createTelemetry } from '@nextrush/telemetry';
@@ -44,9 +49,273 @@ const otelSink = createOtelSink({
 const tel = createTelemetry({ serviceName: 'billing-api', sinks: [otelSink] });
 ```
 
-## Key Capabilities
+## Observed Output
 
-- **Hybrid `protocol: 'auto'`**: Uses `application/x-protobuf` in production and `application/json` in development, with sticky `415` fallback to JSON.
-- **Signals**: Exports `/v1/traces` (including `SpanLink` field 14), `/v1/metrics` (SemConv `1.31.0` histograms with Exemplars), and `/v1/logs` (`nextrush.event.v1` + `emitLog()`).
-- **Resilience**: `429 Retry-After` honors retry delays, bounded exponential backoff, and Web `CompressionStream('gzip')` compression.
-- **Interop**: Optional `@opentelemetry/api` context bridge and permission-safe `OTEL_DENO=true` `'enrich'` mode.
+<TerminalRun
+  command="OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 bun run src/index.ts"
+  note="Hybrid protocol: 'auto' chooses application/json in dev and application/x-protobuf in prod"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Sink Stats',
+      status: '200 OK',
+      statusTone: 'ok',
+      log: 'POST http://localhost:4318/v1/traces 200 3.1ms',
+      json: `{
+  "activeCodecId": "otlp-protobuf",
+  "downgradedToJson": false,
+  "exportedSpans": 48,
+  "exportedBatches": 2,
+  "droppedSpans": 0,
+  "droppedLogs": 0,
+  "failedBatches": 0,
+  "codecFallbacks": 0,
+  "circuitState": "closed",
+  "rejectedSpans": 0,
+  "rejectedLogs": 0,
+  "rejectedDataPoints": 0
+}`,
+    },
+    {
+      label: '415 Fallback',
+      status: '415',
+      statusTone: 'warn',
+      log: 'POST http://localhost:4318/v1/traces 415 -> fallback to otlp-json',
+      json: `{
+  "activeCodecId": "otlp-json",
+  "downgradedToJson": true,
+  "codecFallbacks": 1,
+  "circuitState": "closed"
+}`,
+    },
+    {
+      label: 'SSRF Block',
+      status: '400',
+      statusTone: 'err',
+      log: 'OtelError [OTEL_SSRF_BLOCKED_HOST]',
+      json: `{
+  "code": "OTEL_SSRF_BLOCKED_HOST",
+  "status": 400,
+  "message": "OTLP target host \\"169.254.169.254\\" is blocked by SSRF policy"
+}`,
+    },
+  ]}
+/>
+
+## Exported API Surface
+
+<ApiTable
+  title="@nextrush/otel exports"
+  track="shared"
+  caption="Primary functions, codecs, bridges, and IR mappers exported by @nextrush/otel"
+  rows={[
+    {
+      name: 'createOtelSink(options)',
+      type: '(OtelSinkOptions) => OtelSink',
+      behavior: 'Creates a TelemetrySink with batched span/log queues, exportMetrics(), exportLogs(), exportProfiles(), stats(), and a circuit breaker.',
+    },
+    {
+      name: 'createOtlpHttpTransport(options)',
+      type: '(OtlpHttpTransportOptions) => TelemetryExporterTransport',
+      behavior: 'Builds the HTTP exporter transport with SSRF host blocking, scheme validation, bounded 8 KiB response reads, and timeout control.',
+    },
+    {
+      name: 'otlpProtobufCodec',
+      type: 'TelemetryWireCodec',
+      behavior: 'Zero-dependency Protobuf wire codec for OTLP traces, metrics, logs, and profiles.',
+    },
+    {
+      name: 'createOtlpProtobufCodec()',
+      type: '() => TelemetryWireCodec',
+      behavior: 'Creates an isolated Protobuf codec instance with its own encoder state.',
+    },
+    {
+      name: 'otlpJsonCodec',
+      type: 'TelemetryWireCodec',
+      behavior: 'OTLP HTTP/JSON wire codec used in development and on sticky HTTP 415 fallback.',
+    },
+    {
+      name: 'ProtoWriter / ProtoSlabPool',
+      type: 'Classes',
+      behavior: 'Low-allocation Protobuf binary writer and reusable slab pool (with WIRE_VARINT, WIRE_FIXED64, WIRE_LEN).',
+    },
+    {
+      name: 'gzipCompressor / identityCompressor',
+      type: 'TelemetryCompressor',
+      behavior: 'Web CompressionStream("gzip") compressor and uncompressed pass-through compressor.',
+    },
+    {
+      name: 'isRetryableHttpStatus(status)',
+      type: '(number) => boolean',
+      behavior: 'Returns true for HTTP 429, 502, 503, and 504.',
+    },
+    {
+      name: 'parseRetryAfterMs(header)',
+      type: '(string | null) => number | undefined',
+      behavior: 'Parses numeric seconds or HTTP-date Retry-After headers into milliseconds.',
+    },
+    {
+      name: 'computeBackoffDelayMs(...)',
+      type: '(attempt, baseMs?, maxMs?, retryAfterMs?, randomFn?) => number',
+      behavior: 'Computes jittered exponential backoff or clamps a Retry-After delay to maxDelayMs.',
+    },
+    {
+      name: 'loadOtelApi() / withOtelApiContext()',
+      type: 'Optional @opentelemetry/api bridge',
+      behavior: 'Lazily loads the optional @opentelemetry/api peer dependency for context propagation without bundling it.',
+    },
+    {
+      name: 'isDenoNativeOtelEnabled() / resolveDenoOtelMode() / enrichAmbientDenoSpan()',
+      type: 'Deno interop helpers',
+      behavior: 'Permission-safe detection and enrichment of ambient Deno native OpenTelemetry spans when OTEL_DENO=true.',
+    },
+    {
+      name: 'createResourceIR / mapSpansToBatchIR / mapLogRecordsToBatchIR / mapTelemetrySnapshotToMetricBatchIR',
+      type: 'IR mappers',
+      behavior: 'Maps NextRush telemetry records into versioned OTLP intermediate representation batches (plus createDefaultScope, mapSpanRecordToIR, msToUnixNano).',
+    },
+    {
+      name: 'OTEL_SINK_FACTORY_KEY',
+      type: 'unique symbol',
+      behavior: 'Global registration symbol used by @nextrush/observe to discover createOtelSink() automatically.',
+    },
+  ]}
+/>
+
+## `OtelSinkOptions`
+
+<ApiTable
+  title="OtelSinkOptions"
+  track="shared"
+  caption="Configuration options accepted by createOtelSink()"
+  rows={[
+    {
+      name: 'serviceName',
+      type: 'string',
+      required: true,
+      behavior: 'Logical service.name emitted in the OTLP Resource.',
+    },
+    {
+      name: 'endpoint',
+      type: 'string',
+      defaultValue: "'http://localhost:4318'",
+      behavior: 'Base collector URL used to derive /v1/traces, /v1/metrics, /v1/logs, and /v1/profiles.',
+    },
+    {
+      name: 'protocol',
+      type: "'auto' | 'http/protobuf' | 'http/json'",
+      defaultValue: "'auto'",
+      behavior: 'Selects application/x-protobuf in production and application/json in development.',
+    },
+    {
+      name: 'compression',
+      type: "'gzip' | 'none'",
+      defaultValue: "'gzip'",
+      behavior: 'Enables Web CompressionStream("gzip") encoding unless explicitly disabled.',
+    },
+    {
+      name: 'allowPrivateTargets',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Allows exporting to non-loopback private IP ranges. Loopback is allowed by default.',
+    },
+    {
+      name: 'maxRetries',
+      type: 'number',
+      defaultValue: '3',
+      behavior: 'Maximum retry attempts for retryable statuses (429, 502, 503, 504).',
+    },
+    {
+      name: 'baseRetryDelayMs / maxRetryDelayMs',
+      type: 'number',
+      defaultValue: '200 / 5000',
+      behavior: 'Bounds for jittered exponential backoff and Retry-After clamping.',
+    },
+    {
+      name: 'maxBatchSize / maxQueueSize',
+      type: 'number',
+      defaultValue: '512 / 2048',
+      behavior: 'Caps per-request batch size and in-memory queue depth before dropping excess spans/logs.',
+    },
+    {
+      name: 'flushIntervalMs',
+      type: 'number',
+      defaultValue: '2000 (0 on ephemeral runtimes)',
+      behavior: 'Interval for periodic background flushing. Disabled on ephemeral isolates.',
+    },
+    {
+      name: 'circuitBreakerThreshold / circuitBreakerCooldownMs',
+      type: 'number',
+      defaultValue: '5 / 30000',
+      behavior: 'Opens the circuit after consecutive failures and waits before sending a half-open probe.',
+    },
+    {
+      name: 'timeoutMs',
+      type: 'number',
+      defaultValue: '10000',
+      behavior: 'Per-request abort timeout for OTLP HTTP exports.',
+    },
+    {
+      name: 'tracesUrl / metricsUrl / logsUrl / profilesUrl',
+      type: 'string',
+      behavior: 'Optional per-signal endpoint overrides replacing endpoint + /v1/<signal>.',
+    },
+  ]}
+/>
+
+## Common Pitfall
+
+<PatternCompare
+  title="Private-network collector URLs"
+  track="shared"
+  avoid={{
+    label: 'Pointing to a VPC collector without opting in',
+    filename: 'telemetry.ts',
+    code: `const sink = createOtelSink({
+  serviceName: 'billing-api',
+  endpoint: 'http://10.0.12.40:4318',
+});`,
+    consequence: 'createOtlpHttpTransport() rejects private and metadata IP ranges with OTEL_SSRF_BLOCKED_HOST.',
+  }}
+  use={{
+    label: 'Explicitly allow trusted private targets',
+    filename: 'telemetry.ts',
+    code: `const sink = createOtelSink({
+  serviceName: 'billing-api',
+  endpoint: 'http://10.0.12.40:4318',
+  allowPrivateTargets: true,
+});`,
+    consequence: 'Export proceeds to your trusted internal collector while keeping SSRF blocking explicit in code review.',
+  }}
+/>
+
+## Retry, Backoff & Error Codes
+
+- **Retryable HTTP statuses:** `429`, `502`, `503`, `504`.
+- **`Retry-After`:** Supports integer seconds and HTTP dates, clamped to `maxRetryDelayMs`.
+- **Sticky fallback:** HTTP `415` from a Protobuf endpoint downgrades the active codec to `otlp-json` and increments `codecFallbacks`.
+
+| Code | Trigger |
+| --- | --- |
+| `OTEL_INVALID_TARGET_SCHEME` | Collector URL scheme is not `http:` or `https:`. |
+| `OTEL_SSRF_BLOCKED_HOST` | Collector hostname resolves to a blocked private or metadata host with `allowPrivateTargets: false`. |
+| `OTEL_CODEC_UNSUPPORTED` | Custom `codec` does not implement `encodeLogs` or `encodeProfiles`. |
+| `OTEL_PROTO_WRITER_UNMATCHED_END` | Mismatched `endMessage()` call on `ProtoWriter`. |
+
+## Runtime Support
+
+<RuntimeSupport
+  support={{
+    node: 'full',
+    bun: 'full',
+    deno: 'full',
+    edge: 'partial',
+    serverless: 'partial',
+  }}
+/>
+
+The package defines `workerd` and `edge-light` export conditions pointing to `./src/edge.ts` and disables background flush timers on ephemeral isolates so you can call `flush()` explicitly inside `waitUntil()`.
+
+## Internals & Architecture
+
+For the IR pipeline, Protobuf wire layout, slab pool strategy, and circuit breaker state machine, see [packages/otel/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/ARCHITECTURE.md).

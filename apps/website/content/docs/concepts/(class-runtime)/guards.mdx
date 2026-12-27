@@ -1,46 +1,298 @@
 ---
 title: Guards
-description: Pure Class-Based interactive execution railway showing how @UseGuards enforces authorization before Interceptors and Controller handlers run.
-keywords: [guards, auth, authorization, useguards, class, nextrush]
+description: Pure Class-Based authorization with @UseGuard, CanActivate, GuardFn, and GuardContext before interceptors or handlers run.
+keywords: [guards, authorization, UseGuard, CanActivate, GuardContext, GuardForbiddenError, nextrush/class]
 ---
 
-A **Guard** answers one yes-or-no question before a controller method executes: *"Is this caller allowed to run this route?"* Guards run **after global middleware and before Interceptors and Handlers**.
+Mixing authorization checks into controller methods makes it hard to tell which routes are protected and forces repeated `if (!allowed) return 403` branches.
 
-## Watch Guard 403 short-circuit the Class Pipeline
+In the `@ Class-Based` track (`nextrush/class`), **`@UseGuard`** (singular) answers one boolean question before validation, interceptors, or handler code execute: is this caller allowed to run this route?
 
-Select **Guard 403 Deny** below to watch `@UseGuards(RoleGuard)` reject unauthorized callers before `@UseInterceptors` or the controller ever executes:
+## What you'll learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>Why</strong> `@UseGuard` runs before `@UseInterceptor` and route handlers</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> class guards (`CanActivate`), guard instances, and inline `GuardFn` predicates execute</CheckItem>
+  <CheckItem tone="ok"><strong>What</strong> `GuardContext` exposes, including route metadata from `@SetMetadata`</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> denied guards short-circuit to HTTP 403 `GuardForbiddenError` and reach `@UseFilter`</CheckItem>
+</CheckListCard>
+
+## Core idea
+
+Select **Guard 403 Deny** below to watch `@UseGuard` reject an unauthorized caller before `@UseInterceptor` or the controller method executes:
 
 <ClassPipelineVisualizer />
 
-## Pure Class-Based Guard example
+<StepFlow cols={4} label="Guard execution order">
+  <StepFlowItem step="01" title="Merge" tone="fn">
+    NextRush merges guards in order: app-level `registerControllers({ guards })`, controller `@UseGuard`, then method `@UseGuard`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Read metadata" tone="bun">
+    `LazyGuardContext` exposes `getMetadata(key)`, `hasMetadata(key)`, `get(header)`, `params`, `query`, and `state`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Evaluate" tone="warn">
+    Each guard runs sequentially until one returns `false`, returns a non-`true` value, or throws.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Short-circuit" tone="ok">
+    A denied guard skips interceptors and handlers. Without filters or middleware it returns 403 directly; otherwise it throws `GuardForbiddenError`.
+  </StepFlowItem>
+</StepFlow>
+
+## Three ways to pass a guard
+
+`GuardInput` accepts three shapes, all passed to the singular `@UseGuard(...)` decorator:
+
+| Shape | Signature | DI support | Best for |
+| --- | --- | --- | --- |
+| Guard class | `class RoleGuard implements CanActivate { canActivate(ctx: GuardContext) }` | Full (`static readonly inject`) | Guards needing services, config, or request-scoped state |
+| Guard instance | `new RoleGuard('admin')` | Manual constructor args | Parameterized guards created at registration time |
+| Guard function | `(ctx: GuardContext) => boolean \| Promise<boolean>` | None | Lightweight stateless header or state checks |
+
+`@UseGuard` returns a dual class/method decorator. You can stack multiple `@UseGuard` decorators or pass multiple arguments in one call (`@UseGuard(AuthGuard, AdminGuard)`).
+
+## Runnable Class-Based example
+
+This Bun example combines `@SetMetadata`, a DI-wired `RoleGuard` implementing `CanActivate`, and a stateless `GuardFn` on a single controller:
 
 ```ts
-import { Controller, Get, UseGuards } from 'nextrush/class';
-import type { Context } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import {
+  Controller,
+  Get,
+  Injectable,
+  Param,
+  SetMetadata,
+  UseGuard,
+  registerControllers,
+  type CanActivate,
+  type GuardContext,
+  type GuardFn,
+} from 'nextrush/class';
 
-class AdminGuard {
-  canActivate(ctx: Context): boolean {
-    return ctx.get('x-role') === 'admin';
+const REQUIRED_ROLE = Symbol('required-role');
+
+@Injectable({ scope: 'singleton' })
+class RolePolicyService {
+  allows(actualRole: string | undefined, requiredRole: string): boolean {
+    if (!actualRole) return false;
+    return actualRole === requiredRole || actualRole === 'owner';
   }
 }
 
+@Injectable({ scope: 'singleton' })
+class RoleGuard implements CanActivate {
+  static readonly inject = [RolePolicyService] as const;
+
+  constructor(private readonly policy: RolePolicyService) {}
+
+  canActivate(ctx: GuardContext): boolean {
+    const required = ctx.getMetadata(REQUIRED_ROLE);
+    if (typeof required !== 'string') return true;
+    return this.policy.allows(ctx.get('x-role'), required);
+  }
+}
+
+const requireTenantHeader: GuardFn = (ctx) => Boolean(ctx.get('x-tenant-id'));
+
 @Controller('/admin')
-@UseGuards(AdminGuard)
+@UseGuard(requireTenantHeader, RoleGuard)
+class AdminController {
+  @Get('/metrics')
+  @SetMetadata(REQUIRED_ROLE, 'admin')
+  metrics() {
+    return { status: 'ok', activeWorkers: 4 };
+  }
+
+  @Get('/tenants/:id')
+  @SetMetadata(REQUIRED_ROLE, 'admin')
+  tenant(@Param('id') id: string) {
+    return { id, status: 'active' };
+  }
+}
+
+const app = createApp({ logger: console });
+registerControllers(app, [AdminController]);
+
+await serve(app, { port: 3000 });
+```
+
+> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. On native Stage 3 decorators, attach `guards: [requireTenantHeader, RoleGuard]` inside `defineController()` instead.
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Compare a missing role header against an authorized admin request."
+  outputs={[
+    {
+      label: 'Denied request (403)',
+      status: '403 Forbidden',
+      statusTone: 'err',
+      request: 'GET /admin/metrics\nx-tenant-id: t_01',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "ForbiddenError",\n  "code": "FORBIDDEN",\n  "message": "Forbidden",\n  "status": 403\n}',
+    },
+    {
+      label: 'Authorized request (200)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /admin/metrics\nx-tenant-id: t_01\nx-role: admin',
+      json: '{\n  "status": "ok",\n  "activeWorkers": 4\n}',
+    },
+  ]}
+/>
+
+## Exact denial behavior
+
+`composeGuards()` enforces strict boolean evaluation: only `true` (or a Promise resolving to `true`) lets execution proceed. Returning `false`, `undefined`, or any non-`true` value triggers a denial:
+
+- **No `@UseFilter` and no `@UseMiddleware`:** the route short-circuits directly with `ctx.json(DEFAULT_FORBIDDEN_BODY, 403)` (a frozen `nextrush.error.v1` envelope).
+- **With `@UseFilter` or `@UseMiddleware`:** the route throws `GuardForbiddenError` (subclass of `ForbiddenError`, status `403`), allowing filters or outer middleware to inspect or transform the response.
+- **Custom status or reason:** throw a `NextRushError` or `UnauthorizedError` (401) directly inside `canActivate()` when `403 Forbidden` is not the right status code.
+
+## API reference
+
+<ApiTable
+  title="GuardContext (nextrush/class)"
+  track="cls"
+  caption="Read-only authorization context built lazily by LazyGuardContext"
+  rows={[
+    { name: 'method', type: 'string', required: true, behavior: 'HTTP method of the matched route.', anchor: 'gctx-method' },
+    { name: 'path', type: 'string', required: true, behavior: 'Matched route path.', anchor: 'gctx-path' },
+    { name: 'url', type: 'string | undefined', behavior: 'Raw request URL when provided by the adapter.', anchor: 'gctx-url' },
+    { name: 'params', type: 'Readonly<Record<string, string>>', required: true, behavior: 'Parsed path parameters.', anchor: 'gctx-params' },
+    { name: 'query', type: 'Readonly<Record<string, string | readonly string[] | undefined>>', required: true, behavior: 'Parsed query string parameters.', anchor: 'gctx-query' },
+    { name: 'headers', type: 'Readonly<Record<string, string | readonly string[] | undefined>>', required: true, behavior: 'Lower-cased request headers record.', anchor: 'gctx-headers' },
+    { name: 'body', type: 'unknown', behavior: 'Parsed request body when already read.', anchor: 'gctx-body' },
+    { name: 'state', type: 'Record<string, unknown>', required: true, behavior: 'Per-request state bag shared with middleware and handlers.', anchor: 'gctx-state' },
+    { name: 'get(name)', type: '(name: string) => string | undefined', required: true, behavior: 'Case-insensitive header lookup helper.', anchor: 'gctx-get' },
+    { name: 'getMetadata(key)', type: '(key: string | symbol) => unknown', required: true, behavior: 'Reads merged controller and method metadata written by @SetMetadata.', anchor: 'gctx-get-meta' },
+    { name: 'hasMetadata(key)', type: '(key: string | symbol) => boolean', required: true, behavior: 'Returns true when a metadata key is present on the route.', anchor: 'gctx-has-meta' },
+  ]}
+/>
+
+<PatternCompare
+  title="Decorator name and authorization check"
+  track="cls"
+  avoid={{
+    label: 'Inline role checks inside controller methods',
+    filename: 'src/admin.controller.ts',
+    code: `import { Controller, Get, Ctx } from 'nextrush/class';
+import type { RouteContext } from 'nextrush/class';
+
+@Controller('/admin')
+export class AdminController {
+  @Get('/metrics')
+  metrics(@Ctx() ctx: RouteContext) {
+    if (ctx.get('x-role') !== 'admin') {
+      ctx.json({ error: 'forbidden' }, 403);
+      return;
+    }
+    return { status: 'ok' };
+  }
+}`,
+    consequence: 'Duplicates authorization checks in every handler, drifts from nextrush.error.v1, and runs validation before rejecting the caller.',
+  }}
+  use={{
+    label: 'Singular @UseGuard with strict boolean GuardContext check',
+    filename: 'src/admin.controller.ts',
+    code: `import { Controller, Get, UseGuard, type GuardContext } from 'nextrush/class';
+
+const isAdmin = (ctx: GuardContext) => ctx.get('x-role') === 'admin';
+
+@Controller('/admin')
+@UseGuard(isAdmin)
 export class AdminController {
   @Get('/metrics')
   metrics() {
     return { status: 'ok' };
   }
-}
-```
+}`,
+    consequence: 'Compiles cleanly, rejects unauthorized callers before validation or interceptors run, and emits a 403 nextrush.error.v1 envelope.',
+  }}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Centralizes access rules outside controller method bodies.</CheckItem>
+    <CheckItem tone="ok">Runs before validation, interceptors, and handlers so denied callers waste no downstream work.</CheckItem>
+    <CheckItem tone="ok">Single-guard routes compile with a dedicated fast path and lazy `GuardContext`.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Guards only answer yes or no; if you need to mutate headers or wrap responses, use `@UseInterceptor` or `@UseMiddleware`.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Use `@UseMiddleware` when you need to run code both before and after the entire route pipeline.</CheckItem>
+    <CheckItem tone="info">Use `app.registerControllers(app, [...], { guards: [...] })` to apply a guard across every controller at once.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Separating authorization (`@UseGuard`) from cross-cutting wrapping (`@UseInterceptor`) keeps each stage single-purpose and predictable across all runtimes.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use @UseGuard when">
+    <CheckItem tone="ok">You need role, permission, tenant, or API-key gating before a route runs.</CheckItem>
+    <CheckItem tone="ok">The check reads `@SetMetadata()` values attached to the controller or handler.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Throw UnauthorizedError / ForbiddenError inside canActivate when">
+    <CheckItem tone="info">You need a `401` status instead of the default `403`, or a custom `code` and `fix` hint.</CheckItem>
+    <CheckItem tone="info">A `@UseFilter` needs to catch and transform the rejection.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid in guards">
+    <CheckItem tone="warn" icon="alert">Calling `ctx.json()` directly inside a guard or trying to import a plural guard decorator (the real export is singular `@UseGuard`).</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Trying to import a plural guard decorator"
+    symptom="Import error: Module 'nextrush/class' has no exported member 'UseGuards'."
+    cause="NextRush exports singular pipeline decorators: @UseGuard, @UseInterceptor, @UseFilter, and @UseMiddleware."
+    fix="Import and apply the singular @UseGuard(...) decorator."
+  />
+  <Mistake
+    severity="warn"
+    title="Returning undefined from an async guard"
+    symptom="Every request fails with 403 Forbidden even when the user is valid."
+    cause="composeGuards() treats any value other than strict boolean true as a denial."
+    fix="Explicitly return true when access is granted."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting a guard to return 401 for missing tokens"
+    symptom="Unauthenticated callers receive 403 Forbidden instead of 401 Unauthorized."
+    cause="Returning false from a guard always produces GuardForbiddenError (HTTP 403)."
+    fix="Throw new UnauthorizedError('Missing token') from @nextrush/errors inside canActivate()."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Always import singular `@UseGuard` from `nextrush/class`.</CheckItem>
+  <CheckItem tone="ok">Guards run in order: app-level, controller-level, then method-level.</CheckItem>
+  <CheckItem tone="ok">Only strict `true` (or `Promise<true>`) grants access; anything else denies with HTTP 403.</CheckItem>
+  <CheckItem tone="ok">Throw `UnauthorizedError` (401) or custom `NextRushError` when 403 is not the right status.</CheckItem>
+  <CheckItem tone="ok">Read route metadata safely with `ctx.getMetadata(key)` and `ctx.hasMetadata(key)`.</CheckItem>
+  <CheckItem tone="ok">On Stage 3 decorators, configure `guards: [...]` inside `defineController()`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
   <Card title="Interceptors" href="/docs/concepts/interceptors">
-    Wrap authorized handler execution before and after the controller runs.
+    Wrap authorized controller execution before and after the handler runs.
   </Card>
-  <Card title="Exception Filters" href="/docs/concepts/exception-filters">
-    Format denied guard errors into clean `nextrush.error.v1` responses.
+  <Card title="Exception filters" href="/docs/concepts/exception-filters">
+    Catch `GuardForbiddenError` and format custom error envelopes with `@UseFilter`.
+  </Card>
+  <Card title="Class pipeline and lifecycle" href="/docs/concepts/lifecycle">
+    See the complete execution order from middleware through `onRequestEnd()`.
   </Card>
 </Cards>

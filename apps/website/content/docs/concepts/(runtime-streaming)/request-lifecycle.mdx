@@ -1,32 +1,234 @@
 ---
 title: Request Lifecycle
-description: Interactive 5-stage visual flight showing every step a request takes from runtime ingress through middleware, Segment Trie routing, handler, and error shield.
-keywords: [lifecycle, request, pipeline, stages, nextrush]
+description: Deterministic 5-stage request flight from host ingress through middleware, Segment Trie routing, handler execution, and error shield formatting.
+keywords: [lifecycle, request, pipeline, stages, timeout, nextrush]
 ---
 
-Every HTTP request follows one deterministic five-stage flight — with **zero hidden magic** between stages.
+Every HTTP request entering NextRush follows one deterministic five-stage flight. No hidden globals rewrite routes behind your back, and no implicit fallback skips your error handler.
 
-## Scrub or play the full 5-stage flight
+When frameworks scatter hooks across opaque event emitters, a `401` guard fails to stop a downstream database call, or response headers vanish on errors. NextRush keeps the entire round-trip explicit from ingress to teardown.
 
-Switch runtimes from **Bun (#1)** to **Deno (#5)** or toggle **Simulate 401** to observe how an early rejection bypasses the Segment Trie and Handler completely:
+## Scrub or play the five-stage flight
 
-<RequestFlightVisualizer />
+Switch runtimes from Bun to Deno or toggle a `401` rejection to watch how early returns bypass routing and handler execution:
+
+<MotionStage />
 
 ## Five stages in execution order
 
-1. **Runtime Ingress:** Native `Bun.serve`, Node `serve()`, Edge `fetch`, Lambda handler, or `Deno.serve` hands a Web `Request` to `app.fetch`.
-2. **Middleware Onion (In):** Outer middleware runs code above `await next()` (request ID, auth, rate limit).
-3. **Segment Trie Router:** Resolves the route in `O(depth)` hops (`Static → :param<int> → *`).
-4. **Validation & Handler:** Validates payload boundaries and executes your route handler.
-5. **Middleware Onion (Out) & Error Shield:** Unwinds response headers outward or formats uncaught throws into `nextrush.error.v1`.
+<StepFlow cols={5} label="Five-stage request lifecycle">
+  <StepFlowItem step="01" title="Ingress" tone="bun">
+    Native Bun, Node, Edge, Lambda, or Deno adapter hands a Web `Request` to `app.fetch`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Middleware in" tone="fn">
+    Outer middleware runs code above `await next()` for request IDs, auth, or rate limits.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Trie lookup" tone="info">
+    Segment Trie matches static &gt; `:param&lt;int&gt;` &gt; `*` in `O(depth)` hops.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Handler" tone="ok">
+    Validates boundaries and executes the route handler or controller method.
+  </StepFlowItem>
+  <StepFlowItem step="05" title="Unwind & shield" tone="err">
+    Middleware after `await next()` sets headers; uncaught throws become `nextrush.error.v1`.
+  </StepFlowItem>
+</StepFlow>
+
+## Map wire request to wire response
+
+Click any token below to inspect how raw HTTP parts map onto context fields and the outgoing Web `Response`:
+
+<ContractStrip />
+
+## Exact round-trip sequence
+
+<DiagramFrame
+  title="Request round-trip including 401 short-circuit and thrown error"
+  mode="mermaid"
+  track="shared"
+  chart={`sequenceDiagram
+    participant Host as Runtime Adapter
+    participant App as app.fetch
+    participant MW as Middleware Onion
+    participant Trie as Segment Trie
+    participant H as Route Handler
+    participant Err as Error Shield
+    Host->>App: Web Request + AbortSignal
+    App->>MW: Invoke outer middleware
+    alt Auth fails (401)
+      MW-->>Host: Return 401 immediately
+    else Authorized
+      MW->>Trie: Match method + path
+      Trie->>H: Dispatch matched handler
+      alt Handler throws
+        H-->>Err: Forward error + ctx
+        Err-->>MW: Format nextrush.error.v1
+      else Handler returns Response
+        H-->>MW: Return status + body
+      end
+      MW-->>Host: Unwind headers and finalize
+    end
+  `}
+  axFallback={`Sequence: Runtime adapter passes Web Request and AbortSignal into app.fetch, which enters the middleware onion. If auth returns 401, routing and handler are skipped. Otherwise the Segment Trie matches the route and invokes the handler. Thrown errors go to the Error Shield for nextrush.error.v1 formatting before unwinding back through middleware to the host.`}
+/>
+
+<CheckListCard tone="info" pill="Runtime guarantees" cols={2}>
+  <CheckItem tone="ok">
+    **Deadline protection:** Standalone `app.fetch` applies `DEFAULT_UNIVERSAL_TIMEOUT_MS` (`24_000` ms) to return `504` before serverless isolate hard limits kill the process.
+  </CheckItem>
+  <CheckItem tone="bun">
+    **Cancellation propagation:** Client disconnects abort `ctx.signal`, letting streams and downstream fetches stop promptly.
+  </CheckItem>
+  <CheckItem tone="cls">
+    **Scoped teardown:** On the class-based track, request-scoped DI providers implementing `onRequestEnd()` clean up after the response completes.
+  </CheckItem>
+  <CheckItem tone="warn">
+    **Fail-closed sealing:** Middleware and routes registered before `await app.ready()` are snapshotted into one compiled pipeline.
+  </CheckItem>
+</CheckListCard>
+
+## Instrument timing around `await next()`
+
+<TrackCodeTabs title="src/timing.ts">
+  <TrackPanel track="fn">
+```ts
+import { createApp } from 'nextrush';
+
+export const app = createApp();
+
+app.use(async (ctx, next) => {
+  const start = performance.now();
+  await next();
+  const elapsed = (performance.now() - start).toFixed(2);
+  ctx.set('x-response-time', `${elapsed}ms`);
+});
+
+app.get('/ping', (ctx) => ctx.json({ pong: true }));
+```
+  </TrackPanel>
+  <TrackPanel track="cls">
+```ts
+import { Controller, Get, UseInterceptor, createApp, registerControllers } from 'nextrush/class';
+import type { Interceptor, RouteContext } from 'nextrush/class';
+
+const timingInterceptor: Interceptor = {
+  async intercept(ctx: RouteContext, next: () => unknown) {
+    const start = performance.now();
+    try {
+      return await next();
+    } finally {
+      ctx.set('x-response-time', `${(performance.now() - start).toFixed(2)}ms`);
+    }
+  },
+};
+
+@Controller('/ping')
+@UseInterceptor(timingInterceptor)
+class PingController {
+  @Get('/')
+  ping() {
+    return { pong: true };
+  }
+}
+
+export const app = createApp();
+registerControllers(app, [PingController]);
+```
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Verify the lifecycle from the CLI
+
+Inspect a live request and response headers with `nextrush request`:
+
+<TerminalRun
+  command="nextrush request GET /ping --plain"
+  note="Starts or targets your local app and prints status, headers, and JSON body."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: '200 OK',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /ping HTTP/1.1',
+      log: 'GET /ping 200 0.42ms',
+      json: '{"pong":true}',
+    },
+  ]}
+/>
+
+## Trade-offs of a single compiled pipeline
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <p><strong>Predictable order:</strong> Every request executes the exact same middleware, trie lookup, and error boundary.</p>
+    <p><strong>Low overhead:</strong> Hot dispatch avoids rebuilding middleware chains or allocating per-route wrapper closures.</p>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    <p><strong>Static after boot:</strong> Calling `use()`, `route()`, or `setTelemetryObserver()` after `ready()` fails closed instead of hot-mutating live traffic.</p>
+    <p><strong>Explicit `await next()`:</strong> Forgetting to await downstream handlers silently skips header mutations or breaks unwinding.</p>
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Keep middleware unwinding intact
+
+<PatternCompare
+  title="Awaiting downstream stages cleanly"
+  track="fn"
+  avoid={{
+    label: 'Missing await next()',
+    filename: 'src/middleware.ts',
+    code: `app.use(async (ctx, next) => {
+  ctx.set('x-request-start', String(Date.now()));
+  next();
+  ctx.set('x-request-done', 'true');
+});`,
+    consequence: 'The middleware returns before the route finishes, racing response headers against handler output.',
+  }}
+  use={{
+    label: 'Awaiting downstream work',
+    filename: 'src/middleware.ts',
+    code: `app.use(async (ctx, next) => {
+  ctx.set('x-request-start', String(Date.now()));
+  await next();
+  ctx.set('x-request-done', 'true');
+});`,
+    consequence: 'Downstream routes and error formatting complete before outbound headers are finalized.',
+  }}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Mutating response headers after a stream starts flushing"
+    symptom="Custom headers set after ctx.sse() or ctx.ndjson() are absent from the client response."
+    cause="HTTP headers are committed when the first chunk flushes or when flushHeaders is true."
+    fix="Set CORS, tracing, and cache headers before calling ctx.sse(), ctx.ndjson(), or ctx.sendStream()."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting a 24s timeout to apply to long-lived SSE streams"
+    symptom="Standalone universal fetch terminates long idle requests with 504 after 24000 ms."
+    cause="DEFAULT_UNIVERSAL_TIMEOUT_MS is set to 24_000 ms to beat serverless isolate hard limits."
+    fix="Configure createApp({ fetch: { timeout: 0 } }) on long-lived streaming hosts where no isolate timeout applies."
+  />
+</MistakeList>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
-    Zoom into Stage 3 with an animated branching route tree.
-  </Card>
   <Card title="Middleware Onion" href="/docs/concepts/middleware">
-    Zoom into Stages 2 and 5 with reorderable onion rings.
+    Zoom into stages 2 and 5 with reorderable onion rings.
+  </Card>
+  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
+    Zoom into stage 3 lookup priority and parameter constraints.
+  </Card>
+  <Card title="Error Shield" href="/docs/concepts/errors">
+    Inspect `nextrush.error.v1` envelopes and production redaction.
+  </Card>
+  <Card title="Class Lifecycle & Pipeline" href="/docs/concepts/lifecycle">
+    See how Guards, Interceptors, and Filters nest inside stage 4.
   </Card>
 </Cards>

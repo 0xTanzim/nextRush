@@ -1,50 +1,191 @@
 ---
 title: Quick Start
-description: Build and run a real NextRush API on Bun in 60 seconds using either the pure Functional or pure Class-Based track.
-keywords: [quick start, tutorial, bun, nextrush, functional, class]
+description: Build and run a typed NextRush API on Bun in 60 seconds with Node >= 24 parity, live error shielding, and in-memory CLI checks.
+keywords: [quick start, tutorial, bun, node, nextrush, functional, class]
 ---
 
-Go from an empty folder to a typed, error-safe API in three visual steps.
+Go from an empty directory to a typed, error-safe HTTP API in four steps. Every snippet defaults to **Bun** with `@nextrush/adapter-bun`, and includes the one-line swap for **Node >= 24**.
 
-## Step 1 — Scaffold or install
+## What you will build
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok">A scaffolded NextRush project with strict TypeScript</CheckItem>
+  <CheckItem tone="ok">A typed `/api/health` and `/api/users/:id<int>` endpoint</CheckItem>
+  <CheckItem tone="ok">Verified JSON output from `bun run --watch` and `curl`</CheckItem>
+  <CheckItem tone="ok">An understanding of how dev vs prod error redaction works</CheckItem>
+</CheckListCard>
+
+## Step 1: Scaffold or install
+
+Create a fresh Bun project non-interactively, or use the switcher for pnpm, npm, or yarn:
 
 <InstallPill defaultMode="create" />
 
-## Step 2 — Inspect a real multi-file app
+To skip prompts and target Bun directly in a script:
 
-Toggle between **`ƒ Functional`** and **`@ Class-Based`** below. Click **`TS:`** pills to view inferred types and click **Run** to preview the simulated response, headers, and execution trace:
+```bash
+bunx create-nextrush my-api --style functional --runtime bun --middleware api --yes
+cd my-api
+```
+
+For a Node >= 24 scaffold, pass `--runtime node` instead of `--runtime bun`.
+
+## Step 2: Inspect a complete multi-file app
+
+Switch between **`ƒ Functional`** and **`@ Class-Based`** below. Click any **`TS:`** pill to inspect inferred TypeScript signatures, or press **Run** to view simulated responses and headers:
 
 <CodeWorkbench />
 
-## Step 3 — Boot locally on Bun
+## Step 3: Write and boot your server
+
+Write `src/index.ts` in whichever track your project uses. Both tracks run the same `createApp()` pipeline and expose `app.fetch`:
+
+<TrackCodeTabs title="src/index.ts (Bun-first)">
+<TrackPanel track="fn">
 
 ```ts
+import { serve } from '@nextrush/adapter-bun';
 import { createApp, createRouter } from 'nextrush';
 
 const app = createApp();
 const api = createRouter();
 
 api.get('/health', (ctx) => ctx.json({ ok: true, runtime: 'bun' }));
+api.get('/users/:id<int>', (ctx) => {
+  return ctx.json({ id: Number(ctx.params.id) });
+});
+
 app.route('/api', api);
 
-export default {
-  port: 8080,
-  fetch: app.fetch,
-};
+await serve(app, { port: 3000 });
 ```
 
-Start the server and hit `/api/health`:
+On **Node >= 24**, swap line 1 and line 2 to:
+
+```ts
+import { createApp, createRouter, serve } from 'nextrush';
+```
+
+</TrackPanel>
+<TrackPanel track="cls">
+
+```ts
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import { Controller, Get, Param, registerControllers } from 'nextrush/class';
+
+@Controller('/api')
+class ApiController {
+  @Get('/health')
+  health() {
+    return { ok: true, runtime: 'bun' };
+  }
+
+  @Get('/users/:id<int>')
+  user(@Param('id') id: string) {
+    return { id: Number(id) };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [ApiController]);
+
+await serve(app, { port: 3000 });
+```
+
+`@Param('id')` requires `experimentalDecorators: true` in `tsconfig.json`. On **Node >= 24**, import `serve` from `'nextrush'` instead of `'@nextrush/adapter-bun'`.
+
+</TrackPanel>
+</TrackCodeTabs>
+
+Notice that you do not need to call `app.ready()` manually before `serve()`: the server adapters run `ready()` automatically before accepting traffic.
+
+## Step 4: Run locally and verify endpoints
+
+Start the dev server and send your first requests:
+
+<TerminalRun
+  command="bun run --watch src/index.ts"
+  note="Starts the HTTP server on port 3000 with automatic reload on file save."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: 'GET /api/health',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -sS http://localhost:3000/api/health',
+      json: '{\n  "ok": true,\n  "runtime": "bun"\n}',
+    },
+    {
+      label: 'GET /api/users/42',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -sS http://localhost:3000/api/users/42',
+      json: '{\n  "id": 42\n}',
+    },
+    {
+      label: 'GET /api/users/abc',
+      status: '404 Not Found',
+      statusTone: 'err',
+      request: 'curl -sS http://localhost:3000/api/users/abc',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "NOT_FOUND",\n  "code": "NOT_FOUND",\n  "message": "Not Found",\n  "status": 404\n}',
+    },
+  ]}
+/>
+
+You can also inspect routes and trace requests in-memory without binding a port:
 
 ```bash
-bun run --watch src/index.ts
-curl -sS http://localhost:8080/api/health
+bunx nextrush routes --plain
+bunx nextrush request /api/health --plain
 ```
 
-## Step 4 — See how errors behave in Dev vs Prod
+## Step 5: Check how errors behave in dev vs prod
 
-Every unhandled error formats into `nextrush.error.v1`. Flip the shield below to verify what clients see in development versus production:
+Every unhandled error converts into `nextrush.error.v1`. Flip the environment toggle below to compare what clients receive in `development` versus `production`:
 
 <ErrorShieldVisualizer />
+
+## Runtime swap at a glance
+
+Moving from Bun to Node >= 24, Edge Workers, AWS Lambda, or Deno leaves your routes and handlers untouched:
+
+<RuntimeDiffStrip />
+
+## Common first-app mistakes
+
+<MistakeList>
+  <Mistake
+    severity="warn"
+    title="Calling createRouter() without mounting it"
+    symptom="Every endpoint on the router returns 404 even though it compiled cleanly."
+    cause="A router created with createRouter() is standalone until mounted."
+    fix="Call app.route('/api', api) before starting the server."
+  />
+  <Mistake
+    severity="error"
+    title="Passing a non-integer to :id<int>"
+    symptom="Requests to /api/users/abc return 404 instead of entering your handler."
+    cause="The inline <int> constraint rejects non-digit segments during trie lookup."
+    fix="Use :id<int> for numeric IDs, or drop the constraint when slugs or strings are valid."
+  />
+  <Mistake
+    severity="info"
+    title="Importing serve from @nextrush/adapter-bun on Node"
+    symptom="Module fails to locate Bun runtime globals when deployed to Node.js."
+    cause="Each runtime adapter binds that host's native HTTP server."
+    fix="On Node >= 24, import serve from 'nextrush' (which re-exports @nextrush/adapter-node)."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">`createApp()` works identically on Bun and Node >= 24.</CheckItem>
+  <CheckItem tone="ok">Swap only the `serve` import when moving between `@nextrush/adapter-bun` and `nextrush`.</CheckItem>
+  <CheckItem tone="ok">Inline constraints like `:id<int>` validate path segment shape before handlers run.</CheckItem>
+  <CheckItem tone="ok">Unhandled errors serialize to `nextrush.error.v1` with production redaction enabled.</CheckItem>
+</CheckListCard>
 
 ## Where to go next
 
@@ -53,9 +194,12 @@ Every unhandled error formats into `nextrush.error.v1`. Flip the shield below to
     Master `<int>` constraints, static priority, and nested routers visually.
   </Card>
   <Card title="Middleware Onion" href="/docs/concepts/middleware">
-    Learn why middleware order decides whether `401` rejections are logged.
+    Learn why registration order decides whether `401` rejections are logged.
   </Card>
-  <Card title="Interactive CLI" href="/docs/getting-started/cli">
-    Inspect routes and invoke endpoints in-memory without `curl`.
+  <Card title="CLI & Agent Tooling" href="/docs/getting-started/cli">
+    Inspect routes, run in-memory requests, and diff contracts against git.
+  </Card>
+  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Compare Bun, Node >= 24, Edge, Lambda, and Deno entrypoints.
   </Card>
 </Cards>

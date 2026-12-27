@@ -1,49 +1,287 @@
 ---
 title: Interceptors
-description: Pure Class-Based visual railway showing how @UseInterceptors wraps controller execution before and after a handler returns.
-keywords: [interceptors, useinterceptors, timing, class, nextrush]
+description: Pure Class-Based execution wrapping with @UseInterceptor, Interceptor, and InterceptorFn for timing, response envelopes, and logging.
+keywords: [interceptors, UseInterceptor, Interceptor, InterceptorFn, timing, wrapping, nextrush/class]
 ---
 
-An **Interceptor** wraps a controller handler both **before** it runs and **after** it resolves — ideal for timing headers, response envelopes, and caching once Guards have already approved the request.
+Cross-cutting logic like response timing, audit logging, and envelope shaping clutters every controller method when copy-pasted inline.
 
-## Trace Interceptor execution before and after the handler
+In the `@ Class-Based` track (`nextrush/class`), **`@UseInterceptor`** (singular) wraps a handler on both sides: once before the controller method runs, and once after it returns.
 
-Play **200 Full Ride** to watch `@UseInterceptors` run on both sides of `@Get Handler`, then switch to **Guard 403 Deny** to verify Interceptors are skipped when a Guard blocks access:
+## What you'll learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> `@UseInterceptor` runs after guards and validation, wrapping the controller method</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> class interceptors (`Interceptor`), instances, and `InterceptorFn` functions compose</CheckItem>
+  <CheckItem tone="ok"><strong>What</strong> happens when a handler throws during `await next()`</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to choose `@UseInterceptor` over `@UseMiddleware` or `@UseGuard`</CheckItem>
+</CheckListCard>
+
+## Core idea
+
+Play **200 Full Ride** below to watch `@UseInterceptor` wrap both sides of the handler, then switch to **Guard 403 Deny** to confirm interceptors are skipped when a guard blocks access:
 
 <ClassPipelineVisualizer />
 
-## Pure Class-Based Interceptor example
+<StepFlow cols={4} label="Interceptor onion order">
+  <StepFlowItem step="01" title="Merge" tone="fn">
+    NextRush merges interceptors in order: app-level, controller `@UseInterceptor`, then method `@UseInterceptor`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Before next()" tone="bun">
+    Outer interceptors run first, reading headers, starting timers, or attaching values to `ctx.state`.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Invoke handler" tone="warn">
+    Calling `next()` executes inner interceptors and finally the controller method, returning its value (or Promise).
+  </StepFlowItem>
+  <StepFlowItem step="04" title="After next()" tone="ok">
+    Control unwinds in reverse order so each interceptor can set response headers or transform the returned payload.
+  </StepFlowItem>
+</StepFlow>
+
+## Three ways to pass an interceptor
+
+`InterceptorInput` accepts three shapes, all registered with the singular `@UseInterceptor(...)` decorator:
+
+| Shape | Signature | DI support | Best for |
+| --- | --- | --- | --- |
+| Interceptor class | `class TimingInterceptor implements Interceptor { intercept(ctx, next) }` | Full (`static readonly inject`) | Interceptors needing loggers, metrics, or request-scoped services |
+| Interceptor instance | `new EnvelopeInterceptor('v1')` | Manual constructor args | Parameterized wrapping created once at boot |
+| Interceptor function | `(ctx: RouteContext, next: () => unknown) => unknown` | None | Lightweight stateless header or timing helpers |
+
+## Runnable Class-Based example
+
+This Bun example layers a DI-backed `TimingInterceptor` at the controller level with a response-shaping `envelopeInterceptor` function:
 
 ```ts
-import { Controller, Get, UseInterceptors } from 'nextrush/class';
-import type { Context } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { createApp } from 'nextrush';
+import {
+  Controller,
+  Get,
+  Injectable,
+  Param,
+  UseInterceptor,
+  registerControllers,
+  type Interceptor,
+  type InterceptorFn,
+  type RouteContext,
+} from 'nextrush/class';
 
-class TimingInterceptor {
-  async intercept(ctx: Context, next: () => Promise<unknown>) {
+@Injectable({ scope: 'singleton' })
+class TimingHeaderService {
+  headerName(): string {
+    return 'x-duration-ms';
+  }
+}
+
+@Injectable({ scope: 'singleton' })
+class TimingInterceptor implements Interceptor {
+  static readonly inject = [TimingHeaderService] as const;
+
+  constructor(private readonly timing: TimingHeaderService) {}
+
+  async intercept(ctx: RouteContext, next: () => unknown): Promise<unknown> {
     const start = performance.now();
     const result = await next();
-    ctx.set('x-duration-ms', (performance.now() - start).toFixed(2));
+    ctx.set(this.timing.headerName(), (performance.now() - start).toFixed(2));
     return result;
   }
 }
 
+const wrapEnvelope: InterceptorFn = async (_ctx, next) => {
+  const data = await next();
+  return { ok: true, data };
+};
+
 @Controller('/reports')
-@UseInterceptors(TimingInterceptor)
-export class ReportsController {
+@UseInterceptor(TimingInterceptor)
+class ReportsController {
   @Get('/daily')
+  @UseInterceptor(wrapEnvelope)
   daily() {
     return { generatedAt: new Date().toISOString() };
   }
+
+  @Get('/daily/:region')
+  byRegion(@Param('region') region: string) {
+    return { region, generatedAt: new Date().toISOString() };
+  }
 }
+
+const app = createApp({ logger: console });
+registerControllers(app, [ReportsController]);
+
+await serve(app, { port: 3000 });
 ```
+
+> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. On native Stage 3 decorators, attach `interceptors: [TimingInterceptor]` inside `defineController()` instead.
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="GET /reports/daily runs TimingInterceptor around wrapEnvelope around daily()."
+  outputs={[
+    {
+      label: 'Wrapped response (200)',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /reports/daily',
+      log: 'x-duration-ms: 0.42',
+      json: '{\n  "ok": true,\n  "data": {\n    "generatedAt": "2026-12-27T10:00:00.000Z"\n  }\n}',
+    },
+  ]}
+/>
+
+## Return value settlement and error unwinding
+
+Because interceptors wrap the handler invocation itself, returning a modified value replaces what NextRush sends to the client through `settlePlain()` (or the route's configured `@HttpCode` / `@SetHeader` settler).
+
+If the handler throws, the rejection bubbles through `await next()`:
+
+- **Without `try/catch` in the interceptor:** code after `await next()` is skipped, and the thrown error flows straight to `@UseFilter` (`@Catch`) or the app error boundary.
+- **With `try/catch` in the interceptor:** you can record failure metrics in a `finally` block and rethrow so exception filters still format the HTTP response.
+
+## API reference
+
+<ApiTable
+  title="Interceptor contract (nextrush/class)"
+  track="cls"
+  caption="Exact types exported by nextrush/class for @UseInterceptor"
+  rows={[
+    { name: 'Interceptor.intercept', type: '(ctx: RouteContext, next: () => unknown) => unknown', required: true, behavior: 'Wraps inner interceptors and the controller method. Must call and return next() to settle the route.', anchor: 'ic-intercept' },
+    { name: 'InterceptorFn', type: '(ctx: RouteContext, next: () => unknown) => unknown', required: true, behavior: 'Function form of an interceptor without class boilerplate.', anchor: 'ic-fn' },
+    { name: 'InterceptorInput', type: 'Constructor<Interceptor> | Interceptor | InterceptorFn', required: true, behavior: 'Union accepted by @UseInterceptor, registerControllers({ interceptors }), and defineController({ interceptors }).', anchor: 'ic-input' },
+    { name: 'RouteContext.set', type: '(name: string, value: string) => unknown', required: true, behavior: 'Sets a response header before the response is finalized.', anchor: 'ic-ctx-set' },
+    { name: 'RouteContext.state', type: 'Record<string, unknown>', required: true, behavior: 'Per-request state object for sharing data between interceptors and handlers.', anchor: 'ic-ctx-state' },
+  ]}
+/>
+
+<PatternCompare
+  title="Wrapping return values without forgetting next()"
+  track="cls"
+  avoid={{
+    label: 'Dropping the return value after await next()',
+    filename: 'src/reports.controller.ts',
+    code: `import { Controller, Get, UseInterceptor } from 'nextrush/class';
+
+@Controller('/reports')
+@UseInterceptor(async (ctx, next) => {
+  await next();
+  ctx.set('x-wrapped', 'true');
+})
+export class ReportsController {
+  @Get('/daily')
+  daily() {
+    return { total: 10 };
+  }
+}`,
+    consequence: 'Discards the handler return value so the client receives an empty response body even though daily() returned JSON.',
+  }}
+  use={{
+    label: 'Singular @UseInterceptor returning await next()',
+    filename: 'src/reports.controller.ts',
+    code: `import { Controller, Get, UseInterceptor, type InterceptorFn } from 'nextrush/class';
+
+const markWrapped: InterceptorFn = async (ctx, next) => {
+  const result = await next();
+  ctx.set('x-wrapped', 'true');
+  return result;
+};
+
+@Controller('/reports')
+@UseInterceptor(markWrapped)
+export class ReportsController {
+  @Get('/daily')
+  daily() {
+    return { total: 10 };
+  }
+}`,
+    consequence: 'Preserves the handler return value, attaches x-wrapped before settling the response, and unwinds cleanly on error.',
+  }}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Wraps handler execution both before and after `next()` without modifying handler bodies.</CheckItem>
+    <CheckItem tone="ok">Compiled fast paths avoid allocating wrapper loops for 1 or 2 interceptors.</CheckItem>
+    <CheckItem tone="ok">Full DI support when implemented as an `@Injectable()` class.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Adding an `async` interceptor turns a synchronous handler return into a Promise boundary.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Use `@UseMiddleware` when logic must also wrap guards and validation.</CheckItem>
+    <CheckItem tone="info">Use `@UseFilter` instead of `try/catch` inside interceptors when mapping errors to HTTP responses.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Running interceptors after guards ensures response wrappers and timers only execute for authorized, validated requests.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use @UseInterceptor when">
+    <CheckItem tone="ok">You need timing headers, response envelopes, or handler-level logging on authorized routes.</CheckItem>
+    <CheckItem tone="ok">You want to read or transform the value returned by a controller method.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Use @UseMiddleware instead when">
+    <CheckItem tone="info">The hook must run even when a guard denies access or validation fails.</CheckItem>
+    <CheckItem tone="info">You need to inspect raw request data before the Class-Based stage sequence starts.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid in interceptors">
+    <CheckItem tone="warn" icon="alert">Calling `await next()` without returning its result, or swallowing thrown errors instead of letting `@UseFilter` handle them.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Trying to import a plural interceptor decorator"
+    symptom="Import error: Module 'nextrush/class' has no exported member 'UseInterceptors'."
+    cause="NextRush exports the singular decorator @UseInterceptor."
+    fix="Import and apply the singular @UseInterceptor(...) decorator."
+  />
+  <Mistake
+    severity="warn"
+    title="Forgetting to return the result of next()"
+    symptom="Routes return an empty body even though the handler returned an object."
+    cause="NextRush settles whatever value the outermost interceptor returns."
+    fix="Always return result (or a transformed value) after awaiting next()."
+  />
+  <Mistake
+    severity="warn"
+    title="Measuring rejected requests without try/finally"
+    symptom="Timing headers or metrics disappear whenever a handler throws."
+    cause="An uncaught throw from await next() skips lines after await next()."
+    fix="Wrap await next() in try { return await next(); } finally { ... } when recording telemetry."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Always import singular `@UseInterceptor` from `nextrush/class`.</CheckItem>
+  <CheckItem tone="ok">Interceptors run after guards and validation, wrapping the controller method in onion order.</CheckItem>
+  <CheckItem tone="ok">One- and two-interceptor routes use specialized compiled fast paths in `composeInterceptors()`.</CheckItem>
+  <CheckItem tone="ok">Always return the value from `next()` unless you intentionally replace the response payload.</CheckItem>
+  <CheckItem tone="ok">Use `try/finally` for metrics on throwing handlers; delegate error formatting to `@UseFilter`.</CheckItem>
+  <CheckItem tone="ok">On Stage 3 decorators, configure `interceptors: [...]` inside `defineController()`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Exception Filters" href="/docs/concepts/exception-filters">
-    See how thrown handler errors bypass outbound Interceptors and reach `@Catch` Filters.
+  <Card title="Guards" href="/docs/concepts/guards">
+    Block unauthorized requests before interceptors or handlers ever execute.
   </Card>
-  <Card title="DI Scopes" href="/docs/concepts/dependency-injection">
-    Inject services into controllers and interceptors without `reflect-metadata`.
+  <Card title="Exception filters" href="/docs/concepts/exception-filters">
+    See how errors thrown inside `next()` jump to typed `@Catch` filters.
+  </Card>
+  <Card title="Class pipeline and lifecycle" href="/docs/concepts/lifecycle">
+    Review the complete execution order from middleware through `onRequestEnd()`.
   </Card>
 </Cards>

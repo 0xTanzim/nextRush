@@ -1,5 +1,0 @@
-{
-  "title": "Deployment",
-  "description": "Deployment recipes for Vercel, Fly.io, Railway, Docker, and more.",
-  "pages": ["index"]
-}

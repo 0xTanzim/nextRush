@@ -1,44 +1,290 @@
 ---
 title: Streaming (SSE & NDJSON)
-description: Interactive SSE token conveyor belt with real AbortSignal disconnect cancellation and Last-Event-ID resume across Bun, Node, Edge, Lambda, and Deno.
-keywords: [streaming, sse, ndjson, abortsignal, ai, nextrush]
+description: Stream Server-Sent Events and NDJSON over Web Streams with AbortSignal disconnect cancellation, heartbeats, and Last-Event-ID resume.
+keywords: [streaming, sse, ndjson, abortsignal, heartbeat, nextrush]
 ---
 
-NextRush streams **Server-Sent Events (`ctx.sse`)** and **NDJSON (`ctx.ndjson`)** over standard Web Streams. When a client disconnects mid-response, `ctx.request.signal` aborts immediately so upstream LLM or database work stops without leaking timers.
+NextRush streams Server-Sent Events (`ctx.sse`) and newline-delimited JSON (`ctx.ndjson`) over standard Web Streams. When a client closes the tab mid-response, `ctx.request.signal` aborts immediately so upstream model calls, database cursors, and timers stop without leaking memory.
 
-## Stream tokens, disconnect the client, and resume live
+Hand-rolled SSE responses frequently break on multi-line payloads, proxy buffering, or CR/LF injection inside `id` and `event` fields. `@nextrush/stream` owns framing, sanitization, backpressure, and heartbeat comments in one portable package.
 
-Click **Start SSE Stream**, hit **Disconnect Client** mid-stream to verify `AbortSignal: TRUE (Stopped)` with zero leaks, then click **Resume (`Last-Event-ID`)**:
+## Stream tokens, disconnect, and resume live
+
+Start the SSE stream, disconnect mid-flight to verify `AbortSignal` stops work cleanly, then resume from `Last-Event-ID`:
 
 <SseStreamVisualizer />
 
-## Pure Functional SSE handler
+## SSE stream state machine
 
+<DiagramFrame
+  title="SSE stream lifecycle with disconnect abort and cleanup"
+  mode="mermaid"
+  track="shared"
+  chart={`stateDiagram-v2
+    [*] --> HeadersReady: ctx.sse() sets headers
+    HeadersReady --> Streaming: First write or flushHeaders
+    Streaming --> Streaming: write() / writeBatch()
+    Streaming --> Heartbeat: heartbeatMs timer fires
+    Heartbeat --> Streaming: Emit comment frame
+    Streaming --> Aborted: Client disconnects (AbortSignal)
+    Aborted --> Cleanup: onAbort() + iterator.return()
+    Streaming --> Closed: Handler finishes normally
+    Closed --> Cleanup: Close ReadableStream
+    Cleanup --> [*]
+  `}
+  axFallback={`SSE lifecycle: ctx.sse() prepares text/event-stream, Cache-Control, and X-Accel-Buffering headers. The response starts on the first write or immediately if flushHeaders is true. Heartbeat comments fire at heartbeatMs intervals. Client disconnects trigger AbortSignal, moving to Aborted and running onAbort() and iterator.return() cleanup. Normal completion moves to Closed and closes the stream.`}
+/>
+
+<CheckListCard tone="bun" pill="Automatic wire protections (@nextrush/stream)" cols={2}>
+  <CheckItem tone="ok">
+    **Standard headers:** `ctx.sse()` sets `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform`, and `X-Accel-Buffering: no`.
+  </CheckItem>
+  <CheckItem tone="ok">
+    **Field sanitization:** `formatSSE()` strips `\r` and `\n` from `event` and `id` to prevent SSE field injection, and splits multi-line `data` across separate `data:` lines.
+  </CheckItem>
+  <CheckItem tone="info">
+    **Backpressure default:** Streams use a byte queuing strategy with `highWaterMark: 65536` (64 KiB) unless overridden.
+  </CheckItem>
+  <CheckItem tone="bun">
+    **Built-in resume:** `SSEWriter` reads the `Last-Event-ID` header automatically and exposes it on `stream.lastEventId`.
+  </CheckItem>
+</CheckListCard>
+
+## Verified SSE and NDJSON handlers
+
+Use `stream.write()` on `SSEWriter` and `NDJSONWriter`. Objects passed to `data` are serialized with `JSON.stringify`; strings are written verbatim.
+
+<TrackCodeTabs title="src/stream.ts">
+  <TrackPanel track="fn">
 ```ts
 import { createApp } from 'nextrush';
 
-const app = createApp();
+export const app = createApp();
 
 app.get('/api/chat', (ctx) => {
-  const lastId = Number(ctx.get('last-event-id') ?? 0);
+  return ctx.sse(
+    async (stream) => {
+      const startIndex = Number(stream.lastEventId ?? 0);
+      const tokens = ['NextRush ', 'streams ', 'cleanly.'];
 
-  return ctx.sse(async (stream) => {
-    const tokens = ['NextRush ', 'streams ', 'cleanly.'];
-    for (let i = lastId; i < tokens.length; i += 1) {
-      if (ctx.request.signal.aborted) break;
-      await stream.send({ id: String(i + 1), event: 'token', data: { text: tokens[i] } });
-    }
+      for (let i = startIndex; i < tokens.length; i += 1) {
+        if (stream.aborted) break;
+        await stream.write({
+          id: String(i + 1),
+          event: 'token',
+          data: { text: tokens[i] },
+        });
+      }
+    },
+    { heartbeatMs: 15_000, flushHeaders: true },
+  );
+});
+
+app.get('/api/events', (ctx) => {
+  return ctx.ndjson(async (stream) => {
+    await stream.writeBatch([
+      { step: 1, status: 'started' },
+      { step: 2, status: 'completed' },
+    ]);
   });
 });
 ```
+  </TrackPanel>
+  <TrackPanel track="cls">
+```ts
+import { Controller, Ctx, Get, createApp, registerControllers } from 'nextrush/class';
+import type { Context } from 'nextrush';
+
+@Controller('/api')
+class StreamController {
+  @Get('/chat')
+  chat(@Ctx() ctx: Context) {
+    return ctx.sse(
+      async (stream) => {
+        const startIndex = Number(stream.lastEventId ?? 0);
+        const tokens = ['NextRush ', 'streams ', 'cleanly.'];
+
+        for (let i = startIndex; i < tokens.length; i += 1) {
+          if (stream.aborted) break;
+          await stream.write({
+            id: String(i + 1),
+            event: 'token',
+            data: { text: tokens[i] },
+          });
+        }
+      },
+      { heartbeatMs: 15_000, flushHeaders: true },
+    );
+  }
+}
+
+export const app = createApp();
+registerControllers(app, [StreamController]);
+```
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Verify resume behavior with `curl`
+
+<TerminalRun
+  command='curl -N -H "Last-Event-ID: 1" http://localhost:8080/api/chat'
+  note="Passes Last-Event-ID so SSEWriter exposes stream.lastEventId === '1' and skips token 1."
+  defaultOpen={true}
+  outputs={[
+    {
+      label: 'Resumed SSE stream',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'GET /api/chat (Last-Event-ID: 1)',
+      log: 'event: token\nid: 2\ndata: {"text":"streams "}',
+      json: '{"event":"token","id":"3","data":{"text":"cleanly."}}',
+    },
+  ]}
+/>
+
+## Verified streaming options and writer contract
+
+Sources: `packages/types/src/stream.ts` and `packages/stream/src/writers.ts`.
+
+<ApiTable
+  title="SSEStreamOptions & StreamOptions"
+  track="shared"
+  rows={[
+    {
+      name: 'highWaterMark',
+      type: 'number',
+      defaultValue: '65536',
+      behavior: 'Byte high-water mark for the underlying ReadableStream queuing strategy.',
+    },
+    {
+      name: 'flushHeaders',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'When true, sends response headers immediately instead of waiting for the first write.',
+    },
+    {
+      name: 'heartbeatMs',
+      type: 'number',
+      behavior: 'Interval in milliseconds to emit periodic SSE comment frames that keep idle proxies open.',
+    },
+    {
+      name: 'heartbeatComment',
+      type: 'string',
+      defaultValue: "'keep-alive'",
+      behavior: 'Comment text emitted on each heartbeat tick via formatSSEComment().',
+    },
+  ]}
+/>
+
+<ApiTable
+  title="SSEStreamWriter"
+  track="shared"
+  rows={[
+    {
+      name: 'lastEventId',
+      type: 'string | undefined',
+      behavior: 'Read-only value extracted from the inbound Last-Event-ID request header.',
+    },
+    {
+      name: 'write(event)',
+      type: '(SSEEvent) => Promise<void>',
+      behavior: 'Formats and enqueues one SSE frame ({ data, event?, id?, retry? }).',
+    },
+    {
+      name: 'writeBatch(events)',
+      type: '(readonly SSEEvent[]) => Promise<void>',
+      behavior: 'Concatenates and enqueues multiple SSE frames in a single write call.',
+    },
+    {
+      name: 'comment(text?)',
+      type: '(string?) => Promise<void>',
+      behavior: 'Emits a sanitized SSE comment line (: text) without firing client event listeners.',
+    },
+    {
+      name: 'consume(source, options?)',
+      type: '(StreamSource, SSEConsumeOptions?) => Promise<void>',
+      behavior: 'Pipes an AsyncIterable or ReadableStream in chunks mode (default) or events mode, racing abort cleanup.',
+    },
+    {
+      name: 'aborted / signal / onAbort(fn)',
+      type: 'BaseStreamWriter',
+      behavior: 'Inspect abort state, pass signal to upstream fetch(), or register a disconnect cleanup callback.',
+    },
+  ]}
+/>
+
+## Choose SSE or NDJSON
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits" label="SSE (ctx.sse)">
+    <p>Native browser `EventSource` support with automatic reconnect and `Last-Event-ID` resume.</p>
+    <p>Named events (`token`, `done`) and built-in heartbeat comments prevent proxy idle disconnects.</p>
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives" label="NDJSON (ctx.ndjson)">
+    <p>Lower framing overhead: one `JSON.stringify(value)` line followed by `\n`.</p>
+    <p>Ideal for CLI tools, log tailing, and server-to-server batch pipelines using `fetch()`.</p>
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Cancel upstream work on client disconnect
+
+<PatternCompare
+  title="Stopping upstream generators when the client drops"
+  track="fn"
+  avoid={{
+    label: 'Ignoring AbortSignal',
+    filename: 'src/chat.ts',
+    code: `app.get('/api/chat', (ctx) => {
+  return ctx.sse(async (stream) => {
+    for await (const chunk of generateTokens()) {
+      await stream.write({ data: chunk });
+    }
+  });
+});`,
+    consequence: 'A closed browser tab leaves the upstream generator running and burning tokens.',
+  }}
+  use={{
+    label: 'Passing stream.signal and checking abort',
+    filename: 'src/chat.ts',
+    code: `app.get('/api/chat', (ctx) => {
+  return ctx.sse(async (stream) => {
+    stream.onAbort(() => releaseCursor());
+    await stream.consume(generateTokens(stream.signal));
+  });
+});`,
+    consequence: 'Disconnects cancel the upstream signal, invoke releaseCursor(), and close the iterator.',
+  }}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling stream.send() instead of stream.write()"
+    symptom="TypeScript error: Property send does not exist on type SSEStreamWriter."
+    cause="NextRush writers expose write(), writeBatch(), comment(), and consume() across text, SSE, and NDJSON streams."
+    fix="Replace stream.send(...) with stream.write({ id, event, data })."
+  />
+  <Mistake
+    severity="warn"
+    title="Omitting heartbeatMs behind load balancers"
+    symptom="Long-running quiet streams drop after 30 to 60 seconds with no client error."
+    cause="Reverse proxies close idle HTTP connections when no bytes travel."
+    fix="Pass { heartbeatMs: 15_000 } so comment frames keep the connection alive."
+  />
+</MistakeList>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Runtime Compatibility" href="/docs/concepts/runtime-compatibility">
-    See how Web Streams work identically across Bun, Node >= 24, Edge, Lambda, and Deno.
-  </Card>
   <Card title="Context Anatomy" href="/docs/concepts/context">
-    Inspect how `ctx.get('last-event-id')` reads request headers safely.
+    See how `ctx.get()` and `ctx.signal` expose request metadata and cancellation.
+  </Card>
+  <Card title="Runtime Compatibility" href="/docs/concepts/runtime-compatibility">
+    Verify Web Streams support across Bun, Node &gt;= 24, Edge, Lambda, and Deno.
+  </Card>
+  <Card title="Request Lifecycle" href="/docs/concepts/request-lifecycle">
+    Understand timeout interaction with long-lived streams.
   </Card>
 </Cards>

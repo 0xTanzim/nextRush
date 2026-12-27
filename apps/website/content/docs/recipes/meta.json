@@ -7,10 +7,6 @@
     "database",
     "email",
     "queue",
-    "storage",
-    "payments",
-    "deployment",
-    "monitoring",
     "ai"
   ],
   "references": ["../guides", "../getting-started"]

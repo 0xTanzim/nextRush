@@ -1,36 +1,108 @@
 ---
 title: Framework Comparison
-description: Honest capability matrix comparing NextRush against Hono, Fastify, Express, and NestJS across runtimes, DI, error contracts, and bundle boundaries.
+description: Honest capability matrix comparing NextRush against Hono, Fastify, Express, and NestJS across runtimes, DI, error contracts, and trade-offs.
 keywords: [comparison, hono, fastify, express, nestjs, nextrush]
 ---
 
-Pick the right tool by comparing concrete architecture trade-offs rather than hype.
+Choose a backend framework by comparing concrete architecture trade-offs: runtime portability, dependency injection mechanics, error contracts, and ecosystem size.
+
+## What you will learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> NextRush compares to Hono, Fastify, Express, and NestJS on core capabilities</CheckItem>
+  <CheckItem tone="ok"><strong>Where</strong> NextRush trades ecosystem size for a leaner, Web-Standard core</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to pick the `ƒ Functional` track, the `@ Class-Based` track, or another framework</CheckItem>
+</CheckListCard>
 
 ## Capability matrix
 
 | Capability | NextRush | Hono | Fastify | Express | NestJS |
-|---|---|---|---|---|---|
-| **Zero-dep Web-Standard core (`0 node:*`)** | Yes | Yes | No (Node) | No (Node) | No (Node) |
+| --- | --- | --- | --- | --- | --- |
+| **Web-Standard core (zero `node:*`)** | Yes | Yes | No (Node) | No (Node) | No (Node) |
 | **Pure Functional track** | Yes (`nextrush`) | Yes | Yes | Yes | No |
 | **Pure Class-Based + DI track** | Yes (`nextrush/class`) | No | Plugin only | No | Yes |
-| **Zero `reflect-metadata` DI** | Yes (`static inject`) | N/A | N/A | N/A | No |
-| **Built-in `nextrush.error.v1` + Prod redaction** | Yes | Custom | Custom | Custom | Custom |
-| **Bun · Node · Edge · Lambda · Deno** | Yes | Yes | Node-first | Node-only | Node-first |
+| **Zero `reflect-metadata` DI** | Yes (`static readonly inject`) | N/A | N/A | N/A | No |
+| **Built-in `nextrush.error.v1` + redaction** | Yes | Custom | Custom | Custom | Custom |
+| **Bun, Node, Edge, Lambda, Deno** | Yes | Yes | Node-first | Node-only | Node-first |
+| **Structured JSON CLI (`nextrush.cli.v1`)** | Yes (`@nextrush/dev`) | No | No | No | Partial |
 
-## When NextRush fits best
-
-- **One codebase, multiple runtimes:** Develop locally on **Bun**, deploy to **Node >= 24**, **Edge Workers**, **AWS Lambda**, or **Deno** by swapping one 3-line entrypoint.
-- **Clear team style boundaries:** Start with pure **`ƒ Functional`** handlers or structure large domains with pure **`@ Class-Based`** modules, Guards, Interceptors, and Request-Scoped DI — without pulling in `reflect-metadata`.
-- **AI-assisted workflows (AX-First):** Deterministic `nextrush.error.v1` diagnostics, CLI JSON snapshots, and track-pure `/llms-functional.txt` + `/llms-class.txt` bundles keep coding agents accurate.
-
-## Honest trade-offs
-
-- **Smaller ecosystem than Express/NestJS:** NextRush prioritizes a small, auditable core and Web Standards over thousands of legacy third-party plugins.
-- **Node >= 24 required on Node.js:** Older Node LTS versions are intentionally not polyfilled so the runtime stays lean and standards-aligned.
+Note on benchmarks: throughput and latency depend heavily on runtime version, hardware, route table shape, and middleware load. This page compares architectural capabilities rather than quoting point RPS numbers. See [Benchmarks & Methodology](/docs/getting-started/benchmarking) to run reproducible measurements on your own machine.
 
 ## See the architecture live
 
+Inspect how NextRush moves a standard Web `Request` through middleware, routing, handler execution, and response serialization:
+
 <RequestFlightVisualizer />
+
+## Explicit DI without metadata reflection
+
+A major difference from NestJS is how dependencies are wired. NextRush avoids `reflect-metadata` and `emitDecoratorMetadata` so bundlers, Bun, Edge, and Node all behave identically:
+
+<PatternCompare
+  title="Dependency declaration"
+  track="cls"
+  avoid={{
+    label: 'Implicit reflection metadata',
+    filename: 'src/users.service.ts',
+    code: `// Requires reflect-metadata + emitDecoratorMetadata\nimport 'reflect-metadata';\n\nclass UsersService {\n  constructor(private readonly db: Database) {}\n}`,
+    consequence: 'Adds a runtime polyfill, breaks when transpilers strip type metadata, and hides missing bindings until boot.',
+  }}
+  use={{
+    label: 'Explicit static readonly inject',
+    filename: 'src/users.service.ts',
+    code: `import { Injectable } from '@nextrush/di';\nimport { DB_TOKEN, type Database } from './tokens';\n\n@Injectable()\nexport class UsersService {\n  static readonly inject = [DB_TOKEN] as const;\n  constructor(private readonly db: Database) {}\n}`,
+    consequence: 'Works identically across Bun, Node, Edge, and Deno with zero reflection polyfills and clear static token references.',
+  }}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">One `app.fetch` pipeline runs on Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.</CheckItem>
+    <CheckItem tone="ok">Both pure Functional (`nextrush`) and pure Class-Based (`nextrush/class`) tracks share the same router and error shield.</CheckItem>
+    <CheckItem tone="ok">Built-in `nextrush.error.v1` envelopes and `nextrush.cli.v1` JSON tooling reduce boilerplate for teams and AI agents.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    <CheckItem tone="warn">Smaller third-party plugin ecosystem than Express or NestJS.</CheckItem>
+    <CheckItem tone="warn">Node.js deployments require `>= 24.0.0` (older LTS lines are not polyfilled).</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Choose **Express** or **Fastify** when your service depends on legacy Node-only middleware packages.</CheckItem>
+    <CheckItem tone="info">Choose **NestJS** when you need its full ecosystem of prebuilt enterprise integrations.</CheckItem>
+    <CheckItem tone="info">Choose **Hono** when you only want a minimal functional router without a built-in DI track or CLI.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    NextRush fits teams that want Web-Standard multi-runtime portability, explicit typed contracts, and optional class-based architecture without `reflect-metadata`.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Pick NextRush when">
+    <CheckItem tone="ok">You develop locally on Bun and deploy to Node >= 24, Edge, Lambda, or Deno.</CheckItem>
+    <CheckItem tone="ok">You want structured `nextrush.error.v1` responses and a machine-readable CLI out of the box.</CheckItem>
+    <CheckItem tone="ok">Your team wants either pure functional handlers or explicit DI controllers without `reflect-metadata`.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid NextRush when">
+    <CheckItem tone="warn" icon="alert">Your runtime environment is locked to Node 18 or Node 20 and cannot upgrade to Node >= 24.</CheckItem>
+    <CheckItem tone="warn" icon="alert">Your app relies heavily on existing Express/Connect plugins you cannot replace.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Consider an alternative when">
+    <CheckItem tone="info">You already have a large NestJS monorepo where migration cost outweighs removing `reflect-metadata`.</CheckItem>
+    <CheckItem tone="info">You want the smallest possible single-file functional router with zero CLI tooling (Hono).</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">NextRush pairs a zero-`node:*` core with optional `nextrush/class` DI that skips `reflect-metadata`.</CheckItem>
+  <CheckItem tone="ok">Express and NestJS have larger legacy plugin ecosystems; NextRush favors a smaller auditable surface.</CheckItem>
+  <CheckItem tone="ok">Built-in `nextrush.cli.v1` and `nextrush.error.v1` contracts streamline CI and agent workflows.</CheckItem>
+  <CheckItem tone="ok">Benchmark on your own hardware and route table before making performance decisions.</CheckItem>
+</CheckListCard>
 
 ## Continue exploring
 
@@ -43,5 +115,8 @@ Pick the right tool by comparing concrete architecture trade-offs rather than hy
   </Card>
   <Card title="60-Second Quick Start" href="/docs/getting-started/quick-start">
     Run your first NextRush API on Bun.
+  </Card>
+  <Card title="CLI & Agent Tooling" href="/docs/getting-started/cli">
+    Inspect routes, trace requests, and diff contracts in JSON mode.
   </Card>
 </Cards>

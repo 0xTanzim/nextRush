@@ -216,7 +216,7 @@ const SECTION_PAGES: Record<
   class: [
     { n: '01', title: 'Controllers and routing', desc: 'Pure nextrush/class decorators with @Controller, @Get, and @Param.', wide: true },
     { n: '02', title: 'Static inject DI', desc: 'Zero reflect-metadata dependency injection via static readonly inject.', wide: false },
-    { n: '03', title: 'DI lifetimes', desc: 'Singleton, Request, and Transient scopes with automatic onDispose().', wide: false },
+    { n: '03', title: 'DI lifetimes', desc: 'Singleton, Request, and Transient scopes with automatic onRequestEnd().', wide: false },
     { n: '04', title: 'Guards and 403 detours', desc: '@UseGuard execution order before interceptors and handlers.', wide: false },
     { n: '05', title: 'Interceptors and filters', desc: 'Wrap handler return values and catch throws with @UseFilter.', wide: false },
     { n: '06', title: 'Testing modules', desc: 'createTestModule() overrides for fast isolated unit and integration runs.', wide: false },

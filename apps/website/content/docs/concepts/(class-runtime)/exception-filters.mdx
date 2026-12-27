@@ -1,59 +1,299 @@
 ---
-title: Exception Filters
-description: Pure Class-Based visual guide to @UseFilters and @Catch — capturing Guard or Handler exceptions into redacted nextrush.error.v1 JSON responses.
-keywords: [exception filters, catch, usefilters, errors, class, nextrush]
+title: Exception filters
+description: Pure Class-Based error handling with @UseFilter, @Catch, and ExceptionFilter to turn guard, validation, and handler throws into nextrush.error.v1 responses.
+keywords: [exception filters, UseFilter, Catch, ExceptionFilter, errors, nextrush.error.v1, nextrush/class]
 ---
 
-An **Exception Filter** catches errors thrown by Guards, Interceptors, or Controller methods and maps them into deterministic HTTP responses without scattering `try / catch` blocks across every route.
+Scattering `try/catch` blocks across controller methods causes inconsistent error shapes and risks leaking internal details when one catch is missed.
 
-## Inject a Handler Throw 500 or Guard 403 live
+In the `@ Class-Based` track (`nextrush/class`), **`@UseFilter`** (singular) pairs with **`@Catch`** to intercept errors thrown by guards, validation, interceptors, or handlers and convert them into consistent `nextrush.error.v1` responses.
 
-Select **Handler Throw 500** below to see control jump directly from the throwing handler to `@Catch Filter`, skipping the outbound Interceptor:
+## What you'll learn
+
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> thrown errors jump straight to `@UseFilter`, skipping outbound interceptors</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `collectMatchingFilters()` orders typed `@Catch(SpecificError)` filters before catch-all `@Catch()` filters</CheckItem>
+  <CheckItem tone="ok"><strong>How</strong> `toErrorEnvelope()` keeps dev diagnostics separate from fail-closed production redaction</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to rethrow by returning `undefined` versus settling a response</CheckItem>
+</CheckListCard>
+
+## Core idea
+
+Select **Handler Throw 500** below to watch control jump directly from the throwing handler to `@Catch Filter`, skipping the outbound interceptor:
 
 <ClassPipelineVisualizer />
 
-## Dev diagnostics vs Production redaction
-
-Flip the Error Shield below to inspect how `nextrush.error.v1` keeps internal hostnames and `fix` hints out of production responses:
+Flip between **Development** and **Production** in the Error Shield below to inspect how `toErrorEnvelope()` redacts `500` faults while preserving `schema`, `code`, `status`, and `traceId`:
 
 <ErrorShieldVisualizer />
 
-## Pure Class-Based Exception Filter
+<StepFlow cols={4} label="Exception filter dispatch">
+  <StepFlowItem step="01" title="Collect" tone="fn">
+    NextRush collects filters from method `@UseFilter`, controller `@UseFilter`, then app-level `registerControllers({ filters })`.
+  </StepFlowItem>
+  <StepFlowItem step="02" title="Prioritize" tone="bun">
+    `collectMatchingFilters()` puts typed `@Catch(ErrorClass)` matches ahead of catch-all `@Catch()` filters.
+  </StepFlowItem>
+  <StepFlowItem step="03" title="Invoke" tone="warn">
+    The first filter returning a non-`undefined` value (or writing `ctx.responded = true`) settles the response.
+  </StepFlowItem>
+  <StepFlowItem step="04" title="Fallback" tone="ok">
+    If no filter handles the error, `GuardForbiddenError` becomes 403, `ValidationError` uses its status, and other errors rethrow to the app boundary.
+  </StepFlowItem>
+</StepFlow>
+
+## Matching and specificity rules
+
+`collectMatchingFilters()` runs two passes over the merged filter list (method -> controller -> app):
+
+1. **Typed filters first:** every filter decorated with `@Catch(ErrorA, ErrorB)` where `error instanceof ErrorClass` is true runs first, in registration order.
+2. **Catch-all filters second:** filters with no `@Catch` arguments (or `@Catch()` with an empty list) run only after all matching typed filters return `undefined` without responding.
+
+This means a typed `@Catch(InvoiceLockedError)` on a controller runs *before* a catch-all `@Catch()` on a method.
+
+## Runnable Class-Based example
+
+This Bun example catches a domain `InvoiceLockedError` with a typed filter that emits `nextrush.error.v1` through `toErrorEnvelope()`:
 
 ```ts
-import { Catch, Controller, Get, UseFilters } from 'nextrush/class';
-import { NextRushError } from '@nextrush/errors';
-import type { Context } from 'nextrush';
+import { serve } from '@nextrush/adapter-bun';
+import { readActiveTraceId, toErrorEnvelope } from '@nextrush/errors';
+import { createApp, NextRushError } from 'nextrush';
+import {
+  Catch,
+  Controller,
+  Get,
+  Injectable,
+  Param,
+  UseFilter,
+  registerControllers,
+  type ExceptionFilter,
+  type RouteContext,
+} from 'nextrush/class';
 
-@Catch(NextRushError)
-class DomainErrorFilter {
-  catch(err: NextRushError, ctx: Context) {
-    return ctx.status(err.status).json({
-      schema: 'nextrush.error.v1',
-      code: err.code,
-      status: err.status,
-      message: err.message,
+const isProduction = Bun.env.NODE_ENV === 'production';
+
+class InvoiceLockedError extends NextRushError {
+  constructor(invoiceId: string) {
+    super(`Invoice ${invoiceId} is already finalized`, {
+      status: 409,
+      code: 'INVOICE_LOCKED',
+      fix: 'Create a credit note instead of modifying a finalized invoice.',
+      severity: 'warn',
+      retryable: false,
     });
   }
 }
 
-@Controller('/billing')
-@UseFilters(DomainErrorFilter)
-export class BillingController {
-  @Get('/invoice')
-  invoice() {
-    throw new NextRushError({ code: 'INVOICE_LOCKED', status: 409, message: 'Invoice is finalized' });
+@Injectable({ scope: 'singleton' })
+@Catch(InvoiceLockedError)
+class InvoiceLockedFilter implements ExceptionFilter<InvoiceLockedError> {
+  catch(error: InvoiceLockedError, ctx: RouteContext) {
+    const envelope = toErrorEnvelope(error, {
+      isProduction,
+      traceId: readActiveTraceId(ctx),
+    });
+    ctx.status = error.status;
+    ctx.json(envelope);
   }
 }
+
+@Controller('/billing')
+@UseFilter(InvoiceLockedFilter)
+class BillingController {
+  @Get('/invoices/:id')
+  getInvoice(@Param('id') id: string) {
+    if (id === 'locked') {
+      throw new InvoiceLockedError(id);
+    }
+    return { id, status: 'open' };
+  }
+
+  @Get('/debug/crash')
+  crash() {
+    throw new Error('ECONNREFUSED billing-db-01:5432');
+  }
+}
+
+const app = createApp({
+  env: isProduction ? 'production' : 'development',
+  logger: console,
+});
+
+registerControllers(app, [BillingController]);
+
+await serve(app, { port: 3000 });
 ```
+
+> **Stage 3 decorator note:** Parameter decorators (`@Param`, `@Query`, `@Body`, `@Header`, `@Ctx`, and `@Validated`) throw `CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED` without `experimentalDecorators: true`. On native Stage 3 decorators, configure `filters: [InvoiceLockedFilter]` inside `defineController()` instead.
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="InvoiceLockedFilter handles 409 domain errors while unknown 500 throws fall through to the app boundary."
+  outputs={[
+    {
+      label: 'Matched typed filter (409)',
+      status: '409 Conflict',
+      statusTone: 'warn',
+      request: 'GET /billing/invoices/locked',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "InvoiceLockedError",\n  "code": "INVOICE_LOCKED",\n  "message": "Invoice locked is already finalized",\n  "status": 409,\n  "fix": "Create a credit note instead of modifying a finalized invoice."\n}',
+    },
+    {
+      label: 'Unmatched crash in production (500)',
+      status: '500 Internal Server Error',
+      statusTone: 'err',
+      request: 'GET /billing/debug/crash',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "error": "Internal Server Error",\n  "code": "INTERNAL_ERROR",\n  "message": "Internal Server Error",\n  "status": 500\n}',
+    },
+  ]}
+/>
+
+## Returning a value vs passing through
+
+Inside `catch(error, ctx)`:
+
+- **Write to `ctx`:** call `ctx.json(envelope, status)` or set `ctx.status = ...; ctx.json(...)`. Because `ctx.responded` becomes `true`, filter iteration stops.
+- **Return a non-`undefined` value:** NextRush passes the return value through `settlePlain(ctx, filtered)` and stops filter iteration.
+- **Return `undefined` without responding:** NextRush treats the error as unhandled by this filter and moves to the next matching filter (or rethrows to `app.setErrorHandler()`).
+
+## API reference
+
+<ApiTable
+  title="Exception filter API (nextrush/class)"
+  track="cls"
+  caption="Real exports for exception filtering in nextrush/class"
+  rows={[
+    { name: 'UseFilter(...filters)', type: 'DualClassAndMethodDecorator', required: true, behavior: 'Attaches one or more ExceptionFilter classes or instances to a controller or route method.', anchor: 'ef-use-filter' },
+    { name: 'Catch(...errors)', type: 'ClassDecorator', behavior: 'Declares error constructors matched by instanceof. Omit arguments for a catch-all filter.', anchor: 'ef-catch' },
+    { name: 'ExceptionFilter<TError>', type: '{ catch(error: TError, ctx: RouteContext): unknown }', required: true, behavior: 'Contract implemented by filter classes and instances.', anchor: 'ef-interface' },
+    { name: 'FilterInput', type: 'Constructor<ExceptionFilter> | ExceptionFilter', required: true, behavior: 'Union accepted by @UseFilter, registerControllers({ filters }), and defineController({ filters }).', anchor: 'ef-input' },
+    { name: 'getCatchErrors(target)', type: '(target: unknown) => readonly ErrorConstructor[]', behavior: 'Reads the error constructors registered by @Catch() on a filter class.', anchor: 'ef-get-catch' },
+  ]}
+/>
+
+<PatternCompare
+  title="Using singular @UseFilter and toErrorEnvelope()"
+  track="cls"
+  avoid={{
+    label: 'Hand-rolled error JSON inside a filter',
+    filename: 'src/billing.controller.ts',
+    code: `import { Catch, Controller, UseFilter, type RouteContext } from 'nextrush/class';
+
+@Catch(NextRushError)
+class DomainErrorFilter {
+  catch(err: NextRushError, ctx: RouteContext) {
+    return ctx.json({ code: err.code, message: err.message }, err.status);
+  }
+}
+
+@Controller('/billing')
+@UseFilter(DomainErrorFilter)
+export class BillingController {}`,
+    consequence: 'Drops schema, traceId, and production redaction rules enforced by toErrorEnvelope().',
+  }}
+  use={{
+    label: 'Singular @UseFilter with toErrorEnvelope()',
+    filename: 'src/billing.controller.ts',
+    code: `import { toErrorEnvelope } from '@nextrush/errors';
+import { Catch, Controller, UseFilter, type ExceptionFilter, type RouteContext } from 'nextrush/class';
+
+@Catch(NextRushError)
+class DomainErrorFilter implements ExceptionFilter<NextRushError> {
+  catch(err: NextRushError, ctx: RouteContext) {
+    ctx.status = err.status;
+    ctx.json(toErrorEnvelope(err, { isProduction: true }));
+  }
+}
+
+@Controller('/billing')
+@UseFilter(DomainErrorFilter)
+export class BillingController {}`,
+    consequence: 'Compiles cleanly, emits nextrush.error.v1, and strips unsafe fields on 5xx errors in production.',
+  }}
+/>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Keeps controller methods focused on the happy path.</CheckItem>
+    <CheckItem tone="ok">Typed `@Catch(ErrorClass)` filters run ahead of catch-all filters regardless of scope.</CheckItem>
+    <CheckItem tone="ok">Full DI support so filters can inject loggers or telemetry reporters.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    Adding a filter disables the zero-filter short-circuit path for guards and validation so those throws can reach the filter.
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Use `app.setErrorHandler()` when every route shares one global `toErrorEnvelope()` boundary.</CheckItem>
+    <CheckItem tone="info">Keep custom status codes directly on `NextRushError` subclasses to avoid writing one-off filters.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Pairing `@UseFilter` with `toErrorEnvelope()` gives controllers scoped customization while preserving one wire contract across runtimes.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Use @UseFilter when">
+    <CheckItem tone="ok">A controller or route needs custom formatting, headers, or logging for a specific domain error class.</CheckItem>
+    <CheckItem tone="ok">You need to catch `GuardForbiddenError` or `ValidationError` before it leaves the route.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Use app.setErrorHandler() instead when">
+    <CheckItem tone="info">All routes share the same `toErrorEnvelope()` serialization and logging rules.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid in exception filters">
+    <CheckItem tone="warn" icon="alert">Importing a plural filter decorator, writing `ctx.status(code)` (on `RouteContext`, `status` is a numeric property), or exposing raw stack traces in production.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Trying to import a plural filter decorator"
+    symptom="Import error: Module 'nextrush/class' has no exported member 'UseFilters'."
+    cause="NextRush exports the singular decorator @UseFilter."
+    fix="Import and apply the singular @UseFilter(...) decorator."
+  />
+  <Mistake
+    severity="error"
+    title="Calling ctx.status(409) as a method"
+    symptom="TypeError: ctx.status is not a function."
+    cause="On RouteContext in nextrush/class, status is a writable number property and json(data, status?) accepts status as its second argument."
+    fix="Use ctx.status = 409; ctx.json(envelope); or ctx.json(envelope, 409)."
+  />
+  <Mistake
+    severity="warn"
+    title="Expecting outbound interceptors to run after a throw"
+    symptom="Post-next() interceptor logic does not run when a handler throws."
+    cause="Thrown errors unwind straight to @UseFilter without executing lines after await next()."
+    fix="Put cleanup or timing metrics in a finally block inside the interceptor, and formatting inside the filter."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Always import singular `@UseFilter` from `nextrush/class`.</CheckItem>
+  <CheckItem tone="ok">Typed `@Catch(SpecificError)` filters run before catch-all `@Catch()` filters.</CheckItem>
+  <CheckItem tone="ok">Unmatched filters return `undefined` to continue to the next filter or app boundary.</CheckItem>
+  <CheckItem tone="ok">Use `toErrorEnvelope()` from `@nextrush/errors` to emit `nextrush.error.v1` safely.</CheckItem>
+  <CheckItem tone="ok">Assign `ctx.status = code` (property) or pass `ctx.json(body, code)`.</CheckItem>
+  <CheckItem tone="ok">On Stage 3 decorators, configure `filters: [...]` inside `defineController()`.</CheckItem>
+</CheckListCard>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Class Lifecycle & Pipeline" href="/docs/concepts/lifecycle">
-    Review the complete Class-Based execution sequence.
+  <Card title="Error handling" href="/docs/concepts/errors">
+    Deep dive into `NextRushError`, `toErrorEnvelope()`, and production redaction.
   </Card>
-  <Card title="Error Reference" href="/docs/errors">
-    Browse built-in NextRush error codes.
+  <Card title="Guards" href="/docs/concepts/guards">
+    See how denied guards throw `GuardForbiddenError` into `@UseFilter`.
+  </Card>
+  <Card title="Class pipeline and lifecycle" href="/docs/concepts/lifecycle">
+    Review the complete execution order from middleware through `onRequestEnd()`.
   </Card>
 </Cards>

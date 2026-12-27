@@ -1,38 +1,140 @@
 ---
 title: Pick a Runtime
-description: Interactive guide to NextRush's 5 supported runtimes in priority order — Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+description: Choose between Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno by comparing adapter entrypoints, portability boundaries, and platform caveats.
 keywords: [runtime, bun, node, edge, lambda, deno, adapters, nextrush]
 ---
 
-NextRush separates your application (`app.fetch`) from host HTTP sockets. Core packages carry **zero `node:*` imports** (enforced in CI), so moving across runtimes requires changing only your entrypoint file.
+NextRush separates your application (`app.fetch`) from host HTTP sockets. Core packages carry **zero `node:*` imports**, so moving between runtimes changes only the short entrypoint file that binds the server.
 
-## Plug one `app.fetch` into all 5 runtimes
+## What you will learn
 
-Click each runtime socket below (in priority order **Bun #1 → Node #2 → Edge #3 → Lambda #4 → Deno #5**) to inspect the exact entrypoint, ingress mapping, and platform caveats:
+<CheckListCard tone="ok">
+  <CheckItem tone="ok"><strong>How</strong> one `app.fetch` plugs into Bun, Node >= 24, Edge, Lambda, and Deno</CheckItem>
+  <CheckItem tone="ok"><strong>Which</strong> packages require Node or Bun versus running anywhere on Web Standards</CheckItem>
+  <CheckItem tone="ok"><strong>When</strong> to choose each runtime based on deployment constraints and caveats</CheckItem>
+</CheckListCard>
+
+## Plug one `app.fetch` into all five runtimes
+
+Click each runtime socket below (in priority order **Bun -> Node >= 24 -> Edge -> Lambda -> Deno**) to inspect the exact entrypoint, ingress mapping, and platform caveats:
 
 <RuntimeAdapterVisualizer />
 
-## Quick decision table
+## Compare boot imports side by side
 
-| Priority | Runtime | Best For | Key Caveat |
-|---|---|---|---|
-| **#1 Primary** | **Bun** | Fastest local dev, single-binary deploys, native Web streams | Use `Bun.serve` directly — no extra adapter needed |
-| **#2** | **Node.js >= 24** | Enterprise Linux/Docker fleets, native Node addons | Requires Node `>= 24.0.0`; `serve()` bundled in `nextrush` |
-| **#3** | **Edge Workers** | Ultra-low latency global routing, zero cold starts | No local filesystem disk uploads (`@nextrush/form-data/disk`) |
-| **#4** | **AWS Lambda** | Event-driven bursty APIs, scale-to-zero billing | Ephemeral `/tmp` only; use `createLambdaHandler(app)` |
-| **#5 Last** | **Deno** | Permission-sandboxed TypeScript deploys | Listed last by framework priority; native `Deno.serve` |
+Only the server import and boot call change when you move across targets. Your routers, middleware, and handlers stay identical:
+
+<RuntimeDiffStrip />
+
+## Runtime priority matrix
+
+| Priority | Runtime | Entrypoint | Best for | Key caveat |
+| --- | --- | --- | --- | --- |
+| **#1 Primary** | **Bun** | `@nextrush/adapter-bun` (`serve`) or `Bun.serve` | Fast local dev, low memory startup, single-binary deploys | Verify native addon compatibility before migrating C++ deps |
+| **#2** | **Node.js >= 24** | `nextrush` (`serve`, re-exports `@nextrush/adapter-node`) | Enterprise Linux/Docker fleets, native Node addons | Requires `engines.node >= 24.0.0` |
+| **#3** | **Edge Workers** | `@nextrush/adapter-edge` (`app.fetch`) | Global low-latency routing, minimal cold starts | Zero `node:*`; no disk uploads (`@nextrush/form-data/disk`) |
+| **#4** | **AWS Lambda** | `@nextrush/adapter-serverless` | Burst traffic, event-driven APIs, scale-to-zero billing | Ephemeral `/tmp` only; account for cold-start initialization |
+| **#5 Last** | **Deno** | Native `Deno.serve` with `app.fetch` | Permission-sandboxed TypeScript deployments | Explicitly pass `--allow-net` and required permission flags |
+
+## Portability boundaries to know
+
+<ConceptCards cols={2}>
+  <ConceptCard title="L1 portable core" tone="ok" badge="0 node:*">
+    `@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and standard Web middleware run on all five runtimes without polyfills.
+  </ConceptCard>
+  <ConceptCard title="CLS L1 vs L2 split" tone="info" badge="Explicit subpath">
+    `@nextrush/cls` imports `AsyncLocalStorage` from `node:async_hooks`. On Edge Workers, import the zero-`node:*` entrypoint from `@nextrush/cls/edge`.
+  </ConceptCard>
+  <ConceptCard title="Filesystem features" tone="warn" badge="Bun / Node only">
+    Disk multipart storage (`@nextrush/form-data/disk`) and static file serving require a local filesystem and are not supported on Edge Workers.
+  </ConceptCard>
+  <ConceptCard title="Graceful shutdown" tone="bun" badge="Server adapters">
+    Both `@nextrush/adapter-bun` and `nextrush` (`@nextrush/adapter-node`) export `serve()` with `ServerInstance` and `GracefulShutdownOptions` (on Bun).
+  </ConceptCard>
+</ConceptCards>
+
+## Trade-offs
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <CheckItem tone="ok">Write routes, validation, and middleware once against Web `Request` and `Response`.</CheckItem>
+    <CheckItem tone="ok">Develop locally on Bun and deploy to Node >= 24, Edge, or Lambda without rewriting business logic.</CheckItem>
+    <CheckItem tone="ok">Strict L1/L2 boundaries catch accidental `node:*` imports before they reach Edge bundles.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    <CheckItem tone="warn">Runtime-specific APIs (filesystem, raw TCP, native addons) must stay isolated behind adapters or subpath exports.</CheckItem>
+    <CheckItem tone="warn">Always run your test suite on the target runtime; compiling on Bun does not guarantee behavior on Edge or Node.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="alternatives">
+    <CheckItem tone="info">Binding directly to `node:http` or `Bun.serve` without `serve()` skips NextRush shutdown helpers when you want full manual lifecycle control.</CheckItem>
+  </TradeoffCard>
+  <TradeoffCard kind="chosen">
+    Using `app.fetch` behind thin runtime adapters keeps portability verifiable while letting each host use its native HTTP server.
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Decision guide
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" pillLabel="Start with Bun when">
+    <CheckItem tone="ok">You are starting a new API and want the fastest local feedback loop with TypeScript.</CheckItem>
+    <CheckItem tone="ok">You deploy containers or single binaries and do not rely on legacy Node-only native addons.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="alt" pillLabel="Choose Node >= 24 when">
+    <CheckItem tone="info">Your organization standardizes on Node.js containers, APM agents, or native addons.</CheckItem>
+    <CheckItem tone="info">You want zero extra adapter packages: `serve()` is bundled inside `nextrush`.</CheckItem>
+  </DecisionCard>
+  <DecisionCard verdict="avoid" pillLabel="Avoid Edge Workers when">
+    <CheckItem tone="warn" icon="alert">Your service writes multipart uploads to local disk, relies on `node:async_hooks` without `@nextrush/cls/edge`, or holds long-lived TCP database pools.</CheckItem>
+  </DecisionCard>
+</DecisionCards>
+
+## Common runtime mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Importing @nextrush/cls inside an Edge bundle"
+    symptom="Edge build fails because node:async_hooks is unavailable."
+    cause="The default @nextrush/cls entrypoint imports AsyncLocalStorage from node:async_hooks."
+    fix="Import the portable runtime from @nextrush/cls/edge for Edge Worker targets."
+  />
+  <Mistake
+    severity="warn"
+    title="Assuming Bun tests prove Node or Edge parity"
+    symptom="Runtime-specific behavior fails only after deploying to production."
+    cause="Streaming, compression, and global APIs differ across JavaScript engines."
+    fix="Verify every target runtime you deploy to before shipping."
+  />
+  <Mistake
+    severity="info"
+    title="Using @nextrush/adapter-bun inside a Node >= 24 service"
+    symptom="Server fails to start outside Bun."
+    cause="Each adapter binds its host runtime's server primitives."
+    fix="Import serve from 'nextrush' (which re-exports @nextrush/adapter-node) on Node >= 24."
+  />
+</MistakeList>
+
+## Key takeaways
+
+<CheckListCard tone="ok" cols={2} pill="Summary">
+  <CheckItem tone="ok">Follow priority order: Bun -> Node >= 24 -> Edge -> Lambda -> Deno.</CheckItem>
+  <CheckItem tone="ok">Your handlers depend on `app.fetch`; swap only the entrypoint file to change runtimes.</CheckItem>
+  <CheckItem tone="ok">Keep disk and `node:*` APIs behind dedicated subpaths such as `@nextrush/cls/edge` and `@nextrush/form-data/disk`.</CheckItem>
+  <CheckItem tone="ok">Run checks on the exact runtime you deploy to before claiming parity.</CheckItem>
+</CheckListCard>
 
 ## Deep-dive runtime guides
 
 <Cards>
   <Card title="Bun (#1 Primary)" href="/docs/getting-started/runtime/bun">
-    Native `Bun.serve`, hot reload, and zero-adapter production setup.
+    `@nextrush/adapter-bun`, native `Bun.serve`, and hot reload setup.
   </Card>
-  <Card title="Node.js (#2)" href="/docs/getting-started/runtime/node">
-    Bundled `@nextrush/adapter-node`, Node >= 24, and graceful SIGTERM drain.
+  <Card title="Node.js >= 24 (#2)" href="/docs/getting-started/runtime/node">
+    Bundled `@nextrush/adapter-node` and graceful SIGTERM drain.
   </Card>
   <Card title="Edge Workers (#3)" href="/docs/getting-started/runtime/edge">
-    Cloudflare Workers, Vercel Edge, and L1 zero-`node:*` portability.
+    Cloudflare Workers, Vercel Edge, and zero-`node:*` portability.
   </Card>
   <Card title="AWS Lambda & Serverless (#4)" href="/docs/getting-started/runtime/serverless">
     API Gateway v2 event mapping via `@nextrush/adapter-serverless`.

@@ -1,19 +1,175 @@
 ---
-title: AI Recipes
-description: LLM integration, vector search, AI SDK usage, and intelligent API patterns.
-keywords: [nextrush, ai, llm, vector-search, recipes, coming-soon]
+title: AI Streaming SSE Proxy
+description: Stream tokens from an upstream LLM API through ctx.sse() with AbortSignal disconnect cleanup and per-user rate limiting.
+keywords: [nextrush, ai, llm, streaming, sse, abortsignal, proxy, recipes]
+type: recipe
+difficulty: intermediate
+time: 10 min
+version: ">=4.0"
+runtimes: [bun, node, deno, workers]
 ---
 
-<Callout type="info" title="Coming soon">
+Proxy an upstream LLM streaming response through `ctx.sse()` without exposing your API key to browsers or leaking open upstream connections when a client disconnects.
 
-AI recipes are being prepared. Topics will include:
+This pattern uses standard Web Streams and `AbortSignal`, so it runs unchanged on **Bun** (primary runtime) and **Node >= 24**, as well as Deno and Workers.
 
-- OpenAI / Anthropic API integration
-- Vector search with pgvector
-- Streaming LLM responses
-- RAG (Retrieval-Augmented Generation) patterns
-- AI middleware for content moderation
+## Solution
 
-Check back for production-ready patterns.
+```ts title="src/index.ts"
+import { createApp, listen, errorHandler } from 'nextrush';
+import { rateLimit } from '@nextrush/rate-limit';
 
+const app = createApp();
+app.use(errorHandler());
+
+const llmLimit = rateLimit({
+  max: 20,
+  window: '1m',
+  keyGenerator: (ctx) => {
+    const user = ctx.state.user as { id: string } | undefined;
+    return user ? `user:${user.id}` : `ip:${ctx.ip}`;
+  },
+});
+
+app.post('/api/chat', llmLimit, async (ctx) => {
+  const { prompt } = (await ctx.body) as { prompt?: string };
+  if (!prompt?.trim()) {
+    ctx.status = 400;
+    return ctx.json({ error: 'prompt is required' });
+  }
+
+  return ctx.sse(
+    async (writer) => {
+      const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          stream: true,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+        signal: writer.signal,
+      });
+
+      if (!upstream.ok || !upstream.body) {
+        await writer.write({ event: 'error', data: { status: upstream.status } });
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      writer.onAbort(() => {
+        void reader.cancel();
+      });
+
+      while (!writer.aborted) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (payload === '[DONE]') {
+            await writer.write({ event: 'done', data: { ok: true } });
+            return;
+          }
+          await writer.write({ event: 'token', data: payload });
+        }
+      }
+    },
+    { heartbeatMs: 15_000 },
+  );
+});
+
+listen(app, 8080);
+```
+
+Passing `writer.signal` to `fetch()` cancels the upstream LLM HTTP request the moment the client drops the connection. Calling `reader.cancel()` inside `writer.onAbort()` releases the response body reader cleanly, and `heartbeatMs: 15_000` sends periodic SSE keep-alive comments so reverse proxies do not close idle streams while the model thinks.
+
+<Callout type="info" title="Rate limit before streaming">
+  Always place `rateLimit()` before the streaming handler. Once `ctx.sse()` starts flushing headers, the status code is locked to `200`, so rejected requests must return `429 Too Many Requests` before the stream opens. See [Per-User Rate Limiting](/docs/recipes/authentication/rate-limiting) for key strategies.
 </Callout>
+
+## Why AbortSignal wiring matters
+
+<PatternCompare
+  title="Propagate client disconnects to the upstream LLM request"
+  track="fn"
+  avoid={{
+    label: 'Avoid',
+    filename: 'unlinked-stream.ts',
+    code: `app.post('/api/chat', async (ctx) => {
+  const res = await fetch(LLM_URL, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  return ctx.sse(async (writer) => {
+    for await (const chunk of res.body!) {
+      await writer.write({ data: chunk });
+    }
+  });
+});`,
+    consequence: 'When a user closes the tab, the server keeps reading and paying for every remaining LLM token.',
+  }}
+  use={{
+    label: 'Use',
+    filename: 'linked-stream.ts',
+    code: `app.post('/api/chat', async (ctx) => {
+  return ctx.sse(async (writer) => {
+    const res = await fetch(LLM_URL, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal: writer.signal,
+    });
+    writer.onAbort(() => { void res.body?.cancel(); });
+    for await (const chunk of res.body!) {
+      if (writer.aborted) break;
+      await writer.write({ event: 'token', data: chunk });
+    }
+  });
+});`,
+    consequence: 'Client disconnects abort the upstream fetch immediately and stop token billing and reader leaks.',
+  }}
+/>
+
+## Run and test
+
+Start with **Bun** (primary runtime) or **Node >= 24**:
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Or run with Node >= 24: node --experimental-strip-types src/index.ts"
+  defaultOpen
+  outputs={[
+    {
+      label: 'SSE stream',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -N -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d \'{"prompt":"Say hi"}\'',
+      log: 'event: token\ndata: {"choices":[{"delta":{"content":"Hi"}}]}\n\nevent: done\ndata: {"ok":true}',
+    },
+    {
+      label: 'Rate limited',
+      status: '429 Too Many Requests',
+      statusTone: 'warn',
+      request: 'curl -i -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d \'{"prompt":"hi"}\'',
+      json: '{\n  "schema": "nextrush.error.v1",\n  "code": "TOO_MANY_REQUESTS",\n  "status": 429\n}',
+    },
+  ]}
+/>
+
+## Related
+
+- [Streaming (SSE & NDJSON)](/docs/concepts/streaming): interactive disconnect and `Last-Event-ID` resume visualizer
+- [Stream reference](/docs/reference/stream): full `SSEStreamWriter` and `SSEStreamOptions` API
+- [Per-User Rate Limiting](/docs/recipes/authentication/rate-limiting): key limits by authenticated user instead of IP

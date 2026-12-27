@@ -2,58 +2,348 @@
 title: 'Observe & Telemetry'
 package: '@nextrush/observe'
 description: 'Zero-config observe(), ObserveModule, tracing helpers, bounded HDR metrics, and dev inspection endpoints.'
-keywords: [nextrush, observability, telemetry, observe, metrics, tracing, reference]
+keywords: [nextrush, observability, telemetry, observe, metrics, tracing, otel, reference]
+layer: 'L1'
+track: 'shared'
+architecture: 'packages/observe/ARCHITECTURE.md'
 ---
 
-`@nextrush/observe` (backed by `@nextrush/telemetry` + `@nextrush/otel` + `@nextrush/profiler`) is the primary observability entry point for NextRush. It provides W3C Trace Context propagation, bounded HDR latency histograms, PII redaction, cardinality guards, and optional OTLP export.
+`@nextrush/observe` is the primary observability entry point for NextRush. It wraps `@nextrush/telemetry` and integrates with `@nextrush/otel` and `@nextrush/profiler` to provide W3C Trace Context propagation, bounded HDR latency histograms, PII redaction, cardinality guards, structured wide events, and guarded inspection endpoints.
 
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md)
-
----
-
-## Installation
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/src/index.ts)
 
 <PackageInstall packages={['@nextrush/observe']} />
 
-## Minimal Usage
+## Quick Start
+
+Bun is the default runtime for local development. Node.js `>= 24.0.0` is supported with the same code.
 
 ```ts
 import { createApp } from 'nextrush';
-import { observe } from '@nextrush/observe';
+import { observe, trace, count } from '@nextrush/observe';
 
-const app = createApp({ telemetry: observe('orders-api') });
+const app = createApp({
+  telemetry: observe({
+    service: 'orders-api',
+    exportTo: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+    slowMs: 250,
+  }),
+});
+
+app.get('/orders/:id', async (ctx) => {
+  const order = await trace('orders.fetch', () => ({ id: ctx.params.id, total: 4200 }), {
+    'db.system': 'postgres',
+    'db.operation.name': 'SELECT',
+  });
+  count('orders.fetched', 1);
+  return ctx.json(order);
+});
 ```
 
-## Key `ObserveOptions`
+For class-based apps using `@nextrush/class`, register `ObserveModule.forRoot(options)` or `ObserveModule.forRootAsync({ inject, useFactory })`.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `service` | `OTEL_SERVICE_NAME` or `'nextrush-app'` | Logical `service.name` resource attribute |
-| `exportTo` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP endpoint (auto-loads `@nextrush/otel`) |
-| `sample` | `1` (dev) / `0.01` (prod) | Head sampling ratio (`0..1`) |
-| `slowMs` | `undefined` | Tail-promotion threshold in ms for slow requests |
-| `captureErrors` | `true` | Always sample `5xx` and unhandled exceptions (token-bucket capped) |
-| `traceServices` | `true` | Auto-trace `@Service()` / `@Repository()` methods (`boolean` or `{ include, exclude }`) |
-| `wideEvents` | `'sampled'` | Emit `nextrush.event.v1` structured wide-event logs (`'sampled' \| 'errors' \| 'all' \| false`) |
-| `endpoints` | `'dev'` | Mount `/_nextrush/{metrics,traces/*,profile}` (fail-closed in production without `authorize`) |
-| `profiler` | `undefined` | Optional `createProfiler()` instance; auto-mounts `GET`/`POST /_nextrush/profile` and shuts down on `app.close()` |
-| `sourceContext` | `undefined` | Hook `(stack) => Record<string, Primitive>` to enrich captured errors |
+## Observed Output
+
+<TerminalRun
+  command="bun run src/index.ts"
+  note="Auto-mounted dev endpoints when endpoints is 'dev' (default outside production)"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Agent Report',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:3000/_nextrush/agent-report',
+      json: `{
+  "service": "orders-api",
+  "sampleRatio": 1,
+  "routes": [
+    { "route": "GET /orders/:id", "count": 12, "errors": 0, "p95Ms": 4.2 }
+  ]
+}`,
+    },
+    {
+      label: 'Capabilities',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:3000/_nextrush/capabilities',
+      log: 'GET /_nextrush/capabilities 200 1.4ms',
+      json: `{
+  "service": "orders-api",
+  "endpoints": [
+    "/_nextrush/metrics",
+    "/_nextrush/traces/stream",
+    "/_nextrush/traces/recent",
+    "/_nextrush/traces/:traceId",
+    "/_nextrush/capabilities",
+    "/_nextrush/agent-report",
+    "/_nextrush/logs/stream"
+  ]
+}`,
+    },
+    {
+      label: 'Production Block',
+      status: '500',
+      statusTone: 'err',
+      request: 'NODE_ENV=production bun run src/index.ts',
+      log: 'TelemetryConfigError [TELEMETRY_ENDPOINT_UNPROTECTED]',
+      json: `{
+  "schema": "nextrush.error.v1",
+  "code": "TELEMETRY_ENDPOINT_UNPROTECTED",
+  "message": "Endpoint cannot be enabled in production without an authorize(ctx) guard."
+}`,
+    },
+  ]}
+/>
+
+## Exported Functions & Modules
+
+<ApiTable
+  title="@nextrush/observe exports"
+  track="shared"
+  caption="Primary functions, classes, and constants exported by @nextrush/observe"
+  rows={[
+    {
+      name: 'observe(serviceOrOptions?)',
+      type: '(string | ObserveOptions) => ObserveHandle',
+      defaultValue: "'nextrush-app'",
+      behavior: 'Creates an ObserveHandle with observer, telemetry, middleware(), snapshot(), toPrometheus(), configure(), doctor(), flush(), and shutdown().',
+    },
+    {
+      name: 'ObserveModule',
+      type: '{ forRoot(opts?), forRootAsync(opts) }',
+      behavior: 'Global module helper for @nextrush/class apps. forRootAsync supports inject + useFactory or deps + useFactory.',
+    },
+    {
+      name: 'trace(name, fn, attrsOrOpts?)',
+      type: '<T>(string, (span: ActiveSpan) => T, SpanAttributes | SpanOptions) => T',
+      behavior: 'Runs fn inside a child span on the active or default ObserveHandle. Falls back to NOOP_SPAN when no handle is active.',
+    },
+    {
+      name: 'wrap(fn, name?) / wrap(ns, obj)',
+      type: 'Overloaded function or object wrapper',
+      behavior: 'Wraps a function or every method on an object in a traced span when a sampled trace is active.',
+    },
+    {
+      name: 'tracedFetch(input, init?)',
+      type: '(RequestInfo | URL, RequestInit?) => Promise<Response>',
+      behavior: 'Propagates W3C trace headers on outbound fetch calls using the active or default handle.',
+    },
+    {
+      name: 'captureError(error, tags?)',
+      type: '(unknown, Record<string, Primitive>?) => string',
+      behavior: 'Records an exception on the active span and returns a deterministic error fingerprint.',
+    },
+    {
+      name: 'setContext(context)',
+      type: '(ObserveContextInput) => void',
+      behavior: 'Attaches user/tenant attributes and custom tags to the active trace context.',
+    },
+    {
+      name: 'logContext()',
+      type: '() => LogCorrelation | undefined',
+      behavior: 'Returns trace/span correlation fields for attaching to external structured loggers.',
+    },
+    {
+      name: 'emitLog(level, message, attrs?)',
+      type: "(SeverityText, string, Record<string, Primitive>?) => void",
+      behavior: 'Emits a trace-correlated log record to configured sinks and the /_nextrush/logs/stream SSE feed.',
+    },
+    {
+      name: 'count(name, value?, labels?)',
+      type: '(string, number?, MetricLabels?) => void',
+      behavior: 'Increments a bounded counter metric protected by the cardinality guard.',
+    },
+    {
+      name: 'timing(name, durationMs, labels?)',
+      type: '(string, number, MetricLabels?) => void',
+      behavior: 'Records a duration sample in milliseconds into a bounded HDR histogram.',
+    },
+    {
+      name: 'runBackground(name, fn)',
+      type: '<T>(string, (span: ActiveSpan) => T) => T',
+      behavior: 'Starts a linked background span for work that outlives the HTTP response.',
+    },
+    {
+      name: 'parseOtelEnv(envReader?)',
+      type: '((key: string) => string | undefined) => ParsedOtelEnv',
+      behavior: 'Reads standard OTEL_* environment variables from process.env or Deno.env.',
+    },
+    {
+      name: 'createNoopTracer()',
+      type: '() => Tracer',
+      behavior: 'Returns a zero-allocation no-op Tracer implementation for tests or disabled environments.',
+    },
+    {
+      name: 'DEFAULT_IGNORE_ROUTES',
+      type: 'readonly IgnoreRule[]',
+      defaultValue: "['/_nextrush/*', '/health', '/healthz', '/ready', '/readyz', '/favicon.ico']",
+      behavior: 'Frozen default ignore list excluded from request tracing and latency metrics.',
+    },
+  ]}
+/>
+
+## `ObserveOptions`
+
+<ApiTable
+  title="ObserveOptions"
+  track="shared"
+  caption="Configuration options accepted by observe()"
+  rows={[
+    {
+      name: 'service',
+      type: 'string',
+      defaultValue: "OTEL_SERVICE_NAME || 'nextrush-app'",
+      behavior: 'Logical service.name resource attribute.',
+    },
+    {
+      name: 'exportTo',
+      type: 'string',
+      defaultValue: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+      behavior: 'Base OTLP collector URL. Auto-loads @nextrush/otel when installed.',
+    },
+    {
+      name: 'protocol',
+      type: "'auto' | 'http/protobuf' | 'http/json'",
+      defaultValue: "'auto'",
+      behavior: 'Wire protocol passed to the auto-loaded OTLP sink.',
+    },
+    {
+      name: 'sample',
+      type: 'number',
+      defaultValue: '1 (dev) / 0.01 (prod)',
+      behavior: 'Head sampling ratio between 0 and 1 inclusive.',
+    },
+    {
+      name: 'slowMs',
+      type: 'number',
+      behavior: 'Tail-promotion threshold in milliseconds for slow requests.',
+    },
+    {
+      name: 'captureErrors',
+      type: 'boolean',
+      defaultValue: 'true',
+      behavior: 'Always sample 5xx responses and unhandled exceptions (capped by errorSampleCapPerSec).',
+    },
+    {
+      name: 'traceServices',
+      type: 'boolean | { include?, exclude? }',
+      defaultValue: 'true',
+      behavior: 'Auto-trace @Service() and @Repository() provider methods when using @nextrush/class.',
+    },
+    {
+      name: 'wideEvents',
+      type: "'sampled' | 'errors' | 'all' | false",
+      defaultValue: "'sampled'",
+      behavior: 'Emit structured nextrush.event.v1 wide-event logs.',
+    },
+    {
+      name: 'endpoints',
+      type: "'dev' | false | ObserveEndpointsOption",
+      defaultValue: "'dev'",
+      behavior: 'Mounts /_nextrush/{metrics,traces/*,capabilities,agent-report,logs/stream,control,profile}. Fails closed in production without authorize.',
+    },
+    {
+      name: 'profiler',
+      type: 'ProfilerLike',
+      behavior: 'Optional createProfiler() instance. Auto-mounts POST /_nextrush/profile and shuts down on app.close().',
+    },
+    {
+      name: 'sourceContext',
+      type: 'false | ((stack: string) => Record<string, Primitive> | undefined)',
+      behavior: 'Optional hook to enrich captured error stacks with source metadata.',
+    },
+    {
+      name: 'allowPrivateTargets',
+      type: 'boolean',
+      defaultValue: 'false',
+      behavior: 'Allows exporting OTLP traffic to non-loopback private network hosts.',
+    },
+  ]}
+/>
+
+Also re-exported from `@nextrush/telemetry`: `createTelemetry`, `createTracedFetch`, `injectTraceHeaders`, `isSampledTraceActive`, `responseTime`, `serverTiming`, `formatTimingMs`, `defaultTimeGetter`, `sanitizeTimingDescription`, `sanitizeTimingMetricName`, and `TelemetryConfigError`.
+
+## Common Pitfall
+
+<PatternCompare
+  title="Production inspection endpoints"
+  track="shared"
+  avoid={{
+    label: 'Enabling endpoints without an authorize guard',
+    filename: 'app.ts',
+    code: `const app = createApp({
+  telemetry: observe({
+    service: 'orders-api',
+    endpoints: { metrics: true, traces: true },
+  }),
+});`,
+    consequence: 'In production, assertEndpointAuth() throws TELEMETRY_ENDPOINT_UNPROTECTED to prevent exposing metrics, traces, and logs publicly.',
+  }}
+  use={{
+    label: 'Guard production endpoints with authorize(ctx)',
+    filename: 'app.ts',
+    code: `const app = createApp({
+  telemetry: observe({
+    service: 'orders-api',
+    endpoints: {
+      metrics: true,
+      traces: true,
+      authorize: (ctx) => ctx.get('authorization') === \`Bearer \${process.env.OBS_TOKEN}\`,
+    },
+  }),
+});`,
+    consequence: 'Endpoints stay accessible to authenticated collectors and agents while rejecting unauthorized callers with 403.',
+  }}
+/>
 
 ## Environment Variables
 
-`observe()` automatically reads standard OpenTelemetry variables:
+`parseOtelEnv()` reads standard OpenTelemetry variables automatically:
 
-- `OTEL_SERVICE_NAME`
-- `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` / `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
-- `OTEL_EXPORTER_OTLP_HEADERS`
-- `OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf` | `http/json`)
-- `OTEL_RESOURCE_ATTRIBUTES`
-- `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG`
-- `OTEL_SDK_DISABLED=true`
+| Variable | Effect |
+| --- | --- |
+| `OTEL_SERVICE_NAME` | Default `service` name |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base URL for `/v1/traces`, `/v1/metrics`, `/v1/logs` |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Override URL for traces |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | Override URL for metrics |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | Override URL for logs |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Comma-separated URI-encoded `key=value` headers |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` or `http/json` |
+| `OTEL_EXPORTER_OTLP_COMPRESSION` | `gzip` or `none` |
+| `OTEL_RESOURCE_ATTRIBUTES` | Comma-separated URI-encoded resource attributes |
+| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | Maps `always_on`, `always_off`, `traceidratio`, and `parentbased_*` |
+| `OTEL_SDK_DISABLED` | Disables SDK export when set to `true` |
+| `OTEL_DENO` | Enables Deno native OTel detection when set to `true` |
 
 ## Guarded Error Codes
 
-- `TELEMETRY_ENDPOINT_UNPROTECTED`: Production endpoints enabled without `authorize` or `allowUnauthenticatedInProduction: true`.
-- `TELEMETRY_UNSAFE_BAGGAGE`: Unsafe baggage allowlist key configured.
-- `TELEMETRY_CARDINALITY_SUSPECT_KEY`: Unbounded label key (`userId`, `requestId`, `email`, etc.) rejected in custom metrics.
-- `TELEMETRY_ALREADY_SEALED`: Attaching telemetry hooks after `app.ready()` has compiled pipelines.
+| Code | Trigger |
+| --- | --- |
+| `TELEMETRY_ENDPOINT_UNPROTECTED` | Production endpoints enabled without `authorize` or `allowUnauthenticatedInProduction: true`. |
+| `TELEMETRY_INVALID_CONFIG` | Invalid `sample`, `slowMs`, `metricsIntervalMs`, `errorSampleCapPerSec`, OTLP URL, or percent-encoding in env pairs. |
+| `TELEMETRY_UNSAFE_BAGGAGE` | Unsafe baggage allowlist key configured. |
+| `TELEMETRY_CARDINALITY_SUSPECT_KEY` | High-cardinality metric label key detected (such as `userId`, `requestId`, or `email`). |
+| `TELEMETRY_ALREADY_SEALED` | Attaching telemetry hooks after `app.ready()` has compiled pipelines. |
+| `TELEMETRY_UNSUPPORTED_MEDIA_TYPE` | `POST /_nextrush/control` or `POST /_nextrush/profile` called without `Content-Type: application/json`. |
+| `TELEMETRY_METHOD_NOT_ALLOWED` | `GET /_nextrush/profile` called instead of `POST /_nextrush/profile`. |
+| `TELEMETRY_LOG_STREAM_LIMIT` | Concurrent SSE client limit exceeded on `/_nextrush/logs/stream`. |
+| `TELEMETRY_TRACE_STREAM_LIMIT` | Concurrent SSE client limit exceeded on `/_nextrush/traces/stream`. |
+
+## Runtime Support
+
+<RuntimeSupport
+  support={{
+    node: 'full',
+    bun: 'full',
+    deno: 'full',
+    edge: 'partial',
+    serverless: 'partial',
+  }}
+/>
+
+`observe()` is portable across Node.js `>= 24`, Bun, Deno, and Edge/Serverless isolates. On ephemeral isolates, periodic background flush timers are disabled so work completes cleanly before isolate teardown.
+
+## Internals & Architecture
+
+For module layering, subpath entrypoints (`./otel`, `./profiler`, `./cls`, `./diagnostics`), and lifecycle ownership, see [packages/observe/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/observe/ARCHITECTURE.md).

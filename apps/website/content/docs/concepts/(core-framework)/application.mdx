@@ -1,50 +1,274 @@
 ---
 title: Application & Request Flight
-description: Visual walkthrough of createApp(), route mounting, and the 5-stage request lifecycle across Bun, Node, Edge, Lambda, and Deno.
-keywords: [application, createApp, lifecycle, fetch, nextrush]
+description: Visual walkthrough of createApp(), extension boot via ready(), option contracts, and the portable app.fetch entrypoint across five runtimes.
+keywords: [application, createApp, ready, extend, fetch, nextrush]
 ---
 
-`createApp()` creates the central orchestrator of a NextRush service. It holds your middleware chain, mounted routers, and unified error boundary, and exposes one standard `app.fetch(request)` entrypoint.
+`createApp()` builds the central orchestrator of a NextRush service. It owns your middleware ledger, mounted routers, extensions, error handler, and telemetry observer, then exposes one Web-standard `app.fetch(request)` handler.
+
+Without that boundary, routes leak host-specific listener code (`Bun.serve`, `http.createServer`, or Lambda event shapes), making tests slow and portability fragile. Keeping setup in `createApp()` lets tests and all five runtimes execute the same compiled pipeline.
 
 ## Watch one request fly through the Application
 
-Use **Play**, scrub the timeline, switch runtimes (**Bun → Deno**), or toggle **Simulate 401** to observe exact stage execution and short-circuiting:
+Use play, scrub the timeline, switch runtimes from Bun to Deno, or trigger a `401` short-circuit to see how the application executes each stage:
 
-<RequestFlightVisualizer />
+<MotionStage />
 
-## Minimal portable application (`src/app.ts`)
+<CheckListCard tone="ok" pill="Application invariants" cols={2}>
+  <CheckItem tone="ok">
+    **Idempotent boot:** `await app.ready()` runs extension `setup()` hooks once in registration order and awaits any in-flight `close()`.
+  </CheckItem>
+  <CheckItem tone="ok">
+    **Sync extension queuing:** `app.extend()` is synchronous and chainable, rejecting missing `setup()` with `TypeError` and duplicates with `EXTENSION_ALREADY_REGISTERED`.
+  </CheckItem>
+  <CheckItem tone="bun">
+    **Portable entrypoint:** `app.fetch` follows `(request, envOrServerOrInfoOrCtx?, executionCtx?) =&gt; Response | Promise&lt;Response&gt;`.
+  </CheckItem>
+  <CheckItem tone="warn">
+    **No `app.options()` verb:** Route registration omits `app.options()` because it collides with the configuration property name; use `app.all()` or router-level handlers for `OPTIONS`.
+  </CheckItem>
+</CheckListCard>
 
-Keep `src/app.ts` free of runtime-specific server listeners so tests (`app.fetch(...)`) and all five runtimes share the exact same export:
+## How the boot lifecycle seals your app
 
+`nextrush` injects a default `createRouter()` and stays DI-free. `@nextrush/core` requires you to pass `router` explicitly, and `nextrush/class` injects a DI container. Once `app.ready()` completes, mutating routes, middleware, or telemetry throws fail-closed errors instead of causing subtle race conditions under traffic.
+
+<DiagramFrame
+  title="Application configuration, boot, and fetch lifecycle"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart LR
+    A["createApp(options)"] --> B["use() / route() / extend()"]
+    B --> C["setErrorHandler()"]
+    C --> D["await app.ready()"]
+    D --> E["Run extension setup() in order"]
+    E --> F["compile() snapshot"]
+    F --> G["app.fetch(request)"]
+  `}
+  axFallback={`Application lifecycle starts with createApp(options), registers middleware via use(), routers via route(), extensions via extend(), and optional setErrorHandler(). Calling await app.ready() executes extension setup() hooks once in registration order and compiles the immutable dispatch snapshot used by app.fetch(request).`}
+/>
+
+## Portable application definition
+
+Keep `src/app.ts` free of server listeners so tests (`app.request('/health')` or `app.fetch(...)`) and production entrypoints share one export.
+
+<TrackCodeTabs title="src/app.ts">
+  <TrackPanel track="fn">
 ```ts
 import { createApp, createRouter } from 'nextrush';
 
-export const app = createApp();
+export const app = createApp({
+  env: 'production',
+  proxy: false,
+});
 
 const health = createRouter();
 health.get('/', (ctx) => ctx.json({ ok: true }));
 
 app.route('/health', health);
 ```
-
-Then boot on **Bun (#1)** with three lines in `src/index.ts`:
-
+  </TrackPanel>
+  <TrackPanel track="cls">
 ```ts
-import { app } from './app';
+import { Controller, Get, createApp, registerControllers } from 'nextrush/class';
 
-export default {
-  port: 8080,
-  fetch: app.fetch,
-};
+@Controller('/health')
+class HealthController {
+  @Get('/')
+  check() {
+    return { ok: true };
+  }
+}
+
+export const app = createApp({
+  env: 'production',
+  proxy: false,
+});
+
+registerControllers(app, [HealthController]);
 ```
+  </TrackPanel>
+</TrackCodeTabs>
+
+## Boot across runtimes without changing `src/app.ts`
+
+Compare how `app.fetch` connects to Bun, Node &gt;= 24, Edge Workers, AWS Lambda, and Deno:
+
+<RuntimeDiffStrip />
+
+## Verified `createApp(options)` contract
+
+Source: `packages/core/src/application-types.ts` (`ApplicationOptions`).
+
+<ApiTable
+  title="ApplicationOptions"
+  track="shared"
+  rows={[
+    {
+      name: 'env',
+      type: "'development' | 'production' | 'test'",
+      defaultValue: "'development'",
+      behavior: 'Controls environment mode, including error diagnostic verbosity vs production redaction.',
+    },
+    {
+      name: 'proxy',
+      type: 'ProxyTrust',
+      defaultValue: 'false',
+      behavior: 'Configures ctx.ip trust. false trusts only the socket peer; a number trusts that many hops; string[] trusts listed IPs/CIDRs. true and 0 throw at construction.',
+    },
+    {
+      name: 'logger',
+      type: 'Logger',
+      defaultValue: 'no-op',
+      behavior: 'Custom logger instance. Defaults to silent no-op. Pass console for local debugging or @nextrush/logger in production.',
+    },
+    {
+      name: 'router',
+      type: 'Router',
+      behavior: 'Router owned by the app and mounted last at ready(). Injected automatically by nextrush; pass explicitly with @nextrush/core.',
+    },
+    {
+      name: 'container',
+      type: 'Container',
+      behavior: 'Per-app DI container exposed to extensions and class registrars. Injected by nextrush/class; omitted for DI-free functional apps.',
+    },
+    {
+      name: 'fetch',
+      type: 'UniversalFetchOptions',
+      behavior: 'Configures timeout (default 24000 ms), onError, platform override, proxy, and isProduction for app.fetch dispatches.',
+    },
+    {
+      name: 'maxBodySize',
+      type: 'number',
+      behavior: 'Maximum allowed request body size in bytes applied to bounded reads.',
+    },
+    {
+      name: 'telemetry',
+      type: 'TelemetryAttachment',
+      behavior: 'Attaches a TelemetryObserver or { observer, shutdown } handle. Shutdown automatically registers on app close.',
+    },
+  ]}
+/>
+
+## Key `Application` methods
+
+Source: `packages/core/src/application.ts`.
+
+<ApiTable
+  title="Application instance methods"
+  track="shared"
+  rows={[
+    {
+      name: 'extend(extension)',
+      type: 'Extension<T> => this & T',
+      behavior: 'Synchronously queues an extension. Runs setup() in registration order at ready(). Throws EXTENSION_ALREADY_REGISTERED on duplicate name.',
+    },
+    {
+      name: 'ready()',
+      type: '() => Promise<this>',
+      behavior: 'Idempotent boot that awaits any pending close(), runs extension setup() hooks once, and seals configuration flags.',
+    },
+    {
+      name: 'fetch(request, env?, ctx?)',
+      type: 'UniversalFetchHandler',
+      behavior: 'Web-standard request handler returning Response or Promise<Response>. Safe for direct use in Bun, Edge Workers, and Deno.',
+    },
+    {
+      name: 'request(input, init?)',
+      type: '(string | URL | Request, RequestInit?) => Promise<Response>',
+      behavior: 'Convenience test helper resolving relative paths against http://localhost and forwarding to app.fetch().',
+    },
+    {
+      name: 'setErrorHandler(handler)',
+      type: '(ErrorHandler) => this',
+      behavior: 'Replaces the application error handler and records an error-marker in the dispatch ledger.',
+    },
+    {
+      name: 'compile()',
+      type: '() => CompiledApp',
+      behavior: 'Returns the memoized compiled app snapshot. Throws APP_NOT_READY if called before ready() while a router is attached.',
+    },
+    {
+      name: 'introspect()',
+      type: '() => AppIntrospection',
+      behavior: 'Returns read-only readiness, error-handler, telemetry, router, container, and extension metadata.',
+    },
+  ]}
+/>
+
+## Separate app definition from server startup
+
+<PatternCompare
+  title="Keeping src/app.ts portable for tests and runtimes"
+  track="fn"
+  avoid={{
+    label: 'Coupled listener in src/app.ts',
+    filename: 'src/app.ts',
+    code: `import { createApp, listen } from 'nextrush';
+
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+
+listen(app, { port: 8080 });`,
+    consequence: 'Importing app in tests opens a real TCP socket and blocks Edge or Lambda deployments.',
+  }}
+  use={{
+    label: 'Pure export in src/app.ts',
+    filename: 'src/app.ts',
+    code: `import { createApp } from 'nextrush';
+
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));`,
+    consequence: 'Tests call app.request("/health") in memory, and Bun, Node, Edge, Lambda, or Deno import app.fetch.',
+  }}
+/>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Calling app.compile() before await app.ready()"
+    symptom="Throws NextRushError with code APP_NOT_READY."
+    cause="The application router and extension-registered middleware are mounted during ready()."
+    fix="Call await app.ready(), or boot through listen(), serve(), or createHandler() which trigger ready() automatically."
+  />
+  <Mistake
+    severity="error"
+    title="Passing proxy: true or proxy: 0"
+    symptom="createApp({ proxy: true }) throws immediately at startup."
+    cause="Unbounded proxy trust lets clients spoof X-Forwarded-For headers and bypass IP controls."
+    fix="Leave proxy: false, pass an explicit hop count (e.g. proxy: 1), or provide trusted IP/CIDR strings."
+  />
+  <Mistake
+    severity="warn"
+    title="Registering two extensions with the same name"
+    symptom="Throws NextRushError with code EXTENSION_ALREADY_REGISTERED."
+    cause="Extension names are unique keys used to order setup() and teardown() deterministically."
+    fix="Give each extension a distinct name or guard registration before calling app.extend()."
+  />
+  <Mistake
+    severity="warn"
+    title="Calling setTelemetryObserver() after ready()"
+    symptom="Throws TELEMETRY_ALREADY_SEALED (status 500)."
+    cause="Once ready() freezes the app, dispatch pipelines cannot swap telemetry hooks under live traffic."
+    fix="Attach telemetry via createApp({ telemetry }), app.use(telemetry), or app.setTelemetryObserver() before app.ready()."
+  />
+</MistakeList>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
-    Explore how `app.route()` compiles segments into an `O(depth)` trie.
+  <Card title="Request Lifecycle" href="/docs/concepts/request-lifecycle">
+    Trace all five stages executed inside `app.fetch()`.
   </Card>
-  <Card title="Runtime Adapters" href="/docs/getting-started/runtime/decision-guide">
-    Plug `app.fetch` into Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+  <Card title="Segment Trie Routing" href="/docs/concepts/routing">
+    Explore how `app.route()` compiles paths into an `O(depth)` trie.
+  </Card>
+  <Card title="Extension System" href="/docs/concepts/extensions">
+    Write reusable `extend()` plugins with ordered `setup()` and `destroy()` hooks.
+  </Card>
+  <Card title="Event Mapping" href="/docs/concepts/event-mapping">
+    Learn how adapters translate host requests into standard Web `Request` objects.
   </Card>
 </Cards>

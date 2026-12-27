@@ -1,29 +1,193 @@
 ---
 title: Runtime Compatibility
-description: Interactive 5-runtime socket visualizer proving how one zero-node-import NextRush app runs across Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
+description: Capability matrix and L1 vs L2 package boundaries across Bun, Node >= 24, Edge Workers, AWS Lambda, and Deno.
 keywords: [runtime, portability, bun, node, edge, lambda, deno, nextrush]
 ---
 
-Core NextRush packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, portable middleware) contain **zero `node:*` imports** — enforced automatically in CI on both source and built `dist/` bundles.
+Core NextRush packages (`@nextrush/core`, `@nextrush/router`, `@nextrush/errors`, and portable middleware) contain zero `node:*` imports. CI verifies that rule against both TypeScript source and built `dist/` bundles.
 
-## Plug one `app.fetch` core into 5 runtimes
+When a framework hides a single `node:fs` or `Buffer` import inside its core, your app compiles cleanly locally and crashes on Cloudflare Workers or Deno Deploy. NextRush splits portable Web-standard contracts (L1) from runtime-specific adapters and disk subpaths (L2).
 
-Click each socket below in priority order (**Bun #1 → Node #2 → Edge #3 → Lambda #4 → Deno #5**) to inspect the exact entrypoint and platform caveats:
+## Plug one `app.fetch` core into five runtimes
+
+Click each runtime socket in priority order (Bun, Node &gt;= 24, Edge Workers, AWS Lambda, Deno) to inspect its entrypoint and platform caveats:
 
 <RuntimeAdapterVisualizer />
 
-## Capability boundaries to keep in mind
+## Compare boot entrypoints side by side
 
-- **Portable everywhere:** Routing, middleware, `ctx.json()`, `ctx.sse()`, `nextrush.error.v1`, Standard Schema validation, and `@nextrush/class` DI.
-- **Filesystem-only runtimes (Bun & Node >= 24):** Disk multipart storage (`@nextrush/form-data/disk`) uses `open(..., O_NOFOLLOW)` and requires a real POSIX/NTFS filesystem; Edge Workers and Lambda use memory/object storage instead.
+<RuntimeDiffStrip />
+
+## L1 portable core vs L2 runtime adapters
+
+<DiagramFrame
+  title="Layered portability boundary separating L1 Web core from L2 runtimes"
+  mode="mermaid"
+  track="shared"
+  chart={`flowchart TB
+    subgraph L2["L2 Runtime Adapters (platform-specific)"]
+      Bun["@nextrush/adapter-bun"]
+      Node["@nextrush/adapter-node"]
+      Edge["@nextrush/adapter-edge"]
+      Lambda["@nextrush/adapter-serverless"]
+      Deno["@nextrush/adapter-deno"]
+    end
+    subgraph L1["L1 Portable Core (zero node:* imports)"]
+      Core["@nextrush/core"]
+      Router["@nextrush/router"]
+      Stream["@nextrush/stream"]
+      ClsEdge["@nextrush/cls/edge"]
+      Errors["@nextrush/errors"]
+    end
+    Bun --> Core
+    Node --> Core
+    Edge --> Core
+    Lambda --> Core
+    Deno --> Core
+    Core --> Router
+    Core --> Stream
+    Core --> Errors
+    Core --> ClsEdge
+  `}
+  axFallback={`Architecture boundary: Five L2 adapters (bun, node, edge, serverless/Lambda, deno) depend inward on the L1 portable core (@nextrush/core, @nextrush/router, @nextrush/stream, @nextrush/cls/edge, @nextrush/errors), which contains zero node:* imports.`}
+/>
+
+## Verified capability matrix (`capabilitiesFor`)
+
+Source: `packages/runtime/src/detection.ts` (`capabilitiesFor`). All five runtimes report `webStreams: true`, `webSocket: true`, `fetch: true`, and `cryptoSubtle: true`.
+
+<ApiTable
+  title="Runtime capability flags"
+  track="shared"
+  rows={[
+    {
+      name: 'bun',
+      type: 'Runtime',
+      behavior: 'nodeStreams: true, fileSystem: true, secureServing: true, http2: false, rawRequestTarget: false, diagnosticsChannel: true, jscProfiler: true, highResMonotonicClock: true.',
+    },
+    {
+      name: 'node (>= 24)',
+      type: 'Runtime',
+      behavior: 'nodeStreams: true, fileSystem: true, secureServing: true, http2: true, rawRequestTarget: true, diagnosticsChannel: true, eventLoopDelay: true, v8Profiler: true, highResMonotonicClock: true.',
+    },
+    {
+      name: 'cloudflare-workers / vercel-edge / edge',
+      type: 'Runtime',
+      behavior: 'webStreams/webSocket/fetch/cryptoSubtle: true; nodeStreams: false, fileSystem: false, secureServing: false, http2: false, rawRequestTarget: false.',
+    },
+    {
+      name: 'aws-lambda (LambdaProfile)',
+      type: 'CapabilityProfile',
+      behavior: 'Aliased to NodeProfile in packages/runtime/src/profiles.ts because Lambda executes on the Node.js runtime.',
+    },
+    {
+      name: 'deno',
+      type: 'Runtime',
+      behavior: 'nodeStreams: false, fileSystem: true, secureServing: true, http2: true, rawRequestTarget: true, diagnosticsChannel: true, v8Profiler: true, denoMemory: true, nativeOtelEnv: true, highResMonotonicClock: true.',
+    },
+    {
+      name: 'deno-deploy',
+      type: 'Runtime',
+      behavior: 'webStreams/webSocket/fetch/cryptoSubtle: true, nativeOtelEnv: true; nodeStreams: false, fileSystem: false, secureServing: false, http2: false.',
+    },
+  ]}
+/>
+
+<CheckListCard tone="info" pill="Subpath splits that preserve portability" cols={2}>
+  <CheckItem tone="ok">
+    **CLS storage:** `@nextrush/cls` imports `AsyncLocalStorage` from `node:async_hooks`. Use `@nextrush/cls/edge` for zero-`node:*` environments.
+  </CheckItem>
+  <CheckItem tone="warn">
+    **Multipart uploads:** `@nextrush/form-data/disk` uses `open(..., O_NOFOLLOW)` and requires a real filesystem (Bun or Node &gt;= 24). Edge Workers and Lambda use memory or object storage.
+  </CheckItem>
+</CheckListCard>
+
+## Pick the right runtime profile
+
+<DecisionCards variant="stack">
+  <DecisionCard verdict="use" title="Bun (default priority #1)" bestFor="Fast startup, native TypeScript, low latency">
+    Plug `app.fetch` directly into `export default { port, fetch: app.fetch }` or `@nextrush/adapter-bun`. Full filesystem, `nodeStreams`, and JSC profiler support.
+  </DecisionCard>
+  <DecisionCard verdict="use" title="Node >= 24 (priority #2)" bestFor="Enterprise compatibility, HTTP/2, V8 tooling">
+    `nextrush` re-exports `createHandler`, `listen`, and `serve` from `@nextrush/adapter-node`. Full `eventLoopDelay`, `v8Profiler`, and `rawRequestTarget` support.
+  </DecisionCard>
+  <DecisionCard verdict="alt" title="Edge Workers, Lambda, and Deno" bestFor="Global low-latency or serverless scaling">
+    Keep routes inside L1 portable packages and pass `executionCtx` where background `waitUntil()` is needed. Check `capabilitiesFor()` before enabling disk or profiler features.
+  </DecisionCard>
+</DecisionCards>
+
+## Feature-detect capabilities instead of hardcoding runtime names
+
+<PatternCompare
+  title="Guarding filesystem or native stream features"
+  track="shared"
+  avoid={{
+    label: 'Unconditional node:fs import in core routes',
+    filename: 'src/upload.ts',
+    code: `import { writeFile } from 'node:fs/promises';
+
+app.post('/upload', async (ctx) => {
+  const bytes = new Uint8Array(await ctx.request.arrayBuffer());
+  await writeFile('/tmp/file.bin', bytes);
+  return ctx.json({ ok: true });
+});`,
+    consequence: 'Fails to bundle on Edge Workers, bypasses body size limits, and risks symlink TOCTOU writes.',
+  }}
+  use={{
+    label: 'Capability check or portable adapter',
+    filename: 'src/upload.ts',
+    code: `import { getRuntimeCapabilities } from '@nextrush/runtime';
+
+const caps = getRuntimeCapabilities();
+if (!caps.fileSystem) {
+  // Route uploads to R2/S3 or in-memory storage on Edge runtimes
+}`,
+    consequence: 'Same codebase bundles cleanly on Edge while gating disk paths to runtimes with real filesystems.',
+  }}
+/>
+
+## Trade-offs of strict L1 portability
+
+<TradeoffGrid>
+  <TradeoffCard kind="benefits">
+    <p><strong>Move once, deploy anywhere:</strong> Routes, middleware, validation, errors, and SSE streams run unchanged across five runtimes.</p>
+    <p><strong>CI-enforced hygiene:</strong> `validate:v5-invariants` blocks accidental `node:*` imports in L1 source and built `dist/` files.</p>
+  </TradeoffCard>
+  <TradeoffCard kind="costs">
+    <p><strong>Explicit subpath imports:</strong> Features needing `node:async_hooks` or POSIX file descriptors live on dedicated entrypoints.</p>
+    <p><strong>Runtime-specific HTTP/2:</strong> `http2` reports `false` on Bun and Edge profiles; terminate TLS/HTTP/2 upstream when needed.</p>
+  </TradeoffCard>
+</TradeoffGrid>
+
+## Common mistakes
+
+<MistakeList>
+  <Mistake
+    severity="error"
+    title="Importing @nextrush/cls inside a Cloudflare Worker"
+    symptom="Bundler fails resolving node:async_hooks."
+    cause="The default @nextrush/cls entrypoint uses Node AsyncLocalStorage."
+    fix="Import from @nextrush/cls/edge when targeting Edge Workers without Node compatibility flags."
+  />
+  <Mistake
+    severity="warn"
+    title="Assuming Bun.deflateSync matches zlib deflate framing"
+    symptom="Clients fail to inflate compressed responses."
+    cause="Bun.deflateSync emits raw RFC 1951 framing instead of zlib-wrapped output."
+    fix="Use @nextrush/compression, which handles portable CompressionStream and zlib framing safely."
+  />
+</MistakeList>
 
 ## Continue learning
 
 <Cards>
-  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
-    Decision table comparing all 5 supported runtimes.
-  </Card>
   <Card title="Event Mapping" href="/docs/concepts/event-mapping">
-    How host HTTP requests and Lambda events map into standard Web `Request`.
+    See how each adapter translates host events into Web `Request`.
+  </Card>
+  <Card title="Pick a Runtime" href="/docs/getting-started/runtime/decision-guide">
+    Decision table comparing Bun, Node &gt;= 24, Edge, Lambda, and Deno.
+  </Card>
+  <Card title="Streaming (SSE & NDJSON)" href="/docs/concepts/streaming">
+    Verify how Web Streams work identically across every runtime.
   </Card>
 </Cards>

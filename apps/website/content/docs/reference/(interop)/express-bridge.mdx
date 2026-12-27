@@ -1,23 +1,26 @@
 ---
 title: 'express-bridge'
 package: '@nextrush/express-bridge'
-description: 'Opt-in Express/Connect middleware compatibility for Node-shaped raw HTTP.'
-keywords: [express, connect, middleware, interop, nextrush, reference]
+description: 'Opt-in Express/Connect 3-arity middleware compatibility bridge for Node-shaped raw HTTP.'
+keywords: [express, connect, middleware, interop, compat, nextrush, reference]
+layer: 'L2'
+track: 'fn'
+architecture: 'packages/interop/express-bridge/ARCHITECTURE.md'
 ---
 
-The Express bridge reuses Express/Connect 3-arity middleware — `(req, res, next)` — inside NextRush. It wraps a single middleware function as a NextRush `Middleware`, so you can run packages like `morgan` or `passport` that NextRush does not own natively.
+`@nextrush/express-bridge` lets you reuse Express/Connect 3-arity middleware `(req, res, next)` inside a NextRush app via `compat()`. Use it for third-party packages like `morgan` or `passport` when no native `@nextrush/*` middleware exists.
+
+Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md) · [src/index.ts](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/src/index.ts)
 
 <Callout type="warning" title="Node-shaped raw HTTP only">
-  The bridge requires a Node-shaped `ctx.raw` (`IncomingMessage`-like `req` + `ServerResponse`-like `res`). On Edge/serverless fetch adapters it refuses with an actionable error. Prefer native `@nextrush/*` middleware for portable apps.
+  The bridge requires a Node-shaped `ctx.raw` (`IncomingMessage`-like `req` and `ServerResponse`-like `res`). On Edge or serverless fetch adapters, `compat()` rejects with `ExpressBridgeCapabilityError`. Prefer native `@nextrush/*` packages for portable apps.
 </Callout>
-
-Source: [README](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/README.md) · [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md)
-
-## Installation
 
 <PackageInstall packages={['@nextrush/express-bridge']} />
 
-## Usage
+## Quick Start
+
+Requires Node.js `>= 24.0.0` (or an adapter exposing Node-shaped `ctx.raw`). The wrapped middleware keeps its own configuration API.
 
 ```ts
 import { createApp, listen } from 'nextrush';
@@ -26,20 +29,155 @@ import morgan from 'morgan';
 
 const app = createApp();
 app.use(compat(morgan('combined')));
-app.use((ctx) => ctx.json({ ok: true }));
+app.get('/health', (ctx) => ctx.json({ ok: true }));
 listen(app, 8080);
 ```
 
-The foreign package keeps its own configuration API — the bridge does not wrap its options.
+If you use Bun for local development, note that `@nextrush/adapter-bun` exposes Web-shaped `ctx.raw`, so `compat()` is intended for `@nextrush/adapter-node`.
 
-## Supported surface
+## Observed Output
 
-The bridge implements a measured minimum Express surface, not the whole framework. Unsupported Express prototype APIs throw an actionable `UnsupportedExpressApiError` instead of a raw `TypeError`.
+<TerminalRun
+  command="node --experimental-strip-types src/index.ts"
+  note="Wrapping morgan('combined') on @nextrush/adapter-node"
+  defaultOpen
+  outputs={[
+    {
+      label: 'Node Request',
+      status: '200 OK',
+      statusTone: 'ok',
+      request: 'curl -s http://localhost:8080/health',
+      log: '::1 - - "GET /health HTTP/1.1" 200 11 "-" "curl/8.7.1"',
+      json: `{
+  "ok": true
+}`,
+    },
+    {
+      label: 'Edge Adapter',
+      status: '500',
+      statusTone: 'err',
+      log: 'ExpressBridgeCapabilityError [EXPRESS_BRIDGE_WRONG_RAW]',
+      json: `{
+  "schema": "nextrush.error.v1",
+  "code": "EXPRESS_BRIDGE_WRONG_RAW",
+  "message": "@nextrush/express-bridge cannot run on this request."
+}`,
+    },
+    {
+      label: '4-Arity Error MW',
+      status: '500',
+      statusTone: 'err',
+      log: 'ExpressBridgeArityError [EXPRESS_BRIDGE_ERROR_MIDDLEWARE]',
+      json: `{
+  "schema": "nextrush.error.v1",
+  "code": "EXPRESS_BRIDGE_ERROR_MIDDLEWARE",
+  "message": "compat() wraps one function. Arrays and 4+-arity error middleware are rejected."
+}`,
+    },
+  ]}
+/>
+
+## Exported API Surface
+
+<ApiTable
+  title="@nextrush/express-bridge exports"
+  track="fn"
+  caption="Functions, error classes, and types exported by @nextrush/express-bridge"
+  rows={[
+    {
+      name: 'compat(fn, options?)',
+      type: '(ExpressMiddleware, ExpressCompatOptions?) => Middleware',
+      behavior: 'Wraps one Express/Connect 3-arity (req, res, next) middleware into a NextRush Middleware. Rejects arrays, non-functions, and 4+-arity error middleware at registration time.',
+    },
+    {
+      name: 'options.proxy / options.trustProxy',
+      type: 'ProxyTrust',
+      behavior: 'Optional proxy trust configuration forwarded to the request proxy (note: ExpressCompatOptions is accepted by compat()).',
+    },
+    {
+      name: 'ExpressBridgeCapabilityError',
+      type: 'class extends NextRushError',
+      behavior: 'Rejected per request when ctx.raw is not Node-shaped HTTP (code EXPRESS_BRIDGE_WRONG_RAW).',
+    },
+    {
+      name: 'ExpressBridgeArityError',
+      type: 'class extends NextRushError',
+      behavior: 'Thrown at registration time for arrays, 4+-arity error middleware (EXPRESS_BRIDGE_ERROR_MIDDLEWARE), or non-functions (EXPRESS_BRIDGE_NOT_A_FUNCTION).',
+    },
+    {
+      name: 'ExpressBridgeProtocolError',
+      type: 'class extends NextRushError',
+      behavior: 'Thrown when an async/thenable middleware fulfills without calling next() or committing a response (code EXPRESS_BRIDGE_HANGING).',
+    },
+    {
+      name: 'UnsupportedExpressApiError',
+      type: 'class extends NextRushError',
+      behavior: 'Thrown when wrapped middleware accesses an Express prototype API outside the v1 compatibility surface (code EXPRESS_BRIDGE_UNSUPPORTED_API).',
+    },
+    {
+      name: 'ExpressMiddleware / ExpressNext',
+      type: 'TypeScript types',
+      behavior: '3-arity middleware signature (req, res, next) => unknown and next(err?: unknown) continuation type.',
+    },
+  ]}
+/>
+
+## Common Pitfall
+
+<PatternCompare
+  title="Async middleware without calling next()"
+  track="fn"
+  avoid={{
+    label: 'Forgetting next() in an async Express middleware',
+    filename: 'app.ts',
+    code: `app.use(compat(async (req, res, next) => {
+  await auditLog(req.url);
+}));`,
+    consequence: 'The returned promise fulfills while continuation is still idle and headers are unsent, so the bridge fails closed with EXPRESS_BRIDGE_HANGING.',
+  }}
+  use={{
+    label: 'Always call next() or commit a response',
+    filename: 'app.ts',
+    code: `app.use(compat(async (req, res, next) => {
+  await auditLog(req.url);
+  next();
+}));`,
+    consequence: 'Continuation advances cleanly to downstream NextRush middleware and handlers.',
+  }}
+/>
+
+## Error Codes
+
+All bridge errors extend `NextRushError` with HTTP status `500` and `expose: false`.
+
+| Code | Class | Trigger |
+| --- | --- | --- |
+| `EXPRESS_BRIDGE_WRONG_RAW` | `ExpressBridgeCapabilityError` | `ctx.raw` is Web-shaped rather than Node `req`/`res`. |
+| `EXPRESS_BRIDGE_NOT_A_FUNCTION` | `ExpressBridgeArityError` | Non-function value passed to `compat()`. |
+| `EXPRESS_BRIDGE_ERROR_MIDDLEWARE` | `ExpressBridgeArityError` | Array or 4+-arity `(err, req, res, next)` function passed to `compat()`. |
+| `EXPRESS_BRIDGE_HANGING` | `ExpressBridgeProtocolError` | Thenable middleware fulfilled without calling `next()` or responding. |
+| `EXPRESS_BRIDGE_UNSUPPORTED_API` | `UnsupportedExpressApiError` | Middleware read an unsupported Express prototype API. |
 
 ## Limitations
 
-- **Callback-style hang:** middleware that never calls `next()` and never responds waits until the adapter/server timeout.
-- **Streaming / proxy / session:** not claimed in v1.
-- **Native-first:** when a native `@nextrush/*` package exists, prefer it.
+- **Callback-style hang:** A synchronous middleware that returns `undefined`, never calls `next()`, and never writes a response waits until the server timeout.
+- **No array flattening:** If an Express package returns an array of middleware, register each entry with `for (const fn of mw) app.use(compat(fn))`.
+- **Native-first:** Prefer `@nextrush/cors`, `@nextrush/helmet`, `@nextrush/rate-limit`, and other native packages whenever available.
 
-See [the compatibility registry](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/ecosystem-interop/035-compatibility-surface-report.md) for per-package levels.
+See the [compatibility registry](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/ecosystem-interop/035-compatibility-surface-report.md) for per-package status.
+
+## Runtime Support
+
+<RuntimeSupport
+  support={{
+    node: 'full',
+    bun: 'none',
+    deno: 'none',
+    edge: 'none',
+    serverless: 'none',
+  }}
+/>
+
+## Internals & Architecture
+
+For the request/response proxy surface, continuation state machine, and `markResponded()` hook, see [packages/interop/express-bridge/ARCHITECTURE.md](https://github.com/0xTanzim/nextRush/blob/main/packages/interop/express-bridge/ARCHITECTURE.md).
