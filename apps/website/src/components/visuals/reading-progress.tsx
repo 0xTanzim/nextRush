@@ -93,7 +93,7 @@ export function ReadingProgress({ readingMinutes }: ReadingProgressProps) {
   const statusText = isComplete
     ? `Complete · ${safeMinutes} min read`
     : percent > 0
-      ? `~${safeMinutes} min read · ${percent}% · ~${minutesLeft} min left`
+      ? `${percent}% · ~${minutesLeft} min left`
       : `~${safeMinutes} min read`;
 
   const pillToneStyle = isComplete

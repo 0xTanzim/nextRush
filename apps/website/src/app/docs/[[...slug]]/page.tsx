@@ -24,13 +24,13 @@ const DOCS_BASE_PATH = (() => {
 
 const SECTION_LABELS: Readonly<Record<string, string>> = {
   'getting-started': 'Getting Started',
-  concepts: 'Concepts',
-  guides: 'Guides',
-  recipes: 'Recipes',
+  concepts: 'Fundamentals',
+  guides: 'Capabilities',
+  recipes: 'Examples',
   architecture: 'Architecture',
   production: 'Production',
   reference: 'Reference',
-  errors: 'Errors',
+  errors: 'Error Explorer',
   help: 'Help',
   community: 'Community',
 };

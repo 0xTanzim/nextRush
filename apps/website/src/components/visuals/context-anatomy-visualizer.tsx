@@ -1,6 +1,8 @@
 'use client';
 
+import { ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { HighlightedLine } from './syntax-tokens';
 import { type StageCodeLine, type TraceTelemetryField, VisualStage } from './visual-stage';
 
 interface ContextPart {
@@ -71,7 +73,7 @@ const CONTEXT_PARTS: readonly ContextPart[] = [
   {
     id: 'body',
     rawLabel: 'JSON body',
-    rawValue: '{ "sku": "PRO-1", "qty": 2 }',
+    rawValue: '{"sku":"PRO-1","qty":2}',
     ctxProp: 'await ctx.readBody()',
     ctxValue: '{ sku: "PRO-1", qty: 2 }',
     title: 'Bounded body reads enforce byte ceilings',
@@ -91,7 +93,7 @@ const CONTEXT_PARTS: readonly ContextPart[] = [
     rawValue: 'HTTP 201 Created · JSON',
     ctxProp: 'ctx.json(data, 201)',
     ctxValue: 'Web Response (201)',
-    title: 'Return a standard Web Response',
+    title: 'Write a standard Web Response',
     caption: 'Sets Content-Type and serializes JSON across every runtime.',
     statusPill: '201 CREATED',
     telemetry: [
@@ -110,7 +112,7 @@ const CTX_CODE: readonly StageCodeLine[] = [
   { n: 3, text: '  const { currency } = ctx.query;' },
   { n: 4, text: "  const reqId = ctx.get('x-request-id');" },
   { n: 5, text: '  const body = await ctx.readBody();' },
-  { n: 6, text: '  return ctx.json(' },
+  { n: 6, text: '  ctx.json(' },
   { n: 7, text: '    { id, currency, reqId, body }, 201' },
   { n: 8, text: '  );' },
   { n: 9, text: '};' },
@@ -207,31 +209,47 @@ export function ContextAnatomyVisualizer() {
                     setPlaying(false);
                     setStepIdx(idx);
                   }}
-                  className="ds-focus grid w-full cursor-pointer gap-2 rounded-xl border p-3 text-left transition-all sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center"
+                  className="ds-focus grid w-full cursor-pointer gap-3 rounded-xl border p-3.5 text-left transition-all sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center"
                   style={{
-                    borderColor: active ? 'var(--ds-fn)' : 'var(--ds-line-subtle)',
-                    backgroundColor: active ? 'var(--ds-elevated)' : 'var(--ds-page)',
+                    borderColor: active ? 'var(--ds-fn)' : 'var(--ds-line)',
+                    borderWidth: active ? '1.5px' : '1px',
+                    backgroundColor: active ? 'var(--ds-fn-wash)' : 'var(--ds-card)',
                     boxShadow: active ? 'var(--ds-shadow-l2)' : 'none',
                   }}
                 >
                   <div className="min-w-0">
-                    <span className="block font-mono text-[10px] uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+                    <span
+                      className="block font-mono text-[10px] font-semibold uppercase tracking-wider"
+                      style={{ color: active ? 'var(--ds-fn-text)' : 'var(--ds-fg-subtle)' }}
+                    >
                       {part.rawLabel}
                     </span>
-                    <code className="block truncate font-mono text-xs font-semibold text-[var(--ds-fg)]">
+                    <code className="mt-0.5 block whitespace-normal break-words font-mono text-xs font-semibold text-[var(--ds-fg)]">
                       {part.rawValue}
                     </code>
                   </div>
                   <span
-                    className="hidden font-mono text-xs font-bold sm:inline"
-                    style={{ color: active ? 'var(--ds-fn-text)' : 'var(--ds-fg-subtle)' }}
+                    className="hidden size-6 shrink-0 items-center justify-center rounded-full border sm:inline-flex"
+                    style={{
+                      borderColor: active ? 'var(--ds-fn-border)' : 'var(--ds-line)',
+                      backgroundColor: active ? 'var(--ds-card)' : 'var(--ds-page)',
+                      color: active ? 'var(--ds-fn-text)' : 'var(--ds-fg-subtle)',
+                    }}
                     aria-hidden="true"
                   >
-                    -&gt;
+                    <ArrowRight className="size-3.5" />
                   </span>
-                  <div className="min-w-0 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] px-2.5 py-1.5 font-mono text-[11px]">
+                  <div
+                    className="min-w-0 rounded-lg border px-3 py-2 font-mono text-[11px] leading-relaxed"
+                    style={{
+                      borderColor: active ? 'var(--ds-fn-border)' : 'var(--ds-line)',
+                      backgroundColor: active ? 'var(--ds-card)' : 'var(--ds-code)',
+                    }}
+                  >
                     <span className="block font-semibold text-[var(--ds-bun-text)]">{part.ctxProp}</span>
-                    <span className="block truncate text-[var(--ds-fg-muted)]">{part.ctxValue}</span>
+                    <span className="block whitespace-normal break-words">
+                      <HighlightedLine text={part.ctxValue} />
+                    </span>
                   </div>
                 </button>
               );

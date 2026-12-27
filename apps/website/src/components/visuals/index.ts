@@ -3,6 +3,7 @@ export type { AnatomyCallout } from './anatomy-canvas';
 export { ApiTable } from './api-table';
 export type { ApiMemberRow } from './api-table';
 export { ClassPipelineVisualizer } from './class-pipeline-visualizer';
+export { ClsIsolationVisualizer } from './cls-isolation-visualizer';
 export { CodeWorkbench } from './code-workbench';
 export { ContextAnatomyVisualizer } from './context-anatomy-visualizer';
 export { ContractStrip } from './contract-strip';

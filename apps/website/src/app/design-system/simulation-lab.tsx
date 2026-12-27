@@ -1,20 +1,22 @@
 'use client';
 
 import {
+  ClsIsolationVisualizer,
   DiScopeVisualizer,
   MiddlewareOnionVisualizer,
   SegmentTrieVisualizer,
   SseStreamVisualizer,
 } from '@/components/visuals';
-import { Box, GitBranch, Layers, Radio } from 'lucide-react';
+import { Box, GitBranch, Layers, Radio, ShieldCheck } from 'lucide-react';
 import { type KeyboardEvent, useRef, useState } from 'react';
 
-type LabTabId = 'trie' | 'onion' | 'di' | 'sse';
+type LabTabId = 'trie' | 'onion' | 'di' | 'cls' | 'sse';
 
 const TABS: ReadonlyArray<{ id: LabTabId; label: string; icon: typeof GitBranch }> = [
   { id: 'trie', label: 'Segment Trie', icon: GitBranch },
   { id: 'onion', label: 'Middleware Onion', icon: Layers },
   { id: 'di', label: 'DI Scopes (@Class)', icon: Box },
+  { id: 'cls', label: 'CLS Isolation', icon: ShieldCheck },
   { id: 'sse', label: 'SSE + AbortSignal', icon: Radio },
 ];
 
@@ -90,6 +92,7 @@ export function SimulationLab() {
           {activeTab === 'trie' ? <SegmentTrieVisualizer /> : null}
           {activeTab === 'onion' ? <MiddlewareOnionVisualizer /> : null}
           {activeTab === 'di' ? <DiScopeVisualizer /> : null}
+          {activeTab === 'cls' ? <ClsIsolationVisualizer /> : null}
           {activeTab === 'sse' ? <SseStreamVisualizer /> : null}
         </div>
       </div>

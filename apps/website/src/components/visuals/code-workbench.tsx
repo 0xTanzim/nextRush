@@ -37,6 +37,13 @@ interface WorkbenchFile {
   readonly lines: readonly EditorLine[];
 }
 
+interface TraceStep {
+  readonly time: string;
+  readonly stage: string;
+  readonly detail?: string;
+  readonly tone?: 'ok' | 'track';
+}
+
 interface WorkbenchTrack {
   readonly id: TrackId;
   readonly label: string;
@@ -49,7 +56,7 @@ interface WorkbenchTrack {
   readonly curl: string;
   readonly responseJson: string;
   readonly headers: ReadonlyArray<readonly [string, string]>;
-  readonly trace: readonly string[];
+  readonly trace: readonly TraceStep[];
 }
 
 const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
@@ -70,10 +77,10 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
       ['cache-control', 'no-store'],
     ],
     trace: [
-      '0.0ms  Bun.serve -> GET /api/users/42',
-      '0.1ms  requestId middleware -> req_72a',
-      '0.2ms  Segment Trie matched /api/users/:id<int>',
-      '0.4ms  Response flushed (200 OK · 76 B)',
+      { time: '0.0ms', stage: 'Bun.serve', detail: 'GET /api/users/42' },
+      { time: '0.1ms', stage: 'requestId middleware', detail: 'req_72a' },
+      { time: '0.2ms', stage: 'Segment Trie matched', detail: '/api/users/:id<int>', tone: 'track' },
+      { time: '0.4ms', stage: 'Response flushed', detail: '200 OK · 76 B', tone: 'ok' },
     ],
     files: [
       {
@@ -164,10 +171,10 @@ const WORKBENCH_TRACKS: readonly WorkbenchTrack[] = [
       ['x-di-scope', 'singleton'],
     ],
     trace: [
-      '0.0ms  Bun.serve -> GET /api/users/42',
-      '0.1ms  DI resolved UsersController via static inject',
-      '0.3ms  UsersService.findById("42")',
-      '0.5ms  Auto-serialized plain object (200 OK)',
+      { time: '0.0ms', stage: 'Bun.serve', detail: 'GET /api/users/42' },
+      { time: '0.1ms', stage: 'DI resolved', detail: 'UsersController via static inject', tone: 'track' },
+      { time: '0.3ms', stage: 'UsersService.findById', detail: '"42"' },
+      { time: '0.5ms', stage: 'Auto-serialized', detail: 'plain object (200 OK)', tone: 'ok' },
     ],
     files: [
       {
@@ -464,7 +471,7 @@ export function CodeWorkbench() {
                       }}
                       className="ds-focus relative min-h-8 cursor-pointer rounded-t-md border-x border-t px-3 font-mono text-[11.5px] transition-colors"
                       style={{
-                        backgroundColor: active ? 'var(--ds-code)' : 'transparent',
+                        backgroundColor: active ? 'var(--ds-card)' : 'transparent',
                         borderColor: active ? 'var(--ds-line-subtle)' : 'transparent',
                         color: active ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
                       }}
@@ -502,8 +509,7 @@ export function CodeWorkbench() {
               id={`wb-panel-${track.id}`}
               role="tabpanel"
               aria-labelledby={`wb-tab-${track.id}-${fileIndex}`}
-              className="ds-thin-scroll min-w-0 max-w-full overflow-x-auto bg-[var(--ds-code)] py-3 font-mono text-[12px] leading-7"
-              style={{ boxShadow: 'var(--ds-inner-well)' }}
+              className="ds-thin-scroll min-w-0 max-w-full overflow-x-auto bg-[var(--ds-card)] py-3 font-mono text-[12px] leading-7"
             >
               {file.lines.map((line) => {
                 const isAdd = line.diff === 'add';
@@ -545,7 +551,7 @@ export function CodeWorkbench() {
                           ' '
                         )}
                       </span>
-                      <span className="w-5 shrink-0 select-none text-right text-[11px] tabular-nums text-[var(--ds-fg-subtle)]">
+                      <span className="w-6 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2.5 text-right text-[10.5px] tabular-nums text-[var(--ds-fg-subtle)]">
                         {line.n}
                       </span>
                       <code className="whitespace-pre pr-4">
@@ -660,27 +666,86 @@ export function CodeWorkbench() {
                 className="ds-run-flash p-3.5"
               >
                 {outputTab === 'response' ? (
-                  <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3 font-mono text-xs leading-relaxed">
+                  <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] p-3.5 font-mono text-xs leading-relaxed">
                     <code>
                       <HighlightedBlock code={track.responseJson} mode="json" />
                     </code>
                   </pre>
                 ) : outputTab === 'headers' ? (
-                  <dl className="grid gap-1.5 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3 font-mono text-xs sm:grid-cols-2">
+                  <dl className="divide-y divide-[var(--ds-line-subtle)] overflow-hidden rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] font-mono text-xs">
                     {track.headers.map(([k, v]) => (
-                      <div key={k} className="flex flex-wrap gap-1.5">
-                        <dt className="text-[var(--ds-fg-muted)]">{k}:</dt>
-                        <dd className="text-[var(--ds-fg)]">{v}</dd>
+                      <div
+                        key={k}
+                        className="grid grid-cols-[minmax(140px,190px)_minmax(0,1fr)] items-center gap-3 px-3.5 py-2.5"
+                      >
+                        <dt className="truncate font-medium text-[var(--ds-fg-muted)]">{k}</dt>
+                        <dd className="min-w-0 break-all font-medium text-[var(--ds-syn-str)]">
+                          {v}
+                        </dd>
                       </div>
                     ))}
                   </dl>
                 ) : (
-                  <ol className="space-y-1 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3 font-mono text-xs text-[var(--ds-fg-secondary)]">
-                    {track.trace.map((step) => (
-                      <li key={step} className="tabular-nums">
-                        {step}
-                      </li>
-                    ))}
+                  <ol className="m-0 list-none divide-y divide-[var(--ds-line-subtle)] overflow-hidden rounded-lg border border-[var(--ds-line)] bg-[var(--ds-card)] p-0 font-mono text-xs">
+                    {track.trace.map((step, idx) => {
+                      const isOk = step.tone === 'ok';
+                      const isTrack = step.tone === 'track';
+                      return (
+                        <li
+                          key={`${step.time}-${step.stage}`}
+                          className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
+                        >
+                          <span
+                            className="inline-flex min-w-[3.4rem] shrink-0 justify-center rounded border px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums"
+                            style={{
+                              backgroundColor: isOk
+                                ? 'var(--ds-ok-wash)'
+                                : isTrack
+                                  ? track.washVar
+                                  : 'var(--ds-page)',
+                              borderColor: isOk
+                                ? 'var(--ds-ok-border)'
+                                : isTrack
+                                  ? track.borderVar
+                                  : 'var(--ds-line)',
+                              color: isOk
+                                ? 'var(--ds-ok-text)'
+                                : isTrack
+                                  ? track.textVar
+                                  : 'var(--ds-fg-muted)',
+                            }}
+                          >
+                            {step.time}
+                          </span>
+                          <span className="text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                            {idx + 1}.
+                          </span>
+                          <span className="font-semibold text-[var(--ds-fg)]">{step.stage}</span>
+                          {step.detail ? (
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="text-[var(--ds-fg-subtle)]"
+                              >
+                                →
+                              </span>
+                              <span
+                                className={
+                                  isOk
+                                    ? 'font-medium text-[var(--ds-ok-text)]'
+                                    : isTrack
+                                      ? 'font-medium'
+                                      : 'text-[var(--ds-fg-secondary)]'
+                                }
+                                style={isTrack ? { color: track.textVar } : undefined}
+                              >
+                                {step.detail}
+                              </span>
+                            </>
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </div>

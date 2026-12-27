@@ -54,7 +54,7 @@ function useIsMounted() {
 
 const SURFACES = [
   { name: '--ds-code', light: 'oklch(0.950 0.004 62)', dark: 'oklch(0.130 0.004 62)', tick: 'Well', role: 'Recessed code and CLI cavity', shadow: 'var(--ds-inner-well)' },
-  { name: '--ds-sidebar', light: 'oklch(0.964 0.004 64)', dark: 'oklch(0.188 0.005 62)', tick: '+2px', role: '5-section navigation rail', shadow: 'var(--ds-shadow-l2)' },
+  { name: '--ds-sidebar', light: 'oklch(0.964 0.004 64)', dark: 'oklch(0.188 0.005 62)', tick: '+2px', role: '4-tab navigation rail', shadow: 'var(--ds-shadow-l2)' },
   { name: '--ds-page', light: 'oklch(0.986 0.003 66)', dark: 'oklch(0.156 0.004 62)', tick: 'Base', role: 'Warm stone or carbon canvas', shadow: 'none' },
   { name: '--ds-card', light: 'oklch(1 0 0)', dark: 'oklch(0.218 0.005 62)', tick: '+6px', role: 'Primary reading plane', shadow: 'var(--ds-shadow-l3)' },
   { name: '--ds-elevated', light: 'oklch(0.996 0.002 66)', dark: 'oklch(0.260 0.006 62)', tick: '+16px', role: 'Active tab and lifted popover', shadow: 'var(--ds-shadow-l4)' },
@@ -371,7 +371,7 @@ export function DesignSystemPreview() {
                 Bun -&gt; Node &gt;= 24 -&gt; Edge -&gt; Lambda -&gt; Deno
               </span>
               <span className="rounded-full border border-[var(--ds-line)] bg-[var(--ds-card)] px-3 py-1 font-mono text-xs text-[var(--ds-fg-muted)]">
-                v7.0 specification · 8 sections
+                v7.0 specification · 7 sections
               </span>
             </div>
 
@@ -739,7 +739,7 @@ export function DesignSystemPreview() {
                     <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/functional/*</code>
                   </div>
                   <h3 className="text-lg font-semibold tracking-tight">Direct handlers, zero DI</h3>
-                  <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                  <p className="mt-1.5 min-h-[2.75rem] text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
                     Pure functions with <code className="ds-api">createApp</code>,{' '}
                     <code className="ds-api">createRouter</code>, and{' '}
                     <code className="ds-api">(ctx, next)</code>. Paired with{' '}
@@ -748,22 +748,27 @@ export function DesignSystemPreview() {
                     </code>.
                   </p>
                   <div
-                    className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-                    style={{ boxShadow: 'var(--ds-inner-well)' }}
+                    className="mt-4 flex flex-1 flex-col overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]"
+                    style={{ boxShadow: 'var(--ds-shadow-l2)' }}
                   >
-                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
-                      <span>src/routes/users.ts</span>
+                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-2 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                          TS
+                        </span>
+                        <span className="font-medium text-[var(--ds-fg)]">src/routes/users.ts</span>
+                      </span>
                       <button
                         type="button"
                         onClick={() => copyText(FUNCTIONAL_SNIPPET, 'fn-track')}
                         aria-label="Copy functional snippet"
-                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 hover:text-[var(--ds-fg)]"
                       >
                         {copiedKey === 'fn-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
                         {copiedKey === 'fn-track' ? 'Copied' : 'Copy'}
                       </button>
                     </div>
-                    <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
+                    <pre className="ds-thin-scroll flex-1 overflow-x-auto bg-[var(--ds-card)] p-4 font-mono text-[12px] leading-[1.72]">
                       <code>
                         <HighlightedBlock code={FUNCTIONAL_SNIPPET} />
                       </code>
@@ -795,7 +800,7 @@ export function DesignSystemPreview() {
                     <code className="font-mono text-xs text-[var(--ds-fg-subtle)]">/learn/class/*</code>
                   </div>
                   <h3 className="text-lg font-semibold tracking-tight">Structured controllers and DI</h3>
-                  <p className="mt-1.5 flex-1 text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
+                  <p className="mt-1.5 min-h-[2.75rem] text-sm leading-relaxed text-[var(--ds-fg-secondary)]">
                     Pure <code className="ds-api">nextrush/class</code> controllers with{' '}
                     <code className="ds-api">static readonly inject</code>. Paired with{' '}
                     <code className="ds-chip bg-[var(--ds-cls-wash)] text-[var(--ds-cls-text)]">
@@ -803,22 +808,27 @@ export function DesignSystemPreview() {
                     </code>.
                   </p>
                   <div
-                    className="mt-4 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-                    style={{ boxShadow: 'var(--ds-inner-well)' }}
+                    className="mt-4 flex flex-1 flex-col overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]"
+                    style={{ boxShadow: 'var(--ds-shadow-l2)' }}
                   >
-                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
-                      <span>src/users.controller.ts</span>
+                    <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-2 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                          TS
+                        </span>
+                        <span className="font-medium text-[var(--ds-fg)]">src/users.controller.ts</span>
+                      </span>
                       <button
                         type="button"
                         onClick={() => copyText(CLASS_SNIPPET, 'cls-track')}
                         aria-label="Copy class snippet"
-                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--ds-elevated)] hover:text-[var(--ds-fg)]"
+                        className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-1 hover:text-[var(--ds-fg)]"
                       >
                         {copiedKey === 'cls-track' ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
                         {copiedKey === 'cls-track' ? 'Copied' : 'Copy'}
                       </button>
                     </div>
-                    <pre className="ds-thin-scroll overflow-x-auto p-4 font-mono text-xs leading-[1.72]">
+                    <pre className="ds-thin-scroll flex-1 overflow-x-auto bg-[var(--ds-card)] p-4 font-mono text-[12px] leading-[1.72]">
                       <code>
                         <HighlightedBlock code={CLASS_SNIPPET} />
                       </code>
@@ -976,7 +986,7 @@ export function DesignSystemPreview() {
         <section id="architecture" className="ds-section-seam mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-14">
           <div className="mb-7 max-w-2xl">
             <p className="mb-1.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[var(--ds-link)]">
-              07 · 5-Section IA, Cmd+K SearchPreview, CLI, and ProseSpecimen
+              07 · 4-Tab IA, Command Search, CLI Showcase, and Prose Specimen
             </p>
             <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
               Navigation structure, command search, and copy discipline
@@ -989,7 +999,7 @@ export function DesignSystemPreview() {
               style={{ boxShadow: 'var(--ds-shadow-l2)' }}
             >
               <p className="mb-3 px-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-                5-Section Docs Sidebar
+                4-Tab Docs Sidebar
               </p>
               <ul className="m-0 list-none space-y-1 p-0">
                 {SIDEBAR_SECTIONS.map((sec) => {

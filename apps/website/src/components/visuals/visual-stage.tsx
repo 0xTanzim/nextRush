@@ -200,14 +200,21 @@ export function VisualStage({
             </div>
 
             <div
-              className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-              style={{ boxShadow: 'var(--ds-inner-well)' }}
+              className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]"
+              style={{ boxShadow: 'var(--ds-shadow-l2)' }}
             >
-              <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-                <span>{codeFile}</span>
-                <span>{onCodeLineSelect ? 'Click a line to route' : 'Synced source'}</span>
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-2 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                    TS
+                  </span>
+                  <span className="truncate font-medium text-[var(--ds-fg)]">{codeFile}</span>
+                </span>
+                <span className="shrink-0 text-[10px] text-[var(--ds-fg-subtle)]">
+                  {onCodeLineSelect ? 'Click a line to route' : 'Synced source'}
+                </span>
               </div>
-              <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
+              <div className="ds-thin-scroll max-w-full overflow-x-auto py-2.5 font-mono text-[12px] leading-[1.7]">
                 {codeLines.map((line) => {
                   const active = activeCodeLines.includes(line.n);
                   const interactive = Boolean(onCodeLineSelect && line.clickable);
@@ -217,12 +224,14 @@ export function VisualStage({
                         key={`${codeFile}-${line.n}`}
                         type="button"
                         onClick={() => onCodeLineSelect?.(line.n)}
-                        className={`ds-focus flex min-h-6 w-full min-w-max cursor-pointer items-center gap-2 px-3 text-left transition-colors hover:bg-[var(--ds-elevated)] ${active ? 'ds-code-line-active' : ''}`}
+                        className={`ds-focus flex min-h-6 w-full min-w-full cursor-pointer items-center gap-3 px-3.5 text-left transition-colors hover:bg-[var(--ds-elevated)] ${active ? 'ds-code-line-active' : ''}`}
                       >
-                        <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                        <span
+                          className={`w-5 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2 text-right text-[10.5px] tabular-nums ${active ? 'font-semibold text-[var(--ds-fn-text)]' : 'text-[var(--ds-fg-subtle)]'}`}
+                        >
                           {line.n}
                         </span>
-                        <code className="whitespace-pre pr-3">
+                        <code className="whitespace-pre pr-4">
                           <HighlightedLine text={line.text || ' '} />
                         </code>
                       </button>
@@ -231,12 +240,14 @@ export function VisualStage({
                   return (
                     <div
                       key={`${codeFile}-${line.n}`}
-                      className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
+                      className={`flex w-full min-w-full items-center gap-3 px-3.5 transition-colors ${active ? 'ds-code-line-active' : ''}`}
                     >
-                      <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                      <span
+                        className={`w-5 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2 text-right text-[10.5px] tabular-nums ${active ? 'font-semibold text-[var(--ds-fn-text)]' : 'text-[var(--ds-fg-subtle)]'}`}
+                      >
                         {line.n}
                       </span>
-                      <code className="whitespace-pre pr-3">
+                      <code className="whitespace-pre pr-4">
                         <HighlightedLine text={line.text || ' '} />
                       </code>
                     </div>
@@ -306,14 +317,21 @@ export function VisualStage({
           </div>
 
           <div
-            className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-code)]"
-            style={{ boxShadow: 'var(--ds-inner-well)' }}
+            className="min-w-0 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]"
+            style={{ boxShadow: 'var(--ds-shadow-l2)' }}
           >
-            <div className="flex items-center justify-between border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3 py-1.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-              <span>{codeFile}</span>
-              <span>{onCodeLineSelect ? 'Click a line to route' : 'Synced source'}</span>
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-3.5 py-2 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                  TS
+                </span>
+                <span className="truncate font-medium text-[var(--ds-fg)]">{codeFile}</span>
+              </span>
+              <span className="shrink-0 text-[10px] text-[var(--ds-fg-subtle)]">
+                {onCodeLineSelect ? 'Click a line to route' : 'Synced source'}
+              </span>
             </div>
-            <div className="ds-thin-scroll max-w-full overflow-x-auto py-1.5 font-mono text-[11.5px] leading-6">
+            <div className="ds-thin-scroll max-w-full overflow-x-auto py-2.5 font-mono text-[12px] leading-[1.7]">
               {codeLines.map((line) => {
                 const active = activeCodeLines.includes(line.n);
                 const interactive = Boolean(onCodeLineSelect && line.clickable);
@@ -323,12 +341,14 @@ export function VisualStage({
                       key={`${codeFile}-${line.n}`}
                       type="button"
                       onClick={() => onCodeLineSelect?.(line.n)}
-                      className={`ds-focus flex min-h-6 w-full min-w-max cursor-pointer items-center gap-2 px-3 text-left transition-colors hover:bg-[var(--ds-elevated)] ${active ? 'ds-code-line-active' : ''}`}
+                      className={`ds-focus flex min-h-6 w-full min-w-full cursor-pointer items-center gap-3 px-3.5 text-left transition-colors hover:bg-[var(--ds-elevated)] ${active ? 'ds-code-line-active' : ''}`}
                     >
-                      <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                      <span
+                        className={`w-5 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2 text-right text-[10.5px] tabular-nums ${active ? 'font-semibold text-[var(--ds-fn-text)]' : 'text-[var(--ds-fg-subtle)]'}`}
+                      >
                         {line.n}
                       </span>
-                      <code className="whitespace-pre pr-3">
+                      <code className="whitespace-pre pr-4">
                         <HighlightedLine text={line.text || ' '} />
                       </code>
                     </button>
@@ -337,12 +357,14 @@ export function VisualStage({
                 return (
                   <div
                     key={`${codeFile}-${line.n}`}
-                    className={`flex min-w-max items-center gap-2 px-3 transition-colors ${active ? 'ds-code-line-active' : ''}`}
+                    className={`flex w-full min-w-full items-center gap-3 px-3.5 transition-colors ${active ? 'ds-code-line-active' : ''}`}
                   >
-                    <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+                    <span
+                      className={`w-5 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2 text-right text-[10.5px] tabular-nums ${active ? 'font-semibold text-[var(--ds-fn-text)]' : 'text-[var(--ds-fg-subtle)]'}`}
+                    >
                       {line.n}
                     </span>
-                    <code className="whitespace-pre pr-3">
+                    <code className="whitespace-pre pr-4">
                       <HighlightedLine text={line.text || ' '} />
                     </code>
                   </div>

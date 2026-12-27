@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, FileCode2, FolderOpen } from 'lucide-react';
+import { ArrowRight, Check, Copy, FileCode2, FolderOpen } from 'lucide-react';
 import { type KeyboardEvent, useRef, useState } from 'react';
 import { HighlightedLine } from './syntax-tokens';
 
@@ -55,7 +55,7 @@ const FUNCTIONAL_FILES: readonly ExplorerFileNode[] = [
       'export const usersRouter = createRouter()',
       "  .get('/:id<int>', (ctx) => {",
       '    const user = findUserById(Number(ctx.params.id));',
-      '    return ctx.json({ user });',
+      '    ctx.json({ user });',
       '  });',
     ],
   },
@@ -194,9 +194,20 @@ export function ProjectExplorer({
   const [track, setTrack] = useState<'fn' | 'cls'>(initialTrack);
   const files = track === 'fn' ? FUNCTIONAL_FILES : CLASS_FILES;
   const [selectedPath, setSelectedPath] = useState(files[0].path);
+  const [copied, setCopied] = useState(false);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const activeFile = files.find((f) => f.path === selectedPath) ?? files[0];
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(activeFile.snippet.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const switchTrack = (next: 'fn' | 'cls') => {
     setTrack(next);
@@ -217,7 +228,10 @@ export function ProjectExplorer({
   };
 
   return (
-    <div className="not-prose my-5 overflow-hidden rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)]">
+    <div
+      className="not-prose my-5 overflow-hidden rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)]"
+      style={{ boxShadow: 'var(--ds-shadow-l3)' }}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2.5">
         <div className="flex items-center gap-2">
           <FolderOpen className="size-4 text-[var(--ds-fg-muted)]" aria-hidden="true" />
@@ -254,11 +268,11 @@ export function ProjectExplorer({
         </div>
       </div>
 
-      <div className="grid min-w-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid min-w-0 lg:grid-cols-[276px_minmax(0,1fr)]">
         <div
           role="tree"
           aria-label={`${track === 'fn' ? 'Functional' : 'Class-Based'} project files`}
-          className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-2 lg:border-b-0 lg:border-r"
+          className="border-b border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-2.5 lg:border-b-0 lg:border-r"
         >
           <div className="px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
             {track === 'fn' ? 'nextrush (pure functional)' : 'nextrush/class (pure class)'}
@@ -278,8 +292,13 @@ export function ProjectExplorer({
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setSelectedPath(file.path)}
                   onKeyDown={(e) => handleTreeKeyDown(e, idx)}
-                  className="ds-focus flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors"
+                  className="ds-focus flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors"
                   style={{
+                    borderColor: selected
+                      ? track === 'fn'
+                        ? 'var(--ds-fn-border)'
+                        : 'var(--ds-cls-border)'
+                      : 'transparent',
                     backgroundColor: selected
                       ? track === 'fn'
                         ? 'var(--ds-fn-wash)'
@@ -294,7 +313,9 @@ export function ProjectExplorer({
                 >
                   <FileCode2 className="size-3.5 shrink-0" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-xs font-semibold">{file.path}</div>
+                    <div className="break-all font-mono text-[11.5px] font-semibold leading-snug">
+                      {file.path}
+                    </div>
                     <div className="truncate text-[10.5px] text-[var(--ds-fg-muted)]">
                       {file.role}
                     </div>
@@ -306,14 +327,30 @@ export function ProjectExplorer({
         </div>
 
         <div className="flex min-w-0 flex-col">
-          <div className="space-y-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-card)] px-4 py-3">
+          <div className="space-y-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-xs font-bold text-[var(--ds-fg)]">
-                {activeFile.path}
+              <span className="inline-flex min-w-0 items-center gap-2">
+                <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+                  TS
+                </span>
+                <span className="truncate font-mono text-xs font-bold text-[var(--ds-fg)]">
+                  {activeFile.path}
+                </span>
               </span>
-              <span className="rounded-md bg-[var(--ds-elevated)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
-                {activeFile.role}
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ds-fg-muted)]">
+                  {activeFile.role}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyCode}
+                  aria-label={`Copy ${activeFile.path}`}
+                  className="ds-focus inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-[var(--ds-line)] bg-[var(--ds-card)] px-2 font-mono text-[10.5px] text-[var(--ds-fg-muted)] transition-colors hover:text-[var(--ds-fg)]"
+                >
+                  {copied ? <Check className="size-3 text-[var(--ds-ok-text)]" /> : <Copy className="size-3" />}
+                  {copied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
             </div>
             <p className="text-xs leading-relaxed text-[var(--ds-fg-secondary)]">
               {activeFile.ownership}
@@ -361,10 +398,10 @@ export function ProjectExplorer({
             </div>
           </div>
 
-          <div className="ds-thin-scroll flex-1 overflow-x-auto bg-[var(--ds-code)] py-2.5 font-mono text-xs leading-6">
+          <div className="ds-thin-scroll flex-1 overflow-x-auto bg-[var(--ds-card)] py-3 font-mono text-[12px] leading-[1.7]">
             {activeFile.snippet.map((line, idx) => (
-              <div key={`${activeFile.id}-${idx}`} className="flex min-w-max items-center gap-3 px-4">
-                <span className="w-4 shrink-0 select-none text-right text-[10px] tabular-nums text-[var(--ds-fg-subtle)]">
+              <div key={`${activeFile.id}-${idx}`} className="flex min-w-full items-center gap-3 px-4">
+                <span className="w-6 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2.5 text-right text-[10.5px] tabular-nums text-[var(--ds-fg-subtle)]">
                   {idx + 1}
                 </span>
                 <code className="whitespace-pre pr-4">

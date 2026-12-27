@@ -4924,13 +4924,13 @@ details[open] > .ds-mistake-body {
 }
 
 .ds-code-line-active {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--ds-fn) 14%, transparent) 0%,
-    color-mix(in srgb, var(--ds-fn) 4%, transparent) 48%,
-    transparent 100%
-  );
-  box-shadow: inset 2px 0 0 var(--ds-fn);
+  background: color-mix(in srgb, var(--ds-fn) 10%, var(--ds-card));
+  box-shadow: inset 3px 0 0 var(--ds-fn);
+}
+
+.dark .ds-code-line-active {
+  background: color-mix(in srgb, var(--ds-fn) 14%, var(--ds-code));
+  box-shadow: inset 3px 0 0 var(--ds-fn);
 }
 
 .ds-flight-scene {

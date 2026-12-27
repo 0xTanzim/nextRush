@@ -231,6 +231,7 @@ export function DiScopeVisualizer() {
 
   return (
     <VisualStage
+      layout="stacked"
       ruleSummary="Singleton creates one shared instance at boot. Request scope creates one isolated instance per HTTP request and calls onRequestEnd() at response end."
       trackLabel="@ Class-Based · DI"
       trackTone="cls"
@@ -320,7 +321,7 @@ export function DiScopeVisualizer() {
       canvas={
         <div className="ds-thin-scroll w-full overflow-x-auto rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-2.5">
           <svg
-            viewBox="0 0 640 256"
+            viewBox="0 0 652 256"
             className="block h-auto w-full min-w-[540px]"
             role="img"
             aria-label={`Dependency injection ${scope} scope diagram at ${current.title}`}
@@ -346,7 +347,7 @@ export function DiScopeVisualizer() {
               CONTROLLER
             </text>
             <text
-              x="524"
+              x="533"
               y="22"
               textAnchor="middle"
               fontSize="12"
@@ -466,7 +467,7 @@ export function DiScopeVisualizer() {
                 <rect
                   x="430"
                   y="78"
-                  width="192"
+                  width="206"
                   height="100"
                   rx="12"
                   fill={showSingleInstance ? 'var(--ds-cls-wash)' : 'var(--ds-card)'}
@@ -474,7 +475,7 @@ export function DiScopeVisualizer() {
                   strokeWidth={showSingleInstance ? 2.4 : 1.3}
                 />
                 <text
-                  x="526"
+                  x="533"
                   y="110"
                   textAnchor="middle"
                   fontSize="14"
@@ -485,7 +486,7 @@ export function DiScopeVisualizer() {
                   UsersService #1
                 </text>
                 <text
-                  x="526"
+                  x="533"
                   y="134"
                   textAnchor="middle"
                   fontSize="12"
@@ -499,7 +500,7 @@ export function DiScopeVisualizer() {
                       : 'Pending boot'}
                 </text>
                 <text
-                  x="526"
+                  x="533"
                   y="156"
                   textAnchor="middle"
                   fontSize="12"
@@ -517,7 +518,7 @@ export function DiScopeVisualizer() {
                     <rect
                       x="430"
                       y={req.y - 22}
-                      width="192"
+                      width="206"
                       height="44"
                       rx="10"
                       fill={
@@ -539,7 +540,7 @@ export function DiScopeVisualizer() {
                       opacity={current.phase === 'boot' ? 0.35 : 1}
                     />
                     <text
-                      x="526"
+                      x="533"
                       y={req.y - 2}
                       textAnchor="middle"
                       fontSize="13"
@@ -556,10 +557,10 @@ export function DiScopeVisualizer() {
                       UsersService #{idx + 1}
                     </text>
                     <text
-                      x="526"
+                      x="533"
                       y={req.y + 15}
                       textAnchor="middle"
-                      fontSize="12"
+                      fontSize="11"
                       fontFamily="var(--ds-font-mono)"
                       fill="var(--ds-fg-muted)"
                     >

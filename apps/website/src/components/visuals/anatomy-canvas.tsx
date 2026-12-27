@@ -75,7 +75,12 @@ export function AnatomyCanvas({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code-head)] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-xs font-semibold text-[var(--ds-fg)]">{title}</h3>
-          <span className="font-mono text-[11px] text-[var(--ds-fg-muted)]">{filename}</span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--ds-fg-muted)]">
+            <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-card)] px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+              TS
+            </span>
+            <span>{filename}</span>
+          </span>
         </div>
         {trackBadge ? (
           <span
@@ -92,7 +97,7 @@ export function AnatomyCanvas({
       </div>
 
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]">
-        <div className="ds-thin-scroll overflow-x-auto border-b border-[var(--ds-line-subtle)] bg-[var(--ds-code)] py-3 font-mono text-xs leading-7 lg:border-b-0 lg:border-r">
+        <div className="ds-thin-scroll flex flex-col justify-center overflow-x-auto border-b border-[var(--ds-line-subtle)] bg-[var(--ds-card)] py-3 font-mono text-xs leading-7 lg:border-b-0 lg:border-r">
           {lines.map((text, idx) => {
             const lineNum = idx + 1;
             const callout = byLine.get(lineNum);
@@ -104,9 +109,15 @@ export function AnatomyCanvas({
             return (
               <div
                 key={`anat-${lineNum}`}
-                className={`flex min-w-max items-center gap-2 px-3.5 transition-colors ${isSelected ? 'ds-code-line-active' : ''}`}
+                className={`flex min-w-max items-center gap-2.5 px-3.5 transition-colors ${isSelected ? 'ds-code-line-active' : ''}`}
               >
-                <span className="w-4 shrink-0 select-none text-right text-[10.5px] tabular-nums text-[var(--ds-fg-subtle)]">
+                <span
+                  className="w-6 shrink-0 select-none border-r border-[var(--ds-line-subtle)] pr-2.5 text-right text-[10.5px] tabular-nums"
+                  style={{
+                    color: isSelected ? 'var(--ds-fn-text)' : 'var(--ds-fg-subtle)',
+                    fontWeight: isSelected ? 700 : 400,
+                  }}
+                >
                   {lineNum}
                 </span>
                 <div className="w-7 shrink-0">
@@ -149,9 +160,10 @@ export function AnatomyCanvas({
                   aria-pressed={isSelected}
                   onClick={() => setActivePin(callout.pin)}
                   onKeyDown={(e) => handleKeyDown(e, idx)}
-                  className="ds-focus flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--ds-elevated)]"
+                  className="ds-focus relative flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--ds-elevated)]"
                   style={{
-                    backgroundColor: isSelected ? 'var(--ds-elevated)' : 'transparent',
+                    backgroundColor: isSelected ? 'var(--ds-fn-wash)' : 'transparent',
+                    boxShadow: isSelected ? 'inset 3px 0 0 var(--ds-brand-solid)' : 'none',
                   }}
                 >
                   <span
@@ -170,7 +182,7 @@ export function AnatomyCanvas({
                         {callout.title}
                       </span>
                       {callout.badge ? (
-                        <span className="rounded bg-[var(--ds-code)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ds-fg-muted)]">
+                        <span className="rounded border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ds-fg-muted)]">
                           {callout.badge}
                         </span>
                       ) : null}

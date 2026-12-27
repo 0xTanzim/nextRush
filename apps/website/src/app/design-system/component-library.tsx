@@ -487,7 +487,7 @@ export function ComponentLibrary() {
               Hover, focus, or click a chip to inspect adapter and caveat. Press <kbd className="ds-kbd">Esc</kbd> to reset.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1">
             {RUNTIME_CHIPS.map((rt) => {
               const active = rt.id === selectedRuntime;
               return (
@@ -501,7 +501,7 @@ export function ComponentLibrary() {
                   onKeyDown={(event) => {
                     if (event.key === 'Escape') setSelectedRuntime('bun');
                   }}
-                  className="ds-focus inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition-all"
+                  className="ds-focus inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border px-1.5 py-1 font-mono text-[10.5px] font-semibold transition-all"
                   style={{
                     borderColor: active ? rt.toneVar : rt.borderVar,
                     backgroundColor: active ? rt.washVar : 'var(--ds-page)',
@@ -510,7 +510,7 @@ export function ComponentLibrary() {
                   }}
                 >
                   <span
-                    className="inline-flex size-5 items-center justify-center rounded border font-mono text-[10px] font-bold"
+                    className="inline-flex size-4 items-center justify-center rounded border font-mono text-[9px] font-bold"
                     style={{
                       backgroundColor: rt.washVar,
                       borderColor: rt.borderVar,
@@ -521,7 +521,7 @@ export function ComponentLibrary() {
                     {rt.monogram}
                   </span>
                   <span>{rt.label}</span>
-                  <span className="rounded bg-[var(--ds-card)] px-1.5 py-0.5 text-[10px] text-[var(--ds-fg-muted)]">
+                  <span className="rounded bg-[var(--ds-card)] px-1 py-0.5 text-[9.5px] text-[var(--ds-fg-muted)]">
                     {rt.rank}
                   </span>
                 </button>
@@ -773,7 +773,7 @@ export function ComponentLibrary() {
           {TYPE_ROLES.map((row) => (
             <div
               key={row.id}
-              className="grid gap-2 py-3 sm:grid-cols-[190px_minmax(0,1fr)] sm:items-baseline sm:gap-4"
+              className="grid gap-2 py-3 sm:grid-cols-[240px_minmax(0,1fr)] sm:items-baseline sm:gap-4"
             >
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--ds-fg)]">{row.role}</div>
@@ -799,7 +799,7 @@ export function ComponentLibrary() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div
-          className="space-y-2.5 rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5"
+          className="space-y-2.5 rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-5 lg:self-start"
           style={{ boxShadow: 'var(--ds-shadow-l3)' }}
         >
           <h3 className="mb-3 text-base font-semibold text-[var(--ds-fg)]">
@@ -953,37 +953,49 @@ export function ComponentLibrary() {
             <h3 className="text-base font-semibold text-[var(--ds-fg)]">Feedback states</h3>
             <fieldset className="m-0 flex flex-wrap rounded-lg border border-[var(--ds-line)] bg-[var(--ds-page)] p-0.5">
               <legend className="sr-only">Preview UI feedback state</legend>
-              {(['loading', 'empty', 'validation', 'error'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  aria-pressed={stateView === st}
-                  onClick={() => setStateView(st)}
-                  className="ds-focus min-h-7 cursor-pointer rounded-md px-2 font-mono text-[11px] capitalize"
-                  style={{
-                    backgroundColor: stateView === st ? 'var(--ds-elevated)' : 'transparent',
-                    color: stateView === st ? 'var(--ds-fg)' : 'var(--ds-fg-muted)',
-                  }}
-                >
-                  {st}
-                </button>
-              ))}
+              {(['loading', 'empty', 'validation', 'error'] as const).map((st) => {
+                const active = stateView === st;
+                const toneStyle = !active
+                  ? { backgroundColor: 'transparent', borderColor: 'transparent', color: 'var(--ds-fg-muted)' }
+                  : st === 'error'
+                    ? { backgroundColor: 'var(--ds-err-wash)', borderColor: 'var(--ds-err-border)', color: 'var(--ds-err-text)' }
+                    : st === 'validation'
+                      ? { backgroundColor: 'var(--ds-warn-wash)', borderColor: 'var(--ds-warn-border)', color: 'var(--ds-warn-text)' }
+                      : st === 'loading'
+                        ? { backgroundColor: 'var(--ds-info-wash)', borderColor: 'var(--ds-info-border)', color: 'var(--ds-info-text)' }
+                        : { backgroundColor: 'var(--ds-card)', borderColor: 'var(--ds-line)', color: 'var(--ds-fg)' };
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStateView(st)}
+                    className="ds-focus min-h-7 cursor-pointer rounded-md border px-2 font-mono text-[11px] font-medium capitalize transition-colors"
+                    style={toneStyle}
+                  >
+                    {st}
+                  </button>
+                );
+              })}
             </fieldset>
           </div>
 
           <div
-            className="flex flex-1 flex-col justify-center rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-4"
+            className="flex flex-1 flex-col justify-center"
             aria-live="polite"
           >
             {stateView === 'loading' ? (
-              <div className="space-y-2.5" aria-label="Loading routes">
+              <div
+                className="space-y-2.5 rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-4"
+                aria-label="Loading routes"
+              >
                 <div className="ds-skeleton h-4 w-2/5 rounded" />
                 <div className="ds-skeleton h-3 w-full rounded" />
                 <div className="ds-skeleton h-3 w-4/5 rounded" />
                 <div className="ds-skeleton h-8 w-28 rounded-lg" />
               </div>
             ) : stateView === 'empty' ? (
-              <div className="space-y-2 text-center">
+              <div className="space-y-2 rounded-xl border border-dashed border-[var(--ds-line)] bg-[var(--ds-page)] p-5 text-center">
                 <p className="text-sm font-semibold text-[var(--ds-fg)]">No matching routes</p>
                 <p className="text-xs text-[var(--ds-fg-muted)]">
                   Register a route via <code className="ds-api">app.get()</code> or reset filters.
@@ -998,17 +1010,35 @@ export function ComponentLibrary() {
                 </button>
               </div>
             ) : stateView === 'validation' ? (
-              <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-warn-border)] bg-[var(--ds-code)] p-3 font-mono text-[11.5px] leading-relaxed">
-                <code>
-                  <HighlightedBlock code={VALIDATION_ERROR_JSON} mode="json" />
-                </code>
-              </pre>
+              <div className="overflow-hidden rounded-xl border border-[var(--ds-warn-border)] bg-[var(--ds-card)]">
+                <div
+                  className="flex items-center justify-between border-b border-[var(--ds-warn-border)] px-3 py-1.5 font-mono text-[10.5px] font-semibold"
+                  style={{ backgroundColor: 'var(--ds-warn-wash)', color: 'var(--ds-warn-text)' }}
+                >
+                  <span>422 VALIDATION_ERROR</span>
+                  <span>nextrush.error.v1</span>
+                </div>
+                <pre className="ds-thin-scroll m-0 overflow-x-auto bg-[var(--ds-card)] p-3 font-mono text-[11.5px] leading-relaxed">
+                  <code>
+                    <HighlightedBlock code={VALIDATION_ERROR_JSON} mode="json" />
+                  </code>
+                </pre>
+              </div>
             ) : (
-              <pre className="ds-thin-scroll overflow-x-auto rounded-lg border border-[var(--ds-err-border)] bg-[var(--ds-code)] p-3 font-mono text-[11.5px] leading-relaxed">
-                <code>
-                  <HighlightedBlock code={STATUS_ERROR_JSON} mode="json" />
-                </code>
-              </pre>
+              <div className="overflow-hidden rounded-xl border border-[var(--ds-err-border)] bg-[var(--ds-card)]">
+                <div
+                  className="flex items-center justify-between border-b border-[var(--ds-err-border)] px-3 py-1.5 font-mono text-[10.5px] font-semibold"
+                  style={{ backgroundColor: 'var(--ds-err-wash)', color: 'var(--ds-err-text)' }}
+                >
+                  <span>429 RATE_LIMITED</span>
+                  <span>nextrush.error.v1</span>
+                </div>
+                <pre className="ds-thin-scroll m-0 overflow-x-auto bg-[var(--ds-card)] p-3 font-mono text-[11.5px] leading-relaxed">
+                  <code>
+                    <HighlightedBlock code={STATUS_ERROR_JSON} mode="json" />
+                  </code>
+                </pre>
+              </div>
             )}
           </div>
         </div>

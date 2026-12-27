@@ -27,7 +27,7 @@ const ENTRIES: readonly SearchEntry[] = [
   {
     id: 'trie-routing',
     title: 'Segment Trie routing and parameter constraints',
-    path: '/docs/core/routing',
+    path: '/docs/concepts/routing',
     excerpt: 'Static segments take priority over :id<int> constraints and trailing * wildcards.',
     scope: 'fn',
     badge: 'ƒ Functional',
@@ -35,7 +35,7 @@ const ENTRIES: readonly SearchEntry[] = [
   {
     id: 'guard-pipeline',
     title: '@UseGuard execution order and 403 detours',
-    path: '/docs/class/guards',
+    path: '/docs/concepts/guards',
     excerpt: 'Guards run before @UseInterceptor and route denials straight to @UseFilter.',
     scope: 'cls',
     badge: '@ Class-Based',
@@ -43,7 +43,7 @@ const ENTRIES: readonly SearchEntry[] = [
   {
     id: 'di-scopes',
     title: 'Singleton, Request, and Transient DI lifetimes',
-    path: '/docs/class/di',
+    path: '/docs/concepts/di',
     excerpt: 'Request-scoped providers allocate once per HTTP request and dispose at response end.',
     scope: 'cls',
     badge: '@ Class-Based',
@@ -59,7 +59,7 @@ const ENTRIES: readonly SearchEntry[] = [
   {
     id: 'err-not-found',
     title: 'NOT_FOUND (HTTP 404)',
-    path: '/docs/reference/errors#not-found',
+    path: '/docs/errors#NOT_FOUND',
     excerpt: 'Emitted when no static segment, constraint gate, or wildcard matches the path.',
     scope: 'err',
     badge: 'Error Code',
@@ -67,7 +67,7 @@ const ENTRIES: readonly SearchEntry[] = [
   {
     id: 'err-validation',
     title: 'VALIDATION_ERROR (HTTP 400)',
-    path: '/docs/reference/errors#validation-error',
+    path: '/docs/errors#VALIDATION_ERROR',
     excerpt: 'Returns per-field issues inside nextrush.error.v1 before the route handler executes.',
     scope: 'err',
     badge: 'Error Code',

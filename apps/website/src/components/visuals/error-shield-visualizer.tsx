@@ -128,10 +128,7 @@ export function ErrorShieldVisualizer() {
                   </span>
                   <Shield className="size-4 text-[var(--ds-warn-text)]" aria-hidden="true" />
                 </div>
-                <div
-                  className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3.5 font-mono text-xs leading-relaxed"
-                  style={{ boxShadow: 'var(--ds-inner-well)' }}
-                >
+                <div className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-3.5 font-mono text-xs leading-relaxed">
                   <div><HighlightedLine text="{" mode="json" /></div>
                   <div><HighlightedLine text='  "schema": "nextrush.error.v1",' mode="json" /></div>
                   <div><HighlightedLine text='  "code": "INTERNAL_ERROR",' mode="json" /></div>
@@ -176,10 +173,7 @@ export function ErrorShieldVisualizer() {
                   </span>
                   <Shield className="size-4 text-[var(--ds-ok-text)]" aria-hidden="true" />
                 </div>
-                <div
-                  className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] p-3.5 font-mono text-xs leading-relaxed"
-                  style={{ boxShadow: 'var(--ds-inner-well)' }}
-                >
+                <div className="ds-thin-scroll mt-4 overflow-x-auto rounded-xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-3.5 font-mono text-xs leading-relaxed">
                   <div><HighlightedLine text="{" mode="json" /></div>
                   <div><HighlightedLine text='  "schema": "nextrush.error.v1",' mode="json" /></div>
                   <div><HighlightedLine text='  "code": "INTERNAL_ERROR",' mode="json" /></div>
@@ -206,25 +200,22 @@ export function ErrorShieldVisualizer() {
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--ds-line)] bg-[var(--ds-card)] p-4">
           <div>
             <h3 className="text-sm font-semibold text-[var(--ds-fg)]">Error contract fields</h3>
-            <dl className="mt-2.5 space-y-2 text-xs">
+            <dl className="mt-2.5 divide-y divide-[var(--ds-line-subtle)] text-xs">
               {[
                 ['schema', 'Pinned to "nextrush.error.v1" for deterministic parsing.'],
                 ['code', 'Stable machine code such as NOT_FOUND or VALIDATION_ERROR.'],
                 ['fix', 'Actionable repair hint in dev, omitted in production.'],
                 ['traceId', 'Links client reports directly to server logs.'],
               ].map(([k, desc]) => (
-                <div
-                  key={k}
-                  className="rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-page)] p-2.5"
-                >
+                <div key={k} className="py-2.5 first:pt-1 last:pb-1">
                   <dt className="font-mono font-semibold text-[var(--ds-fn-text)]">{k}</dt>
-                  <dd className="mt-0.5 text-[var(--ds-fg-secondary)]">{desc}</dd>
+                  <dd className="mt-0.5 leading-relaxed text-[var(--ds-fg-secondary)]">{desc}</dd>
                 </div>
               ))}
             </dl>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ds-line-subtle)] bg-[var(--ds-code)] px-2.5 py-2 font-mono text-[11px]">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ds-line)] bg-[var(--ds-code-head)] px-2.5 py-2 font-mono text-[11px]">
             <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--ds-fg)]">
               <Terminal className="size-3.5 shrink-0 text-[var(--ds-bun-text)]" aria-hidden="true" />
               <code className="truncate">{CLI_VERIFY_CMD}</code>

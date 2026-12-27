@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { HighlightedBlock } from './syntax-tokens';
 
 type TokenKey = 'param' | 'header' | 'status' | 'body';
 type TokenTone = 'fn' | 'bun' | 'ok' | 'err' | 'cls';
@@ -53,7 +54,7 @@ export function ContractStrip({
   const isError = variant === 'error';
   const tokens = isError ? ERROR_TOKENS : OK_TOKENS;
 
-  const mark = (key: TokenKey, tone: TokenTone, text: string) => {
+  const mark = (key: TokenKey, tone: TokenTone, content: ReactNode, edgeAlign = false) => {
     const isHit = active === key;
     const pal = tokenPalette(tone);
     return (
@@ -62,14 +63,14 @@ export function ContractStrip({
         onMouseEnter={() => setActive(key)}
         onFocus={() => setActive(key)}
         onClick={() => setActive(key)}
-        className="ds-focus inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center rounded px-1 py-0.5 font-mono text-[11.5px] transition-colors"
+        className={`ds-focus inline-flex min-h-6 cursor-pointer items-center rounded px-1 py-0.5 text-left font-mono text-[11.5px] leading-5 transition-colors ${edgeAlign ? '-mx-1' : ''}`}
         style={{
           backgroundColor: isHit ? pal.bg : 'transparent',
-          color: isHit ? pal.fg : 'var(--ds-fg)',
+          color: isHit ? pal.fg : undefined,
           boxShadow: isHit ? `inset 0 0 0 1px ${pal.bd}` : 'none',
         }}
       >
-        {text}
+        {content}
       </button>
     );
   };
@@ -110,40 +111,131 @@ export function ContractStrip({
       </div>
 
       <div className="grid divide-y divide-[var(--ds-line-subtle)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-        <div className="min-w-0 bg-[var(--ds-code)] p-3.5">
-          <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-            1. Wire request
+        <div className="min-w-0 bg-[var(--ds-card)] p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              1. Wire request
+            </span>
+            <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-code-head)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+              HTTP
+            </span>
           </div>
-          <div className="ds-thin-scroll overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6 text-[var(--ds-fg-secondary)]">
+          <div className="ds-thin-scroll space-y-0.5 overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6">
             <div>
-              GET /api/users/{mark('param', 'fn', '42')} HTTP/1.1
+              <span className="font-semibold text-[var(--ds-syn-fn)]">GET</span>{' '}
+              <span className="text-[var(--ds-fg)]">/api/users/</span>
+              {mark(
+                'param',
+                'fn',
+                <span className={active === 'param' ? '' : 'font-semibold text-[var(--ds-syn-num)]'}>
+                  42
+                </span>,
+              )}{' '}
+              <span className="text-[var(--ds-fg-subtle)]">HTTP/1.1</span>
             </div>
-            <div>Host: api.nextrush.dev</div>
             <div>
-              {mark('header', 'bun', 'X-Request-Id: req_01J9')}
+              <span className="font-medium text-[var(--ds-syn-prop)]">Host</span>
+              <span className="text-[var(--ds-syn-op)]">: </span>
+              <span className="text-[var(--ds-syn-str)]">api.nextrush.dev</span>
             </div>
-            <div>Accept: application/json</div>
+            <div>
+              {mark(
+                'header',
+                'bun',
+                <>
+                  <span className={active === 'header' ? 'font-semibold' : 'font-medium text-[var(--ds-syn-prop)]'}>
+                    X-Request-Id
+                  </span>
+                  <span className={active === 'header' ? '' : 'text-[var(--ds-syn-op)]'}>: </span>
+                  <span className={active === 'header' ? '' : 'text-[var(--ds-syn-str)]'}>
+                    req_01J9
+                  </span>
+                </>,
+                true,
+              )}
+            </div>
+            <div>
+              <span className="font-medium text-[var(--ds-syn-prop)]">Accept</span>
+              <span className="text-[var(--ds-syn-op)]">: </span>
+              <span className="text-[var(--ds-syn-str)]">application/json</span>
+            </div>
           </div>
         </div>
 
-        <div className="min-w-0 bg-[var(--ds-code)] p-3.5">
-          <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-            {isError ? '2. NextRush error' : '2. NextRush handler'}
+        <div className="min-w-0 bg-[var(--ds-card)] p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              {isError ? '2. NextRush error' : '2. NextRush handler'}
+            </span>
+            <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-code-head)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+              TS
+            </span>
           </div>
-          <div className="ds-thin-scroll overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6 text-[var(--ds-fg-secondary)]">
+          <div className="ds-thin-scroll space-y-0.5 overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6 text-[var(--ds-fg)]">
             {isError ? (
               <>
                 <div>
-                  app.get(&apos;/api/users/{mark('param', 'fn', ':id<int>')}&apos;, (ctx) =&gt; {'{'}
+                  app.<span className="text-[var(--ds-syn-fn)]">get</span>(
+                  <span className="text-[var(--ds-syn-str)]">&apos;/api/users/</span>
+                  {mark(
+                    'param',
+                    'fn',
+                    <span className={active === 'param' ? 'font-semibold' : 'text-[var(--ds-syn-str)]'}>
+                      :id&lt;int&gt;
+                    </span>,
+                  )}
+                  <span className="text-[var(--ds-syn-str)]">&apos;</span>, (ctx){' '}
+                  <span className="text-[var(--ds-syn-op)]">=&gt;</span> {'{'}
                 </div>
                 <div>
-                  {'  '}const requestId = {mark('header', 'bun', "ctx.get('x-request-id')")};
+                  {'  '}
+                  <span className="text-[var(--ds-syn-kw)]">const</span> requestId{' '}
+                  <span className="text-[var(--ds-syn-op)]">=</span>{' '}
+                  {mark(
+                    'header',
+                    'bun',
+                    <>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-fn)]'}>
+                        ctx.get
+                      </span>
+                      (
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-str)]'}>
+                        &apos;x-request-id&apos;
+                      </span>
+                      )
+                    </>,
+                  )}
+                  ;
                 </div>
                 <div>
-                  {'  '}throw new {mark('body', 'cls', 'NextRushError')}(&apos;User not found&apos;, {'{'}
+                  {'  '}
+                  <span className="text-[var(--ds-syn-kw)]">throw new</span>{' '}
+                  {mark(
+                    'body',
+                    'cls',
+                    <span className={active === 'body' ? 'font-semibold' : 'text-[var(--ds-syn-type)]'}>
+                      NextRushError
+                    </span>,
+                  )}
+                  (<span className="text-[var(--ds-syn-str)]">&apos;User not found&apos;</span>, {'{'}
                 </div>
                 <div>
-                  {'    '}{mark('status', 'err', "status: 404, code: 'NOT_FOUND'")}, requestId
+                  {'    '}
+                  {mark(
+                    'status',
+                    'err',
+                    <>
+                      status:{' '}
+                      <span className={active === 'status' ? '' : 'text-[var(--ds-syn-num)]'}>
+                        404
+                      </span>
+                      , code:{' '}
+                      <span className={active === 'status' ? '' : 'text-[var(--ds-syn-str)]'}>
+                        &apos;NOT_FOUND&apos;
+                      </span>
+                    </>,
+                  )}
+                  , requestId
                 </div>
                 <div>{'  }'});</div>
                 <div>{'}'});</div>
@@ -151,16 +243,70 @@ export function ContractStrip({
             ) : (
               <>
                 <div>
-                  app.get(&apos;/api/users/{mark('param', 'fn', ':id<int>')}&apos;, (ctx) =&gt; {'{'}
+                  app.<span className="text-[var(--ds-syn-fn)]">get</span>(
+                  <span className="text-[var(--ds-syn-str)]">&apos;/api/users/</span>
+                  {mark(
+                    'param',
+                    'fn',
+                    <span className={active === 'param' ? 'font-semibold' : 'text-[var(--ds-syn-str)]'}>
+                      :id&lt;int&gt;
+                    </span>,
+                  )}
+                  <span className="text-[var(--ds-syn-str)]">&apos;</span>, (ctx){' '}
+                  <span className="text-[var(--ds-syn-op)]">=&gt;</span> {'{'}
                 </div>
                 <div>
-                  {'  '}const reqId = {mark('header', 'bun', "ctx.get('x-request-id')")};
+                  {'  '}
+                  <span className="text-[var(--ds-syn-kw)]">const</span> reqId{' '}
+                  <span className="text-[var(--ds-syn-op)]">=</span>{' '}
+                  {mark(
+                    'header',
+                    'bun',
+                    <>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-fn)]'}>
+                        ctx.get
+                      </span>
+                      (
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-str)]'}>
+                        &apos;x-request-id&apos;
+                      </span>
+                      )
+                    </>,
+                  )}
+                  ;
                 </div>
                 <div>
-                  {'  '}const id = Number(ctx.params.id);
+                  {'  '}
+                  <span className="text-[var(--ds-syn-kw)]">const</span> id{' '}
+                  <span className="text-[var(--ds-syn-op)]">=</span>{' '}
+                  <span className="text-[var(--ds-syn-type)]">Number</span>(ctx.params.id);
                 </div>
                 <div>
-                  {'  '}{mark('status', 'ok', 'ctx.json')}({mark('body', 'cls', '{ id, reqId }')}, {mark('status', 'ok', '200')});
+                  {'  '}
+                  {mark(
+                    'status',
+                    'ok',
+                    <span className={active === 'status' ? 'font-semibold' : 'text-[var(--ds-syn-fn)]'}>
+                      ctx.json
+                    </span>,
+                  )}
+                  (
+                  {mark(
+                    'body',
+                    'cls',
+                    <span className={active === 'body' ? 'font-semibold' : 'text-[var(--ds-fg)]'}>
+                      {'{ id, reqId }'}
+                    </span>,
+                  )}
+                  ,{' '}
+                  {mark(
+                    'status',
+                    'ok',
+                    <span className={active === 'status' ? 'font-semibold' : 'text-[var(--ds-syn-num)]'}>
+                      200
+                    </span>,
+                  )}
+                  );
                 </div>
                 <div>{'}'});</div>
               </>
@@ -168,35 +314,111 @@ export function ContractStrip({
           </div>
         </div>
 
-        <div className="min-w-0 bg-[var(--ds-code)] p-3.5">
-          <div className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
-            3. Wire response
+        <div className="min-w-0 bg-[var(--ds-card)] p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-fg-subtle)]">
+              3. Wire response
+            </span>
+            <span className="rounded border border-[var(--ds-line)] bg-[var(--ds-code-head)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold tracking-wide text-[var(--ds-fg-secondary)]">
+              JSON
+            </span>
           </div>
-          <div className="ds-thin-scroll overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6 text-[var(--ds-fg-secondary)]">
+          <div className="ds-thin-scroll space-y-0.5 overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-6">
             {isError ? (
               <>
                 <div>
-                  HTTP/1.1 {mark('status', 'err', '404 Not Found')}
+                  <span className="text-[var(--ds-fg-subtle)]">HTTP/1.1</span>{' '}
+                  {mark(
+                    'status',
+                    'err',
+                    <span className={active === 'status' ? 'font-semibold' : 'font-semibold text-[var(--ds-err-text)]'}>
+                      404 Not Found
+                    </span>,
+                  )}
                 </div>
-                <div>Content-Type: application/json</div>
                 <div>
-                  {mark('header', 'bun', 'X-Request-Id: req_01J9')}
+                  <span className="font-medium text-[var(--ds-syn-prop)]">Content-Type</span>
+                  <span className="text-[var(--ds-syn-op)]">: </span>
+                  <span className="text-[var(--ds-syn-str)]">application/json</span>
                 </div>
                 <div>
-                  {mark('body', 'cls', '{"schema":"nextrush.error.v1","code":"NOT_FOUND","status":404}')}
+                  {mark(
+                    'header',
+                    'bun',
+                    <>
+                      <span className={active === 'header' ? 'font-semibold' : 'font-medium text-[var(--ds-syn-prop)]'}>
+                        X-Request-Id
+                      </span>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-op)]'}>: </span>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-str)]'}>
+                        req_01J9
+                      </span>
+                    </>,
+                    true,
+                  )}
+                </div>
+                <div>
+                  {mark(
+                    'body',
+                    'cls',
+                    active === 'body' ? (
+                      <span className="font-medium">
+                        {`{"schema":"nextrush.error.v1","code":"NOT_FOUND","status":404}`}
+                      </span>
+                    ) : (
+                      <HighlightedBlock
+                        code={`{"schema":"nextrush.error.v1","code":"NOT_FOUND","status":404}`}
+                        mode="json"
+                      />
+                    ),
+                    true,
+                  )}
                 </div>
               </>
             ) : (
               <>
                 <div>
-                  HTTP/1.1 {mark('status', 'ok', '200 OK')}
+                  <span className="text-[var(--ds-fg-subtle)]">HTTP/1.1</span>{' '}
+                  {mark(
+                    'status',
+                    'ok',
+                    <span className={active === 'status' ? 'font-semibold' : 'font-semibold text-[var(--ds-ok-text)]'}>
+                      200 OK
+                    </span>,
+                  )}
                 </div>
-                <div>Content-Type: application/json</div>
                 <div>
-                  {mark('header', 'bun', 'X-Request-Id: req_01J9')}
+                  <span className="font-medium text-[var(--ds-syn-prop)]">Content-Type</span>
+                  <span className="text-[var(--ds-syn-op)]">: </span>
+                  <span className="text-[var(--ds-syn-str)]">application/json</span>
                 </div>
                 <div>
-                  {mark('body', 'cls', '{"id":42,"reqId":"req_01J9"}')}
+                  {mark(
+                    'header',
+                    'bun',
+                    <>
+                      <span className={active === 'header' ? 'font-semibold' : 'font-medium text-[var(--ds-syn-prop)]'}>
+                        X-Request-Id
+                      </span>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-op)]'}>: </span>
+                      <span className={active === 'header' ? '' : 'text-[var(--ds-syn-str)]'}>
+                        req_01J9
+                      </span>
+                    </>,
+                    true,
+                  )}
+                </div>
+                <div>
+                  {mark(
+                    'body',
+                    'cls',
+                    active === 'body' ? (
+                      <span className="font-medium">{`{"id":42,"reqId":"req_01J9"}`}</span>
+                    ) : (
+                      <HighlightedBlock code={`{"id":42,"reqId":"req_01J9"}`} mode="json" />
+                    ),
+                    true,
+                  )}
                 </div>
               </>
             )}
